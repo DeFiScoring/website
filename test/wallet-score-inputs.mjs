@@ -10,7 +10,7 @@
 import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
-import { failedInputs, markFailedInputs, hasFailedInputs } from "../worker/lib/score-inputs.js";
+import { failedInputs, markFailedInputs, hasFailedInputs, unreadInputs } from "../worker/lib/score-inputs.js";
 import { findVocabularyViolations } from "../worker/lib/data-status.js";
 
 const results = [];
@@ -55,6 +55,18 @@ function check(name, cond, detail) {
     failedInputs({ portfolio: { chains: [{ chain: "ethereum", tokens: [nat("priced")] }, { chain: "polygon", tokens: [nat("unpriced")] }] } }).length === 0);
   check("pricing: no holdings is not a pricing failure", pf([]).length === 0);
   check("an empty governance pillar is not a failure", failedInputs({ pillars: { governance: { real: false, rationale: "No Snapshot votes" } } }).length === 0);
+  // Position reads that got no answer: not failures (the score keeps its status
+  // and its row), but named, so a page never says "nothing found" about them.
+  const row = (protocol, extra) => ({ protocol, hasPosition: false, deployed: true, ...extra });
+  const unread = unreadInputs([
+    { chain: "ethereum", protocols: [row("aave-v3", { unread: true }), row("spark"), row("compound-v3", { unread: true }), row("compound-v3", { unread: true }), row("uniswap-v3-lp", { lpCountUnread: true })] },
+    { chain: "base", protocols: [row("morpho-blue", { unknown: true, reason: "market_discovery_failed" }), row("aave-v3", { error: "rpc 503", unread: true })] },
+    { chain: "polygon", protocols: [row("morpho-blue", { unknown: true, reason: "chain_not_scanned" })] },
+  ]);
+  check("unread position reads are listed once each, without failures and without Morpho's documented limit",
+    JSON.stringify(unread) === JSON.stringify([{ input: "defi", chain: "ethereum", source: "aave-v3" }, { input: "defi", chain: "ethereum", source: "compound-v3" },
+      { input: "defi", chain: "ethereum", source: "uniswap-v3-lp" }, { input: "defi", chain: "base", source: "morpho-blue" }]), unread);
+  check("reads that answered, or no scan at all, name nothing", unreadInputs([{ chain: "ethereum", protocols: [row("aave-v3"), row("uniswap-v3-lp", { lpCount: 0 })] }, null, {}]).length === 0 && unreadInputs(undefined).length === 0);
 }
 
 // ---- end to end through /api/wallet-score -----------------------------------------------------
@@ -70,6 +82,7 @@ class TtlKV {
 }
 const W = "0x00000000000000000000000000000000000000c2";
 const down = new Set();
+let contractsAnswer = false;   // eth_call through the explorer; the default stub has no answer for it
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input) => {
   const u = String(input?.url || input);
@@ -79,6 +92,7 @@ globalThis.fetch = async (input) => {
   if (host === "api.etherscan.io") {
     const q = url.searchParams, a = q.get("action"), addr = (q.get("address") || "").toLowerCase();
     if (a === "txlist" && addr === W) return J({ status: "1", message: "OK", result: [{ to: "0x" + "1".repeat(40), timeStamp: String(Math.floor(clock / 1000) - 400 * 86400), isError: "0" }] });
+    if (q.get("module") === "proxy" && contractsAnswer) return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: "1000000000000000000" });
     if (q.get("module") === "account") return J({ status: "0", message: "No transactions found", result: [] });
     return J({ status: "0", message: "No records found", result: [] });
@@ -145,7 +159,23 @@ check("recovery: observed again, the same score as before the outage, persisted"
   (await rows()).length === 2, { s2: s2.score, s0: s0.score, rows: await rows() });
 check("recovery: score_change silent (no −50 back-fire)", !a2.fire, a2);
 
+// The runs above answer balances, history and logs but no contract read, so
+// nobody knows whether this wallet has loans or liquidity. The answer says so.
+const sources = (s) => [...new Set((s.inputs_unread || []).map((x) => x.input + ":" + x.source))].sort().join();
+check("no contract read answered: the lending protocols and the liquidity read are named in inputs_unread",
+  sources(s2) === "defi:aave-v3,defi:compound-v3,defi:spark,defi:uniswap-v3-lp", s2.inputs_unread);
+check("inputs_unread carries classes only", !/https?:|stub|No records/.test(JSON.stringify(s2.inputs_unread)), s2.inputs_unread);
+check("inputs_unread is served, not stored", !JSON.stringify((await env.HEALTH_DB.prepare("SELECT * FROM health_scores WHERE wallet = ?").bind(W).all()).results).includes("inputs_unread"));
+clock += 60e3;
+contractsAnswer = true;
+const s3 = await score();
+check("every contract read answers zero: nothing is named, and the score, status and pillars do not move",
+  !("inputs_unread" in s3) && !s3.inputs_failed && s3.score === s2.score && s3.status === s2.status && s3.coverage === s2.coverage &&
+  JSON.stringify(s3.pillars.loan_reliability) === JSON.stringify(s2.pillars.loan_reliability) && (await rows()).length === 3,
+  { unread: s3.inputs_unread, failed: s3.inputs_failed, score: [s2.score, s3.score], rows: await rows() });
+
 Date.now = realNow;
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -61,6 +61,12 @@ const SEL_GET_POOL     = '0x1698ee82'; // getPool(address,address,uint24)
 const SEL_SLOT0        = '0x3850c7bd'; // slot0()
 const SEL_DECIMALS     = '0x313ce567'; // decimals()
 
+// Whether a contract read got an answer at all. ethCall returns null when every
+// provider failed, and the block explorer can pass its rate-limit message back
+// as if it were a result. Both decode to zero, so without this a row would say
+// "no position" for a market nobody read.
+const answered = (r) => typeof r === 'string' && r.startsWith('0x');
+
 // =============================================================================
 // Aave V3 — single eth_call per chain returns full account summary in 8d base.
 // =============================================================================
@@ -80,7 +86,8 @@ async function readAaveStylePool(chain, env, wallet, pool, slug) {
   if (!pool) return { protocol: slug, chain: chain.id, hasPosition: false, deployed: false };
   const data = abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet);
   const r = await ethCall(chain, env, pool, data);
-  if (!r || r === '0x') return { protocol: slug, chain: chain.id, hasPosition: false, deployed: true };
+  if (!answered(r)) return { protocol: slug, chain: chain.id, hasPosition: false, deployed: true, unread: true };
+  if (r === '0x') return { protocol: slug, chain: chain.id, hasPosition: false, deployed: true };
   // Returns: totalCollateralBase, totalDebtBase, availableBorrowsBase,
   //          currentLiquidationThreshold, ltv, healthFactor.
   // *Base values are in the protocol's reference asset (usually USD) at 8 decimals.
@@ -302,6 +309,7 @@ export async function getCompoundV3Positions(chain, env, wallet) {
       marketAddr:  m.address,
       deployed:    true,
       hasPosition: supplyRaw > 0n || borrowRaw > 0n,
+      ...(answered(supplyHex) && answered(borrowHex) ? {} : { unread: true }),
       // Token quantities are always reported; USD values only when the base
       // token's price was observed from the market's own feed.
       supplyAmount: supply,
@@ -533,6 +541,7 @@ export async function getUniV3LpCount(chain, env, wallet) {
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
              ...(r ? {} : canEnumerate ? { lpCountFailed: true } : { lpCountUnread: true }) };
   }
+  if (!answered(r)) return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true, lpCountUnread: true };
   const count = Number(abiHexWord(r, 0));
 
   // lpCount is NFTs held, which over-counts: closed positions keep their

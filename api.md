@@ -332,6 +332,13 @@ five pillars are real, but they weigh 0.25 + 0.10 + 0.15, so `coverage` is
 placeholders. A 720 at `coverage: 1.0` and a 720 at `coverage: 0.4` are not
 the same claim, and the API tells you which one you have.
 
+**Why a pillar is `real: false`.** For loan reliability, portfolio health and
+liquidity provision it means that nothing was found, unless `inputs_failed` or
+`inputs_unread` (both below) names one of that pillar's reads. Then nobody
+knows, and the pillar must not be read as "no loans" or "no liquidity".
+Governance and account age are `false` only when their read failed: zero votes
+and a wallet without transactions are results of their own, with `real: true`.
+
 **`as_of` and `freshness` (#146).** Every wallet score response, scored or
 not, carries `as_of`, the time the score describes (the same instant as
 `timestamp`), and `freshness`, the label the `wallet_score` budget of the
@@ -355,6 +362,11 @@ no provider message. A failed read is scored like an empty one (a neutral
 pillar), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
 alerts only ever compare complete observations.
+
+**Unread positions.** `inputs_unread` lists, in the same form, the lending and
+liquidity reads that got no answer and that `status` does not count as failed.
+The score treats them as "no position". The field is absent when every such
+read answered, and it is not stored with the score.
 
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
 every data source failed, is not given a number. The response is still `200`,
