@@ -18,7 +18,8 @@
  *     and replaced by an explicit marker. The licence register decides
  *     which sources; nothing here names one;
  *   - CSV cells that a spreadsheet would read as a formula are neutralised;
- *   - an older snapshot is exported as itself, marked superseded.
+ *   - an older snapshot is exported as itself, marked superseded;
+ *   - a rating from a withdrawn model version says so in the file (#754).
  */
 (function (root) {
   "use strict";
@@ -123,7 +124,7 @@
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
       subject: { subject_type: a.subject_type || "asset", asset_id: a.asset_id, name: a.name, symbol: a.symbol, classes: a.classes || [], issuer: a.issuer || null },
       snapshot: { snapshot_id: snapId, as_of: s.as_of, model_version: model, model_card_url: "/methodology/#model-versioning",
-        aggregation: s.aggregation, superseded_by: ans.superseded_by || null },
+        aggregation: s.aggregation, superseded_by: ans.superseded_by || null, model_withdrawn: s.model_withdrawn === true },
       capitalization: {
         value: measure(s.cap_usd, "USD", { status: s.cap_status, reason: s.cap_status === "observed" ? undefined : (s.rank_reason || "budget_exceeded"),
           observed_at: s.cap_as_of || null, source: "computed: price x circulating supply" }),
@@ -159,6 +160,7 @@
     push("subject", x.subject.asset_id, "classes", x.subject.classes.join(" "));
     push("snapshot", sid, "as_of", x.snapshot.as_of);
     push("snapshot", sid, "superseded_by", x.snapshot.superseded_by ? x.snapshot.superseded_by.snapshot_id : "");
+    if (x.snapshot.model_withdrawn) push("snapshot", sid, "model_withdrawn", "true");
     // The file's own identity travels in both formats: a CSV read alone still says what it is.
     push("export", "file", "export_version", x.export_version);
     push("export", "file", "demo", x.demo ? "true" : "false");

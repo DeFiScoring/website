@@ -25,6 +25,8 @@
 // behind SAVED_VIEWS_API_ENABLED and migration 0064. So do look-through,
 // concentration and scenarios (#230, #231, handlePortfolioRiskV1,
 // PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066.
+// Stored reports (#234, handleReportRecords, REPORT_RECORD_ROUTES) sit behind
+// REPORT_RECORDS_ENABLED and migration 0072.
 //
 // Read limit (#166, "rate limiting uses the existing per-IP mechanism"):
 // when the router passes opts.readRateLimit (the site's rateLimit() bound to
@@ -52,6 +54,7 @@ import { handleV1MethodologyChanges } from './methodology-changes.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
 import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-v1.js';
+import { handleReportRecords, REPORT_RECORD_ROUTES } from '../report-records.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 
 export const V1_ROUTES = Object.freeze([
@@ -96,7 +99,8 @@ export const V1_ROUTES = Object.freeze([
 // ACCOUNT_RISK_API_ENABLED. Saved views (#233) are in SAVED_VIEW_ROUTES, behind
 // SAVED_VIEWS_API_ENABLED. Portfolio risk (#230, #231) is in
 // PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES };
+// Stored reports (#234) are in REPORT_RECORD_ROUTES, behind REPORT_RECORDS_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, REPORT_RECORD_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -116,6 +120,7 @@ const ORDER = [
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
   ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
   ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
+  ['handleReportRecords', (request, env, opts) => (env?.REPORT_RECORDS_ENABLED === 'true' ? handleReportRecords(request, env, opts) : null)],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next

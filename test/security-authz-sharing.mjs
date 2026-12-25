@@ -9,9 +9,8 @@
 // worker routes). Modules that are not on main yet are loaded by guarded
 // dynamic import from a checkout named by an environment variable:
 //
-//   SECAUTHZ_PRO_ROOT   checkout of claude/inspiring-carson-zplqv9
-//                       (worker/lib/pro/*.js, worker/handlers/reports-v2.js,
-//                        test/fixtures/pro-reports/proposed-pro-reports.sql)
+//   SECAUTHZ_PRO_ROOT   another checkout to test instead of this one
+//                       (worker/lib/pro/*.js, worker/handlers/reports-v2.js)
 //   SECAUTHZ_DIST_ROOT  checkout of claude/eloquent-lamport-b2r2wt
 //                       (worker/lib/mcp-grants.js, dev-keys.js, ratings-v2.js,
 //                        distribution-batch.js, worker/mcp/server.js)
@@ -61,6 +60,7 @@ const SENSITIVE = /\bat .+:\d+:\d+|\bSELECT\b|\bINSERT\b|\bDELETE FROM\b|\bUPDAT
 const ORIGIN = "https://defiscoring.com";
 const KEY = "secauthz-session-key";
 const NOW_MS = 1_765_000_000_000;
+const NOW_ISO = new Date(NOW_MS).toISOString();
 
 function harness({ fk = true } = {}) {
   const db = new D1(MIGRATIONS);
@@ -110,11 +110,22 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, currency, max_depth, positions_sha256, input_positions_json, graph_json, edges_json, guards_json, duplicates_json, totals_json, created_at) VALUES (?, ?, ?, '1.0.0', '2026-06-01T00:00:00.000Z', 'USD', 4, 'sha', '[]', '{}', '[]', '[]', '[]', ?, ?)", `lkr-${tag}`, pf, `lkt-${tag}`, `{"marker":"totals-${tag}"}`, NOW_MS);
   r("INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, path, underlying_id, direct, value, status, bridges_json, lineage_json) VALUES (?, 0, ?, ?, 'ast_fixture', 'ast_fixture', 1, '1', 'ok', '[]', '[]')", `lkr-${tag}`, `leg-${tag}`, `ps-${tag}`);
   r("INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at) VALUES (?, ?, ?, ?, '1.0.0', ?, ?)", `scn-${tag}`, uid, pf, `lkr-${tag}`, `{"marker":"scenario-${tag}"}`, NOW_MS);
+  r("INSERT INTO report_records (id, owner_user_id, record_schema, type, subject_type, subject_id, inputs_json, snapshot_schema, snapshot_json, content_hash, created_at, expires_at) VALUES (?, ?, 'report-record/1', 'asset', 'asset', 'a', '{}', 's', ?, 'sha256:x', ?, '2099-01-01T00:00:00.000Z')", `rpt_${tag.padEnd(26, "0")}`, uid, `{"marker":"stored-${tag}"}`, NOW_ISO);
+  r("INSERT INTO report_record_events (report_id, seq, owner_user_id, action, detail_json, at, prev_hash, entry_hash) VALUES (?, 1, ?, 'created', '{}', ?, 'p', 'e')", `rpt_${tag.padEnd(26, "0")}`, uid, NOW_ISO);
   r("INSERT INTO shared_observation_jobs (job_id, source, network, address, filter, lane, active, interval_ms, next_due_at, created_at) VALUES (?, 'fixture', 'eip155:1', ?, 'all', 'background', 1, 1000, ?, ?)", `obs_${tag}`, w, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observations (obs_id, job_id, kind, observed_at, value_json, content_hash, dedupe_key, recorded_at) VALUES (?, ?, 'chain_read', ?, '{}', 'h', 'k', ?)", `sob_${tag}`, `obs_${tag}`, NOW_MS, NOW_MS);
   r("INSERT INTO shared_observation_subscriptions (job_id, portfolio_id, user_id, account_id, membership_version, alerting, created_at) VALUES (?, ?, ?, ?, 1, 0, ?)", `obs_${tag}`, pf, uid, acct, NOW_MS);
   r("INSERT INTO shared_observation_projections (obs_id, portfolio_id, user_id, membership_version, outcome, alerts_json, projected_at) VALUES (?, ?, ?, 1, 'projected', ?, ?)", `sob_${tag}`, pf, uid, `["proj-${tag}"]`, NOW_MS);
-  return { wallet: w, markers: [`lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
+  r("INSERT INTO pro_books (book_id, org_id, owner_user_id, kind, client_alias, purpose, created_at) VALUES (?, ?, ?, 'client', ?, 'client_review', ?)", `bk_${tag}`, uid, uid, `alias-${tag}`, NOW_ISO);
+  r("INSERT INTO pro_mandates (mandate_id, book_id, user_id, role, purpose, expires_at, created_at) VALUES (?, ?, ?, 'owner', 'client_review', '2099-01-01T00:00:00.000Z', ?)", `md_${tag}`, `bk_${tag}`, uid, NOW_ISO);
+  r("INSERT INTO pro_consent_receipts (receipt_id, user_id, book_id, scope, text_digest, granted_at) VALUES (?, ?, ?, 'archive', 'd', ?)", `cr_${tag}`, uid, `bk_${tag}`, NOW_ISO);
+  r("INSERT INTO pro_reviews (review_id, book_id, revision_digest, manifest_digest, state, author_user_id, updated_at) VALUES (?, ?, 'd', 'd', 'approved', ?, ?)", `rv_${tag}`, `bk_${tag}`, uid, NOW_ISO);
+  r("INSERT INTO pro_issue_jobs (job_id, org_id, idempotency_key, payload_digest, book_id, review_id, revision_digest, formats, state, created_at, updated_at) VALUES (?, ?, 'k', 'd', ?, ?, 'd', '[\"csv\"]', 'finalized', ?, ?)", `job_${tag}`, uid, `bk_${tag}`, `rv_${tag}`, NOW_ISO, NOW_ISO);
+  r("INSERT INTO pro_issued (artifact_id, job_id, book_id, revision_digest, format, sha256, manifest_json, signature, key_id, status, issued_at) VALUES (?, ?, ?, 'd', 'csv', 'd', '{}', 's', 'k', 'withdrawn', ?)", `art_${tag}`, `job_${tag}`, `bk_${tag}`, NOW_ISO);
+  r("INSERT INTO pro_corrections (correction_id, artifact_id, kind, reason, at) VALUES (?, ?, 'withdrawal', ?, ?)", `co_${tag}`, `art_${tag}`, `reason-${tag}`, NOW_ISO);
+  r("INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?, ?, ?, ?, '2099-01-01T00:00:00.000Z', ?)", `gr_${tag}`, `art_${tag}`, `bk_${tag}`, `rcp_${tag}`, NOW_ISO);
+  r("INSERT INTO pro_schedules (schedule_id, book_id, owner_user_id, cadence, tz, template_id, state, created_at, updated_at) VALUES (?, ?, ?, 'weekly', 'UTC', 't', 'active', ?, ?)", `sc_${tag}`, `bk_${tag}`, uid, NOW_ISO, NOW_ISO);
+  return { wallet: w, markers: [`bk_${tag}`, `alias-${tag}`, `cr_${tag}`, `rv_${tag}`, `art_${tag}`, `reason-${tag}`, `rcp_${tag}`, `sc_${tag}`, `lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `stored-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
     `ac-${tag}`, `alerts-${tag}@example.com`, `ad-${tag}`, `delivery-${tag}`, `ak-${tag}`, `key-${tag}`, `pf-${tag}`, `book-${tag}`, `ps-${tag}`, `pr-${tag}`, `asset:${tag}-usdc`] };
 }
 
@@ -330,8 +341,8 @@ section("main · [27] [28] [29] publication authority, restore fencing, key repl
 /* =====================================================================
  * BRANCH MODULES — guarded loading
  * ===================================================================== */
-async function loadRoot(envVar, branch, files) {
-  const root = process.env[envVar];
+async function loadRoot(envVar, branch, files, fallback) {
+  const root = process.env[envVar] || fallback;
   if (!root) return { missing: `${envVar} unset` };
   const abs = path.resolve(root);
   const mods = {};
@@ -344,19 +355,18 @@ async function loadRoot(envVar, branch, files) {
 }
 
 /* ---------------------------------------------------------------------
- * Pro reports (claude/inspiring-carson-zplqv9): books, consent, recipient links
+ * Pro reports: books, consent, recipient links. On main, so this always runs.
  * --------------------------------------------------------------------- */
-const PRO_BRANCH = "claude/inspiring-carson-zplqv9";
+const PRO_BRANCH = "main";
 const pro = await loadRoot("SECAUTHZ_PRO_ROOT", PRO_BRANCH, {
   books: "worker/lib/pro/books.js", dist: "worker/lib/pro/distribution.js", issuance: "worker/lib/pro/issuance.js", handler: "worker/handlers/reports-v2.js",
-});
+}, path.join(here, ".."));
 section(`pro reports · ${PRO_BRANCH}`);
 if (pro.missing) {
   for (const n of [23, 24, 25, 26, 27, 28, 29, 48]) console.log(`GAP   [${n}] worker/lib/pro/{books,distribution}.js not on main (branch ${PRO_BRANCH}); ${pro.missing}`);
 } else {
   const { books: Bk, dist: D, issuance: I, handler: HV } = pro.mods;
-  const sql = fs.readFileSync(path.join(pro.root, "test/fixtures/pro-reports/proposed-pro-reports.sql"), "utf8");
-  const fresh = () => { const db = new D1(MIGRATIONS); db.db.exec(sql); return db; };
+  const fresh = () => new D1(path.join(pro.root, "migrations"));
   const NOW = "2026-12-10T12:00:00Z";
   const LATER = "2026-12-11T12:00:00Z";
   const EXP = "2026-12-20T00:00:00Z";
@@ -423,8 +433,6 @@ if (pro.missing) {
   const [artJ, artC] = ["json", "csv"].map((f) => p1.artifacts.find((a) => a.format === f));
   let seq = 0;
   const rnd = () => `tok_sec_${(++seq).toString(36)}_${"q".repeat(24)}`;
-  const gX = await D.createGrant(db, { artifact_id: artJ.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_x", expires_at: EXP, now: NOW, random: rnd });
-  const gY = await D.createGrant(db, { artifact_id: artC.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_y", expires_at: EXP, now: NOW, random: rnd });
 
   // [25] consent scoped to recipient and purpose
   await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
@@ -436,18 +444,25 @@ if (pro.missing) {
     !(await Bk.activeConsent(db, { user_id: "rev-t1", scope: "archive", book_id: "bk_sec_t1" })), null);
   const gr = await HV.grantsFor(env, { id: "own-t1" }, "bk_sec_other");
   check(25, "consent: the handler's archive grant for another book is false", gr.archive_consent === false, gr);
+  const noConsent = await D.createGrant(db, { artifact_id: artJ.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_x", expires_at: EXP, now: NOW, random: rnd });
+  check(25, "without the owner's client_share consent no recipient link is issued", noConsent.reason === "share_consent_required", noConsent);
+  const share = (n) => Bk.recordConsent(db, { receipt_id: `rc_sec_t1_share_${n}`, user_id: "own-t1", book_id: "bk_sec_t1", scope: "client_share", now: NOW });
+  await share(1);
+  const gX = await D.createGrant(db, { artifact_id: artJ.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_x", expires_at: EXP, now: NOW, random: rnd });
+  const gY = await D.createGrant(db, { artifact_id: artC.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_y", expires_at: EXP, now: NOW, random: rnd });
   const hX = await D.history(db, { token: gX.token, now: NOW });
   const rXcsv = await D.retrieve(db, r2, { token: gX.token, format: "csv", now: NOW });
   check(25, "recipient X's link opens only artifact A (its own format), not the artifact shared with Y", hX.status === 200 && hX.body.sha256 === artJ.manifest.artifact_sha256 && rXcsv.status === 404, { hX: hX.body?.sha256, csv: rXcsv.status });
   await D.revokeGrant(db, { grant_id: gY.grant_id, now: NOW });
   check(25, "revoking recipient Y does not affect recipient X, and Y is refused", (await D.retrieve(db, r2, { token: gX.token, format: "json", now: NOW })).status === 200 && (await D.retrieve(db, r2, { token: gY.token, format: "csv", now: NOW })).status === 404, null);
   // Withdrawal of the client_share purpose: the branch's consent text says recipients lose access immediately.
-  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_share", user_id: "own-t1", book_id: "bk_sec_t1", scope: "client_share", now: NOW });
   await Bk.revokeConsent(db, { user_id: "own-t1", scope: "client_share", book_id: "bk_sec_t1", now: NOW });
   const afterWithdraw = await D.retrieve(db, r2, { token: gX.token, format: "json", now: NOW });
   check(25, "withdrawing client_share consent ends recipient access (assets/js/pro/scope.js:61: \"Recipients lose access immediately\")",
     afterWithdraw.status === 404,
-    `client_share revoked for bk_sec_t1, recipient link still answers ${afterWithdraw.status}: worker/lib/pro/distribution.js:43-50 checkGrant and createGrant (:27) never consult pro_consent_receipts; nothing else in the branch revokes grants on consent withdrawal`);
+    `client_share revoked for bk_sec_t1, recipient link still answers ${afterWithdraw.status}`);
+  await share(2);
+  check(25, "a later consent does not reopen the link that was withdrawn", (await D.retrieve(db, r2, { token: gX.token, format: "json", now: NOW })).status === 404, null);
 
   // [26] expiry with an injected clock
   const gE = await D.createGrant(db, { artifact_id: artJ.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_e", expires_at: EXP, now: NOW, random: rnd });
@@ -479,6 +494,7 @@ if (pro.missing) {
   // [28] restore from an older snapshot
   const gR = await D.createGrant(db, { artifact_id: artJ.artifact_id, book_id: "bk_sec_t1", recipient_ref: "rcp_r", expires_at: EXP, now: NOW, random: rnd });
   await D.revokeGrant(db, { grant_id: gR.grant_id, now: LATER });
+  db.db.exec("DROP TRIGGER pro_access_grants_stay_revoked; DROP TRIGGER pro_revocation_log_no_delete;"); // a restore loads older rows; it does not update current ones
   const outOfBand = (await db.prepare("SELECT kind, ref_id, at FROM pro_revocation_log ORDER BY seq").all()).results;
   await db.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id = ?").bind(gR.grant_id).run();    // restored pre-revocation row
   await db.prepare("DELETE FROM pro_revocation_log WHERE ref_id = ?").bind(gR.grant_id).run();                      // the log is in the same D1 and is restored too
