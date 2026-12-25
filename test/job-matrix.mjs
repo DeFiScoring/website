@@ -18,8 +18,8 @@
 // starts passing fails this suite. KNOWN_FAILURES_DUMP=1 prints each failing
 // case's observed signature, for registering or reviewing one. Asset
 // ingestion (#144) is in this matrix below, driven through its fixture
-// adapter. Backfill (#145) keeps its own fault coverage in test/backfill.mjs;
-// both are on main.
+// adapter, and so is backfill (#145); its resume, rewind and replay behaviour
+// is in test/backfill.mjs.
 //
 // All data is synthetic. It does not describe a customer wallet or a verified
 // production incident. No request leaves the process: the provider harness is
@@ -33,6 +33,8 @@ import { scanAlertRules } from "../worker/handlers/cron.js";
 import { refreshSanctionsList, _resetSanctionsCache } from "../worker/lib/sanctions.js";
 import { createRegister } from "./lib/known-failures.mjs";
 import { runScheduledIngest, ingestStatus } from "../worker/handlers/ingest.js";
+import { planBackfill, controlBackfill, runBackfillTick, backfillReport } from "../worker/lib/backfill.js";
+import { fixtureAdapter } from "../worker/lib/ingest-adapters.js";
 import { jobLag } from "../worker/lib/job-lag.js";
 import { FIXTURE_BASE } from "../worker/lib/ingest-adapters.js";
 
@@ -206,6 +208,7 @@ async function alertCase(kind) {
     r = await scanAlertRules(env, { waitUntil() {} });
     calls = h.calls.length;
   } finally { h.restore(); }
+  const missed = (await env.HEALTH_DB.prepare("SELECT last_fired_at FROM alert_rules WHERE id = 'r1'").first()).last_fired_at === null;
   const fired = (await env.HEALTH_DB.prepare("SELECT id, last_fired_at FROM alert_rules ORDER BY id").all()).results;
   const r1 = fired.find((x) => x.id === "r1"), r2 = fired.find((x) => x.id === "r2");
   const faulted = kind !== "healthy" && kind !== "empty";
@@ -216,6 +219,13 @@ async function alertCase(kind) {
   assertCase("alert-scan", kind, "a", "the scan completes and reports what it processed", r && r.ok !== undefined && r.processed >= 2, r);
   assertCase("alert-scan", kind, "b", "no alert fires on a missing or empty price", !r1.last_fired_at && (kind !== "empty" || !r2.last_fired_at), fired);
   if (faulted) assertCase("alert-scan", kind, "c", "the rule on the healthy chain still fires", !!r2.last_fired_at, fired);
+  if (faulted) {
+    // (d) An unread price must not use up the rule's cooldown: the next scan evaluates it again.
+    const ok = harnessFor("healthy", () => false);
+    try { await scanAlertRules(env, { waitUntil() {} }); } finally { ok.restore(); }
+    const later = await env.HEALTH_DB.prepare("SELECT last_fired_at FROM alert_rules WHERE id = 'r1'").first();
+    assertCase("alert-scan", kind, "d", "the faulted rule stays due: it fires on the first scan after the provider recovers", missed && later.last_fired_at !== null, { missed, later });
+  }
   assertCase("alert-scan", kind, "e", `subrequests per tick ≤ ${SUBREQUEST_BUDGET}`, calls <= SUBREQUEST_BUDGET, { calls });
 }
 
@@ -271,7 +281,7 @@ function ingestAnswer(kind, partition, t) {
   return feedAnswer(kind);   // the same synthetic fault shapes as the sanctions feed
 }
 async function ingestCase(kind) {
-  const env = await freshEnv({ INGEST_ENABLED: "1" });
+  const env = await freshEnv({ ENVIRONMENT: "production", INGEST_ENABLED: "1" });
   const sources = [{ source_id: "fixture-prices", adapter: "fixture", partitions: ["hit", "ok"] }];
   const h = installProviderHarness();
   let calls = 0, tickT = ING_T;
@@ -312,6 +322,48 @@ async function ingestCase(kind) {
     calls <= SUBREQUEST_BUDGET && r.subrequests === calls && h.calls.length === 0, { calls, reported: r.subrequests, other: h.calls.length });
 }
 
+// ── Backfill (#145) ────────────────────────────────────────────────────────
+// Two one-page partitions. Every read of "hit" fails with the kind and "ok"
+// stays healthy; the page becomes a recorded gap after two failures.
+async function backfillCase(kind) {
+  const env = await freshEnv();
+  const adapters = { fixture: fixtureAdapter };
+  let calls = 0;
+  const fetch = async (input) => { calls++; return ingestAnswer(kind, new URL(typeof input === "string" ? input : input.url).searchParams.get("partition"), ING_T + 1); };
+  const h = installProviderHarness();
+  const ticks = [];
+  let mid, end;
+  try {
+    await planBackfill(env, { id: "hist", source_id: "fixture-prices", adapter: "fixture", partitions: ["hit", "ok"], pages_hint: 1, gap_after: 2 }, { now: ING_T, adapters });
+    await controlBackfill(env, "hist", "start", { now: ING_T });
+    for (let t = 1; t <= 3; t++) {
+      calls = 0;
+      const r = await runBackfillTick(env, { adapters, budget: 2, now: ING_T + t * 3_600_000, fetch });
+      ticks.push({ r, calls });
+      if (t === 1) mid = await backfillReport(env, "hist");
+    }
+    end = await backfillReport(env, "hist");
+  } finally { h.restore(); }
+  const part = (rep, p) => rep.partitions.find((x) => x.partition === p);
+  const rows = (await env.HEALTH_DB.prepare("SELECT partition_key AS p FROM ingest_staging").all()).results.map((x) => x.p.split(":").at(-1)).sort();
+  if (kind === "healthy") {
+    check("backfill × healthy: both partitions complete with no gap (fixture sanity)", end.status === "completed" && end.gaps.length === 0 && rows.join() === "hit,ok", { end, rows });
+    return;
+  }
+  if (kind === "empty") {
+    assertCase("backfill", kind, "a", "an empty page completes the partition and is not a gap", end.status === "completed" && end.gaps.length === 0, end);
+    assertCase("backfill", kind, "b", "an empty page writes no row", rows.length === 0, rows);
+  } else {
+    assertCase("backfill", kind, "a", "the failed page is recorded as one gap with a named reason", end.gaps.length === 1 && end.gaps[0].partition === "hit" && typeof end.gaps[0].reason === "string" && end.gaps[0].reason !== "", end.gaps);
+    assertCase("backfill", kind, "b", "nothing is written for the failed partition", !rows.includes("hit") && part(end, "hit").rows === 0, rows);
+    assertCase("backfill", kind, "c", "the healthy partition still completes", part(end, "ok").state === "done" && part(end, "ok").rows === 1, end.partitions);
+    assertCase("backfill", kind, "d", "after the first failure the same page is retried on a later tick, not skipped",
+      part(mid, "hit").next_page === "1" && part(mid, "hit").gaps.length === 0 && ticks[1].calls === 1, { mid: mid.partitions, calls: ticks.map((t) => t.calls) });
+  }
+  assertCase("backfill", kind, "e", "subrequests per tick stay within the backfill budget and equal the requests that left it",
+    ticks.every((t) => t.calls <= 2 && t.r.subrequests === t.calls) && h.calls.length === 0, ticks.map((t) => [t.r.subrequests, t.calls]));
+}
+
 // Confirm the KV key the test seeds is the one the module reads.
 {
   const src = (await import("node:fs")).readFileSync(new URL("../worker/lib/sanctions.js", import.meta.url), "utf8");
@@ -323,6 +375,7 @@ for (const kind of ["healthy", ...KINDS]) {
   await alertCase(kind);
   await sanctionsCase(kind);
   await ingestCase(kind);
+  await backfillCase(kind);
 }
 
 // ── Job level: a transient failure recovers, a permanent one parks (#147) ──

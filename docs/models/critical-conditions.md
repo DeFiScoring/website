@@ -1,6 +1,6 @@
 # Critical conditions
 
-Status: draft vocabulary, pending review (#525). Vocabulary version: `1-draft`. Code: `CRITICAL_CONDITIONS`, `CONDITION_CODES` and `CONDITIONS_VERSION` in [`worker/lib/overrides.js`](../../worker/lib/overrides.js). Proposed schema: `test/fixtures/overrides/proposed-override-conditions.sql` (migration slot requested on #200). Tests: [`test/overrides.mjs`](../../test/overrides.mjs), [`test/asset-bands.mjs`](../../test/asset-bands.mjs).
+Status: draft vocabulary, pending review (#525). Vocabulary version: `1-draft`. Code: `CRITICAL_CONDITIONS`, `CONDITION_CODES` and `CONDITIONS_VERSION` in [`worker/lib/overrides.js`](../../worker/lib/overrides.js). Schema: `migrations/0048_override_conditions.sql`. Tests: [`test/overrides.mjs`](../../test/overrides.mjs), [`test/asset-bands.mjs`](../../test/asset-bands.mjs).
 
 A critical condition names **what happened** to a subject: a confirmed exploit, broken backing, halted redemption. An override reason code (`material_incident`, `source_dispute`, …) says why a reviewer acted. A condition is optional on an override and is recorded only on reviewed evidence. A model, a scorer or a language model never records one.
 
@@ -19,7 +19,7 @@ The confirming evidence types are from the evidence taxonomy (#194, [`worker/lib
 | `settlement_failure` | Trades, transfers or claims on the subject did not settle on the stated terms. | `chain_state`, `issuer_disclosure` |
 | `insolvency` | The issuer or operator is in a formal insolvency process, or has stated it cannot meet its obligations. | `issuer_disclosure`, `curated_research` |
 
-The list comes from the research candidates. It is agreed in review against the class cards' failure modes (#187–#192). Changing it means a new vocabulary version and a new migration for the column constraint.
+The list comes from the research candidates. It is agreed in review against the class cards' failure modes (#187–#192). Changing it means a new vocabulary version and a new migration that replaces the vocabulary trigger.
 
 ## Recording a condition
 
@@ -30,9 +30,9 @@ A condition is part of an override record ([overrides.md](overrides.md)), not a 
 - `condition_evidence_ref`, which must be one of the override's own `evidence_refs`;
 - `conditions_version`, written by the library.
 
-The library refuses `condition_code_unknown:<code>`, `condition_evidence_type_cannot_confirm` and `condition_evidence_ref_not_cited`. The proposed schema refuses the same with a `CHECK` on the code and type and a trigger that requires all four fields together and a cited reference.
+The library refuses `condition_code_unknown:<code>`, `condition_evidence_type_cannot_confirm` and `condition_evidence_ref_not_cited`. The schema (migration 0048) refuses the same with one trigger for the code and type, and one that requires all four fields together and a cited reference.
 
-Until the additive columns exist, `createOverride` refuses an override that names a condition with `condition_storage_unavailable` and writes nothing. It never stores the override without its condition. An override without a condition keeps the id and record hash it had before conditions existed.
+Where migration 0048 is not applied, `createOverride` refuses an override that names a condition with `condition_storage_unavailable` and writes nothing. It never stores the override without its condition. An override without a condition keeps the id and record hash it had before conditions existed.
 
 Who may confirm a condition is decided under #239 and #242.
 
@@ -47,6 +47,9 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 - **Snapshot and item API.** The override marker on each affected item gains `condition_code`, `conditions_version` and `review_by`. This holds for rated, partially assessed and withheld items. Markers of overrides without a condition are unchanged, so those items hash as before.
 - **Exports.** `overrideExportFields(item)` gives the export row `critical_condition_state`, `critical_condition_codes` and `critical_condition_text`, next to the override ids, kinds, reason codes and expiries.
 - **Per-item summary.** `conditionSummary(markers, as_of)` returns the state, codes and text for an item. Every public snapshot item (`getSnapshot`, `getItem`) carries it as `critical_condition`, derived at read time from the stored markers and the item's as-of; it is not part of `item_json` or `item_hash`.
+- **Citation.** `DefiCitation` (`assets/js/rating-citation.js`) names a recorded condition beside the rating, outside the collapsed citation, for every rating state. Absence is quoted with its date in the full citation. A record without the field says nothing.
+- **Research export.** `rating.critical_condition` in JSON and `critical_condition_*` rows in CSV. A snapshot that does not carry the field exports `not_reported`.
+- **Legacy protocol score.** `GET /api/score/{slug}` gains one key, `critical_condition`, when the slug has a registry mapping (#159). It lists the conditions in force at the time of the answer. The score and band do not change. If the overrides cannot be read, the key is left out.
 - **History.** `overrideHistory` entries carry the condition code when the override started and when it expired or was revoked.
 
 ## States
@@ -60,8 +63,8 @@ A condition held by a `cap_dimension` override on a non-compensating dimension c
 
 ## Not yet done
 
-- The citation component (S11) and the research export page do not render the field yet.
-- The legacy protocol payload has no additive condition field yet (#180). It needs `legacy-additive.js`, the router and a protocol subject id (#159).
+- The vocabulary is a draft. People still have to review it against the class cards.
+- The ranking API (`/api/v1/rankings`) serves no rating, and the asset watchlist has no API route yet. There is nothing to attach a condition to, so those citations say nothing about conditions. Whoever adds a rating to either payload adds `critical_condition` beside it; the pages already read that field.
 - Automatic detection is out of scope (#188–#191, #201).
 
-History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time.
+History: 2026-12-14, vocabulary `1-draft` and the override condition fields (#525). 2026-12-14, `critical_condition` on public snapshot items, read time. 2026-12-23, storage (migration 0048), citation, research export and the legacy protocol score.

@@ -62,6 +62,51 @@ function contrastOf(sel) {
     return { ctx, page, errors };
   };
 
+  // A script listed twice runs twice: every Alerts button was bound twice, so
+  // "+ Add rule" opened the form and closed it again.
+  {
+    const twice = [];
+    const fs = require("fs"), path = require("path");
+    const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) return walk(f);
+      if (!f.endsWith(".html")) return;
+      const srcs = [...fs.readFileSync(f, "utf8").matchAll(/<script\b[^>]*\bsrc="([^"?]+)/g)].map((m) => m[1]);
+      const dup = srcs.filter((s, i) => srcs.indexOf(s) !== i);
+      if (dup.length) twice.push([path.relative(H.SITE, f), ...dup]);
+    });
+    walk(H.SITE);
+    ok("no built page loads the same script twice", twice.length === 0, twice);
+    for (const kind of ["rule", "channel"]) {
+      const posts = [];
+      const { ctx, page } = await open("/dashboard/alerts/", { me: ME.member, api: (u, r) => {
+        if (r.request().method() === "POST") posts.push(u.pathname);
+        return json(r, 200, { success: true, channels: [], rules: [], deliveries: [] });
+      } });
+      await page.click(`#${kind}-new-btn`);
+      ok(`alerts: "+ Add ${kind}" opens its form`, await page.locator(`#${kind}-form`).isVisible());
+      if (kind === "channel") {
+        await page.fill("#channel-destination", "someone@example.test");
+        await page.click("#channel-form button[type=submit]");
+        await page.waitForTimeout(400);
+        ok("alerts: one submit sends one request", posts.length === 1, posts);
+      }
+      await ctx.close();
+    }
+  }
+
+  {
+    // The saved wallet is still restored on the scanner, whose scripts load
+    // around the layout's single wallet-connect.js.
+    const { ctx, page } = await open("/account/privacy/", { me: ME.member });
+    await page.evaluate((w) => localStorage.setItem("defi.wallet", w), WALLET);
+    await page.goto(base + "/dashboard/scanner/");
+    await page.waitForTimeout(1200);
+    const ui = await page.evaluate(() => ({ text: document.getElementById("defi-scanner-wallet").textContent, connect: document.getElementById("defi-scanner-connect").hidden, module: !!window.DefiWallet }));
+    ok("scanner: a saved wallet is restored", ui.text.includes(WALLET) && ui.connect && ui.module, ui);
+    await ctx.close();
+  }
+
   // #1032 admin console
   for (const width of [390, 1440]) {
     let { ctx, page } = await open("/admin/", { me: ME.admin, width });
@@ -238,6 +283,203 @@ function contrastOf(sel) {
     const after = await bar(page);
     ok("#1043 bar recovery: a live /me clears the notice and restores the bar", !after.notice && after.tier && after.status !== "Session ended", after);
     await ctx.close();
+  }
+
+  // #1043 every other signed-in surface: a 401 or 403 (and a 503) is never an
+  // empty list, a zero, a cached copy or another provider's figures. The 200
+  // control proves the true empty state still shows.
+  {
+    const EMPTY = {
+      "/api/alerts/deliveries": { success: true, deliveries: [] }, "/api/alerts/channels": { success: true, channels: [] },
+      "/api/alerts/rules": { success: true, rules: [] }, ["/api/watchlist/" + WALLET]: { success: true, items: [] },
+      "/api/wallet-score": { success: true, scored: false, score: null, pillars: {} },
+      "/api/portfolio": { success: true, positions: [], total_value_usd: 0, fiat: "USD" },
+    };
+    const CACHED = "cached-elsewhere";
+    const answer = (status, except) => (u, r) => {
+      if (except && except[u.pathname]) return json(r, except[u.pathname], { success: false });
+      if (status !== 200) return json(r, status, { success: false, error: "stubbed" });
+      if (u.pathname.startsWith("/api/votes/")) return json(r, 200, { success: true, total: 0, up: 0, down: 0, score: null, quorum: 25, verified: false });
+      return EMPTY[u.pathname] ? json(r, 200, EMPTY[u.pathname]) : json(r, 404, { success: false });
+    };
+    // Each surface: what it says when truly empty, and what it says on a refusal.
+    const SURFACES = [
+      { route: "/dashboard/alerts/", at: "#alerts-app", empty: /No alert deliveries yet/, 401: /session has ended, so your delivery history/, 403: /delivery history could not be loaded/ },
+      { route: "/dashboard/", at: "#defi-watchlist", empty: /No items yet/, 401: /session has ended, so your watchlist/, 403: /do not have access to this watchlist/ },
+      { route: "/dashboard/score/", at: "#score-main", empty: /No score yet/, 401: /Session ended — sign in again/, 403: /Score access denied/ },
+      { route: "/dashboard/portfolio/", at: "#port-main", empty: /\$0\.00|No native balances/, 401: /session has ended.*see your balances/i, 403: /do not have access to these balances/ },
+      { route: "/dashboard/risk-profiler/", at: "[data-defi-votes]", empty: /Awaiting quorum \(0\/25\)/i, 401: /session has ended/, 403: /do not have access to these votes/ },
+    ];
+    const jobs = [];
+    for (const sf of SURFACES) for (const status of [200, 401, 403, 503]) jobs.push(async () => {
+      const external = [];
+      const { ctx, page } = await open("/account/privacy/", { me: ME.member, width: 390, height: 844, api: answer(status) });
+      page.on("request", (q) => { if (/\/api\/onchain\/|\/onchain\//.test(q.url())) external.push(q.url()); });
+      await page.evaluate(([w, c]) => localStorage.setItem("defi.watchlist." + w, JSON.stringify([{ item: c, kind: "protocol", label: c }])), [WALLET, CACHED]);
+      await page.goto(base + sf.route);
+      await page.waitForTimeout(1800);
+      const t = await page.locator(sf.at).first().innerText({ timeout: 3000 }).catch(() => "");
+      const name = `#1043 ${sf.route} ${sf.at} ${status}`;
+      if (status === 200) ok(`${name}: the true empty state still shows`, sf.empty.test(t), t.slice(0, 400));
+      else ok(`${name}: never the empty state`, t !== "" && !sf.empty.test(t), t.slice(0, 400));
+      if (status === 401 || status === 403) {
+        ok(`${name}: says why`, sf[status].test(t), t.slice(0, 400));
+        ok(`${name}: no fallback read, no cached copy`, external.length === 0 && !t.includes(CACHED), external);
+      }
+      if (sf.route.endsWith("/score/") && status !== 200) ok(`${name}: no pillar count, total or computed date`, !/pillars read|\/ 100|Computed/.test(t), t.slice(0, 400));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // The portfolio service is down and the fallback is refused.
+      const { ctx, page } = await open("/dashboard/portfolio/", { me: ME.member, api: answer(503, { "/api/onchain/snapshot": 403 }) });
+      const t = await page.locator("#port-main").innerText();
+      ok("#1043 portfolio: a refused fallback read is a refusal, not $0", /do not have access to these balances/.test(t) && !/\$0/.test(t), t.slice(0, 300));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // An edit refused mid-task: said so, and not kept as if it were saved.
+      let status = 200;
+      const { ctx, page } = await open("/dashboard/", { me: ME.member, api: (u, r) => u.pathname.startsWith("/api/watchlist/") && status !== 200 ? json(r, status, { success: false }) : answer(200)(u, r) });
+      status = 401;
+      await page.selectOption("#defi-wl-protocol", { index: 1 });
+      await page.waitForTimeout(500);
+      const t = await page.locator("#defi-watchlist").innerText();
+      ok("#1043 watchlist: a refused save says the change was not saved and takes no more edits",
+        /last change was not saved/.test(t) && !/offline/.test(t) && (await page.locator("#defi-wl-protocol").count()) === 0, t);
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // The rule form reads wallets and channels too.
+      const { ctx, page } = await open("/dashboard/alerts/", { me: ME.member, api: answer(403) });
+      await page.click("#rule-new-btn");
+      await page.waitForTimeout(500);
+      const t = await page.locator("#rule-channels").innerText();
+      ok("#1043 rule form 403: refused channels are not 'add a channel first'", /could not be loaded/.test(t) && !/Add a delivery channel/.test(t), t);
+      await ctx.close();
+      const w = await open("/dashboard/alerts/", { me: ME.member, api: answer(403) });
+      await w.page.unroute("**/*").catch(() => {});
+      await w.page.route("**/api/wallets", (r) => json(r, 403, { success: false }));
+      await w.page.route("**/api/auth/me", (r) => json(r, 200, ME.member));
+      await w.page.evaluate(() => window.DefiAuth.refresh());
+      await w.page.click("#rule-new-btn");
+      await w.page.waitForTimeout(500);
+      const o = await w.page.locator("#rule-wallet").textContent();
+      ok("#1043 rule form 403: a refused wallet list is not 'No linked wallets'", /could not be loaded/.test(o) && !/No linked wallets/.test(o), o);
+      await w.ctx.close();
+    });
+    // The session can answer before dashboard.js has loaded. The page must still
+    // learn which wallet is signed in, or that nobody is.
+    const OTHER = "0x" + "b2".repeat(20);
+    for (const [label, me, status, stored, want, never] of [
+      ["signed in", ME.member, 200, null, /No score yet/, /Sign in with your wallet/],
+      ["ended session", ME.member, 401, null, /Session ended — sign in again/, /Sign in with your wallet/],
+      ["refused", ME.member, 403, null, /Score access denied/, /Sign in with your wallet/],
+      ["signed out, earlier wallet saved", null, 200, OTHER, /Sign in with your wallet/, /No score yet/],
+    ]) jobs.push(async () => {
+      const { ctx, page } = await open("/account/privacy/", { me, api: answer(status) });
+      await page.evaluate((w) => w ? localStorage.setItem("defi.wallet", w) : localStorage.removeItem("defi.wallet"), stored);
+      let session = false, early = null;
+      page.on("response", (r) => { if (r.url().includes("/api/auth/me")) session = true; });
+      await page.route(/\/assets\/js\/dashboard\.js/, async (r) => {
+        for (let i = 0; i < 50 && !session; i++) await new Promise((d) => setTimeout(d, 50));
+        await new Promise((d) => setTimeout(d, 400));
+        early = await page.evaluate(() => window.DefiAuth.snapshot().ready && !window.DefiState);
+        await r.continue();
+      });
+      await page.goto(base + "/dashboard/score/");
+      await page.waitForTimeout(1200);
+      const t = await page.evaluate(() => document.getElementById("defi-main").innerText);
+      ok(`#1043 late dashboard.js, ${label}: the session did answer first`, early === true, early);
+      ok(`#1043 late dashboard.js, ${label}: the page follows the session`, want.test(t) && !never.test(t), t.slice(0, 600));
+      ok(`#1043 late dashboard.js, ${label}: active wallet`, (await page.evaluate(() => window.DefiState.wallet)) === (me ? WALLET : null));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // A rule half typed when the session ended is still there after signing in.
+      let status = 200;
+      const LISTS = { ...EMPTY, "/api/alerts/channels": { success: true, channels: [{ id: "c1", kind: "email", destination: "a***@example.test", is_verified: 1 }, { id: "c2", kind: "webhook", destination: "https://hooks.example.test", is_verified: 1 }] } };
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
+        if (status !== 200) return json(r, status, { success: false, error: "unauthenticated" });
+        if (u.pathname === "/api/auth/me") return json(r, 200, ME.member);
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
+        return LISTS[u.pathname] ? json(r, 200, LISTS[u.pathname]) : json(r, 404, { success: false });
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      const form = () => page.evaluate(() => ({ shown: getComputedStyle(document.getElementById("rule-form")).display !== "none", kind: document.getElementById("rule-kind").value,
+        threshold: document.getElementById("rule-threshold").value, wallet: document.getElementById("rule-wallet").value,
+        channels: [...document.querySelectorAll("#rule-channels input")].map((c) => c.checked) }));
+      await page.goto(base + "/dashboard/alerts/");
+      await page.waitForTimeout(1500);
+      await page.click("#rule-new-btn");
+      await page.selectOption("#rule-kind", "health_factor");
+      await page.fill("#rule-threshold", "1.37");
+      await page.locator("#rule-channels input").nth(1).setChecked(true);
+      await page.locator("#rule-channels input").nth(0).setChecked(false);
+      const typed = await form();
+      status = 401;
+      await page.click("#rule-form button[type=submit]");
+      await page.waitForTimeout(600);
+      ok("#1043 half-typed rule: a refused save keeps the form", JSON.stringify(await form()) === JSON.stringify(typed) && (await bar(page)).notice, [typed, await form()]);
+      status = 200;
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.waitForTimeout(1200);
+      ok("#1043 half-typed rule: signing in elsewhere keeps the form", JSON.stringify(await form()) === JSON.stringify(typed) && !(await bar(page)).notice, [typed, await form()]);
+      await ctx.close();
+    });
+    // Signed in again without a reload (another tab, or Back to a kept page):
+    // the page must drop "session ended" and reload, for this account only.
+    for (const [route, at] of [["/dashboard/", "#defi-home-grid"], ["/dashboard/score/", "#score-main"], ["/dashboard/portfolio/", "#port-main"], ["/dashboard/risk-profiler/", "#defi-main"]]) jobs.push(async () => {
+      let status = 200, who = ME.member, down = false;
+      const reads = [];
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
+        if (u.pathname === "/api/auth/me" && down) return json(r, 503, { success: false });
+        if (u.pathname === "/api/auth/me") return who && status === 200 ? json(r, 200, who) : json(r, 401, { success: false });
+        if (u.pathname === "/api/wallets") return status === 200 ? json(r, 200, { success: true, wallets: [] }) : json(r, status, { success: false });
+        if (/portfolio|wallet-score|snapshot|health-score/.test(u.pathname)) reads.push(u.href);
+        return answer(status)(u, r);
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      const text = () => page.locator(at).first().innerText();
+      const show = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      const back = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+      const end = async () => {
+        status = 401;
+        await page.evaluate(() => fetch("/api/quota").catch(() => {}));
+        await page.evaluate(() => document.dispatchEvent(new CustomEvent("defi:scan", { detail: { wallet: window.DefiState.wallet } })));
+        await page.waitForTimeout(700);
+      };
+      const name = `#1043 recovery ${route}`;
+      await page.goto(base + route);
+      await page.waitForTimeout(1500);
+      await end();
+      ok(`${name}: the page said the session ended`, /session (has )?ended/i.test(await text()));
+      const before = reads.length;
+      await show();
+      await page.waitForTimeout(500);
+      ok(`${name}: still signed out: nothing is redrawn or read`, reads.length === before && /session (has )?ended/i.test(await text()) && (await bar(page)).notice, reads.slice(before));
+      status = 200;
+      await show();
+      await page.waitForTimeout(1500);
+      const t = await text();
+      ok(`${name}: signed in again: the page reloads and stops saying it`, !/session (has )?ended|sign in again/i.test(t) && reads.length > before && !(await bar(page)).notice, t.slice(0, 400));
+      await end();
+      status = 200; who = { ...ME.member, user: { ...ME.member.user, id: "other", primary_wallet: OTHER } };
+      const from = reads.length;
+      await back();
+      await page.waitForTimeout(1500);
+      ok(`${name}: another account: only its wallet is read`, (await page.evaluate(() => window.DefiState.wallet)) === OTHER && reads.length > from && !reads.slice(from).some((h) => h.toLowerCase().includes(WALLET)), reads.slice(from));
+      down = true;
+      await back();
+      await page.waitForTimeout(700);
+      ok(`${name}: Back while the server is failing: still signed in`, (await bar(page)).tier && (await page.evaluate(() => window.DefiState.wallet)) === OTHER, await bar(page));
+      down = false; who = null;
+      await back();
+      await page.waitForTimeout(700);
+      const gone = await bar(page);
+      ok(`${name}: Back after signing out: not shown as signed in`, !gone.tier && /Session ended|Not signed in/.test(gone.status), gone);
+      await ctx.close();
+    });
+    await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 
   await browser.close();

@@ -1,15 +1,16 @@
 // assets/js/pro/screen-samples.js
 // Synthetic sample data for the Pro screens (#810-#812, #816-#819). Every
 // value is invented and every screen that uses it says so. The admission list
-// mirrors test/fixtures/pro-admin/admission.json (a FIXTURE, not #785's
-// decision record): no network here is admitted.
+// is the exception: it repeats the decisions in
+// docs/decisions/cloudflare-network-admission.json (#785), where no network
+// is admitted.
 
 export const SAMPLE_NOTICE = "Sample data: a synthetic book, not your accounts. Nothing here is live.";
 export const NOW = "2026-12-10T12:00:00Z";
 
 export const ADMISSION = {
- "_comment": "FIXTURE admission file for #818 contract tests. Not the #785 decision record: every production candidate is pending or denied here, so no control can enable one. Replace with #785's file when it lands.",
- "version": "fixture-1",
+ "_comment": "The networks, order and decisions of docs/decisions/cloudflare-network-admission.json (#785), in this console's words: candidate-only reads pending, blocked reads denied. The two test modes are the console's own fixtures. test/pro-product.mjs fails when they differ.",
+ "version": "admission 2026-12-16.1",
  "production_candidates": 25,
  "test_modes": 2,
  "networks": [
@@ -17,151 +18,151 @@ export const ADMISSION = {
    "network": "ethereum",
    "kind": "cloudflare_managed_rpc",
    "decision": "pending",
-   "reason": "Cloudflare Ethereum Gateway eligibility undecided (#786); fixture mode only"
-  },
-  {
-   "network": "base",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "Cloudflare Ethereum Gateway candidate, not admitted (#785, #786)"
   },
   {
    "network": "arbitrum-one",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
-   "network": "optimism",
+   "network": "base",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "polygon-pos",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "bnb-smart-chain",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
-   "network": "avalanche-c",
+   "network": "solana",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "polygon-pos",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "op-mainnet",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "avalanche-c-chain",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "sui",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "aptos",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "bitcoin",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "cosmos-hub",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "ton",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "tron",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "hyperliquid",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "plasma",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "monad",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "x-layer",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "gnosis",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "linea",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "scroll",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "zksync-era",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "mantle",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "blast",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "celo",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "fantom",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "metis",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "mode",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "zora",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "polygon-zkevm",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "taiko",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "sei-evm",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "berachain",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
-  },
-  {
-   "network": "sonic",
-   "kind": "blocked_candidate",
-   "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "unichain",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
-   "network": "ink",
+   "network": "linea",
    "kind": "blocked_candidate",
    "decision": "denied",
-   "reason": "No admitted Cloudflare-native source (#785 strict policy)"
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "scroll",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "stellar",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
+  },
+  {
+   "network": "xrp-ledger",
+   "kind": "blocked_candidate",
+   "decision": "denied",
+   "reason": "No Cloudflare-native source (#785 strict policy)"
   },
   {
    "network": "simulator",
@@ -235,19 +236,19 @@ export const CONSENT_RECEIPTS = [
   { receipt_id: "rc_ai_1", scope: "ai", granted_at: "2026-12-01T09:00:00Z" },
 ];
 export const PLAN_FIXTURES = [
-  { label: "Free", ctx: { account: { id: "u", plan: "free", plan_status: "active" } }, billing: { plan: "free", status: "active", ai: null } },
-  { label: "Solo Pro", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", renews_at: "2027-01-10", invoice_status: "paid", ai: null } },
-  { label: "Plus", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", ai: { included: 200, used: 57 } } },
-  { label: "Enterprise, restricted source", ctx: { account: { id: "u", plan: "enterprise", plan_status: "active" }, sources: [{ id: "s", permits: ["client"] }] }, billing: { plan: "enterprise", status: "active", renews_at: "2027-06-30", invoice_status: "open", seats: { total: 25, used: 18 }, ai: { included: 2000, used: 640 } } },
-  { label: "Pro, downgraded", ctx: { account: { id: "u", plan: "pro", plan_status: "canceled" } }, billing: { plan: "pro", status: "canceled", invoice_status: "paid", ai: null } },
-  { label: "Pro, restored after a lapse", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", restored_at: "2026-12-11T09:00:00Z", renews_at: "2027-01-11", invoice_status: "paid", ai: null } },
-  { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" } }, billing: { plan: "pro", status: "suspended", invoice_status: "uncollectible", ai: null } },
-  { label: "Pro, trial ending", ctx: { account: { id: "u", plan: "pro", plan_status: "trialing" } }, billing: { plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z", ai: null } },
-  { label: "Pro, renewal cancelled", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31", invoice_status: "paid", ai: null } },
-  { label: "Pro, issued-copy allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { report_issuance: true }, grants: { issuance: true }, quota: { "issued.reports": { remaining: 0 } } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
-  { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised", ai: null } },
-  { label: "Plus team, all seats in use, assistant over allowance", ctx: { account: { id: "u", plan: "plus", plan_status: "active" } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", seats: { total: 5, used: 5 }, ai: { included: 200, used: 230 } } },
-  { label: "Plan record unreadable", ctx: { account: { id: "u", plan: "pro", plan_status: "incomplete" } }, billing: null },
+  { label: "Free", ctx: { account: { id: "u", plan: "free", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "free", status: "active", ai: null } },
+  { label: "Solo Pro", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", renews_at: "2027-01-10", invoice_status: "paid", ai: null } },
+  { label: "Plus", ctx: { account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", ai: { included: 200, used: 57 } } },
+  { label: "Enterprise, restricted source", ctx: { account: { id: "u", plan: "enterprise", plan_status: "active" }, flags: { pro_reports: true }, sources: [{ id: "s", permits: ["client"] }] }, billing: { plan: "enterprise", status: "active", renews_at: "2027-06-30", invoice_status: "open", seats: { total: 25, used: 18 }, ai: { included: 2000, used: 640 } } },
+  { label: "Pro, downgraded", ctx: { account: { id: "u", plan: "pro", plan_status: "canceled" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "canceled", invoice_status: "paid", ai: null } },
+  { label: "Pro, restored after a lapse", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", restored_at: "2026-12-11T09:00:00Z", renews_at: "2027-01-11", invoice_status: "paid", ai: null } },
+  { label: "Pro, suspended", ctx: { account: { id: "u", plan: "pro", plan_status: "suspended" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "suspended", invoice_status: "uncollectible", ai: null } },
+  { label: "Pro, trial ending", ctx: { account: { id: "u", plan: "pro", plan_status: "trialing" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z", ai: null } },
+  { label: "Pro, renewal cancelled", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", cancel_at_period_end: true, period_end: "2026-12-31", invoice_status: "paid", ai: null } },
+  { label: "Pro, issued-copy allowance exhausted", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true, report_issuance: true }, grants: { issuance: true }, quota: { "issued.reports": { remaining: 0 } } }, billing: { plan: "pro", status: "active", allowance: { remaining: 0 }, ai: null } },
+  { label: "Pro, invoice status unknown", ctx: { account: { id: "u", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "pro", status: "active", invoice_status: "unrecognised", ai: null } },
+  { label: "Plus team, all seats in use, assistant over allowance", ctx: { account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true } }, billing: { plan: "plus", status: "active", renews_at: "2027-01-03", invoice_status: "paid", seats: { total: 5, used: 5 }, ai: { included: 200, used: 230 } } },
+  { label: "Plan record unreadable", ctx: { account: { id: "u", plan: "pro", plan_status: "incomplete" }, flags: { pro_reports: true } }, billing: null },
 ];
 /** Roles for the source controls (#818). Staff roles for #819 are STAFF_ROLES in admin-roles.js. */
 export const ADMIN_ROLES = ["operator", "reviewer", "ops_viewer", "member"];

@@ -323,6 +323,8 @@ Indexes: `(dedupe_key, id)` for lookups and `(state, provider)` for the open que
 
 ### Coverage summary
 
+Served by `GET /api/v1/coverage?scope=crosswalk` (`as_of`, `known_at`): counts per provider and chain, the last run's status and times, and open findings by type. It gives no provider value, provider id or run id. A provider with no run has `last_run: null` with a reason. An unreadable registry, or counts that do not reconcile, is a 503.
+
 `coverageSummary(db, { asOf, knownAt })` uses the bitemporal as-of rule of `registry.js`. For each provider that has a ledger row or a mapping by then, it counts every registry deployment valid at `asOf`:
 - **mapped:** a non-disputed mapping to the deployment or to its asset;
 - **disputed:** only disputed mappings;
@@ -332,11 +334,20 @@ Each deployment is counted exactly once per provider, in total and per CAIP-2 ch
 
 The summary also gives each provider's latest run as of then, and its open findings by type as known then. Without migration 0058 it still answers from the registry, with `store: 'unavailable'`.
 
+### The reconciliation job
+
+`runRegistryReconciliation(env, { run, sources })` (`worker/handlers/reconcile-registry.js`) runs one comparison: it asks each source for its listing, compares the listings with the registry, and calls `recordRun()`.
+
+- **Off by default.** It runs only with `RECONCILE_ENABLED=1`. A live source also needs a recorded licence and redistribution class, by the same gate as market ingestion (#162).
+- **Failures.** A source that throws, times out or sends an item the job cannot read is recorded `unavailable`. A listing with missing pages is `partial`. Neither closes anything or counts toward a delisting, and the other sources still count.
+- **No mapping changes.** Proposed mappings and delistings wait for a steward. The run's `job_runs.detail` says how many wait.
+- **Blocking.** `blockedSubjects(db)` lists the assets an open mapping conflict names. They may not be ranked until it closes.
+
 ### Limitations
 
 - The summary counts registry deployments. It does not count provider items that have no registry deployment; those are `new-candidate` findings.
 - `reconcile()`'s own per-listing coverage assigns a multichain item to its first listed chain. That view is kept in `coverage_json` as reported, and is not used for the registry-reconciled summary.
-- Nothing schedules `recordRun()` yet: it needs a cron entry from S03 and the #109 job-run id. No HTTP route serves the summary; that is #157.
+- The job is off and has no cron line and no source yet (see below).
 
 ## Compatibility and rollback
 

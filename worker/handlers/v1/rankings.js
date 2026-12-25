@@ -2,7 +2,7 @@
 // ----------------------------------------------------------------------------
 // Contract: docs/data-contracts/read-api-v1.md, "Rankings and capitalization".
 //
-//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=
+//   GET /api/v1/rankings/{cohort}                    current / ?snapshot= / ?as_of=; ?class= ?backing= ?chain=
 //   GET /api/v1/rankings/{cohort}/snapshots          published snapshots, newest first
 //   GET /api/v1/assets/{id}/capitalization           latest published cap with inputs
 //   GET /api/v1/assets/{id}/capitalization/history   one point per published snapshot
@@ -24,8 +24,12 @@
 import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
 import { parseDecimal } from '../../lib/cap-math.js';
 import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
+import { classify, CLASSES } from '../../lib/classification.js';
+import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 
+// #164: how wrapped, bridged and receipt tokens are kept from counting twice.
+const COUNTING_RULES_URL = '/methodology/#counting-once';
 const PREFIX = '/api/v1';
 const COHORTS = new Set(['fungible', 'nft', 'rwa']);
 const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
@@ -39,7 +43,7 @@ export const NFT_MEASURE_KEY = 'indicative_value';
 export const NFT_LABEL = 'Indicative (floor × eligible supply), not market cap';
 export function measureKeyFor(cohort) { return cohort === 'nft' ? NFT_MEASURE_KEY : MEASURE_KEY; }
 function measureTag(cohort) { return cohort === 'nft' ? { measure: 'indicative', label: NFT_LABEL } : {}; }
-const METHODOLOGY_URL = '/docs/data-contracts/capitalization/';
+const METHODOLOGY_URL = '/methodology/capitalization/';
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 const ms = (s) => (s == null ? null : Date.parse(s));
@@ -60,7 +64,11 @@ export async function handleV1Rankings(request, env, opts = {}) {
   const fail = (code, message) => respond(errorBody(code, message, { now, self }), { httpStatus: ERROR_CODES[code] });
   if (request.method !== 'GET' && request.method !== 'HEAD') return fail('method_not_allowed', 'read-only API');
   const db = env.HEALTH_DB;
-  const ctx = { db, url, now, self, request, fail, opts, withheld: new Set(opts.withheldFields || []) };
+  const pins = opts.currentSnapshotId ? { ok: true, map: opts.currentSnapshotId } : rollbackPins(env);
+  // An operator set a rollback this Worker cannot read. Serving the newest
+  // snapshot would undo that rollback in silence.
+  if (!pins.ok) return fail('registry_unavailable', 'the current snapshot is not selected; this is not an empty ranking');
+  const ctx = { db, url, now, self, request, fail, opts, pins: pins.map, withheld: new Set(opts.withheldFields || []) };
   try {
     if (!db) throw new Error('no database binding');
     await db.prepare('SELECT 1 FROM rank_snapshots LIMIT 1').first();
@@ -79,6 +87,23 @@ export async function handleV1Rankings(request, env, opts = {}) {
 // Snapshot lookup
 // ---------------------------------------------------------------------------
 
+/**
+ * The rollback setting (#170): RANKING_CURRENT_SNAPSHOTS, a JSON object
+ * { "<cohort>": "<snapshot_id>" }. Unset means "the newest". Anything that is
+ * not such an object, or names an unknown cohort, is { ok: false }.
+ */
+export function rollbackPins(env) {
+  const raw = env?.RANKING_CURRENT_SNAPSHOTS;
+  if (raw == null || String(raw).trim() === '') return { ok: true, map: {} };
+  try {
+    const v = JSON.parse(raw);
+    const ok = v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([c, id]) => COHORTS.has(c) && typeof id === 'string' && id.trim() !== '');
+    if (ok) return { ok: true, map: { ...v } };
+  } catch { /* reported below */ }
+  console.error('[v1 rankings] RANKING_CURRENT_SNAPSHOTS is not { cohort: snapshot_id }; no current ranking is served');
+  return { ok: false };
+}
+
 const header = (db, id) => db.prepare(`SELECT * FROM rank_snapshots WHERE snapshot_id = ? AND status IN ${PUBLIC_STATUSES}`).bind(id).first();
 
 async function snapshotFor(ctx, cohort) {
@@ -89,7 +114,7 @@ async function snapshotFor(ctx, cohort) {
   }
   // Rollback alias (#170): a configured snapshot id for the current read,
   // e.g. the last cohort size that met its gates. Never alters a snapshot.
-  const pinned = ctx.opts.currentSnapshotId?.[cohort];
+  const pinned = ctx.pins[cohort];
   if (pinned && !q.get('as_of') && !q.get('known_at')) {
     const h = await header(ctx.db, pinned);
     return h && h.cohort_id === cohort ? { h, addressed: false, pinned: true } : { none: true };
@@ -142,6 +167,7 @@ function snapshotMeta(h, prev) {
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
     corrections_policy_url: CORRECTIONS_POLICY_URL,
+    counting_rules_url: COUNTING_RULES_URL,
   };
 }
 
@@ -187,7 +213,64 @@ async function citedObservations(db, rows) {
   return out;
 }
 
-function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
+// #217: the registry's ticker, display name and primary class for each row, so
+// a reader of the ranking can name a subject without one request per row. Same
+// rules as the directory (assets.js namesAt / classify), read at the snapshot's
+// own time with its publication as the knowledge cutoff: a name recorded later
+// does not change an earlier snapshot's body. One statement per table whatever
+// the page size. Null with a reason when nothing is recorded, when the
+// registry tables are absent, or under a source licence.
+const DISPLAY_FIELDS = Object.freeze(['ticker', 'display_name', 'class']);
+async function displayFields(ctx, h) {
+  const read = async (table, where, order) => {
+    const { results } = await ctx.db.prepare(
+      `SELECT * FROM ${table} WHERE subject_id IN (SELECT subject_id FROM rank_snapshot_rows WHERE snapshot_id = ?)
+          AND ${where}${R.AS_OF_SQL} ORDER BY subject_id, ${order}`,
+    ).bind(h.snapshot_id, ...R.asOfBinds(ms(h.snapshot_at), ms(h.published_at))).all();
+    const by = new Map();
+    for (const r of results) { if (!by.has(r.subject_id)) by.set(r.subject_id, []); by.get(r.subject_id).push(r); }
+    return by;
+  };
+  let names, labels;
+  try {
+    [names, labels] = await Promise.all([
+      read('registry_names', "state <> 'disputed' AND ", 'recorded_at DESC, id DESC'),
+      read('registry_labels', '', 'id'),
+    ]);
+  } catch (e) {
+    if (!/no such table/i.test(String(e?.message || e))) throw e;
+    names = labels = null;
+  }
+  return (subjectId) => {
+    const name = (kind) => names?.get(subjectId)?.find((r) => r.name_kind === kind)?.value ?? null;
+    const out = { ticker: name('ticker'), display_name: name('display_name'), class: labels ? classify(labels.get(subjectId) || []).primary : null };
+    const nulls = {};
+    for (const f of DISPLAY_FIELDS) {
+      if (ctx.withheld.has(f)) { out[f] = null; nulls[f] = 'licence'; }
+      else if (out[f] == null) nulls[f] = names ? 'not-recorded' : 'not-available';
+    }
+    return { ...out, null_reasons: nulls };
+  };
+}
+
+// #172: executed sales and bid depth beside a collection's indicative value,
+// as its snapshot stored them (nftEvidence in cohort-transforms.js). Each says
+// its source and time, or why it is missing. A licence hides every figure and
+// the status that would give a zero away.
+const NFT_PARTS = Object.freeze({ executed_sales: 'sales', bid_depth: 'bids' });
+function nftParts(ctx, inputs, cohort) {
+  if (cohort !== 'nft') return {};
+  const out = {};
+  for (const [field, kind] of Object.entries(NFT_PARTS)) {
+    const v = inputs.nft?.[field];
+    if (!v) out[field] = { status: 'unavailable', reason: 'not-recorded', observed_at: null, source_id: null };
+    else if (ctx.withheld.has(field) || inputs.licence?.[kind] === 'restricted') out[field] = { status: 'withheld', reason: 'licence', observed_at: v.observed_at ?? null, source_id: v.source_id ?? null };
+    else out[field] = v;
+  }
+  return out;
+}
+
+function rowOut(r, { ctx, tieValues, prevRanks, cohort, cited, display }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
   const src = (kind) => {
     const o = inputs[`${kind}_obs_id`] ? cited?.[kind].get(inputs[`${kind}_obs_id`]) : null;
@@ -196,12 +279,14 @@ function rowOut(r, { tieValues, prevRanks, cohort, cited }) {
   return {
     subject: { subject_type: r.subject_type, subject_id: r.subject_id },
     canonical_path: safePath(r.subject_id),
+    ...display(r.subject_id),
     rank: r.rank ?? null,
     rank_status: r.row_status,
     tie: r.rank != null && (tieValues.get(r.cap_value) || 0) > 1,
     previous_rank: prevRanks.has(r.subject_id) ? prevRanks.get(r.subject_id) : null,
     reason: r.reason ?? null,
     [measureKeyFor(cohort)]: capFields(r, cohort),
+    ...nftParts(ctx, inputs, cohort),
     inputs: {
       price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
       ...src('price'), ...src('supply'), ...src('fx'),
@@ -221,6 +306,44 @@ async function loadRows(db, h) {
   return results;
 }
 
+// Row filters (#166, #170). A filter selects rows; it never changes a rank,
+// which stays the rank in the whole cohort.
+const BACKINGS = CLASSES.stablecoin.sub_labels;
+const CHAIN_RE = /^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+function filtersOf(q) {
+  const f = { class: q.get('class'), backing: q.get('backing'), chain: q.get('chain') };
+  if (f.class && !Object.hasOwn(CLASSES, f.class)) return { error: 'unknown class' };
+  if (f.backing && !BACKINGS.includes(f.backing)) return { error: `backing must be one of ${BACKINGS.join(', ')}` };
+  if (f.backing && f.class && f.class !== 'stablecoin') return { error: 'backing applies to class stablecoin only' };
+  if (f.chain && !CHAIN_RE.test(f.chain)) return { error: 'chain must be CAIP-2, e.g. eip155:1' };
+  return { f: f.class || f.backing || f.chain ? f : null };
+}
+
+/**
+ * The subjects that pass the filters, from the registry as of the snapshot's
+ * time and as known at its publication. Both are fixed per snapshot, so a
+ * label recorded later does not change a snapshot-addressed page.
+ */
+async function filteredSubjects(db, h, f) {
+  const b = R.asOfBinds(ms(h.snapshot_at), ms(h.published_at));
+  let keep = null;
+  const and = (ids) => { keep = keep ? new Set([...keep].filter((x) => ids.has(x))) : ids; };
+  if (f.class || f.backing) {
+    const { results } = await db.prepare(`SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`).bind(...b).all();
+    const by = new Map();
+    for (const l of results) { if (!by.has(l.subject_id)) by.set(l.subject_id, []); by.get(l.subject_id).push(l); }
+    const want = f.class || 'stablecoin';
+    and(new Set([...by].filter(([, ls]) => classify(ls).primary === want
+      && (!f.backing || ls.some((l) => l.label === 'stablecoin' && l.sub_label === f.backing && l.state !== 'disputed'))).map(([id]) => id)));
+  }
+  if (f.chain) {
+    const { results } = await db.prepare(`SELECT DISTINCT asset_id FROM registry_deployments
+      WHERE provisional = 0 AND status <> 'withdrawn' AND chain_namespace || ':' || chain_reference = ? AND ${R.AS_OF_SQL}`).bind(f.chain, ...b).all();
+    and(new Set(results.map((r) => r.asset_id)));
+  }
+  return keep;
+}
+
 async function rankings(ctx, cohort) {
   if (!COHORTS.has(cohort)) return ctx.fail('not_found', `unknown cohort ${cohort}`);
   const q = ctx.url.searchParams;
@@ -228,6 +351,8 @@ async function rankings(ctx, cohort) {
   for (const i of include) if (!['withheld', 'excluded', 'pending', 'tombstoned', 'all'].includes(i)) return ctx.fail('invalid_parameter', `unknown include ${i}`);
   const limit = q.get('limit') == null ? DEFAULT_LIMIT : Number(q.get('limit'));
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) return ctx.fail('invalid_parameter', `limit must be 1–${MAX_LIMIT}`);
+  const flt = filtersOf(q);
+  if (flt.error) return ctx.fail('invalid_parameter', flt.error);
   let after = -1;
   if (q.get('cursor')) {
     const c = decodeCursor(q.get('cursor'));
@@ -253,7 +378,8 @@ async function rankings(ctx, cohort) {
   const tieValues = new Map();
   for (const r of all) if (r.rank != null) tieValues.set(r.cap_value, (tieValues.get(r.cap_value) || 0) + 1);
   const wanted = include.has('all') ? null : new Set(['ranked', ...include]);
-  const rows = all.filter((r) => !wanted || wanted.has(r.row_status)).map((r, i) => ({ i, r }));
+  const passing = flt.f ? await filteredSubjects(ctx.db, h, flt.f) : null;
+  const rows = all.filter((r) => (!wanted || wanted.has(r.row_status)) && (!passing || passing.has(r.subject_id))).map((r, i) => ({ i, r }));
   const page = rows.filter((x) => x.i > after).slice(0, limit);
   const more = page.length && rows.some((x) => x.i > page[page.length - 1].i);
   const nextQ = new URLSearchParams(q);
@@ -268,11 +394,13 @@ async function rankings(ctx, cohort) {
   const stale = !sel.addressed && Number.isFinite(budget) && age > budget;
   const status = all.length === 0 ? 'empty' : stale ? 'stale' : withheldCount ? 'partial' : 'populated';
   const cited = await citedObservations(ctx.db, page.map((x) => x.r));
+  const display = await displayFields(ctx, h);
   const meta = snapshotMeta(h, prev);
   meta.current_alias = sel.pinned ? 'pinned' : sel.addressed ? null : 'latest';
+  if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited })), status,
+    data: page.map((x) => rowOut(x.r, { ctx, tieValues, prevRanks, cohort, cited, display })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
@@ -316,8 +444,11 @@ async function coverageRows(db, snapshotId) {
   return results.length ? results : null;
 }
 
+// `name` is always one of this file's own table names, never request input.
+// LIMIT 0 reads no row; asking sqlite_master reads the whole schema (#157).
 async function tableExists(db, name) {
-  return !!(await db.prepare("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = ?").bind(name).first());
+  try { await db.prepare(`SELECT 1 FROM ${name} LIMIT 0`).first(); return true; }
+  catch (e) { if (/no such table/i.test(String(e && e.message))) return false; throw e; }
 }
 
 async function obsRow(db, table, id) {
@@ -350,17 +481,18 @@ function cmpDec(a, b) {
   return x < y ? -1 : x > y ? 1 : 0;
 }
 
-// Every supply definition/source on record as of the snapshot, the latest per
+// Every supply definition/source on record as of the snapshot and as known when
+// it was published (the cutoff its rows were built with), the latest per
 // (definition, source), and the spread between the smallest and largest in
 // basis points of the smallest (floor). Lists alternatives; never picks one.
-async function divergence(db, subjectId, atMs) {
+async function divergence(db, subjectId, atMs, knownMs) {
   if (!(await tableExists(db, 'supply_observations'))) return null;
   const { results } = await db.prepare(
     `SELECT o.* FROM supply_observations o WHERE o.subject_id = ? AND o.observed_at <= ? AND o.ingested_at <= ?
         AND o.amount_base IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM supply_observations r WHERE r.supersedes = o.obs_id AND r.ingested_at <= ?)
       ORDER BY o.definition, o.source_id, o.observed_at DESC, o.ingested_at DESC`,
-  ).bind(subjectId, atMs, atMs, atMs).all();
+  ).bind(subjectId, atMs, knownMs, knownMs).all();
   const seen = new Set(), latest = [];
   for (const r of results) { const k = `${r.definition}|${r.source_id}`; if (!seen.has(k)) { seen.add(k); latest.push(r); } }
   if (latest.length < 2) return { alternatives: latest.length, entries: latest.map((r) => entry(r)), spread_bps: null };
@@ -397,7 +529,7 @@ async function capRowFor(ctx, subjectId, cohort) {
   // A rollback alias (#170) also selects the snapshot of the default read, so
   // the capitalization read serves the same snapshot as the rankings read; a
   // subject outside the pinned cohort reads as not in that snapshot.
-  if (q.get('snapshot') || q.get('as_of') || q.get('known_at') || ctx.opts.currentSnapshotId?.[cohort]) {
+  if (q.get('snapshot') || q.get('as_of') || q.get('known_at') || ctx.pins[cohort]) {
     const sel = await snapshotFor(ctx, cohort);
     if (sel.bad) return { bad: true };
     if (sel.missing) return { missing: true };
@@ -444,7 +576,7 @@ async function capitalization(ctx, raw) {
     obsRow(ctx.db, 'fx_observations', inputs.fx_obs_id),
   ]);
   const atMs = ms(r.snapshot_at);
-  const div = await divergence(ctx.db, p.id, atMs);
+  const div = await divergence(ctx.db, p.id, atMs, ms(r.published_at));
   const cap = capFields(r, cohort);
   if (ctx.withheld.has(measureKeyFor(cohort))) { cap.value = null; cap.reason = 'licence'; }
   const detailStatus = r.row_status !== 'ranked' ? 'withheld'
@@ -461,6 +593,7 @@ async function capitalization(ctx, raw) {
     price: summary(ctx, 'price', price, lic.price),
     supply: summary(ctx, 'supply', supply, lic.supply),
     fx: summary(ctx, 'fx', fx, lic.fx),
+    ...nftParts(ctx, inputs, cohort),
     staleness: {
       max_observation_age_s: r.max_observation_age_s,
       price_age_s: price ? Math.floor((atMs - price.observed_at) / 1000) : null,
@@ -469,6 +602,7 @@ async function capitalization(ctx, raw) {
     source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
     divergent_definitions: div,
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
+    netting_status: inputs.netting_status ?? null, netting_reason: inputs.netting_reason ?? null,
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
     fully_diluted_valuation: fdv,

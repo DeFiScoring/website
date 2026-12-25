@@ -9,12 +9,11 @@
  * A challenge is only issued for an action the caller is permitted to take
  * on that resource, so step-up never reveals more than the permission check.
  * The grant id is then sent with the mutation (`step_up_grant` in the body or
- * the `x-step-up-grant` header). Route wiring in worker/index.js is deferred
- * through #200; test/step-up.mjs calls the handlers directly.
+ * the `x-step-up-grant` header). The console flow is assets/js/admin-step-up.js.
  */
 
 import { requirePrincipal, checkActions } from "../../lib/admin.js";
-import { issueChallenge, verifyChallenge, cancelChallenge, StepUpError, STEP_UP_POLICY, canonical } from "../../lib/step-up.js";
+import { issueChallenge, verifyChallenge, cancelChallenge, describeChange, StepUpError, STEP_UP_POLICY, canonical } from "../../lib/step-up.js";
 import { bootstrapEligibility, BOOTSTRAP_ACTION, BOOTSTRAP_PAYLOAD, bootstrapResource } from "../../lib/owner.js";
 
 function json(data, status = 200) {
@@ -53,7 +52,8 @@ export async function handleAdminStepUpChallenge(request, env) {
     const c = await issueChallenge(env, {
       principal: auth.user, action, resource,
       payload: payloadIn,
-      summary: typeof body.summary === "string" ? body.summary : action,
+      // What the person signs names the change the digest covers, not what the page says it is.
+      summary: describeChange(action, resource, payloadIn) ?? (typeof body.summary === "string" ? body.summary : action),
     });
     return json({ success: true, challenge_id: c.challengeId, statement: c.statement, payload_digest: c.digest,
       method: c.method, expires_at: c.expiresAt }, 201);

@@ -15,6 +15,7 @@
 //   - no new copy claims accuracy, a guarantee or a prediction.
 import fs from "node:fs";
 import path from "node:path";
+import { resolvePublished } from "./lib/published-url.mjs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -74,6 +75,25 @@ check("rating older than its snapshot (>24h) is flagged", /Older than snapshot/.
 const evil = C.html({ ...rated, asset_id: 'ast_"><img src=x>', model_version: "<script>" }, { name: "<b>N</b>" });
 check("escapes names, ids and model text", ["<img", "<script", "<b>N"].every((markup) => !evil.includes(markup)) && evil.includes("&lt;script&gt;") && /ast_%22%3E%3Cimg/.test(evil), evil);
 
+// #525: a critical condition travels with the citation in every rating state.
+{
+  const cc = { state: "active", codes: ["confirmed_exploit", "broken_backing"], as_of: "2026-12-01T00:00:00Z", text: "critical condition recorded: confirmed_exploit, broken_backing" };
+  for (const [name, r] of [["rated", rated], ["withheld", wh], ["partially assessed", pa]]) {
+    const x = { ...r, critical_condition: cc }, h = C.html(x);
+    check(`#525: ${name} citation names the condition in the text and outside <details>, whatever the rating`,
+      C.text(x).includes("; critical condition recorded: confirmed exploit, broken backing; ") &&
+      /<\/details> <strong class="defi-cite__condition" data-critical-condition="confirmed_exploit broken_backing">Critical condition recorded: confirmed exploit, broken backing<\/strong>/.test(h), h);
+  }
+  check("#525: a condition past its review date says so", /broken backing \(review overdue\)/.test(C.text({ ...rated, critical_condition: { ...cc, state: "review_overdue" } })));
+  const none = { ...rated, critical_condition: { state: "none_recorded", codes: [], text: "no critical condition recorded as of 2026-12-01" } };
+  check("#525: absence is quoted with its date, with no badge and never as safety",
+    C.text(none).includes("; no critical condition recorded as of 2026-12-01; ") && !/data-critical-condition/.test(C.html(none)) && !/\bsafe\b/i.test(C.html(none) + C.text(none)), C.text(none));
+  check("#525: a record without the field makes no statement about conditions", !/condition/i.test(C.text(rated) + C.html(rated)));
+  check("#525: condition codes are escaped", !C.html({ ...rated, critical_condition: { state: "active", codes: ['"><img src=x>'], text: "" } }).includes("<img"));
+  const pages = { "research-asset.js": /snap\.critical_condition\)/, "research-compare.js": /x\.critical_condition\)/, "research-rating.js": /ans\.snapshot\.critical_condition/, "research-source.js": /critical_condition: s\.critical_condition/ };
+  check("#525: the asset, comparison and rating pages pass the snapshot's condition to the citation", Object.entries(pages).every(([f, re]) => re.test(js(f))));
+}
+
 // ── Lint: fixtures carry citable ratings ─────────────────────────────────
 const assetFiles = fs.readdirSync(path.join(FIX, "assets")).filter((f) => f.endsWith(".json"));
 const NEED = ["snapshot_id", "as_of", "status", "horizon", "model_version", "value", "band"];
@@ -111,13 +131,11 @@ check("lint catches an uncited rating (mutation)", citable({ ...rated, model_ver
 const RENDERERS = {
   "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
   "asset-watchlist.js": "citation",
-  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
+  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
   "research-export.js": "export",
 };
-// Known gaps, each with its follow-up. dashboard-watchlist.js shows each
-// watched wallet's latest score; it is being edited in open PR #917, so its
-// citation is a follow-up after that lands.
-const KNOWN_GAPS = { "dashboard-watchlist.js": "follow-up after PR #917: as-of label and /methodology/ link on the latest-score column" };
+// Known gaps, each with its follow-up.
+const KNOWN_GAPS = {};
 // Checked and not a rating renderer: lists watched items, shows no score.
 const NOT_RENDERERS = { "watchlist.js": /\bscore\b|\/100|as_of/i };
 const cites = {
@@ -200,6 +218,15 @@ check("dashboard-score: an unreadable updated_at is 'date unavailable', not 'Inv
 const n4 = stubNode(); drawUpdatedFor(n4)({ updated_at: null }, false);
 check("dashboard-score: no score shown, no citation", n4.text === "", n4.text);
 check("dashboard-score: the breakdown rows carry the score's as-of and model for the modal", /data-factor-as-of/.test(dsSrc) && /drawFactors\(data\.factors, data\)/.test(dsSrc));
+
+// dashboard-watchlist.js: each watched wallet's latest score.
+const wlSrc = js("dashboard-watchlist.js");
+const scoredCell = new Function(`var esc = String; ${functionSource(wlSrc, "scoredCell")}; return scoredCell;`)();
+check("watched wallets: a score is dated by its own scored_at", /data-as-of="2026-12-09T12:00:00\.000Z"/.test(scoredCell({ score: 640, scored_at: "2026-12-09T12:00:00.000Z" })));
+check("watched wallets: a score without a readable date says 'date unavailable', never today's date or 'Invalid Date'",
+  [null, undefined, "garbage"].every((t) => { const h = scoredCell({ score: 640, scored_at: t }); return /date unavailable/.test(h) && noToday(h) && !/Invalid/.test(h); }));
+check("watched wallets: a wallet with no score has no as-of", !/data-as-of/.test(scoredCell({ score: null, scored_at: "2026-12-09T12:00:00.000Z" })));
+check("watched wallets: the scale is stated and links the methodology", /wallet score from 300 to 850/.test(wlSrc) && resolvePublished(root, /METHODOLOGY_URL = "([^"]+)"/.exec(wlSrc)[1])?.anchorOk);
 
 // score-breakdown.js modal citation.
 const sbBox = { window: {}, document: { addEventListener() {} } };

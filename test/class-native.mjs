@@ -224,11 +224,19 @@ const ev1 = (d) => run(d).ev;
   check("#514 the child is never better than its parent: a conflicting parent settlement makes an all-assessed child conflicting",
     NP.inheritSettlement(prof("rollup_no_proof"), { ...base, dimensions: { ...base.dimensions, settlement_finality: "conflicting" } }).factors.parent_settlement.state === "conflicting" &&
     NP.inheritSettlement({ ...prof("rollup_single") }, { ...base, dimensions: { ...base.dimensions, settlement_finality: "stale" } }).dimensions.settlement_finality === "stale");
+  check("#514 until the parent is read, its settlement is stated as not read; a readable parent then fills it",
+    prof("rollup_single").factors.parent_settlement.reason === "parent_not_read" && prof("rollup_single").dimensions.settlement_finality === "insufficient" &&
+    NP.inheritSettlement(prof("rollup_single"), base).factors.parent_settlement.state === "assessed" && NP.inheritSettlement(prof("rollup_single"), base).dimensions.settlement_finality === "assessed",
+    [prof("rollup_single").dimensions, NP.inheritSettlement(prof("rollup_single"), base).dimensions]);
   // single sequencer
   const single = prof("rollup_single");
   check("#514 single sequencer: flagged true for one operator, false for two", single.flags.single_sequencer === true && prof("rollup_no_proof").flags.single_sequencer === false);
   check("#514 single sequencer: an unknown operator list is null, never false",
     NP.evaluateNetworkProfile({ ...SYN_NETWORKS.rollup_single, facts: { ...SYN_NETWORKS.rollup_single.facts, sequencer_operators: [] } }, { as_of: NP_AS_OF }).flags.single_sequencer === null);
+  check("#514 single sequencer: a deployment on a chain with unknown operators reads null, never false", (() => {
+    const unk = NP.evaluateNetworkProfile({ ...SYN_NETWORKS.rollup_single, facts: { ...SYN_NETWORKS.rollup_single.facts, sequencer_operators: [] } }, { as_of: NP_AS_OF });
+    return NP.networkDependency(unk.network_id, { ...profiles, [unk.network_id]: unk }).single_sequencer === null && NP.networkDependency("synthetic:pos-base", profiles).single_sequencer === false;
+  })());
   const depR = NP.networkDependency(DEPLOYMENT_ON_ROLLUP.network, profiles);
   check("#514 deployment on a single-sequencer rollup: chain read to the base, flag carried, weakest state assessed",
     depR.state === "assessed" && depR.single_sequencer === true && JSON.stringify(depR.chain) === JSON.stringify(["synthetic:rollup-single", "synthetic:pos-base"]), depR);
@@ -297,6 +305,14 @@ check("card claims no probability, price view or safety", !/probability of (loss
   const halt = { kind: "halt", start: daysFrom(-30), end: new Date(Date.parse(daysFrom(-30)) + 18 * H).toISOString() };
   check("#621: a redelivered or overlapping halt report counts once",
     outageHours([halt, halt, { ...halt, end: new Date(Date.parse(halt.start) + 6 * H).toISOString() }], { from: T - 90 * 86400000, to: T }).halt_hours === 18);
+  // Owner decision 2026-12-23 (#187): an hour both halted and degraded is halted only.
+  const slow = { kind: "degraded", start: new Date(Date.parse(halt.start) - 6 * H).toISOString(), end: new Date(Date.parse(halt.start) + 24 * H).toISOString() };
+  const both = outageHours([slow, halt], { from: T - 90 * 86400000, to: T });
+  check("#187: a halt inside a degraded period counts as halted only", both.halt_hours === 18 && both.degraded_hours === 12, both);
+  const q = pos("ast_native_overlap");
+  const hid = { ...slow, start: halt.start, end: halt.end };
+  const sev = (incidents) => { const e = evaluateNative({ ...q, liveness: { ...q.liveness, incidents } }, FIXTURE_PARAMS, { as_of: AS_OF }); return [e.dimensions.find((d) => d.key === "liveness").severity, e.factors.liveness.reason_codes]; };
+  check("#187: a degraded report wholly inside a halt changes neither severity nor reasons", JSON.stringify(sev([halt, hid])) === JSON.stringify(sev([halt])), [sev([halt, hid]), sev([halt])]);
   const late = (f) => ({ ...f, as_of: daysFrom(1) });
   const p = pos("ast_native_late");
   const ev = evaluateNative({ ...p, custody: late(p.custody), consensus: late(p.consensus), liquidity: late(p.liquidity), liveness: { ...p.liveness, reviewed_as_of: daysFrom(1) } }, FIXTURE_PARAMS, { as_of: AS_OF });

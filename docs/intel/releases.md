@@ -18,7 +18,7 @@ node tools/intel/release-verify.mjs --release <envelope.json> --keys <trusted-ke
 
 `buildManifest()` reads the INT-025 admission log, which must verify, and releases an item only if all of these hold:
 
-1. its admission record is `admitted`, i.e. approved and not revoked;
+1. its admission record, rebuilt from the verified log, is `admitted`, i.e. approved and not revoked;
 2. its last approval carries the current digest and was allowed by the INT-026 reviewer gate (`gates.reviewer = allowed`);
 3. its data class is releasable (`ci-public`, `ci-internal` or `knowledge-candidate`);
 4. INT-023 usage rights still permit the release uses (default `storage`, `indexing`, `rag`) at `created_at`, so a licence withdrawn after approval excludes it;
@@ -66,12 +66,14 @@ The entries are sorted by item id. `release_id` is `rel_` plus 32 hex characters
 |---|---|
 | structure | `malformed-envelope`, `unsupported-schema` |
 | canonical bytes, when the stored bytes are given | `non-canonical` |
-| every signature is by a trusted key, not revoked at or before `created_at`, and valid | `untrusted-key`, `key-revoked`, `signature-invalid` |
+| every signature is by a trusted key, not revoked at the time of verification, and valid | `untrusted-key`, `key-revoked`, `signature-invalid` |
 | release id | `release-id-mismatch` |
 | time window, with 5 minutes of clock skew allowed | `not-yet-valid`, `expired` |
 | generation against the active release: must be higher, and `previous` must name it | `rollback`, `previous-mismatch` |
 | optional live admission check: every entry is still admitted at the same digest | `unapproved-record` |
 | optional object check: every object's bytes and size | `object-tampered` |
+
+A revoked key refuses every release it signed, including earlier ones. `created_at` is written by the signer, so it cannot show that a release predates a key's theft. After a key is revoked, publish the current content again under a new key.
 
 It returns `ok` with `release_id`, `generation` and `manifest_digest`. This covers the release side of T08 (NT-T08-b). The client side, which keeps the previous release active after a refusal, is INT-028's NT-T08-a.
 

@@ -181,6 +181,9 @@ def reserve_evidence(a):
         return {"state": "insufficient"}
     latest = max(ms(x["date"]) for x in dated)
     age = F(as_of - latest, DAY_MS)
+    newest = [x for x in dated if ms(x["date"]) == latest]
+    if age <= q(abst) and any(x.get(k) != newest[0].get(k) for x in newest for k in ("type", "period_end", "scope")):
+        return {"state": "conflicting"}
     return {"state": "stale" if age > q(abst) else "assessed", "age_days": float(age), "confidence_lowered": age > q(conf)}
 
 
@@ -245,14 +248,18 @@ def native_top_share(a):
 
 
 def outage_hours(a):
-    """Hours of the window covered by at least one halt (or degraded) report: an hour is halted once,
-    however many sources report it."""
+    """Each instant of the window has one state, the worst reported for it: halted, else degraded,
+    else neither. Hours in each state, by sweeping the segments between report boundaries."""
     lo, hi = a["from"], a["to"]
-    out = {}
-    for kind in ("halt", "degraded"):
-        iv = [(ms(i["start"]), ms(i["end"])) for i in a["incidents"] if i.get("kind") == kind]
-        out[kind + "_hours"] = float(F(union_ms(iv, lo, hi), HOUR_MS))
-    return out
+    iv = [(i.get("kind"), max(ms(i["start"]), lo), min(ms(i["end"]), hi)) for i in a["incidents"]]
+    cuts = sorted({lo, hi} | {x for _, s, e in iv if e > s for x in (s, e)})
+    spent = {"halt": 0, "degraded": 0}
+    for s, e in zip(cuts, cuts[1:]):
+        active = {k for k, s0, e0 in iv if s0 <= s and e <= e0}
+        worst = next((k for k in ("halt", "degraded") if k in active), None)
+        if worst:
+            spent[worst] += e - s
+    return {k + "_hours": float(F(v, HOUR_MS)) for k, v in spent.items()}
 
 
 def unobserved_hours(a):
@@ -417,6 +424,16 @@ def nft_holder_concentration(a):
     # Canonical record equality, not equality of counts: two distinct holders
     # can have the same count. A redelivery with reordered keys counts once.
     rows = list({json.dumps(b, sort_keys=True): b for b in a["balances"] if b is not None}.values())
+    # One holder has one balance and one treatment. Two different claims about it conflict.
+    claims = {}
+    for b in rows:
+        if b.get("holder") is not None and isinstance(b.get("count"), int) and b["count"] >= 0:
+            claims.setdefault(b["holder"], set()).add((b["count"], b.get("kind") in NFT_EXCLUDED_KINDS))
+    disputed = sum(1 for c in claims.values() if len(c) > 1)
+    if disputed:
+        return {"conflict": True, "top_share": None, "conflicting_holders": disputed}
+    rows = [{"count": n, "kind": "escrow" if out else None} for c in claims.values() for n, out in c] + [
+        b for b in rows if b.get("holder") is None]
     xs = [b["count"] for b in rows if isinstance(b.get("count"), int) and b["count"] > 0 and b.get("kind") not in NFT_EXCLUDED_KINDS]
     if not xs:
         return {"top_share": None}
@@ -518,7 +535,8 @@ def peg_features(a):
         n = len(prices)
         med = prices[n // 2] if n % 2 else (prices[n // 2 - 1] + prices[n // 2]) / 2
         usable.append((t, abs(med / ref - 1)))
-    base = {"venues": venues, "as_of": iso_ms(instants[-1]) if instants else None}
+    base = {"venues": venues, "as_of": iso_ms(instants[-1]) if instants else None,
+            "window": {"start": a["window"]["start"], "end": a["window"]["end"]}}
     empty = {"max_deviation": None, "seconds_beyond_tolerance": None, "recovery_seconds": None, "episodes": []}
     if not usable:
         return {**base, "state": "conflicting" if conflicted else "insufficient_venues", **empty}
@@ -599,12 +617,14 @@ def nav_age(a):
         stale_reason = "nav_overdue_vs_disclosed_frequency"
     conf = stale_reason is None and age > dq(lim["confidence_age_days"])
     # Two different findings on the latest date are a conflict, whatever their age.
-    state = "conflicting" if conflict else ("stale" if stale_reason else "assessed")
+    later = age < 0  # valued after the evaluation time: not known yet, so no age and no total
+    state = "conflicting" if conflict else "insufficient" if later else "stale" if stale_reason else "assessed"
+    withheld = stale_reason or ("nav_valued_after_evaluation_time" if later else "nav_conflicting" if conflict else None)
     shown = F(math.floor(age * 100 + F(1, 2)), 100)  # displayed to 2 dp, halves up
-    return {"state": state, "nav_age_days": float(shown), "stale_reason": stale_reason,
+    return {"state": state, "nav_age_days": None if later else float(shown), "stale_reason": stale_reason,
             "bound_days": float(freq + lag) if freq is not None else None, "frequency_unstated": freq is None,
-            "confidence_lowered_by_age": conf, "nav_total": None if stale_reason else a.get("nav_total"),
-            "nav_total_withheld": stale_reason}
+            "confidence_lowered_by_age": conf, "nav_total": None if withheld else a.get("nav_total"),
+            "nav_total_withheld": withheld}
 
 
 FNS = {f.__name__: f for f in [exit_cost_order_book, exit_cost_constant_product, realized_volatility, max_drawdown, max_peg_deviation,

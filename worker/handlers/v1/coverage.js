@@ -2,16 +2,19 @@
 // ----------------------------------------------------------------------------
 //   GET /api/v1/coverage?cohort=&chain=&metric=&from=&to=   series, oldest first
 //   GET /api/v1/coverage?snapshot=                          every row of one snapshot
+//   GET /api/v1/coverage?scope=crosswalk&as_of=&known_at=   provider crosswalk, per provider and chain (#154)
 // Returns null for any other path. Rows are immutable with their snapshot,
 // so a snapshot-addressed read is stamped with the snapshot's publication
 // time and is byte-identical on every fetch.
 // ----------------------------------------------------------------------------
 
-import { envelope, respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
+import { envelope, respond, errorBody, parseAsOf, ERROR_CODES } from '../../lib/read-envelope.js';
 import { coverageSeries, WORDING, CHAIN_RULE, COVERAGE_RULES_VERSION } from '../../lib/coverage.js';
+import { coverageSummary } from '../../lib/crosswalk-store.js';
+import { registryAvailable } from '../../lib/registry.js';
 
 const METRICS = new Set(['entity', 'entity_catalogued', 'cap_weighted']);
-const METHODOLOGY_URL = '/docs/data-contracts/capitalization/#coverage';
+const METHODOLOGY_URL = '/methodology/capitalization/#coverage';
 const ISO = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
 
 export async function handleV1Coverage(request, env, opts = {}) {
@@ -22,6 +25,8 @@ export async function handleV1Coverage(request, env, opts = {}) {
   const fail = (code, message) => respond(errorBody(code, message, { now, self }), { httpStatus: ERROR_CODES[code] });
   if (request.method !== 'GET' && request.method !== 'HEAD') return fail('method_not_allowed', 'read-only API');
   const q = url.searchParams;
+  if (q.get('scope') === 'crosswalk') return crosswalk({ request, db: env.HEALTH_DB, q, now, self, fail });
+  if (q.get('scope') && q.get('scope') !== 'catalogue') return fail('invalid_parameter', 'scope must be catalogue or crosswalk');
   const snapshotId = q.get('snapshot');
   const metric = q.get('metric');
   if (metric && !METRICS.has(metric)) return fail('invalid_parameter', 'metric must be entity, entity_catalogued or cap_weighted');
@@ -58,4 +63,39 @@ export async function handleV1Coverage(request, env, opts = {}) {
     coverage: { scope: 'catalogue', chain_rule: CHAIN_RULE }, self, methodologyUrl: METHODOLOGY_URL,
   });
   return respond(body, { explicitAsOf: !!header, request });
+}
+
+// Provider crosswalk coverage (#154): of the registry's deployments, how many
+// each provider's listing maps, per chain. Counts and run times only: no
+// provider value is served here, and the wording says what is counted.
+const CROSSWALK_WORDING = 'counts are of deployments in the registry, not of every contract that exists; a provider with no run has not been compared';
+
+async function crosswalk({ request, db, q, now, self, fail }) {
+  const asOf = parseAsOf(q.get('as_of'), now), knownAt = parseAsOf(q.get('known_at'), now);
+  if (!asOf.ok || !knownAt.ok) return fail('invalid_as_of', 'as_of and known_at must be ISO-8601 or unix ms');
+  const iso = (t) => (t == null ? null : new Date(t).toISOString());
+  let s;
+  try {
+    if (!db || !(await registryAvailable(db))) throw new Error('registry not readable');
+    s = await coverageSummary(db, { asOf: asOf.ms, knownAt: knownAt.ms });
+  } catch (e) {
+    console.error('[v1 coverage] crosswalk read failed:', e?.message || e);
+    return fail('registry_unavailable', 'crosswalk coverage cannot be read; this is not zero coverage');
+  }
+  if (!s.reconciles) return fail('registry_unavailable', 'crosswalk counts do not reconcile to the registry; not served');
+  const count = ({ mapped, disputed, unmapped, registry }) => ({ mapped, disputed, unmapped, registry });
+  const data = Object.entries(s.providers).map(([provider, p]) => ({
+    provider,
+    last_run: p.last_run && { status: p.last_run.status, observed_at: iso(p.last_run.observed_at), recorded_at: iso(p.last_run.recorded_at) },
+    reason: p.last_run ? null : s.store === 'available' ? 'no-run-recorded' : 'run-ledger-unavailable',
+    totals: count(p.totals),
+    by_chain: Object.entries(p.by_chain).sort(([a], [b]) => (a < b ? -1 : 1)).map(([chain, c]) => ({ chain, ...count(c) })),
+    open_findings: p.open_findings,
+  }));
+  const body = envelope({
+    data, status: data.length ? 'populated' : 'none-yet', asOf: asOf.ms, knownAt: knownAt.ms, now, policyVersion: s.version,
+    coverage: { scope: 'crosswalk', wording: CROSSWALK_WORDING, registry: s.registry }, self,
+  });
+  const fixed = (t) => t.explicit && !t.clamped;
+  return respond(body, { explicitAsOf: fixed(asOf) && fixed(knownAt), request });
 }

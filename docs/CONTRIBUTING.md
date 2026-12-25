@@ -43,8 +43,8 @@ node scripts/identity-hygiene-check.mjs --base origin/main
 
 It also runs inside the test suite, `test/identity-hygiene.mjs`:
 - The owner and identity process files are always scanned in full.
-- When `IDENTITY_HYGIENE_BASE` names a base ref, the lines added since that base are scanned too. CI sets it to the
-  merge base. Locally, run
+- When `IDENTITY_HYGIENE_BASE` names a base ref, the lines added since that base are scanned too. No CI job
+  sets it yet, so run it yourself before you open a pull request:
   `IDENTITY_HYGIENE_BASE=$(git merge-base HEAD origin/main) node --no-warnings --import ./test/lib/net-guard.mjs test/identity-hygiene.mjs`.
 
 A finding names the file, line and kind. Replace the value with a synthetic one, or ask the designated owner to review

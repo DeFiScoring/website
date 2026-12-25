@@ -9,7 +9,7 @@
 
    Modal walks 4 steps:
      1. Welcome → Sign in via SIWE (DefiAuth)
-     2. First scan → fetch /api/health-score (POST), show 300-850 number,
+     2. First scan → fetch /api/wallet-score (GET), show 300-850 number,
         confetti for >= 670.
      3. Stay protected → pre-fill HF<1.3 rule for largest borrow position;
         Pro+ users can one-click create, free users see upgrade CTA.
@@ -211,6 +211,23 @@
     bd.inert = false;
     bd.classList.add("is-open");
     focusDialogStart();
+    keepFocusThroughLoad();
+  }
+
+  // The dialog can open while later scripts are still loading (#537). If the
+  // address has a #fragment, the browser only applies it as loading finishes,
+  // and then clears focus when the target cannot take it. Put focus back once,
+  // unless something else has it by then.
+  function keepFocusThroughLoad() {
+    if (!location.hash || document.readyState === "complete") return;
+    window.addEventListener("load", function () {
+      requestAnimationFrame(function () {
+        requestAnimationFrame(function () {
+          if (!isOpen() || anotherModalOnTop()) return;
+          if (!document.activeElement || document.activeElement === document.body) focusDialogStart();
+        });
+      });
+    }, { once: true });
   }
   function closeModal() {
     var bd = document.getElementById("defi-ob-backdrop");
@@ -358,13 +375,12 @@
       return;
     }
     try {
-      var r = await api("/api/health-score", {
-        method: "POST",
-        body: JSON.stringify({ wallet: wallet }),
-      });
+      // The same read the dashboard makes (#180): one engine, one route.
+      var r = await api("/api/wallet-score?wallet=" + encodeURIComponent(wallet));
       // Some response shapes nest under .data; tolerate both.
       var score = (r && r.score) || (r && r.data && r.data.score);
-      var band = (r && (r.band || r.score_band)) || (r && r.data && r.data.band) || "—";
+      // The band's name comes from the shared table, like every other surface.
+      var band = typeof score === "number" && window.DefiBands ? window.DefiBands.forScore(score).label : (r && r.score_band) || "—";
       if (r && r.scored === false) {
         // #173: the score was withheld (no on-chain history, or no source
         // answered) — say that, not "backend unreachable", and show no number.
@@ -396,6 +412,7 @@
           '<div class="defi-ob__score-band">' +
             '<strong>' + band + '</strong>' +
             // #523: no comparative claim; nothing measures how other wallets score.
+            (r.status === "partial" ? "Some data sources did not answer, so this score is incomplete. " : "") +
             "We'll show you what moves it in a moment." +
           '</div>' +
         '</div>';
@@ -595,6 +612,10 @@
     var session = window.DefiAuth && window.DefiAuth.snapshot();
     if (session && session.isSignedIn && !session.primaryWallet) return;
     if (st.status === "complete" || st.status === "skipped") return;
+    // The audit directory and its articles are public reading pages: a first
+    // visit there is not met with a wallet prompt (#108). Someone already part
+    // way through the steps still resumes them.
+    if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
     ensureModal();
     renderStep(st.step || 1);
     openModal();

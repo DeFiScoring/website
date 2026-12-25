@@ -20,6 +20,7 @@
   var emailAvailable = false;
   var available = {};
   var signedIn = false;
+  var REMOVABLE = ["google", "email"];
 
   // Accept only app pages. In particular an auth redirect may never land on
   // an API endpoint, an external URL or a protocol-relative URL.
@@ -52,6 +53,7 @@
     status.textContent = signedIn ? "You are signed in." : "Choose a sign-in method. Use the same method each time, or link another from your account.";
     var linked = {};
     var summary = byId("account-linked");
+    REMOVABLE.forEach(function (p) { byId("account-remove-" + p).hidden = true; });
     if (signedIn) {
       linked = await auth.identityMethods().catch(function () { return {}; });
       if (!linked.success) {
@@ -60,6 +62,8 @@
       }
       var labels = [linked.wallet && "crypto wallet", linked.google && "Google", linked.email && "email"].filter(Boolean);
       summary.textContent = "Linked sign-in methods: " + labels.join(", ") + ".";
+      // The last method cannot be removed; the server refuses it as well.
+      REMOVABLE.forEach(function (p) { byId("account-remove-" + p).hidden = !linked[p] || labels.length < 2; });
     }
     verify.querySelector("button").textContent = signedIn ? "Verify and link email" : "Verify and sign in";
     wallet.hidden = signedIn && linked.wallet;
@@ -196,15 +200,45 @@
     }, "Wallet sign-in did not finish. Try again or choose another method.");
   });
 
-  byId("account-signout").addEventListener("click", function () {
-    attempt(this, async function () {
-      await auth.signOut();
-      window.DefiWallet.disconnect();
-      resetEmail();
-      email.value = "";
-      await showSession(auth.snapshot());
-      wallet.focus();
-    }, "Sign-out did not finish. Try again.");
+  function onSignOut(id, end, failed) {
+    byId(id).addEventListener("click", function () {
+      attempt(this, async function () {
+        await end();
+        window.DefiWallet.disconnect();
+        resetEmail();
+        email.value = "";
+        await showSession(auth.snapshot());
+        wallet.focus();
+      }, failed);
+    });
+  }
+  onSignOut("account-signout", auth.signOut, "Sign-out did not finish. Try again.");
+  onSignOut("account-signout-all", function () { return auth.signOut("all"); }, "Sign-out did not finish, so other devices may still be signed in. Try again.");
+
+  // Let the click paint before the question holds the page (INP).
+  function yieldToPaint() {
+    return new Promise(function (done) { requestAnimationFrame(function () { setTimeout(done, 0); }); });
+  }
+
+  REMOVABLE.forEach(function (provider) {
+    var name = provider === "google" ? "Google" : "email";
+    byId("account-remove-" + provider).addEventListener("click", async function () {
+      var button = this;
+      await yieldToPaint();
+      if (!window.confirm("Remove " + name + " as a way to sign in? Other devices signed in without a wallet will be signed out.")) return;
+      attempt(button, async function () {
+        var result = await auth.api("/api/auth/identities/" + provider, { method: "DELETE" });
+        if (!result.success) {
+          if (result.error === "recent_signin_required") error.textContent = "Sign out and sign in again, then remove " + name + " within 10 minutes.";
+          else if (result.error === "last_signin_method") error.textContent = "This is your only sign-in method. Link another one before removing it.";
+          else throw new Error("remove_failed");
+          return;
+        }
+        await showSession(auth.snapshot());
+        status.textContent = name === "email" ? "Email sign-in was removed." : "Google sign-in was removed.";
+        byId("account-signout").focus();
+      }, "That sign-in method could not be removed. Reload the page and try again.");
+    });
   });
 
   var exportLink = byId("account-export");

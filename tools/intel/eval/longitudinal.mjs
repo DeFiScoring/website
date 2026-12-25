@@ -15,9 +15,9 @@
 //                   non-determinism or an environment change, not progress)
 //   verdict         from the held-out split only: training-split tasks may
 //                   have been seen, so they never show an improvement
-//   naive           the plain before/after pass rates over each run's own
-//                   cohort, marked not comparable when the cohort changed, so
-//                   a report never passes off a cohort change as progress
+//   naive           the plain before/after pass rates over each run's scored
+//                   tasks, comparable only with equivalent cohorts and the
+//                   same scored task membership
 //
 // A run is rejected when it does not match its cohort, is incomplete, carries
 // a bad digest or was evaluated by its own operator or subject. Runs whose
@@ -26,6 +26,7 @@
 //
 // Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 
 export const CONTRACT_ID = "intel.longitudinal-eval.v1";
 export const STATUS = "provisional";
@@ -42,9 +43,10 @@ export const OUTCOMES = Object.freeze(["pass", "fail", "error", "skipped"]);
 export const SOURCE_KINDS = Object.freeze(["measured", "synthetic", "mock"]);
 export const VERDICTS = Object.freeze(["improved", "regressed", "no_significant_change", "insufficient_data", "drift_detected", "stable"]);
 export const REJECTION_CODES = Object.freeze([
-  "cohort_malformed", "cohort_digest_mismatch", "cohort_duplicate_task",
+  "cohort_malformed", "cohort_digest_mismatch", "cohort_duplicate_task", "cohort_duplicate_content",
   "run_malformed", "run_digest_mismatch", "run_cohort_mismatch", "run_unknown_task", "run_task_digest_mismatch",
   "run_duplicate_task", "run_incomplete", "evaluator_not_independent", "version_not_bumped", "subject_kind_mismatch",
+  "same_run", "run_order",
 ]);
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
@@ -55,9 +57,10 @@ const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const ACTOR = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const r4 = (x) => (x === null ? null : Number(x.toFixed(4)));
 const r6 = (x) => Number(x.toPrecision(6));
+const isScored = (outcome) => outcome === "pass" || outcome === "fail";
+const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Wilson score interval for k of n; null when n is 0. */
 export function wilson(k, n, z = Z95) {
@@ -97,6 +100,9 @@ export function checkCohort(c) {
     if (!exactKeys(t, ["task", "digest", "skill", "split"]) || !SLUG.test(t.task) || !HEX64.test(t.digest) || !SLUG.test(t.skill) || !SPLITS.includes(t.split)) return { ok: false, code: "cohort_malformed" };
   }
   if (new Set(c.tasks.map((t) => t.task)).size !== c.tasks.length) return { ok: false, code: "cohort_duplicate_task" };
+  // One content is one trial and belongs to one split. A copy under another id
+  // would count twice in the sign test, or put a held-out task in training.
+  if (new Set(c.tasks.map((t) => t.digest)).size !== c.tasks.length) return { ok: false, code: "cohort_duplicate_content" };
   if (c.digest !== sha(canon(cohortContent(c)))) return { ok: false, code: "cohort_digest_mismatch" };
   return { ok: true, code: null };
 }
@@ -120,7 +126,7 @@ export function sealRun(r) { const x = runContent({ ...r, schema: RUN_SCHEMA });
 /** Checks a run against its cohort. Returns { ok, code }. */
 export function checkRun(r, cohort) {
   const keys = ["schema", "run", "subject", "cohort", "operator", "evaluator", "source_kind", "started_at", "results", "digest"];
-  if (!exactKeys(r, keys) || r.schema !== RUN_SCHEMA || !SLUG.test(r.run) || !ISO.test(r.started_at) || !SOURCE_KINDS.includes(r.source_kind)) return { ok: false, code: "run_malformed" };
+  if (!exactKeys(r, keys) || r.schema !== RUN_SCHEMA || !SLUG.test(r.run) || !Number.isFinite(utcMs(r.started_at)) || !SOURCE_KINDS.includes(r.source_kind)) return { ok: false, code: "run_malformed" };
   if (!exactKeys(r.subject, ["kind", "id", "version"]) || !["model", "specialist"].includes(r.subject.kind) || !SLUG.test(r.subject.id) || !SLUG.test(r.subject.version)) return { ok: false, code: "run_malformed" };
   if (!exactKeys(r.cohort, ["cohort", "version", "digest"]) || !ACTOR.test(r.operator) || !ACTOR.test(r.evaluator) || !Array.isArray(r.results)) return { ok: false, code: "run_malformed" };
   for (const x of r.results) if (!exactKeys(x, ["task", "digest", "outcome"]) || !SLUG.test(x.task) || !HEX64.test(x.digest) || !OUTCOMES.includes(x.outcome)) return { ok: false, code: "run_malformed" };
@@ -149,7 +155,7 @@ function paired(tasks, A, B, opts, kind) {
   const fixedTasks = [], brokenTasks = [];
   for (const t of tasks) {
     const a = A.get(t), b = B.get(t);
-    if (!["pass", "fail"].includes(a) || !["pass", "fail"].includes(b)) { excluded++; continue; }
+    if (!isScored(a) || !isScored(b)) { excluded++; continue; }
     if (a === "pass" && b === "pass") both_pass++;
     else if (a === "fail" && b === "fail") both_fail++;
     else if (a === "fail") { fixed++; fixedTasks.push(t); } else { broken++; brokenTasks.push(t); }
@@ -173,7 +179,7 @@ function paired(tasks, A, B, opts, kind) {
 }
 
 function naiveRate(run) {
-  const scored = run.results.filter((x) => x.outcome === "pass" || x.outcome === "fail");
+  const scored = run.results.filter((x) => isScored(x.outcome));
   return rate(scored.filter((x) => x.outcome === "pass").length, scored.length);
 }
 
@@ -195,6 +201,11 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
   if (cA.cohort === cB.cohort && cA.version === cB.version && cA.digest !== cB.digest) return { ok: false, code: "version_not_bumped", which: "candidate" };
   if (baseline.subject.kind !== candidate.subject.kind || baseline.subject.id !== candidate.subject.id) return { ok: false, code: "subject_kind_mismatch", which: "candidate" };
 
+  // A run compared with itself is always "stable", and a candidate measured
+  // before its baseline shows no progress. Neither is a comparison.
+  if (baseline.digest === candidate.digest || baseline.run === candidate.run) return { ok: false, code: "same_run", which: "candidate" };
+  if (utcMs(candidate.started_at) < utcMs(baseline.started_at)) return { ok: false, code: "run_order", which: "candidate" };
+
   const kind = baseline.subject.version === candidate.subject.version ? "drift" : "improvement";
   const diff = cohortDiff(cA, cB);
   const A = new Map(baseline.results.map((x) => [x.task, x.outcome])), B = new Map(candidate.results.map((x) => [x.task, x.outcome]));
@@ -203,6 +214,9 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
   const skills = [...new Set(diff.common.map((t) => meta.get(t).skill))].sort();
   const bySkill = Object.fromEntries(skills.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).skill === s && meta.get(t).split === "heldout"), A, B, opts, kind)]));
   const nA = naiveRate(baseline), nB = naiveRate(candidate);
+  const comparable = diff.same && diff.common.every((task) => isScored(A.get(task)) === isScored(B.get(task)));
+  const naiveNote = !diff.same ? "cohorts differ; not evidence of improvement" : comparable
+    ? "same scored tasks" : "scored tasks differ. Use the paired result.";
   const notQualifying = [];
   for (const [w, r] of [["baseline", baseline], ["candidate", candidate]]) if (r.source_kind !== "measured") notQualifying.push(`${w}_${r.source_kind}`);
 
@@ -219,9 +233,9 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
     splits: bySplit,
     by_skill: { exploratory: true, note: "per-skill p-values are not corrected for multiple comparisons", skills: bySkill },
     naive: {
-      comparable: diff.same,
-      baseline: nA, candidate: nB, delta: nA.rate === null || nB.rate === null ? null : r4(nB.rate - nA.rate),
-      note: diff.same ? "same cohort; equals the unpaired rate change" : "cohorts differ; not evidence of improvement",
+      comparable,
+      baseline: nA, candidate: nB, delta: nA.n && nB.n ? r4(nB.k / nB.n - nA.k / nA.n) : null,
+      note: naiveNote,
     },
     qualifying: notQualifying.length === 0,
     not_qualifying_reasons: notQualifying,
@@ -247,7 +261,11 @@ export function reproduce(report, baseline, candidate, { cohorts } = {}) {
  * each report says so.
  */
 export function series(runs, { cohorts, ...options } = {}) {
-  const ordered = [...runs].sort((a, b) => (a.started_at === b.started_at ? (a.run < b.run ? -1 : 1) : a.started_at < b.started_at ? -1 : 1));
+  const ordered = runs.map((r) => {
+    const time = utcMs(r.started_at);
+    return { r, time: Number.isFinite(time) ? time : Infinity };
+  }).sort((a, b) => ascending(a.time, b.time) || ascending(a.r.run, b.r.run) || ascending(a.r.digest, b.r.digest))
+    .map(({ r }) => r);
   const steps = [];
   for (let i = 1; i < ordered.length; i++) {
     const prev = compare(ordered[i - 1], ordered[i], { cohorts, ...options });
@@ -277,6 +295,8 @@ export function describe() {
       interval: `Wilson score, z = ${Z95} (same as INT-064)`,
       test: "exact two-sided sign test on fixed vs broken tasks",
       verdict_split: "heldout",
+      naive_comparability: "equivalent cohorts and identical scored task membership",
+      series_order: "UTC instant, then run ID and digest",
       kinds: { improvement: "subject versions differ", drift: "same subject version re-run" },
     },
     defaults: DEFAULTS,

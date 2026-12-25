@@ -24,7 +24,7 @@
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   // Symbol per band, so a band never depends on colour alone.
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
-  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable" };
+  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable", not_listed: "Not in this list" };
   // Abstention codes (#178) in words.
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
@@ -47,17 +47,10 @@
   function shortId(id) { return id ? id.slice(0, 8) + "…" + id.slice(-4) : ""; }
   // Decimal strings are grouped as text, never parsed into a float: a
   // capitalization is shown exactly as published.
-  function groupDigits(dec) {
-    var s = String(dec), parts = s.split("."), int = parts[0], out = "";
-    while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return int + out + (parts[1] ? "." + parts[1] : "");
-  }
-  function pct(frac) {
-    var n = Number(frac);
-    return isFinite(n) ? (Math.round(n * 1000) / 10) + "%" : null;
-  }
+  var fmt = window.DefiTable.fmt; // the one formatter per quantity (#535)
   function detailHref(row, snap) {
-    return "/research/asset/?id=" + encodeURIComponent(row.asset_id) + "&as_of=" + encodeURIComponent(day(snap.as_of));
+    // From the live current list, open the asset as it is now: its rating can be newer than the ranking.
+    return "/research/asset/?id=" + encodeURIComponent(row.asset_id) + (snap.current ? "" : "&as_of=" + encodeURIComponent(day(snap.as_of)));
   }
 
   // ---- URL state ----------------------------------------------------------
@@ -76,21 +69,27 @@
     });
     var url = location.pathname + (p.toString() ? "?" + p.toString() : "");
     history[push ? "pushState" : "replaceState"](null, "", url);
+    remember();
     view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
   }
 
   // ---- Rendering ------------------------------------------------------------
   function strip(ans) {
     var s = ans.snapshot, c = s.coverage || {};
-    var el = $("rs-strip");
+    var el = $("rs-strip"), rated = c.entities_rated != null;
     var item = function (k, v) { return "<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"; };
     el.innerHTML =
       item("Snapshot", '<time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time> <span class=\"rs-sub rs-id\">" + esc(s.id) + "</span>") +
       item("Universe", esc(s.universe_count) + " assets ranked<span class=\"rs-sub\">" + esc(s.universe_note || "") + "</span>") +
-      item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(pct(c.cap_weighted) || "n/a") +
+      item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(fmt(c.cap_weighted, "percent") || "n/a") +
         " of cohort capitalization<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
       item("Ties", esc(s.tie_policy || "") + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
       item("Model", '<span class="rs-id">' + esc(s.model_version) + "</span>");
+    // The read API's ranking carries no ratings: show what the ranking covers.
+    if (!rated) {
+      el.children[2].querySelector("dd").textContent = c.note || "Not recorded";
+      el.children[4].querySelector("dd").textContent = "Ratings are not part of this list";
+    }
     el.hidden = false;
   }
 
@@ -101,14 +100,21 @@
         detail: "These are invented assets and figures from fixture " + s.id + ", not market data. Nothing here is a live rating.",
         rely: "The layout, labels and states are the ones live data will use." }));
     }
-    if (!ans.latest) {
+    if (ans.newer_than_current) {
+      out.push('<div class="rs-historical" data-banner="set-back"><strong>Earlier snapshot in use.</strong> A snapshot dated ' + esc(ans.newer_than_current) +
+        ' was published, and the current list has been set back to this one. <a href="' + esc(hrefWith({ as_of: ans.newer_than_current, page: null })) + '">View the later snapshot</a></div>');
+    }
+    if (!ans.latest && ans.current && day(s.as_of) > ans.current) {
+      out.push('<div class="rs-historical" data-banner="not-current"><strong>Not the current snapshot.</strong> It is dated <time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) +
+        "</time>, and the current list has been set back to an earlier one. " + '<a href="' + esc(hrefWith({ as_of: null, page: null })) + '">Go to the current snapshot</a></div>');
+    } else if (!ans.latest) {
       // Not a degraded state: a deliberate view of the past. No "latest" wording.
       out.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> dated <time datetime="' + esc(s.as_of) + '">' +
         esc(day(s.as_of)) + "</time>" + (ans.requested_as_of ? ", the one in force on " + esc(ans.requested_as_of) : "") + ". Ranks and ratings are as published on that date. " +
         '<a href="' + esc(hrefWith({ as_of: null, page: null })) + '">Go to the most recent snapshot</a></div>');
-    } else if (!ans.demo && S.freshness(s.as_of, Date.now(), (s.freshness_budget_hours || 0) * 3600e3) === "stale") {
-      out.push(S.block("stale", { title: "Snapshot", since: s.as_of,
-        missing: "No newer snapshot was published within " + s.freshness_budget_hours + " hours",
+    } else if (!ans.demo && ans.status === "stale") {
+      // The API holds the freshness budget; without its verdict the date stands alone.
+      out.push(S.block("stale", { title: "Snapshot", since: s.as_of, missing: "No newer snapshot has been published in time",
         rely: "Every figure below is as of " + day(s.as_of) + "." }));
     }
     var c = s.coverage || {};
@@ -118,6 +124,7 @@
         missing: (c.entities_total - c.entities_rated) + " of " + c.entities_total + " assets have no overall rating",
         rely: "Those assets stay listed with the reason; ranks by capitalization are unaffected." }));
     }
+    (ans.notices || []).forEach(function (n) { out.push(S.block("partial", n)); });
     (s.corrections || []).forEach(function (k) {
       out.push('<p class="rs-sub">Correction ' + esc(k.date) + ": " + esc(k.note) + "</p>");
     });
@@ -133,39 +140,37 @@
 
   function rankCell(r) {
     if (r.rank == null) {
-      return '<td class="num" data-label="Rank">' + S.badge("insufficient", { text: "Unranked" }) +
-        '<span class="rs-reason">' + esc(REASON[r.rank_reason] || r.rank_reason || "No capitalization") + "</span></td>";
+      return S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[r.rank_reason] || r.rank_reason || "No capitalization") + "</span>";
     }
-    return '<td class="num" data-label="Rank" data-value="' + esc(r.rank) + '">' + esc(r.rank) +
-      (r.rank_status === "tied" ? '<span class="rs-reason">tied</span>' : "") + "</td>";
+    return esc(r.rank) + (r.rank_status === "tied" ? '<span class="rs-reason">tied</span>' : "");
   }
 
+  var measure = null; // set when the cohort is not ordered by capitalization (#172)
   function capCell(r) {
-    if (r.cap_usd == null) return '<td class="num" data-label="Circulating cap">' + S.badge("unavailable", { text: "No value" }) + "</td>";
-    var stale = r.cap_status === "stale";
-    return '<td class="num" data-label="Circulating cap">$' + esc(groupDigits(r.cap_usd)) +
-      '<span class="rs-sub">as of <time datetime="' + esc(r.cap_as_of) + '">' + esc(day(r.cap_as_of)) + "</time></span>" +
-      (stale ? S.badge("stale") : "") + "</td>";
+    if (r.cap_usd == null) return S.badge("unavailable", { text: "No value" });
+    return (measure ? '<span class="rs-sub" data-indicative>' + esc(measure.note) + "</span>" : "") + esc(fmt(r.cap_usd, "usd")) + '<span class="rs-sub">as of <time datetime="' + esc(r.cap_as_of) + '">' + esc(day(r.cap_as_of)) + "</time></span>" +
+      (r.cap_status === "stale" ? S.badge("stale") : "");
   }
 
   // The one way a rating is cited (#220): subject, value or reason, band,
   // as-of, model and a link to the rating as published.
-  function cite(assetId, g, name, snapAsOf) {
+  function cite(assetId, g, name, snapAsOf, condition) {
+    if (g.status === "not_listed") return ""; // no rating here to cite
     return window.DefiCitation ? window.DefiCitation.html({ subject_type: "asset", asset_id: assetId, snapshot_id: g.snapshot_id, value: g.value,
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
-      snapshot_as_of: snapAsOf }, { name: name }) : "";
+      snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
   }
   function ratingCell(r, snap) {
     var g = r.rating || {};
-    var dated = cite(r.asset_id, g, r.name, snap.as_of);
+    var dated = cite(r.asset_id, g, r.name, snap.as_of, r.critical_condition);
     var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";
-      return '<td data-label="Risk severity">' + S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : "Not scored" }) +
-        '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated + link + "</td>";
+      return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : g.status === "not_listed" ? "Not in this list" : "Not scored" }) +
+        '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated + link;
     }
-    return '<td data-label="Risk severity" data-value="' + esc(g.value) + '"><span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub">/100, higher = more risk</span>' +
-      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span>" + dated + link + "</td>";
+    return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub">/100, higher = more risk</span>' +
+      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span>" + dated + link;
   }
 
   function secondary(r) {
@@ -173,49 +178,49 @@
     return {
       classes: r.classes.join(", "),
       confidence: CONF[g.confidence] || g.confidence || "n/a",
-      coverage: pct(g.coverage) || "n/a",
+      coverage: fmt(g.coverage, "percent") || "n/a",
       status: STATUS_LABEL[g.status] || g.status,
     };
   }
 
-  var SORTABLE = { rank: "number", name: "text", severity: "number" };
-  function header(label, key, sort, extraCls) {
-    var cls = extraCls ? ' class="' + extraCls + '"' : "";
-    if (!SORTABLE[key]) return '<th scope="col"' + cls + ">" + label + "</th>";
-    var active = sort === key ? "ascending" : sort === "-" + key ? "descending" : null;
-    return '<th scope="col"' + cls + ' data-sort="' + SORTABLE[key] + '" data-key="' + key + '"' + (active ? ' aria-sort="' + active + '"' : "") +
-      '><button type="button" class="rs-sort">' + label + "</button></th>";
+  function assetCell(r, s, shared) {
+    var x = secondary(r);
+    return '<a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" + pickBox(r) +
+      '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") +
+      (shared ? '<span class="rs-dup">Ticker ' + esc(r.symbol) + " is shared by another asset; identifiers differ</span>" : "") +
+      '<details class="rs-more"><summary>More<span class="defi-sr-only"> about ' + esc(r.name) + "</span></summary><dl>" +
+      "<dt>Classes</dt><dd>" + esc(x.classes) + "</dd><dt>Confidence</dt><dd>" + esc(x.confidence) + "</dd><dt>Coverage</dt><dd>" + esc(x.coverage) +
+      "</dd><dt>Status</dt><dd>" + esc(x.status) + "</dd><dt>Identifier</dt><dd class=\"rs-id\">" + esc(r.asset_id) + "</dd></dl></details>";
   }
 
+  // Through the shared table (#535). This is one page of a larger answer, so
+  // nothing is ordered here: rank, name and severity ask the source to sort.
+  function sortBy(key, dir) {
+    return go({ sort: (dir === "descending" ? "-" : "") + key, page: 1 });
+  }
   function table(ans, q) {
-    var s = ans.snapshot, sort = q.sort || "rank";
-    var dupes = {};
+    var s = ans.snapshot, sort = q.sort || "rank", dupes = {};
+    measure = ans.measure || null;
     ans.rows.forEach(function (r) { dupes[r.symbol] = (dupes[r.symbol] || 0) + 1; });
+    dupes[""] = 0; // no recorded ticker is not a shared ticker
     var cohortLabel = (ans.cohorts.filter(function (c) { return c.id === s.cohort; })[0] || {}).label || s.cohort;
-    var h = ['<table class="rs-table" id="rs-table"><caption>' + esc(cohortLabel) + " ranked by circulating capitalization · snapshot " +
-      esc(day(s.as_of)) + " · universe of " + esc(s.universe_count) + " assets · showing " + ans.rows.length + " of " + ans.total +
-      (ans.total < ans.unfiltered ? " matching" : "") + "</caption><thead><tr>",
-      header("Rank", "rank", sort), header("Asset", "name", sort), header("Classes", "classes", sort, "rs-secondary"),
-      header("Circulating cap (USD)", "cap", sort, "num"), header("Risk severity", "severity", sort),
-      header("Confidence", "confidence", sort, "rs-secondary"), header("Coverage", "coverage", sort, "rs-secondary"),
-      header("Status", "status", sort, "rs-secondary"), "</tr></thead><tbody>"];
-    ans.rows.forEach(function (r) {
-      var x = secondary(r);
-      h.push('<tr data-asset="' + esc(r.asset_id) + '">' + rankCell(r) +
-        '<th scope="row" data-label="Asset" data-value="' + esc(r.name) + '"><a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" + pickBox(r) +
-        '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") +
-        (dupes[r.symbol] > 1 ? '<span class="rs-dup">Ticker ' + esc(r.symbol) + " is shared by another asset; identifiers differ</span>" : "") +
-        '<details class="rs-more"><summary>More<span class="defi-sr-only"> about ' + esc(r.name) + "</span></summary><dl>" +
-        "<dt>Classes</dt><dd>" + esc(x.classes) + "</dd><dt>Confidence</dt><dd>" + esc(x.confidence) + "</dd><dt>Coverage</dt><dd>" + esc(x.coverage) +
-        "</dd><dt>Status</dt><dd>" + esc(x.status) + "</dd><dt>Identifier</dt><dd class=\"rs-id\">" + esc(r.asset_id) + "</dd></dl></details></th>" +
-        '<td class="rs-secondary" data-label="Classes">' + esc(x.classes) + "</td>" +
-        capCell(r) + ratingCell(r, s) +
-        '<td class="rs-secondary" data-label="Confidence">' + esc(x.confidence) + "</td>" +
-        '<td class="rs-secondary num" data-label="Coverage">' + esc(x.coverage) + "</td>" +
-        '<td class="rs-secondary" data-label="Status">' + esc(x.status) + "</td></tr>");
+    var ordered = function (key, type) { return { sort: type, serverSort: key, headAttrs: { "data-key": key } }; };
+    var extra = function (key, label, more) { return Object.assign({ key: key, label: label, className: "rs-secondary", cell: function (r) { return esc(secondary(r)[key]); } }, more); };
+    return window.DefiTable.html({
+      id: "rs-table", className: "rs-table", plain: true, region: false, complete: false, sortClass: "rs-sort",
+      caption: { text: cohortLabel + " ranked by " + (measure ? measure.noun : "circulating capitalization") + " · snapshot " + day(s.as_of) + " · universe of " + s.universe_count + " assets · showing " +
+        ans.rows.length + " of " + ans.total + (ans.total < ans.unfiltered ? " matching" : "") },
+      sort: { key: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? "descending" : "ascending", onSort: sortBy },
+      rows: ans.rows, rowAttrs: function (r) { return { "data-asset": r.asset_id }; },
+      columns: [
+        Object.assign({ key: "rank", label: "Rank", className: "num", cell: rankCell }, ordered("rank", "number")),
+        Object.assign({ key: "name", label: "Asset", rowHeader: true, cell: function (r) { return assetCell(r, s, dupes[r.symbol] > 1); } }, ordered("name", "text")),
+        extra("classes", "Classes"),
+        { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? "Indicative value" : "Circulating cap", quantity: "usd", cell: capCell },
+        Object.assign({ key: "severity", label: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
+        extra("confidence", "Confidence"), extra("coverage", "Coverage", { className: "rs-secondary num" }), extra("status", "Status"),
+      ],
     });
-    h.push("</tbody></table>");
-    return h.join("");
   }
 
   // ---- Compare tray (#219) ------------------------------------------------
@@ -274,18 +279,29 @@
     // Select the snapshot on screen: an as_of between snapshots resolves to the one in force.
     var shown = day(ans.snapshot.as_of);
     $("rs-asof").innerHTML = (ans.snapshots || []).map(function (d, i) {
-      return opt(i === 0 ? "" : d, d + (i === 0 ? " (most recent)" : ""), shown === d);
+      var now = d === (ans.current || ans.snapshots[0]); // the API's current snapshot is not always the newest
+      return opt(now ? "" : d, d + (!now ? "" : ans.newer_than_current || (ans.current && i > 0) ? " (current)" : " (most recent)"), shown === d);
     }).join("");
     var cls = $("rs-class");
     cls.innerHTML = opt("", "All classes", !q.class) + (ans.classes || []).map(function (c) { return opt(c, c, q.class === c); }).join("");
-    $("rs-band").value = q.band || "";
-    $("rs-status").value = q.status || "";
+    ["band", "status"].forEach(function (k) {
+      var off = (ans.unsupported || []).indexOf(k) >= 0;
+      $("rs-" + k).disabled = off;
+      $("rs-" + k).value = off ? "" : q[k] || ""; // a filter that was not applied is not shown as set
+    });
     $("rs-q").value = q.q || "";
   }
 
   var seq = 0;
+  // This tab's index view, so the breadcrumb on the next pages can bring the
+  // reader back to it (_includes/research-crumbs.html, #536). Public filters only.
+  function remember() {
+    try { sessionStorage.setItem("defi.research.index", location.search.slice(1)); } catch (e) { /* storage blocked: the link opens the default view */ }
+  }
+
   async function load(push) {
     var q = readQuery();
+    remember();
     var my = ++seq;
     var results = $("rs-results");
     results.setAttribute("aria-busy", "true");
@@ -304,8 +320,11 @@
     if (!ans.ok) {
       $("rs-strip").hidden = true;
       $("rs-banners").innerHTML = "";
+      // Nothing published for this cohort: the reader can still pick another.
+      if (ans.cohorts) $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === (q.cohort || "fungible") ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("");
       var action = ans.lastGood ? { label: "Open the last complete snapshot (" + ans.lastGood + ")", href: hrefWith({ as_of: ans.lastGood, page: null }) }
-        : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: location.pathname } : { label: "Try again", href: location.href };
+        : ans.reason === "not-found" && ans.cohorts && !(ans.snapshots || []).length ? (q.cohort && q.cohort !== "fungible" ? { label: "Open the fungible tokens list", href: location.pathname } : { label: "Try again", href: location.href })
+        : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: hrefWith({ as_of: null, page: null }) } : { label: "Try again", href: location.href };
       // The source answered: a date with no snapshot is "nothing here", not an outage.
       if (ans.reason === "not-found") {
         S.render(results, "empty", { title: "Asset index", detail: ans.message, view: view, action: action });
@@ -346,7 +365,7 @@
     count.textContent = (ans.total === ans.unfiltered ? ans.total + " assets" : ans.total + " of " + ans.unfiltered + " assets match") +
       (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + ".";
     count.hidden = false;
-    if ($("rs-export")) $("rs-export").hidden = !window.DefiResearchExport;
+    if ($("rs-export")) $("rs-export").hidden = false;
     S.announce(view, count.textContent);
     if (push === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }
   }
@@ -376,7 +395,7 @@
     var cur = th.getAttribute("aria-sort");
     var dir = cur === "ascending" ? "descending" : "ascending";
     var label = b.textContent;
-    go({ sort: (dir === "descending" ? "-" : "") + key, page: 1 }).then(function () {
+    sortBy(key, dir).then(function () {
       S.announce(view, "Sorted by " + label + ", " + dir + ".");
       var nb = document.querySelector('#rs-table th[data-key="' + key + '"] .rs-sort');
       if (nb) nb.focus();
@@ -411,11 +430,11 @@
   if (exportBox) exportBox.addEventListener("click", async function (e) {
     var b = e.target.closest && e.target.closest("[data-cohort-export]");
     if (!b) return;
-    var X = window.DefiResearchExport, fmt = b.getAttribute("data-cohort-export");
-    var q = readQuery();
+    var fmt = b.getAttribute("data-cohort-export"), q = readQuery();
+    var X = await SRC.exporter();
     var base = { cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: 1 };
     var first = await SRC.rankings(base);
-    if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export module did not load" : first.message) + "."); return; }
+    if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export code did not load. Check your connection and try again" : first.message) + "."); return; }
     var sid = function (a) { return a.snapshot.id || a.snapshot.snapshot_id; };
     var rows = first.rows.slice();
     for (var pg = 2; pg <= first.pages; pg++) {

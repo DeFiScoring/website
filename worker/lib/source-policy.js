@@ -119,6 +119,24 @@ function spreadPct(values) {
   return str.slice(0, -2) + '.' + str.slice(-2);
 }
 
+/**
+ * Rows of one source that state different values for the same, latest instant.
+ * Nothing says which is right, so none may be chosen: picking one would make
+ * the figure depend on row order. `keyOf` names the series (source, chain).
+ */
+function selfContradictions(candidates, keyOf, valueOf) {
+  const latest = new Map();
+  for (const c of candidates) {
+    const k = keyOf(c.row), prev = latest.get(k);
+    if (!prev || c.row.observed_at > prev[0].row.observed_at) latest.set(k, [c]);
+    else if (c.row.observed_at === prev[0].row.observed_at) prev.push(c);
+  }
+  return [...latest.values()].filter((cs) => cs.some((c) => deviationBps(valueOf(c.row), valueOf(cs[0].row)) !== 0n)).flat();
+}
+
+const byId = (a, b) => (a.row.obs_id < b.row.obs_id ? -1 : a.row.obs_id > b.row.obs_id ? 1 : 0);
+const bySource = (a, b) => (a.row.source_id < b.row.source_id ? -1 : a.row.source_id > b.row.source_id ? 1 : 0);
+
 // ---- selector -------------------------------------------------------------------------
 
 /**
@@ -172,8 +190,9 @@ export function selectInputs({ class: cls = null, at, prices = [], supplies = []
     if (!ageCheck(p, 'price_observation', 'price')) continue;
     priceOk.push({ row: p, src, tier, stale: freshness('price_observation', p.observed_at, at).freshness === FRESHNESS.STALE });
   }
-  // Best: lowest tier, then most recent, then source id for determinism.
-  priceOk.sort((a, b) => a.tier - b.tier || b.row.observed_at - a.row.observed_at || (a.row.source_id < b.row.source_id ? -1 : 1));
+  // Best: lowest tier, then most recent, then source id and observation id,
+  // so the choice never depends on the order the rows were read in.
+  priceOk.sort((a, b) => a.tier - b.tier || b.row.observed_at - a.row.observed_at || bySource(a, b) || byId(a, b));
   // Within a tier a lower-ranked candidate is not rejected; across tiers,
   // record why a higher tier lost when it did (it was rejected above).
   let chosenPrice = priceOk[0] || null;
@@ -192,6 +211,16 @@ export function selectInputs({ class: cls = null, at, prices = [], supplies = []
     if (groups.size < policy.price.min_independent_groups) flags.add('single-price-source');
     for (const c of priceOk) if (c !== chosenPrice && !rejected.some((r) => r.obs_id === c.row.obs_id)) reject(c.row, 'price', c.tier > chosenPrice.tier ? 'lower-tier' : 'not-preferred-within-tier');
     if (chosenPrice.stale) flags.add('stale-input');
+    const torn = selfContradictions(priceOk, (r) => r.source_id, (r) => r.price);
+    if (torn.length) {
+      priceVerdict = 'conflicting';
+      for (const c of torn) {
+        const i = rejected.findIndex((r) => r.obs_id === c.row.obs_id);
+        if (i >= 0) rejected.splice(i, 1);
+        reject(c.row, 'price', 'source-contradicts-itself');
+      }
+      if (torn.includes(chosenPrice)) chosenPrice = null;
+    }
   }
 
   // ---- supply
@@ -214,8 +243,8 @@ export function selectInputs({ class: cls = null, at, prices = [], supplies = []
     if (!ageCheck(s, 'supply_observation', 'supply')) continue;
     supplyOk.push({ row: s, src, rank, stale: freshness('supply_observation', s.observed_at, at).freshness === FRESHNESS.STALE });
   }
-  supplyOk.sort((a, b) => a.rank - b.rank || b.row.observed_at - a.row.observed_at || (a.row.source_id < b.row.source_id ? -1 : 1));
-  const chosenSupply = supplyOk[0] || null;
+  supplyOk.sort((a, b) => a.rank - b.rank || b.row.observed_at - a.row.observed_at || bySource(a, b) || byId(a, b));
+  let chosenSupply = supplyOk[0] || null;
   let supplyVerdict = null;
   let divergence = null;
   if (!chosenSupply) {
@@ -240,6 +269,16 @@ export function selectInputs({ class: cls = null, at, prices = [], supplies = []
       if (diverges) flags.add('divergent-definitions');
     }
     for (const c of supplyOk) if (c !== chosenSupply) reject(c.row, 'supply', c.rank > chosenSupply.rank ? 'lower-attribution-tier' : 'not-preferred-within-tier');
+    const torn = selfContradictions(supplyOk, (r) => `${r.source_id}|${r.chain_ref ?? ''}`, wholeUnits);
+    if (torn.length) {
+      supplyVerdict = 'conflicting';
+      for (const c of torn) {
+        const i = rejected.findIndex((r) => r.obs_id === c.row.obs_id);
+        if (i >= 0) rejected.splice(i, 1);
+        reject(c.row, 'supply', 'source-contradicts-itself');
+      }
+      if (torn.includes(chosenSupply)) chosenSupply = null;
+    }
   }
 
   // ---- independence and licence

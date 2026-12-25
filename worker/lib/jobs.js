@@ -167,6 +167,8 @@ export async function pruneJobRuns(env, { now = Date.now(), retentionDays = DEFA
       `DELETE FROM job_runs WHERE started_at < ?
          AND id NOT IN (SELECT MAX(id) FROM job_runs WHERE outcome = 'ok' GROUP BY job)`,
     ).bind(cutoff).run();
+    // The daily queue samples of the baseline (worker/lib/health-baseline.js) go with the runs they describe.
+    await env.HEALTH_DB.prepare(`DELETE FROM job_checkpoints WHERE job = 'queue-samples' AND as_of < ?`).bind(cutoff).run();
     return { available: true, deleted: r.meta.changes };
   } catch (e) {
     return unavailable(e, "pruneJobRuns");
@@ -201,22 +203,8 @@ export async function readCheckpoint(env, job, partition) {
 export async function advanceCheckpoint(env, job, partition, { expectedVersion, cursor, asOf = null, runId = null, now = Date.now() }) {
   if (typeof cursor !== "string" || !cursor) throw new Error("advanceCheckpoint: cursor must be a non-empty string");
   try {
-    const db = env.HEALTH_DB;
-    let changes;
-    if (expectedVersion == null) {
-      const r = await db.prepare(
-        `INSERT INTO job_checkpoints (job, partition_key, cursor, as_of, version, run_id, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT (job, partition_key) DO NOTHING`,
-      ).bind(job, partition, cursor, asOf, runId, now).run();
-      changes = r.meta.changes;
-    } else {
-      const r = await db.prepare(
-        `UPDATE job_checkpoints SET cursor = ?, as_of = ?, version = version + 1, run_id = ?, updated_at = ?
-         WHERE job = ? AND partition_key = ? AND version = ?`,
-      ).bind(cursor, asOf, runId, now, job, partition, expectedVersion).run();
-      changes = r.meta.changes;
-    }
-    if (changes === 1) {
+    const r = await checkpointStatement(env.HEALTH_DB, job, partition, { expectedVersion, cursor, asOf, runId, now }).run();
+    if (r.meta.changes === 1) {
       return { available: true, ok: true, version: expectedVersion == null ? 1 : expectedVersion + 1 };
     }
     return { available: true, ok: false, state: "conflict", current: await readCheckpoint(env, job, partition) };
@@ -225,20 +213,52 @@ export async function advanceCheckpoint(env, job, partition, { expectedVersion, 
   }
 }
 
+// The write advanceCheckpoint runs, for a caller that commits it in a batch.
+function checkpointStatement(db, job, partition, { expectedVersion, cursor, asOf = null, runId = null, now }) {
+  return expectedVersion == null
+    ? db.prepare(
+      `INSERT INTO job_checkpoints (job, partition_key, cursor, as_of, version, run_id, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?) ON CONFLICT (job, partition_key) DO NOTHING`,
+    ).bind(job, partition, cursor, asOf, runId, now)
+    : db.prepare(
+      `UPDATE job_checkpoints SET cursor = ?, as_of = ?, version = version + 1, run_id = ?, updated_at = ?
+         WHERE job = ? AND partition_key = ? AND version = ?`,
+    ).bind(cursor, asOf, runId, now, job, partition, expectedVersion);
+}
+
+/**
+ * advanceCheckpoint as batch statements: the first aborts the whole batch with
+ * `cas_conflict` (batch_guards, migration 0035) unless the checkpoint is still
+ * at expectedVersion (null: absent), so nothing beside it commits either.
+ */
+export function guardedCheckpointStatements(db, job, partition, opts) {
+  const absent = opts.expectedVersion == null;
+  return [
+    db.prepare(`INSERT INTO batch_guards (ok) SELECT ${absent ? "NOT " : ""}EXISTS (SELECT 1 FROM job_checkpoints WHERE job = ? AND partition_key = ?${absent ? "" : " AND version = ?"})`)
+      .bind(...(absent ? [job, partition] : [job, partition, opts.expectedVersion])),
+    checkpointStatement(db, job, partition, opts),
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // Work items
 // ---------------------------------------------------------------------------
+
+/** The write upsertWorkItem runs, for a caller that commits it in a batch. */
+export function workItemStatement(db, job, subjectType, subjectId, { partition = "", dueAt, now }) {
+  return db.prepare(
+    `INSERT INTO work_items (job, subject_type, subject_id, partition_key, state, due_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'due', ?, ?, ?)
+       ON CONFLICT (job, subject_type, subject_id) DO UPDATE SET partition_key = excluded.partition_key
+         WHERE work_items.partition_key <> excluded.partition_key`,
+  ).bind(job, subjectType, subjectId, partition, dueAt ?? now, now, now);
+}
 
 // Idempotent seed: inserts a due item, or only refreshes the fairness
 // partition of an existing one (its schedule and history are kept).
 export async function upsertWorkItem(env, job, subjectType, subjectId, { partition = "", dueAt, now = Date.now() } = {}) {
   try {
-    const r = await env.HEALTH_DB.prepare(
-      `INSERT INTO work_items (job, subject_type, subject_id, partition_key, state, due_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 'due', ?, ?, ?)
-       ON CONFLICT (job, subject_type, subject_id) DO UPDATE SET partition_key = excluded.partition_key
-         WHERE work_items.partition_key <> excluded.partition_key`,
-    ).bind(job, subjectType, subjectId, partition, dueAt ?? now, now, now).run();
+    const r = await workItemStatement(env.HEALTH_DB, job, subjectType, subjectId, { partition, dueAt, now }).run();
     return { available: true, changed: r.meta.changes === 1 };
   } catch (e) {
     return unavailable(e, "upsertWorkItem");

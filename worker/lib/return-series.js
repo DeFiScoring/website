@@ -124,7 +124,7 @@ export function buildReturnSeries(spec, observations) {
     const wrongOwner = primaries.filter((o) => o.subject_id !== owner.subject);
     const own = primaries.filter((o) => o.subject_id === owner.subject).sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
     if (Array.isArray(edges) && primaries.length) flagUse[FLAGS.LIFECYCLE_BREAK].checked++;
-    const cand = own[own.length - 1];
+    const { cand, conflict } = latestPrint(own);
     const extra = { excluded_observations: wrongOwner.map((o) => ({ observation_id: o.observation_id ?? null, subject_id: o.subject_id, reason: FLAGS.LIFECYCLE_BREAK })) };
     if (!cand) {
       points.push({ t: iso(t), state: "gap", flags: [FLAGS.VENUE_OUTAGE_GAP], value: null, observation_id: null, ...extra });
@@ -179,6 +179,8 @@ export function buildReturnSeries(spec, observations) {
       }
     }
     if (!Number.isFinite(raw) || raw <= 0) flags.push("unusable_value");
+    // Two values for one time: neither is chosen by the order they arrived in.
+    if (conflict) flags.push("conflicting_value");
     const state = flags.length ? "excluded" : ratio === 1 ? "used" : "adjusted";
     points.push({
       t: iso(t), state, flags, volume_flags: volumeFlags, ...(unchecked.length ? { unchecked } : {}),
@@ -240,10 +242,19 @@ export function buildReturnSeries(spec, observations) {
 
 function usable(p) { return p.state === "used" || p.state === "adjusted"; }
 
+/** The latest print, and whether another print of the same time has a different value. Independent of input order. */
+function latestPrint(obs) {
+  if (!obs.length) return { cand: null, conflict: false };
+  const last = obs.reduce((m, o) => Math.max(m, Date.parse(o.observed_at)), -Infinity);
+  const tied = obs.filter((o) => Date.parse(o.observed_at) === last).sort((a, b) => (String(a.observation_id ?? "") < String(b.observation_id ?? "") ? -1 : 1));
+  return { cand: tied[0], conflict: tied.some((o) => num(o.value_text) !== num(tied[0].value_text)) };
+}
+
+// A source that gives two values for its latest time agrees with nobody: it is left out.
 function latestPerSource(obs) {
   const m = new Map();
-  for (const o of obs) { const prev = m.get(o.source_id); if (!prev || Date.parse(o.observed_at) > Date.parse(prev.observed_at)) m.set(o.source_id, o); }
-  return [...m.values()];
+  for (const o of obs) m.set(o.source_id, [...(m.get(o.source_id) ?? []), o]);
+  return [...m.values()].map(latestPrint).filter((x) => !x.conflict).map((x) => x.cand);
 }
 
 function gapRuns(points) {
@@ -265,17 +276,23 @@ function subjectChain(subject, edges) {
   const seen = new Set([subject]);
   for (;;) {
     const cur = chain[chain.length - 1].subject;
-    const next = edges.filter((e) => e.from === cur).sort((a, b) => Date.parse(a.effective_at) - Date.parse(b.effective_at))[0];
+    const out = edges.filter((e) => e.from === cur).sort((a, b) => Date.parse(a.effective_at) - Date.parse(b.effective_at));
+    const next = out[0];
     if (!next || seen.has(next.to)) break;
     seen.add(next.to);
     // A migration without a ratio keeps units (1:1). A redenomination must state its ratio.
     const edge_ratio = next.ratio ?? (next.kind === "migrated_to" ? "1" : null);
-    chain.push({ subject: next.to, from_ms: Date.parse(next.effective_at), edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio });
+    // An edge with no readable date, one dated before the edge that leads to it, or a second edge that
+    // disagrees cannot place the boundary: the points before it are excluded, like a missing ratio.
+    const from_ms = Date.parse(next.effective_at);
+    const sound = Number.isFinite(from_ms) && from_ms >= chain[chain.length - 1].from_ms
+      && out.every((e) => e.to === next.to && num(e.ratio ?? 1) === num(next.ratio ?? 1) && Date.parse(e.effective_at) === from_ms);
+    chain.push({ subject: next.to, from_ms, sound, edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio });
   }
   // ratio_to_target: product of the ratios of every later edge.
   for (let i = 0; i < chain.length; i++) {
     const later = chain.slice(i + 1);
-    chain[i].ratio_valid = later.every((c) => { const r = num(c.edge_ratio); return Number.isFinite(r) && r > 0; });
+    chain[i].ratio_valid = later.every((c) => { const r = num(c.edge_ratio); return c.sound && Number.isFinite(r) && r > 0; });
     chain[i].ratio_to_target = chain[i].ratio_valid ? later.reduce((r, c) => r * num(c.edge_ratio), 1) : null;
     chain[i].ratio_text = later.map((c) => c.edge_ratio ?? "missing").join("×") || "1";
     chain[i].edge_ids = later.map((c) => c.edge_id);

@@ -23,6 +23,8 @@ const ctx = { URLSearchParams, JSON, Object, Array, String, Number, Math, Date, 
 ctx.globalThis = ctx;
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/state.js"), "utf8"), ctx, { filename: "state.js" });
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/data-table.js"), "utf8"), ctx, { filename: "data-table.js" });
+const withoutControls = ctx.DefiTable.html({ id: "s", columns: [{ key: "a", label: "A" }], rows: [{ a: "x" }] });
+vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/data-table-controls.js"), "utf8"), ctx, { filename: "data-table-controls.js" });
 const T = ctx.DefiTable;
 const FX = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/data-table.json"), "utf8"));
 
@@ -150,6 +152,37 @@ check("download not live: demo false only when meta says so", T.download({ ...pa
     !out.includes("<img") && !out.includes("onerror") && out.includes("dt--comfortable"), out.slice(0, 300));
   check("a spec class name is escaped in the table's class attribute", !out.includes('a"b') && out.includes("a&quot;b"));
   check("compact density still renders", T.html(page(1), { density: "compact" }).includes("dt--compact"));
+}
+
+// ---- Screens with their own layout (#535: index, comparison, watchlist, views, portfolio, incident) ----
+{
+  const plain = (o = {}) => T.html({ id: "p", className: "rs-table", plain: true, region: false, complete: true, caption: { text: "Own <words>" },
+    columns: [{ key: "n", label: "Name", rowHeader: true }, { key: "v", label: "Value (USD)", dataLabel: "Value", quantity: "usd", attrs: (r) => (r.v === "1" ? { "data-first": "" } : null) }],
+    rows: [{ n: "<b>a</b>", v: "1" }, { n: "z", v: null }], ...o });
+  const h = plain();
+  check("the base file renders a table without the controls file", /<table/.test(withoutControls) && !/dt-controls/.test(withoutControls));
+  check("plain: the screen's class only, no dt styling and no scroll region", h.startsWith('<table class="rs-table" id="p">') && !/dt-scroll|dt--/.test(h), h.slice(0, 200));
+  check("caption text is the screen's own, escaped", h.includes(">Own &lt;words&gt;</caption>"));
+  check("header label and cell label can differ; per-row cell attributes", h.includes(">Value (USD)</th>") && h.includes('data-label="Value" data-first="">$1<'), h);
+  check("a plain table still escapes values and shows a status for a missing one", h.includes("&lt;b&gt;a&lt;/b&gt;") && /data-state="unavailable"/.test(h) && !/\$0/.test(h));
+  const r = plain({ region: { className: "pf-scroll", label: 'A "label"' }, labelledBy: "h1", tableAttrs: { "data-x": "1", onclick: "evil()" } });
+  check("a named region, and a table named by a heading instead of a caption", r.startsWith('<div class="pf-scroll" role="region" tabindex="0" aria-label="A &quot;label&quot;">') && r.includes('aria-labelledby="h1"') && !r.includes("<caption") && r.endsWith("</table></div>"), r.slice(0, 260));
+  check("event-handler attributes are dropped", !r.includes("onclick") && r.includes('data-x="1"'));
+  const f = plain({ foot: [{ n: "Total", v: "5" }, { note: "All <em>in</em>", attrs: { "data-note": "" } }], span: (x) => (x.v === null ? "Not <i>known</i>" : null) });
+  check("footer: a row through the same columns, then a full-width note", /<tfoot><tr><th scope="row"[^>]*>Total<\/th><td[^>]*>\$5<\/td><\/tr><tr><td colspan="2" data-note="">All <em>in<\/em><\/td><\/tr><\/tfoot>/.test(f), f);
+  check("a spanned row keeps its row header and one cell for the rest", /<th scope="row"[^>]*>z<\/th><td colspan="1">Not <i>known<\/i><\/td>/.test(f), f);
+  const paged = (sort) => plain({ complete: false, sortClass: "rs-sort", sort, columns: [{ key: "n", label: "Name", rowHeader: true, sort: "text", serverSort: "name", headAttrs: { "data-key": "name" } }, { key: "v", label: "Value", sort: "number" }],
+    rows: [{ n: "z", v: 2 }, { n: "a", v: 1 }] });
+  const s = paged({ key: "name", dir: "descending", onSort() {} });
+  check("plain paged table: API order kept, only the server-sorted column has a button, aria-sort from the request",
+    s.indexOf(">z<") < s.indexOf(">a<") && (s.match(/<button/g) || []).length === 1 && s.includes('data-key="name" data-sort="text" aria-sort="descending"><button type="button" class="rs-sort">Name</button>'), s);
+  const page$ = (p) => fs.readFileSync(path.join(root, "research", p, "index.html"), "utf8");
+  const SCREENS = { ".": "research-index", compare: "research-compare", watchlists: "asset-watchlist", views: "views-list", portfolio: "portfolio-analysis", "review/incident": "reviewer-incident" };
+  for (const [p, js] of Object.entries(SCREENS)) {
+    const src = fs.readFileSync(path.join(root, "assets/js", js + ".js"), "utf8"), html = page$(p);
+    check(`${js}: rendered through DefiTable, which its page loads first`, /DefiTable\.html\(/.test(src) && !/<table\b/.test(src)
+      && html.indexOf("/data-table.js") > 0 && html.indexOf("/data-table.js") < html.indexOf(`/${js}.js`));
+  }
 }
 
 const failed = results.filter((r) => !r.ok);

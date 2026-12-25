@@ -46,11 +46,11 @@ async function comparable(browser, base, vp) {
   const c = await checks(page);
   ok(`${vp.name} AUR+HLC: four checks, all passed, no warning`, Object.keys(c).length === 4 && Object.values(c).every(Boolean) && (await warnings(page)).length === 0, c);
   ok(`${vp.name} AUR+HLC: columns in the order asked`, (await subjects(page)).join() === ids("AUR", "HLC"));
-  ok(`${vp.name} AUR+HLC: differing rows marked, caption says so`, (await page.$$("#rc-table tr[data-differs]")).length > 0 && /marked “Differs”/.test(await text(page, "#rc-cap")));
+  ok(`${vp.name} AUR+HLC: differing rows marked, caption says so`, (await page.$$("#rc-table tr[data-differs]")).length > 0 && /marked “Differs”/.test(await text(page, "#rc-table caption")));
   const sev = await page.$$eval('#rc-table tbody tr', (trs) => trs.find((tr) => /Overall risk severity/.test(tr.querySelector("th").innerText)).innerText);
   ok(`${vp.name} AUR+HLC: severity row shows unit, direction, band text`, /higher = more risk/.test(sev) && /18/.test(sev) && /Low risk/.test(sev), sev);
   ok(`${vp.name} AUR+HLC: demo labelled`, !!(await page.$('#rc-banners [data-state="demo"]')));
-  ok(`${vp.name} AUR+HLC: table region is focusable and named by its caption`, await page.$eval(".rc-wrap", (w) => w.tabIndex === 0 && w.getAttribute("aria-labelledby") === "rc-cap"));
+  ok(`${vp.name} AUR+HLC: table region is focusable and named by its caption`, await page.$eval(".rc-wrap", (w) => w.tabIndex === 0 && w.getAttribute("aria-labelledby") === w.querySelector("caption").id));
   ok(`${vp.name} AUR+HLC: column headers and row headers scoped`, await page.$$eval("#rc-table th", (ths) => ths.every((th) => th.getAttribute("scope") === "col" || th.getAttribute("scope") === "row")));
   ok(`${vp.name} AUR+HLC: no winner language`, await noWinner(page));
   ok(`${vp.name} AUR+HLC: no horizontal page scroll`, await fits(page, vp));
@@ -97,7 +97,7 @@ async function notLikeForLike(browser, base, vp) {
     const warn = await page.$(`#rc-banners [data-check="${key}"]`);
     ok(`${vp.name} ${name}: ${key} fails, with a warning naming why`, c[key] === false && warn && detail.test(await warn.innerText()), c);
     ok(`${vp.name} ${name}: values still side by side, nothing marked as differing`,
-      (await subjects(page)).length === q.split(",").length && (await page.$$("#rc-table tr[data-differs]")).length === 0 && /not marked/.test(await text(page, "#rc-cap")));
+      (await subjects(page)).length === q.split(",").length && (await page.$$("#rc-table tr[data-differs]")).length === 0 && /not marked/.test(await text(page, "#rc-table caption")));
     ok(`${vp.name} ${name}: no winner language, no page scroll`, (await noWinner(page)) && (await fits(page, vp)));
     await ctx.close();
   }
@@ -154,7 +154,7 @@ async function edges(browser, base, vp) {
   o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}&as_of=2026-11-30`);
   await settled(o.page);
   ok(`${vp.name} historical: banner, caption dated, earlier model shown, link back to latest`,
-    /Historical view/.test(await text(o.page, '[data-banner="historical"]')) && /2026-11-30/.test(await text(o.page, "#rc-cap")) &&
+    /Historical view/.test(await text(o.page, '[data-banner="historical"]')) && /2026-11-30/.test(await text(o.page, "#rc-table caption")) &&
     /asset-2026\.11-demo/.test(await text(o.page, "#rc-table")) && !(await o.page.getAttribute('[data-banner="historical"] a', "href")).includes("as_of"));
   await o.ctx.close();
 
@@ -184,7 +184,7 @@ async function edges(browser, base, vp) {
   ok(`${vp.name} loading: busy with a loading block, no table yet`, !(await o.page.$("#rc-table")));
   release();
   await settled(o.page);
-  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && /2 assets compared\. All comparability checks passed\./.test(await o.page.evaluate(() => document.querySelector("#research-compare [aria-live]")?.textContent || "")));
+  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && await H.heard(o.page, "research-compare", /2 assets compared\. All comparability checks passed\./));
   await o.ctx.close();
 }
 

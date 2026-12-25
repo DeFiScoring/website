@@ -28,6 +28,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
+import { rankingJourneyFindings } from "../scripts/release-evidence.mjs";
 import { buildV1World, NOW, T } from "./lib/v1-world.mjs";
 import { handleV1 } from "../worker/handlers/v1/index.js";
 import { journeyPlan, evaluateJourney, JOURNEY_HOLD, RANKING_JOURNEY_VERSION } from "../worker/lib/reliability/ranking-journey.js";
@@ -269,6 +272,54 @@ for (const [label, injection, reason, s] of E72) {
   const v = (await scenario({ db: async (db, e) => db.prepare("UPDATE rank_snapshots SET n_ranked = 5, n_withheld = 0 WHERE snapshot_id = ?").bind(e.snapshot_id).run() })).verdict;
   check("runbook: every hold carries an effect, a first action and the owning issue",
     v.holds.length > 0 && v.holds.every((h) => h.expected_response && h.expected_response.effect && h.expected_response.action && h.expected_response.owner_issue === "#759"), v.holds);
+}
+
+// ---------------------------------------------------------------------------
+// The release evidence report reads the verdict (scripts/release-evidence.mjs).
+// ---------------------------------------------------------------------------
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "journey-"));
+  const file = (name, text) => { const f = path.join(dir, name); fs.writeFileSync(f, typeof text === "string" ? text : JSON.stringify(text)); return f; };
+  const env = { ...process.env }; delete env.GITHUB_STEP_SUMMARY;
+  const serving = file("att.json", { state: "match", checked_at: new Date(NOW).toISOString(), worker: { sha: REVISION }, site: { sha: REVISION } });
+  const report = (...args) => {
+    const out = path.join(dir, "evidence.json"); fs.rmSync(out, { force: true });
+    const x = spawnSync(process.execPath, [path.join(root, "scripts/release-evidence.mjs"), "report", "--attestation", serving, "--out", out, ...args], { encoding: "utf8", env });
+    const ev = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null;
+    return { status: x.status, stdout: x.stdout, stderr: x.stderr, ev, codes: (ev?.findings || []).map((f) => f.code).filter((c) => c.startsWith("ranking-journey")) };
+  };
+  const brief = (x) => ({ status: x.status, codes: x.codes, err: x.stderr.slice(0, 300) });
+
+  let x = report();
+  check("report: without a verdict the row says not run, and nothing changes", x.status === 0 && x.codes.length === 0 && !("ranking_journey" in x.ev) && x.stdout.includes("| Ranking journey | not run |"), brief(x));
+  x = report("--ranking-journey", file("pass.json", base.verdict));
+  check("report: a passing journey for the served revision adds no finding; routes, ids and seeded clock are attached and labelled synthetic",
+    x.status === 0 && x.codes.length === 0 && x.ev.ranking_journey.route_verdicts.length === base.verdict.route_verdicts.length
+      && x.ev.ranking_journey.identities.observed.snapshot_id && x.ev.ranking_journey.seeded_clock.now && /Ranking journey \| passed.*synthetic/.test(x.stdout), brief(x));
+
+  const missing = (await scenario({ response: (rs) => { delete rs.corrections; } })).verdict;
+  x = report("--ranking-journey", file("missing.json", missing));
+  check("report: a missing applicable result fails the check", x.status === 1 && x.codes[0] === "ranking-journey-held" && x.stdout.includes(HOLD_REASON.MISSING_APPLICABLE_RESULT) && x.stdout.includes("hold the release"), brief(x));
+  const other = (await scenario({ revision: "rev:other" })).verdict;
+  x = report("--ranking-journey", file("other.json", other));
+  check("report: an inconsistent revision identity fails the check, as a hold and against the served revision",
+    x.status === 1 && JSON.stringify(x.codes) === JSON.stringify(["ranking-journey-held", "ranking-journey-other-revision"]), brief(x));
+  const wrong = (await scenario({ db: async (db, e) => db.prepare("UPDATE rank_snapshots SET n_ranked = 5, n_withheld = 0 WHERE snapshot_id = ?").bind(e.snapshot_id).run() })).verdict;
+  x = report("--ranking-journey", file("wrong.json", wrong));
+  check("report: a wrong ranking fails the check although every route answered 200", all200(wrong) && x.status === 1 && x.ev.verdict === "attention" && x.stdout.includes("hold publication"), brief(x));
+
+  for (const [label, f] of [["absent file", path.join(dir, "none.json")], ["not JSON", file("bad.json", "<html>")], ["empty object", file("empty.json", {})],
+    ["pass with holds", file("forged.json", { ...missing, pass: true })], ["no routes read", file("noroutes.json", { ...base.verdict, route_verdicts: [] })]]) {
+    x = report("--ranking-journey", f);
+    check(`report: ${label} is unread and fails, never a pass`, x.status === 1 && JSON.stringify(x.codes) === JSON.stringify(["ranking-journey-unread"]), brief(x));
+  }
+  for (const args of [["--ranking-journey"], ["--ranking-journey", "--fail-on", "schedule-gap"]]) {
+    x = report(...args);
+    check(`report: ${args.join(" ")} without a file is a usage error`, x.status === 2 && x.ev === null, brief(x));
+  }
+  check("report: with no served revision known, a passing journey is unmatched, not accepted",
+    rankingJourneyFindings(base.verdict, { servedRevision: null })[0]?.code === "ranking-journey-unmatched");
+  fs.rmSync(dir, { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------

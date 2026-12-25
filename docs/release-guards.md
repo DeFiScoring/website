@@ -180,8 +180,7 @@ evidence is:
   environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
   that one step and refuse any other secret in attest.yml.
 - Every third-party action is pinned to a 40-hex SHA with its version in a
-  comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
-  pinned by the S03 patch.
+  comment. (`ruby/setup-ruby` left the workflows with Jekyll, #79.)
 - No workflow grants a write permission, and none runs on
   `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
   read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
@@ -204,9 +203,11 @@ evidence is:
   `$GITHUB_SHA`, this lockfile, this run, the attempt whose test job passed,
   every runner suite, and only successes. The Pages build checks its own
   record against the build revision before `dist/` is built. The Worker
-  upload receipt names the digest. Not yet done: the deploy candidate runs one
-  of the pull-request browser scripts, not all of them, and the duplicate
-  `npm test` runs are not removed (phase 2).
+  upload receipt names the digest. The deploy's `browser` job calls
+  `tests.yml` with `scope: site`, so every pull-request browser script runs on
+  the commit being deployed, and `build` refuses to start unless each one is
+  in that job's evidence as passed. Not yet done: the duplicate `npm test`
+  runs are not removed (phase 2).
 
 ## 4. Owner actions
 
@@ -218,8 +219,9 @@ evidence is:
   …") and some are skipped by design. Block force pushes and deletion. The
   proposed policy, with the owner's open decisions, is
   `docs/branch-policy.json`; `node scripts/branch-policy.mjs compare` checks
-  the result offline (docs/release-publisher.md step 2). Pages checks are not
-  yet inside the verdict (`.github/ci-verdict.json` `uncovered`).
+  the result offline (docs/release-publisher.md step 2). The Pages
+  build, its publish list and parity are inside the verdict through the
+  browser job of `tests.yml` (#572); only the preview upload is not.
 - **OWNER-78-2:** environment `production` → deployment branches `main`
   only. Keep the Worker token there, then delete the repository-level secret
   of the same name.

@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { mintId } from "../worker/lib/ids.js";
 import { createAsset, addDeployment, addMapping, closeRow } from "../worker/lib/registry.js";
 import { reconcile } from "../worker/lib/reconcile.js";
+import { handleV1Coverage } from "../worker/handlers/v1/coverage.js";
 import { recordRun, priorFor, closeFinding, openFindings, coverageSummary, storeAvailable } from "../worker/lib/crosswalk-store.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -247,6 +248,23 @@ const covDisp = await coverageSummary(db, { asOf: t8 + 2000 });
 const pc = covDisp.providers["provider-c"];
 check("a disputed mapping counts as disputed, never as mapped, and still reconciles", covDisp.reconciles && pc.totals.disputed === 1 && pc.totals.mapped === 0 && pc.totals.unmapped === 4 && pc.by_chain["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"].disputed === 1 && pc.last_run === null, pc);
 
+/* ---------- 12b. the same summary over HTTP ---------- */
+{
+  const read = async (q, d = db) => { const r = await handleV1Coverage(new Request(`https://defiscoring.test/api/v1/coverage?${q}`), { HEALTH_DB: d }, { now: () => t8 + 5000 }); return { status: r.status, cc: r.headers.get("cache-control"), body: await r.json() }; };
+  const h = await read(`scope=crosswalk&as_of=${t8 + 2000}&known_at=${t8 + 2000}`);
+  check("HTTP: every provider with its own totals, per chain, reconciling to the registry", h.status === 200 && h.body.data.length === 3 && h.body.meta.coverage.registry.deployments === 5
+    && h.body.data.every((p) => p.totals.mapped + p.totals.disputed + p.totals.unmapped === 5 && p.by_chain.reduce((n, c) => n + c.registry, 0) === 5), h.body);
+  check("HTTP: states its as-of time; pinned on both times it is cached long", h.body.meta.as_of === new Date(t8 + 2000).toISOString() && h.cc.includes("86400"), h.body.meta);
+  const c = h.body.data.find((p) => p.provider === "provider-c");
+  check("HTTP: a provider never run has last_run null with a reason", c.last_run === null && c.reason === "no-run-recorded", c);
+  check("HTTP: no provider id, run id or finding detail is served", !/pb-c|pc-d|run-\d/.test(JSON.stringify(h.body)));
+  const none = await read(`scope=crosswalk&as_of=${T0 + DAY / 2}`);
+  check("HTTP: before any mapping or run → none-yet, with the registry total stated", none.body.status === "none-yet" && none.body.data.length === 0 && none.body.meta.coverage.registry.deployments === 5, none.body);
+  const broken = await read("scope=crosswalk", { prepare() { throw new Error("D1_ERROR"); } });
+  check("HTTP: unreadable registry → 503, not zero coverage", broken.status === 503 && broken.body.status === "unavailable", broken.body);
+  check("HTTP: unknown scope or malformed as_of → 400; the cohort read still needs a cohort", (await read("scope=x")).status === 400 && (await read("scope=crosswalk&as_of=soon")).status === 400 && (await read("")).status === 400);
+}
+
 /* ---------- 13. query plans ---------- */
 const plan = async (sql, ...b) => (await db.prepare("EXPLAIN QUERY PLAN " + sql).bind(...b).all()).results.map((r) => r.detail).join(" | ");
 const p1 = await plan("SELECT id, dedupe_key, state FROM crosswalk_findings WHERE dedupe_key IN (?, ?) ORDER BY dedupe_key, id", "a", "b");
@@ -257,6 +275,72 @@ const p3 = await plan("SELECT missing_json FROM crosswalk_runs WHERE provider = 
 check("latest run per provider uses the provider index", /USING INDEX idx_crosswalk_runs_provider/.test(p3), p3);
 
 check("no network access in this suite", net === 0, net);
+
+/* ---------- the reconciliation job, end to end (#154) ---------- */
+{
+  const { runRegistryReconciliation } = await import("../worker/handlers/reconcile-registry.js");
+  const { blockedSubjects } = await import("../worker/lib/crosswalk-store.js");
+  const { runScheduledJob } = await import("../worker/lib/scheduled-run.js");
+  const jdb = new D1(MIGRATIONS);
+  const [X, Y, Z] = [mintId("asset"), mintId("asset"), mintId("asset")];
+  const KX = { X: "eip155:990001/erc20:0x" + "7".repeat(40), Y: "eip155:990001/erc20:0x" + "8".repeat(40), Z: "eip155:990002/erc20:0x" + "9".repeat(40) };
+  for (const [k, id] of Object.entries({ X, Y, Z })) {
+    await createAsset(jdb, { id, validFrom: T0 }, prov(T0, "j" + k), { reason: "fixture", eventKey: "job:" + k });
+    await addDeployment(jdb, { id: mintId("deployment"), assetId: id, ...parts(KX[k]), decimals: 6, validFrom: T0 }, prov(T0, "jd" + k), { reason: "fixture", eventKey: "job:d" + k });
+  }
+  await addMapping(jdb, { provider: "feed-a", providerId: "fa-x", subjectId: X, method: "contract-exact", validFrom: T0 }, prov(T0, "jm"), { reason: "fixture", eventKey: "job:m" });
+  const it = (providerId, ...ks) => ({ providerId, providerIdKind: "asset", ticker: "SAME", deployments: ks.map((k) => parts(KX[k])) });
+  const src = (provider, answer, extra = {}) => ({ provider, source_id: "src:" + provider, recorded: true, fetchListing: async (o) => (typeof answer === "function" ? answer(o) : { run: ok, items: answer }), ...extra });
+  const envOn = { HEALTH_DB: jdb, RECONCILE_ENABLED: "1" };
+  let day = 1;
+  const tick = async (sources, extra = {}, env = envOn) => {
+    const { log, warn } = console; console.log = console.warn = () => {};
+    const now = T0 + ++day * DAY;
+    try { return await runScheduledJob(env, "reconcile-registry", (run) => runRegistryReconciliation(env, { run, now, sources, allowRecorded: true, ...extra })); }
+    finally { console.log = log; console.warn = warn; }
+  };
+  const lastRun = () => jdb.prepare("SELECT outcome, items_attempted a, items_succeeded s, error_class, detail FROM job_runs ORDER BY id DESC LIMIT 1").first();
+  const maps = () => mappingsHash(jdb), m0 = await maps();
+  let asked = 0; const spy = src("feed-a", () => { asked++; return { run: ok, items: [it("fa-x", "X")] }; });
+
+  check("job: off by default, and then it asks no provider", (await tick([spy], {}, { HEALTH_DB: jdb })).skipped === "disabled" && asked === 0);
+  check("job: no source registered is a skipped run", (await tick([])).skipped === "no_sources");
+  const live = await tick([{ ...spy, recorded: false }]);
+  check("job: a live source without a recorded licence is refused before any request", live.skipped === "all_refused" && live.refused[0].reason === "unlicensed" && asked === 0, live);
+
+  const a1 = await tick([src("feed-a", [it("fa-x", "X"), it("fa-y", "Y")]), src("feed-b", [it("fb-z", "Z")])]);
+  check("job: a complete tick is recorded, and new exact matches wait for a steward", a1.outcome === "ok" && a1.proposals.length === 2 && JSON.parse((await lastRun()).detail).awaiting_steward === 2 && (await maps()) === m0, a1);
+  const cov = await coverageSummary(jdb, { asOf: T0 + day * DAY });
+  check("job: the coverage summary counts from the ledger it wrote and still adds up", cov.reconciles === true && cov.registry.deployments === 3, cov);
+
+  const bad = await tick([src("feed-a", () => { throw new Error("socket hang up"); }), src("feed-b", [it("fb-z", "Z")])]);
+  check("job: one failing source makes the run partial; the other is still compared", bad.outcome === "partial" && bad.runs["feed-a"] === "unavailable" && bad.runs["feed-b"] === "complete" && (await lastRun()).a === 2, bad);
+  const slow = await tick([src("feed-a", () => new Promise(() => {}))], { timeoutMs: 20 });
+  const odd = await tick([src("feed-a", [it("fa-y", "Y"), { providerId: "fa-x" }])]);
+  const part = await tick([src("feed-a", () => ({ run: partialRun, items: [it("fa-y", "Y")] }))]);
+  const quiet = await tick([src("feed-a", [])]);
+  check("job: a timeout, an unreadable item, a missing page and an empty answer are four incomplete runs",
+    slow.runs["feed-a"] === "unavailable" && odd.runs["feed-a"] === "unavailable" && part.runs["feed-a"] === "partial" && quiet.runs["feed-a"] !== "complete" && [slow, odd, part, quiet].every((r) => r.outcome === "failed"), { slow, odd, part, quiet });
+  check("job: none of them moved X toward a delisting", !(await openFindings(jdb)).findings.some((f) => f.type === "delisted-at-provider") && JSON.stringify((await priorFor(jdb, ["feed-a"])).missing) === "{}");
+
+  await tick([src("feed-a", [it("fa-y", "Y")])]);
+  const once = (await openFindings(jdb)).findings.filter((f) => f.type === "delisted-at-provider").length;
+  await tick([src("feed-a", [it("fa-y", "Y")])]);
+  check("job: only a second complete listing without X opens a delisting finding, and the mapping stays", once === 0 && (await openFindings(jdb)).findings.filter((f) => f.type === "delisted-at-provider").length === 1 && (await maps()) === m0);
+
+  check("job: nothing is blocked while there is no conflict", JSON.stringify(await blockedSubjects(jdb)) === '{"status":"ok","subjects":[]}');
+  const before = T0 + day * DAY;
+  await tick([src("feed-a", [it("fa-x", "X", "Y")])]);
+  check("job: one provider id over two assets blocks both from ranking, changes no mapping, and an earlier date is unaffected",
+    JSON.stringify((await blockedSubjects(jdb)).subjects) === JSON.stringify([X, Y].sort()) && (await maps()) === m0 && (await blockedSubjects(jdb, { knownAt: before })).subjects.length === 0);
+  await tick([src("feed-a", [it("fa-x", "X"), it("fa-y", "Y")])]);
+  check("job: a later complete listing without the conflict lifts the block", (await blockedSubjects(jdb)).subjects.length === 0);
+
+  const noStore = new D1(MIGRATIONS); noStore.db.exec("PRAGMA foreign_keys = OFF; DROP TABLE crosswalk_findings");
+  asked = 0;
+  const gone = await tick([spy], {}, { HEALTH_DB: noStore, RECONCILE_ENABLED: "1" });
+  check("job: without its tables the run fails before any request", gone.outcome === "failed" && gone.errorClass === "tables_missing" && asked === 0, gone);
+}
 
 const failed = results.filter((r) => !r.ok);
 console.log(`\ncrosswalk-store: ${results.length - failed.length}/${results.length} passed`);

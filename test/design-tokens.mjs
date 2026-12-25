@@ -69,7 +69,21 @@ for (const th of T.themes) {
   const stale = known.filter((x) => !got.includes(x));
   check(`${th}: recorded collisions are all still real (list only shrinks)`, stale.length === 0, stale);
 }
-check("light proposal shares no colour value between groups", DT.groupCollisions(T, "light").length === 0, DT.groupCollisions(T, "light"));
+for (const th of T.themes) check(`${th}: no colour value is shared between groups (palette B)`, DT.groupCollisions(T, th).length === 0, DT.groupCollisions(T, th));
+{
+  // Risk readings must not follow the data-status colours when those change.
+  const dash = read("assets/css/dashboard.css"), audits = read("dashboard/audits.html");
+  const last = (src, sel) => [...src.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].split(",").some((s) => s.trim().endsWith(sel))).map((m) => (m[2].match(/(?:^|[\s;])color:\s*([^;]+)/) || [])[1]).filter(Boolean).pop();
+  const want = [[dash, ".defi-band--Excellent", "low"], [dash, ".defi-band--Fair", "elevated"], [dash, ".defi-band--Poor", "severe"], [audits, ".sev-clean", "low"], [audits, ".sev-medium", "elevated"], [audits, ".sev-high", "severe"],
+    [dash, ".defi-chip--risk-low", "low"], [dash, ".defi-chip--risk-medium", "elevated"], [dash, ".defi-chip--risk-high", "severe"]];
+  const off = want.filter(([src, sel, k]) => last(src, sel) !== `var(--tok-severity-${k})`).map(([src, sel]) => `${sel}: ${last(src, sel)}`);
+  check("score bands and audit severities use the severity colours, not data status", off.length === 0, off);
+  // Where a script prints a risk level, its chip must be a risk chip.
+  const statusChip = /defi-chip--(danger|warning|ok)\b[^\n]*\brisk\b|riskLevel[^\n]*"(danger|warning|ok)"/i;
+  const jsDir = "assets/js/", mixed = fs.readdirSync(path.join(root, jsDir)).filter((f) => f.endsWith(".js")).filter((f) => statusChip.test(read(jsDir + f)));
+  check("no script shows a risk level in a data-status chip", mixed.length === 0, mixed);
+  check("control: the old approvals chip would be reported", statusChip.test('High: { cls: "defi-chip defi-chip--danger", label: "High risk" }'));
+}
 
 section("3. every band and status is distinguishable without colour");
 const sev = T.groups.severity.tokens;
@@ -137,6 +151,18 @@ check("fixture: a var() and an issue number in a comment do not count", !DT.coun
 check("fixture: a font-family literal counts, var() does not", DT.countLiterals(".a{font-family: Arial}.b{font-family: var(--tok-font-sans)}", "a.css").font === 1);
 check("fixture: a grown count is reported", DT.compareLiterals({ "a.css": { colour: 2 } }, { "a.css": { colour: 1 } }).grown.length === 1);
 check("fixture: a new file with literals is reported", DT.compareLiterals({ "new.css": { colour: 1 } }, {}).grown.length === 1);
+
+{
+  // A stylesheet no page, script or other stylesheet names is published dead weight, and its literals are noise in the ratchet.
+  const walk = (d) => fs.readdirSync(path.join(root, d), { withFileTypes: true }).flatMap((e) => e.name === "node_modules" || e.name.startsWith(".") ? [] : e.isDirectory() ? walk(path.posix.join(d, e.name)) : [path.posix.join(d, e.name)]);
+  const sheets = walk("assets/css").filter((f) => f.endsWith(".css"));
+  const users = ["_layouts", "_includes", "assets/js", "assets/css", ...fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && /^(dashboard|research|pricing|methodology|trust|admin)$/.test(e.name)).map((e) => e.name)]
+    .flatMap(walk).concat(fs.readdirSync(root).filter((f) => f.endsWith(".html"))).filter((f) => /\.(html|js|css)$/.test(f));
+  const unused = (list, text) => list.filter((f) => !users.some((u) => u !== f && text(u).includes(path.posix.basename(f))));
+  const cache = new Map(), text = (f) => cache.get(f) ?? cache.set(f, read(f)).get(f);
+  check("every stylesheet is used by a page, a script or another stylesheet", unused(sheets, text).length === 0, unused(sheets, text));
+  check("control: a stylesheet nothing names is reported", unused(["assets/css/never-linked.css"], text).length === 1);
+}
 
 section("7. palette record for the owner");
 const doc = read("docs/design/tokens.md");
