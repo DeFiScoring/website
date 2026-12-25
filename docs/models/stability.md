@@ -74,6 +74,12 @@ Part 3 of `test/validation-class-robustness.mjs` runs `checkCurrencyInvariance`,
 
 A negative control (a bridge that re-denominates the ladder but not the reference size) must be caught by the currency check. Two invariant findings were repaired: stablecoin prices that had all aged out of the peg window turned from `stale` to `insufficient_venues`, and RWA compared NAV age with its limits after rounding to 0.01 day.
 
+## Unknown inputs never look safer
+
+`validation/lib/evidence-ablation.js` blanks every input of every class fixture in turn (deleted, null, text, and a negative for numbers) and evaluates it again. A dimension that is still assessed must have a finite severity no lower than before, and one that was withheld must stay withheld. The only exception is a lower confidence level.
+
+The sets, with an adverse dossier for each class, are in `validation/fixtures/class-robustness/ablation-sets.mjs`. Each allowed exception is listed there with its reason, and the check fails if an exception is no longer needed.
+
 ## Boundaries with other work
 
 - **HTTP-level provider faults** belong to #147 (session 07, `test/lib/provider-faults.mjs`). Its `FAULT_KINDS` map to the model-input modes here: `timeout` → timeout; `http429`, `http429-retry-after`, `http5xx` and `error-envelope` → error; `malformed` → malformed.

@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"6bdea609d1566a16641487703afed610\""
+    "etag": "\"ece840ba1e00e83d69c143584dd887a1\""
   },
   "body": {
     "data": [
@@ -21,6 +21,7 @@
         "ticker": "PL0",
         "display_name": null,
         "class": null,
+        "chains": [],
         "null_reasons": {
           "display_name": "not-recorded",
           "class": "not-recorded"
@@ -57,6 +58,7 @@
         "ticker": "PL2",
         "display_name": null,
         "class": null,
+        "chains": [],
         "null_reasons": {
           "display_name": "not-recorded",
           "class": "not-recorded"
@@ -93,6 +95,7 @@
         "ticker": "PL3",
         "display_name": null,
         "class": null,
+        "chains": [],
         "null_reasons": {
           "display_name": "not-recorded",
           "class": "not-recorded"
@@ -129,6 +132,7 @@
         "ticker": "PL4",
         "display_name": null,
         "class": null,
+        "chains": [],
         "null_reasons": {
           "display_name": "not-recorded",
           "class": "not-recorded"
@@ -263,6 +267,9 @@
     "data": [
       {
         "canonical_path": "string",
+        "chains": [
+          "empty"
+        ],
         "circulating_market_cap": {
           "cap_status": "string",
           "reason": "null",
