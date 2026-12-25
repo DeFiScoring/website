@@ -21,3 +21,13 @@ Coverage reconciliation: monitoring uncertainty, scrubbed diagnostics (#753)
   allowlist, and applies retention.
 - The error-budget replay is checked transition by transition against an
   independent cumulative calculation.
+
+Expected runs on the served health view (#753)
+
+- Each enabled job in `GET /api/admin/health` has `slots`: how many expected
+  runs of the last 24 hours were satisfied, failed or missing, and the oldest
+  one still due. A missed run stays visible after the next one succeeds.
+- Ingestion reads `disabled` while `INGEST_ENABLED` is not `1`. With nothing
+  due it adds no warning.
+- The admin health page shows missed and failed runs of the last 24 hours for
+  each job. A job without that data shows a dash, not zero.

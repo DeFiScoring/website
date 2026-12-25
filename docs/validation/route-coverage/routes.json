@@ -63,6 +63,160 @@
    "note": null
   },
   {
+   "route": "/methodology/corrections/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#153"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/inclusion-policy/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#153"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/derivative-positions/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/native-crypto/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/nft-collection/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/protocol-safety/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/protocol-token/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/rwa/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/stablecoin-algorithmic/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/stablecoin-crypto/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/stablecoin-fiat/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/wallet-credit/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
+   "route": "/methodology/models/wallet-health-legacy/",
+   "workflow": "public",
+   "audience": "Visitor",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#220"
+   ],
+   "note": null
+  },
+  {
    "route": "/trust/",
    "workflow": "public",
    "audience": "Visitor",
@@ -211,6 +365,17 @@
     "#722 P06"
    ],
    "note": null
+  },
+  {
+   "route": "/research/dependencies/",
+   "workflow": "public",
+   "audience": "Analyst",
+   "flag": null,
+   "u_ids": [],
+   "tickets": [
+    "#518"
+   ],
+   "note": "Not in the sidebar; reachable by URL"
   },
   {
    "route": "/research/watchlists/",

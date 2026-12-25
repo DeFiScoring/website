@@ -10,9 +10,11 @@
 import { sha256, lintReportText } from './walk-forward.mjs';
 import { Q } from '../../worker/lib/risk/liquidation-journal.js';
 
-export const RARE_EVENT_VERSION = '0.1.0';
+export const RARE_EVENT_VERSION = '0.2.0';
 const q = Q.of;
 const ms = (t) => Date.parse(t);
+/** True only when both times are readable and a is at or before b. An unreadable time is never in order. */
+const atOrBefore = (a, b) => ms(a) <= ms(b);
 
 /* ---------- competing risks ---------- */
 
@@ -35,13 +37,22 @@ export function cumulativeIncidence(hazards) {
 /**
  * Outcome labelling with censoring and maturity.
  * obs: { id, group, predicted_at, horizon_days, outcome: 'loss'|'exit'|'none'|'censored', observed_until, label_revised_at? }
- * A censored or immature observation is never a clean non-event.
+ * A censored or immature observation is never a clean non-event. Neither is one
+ * whose dates cannot be read (`undated`) or whose outcome is not in the list
+ * (`unknown_outcome`): maturity cannot be shown, so it is not assumed.
  */
+export const OUTCOMES = Object.freeze(['loss', 'exit', 'none', 'censored']);
 export function labelObservation(o, { cutoff }) {
+  const no = (label) => ({ id: o.id, label, counts_as_non_event: false });
+  if (!OUTCOMES.includes(o.outcome)) return no('unknown_outcome');
+  if (o.outcome === 'censored') return no('censored');
+  if (o.label_revised_at && !atOrBefore(o.label_revised_at, cutoff)) return no('post_cutoff_revision');
   const matureAt = ms(o.predicted_at) + o.horizon_days * 864e5;
-  if (o.outcome === 'censored') return { id: o.id, label: 'censored', counts_as_non_event: false };
-  if (o.label_revised_at && ms(o.label_revised_at) > ms(cutoff)) return { id: o.id, label: 'post_cutoff_revision', counts_as_non_event: false };
-  if (o.outcome === 'none' && (ms(o.observed_until) < matureAt || matureAt > ms(cutoff))) return { id: o.id, label: 'immature', counts_as_non_event: false };
+  if (!Number.isFinite(matureAt) || !(o.horizon_days > 0) || !Number.isFinite(ms(cutoff))) return no('undated');
+  if (o.outcome === 'none') {
+    if (!Number.isFinite(ms(o.observed_until))) return no('undated');
+    if (ms(o.observed_until) < matureAt || matureAt > ms(cutoff)) return no('immature');
+  }
   return { id: o.id, label: o.outcome, counts_as_non_event: o.outcome === 'none' };
 }
 
@@ -49,9 +60,11 @@ export function labelObservation(o, { cutoff }) {
 
 /**
  * folds: [{ id, train: [obs], test: [obs], cutoff }]; tuning_log: [{ fold, used: [fold ids] }]
+ * label_cutoff: when the labels used for scoring were frozen. A test label is
+ * naturally later than its fold's cutoff, so test rows are checked against this.
  * universe: { [decision_time]: [subject ids] }; evaluated: Set of subject ids per fold.
  */
-export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fold = null, evaluated_by_fold = {} }) {
+export function leakageChecks({ folds, tuning_log = [], holdout, label_cutoff = null, universe_by_fold = null, evaluated_by_fold = {} }) {
   const problems = [];
   // Survivorship (#772 residual): without the decision-time universe the
   // check cannot run, so its absence is a problem, not a silent pass.
@@ -60,15 +73,27 @@ export function leakageChecks({ folds, tuning_log = [], holdout, universe_by_fol
   // known at or before the observation's prediction time.
   for (const f of folds) for (const o of [...f.train, ...f.test]) for (const ft of o.features ?? []) {
     if (!ft.known_at || !o.predicted_at) problems.push({ kind: 'feature_time_unknown', id: o.id, feature: ft.name });
-    else if (ms(ft.known_at) > ms(o.predicted_at)) problems.push({ kind: 'feature_after_prediction', id: o.id, feature: ft.name, fold: f.id });
+    else if (!atOrBefore(ft.known_at, o.predicted_at)) problems.push({ kind: 'feature_after_prediction', id: o.id, feature: ft.name, fold: f.id });
+  }
+  // One incident on both sides of a split leaks its outcome, inside a fold as much as across folds.
+  for (const f of folds) {
+    const train = new Set(f.train.map((o) => o.group));
+    for (const o of f.test) if (o.group && train.has(o.group)) problems.push({ kind: 'event_group_across_split', group: o.group, fold: f.id });
   }
   const groupFold = new Map();
   for (const f of folds) for (const o of [...f.train, ...f.test]) {
+    if (!o.group) { problems.push({ kind: 'event_group_unknown', id: o.id, fold: f.id }); continue; }
     const prev = groupFold.get(o.group);
     if (prev && prev !== f.id) problems.push({ kind: 'event_group_across_folds', group: o.group, folds: [prev, f.id] });
     groupFold.set(o.group, f.id);
   }
-  for (const f of folds) for (const o of f.train) if (o.label_revised_at && ms(o.label_revised_at) > ms(f.cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
+  for (const f of folds) {
+    for (const o of f.train) if (o.label_revised_at && !atOrBefore(o.label_revised_at, f.cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
+    for (const o of f.test) if (o.label_revised_at) {
+      if (!label_cutoff) problems.push({ kind: 'test_revision_unchecked', id: o.id, fold: f.id });
+      else if (!atOrBefore(o.label_revised_at, label_cutoff)) problems.push({ kind: 'post_cutoff_revision', id: o.id, fold: f.id });
+    }
+  }
   for (const [fold, subs] of Object.entries(universe_by_fold ?? {})) {
     const ev = new Set(evaluated_by_fold[fold] ?? []);
     for (const s of subs) if (!ev.has(s)) problems.push({ kind: 'disappearing_asset', subject: s, fold });
@@ -153,12 +178,23 @@ export function zeroEventStatement(n) {
   return { events: 0, n, claim: 'no_events_observed', upper_bound_95: n > 0 ? 3 / n : null, zero_risk_claim: false };
 }
 
-/** Withhold on too few independent episodes or immature labels. */
+/**
+ * Withhold on too few independent episodes, or on any label that cannot be
+ * used as it stands: immature, revised after the cutoff, undated or unknown.
+ * An event with no group is not evidence of an independent episode.
+ */
 export function gate({ labelled, min_independent = 10 }) {
   const reasons = [];
-  const groups = new Set(labelled.filter((l) => l.label === 'loss' || l.label === 'exit').map((l) => l.group));
-  if (groups.size < min_independent) reasons.push('insufficient_independent_episodes');
-  if (labelled.some((l) => l.label === 'immature')) reasons.push('immature_labels');
+  const events = labelled.filter((l) => l.label === 'loss' || l.label === 'exit');
+  const groups = new Set(events.filter((l) => l.group).map((l) => l.group));
+  if (!Number.isInteger(min_independent) || min_independent < 0) reasons.push('support_rule_invalid');
+  else if (groups.size < min_independent) reasons.push('insufficient_independent_episodes');
+  const has = (label) => labelled.some((l) => l.label === label);
+  if (has('immature')) reasons.push('immature_labels');
+  if (has('post_cutoff_revision')) reasons.push('post_cutoff_revisions');
+  if (has('undated')) reasons.push('undated_labels');
+  if (labelled.some((l) => ![...OUTCOMES, 'immature', 'post_cutoff_revision', 'undated'].includes(l.label))) reasons.push('unknown_outcomes');
+  if (events.some((l) => !l.group)) reasons.push('event_group_missing');
   return reasons.length ? { state: 'withheld', reasons, independent_episodes: groups.size } : { state: 'reportable', independent_episodes: groups.size };
 }
 
@@ -232,4 +268,46 @@ export function decisionRecord({ registration, results, replay_hash, decision, r
 /** Uncalibrated wallet probabilities are never promoted. */
 export function promotionAllowed({ calibrated, gate_state }) {
   return calibrated === true && gate_state === 'reportable';
+}
+
+/* ---------- the assembled report ---------- */
+
+/**
+ * One validation report on a frozen cohort: gate and leakage first, and the
+ * comparison only when both pass. Below support or with leakage `scores` is
+ * null with the reasons, so no score can be read without its precondition.
+ *
+ * observations: [{ id, group, predicted_at, horizon_days, outcome, observed_until, event_at?,
+ *                  label_revised_at?, p_model (null = abstained), p_base }]
+ * Loss is the endpoint. A competing exit is a period without the loss (y = 0)
+ * and is counted separately. Censored rows are counted and never scored.
+ */
+export function validationReport({ registration, observations, folds, tuning_log, holdout, universe_by_fold, evaluated_by_fold, label_cutoff, budget, min_independent }) {
+  if (cohortDigest(observations.map((o) => o.id)) !== registration.cohort_digest) throw new Error('observations are not the frozen cohort (cohort_changed_after_registration)');
+  if (new Set(observations.map((o) => o.id)).size !== observations.length) throw new Error('an observation id appears twice');
+  const labelled = observations.map((o) => ({ ...labelObservation(o, { cutoff: label_cutoff }), group: o.group }));
+  const label = new Map(labelled.map((l) => [l.id, l.label]));
+  const g = gate({ labelled, min_independent });
+  const leakage = leakageChecks({ folds, tuning_log, holdout, label_cutoff, universe_by_fold, evaluated_by_fold });
+  const reasons = [...(g.reasons ?? []), ...(leakage.ok ? [] : ['leakage_detected'])];
+  const usable = observations.filter((o) => ['loss', 'exit', 'none'].includes(label.get(o.id)));
+  const y = (o) => (label.get(o.id) === 'loss' ? 1 : 0);
+  const paired = usable.filter((o) => o.p_model != null && o.p_base != null);
+  const counts = Object.fromEntries([...new Set(labelled.map((l) => l.label))].sort().map((k) => [k, labelled.filter((l) => l.label === k).length]));
+  const losses = usable.filter(y).length;
+  if (!reasons.length && !paired.length) reasons.push('no_paired_rows');
+  const body = {
+    version: RARE_EVENT_VERSION, endpoint: registration.endpoint, baseline: registration.baseline, horizon_days: registration.horizon_days,
+    registration_hash: registration.registration_hash, cohort_digest: registration.cohort_digest, label_cutoff, min_independent,
+    state: reasons.length ? 'withheld' : 'reportable', reasons,
+    counts: { observations: observations.length, by_label: counts, losses, independent_episodes: g.independent_episodes,
+      abstained: usable.filter((o) => o.p_model == null).length, model_coverage: usable.length ? usable.filter((o) => o.p_model != null).length / usable.length : null },
+    leakage: leakage.problems,
+    zero_events: losses === 0 ? zeroEventStatement(usable.length) : null,
+    scores: reasons.length ? null : pairedScores(paired.map((o) => ({ group: o.group, y: y(o), p_model: o.p_model, p_base: o.p_base }))),
+    calibration: reasons.length ? null : registeredCalibration(registration, paired.map((o) => ({ p: o.p_model, y: y(o) }))),
+    at_budget: reasons.length ? null : budgetMetrics(usable.map((o) => ({ id: o.id, p: o.p_model, y: y(o), abstain: o.p_model == null, event_at: o.event_at, scored_at: o.predicted_at })), { budget }),
+    competing_exits: 'an exit before the horizon is a row without the loss (y = 0) and is counted under by_label.exit',
+  };
+  return { ...body, report_hash: sha256(body) };
 }

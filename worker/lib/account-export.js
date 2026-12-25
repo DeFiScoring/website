@@ -150,6 +150,44 @@ export const SECTIONS = {
       ];
     },
   },
+  // Stored reports (#234, migration 0072): each report as made, and what was done with it.
+  stored_reports: {
+    tables: ["report_records", "report_record_events"],
+    read: async (db, u) => {
+      const events = await all(db, "SELECT report_id, action, at FROM report_record_events WHERE owner_user_id = ? ORDER BY report_id, seq", u);
+      return (await all(db, "SELECT id, type, subject_type, subject_id, inputs_json, snapshot_schema, snapshot_json, content_hash, created_at, expires_at, deleted_at FROM report_records WHERE owner_user_id = ? ORDER BY created_at, id", u))
+        .map(({ inputs_json, snapshot_json, ...r }) => ({ ...r, inputs: parse(inputs_json), snapshot: parse(snapshot_json), history: events.filter((e) => e.report_id === r.id).map(({ report_id, ...e }) => e) }));
+    },
+  },
+  // Pro reports (#779 to #782, migration 0070). Whole books the member owns;
+  // in another owner's book only the member's own access. Never a link token's
+  // digest, an object key, a signature or another member's id.
+  report_books: {
+    tables: ["pro_books", "pro_reviews", "pro_issued", "pro_corrections", "pro_access_grants"],
+    read: async (db, u) => {
+      const books = await all(db, "SELECT book_id, kind, client_alias, purpose, created_at FROM pro_books WHERE owner_user_id = ? ORDER BY created_at, book_id", u);
+      const of = (sql) => all(db, sql, u);
+      const mine = "book_id IN (SELECT book_id FROM pro_books WHERE owner_user_id = ?)";
+      const reviews = await of(`SELECT book_id, review_id, revision_digest, state, version, updated_at FROM pro_reviews WHERE ${mine} ORDER BY updated_at, review_id`);
+      const issued = await of(`SELECT book_id, artifact_id, revision_digest, format, sha256, status, replaced_by, issued_at FROM pro_issued WHERE ${mine} ORDER BY issued_at, artifact_id`);
+      const corrections = await of(`SELECT i.book_id, c.artifact_id, c.replacement_id, c.kind, c.reason, c.at FROM pro_corrections c JOIN pro_issued i ON i.artifact_id = c.artifact_id WHERE i.${mine} ORDER BY c.at, c.correction_id`);
+      const links = await of(`SELECT book_id, artifact_id, recipient_ref, expires_at, revoked_at, created_at FROM pro_access_grants WHERE ${mine} ORDER BY created_at, artifact_id`);
+      const by = (rows, id) => rows.filter((r) => r.book_id === id).map(({ book_id, ...r }) => r);
+      return books.map((b) => ({ ...b, reviews: by(reviews, b.book_id), issued_copies: by(issued, b.book_id), corrections: by(corrections, b.book_id), recipient_links: by(links, b.book_id) }));
+    },
+  },
+  report_book_access: {
+    tables: ["pro_mandates"],
+    read: (db, u) => all(db, "SELECT book_id, role, purpose, expires_at, revoked_at, created_at FROM pro_mandates WHERE user_id = ? ORDER BY created_at, mandate_id", u),
+  },
+  report_consents: {
+    tables: ["pro_consent_receipts"],
+    read: (db, u) => all(db, "SELECT receipt_id, book_id, scope, text_digest, granted_at, revoked_at FROM pro_consent_receipts WHERE user_id = ? ORDER BY granted_at, receipt_id", u),
+  },
+  report_schedules: {
+    tables: ["pro_schedules"],
+    read: (db, u) => all(db, "SELECT schedule_id, book_id, cadence, tz, template_id, state, paused_reason, last_success_cutoff, created_at, updated_at FROM pro_schedules WHERE owner_user_id = ? ORDER BY created_at, schedule_id", u),
+  },
   // Kept outside the portfolio rows so a restored book can be reconciled
   // (#844); it outlives a deleted portfolio, so it is its own section.
   // Shared observations (#848, migration 0059): what each book subscribes to

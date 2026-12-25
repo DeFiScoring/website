@@ -35,7 +35,7 @@ export function cardState(body, { now, max_age_ms = DEFAULT_MAX_AGE_MS, events =
 }
 
 export function renderCard(body, opts) {
-  const { theme = 'light', label = 'Rated subject', correctionsUrl = '/docs/methodology/corrections/' } = opts;
+  const { theme = 'light', label = 'Rated subject', correctionsUrl = '/methodology/corrections/' } = opts;
   const st = cardState(body, opts);
   const asOf = body?.timing?.as_of ?? null;
   const asOfText = asOf ? asOf.replace('T', ' ').replace(/\.\d+Z$|Z$/, ' UTC') : 'unknown';
