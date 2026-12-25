@@ -520,7 +520,7 @@ async function withdrawnVersions(db) {
 }
 
 /** Hash of one stored item row, as publishCohort computed it. */
-function rowItemHash(r) {
+export function rowItemHash(r) {
   return hashOf({ s: subjKey(r), version_id: r.version_id, evaluation_id: r.evaluation_id, item: JSON.parse(r.item_json) });
 }
 

@@ -551,6 +551,14 @@
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   },
   {
+   "slot": "0065",
+   "file": "0065_model_validations.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "claimed by DFS-20261223-S05 on #200, first free after 0064; independent validation records (#527 policy) and the canary-to-active backstop trigger; additive",
+   "sha256": "47e3b20e8b752a1e4c5a7789f7d077bab9d0d01f735ef9b96ecafde2c6edcc21"
+  },
+  {
    "slot": "0066",
    "file": "0066_portfolio_risk_runs.sql",
    "status": "main",
@@ -559,12 +567,28 @@
    "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
   },
   {
+   "slot": "0067",
+   "file": "0067_append_only_replace_guards.sql",
+   "status": "main",
+   "owner_issue": 179,
+   "note": "claimed by DFS-20261223-S05R on #200 (issuecomment-8012415191); 0065, 0066, 0068 and 0069 belong to open pull requests; triggers only: INSERT OR REPLACE can no longer rewrite a stored evidence, model or snapshot row",
+   "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
+  },
+  {
    "slot": "0070",
    "file": "0070_pro_reports.sql",
    "status": "main",
    "owner_issue": 779,
    "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8012650511); client books, reviews, consents, issued copies, recipient access, corrections and schedules (#779 to #782), promoted from the proposed schema with triggers that keep issued copies fixed and withdrawn access closed; additive, written only behind PRO_REPORT_FLAGS, all off",
    "sha256": "4873f7686bf3c135e0ad447cb060e73c0f1bc179a17c66e1cb37e62fc88e9654"
+  },
+  {
+   "slot": "0078",
+   "file": "0078_role_name_guards.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
+   "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   }
  ],
  "tables": [
@@ -1524,24 +1548,6 @@
    "status": "implemented"
   },
   {
-   "name": "portfolio_lookthrough_runs",
-   "owner_issue": 230,
-   "migration": "0066",
-   "status": "implemented"
-  },
-  {
-   "name": "portfolio_exposures",
-   "owner_issue": 230,
-   "migration": "0066",
-   "status": "implemented"
-  },
-  {
-   "name": "scenario_runs",
-   "owner_issue": 231,
-   "migration": "0066",
-   "status": "implemented"
-  },
-  {
    "name": "pro_books",
    "owner_issue": 779,
    "migration": "0070",
@@ -1623,6 +1629,30 @@
    "name": "pro_schedule_periods",
    "owner_issue": 782,
    "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "model_validations",
+   "owner_issue": 185,
+   "migration": "0065",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_lookthrough_runs",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "portfolio_exposures",
+   "owner_issue": 230,
+   "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "scenario_runs",
+   "owner_issue": 231,
+   "migration": "0066",
    "status": "implemented"
   }
  ],
@@ -1751,6 +1781,38 @@
    "pr": 934,
    "status": "implemented",
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/peers",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/compare",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/timeline",
+   "method": "GET",
+   "owner_issue": 218,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#218)"
+  },
+  {
+   "route": "/api/v1/methodology/changes",
+   "method": "GET",
+   "owner_issue": 220,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#220)"
   },
   {
    "route": "/api/v1/coverage",
@@ -5738,6 +5800,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "pro-storage",
+   "test": "test/pro-storage.mjs",
+   "pr": 1467,
+   "status": "requested",
+   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-release-e2e",
    "test": "test/intel-release-e2e.mjs",
    "pr": 1326,
@@ -5759,14 +5829,6 @@
    "pr": 1342,
    "status": "requested",
    "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
-  },
-  {
-   "file": "test/run.mjs",
-   "entry": "pro-storage",
-   "test": "test/pro-storage.mjs",
-   "pr": 1467,
-   "status": "requested",
-   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
   }
  ]
 }
