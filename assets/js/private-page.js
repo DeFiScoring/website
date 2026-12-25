@@ -6,7 +6,8 @@
  * is for the pages without it. Load it before the scripts that read data.
  *
  * A page that has shown an answer given to a signed-in request is loaded again
- * when it comes back. Any other page is left as it is, so Back stays instant.
+ * when it comes back. Any other page is left as it is, as the
+ * browser kept it.
  */
 (function () {
   var shown = false, native = window.fetch;
