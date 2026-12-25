@@ -89,7 +89,7 @@ The envelope has the fields `schema_version`, `collected_at`, `trust`, `trust_re
 
 The envelope is the collector's receipt. It is not what is sent.
 
-## Ingest request (contract 1.2.0)
+## Ingest request (contract 1.3.0)
 
 `buildIngestBatch(result, {batch_id, created_at})` turns an accepted, **trusted** receipt into the body the INT-013 endpoint (`POST /ingest`, `tools/intel/contracts/ingest-api.v1.json`) expects:
 
@@ -113,8 +113,15 @@ INT-014's validator routes on `record_type`, `schema_version` and `record_id`, a
 | a nullable field that is `null` | omitted; `fromEnvelope()` restores it |
 
 - The ingest Worker must build its registry with `registerCiRecords(createRegistry(), contract)` and pass `allow: CI_ALLOW`. That is part of wiring `/ingest`, which is not done yet: until then a batch with records is still refused (422).
-- `CI_ALLOW` waives only the entropy guess, and only on path-like fields. Known credential formats are never waived. INT-015 asks for a reviewer and an expiry on each waiver; both are open for the independent reviewer.
+- `CI_ALLOW` waives the entropy guess on path-like fields, and the address detector on `v8_version`, whose four numbers look like an IPv4 address. Known credential formats are never waived. INT-015 asks for a reviewer and an expiry on each waiver; both are open for the independent reviewer.
 - INT-014 checks the shape of one record. Exact string lengths, derived ids and references are INT-007's `validateArtifact()`: the collector runs it before sending, and the processor must run it again after `fromEnvelope()`.
+
+### Measured with a real run
+
+One full `npm test` with coverage on 2026-12-25 (551 suites, 34,372 records, 13.7 MB, 2.2 MB zipped) fits every limit and becomes 18 batches. Its bytes were made locally; only the run's identity was filled in for the test.
+
+- Until contract 1.3.0 none of it could be collected: the coverage workflow was not a listed source, and the V8 version refused its batch as customer data.
+- **Open: 208 test names (0.6 % of the records) look like credentials**, for example `0013_api_keys.sql: replayed` or a sample asset id in a URL. Ingest redacts them, their 13 batches are held as `restricted`, and so the artifact never becomes evidence. The rule is deliberate ([redaction.md](redaction.md)) and a definite detector cannot be waived. The way out is an owner's decision: rename those tests, have the test runner write a neutral name, or leave such records out and admit the rest.
 
 ## Test
 
@@ -143,7 +150,7 @@ The test is listed in `test/manifest.json` in lane `deferred`. Adding it to `tes
 
 ## Limits and open points
 
-- **Contracts are provisional.** Version 1.2.0 follows INT-007, INT-013, INT-014 and INT-018 as merged. Their contracts are themselves provisional or proposed.
+- **Contracts are provisional.** Version 1.3.0 follows INT-007, INT-013, INT-014 and INT-018 as merged. Their contracts are themselves provisional or proposed.
 - **Attempt binding is approximate.** The artifacts API does not say which attempt uploaded an artifact. The collector requires the run to be on the expected attempt and the artifact to be created after that attempt started. An artifact uploaded by a later attempt of the same run, after the listing was taken, is not detected. The caller should list artifacts and collect them in one pass.
 - **The workflow lint is line-based, not a YAML parser.** It is a guard against known-bad patterns, not proof that a workflow is safe. actionlint and owner review still apply once a workflow is proposed under `.github/workflows`.
 - **Redirect hosts are a suffix list** (`.blob.core.windows.net`, `.actions.githubusercontent.com`). If GitHub moves artifact storage, downloads are refused (`redirect-untrusted`) until the contract is updated. They do not fall back to an open redirect.

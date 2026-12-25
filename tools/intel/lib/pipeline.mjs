@@ -48,6 +48,9 @@ export const STOPPED_DELAY_S = 3600;
  */
 export const CONSUMER_POLICY = Object.freeze({ max_attempts: 3, base_delay_s: 120, max_delay_s: 600 });
 
+/** Findings shown for one held batch; the total is always given. */
+export const MAX_FINDINGS = 200;
+
 const isoOf = (ms) => new Date(ms).toISOString();
 
 const PART = /^(.+)\.([1-9]\d{0,5})of([1-9]\d{0,5})$/;
@@ -278,6 +281,24 @@ export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EV
         sent++;
       }
       return sent;
+    },
+    /** What waits for a person in quarantine. Names and reasons only. */
+    listHeld: (limit) => manifest.listHeld(limit),
+    /**
+     * Why one batch is held: which rule matched, in which field of which record.
+     * Never the content: what a rule matched may be a live credential.
+     */
+    async explainHeld(digest) {
+      const r = await quarantine.read({ identity: DEFAULT_CONSUMER_IDENTITY, digest });
+      if (!r.ok) return { ok: false, reason: r.reason };
+      const v = validateBatch(r.bytes, { registry: REGISTRY });
+      if (!v.ok) return { ok: false, reason: "not_a_batch" };
+      const findings = [];
+      let total = 0;
+      for (const [i, rec] of v.records.entries()) {
+        for (const f of classifyRecord(rec, { allow: CI_ALLOW }).findings) if (++total <= MAX_FINDINGS) findings.push({ line: i + 2, record_type: rec.record_type, detector: f.detector, class: f.class, action: f.action, path: f.path });
+      }
+      return { ok: true, digest, records: v.records.length, total, findings };
     },
     repairDeadLetters: () => dlq.repair(),
     prune: () => prune(db, Math.floor(now() / 1000)),

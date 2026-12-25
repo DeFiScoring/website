@@ -66,6 +66,11 @@ deploy refused.
 - [ ] **Give a reviewer a token**, if dead letters should be replayable: its
   SHA-256 goes in `INTEL_REVIEWER_TOKEN_HASHES` on `intel-engine`, and the
   `/review/` paths need a way in ([pipeline.md](pipeline.md)).
+- [ ] **Name who may decide**, in `INTEL_REVIEWER_GRANTS`: each person's roles or
+  duties, who granted them, and until when. At least two people are needed,
+  because nobody can approve their own submission. Nothing is granted today.
+- [ ] **Decide what happens to test names that look like credentials.** Until
+  then real test records are collected but held ([collector.md](collector.md)).
 - [ ] **Schedule backups.** Your target is 24 h of loss at most and 4 h to
   restore. The library and rehearsal exist; no job runs them, and a restore from
   real D1 and R2 has never been timed.

@@ -19,7 +19,7 @@ One `sync()` call runs these steps, in this order:
 | `write-pointer` | Replaces `state.json` with one atomic rename. The new state records the new active generation, the high-water mark and the retained generations. | The previous state stays in force. |
 | `cleanup` | Prunes generations that are neither active nor retained. | Harmless. The next run prunes them. |
 
-**One sync at a time.** `sync()` takes an exclusive lock, `sync.lock`, which records the process id; a second sync on the same directory gets `sync-in-progress`. A lock left by a process that no longer exists is taken over. Right before the pointer write, `state.json` is read again: if the high-water mark or the active generation changed since the run began, the run stops with `concurrent-update` and overwrites nothing.
+**One sync at a time.** `sync()` takes an exclusive lock, `sync.lock`, which records the process id; a second sync on the same directory gets `sync-in-progress`. A lock left by a process that no longer exists is taken over, also when its number now belongs to another program: the lock records when its owner started (Linux). Without a start time to compare, a lock is given up after a day. Right before the pointer write, `state.json` is read again: if the high-water mark or the active generation changed since the run began, the run stops with `concurrent-update` and overwrites nothing.
 
 **Interruption.** A crash before any step leaves the previous generation active and verified. The test kills the process before every step. The next run removes leftover staging directories and `state.json.tmp-*` files. Only after `write-pointer` does the new generation serve.
 
@@ -75,7 +75,8 @@ Context assembly (INT-052) must keep this text quoted and never treat it as inst
 - It compares `SHA-256(token)` with `INTEL_SYNC_TOKEN_HASHES`.
 - It answers 405 to any method other than GET, and 404 to every other path, including quarantine and evidence keys (NT-T11-a).
 
-**Proposed, not applied:** wiring the handler into `tools/intel/worker/index.js`. That file belongs to the intel Worker owner.
+- `tools/intel/worker/release.js` is the Worker around it. It holds the release bucket and nothing else, and checks tokens with their status and dates, so a token can be rotated or revoked. **It is not deployed:** the release bucket stays unbound (owner decision, 2026-12-22), so there is no Wrangler config for it. It has no request quota of its own.
+- `test/intel-release-worker.mjs` runs reviewers' decisions, publisher, Worker (local workerd) and client together, and kills the client process at every step.
 
 ## Rollback, equivocation, local tampering
 

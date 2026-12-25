@@ -95,6 +95,13 @@ export function d1Manifest(db) {
       return parse(await db.prepare(`SELECT e.result_json FROM ei_quarantine_parts p JOIN ei_queue_effects e ON e.provenance_id = p.provenance_id
         WHERE p.series = ? AND e.state = 'done' AND json_extract(e.result_json, '$.state') IN ('staged', 'held') LIMIT 1`).bind(series).first("result_json"));
     },
+    /** Batches the processor set aside for a person and retention has not removed yet, oldest first. */
+    async listHeld(limit = 100) {
+      const from = `FROM ei_queue_effects e JOIN ei_quarantine_provenance q ON q.provenance_id = e.provenance_id
+        WHERE e.state = 'done' AND json_extract(e.result_json, '$.state') = 'held' AND e.digest NOT IN (SELECT digest FROM ei_quarantine_removals)`;
+      const { results } = await db.prepare(`SELECT json_extract(e.result_json, '$.reason') AS held_reason, e.done_at AS held_at, q.* ${from} ORDER BY e.done_at, e.effect_key LIMIT ?`).bind(limit).all();
+      return { total: await db.prepare(`SELECT COUNT(*) AS n ${from}`).first("n"), rows: results.map((x) => ({ reason: x.held_reason, held_at: iso(x.held_at), provenance: provenanceRow(x) })) };
+    },
     /** For reconcile(): objects retention has not removed. complete is false when the page limit was reached. */
     async objectRows(limit = 100000) {
       const { results } = await db.prepare("SELECT * FROM ei_quarantine_objects WHERE digest NOT IN (SELECT digest FROM ei_quarantine_removals) ORDER BY digest LIMIT ?").bind(limit + 1).all();
