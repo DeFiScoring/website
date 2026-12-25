@@ -54,7 +54,7 @@ An open correction request that no steward has marked disputed does not withhold
 
 **The rule stays strict** (owner decision, 2026-12-23): a source's whole-asset figure never replaces a missing leg or escrow balance.
 
-**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. The proposed table and reader are in [escrow-observations.md](escrow-observations.md).
+**Escrow balances** are read from `escrow_observations` ([contract](escrow-observations.md)). The table is empty: no account is approved and no collector exists. Until both change, every asset with a bridged deployment is withheld.
 
 ## The gate
 
@@ -63,7 +63,7 @@ An open correction request that no steward has marked disputed does not withhold
 | Gate | Needs |
 |---|---|
 | `integrity`, `completeness` | Rows and header match the content hash; the crawl is complete; at least one ranked row. |
-| `reconciliation` | Every ranked row recomputes from the stored rows it cites. |
+| `reconciliation` | Every ranked row recomputes from the stored rows it cites, and every bridged leg equals the escrow rows it cites. |
 | `source-rights` | Each cited source is cleared by the licence register for both `page` and `api` at the time of publication. |
 | `coverage` | Every ranked cap is attributed to a chain and the chains add up to the cohort. |
 | `numeric` | A recorded threshold with a `decision_ref` for `entity_coverage` (min), `withheld_rate` (max) and `unexplained_rank_changes` (max), and a measured value that meets it. **All three are unset.** |
