@@ -5942,6 +5942,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "pro-e2e",
+   "test": "test/pro-e2e.mjs",
+   "pr": 1472,
+   "status": "requested",
+   "note": "needs node:sqlite and workerd; the whole Pro path with synthetic accounts, prices and model answers (#743)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-release-e2e",
    "test": "test/intel-release-e2e.mjs",
    "pr": 1326,

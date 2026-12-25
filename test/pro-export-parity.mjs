@@ -10,6 +10,10 @@ import { MANDATORY_DISCLOSURES, SECTION_LABELS } from "../assets/js/pro/composer
 import { TEMPLATES } from "../assets/js/pro/library.js";
 import { renderExamples, OUT_DIR, EXAMPLES } from "../scripts/validation/pro-report-examples.mjs";
 import { sha256Hex } from "../assets/js/pro/canon.js";
+import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
+import { comparePeriods } from "../assets/js/pro/compare.js";
+import { defaultLayout, previewModel, setSettings } from "../assets/js/pro/composer.js";
+import { toCSV, toJSON, toPrintHTML } from "../assets/js/pro/export.js";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -58,7 +62,7 @@ function unesc(s) {
 /** Rows (array of cell texts) of every table whose caption starts with `prefix`. */
 function tableRows(html, prefix) {
   const out = [];
-  for (const m of html.matchAll(/<table><caption>([\s\S]*?)<\/caption>([\s\S]*?)<\/table>/g)) {
+  for (const m of html.matchAll(/<table[^>]*><caption>([\s\S]*?)<\/caption>([\s\S]*?)<\/table>/g)) {
     if (!unesc(m[1]).startsWith(prefix)) continue;
     const body = (m[2].match(/<tbody>([\s\S]*?)<\/tbody>/) || [, ""])[1];
     for (const r of body.matchAll(/<tr>([\s\S]*?)<\/tr>/g)) out.push([...r[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/g)].map((x) => unesc(x[1])));
@@ -87,7 +91,9 @@ everyCase("output mode: the same label in JSON, the CSV meta row and the print h
 });
 everyCase("currency and unit: the same in JSON, every CSV row and print; FX rate and date in all three when converted", ok, (c) => {
   const j = jsonOf(c), rows = csvOf(c), ccy = c.model.currency;
-  if (j.currency !== ccy || !rows.every((r) => r.currency === ccy && r.unit === c.model.unit)) return "currency/unit";
+  if (j.currency !== ccy || !rows.every((r) => r.currency === ccy && r.unit === "1")) return "currency/unit";
+  // Values are full amounts in every file; the display unit is named once and never on a value row.
+  if (j.unit !== "1" || j.display_unit !== c.model.unit || (rows.find((r) => r.id === "display_unit")?.detail ?? "1") !== c.model.unit) return "display unit";
   if (!c.html.includes(`Currency ${ccy}`)) return "html currency";
   if (c.model.fx) {
     const fx = rows.find((r) => r.id === "fx");
@@ -222,6 +228,136 @@ everyCase("deterministic: a rebuild from a fresh copy of the fixture is byte-ide
 check("no network request and no AI call while building all cases", netCalls === 0, netCalls);
 check("print documents reference no remote resource (fonts, images, scripts, styles)", ok.every((c) => !/(src|href)=["']?(https?:)?\/\//i.test(c.html) && !/@import|url\(/i.test(c.html)));
 check("no export carries an AI, billing, seat or grant field", ok.every((c) => !/"(ai_spend_usd|grant_id|seat|seats|invoice|price_book)"/.test(c.json) && !/ai_spend|grant_id/.test(c.csv)));
+
+/* ---------- independent reconciliation (#871) ----------
+ * Random multi-wallet books. Every expected figure is worked out here from the
+ * raw input with integers; nothing is taken from canon.js, revision.js or
+ * composer.js. The CSV is split by the small reader below. */
+{
+  const T = "2026-12-01T00:00:00Z";
+  const EV = [{ id: "ev1", digest: "sha256:aa", status: "current", observed_at: T }];
+  const FX = { JPY: { rate: "150.37", as_of: T, evidence_id: "ev1" }, EUR: { rate: "0.9234567", as_of: T, evidence_id: "ev1" } };
+  const book = (o = {}) => ({ book_id: "bk_1", audience: "owner", currency: "USD", cutoff: T, observed_at: T, evidence: EV, fx: FX, model: { id: "m", version: "7.1" }, methods: [], positions: [], ...o });
+  const row = (id, o) => ({ id, kind: "holding", status: "assessed", value: "1", evidence_ids: ["ev1"], observed_at: T, ...o });
+  const files = (input, opts = {}, set = {}) => {
+    const r = buildRevision(input);
+    if (!r.ok) return { error: r.error };
+    const model = previewModel(r.revision, setSettings(defaultLayout(), set), opts);
+    if (model.status !== "ready") return { revision: r.revision, model };
+    const csv = toCSV(model);
+    return { revision: r.revision, model, json: JSON.parse(toJSON(model)), csvText: csv, csv: split(csv), html: toPrintHTML(model) };
+  };
+  const split = (text) => {
+    const lines = text.slice(1).trimEnd().split("\r\n").map((l) => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(,|$)/g)].map((m) => m[1].replace(/^"|"$/g, "").replace(/""/g, '"')));
+    return lines.slice(1).map((l) => Object.fromEntries(lines[0].map((h, i) => [h, l[i] || null])));
+  };
+  // Exact amounts as integers at scale 24; one half-even rounding at the end.
+  const S = 24;
+  const int = (d) => { const [i, f = ""] = d.replace("-", "").split("."); const n = BigInt(i + f.padEnd(S, "0")); return d.startsWith("-") ? -n : n; };
+  const times = (a, b) => (a * b) / 10n ** BigInt(S);
+  const places = (n, p) => {
+    const neg = n < 0n, u = 10n ** BigInt(S - p); let q = (neg ? -n : n) / u; const r = (neg ? -n : n) % u;
+    if (r * 2n > u || (r * 2n === u && q % 2n === 1n)) q++;
+    const t = q.toString().padStart(p + 1, "0");
+    return (neg && q ? "-" : "") + t.slice(0, -p) + "." + t.slice(-p);
+  };
+  const plain = (t) => t.replace(/0+$/, "").replace(/\.$/, "");
+  let seed = 871;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const amount = (digits) => `${rnd(90000)}.${String(rnd(10 ** digits)).padStart(digits, "0")}`;
+  const bad = [];
+  let figures = 0;
+  for (let k = 0; k < 150; k++) {
+    const wallets = ["acct_a", "acct_b", "acct_c"].slice(0, 1 + rnd(3));
+    const positions = [];
+    for (const w of wallets) for (let i = 0; i < 1 + rnd(5); i++) {
+      const kind = ["holding", "collateral", "debt"][rnd(3)], known = rnd(5) > 0;
+      positions.push(row(`p_${w}_${i}`, { kind, account_id: w, market_id: kind === "holding" ? undefined : "mk", liquidation_threshold: kind === "collateral" ? "0.825" : undefined,
+        ...(known ? { value: amount(1 + rnd(7)) } : { status: "missing", reason: "no_price", value: undefined }) }));
+    }
+    const [ccy, rate] = [["USD", "1"], ["JPY", FX.JPY.rate], ["EUR", FX.EUR.rate]][rnd(3)];
+    const [unit, zeros] = [["1", 0], ["1000", 3], ["1000000", 6]][rnd(3)];
+    const labels = { acct_a: "Main", acct_b: "Cold", acct_c: "Vault" };
+    const out = files(book({ positions, scenarios: [{ id: "down", shock: "-0.1" }], wallet_scope: wallets.map((ref) => ({ ref, label: labels[ref], state: "included" })) }), { currency: ccy }, { unit });
+    if (!out.json) { bad.push({ k, why: out.error || out.model?.status }); continue; }
+    const want = (list) => {
+      const known = list.filter((p) => p.status === "assessed");
+      return known.length ? times(known.reduce((n, p) => n + int(p.value), 0n), int(rate)) : null;
+    };
+    const same = (what, exact, got, csvValue) => {
+      figures++;
+      const value = exact === null ? null : plain(places(exact, 2));
+      const display = exact === null ? null : places(exact / 10n ** BigInt(zeros), zeros ? 3 : 2);
+      if ((got?.value ?? null) !== value || (csvValue ?? null) !== value || (got ? got.display.split(" ")[0] : null) !== display || (got && !out.html.includes(got.display)))
+        bad.push({ k, what, ccy, unit, value, display, got, csvValue });
+    };
+    for (const p of positions) {
+      const j = out.json.positions.find((x) => x.id === p.id), c = out.csv.find((x) => x.record_type === "position" && x.id === p.id), h = tableRows(out.html, "Positions").find((x) => x[0] === p.id);
+      same(p.id, want([p]), j.value, c.value);
+      if (j.account !== labels[p.account_id] || c.account !== j.account || h[1] !== j.account) bad.push({ k, wallet: [p.account_id, j.account, c.account, h[1]] });
+    }
+    for (const kind of ["holding", "collateral", "debt"]) {
+      const list = positions.filter((p) => p.kind === kind);
+      if (list.length) same(`subtotal ${kind}`, want(list), out.json.subtotals.find((x) => x.kind === kind).value, out.csv.find((x) => x.record_type === "subtotal" && x.kind === kind).value);
+    }
+    for (const w of wallets) {
+      const mine = positions.filter((p) => p.account_id === w), whole = mine.every((p) => p.status === "assessed"), j = out.json.account_subtotals.find((x) => x.account === labels[w]);
+      for (const [name, isDebt] of [["holdings", false], ["debt", true]])
+        same(`${w} ${name}`, want(mine.filter((p) => (p.kind === "debt") === isDebt)) ?? (whole ? 0n : null), j[name], out.csv.find((x) => x.record_type === "account_subtotal" && x.account === labels[w] && x.kind === name).value);
+      for (const [sid, factor] of [["baseline", "1"], ["down", "0.9"]]) {
+        const loan = mine.filter((p) => p.kind !== "holding");
+        if (!loan.length) continue;
+        const adj = loan.filter((p) => p.kind === "collateral").reduce((n, p) => n + (p.value ? times(times(int(p.value), int(factor)), int("0.825")) : 0n), 0n);
+        const debt = loan.filter((p) => p.kind === "debt").reduce((n, p) => n + (p.value ? int(p.value) : 0n), 0n);
+        same(`${w} ${sid} buffer`, loan.every((p) => p.status === "assessed") ? times(adj - debt, int(rate)) : null,
+          out.json.scenarios.find((x) => x.id === sid).markets.find((m) => m.account === labels[w]).buffer, out.csv.find((x) => x.record_type === "scenario" && x.section === sid && x.account === labels[w]).value);
+      }
+    }
+  }
+  check(`#871 independent sums: positions, subtotals, wallet subtotals and loan buffers agree in JSON, CSV and print (${figures} figures, 150 books, 3 currencies, 3 units)`, figures > 2000 && bad.length === 0, bad.slice(0, 4));
+
+  const loan = [row("c", { kind: "collateral", market_id: "mk", value: "1000", liquidation_threshold: "0.8" }), row("d", { kind: "debt", market_id: "mk", value: "500" })];
+  const refused = (name, input, error) => { const r = buildRevision(book(input)); check(`#871 refused: ${name}`, !r.ok && r.error === error, r.error || "built"); };
+  refused("a repeated position id, which would be summed twice", { positions: [row("a"), row("a")] }, "duplicate_position_id");
+  refused("a scenario named baseline, which would replace the unshocked figures", { positions: loan, scenarios: [{ id: "baseline", shock: "-0.5" }] }, "invalid_scenario_id");
+  refused("two scenarios with one id", { positions: loan, scenarios: [{ id: "s", shock: "-0.5" }, { id: "s", shock: "-0.1" }] }, "duplicate_scenario_id");
+  refused("a shock below -100%", { positions: loan, scenarios: [{ id: "s", shock: "-1.5" }] }, "scenario_shock_below_total_loss");
+  refused("a shock that is not a decimal", { positions: loan, scenarios: [{ id: "s", shock: "ten" }] }, "scenario_shock_not_decimal");
+  refused("a scenario on a wallet outside the report", { positions: loan, scenarios: [{ id: "s", shock: "-0.5", accounts: ["acct_other"] }] }, "scenario_unknown_account");
+  refused("negative debt, which would read as a healthy loan", { positions: [loan[0], { ...loan[1], value: "-500" }] }, "negative_lending_value");
+  refused("a liquidation threshold written as a percentage", { positions: [{ ...loan[0], liquidation_threshold: "80" }, loan[1]] }, "liquidation_threshold_out_of_range");
+  refused("an unknown evidence status", { evidence: [{ ...EV[0], status: "superseded" }], positions: [row("a")] }, "invalid_evidence_status");
+  refused("undated evidence", { evidence: [{ id: "ev1", digest: "x" }], positions: [row("a")] }, "evidence_undated");
+  refused("an unreadable observation time", { positions: [row("a", { observed_at: "1 Jan 2030" })] }, "invalid_time");
+  check("#871 cutoff: a row or evidence seen a fraction of a second after the cutoff withholds the report",
+    [{ positions: [row("a", { observed_at: "2026-12-01T00:00:00.900Z" })] }, { evidence: [{ ...EV[0], observed_at: "2026-12-01T00:00:00.001Z" }], positions: [row("a")] }]
+      .every((x) => buildRevision(book(x)).revision.state === "withheld"));
+  check("#871 a figure that names evidence the report does not hold is not complete", buildRevision(book({ positions: [row("a", { evidence_ids: ["gone"] })] })).revision.state === "exceptions_only");
+  check("#871 a zero or negative conversion rate is refused, never printed as 0.00", ["0", "0.000", "-1"].every((rate) =>
+    files(book({ fx: { EUR: { rate, as_of: T } }, positions: [row("a")] }), { currency: "EUR" }).model.status === "fx_unknown"
+      && buildRevision(book({ currency: "EUR", fx: { EUR: { rate, as_of: T } }, positions: [row("a")] })).revision.state === "withheld"));
+
+  const hidden = files(book({ positions: [row("a", { value: "777.13", quantity: "31.7" }), ...loan] }), { audience: "recipient", restricted_fields: ["value", "quantity"] });
+  check("#871 a hidden value cannot be read from a total, a loan or any file", !/777\.13|31\.7/.test(hidden.csvText + JSON.stringify(hidden.json) + hidden.html)
+    && hidden.json.subtotals.every((x) => x.value === null) && hidden.json.scenarios[0].markets.every((m) => m.buffer === null && m.ltv === null && m.health_factor === null)
+    && hidden.csv.some((r) => r.id === "redactions") && hidden.html.includes("withheld from this audience"));
+  const twins = files(book({ positions: [row("a", { account_id: "acct_a" }), row("b", { account_id: "acct_b" }), row("n")], wallet_scope: ["acct_a", "acct_b"].map((ref) => ({ ref, label: "Main", state: "included" })) }));
+  check("#871 two wallets with one alias stay apart, and a row without a wallet says so", eq(twins.json.positions.map((p) => p.account), ["Main", "Main 2", "No wallet recorded"]) && eq(twins.json.wallet_scope.accounts.map((a) => a.alias), ["Main", "Main 2"]));
+  const unread = files(book({ positions: [row("a", { account_id: "acct_a", status: "missing", reason: "unread_timeout", value: undefined })] }));
+  check("#871 an unread wallet has no value: holdings and debt are empty, not zero", unread.json.account_subtotals[0].holdings === null && unread.json.account_subtotals[0].debt === null && unread.json.subtotals[0].value === null);
+  const part = files(book({ positions: [row("a", { status: "missing", reason: "no_price", value: undefined }), row("b")] }));
+  check("#871 the CSV names why a report is not complete", part.csv.some((r) => r.id === "qualification:positions_not_assessed" && r.detail === "a"));
+
+  const old = twins.csvText.slice(1).split("\r\n").filter(Boolean).map((l) => l.slice(0, l.lastIndexOf(",")));
+  const oldBody = old.slice(0, -1).join("\r\n") + "\r\n";
+  check("#871 a CSV sealed before the account column still verifies", verifyExport("\ufeff" + oldBody + old.at(-1).replace(/sha256=[0-9a-f]{64}/, `sha256=${sha256Hex(oldBody)}`) + "\r\n").ok);
+  check("#871 a revision changed after freezing fails its digest", verifyRevision(twins.revision).ok && !verifyRevision({ ...twins.revision, model: { id: "m", version: "7.2" } }).ok);
+
+  const later = "2026-12-31T00:00:00Z";
+  const grown = buildRevision(book({ cutoff: later, observed_at: later, evidence: [{ ...EV[0], observed_at: later }], positions: [loan[0], { ...loan[1], value: "900" }].map((p) => ({ ...p, observed_at: later })) })).revision;
+  const cmp = comparePeriods(buildRevision(book({ positions: loan })).revision, grown);
+  check("#782 a larger loan is not growth: debt is listed beside holdings and left out of the trend", cmp.trend.shown && cmp.trend.pct === "0" && cmp.totals.from.debt_value === "500" && cmp.totals.to.debt_value === "900" && cmp.totals.to.assessed_value === "1000", cmp.totals);
+}
 
 /* ---------- committed synthetic examples are reproducible ---------- */
 {
