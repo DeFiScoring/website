@@ -83,7 +83,7 @@ const only = (a, k) => a && a[k] === true && Object.values(a).filter(Boolean).le
   check("review: the reason is the category in words; free text, roles and approvals are not served", e.some((x) => /source dispute/.test(x.summary)) && !/SECRET|risk_committee_secretary/.test(JSON.stringify(r.body)));
 
   await w.put(w.S.model, 8, "1.0000", "0.31", 11.5);
-  const reissued = await w.publish(8, { revision_of: w.snapshots[8], revision_reason: "A synthetic input was restated.", published_at: T(9, 3) });
+  const reissued = await w.publish(8, { revision_of: w.snapshots[8], revision_reason: "A synthetic input was restated.", revision: { revision_kind: "source_restatement", actor_role: "publisher" }, published_at: T(9, 3) });
   const c = (await events(w.ids.model, "?types=correction"));
   check("reissue: a correction that points at the rating it amends; both are kept", c.length === 1 && c[0].snapshot_id === reissued && c[0].amends === `rating:${w.snapshots[8]}` && /restated/.test(c[0].summary) && on(await events(w.ids.model, ""), 8, "rating_published"), c);
   await repointCurrent(w.db, w.cohort, w.snapshots[7], { reason: "fixture", actor_role: "publisher", at: T(10, 5) });
