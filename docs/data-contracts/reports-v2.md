@@ -41,6 +41,8 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is rechecked on every request, `If-None-Match` included. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
 | `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | Returns the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
+The workspace page (`assets/js/pro/consent-live.js`, built only with `pro_shell` on) uses the three consent routes. It hides the section on `404`, and never shows a `401` or `503` as a permission that is off. After each change it reads the list again and reports what the server recorded (`test/consent-live-a11y.cjs`).
+
 The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
 
 ## Storage (`migrations/0070_pro_reports.sql`)
