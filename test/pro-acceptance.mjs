@@ -416,7 +416,7 @@ check("AC1 #856 treats all three personal Pro report formats as zero-inference r
   }));
 const all = [OUT.json, OUT.csv, OUT.pdf];
 check("AC2 the report flags account B below threshold in every format",
-  J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>0\.8000<\/td><td class="num">[^<]*<\/td><td>Breach/.test(OUT.pdf));
+  J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td[^>]*>[^<]*<\/td><td[^>]*>[^<]*<\/td><td[^>]*>0\.8000<\/td><td class="num">[^<]*<\/td><td[^>]*>Breach/.test(OUT.pdf));
 check("AC2 1.16 is never published as a portfolio HF", all.every((t) => !/\b1\.16\b/.test(t)));
 check("AC2 399.50 is never published as trade volume: only as labelled venue detail",
   all.every((t) => !/volume[^\n]{0,40}399\.5|399\.5[^\n]{0,40}volume(?!\))/i.test(t.replace(/not member volume|not volume/gi, ""))) && OUT.pdf.includes("pool-leg inputs 399.5") && OUT.csv.includes("venue_pool_leg_inputs=399.5"));

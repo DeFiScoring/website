@@ -131,7 +131,7 @@ for (const [sid, accts] of Object.entries(O.scenarios)) {
     check(`${sid} ${name}: CSV row carries the same HF and breach`, crow && crow.detail.includes(`health_factor=${m?.health_factor}`) && crow.detail.includes(`breach=${o.breach}`), crow);
     if (sid !== "baseline") {
       const label = FX.scenarios.find((s) => s.id === sid).label;
-      const re = new RegExp(`<td>${label}</td><td>[^<]*</td><td>${name}</td><td>[^<]*</td><td>${m?.ltv}</td><td>${o.hf.fixed(4)}</td><td class="num">${o.buffer.fixed(2)} USD</td><td>${o.breach ? "Breach" : "computed"}</td>`);
+      const re = new RegExp(`<td[^>]*>${label}</td><td[^>]*>[^<]*</td><td[^>]*>${name}</td><td[^>]*>[^<]*</td><td[^>]*>${m?.ltv}</td><td[^>]*>${o.hf.fixed(4)}</td><td class="num">${o.buffer.fixed(2)} USD</td><td[^>]*>${o.breach ? "Breach" : "computed"}</td>`);
       check(`${sid} ${name}: print row shows LTV, HF, buffer and state from the oracle`, m && eq(o.ltv.fixed(6), m.ltv) && re.test(PDF));
     }
   }

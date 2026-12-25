@@ -264,6 +264,11 @@ export function toPrintHTML(model) {
   model = layoutScope(model);
   const size = model.paper === "Letter" ? "Letter" : "A4";
   const v = (x) => (x ? esc(x.display) : '<span class="na">not valued</span>');
+  // A cell of ordinary words keeps them whole on paper; a long id or name may still break anywhere.
+  const td = (text, cls = "") => {
+    const t = String(text ?? ""), c = [cls, t.split(/[\s-]+/).every((w) => w.length <= 18) ? "w" : ""].filter(Boolean).join(" ");
+    return `<td${c ? ` class="${c}"` : ""}>${esc(t)}</td>`;
+  };
   const sec = {};
   sec.summary = `<p><strong>${esc(model.output_label)}</strong>. Coverage: ${esc(model.coverage.label)}.</p>`;
   const scope = model.wallet_scope;
@@ -271,7 +276,7 @@ export function toPrintHTML(model) {
     <p>${scope.accounts.map((a) => `${esc(a.alias)} · ${esc(a.state)}`).join(" / ")}</p>` : "";
   const byWallet = model.positions.some((p) => p.account);
   const byChain = !byWallet || model.positions.some((p) => p.chain);
-  const posRows = model.positions.map((p) => `<tr><td class="id">${esc(p.id)}</td>${byWallet ? `<td>${esc(p.account)}</td>` : ""}<td>${esc(p.kind)}</td>${byChain ? `<td>${esc(p.chain || "")}</td>` : ""}<td>${esc(p.asset || "")}</td><td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason)}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
+  const posRows = model.positions.map((p) => `<tr>${td(p.id, "id")}${byWallet ? td(p.account) : ""}${td(p.kind)}${byChain ? td(p.chain) : ""}${td(p.asset)}<td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason).replaceAll("_", "_<wbr>")}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
   sec.exposure = `<table${byWallet ? ' class="by-wallet"' : ""}><caption>Positions (${esc(model.coverage.label)})</caption><thead><tr><th>ID</th>${byWallet ? "<th>Wallet</th>" : ""}<th>Kind</th>${byChain ? "<th>Chain</th>" : ""}<th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody>${posRows}</tbody></table>
 <table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody>${model.subtotals.map((s) => `<tr><td>${esc(s.section)}</td><td>${esc(s.kind)}</td><td class="num">${v(s.value)}</td><td>${esc(s.coverage.label)}</td></tr>`).join("")}</tbody></table>`;
   const acctRows = model.account_subtotals || [];
@@ -284,7 +289,7 @@ export function toPrintHTML(model) {
     sec.exposure += f.costs?.length ? `<ul>${f.costs.map((c) => `<li>Cost <span class="id">${esc(c.ref)}</span>: ${esc(c.amount ?? "withheld")} ${esc(c.asset)} (${esc(c.kind)})</li>`).join("")}</ul>` : "";
   }
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
-  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr><td>${esc(sc.label)}</td><td>${esc(sc.shock)}</td>${hasAcct ? `<td>${esc(m.account || "")}</td>` : ""}<td>${esc(m.market)}</td><td>${esc(m.ltv ?? "—")}</td><td>${esc(m.health_factor_display)}</td><td class="num">${v(m.buffer)}</td><td>${m.breach ? "Breach" : m.at_threshold ? "At threshold" : esc(m.status)}</td><td>${esc(m.coverage)}</td></tr>`).join("")).join("");
+  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : m.status)}${td(m.coverage)}</tr>`).join("")).join("");
   const loanColumns = hasAcct ? `<colgroup>${[15, 7, 14, 13, 9, 10, 13, 10, 9].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
   const scenTable = (caption, list) => `<table${hasAcct ? ' class="scoped-loans"' : ""}><caption>${caption}</caption>${loanColumns}<thead><tr><th>Scenario</th><th>Shock</th>${hasAcct ? "<th>Account</th>" : ""}<th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody>${scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`}</tbody></table>`;
   sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
@@ -319,7 +324,7 @@ body{font:10.5pt/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif
 header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
 h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
-thead{display:table-header-group}tr{break-inside:avoid}
+thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{break-before:avoid}
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
@@ -340,7 +345,8 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .scoped-loans td[colspan]::before{content:none}
 }
 .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
-caption{text-align:left;font-weight:600;padding:2px 0}
+@media print{th,.w{overflow-wrap:normal}.scoped-loans{table-layout:auto}}
+caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}
