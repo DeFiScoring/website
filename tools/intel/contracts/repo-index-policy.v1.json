@@ -2,7 +2,7 @@
   "$comment": "Exclusion policy for commit-pinned repository indexing (INT-031, #1099). Applied by tools/intel/code/repo-index.mjs to every tracked entry of one commit, in the order below; the first rule that matches names the exclusion. Path patterns are JavaScript regular expressions over the repository-relative, '/'-separated path. Adding or loosening a rule is a reviewed change: the policy digest is part of every manifest, so a manifest made under another policy never verifies against this one. Checked by test/intel-repo-index.mjs.",
   "schema": "intel.repo-index-policy.v1",
   "id": "repo-index-policy",
-  "version": "3",
+  "version": "4",
   "status": "provisional",
   "issue": 1099,
   "max_bytes": 524288,
@@ -16,16 +16,24 @@
     { "rule": "not-utf8", "why": "not valid UTF-8 text" }
   ],
   "paths": [
-    { "rule": "secret-file", "class": "restricted", "patterns": [
+    { "rule": "secret-file", "class": "restricted", "ignore_case": true, "patterns": [
       "(^|/)\\.env($|[._-])",
+      "(^|/)\\.envrc$",
+      "\\.env$",
+      "(^|/)env\\.(production|prod|staging|development|dev|local)$",
       "(^|/)\\.dev\\.vars",
-      "(^|/)\\.(npmrc|netrc|pgpass|htpasswd)$",
-      "(^|/)id_(rsa|dsa|ecdsa|ed25519)(\\.pub)?$",
-      "\\.(pem|key|p12|pfx|jks|keystore|ppk|kdbx|p8|der|csr|asc|gpg)$",
-      "(^|/)[^/]*(secrets?|credentials?|service[-_]?account)[^/]*\\.(json|txt|ini|cfg|conf|ya?ml|toml|env)$"
+      "(^|/)\\.(npmrc|netrc|pgpass|htpasswd|pypirc|git-credentials|vault-token|s3cfg|boto)$",
+      "(^|/)\\.(aws|ssh|gnupg|kube)/",
+      "(^|/)\\.docker/config\\.json$",
+      "(^|/)credentials$",
+      "(^|/)([^/]*[_.-])?id_(rsa|dsa|ecdsa|ed25519)(\\.[^/]*)?$",
+      "\\.(pem|key|p12|pfx|jks|keystore|ppk|kdbx|p8|der|csr|asc|gpg)([._-](bak|old|orig|save|copy)|~)?$",
+      "(^|/)[^/]*(secrets?|credentials?|service[-_]?account)[^/]*\\.(json|txt|ini|cfg|conf|ya?ml|toml|env|xml|properties|tfvars|csv)([._-](bak|old|orig|save|copy)|~)?$",
+      "\\.tfstate(\\.[^/]*)?$",
+      "\\.tfvars$"
     ], "source": "names a secret or key by convention; name rules follow scripts/publish-manifest.json forbidden_names" },
     { "rule": "restricted-heldout", "class": "restricted", "ignore_case": true, "patterns": [
-      "(^|/)(heldout|held-out|eval-answers)/",
+      "(^|/)(heldout|held-out|heldout-eval|eval-answers)/",
       "^tools/intel/bench/",
       "^tools/intel/replay/data/",
       "(^|/)answer-keys?\\.[^\\/]+$"

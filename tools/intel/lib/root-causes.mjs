@@ -70,7 +70,7 @@ export const REFUSAL_CODES = Object.freeze([
   "reproduction_missing", "reproduction_untrusted_only",
   "verification_missing", "recurred_after_repair",
   "confirmer_not_independent",
-  "history_rewritten", "recurrence_missing",
+  "history_rewritten", "recurrence_missing", "recurrence_omitted", "review_after_confirmation",
 ]);
 // Codes of rejections that are not logged (the request itself is malformed or unsafe).
 export const REJECTION_CODES = Object.freeze([
@@ -260,6 +260,9 @@ export function checkConfirmation(hypothesis, bundle, confirmer) {
   };
 }
 
+// A review submitted after the confirmation was not there to rely on.
+const lateReviews = (repair, at) => (repair.reviews.some((r) => r.state !== "COMMENTED" && Date.parse(r.submitted_at) > Date.parse(at)) ? ["review_after_confirmation"] : []);
+
 function statementCheck(s) {
   if (!isStr(s, 500)) return "malformed";
   if (credentialShapes(s).length) return "statement_unsanitized";
@@ -284,7 +287,19 @@ const hashOf = (e) => sha(canon(Object.fromEntries(ENTRY_KEYS.filter((k) => k !=
  *   { ok: false, logged: false, code }                rejected, nothing appended
  */
 export class RootCauseLedger {
-  constructor() { this.log = []; this.hyps = new Map(); }
+  constructor() { this.log = []; this.hyps = new Map(); this.recurrences = []; }
+
+  // A recurrence this ledger has recorded cannot be left out of later evidence
+  // for the same failure, under this hypothesis or another one.
+  #knownRecurrences(fingerprint, evidence) {
+    const codes = [];
+    for (const r of this.recurrences) {
+      if (r.fingerprint !== fingerprint) continue;
+      if (evidence.history.length < r.history.length || r.history.some((c, i) => evidence.history[i] !== c)) codes.push("history_rewritten");
+      if (r.occurrences.some((o) => !evidence.occurrences.some((x) => canon(x) === canon(o)))) codes.push("recurrence_omitted");
+    }
+    return codes;
+  }
 
   /** Loads and replays a ledger. Returns { ok, ledger, errors: [{ seq, code }] }. */
   static load(entries) {
@@ -397,7 +412,7 @@ export class RootCauseLedger {
       else {
         if (!FROM[type].includes(h.state)) codes.push("state_not_allowed");
         if (type === "withdraw" && !same(inputs.actor, h.proposer)) codes.push("not_proposer");
-        if (type === "confirm") { const c = checkConfirmation(h, body.evidence, inputs.actor); codes.push(...c.codes); summary = c.summary; }
+        if (type === "confirm") { const c = checkConfirmation(h, body.evidence, inputs.actor); codes.push(...c.codes, ...this.#knownRecurrences(h.fingerprint, body.evidence), ...lateReviews(body.evidence.repair, inputs.at)); summary = c.summary; }
         if (type === "reopen" && h.state === "confirmed") {
           const prior = this.log[h.confirmation.seq - 1].body.evidence;
           if (body.history.length < prior.history.length || prior.history.some((c, i) => body.history[i] !== c)) codes.push("history_rewritten");
@@ -432,7 +447,10 @@ export class RootCauseLedger {
       h.state = TO[type];
       h.entries.push(entry.seq);
       if (type === "confirm") h.confirmation = { seq: entry.seq, hash: entry.hash, by: inputs.actor, at: inputs.at, rules: RULES, evidence_digest: sha(canon(body.evidence)), ...summary };
-      if (type === "reopen") h.confirmation = null;
+      if (type === "reopen") {
+        h.confirmation = null;
+        this.recurrences.push({ fingerprint: h.fingerprint, history: structuredClone(body.history), occurrences: body.occurrences.filter((o) => o.fingerprint === h.fingerprint).map((o) => structuredClone(o)) });
+      }
     }
     return { ok: true, entry: structuredClone(entry), hypothesis: this.get(id) };
   }

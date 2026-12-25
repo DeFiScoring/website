@@ -12,8 +12,8 @@ import {
   pinnedSnapshot, indexCommit, manifestOf, verifyManifest, validateManifest, compilePolicy, isSafePath,
   listCommit, main as cli, DEFAULT_POLICY, SCHEMA,
 } from "../tools/intel/code/repo-index.mjs";
-import { makeScope, gitChangedPaths } from "../tools/intel/code/snapshot.mjs";
-import { build, update, digest, validateIndex, canonical, sha256 } from "../tools/intel/code/index.mjs";
+import { makeScope, gitChangedPaths, gitSnapshot } from "../tools/intel/code/snapshot.mjs";
+import { build, update, digest, digest as codeDigest, findSymbol, validateIndex, canonical, sha256 } from "../tools/intel/code/index.mjs";
 import { HELDOUT_PATHS } from "../tools/intel/lib/heldout-policy.js";
 import { DETECTORS } from "../tools/intel/lib/redaction.js";
 
@@ -68,6 +68,9 @@ const EXCLUDED_BY = {
   "config/prod-credentials.yaml": "secret-file",
   "keys/id_ed25519": "secret-file",
   "certs/server.pem": "secret-file",
+  ...Object.fromEntries(["up/.ENV", "up/.Env.production", "up/.DEV.VARS", "up/.NPMRC", "up/ID_RSA", "up/Server.PEM", "up/server.KEY", "up/Credentials.json", "up/SECRETS.yaml",
+    "more/.envrc", "more/prod.env", "more/env.production", "more/.git-credentials", "more/.aws/credentials", "more/credentials", "more/.pypirc", "more/.docker/config.json", "more/.vault-token",
+    "more/id_rsa.bak", "more/deploy_id_rsa", "more/server.pem.bak", "more/secrets.json.old", "more/prod.tfvars", "more/secrets.properties", "more/terraform.tfstate"].map((p) => [p, "secret-file"])),
   "eval/heldout/answers.json": "restricted-heldout",
   "tools/intel/bench/task.json": "restricted-heldout",
   "dist/index.html": "generated",
@@ -84,6 +87,7 @@ const EXCLUDED_BY = {
 };
 write(repo, SOURCE);
 write(repo, {
+  ...Object.fromEntries(Object.keys(EXCLUDED_BY).filter((p) => /^(up|more)\//.test(p)).map((p) => [p, "API_KEY=synthetic\n"])),
   ".env": "API_KEY=synthetic\n", "deploy/.env.production": "X=1\n", ".dev.vars": "X=1\n", ".npmrc": "registry=https://registry.example.invalid/\n",
   "config/service-account.json": "{}\n", "config/prod-credentials.yaml": "a: b\n", "keys/id_ed25519": "not a real key\n", "certs/server.pem": "not a real cert\n",
   "eval/heldout/answers.json": '{"answer": 42}\n', "tools/intel/bench/task.json": '{"q": 1}\n',
@@ -219,6 +223,14 @@ let B;
   check("policy: max_bytes excludes larger files as oversize, before they are read", ms.excluded.some((x) => x.path === "src/a.js" && x.rule === "oversize") && !ms.files.some((f) => f.bytes > 30));
   const safeAgree = ["src/a.js", "a b/c.js", "../x", "/abs", "a//b", "-x", "x\ny", "a/./b", "ok@1.js"].every((p) => isSafePath(p) === makeScope({ include: [""] }).accepts(p));
   check("policy: the safe-path rule agrees with the INT-035 snapshot scope on edge cases", safeAgree);
+  {
+    const r2 = mkRepo("r-joined");
+    write(r2, { "a.js": `const x = "PREFIX_${CANARY_AWS}";\n`, "b.js": `const y = "prod_${["gh", "p_"].join("")}${"a1B2".repeat(9)}";\n`, "bom.js": "\ufeffexport function alpha() { return 1; }\n" });
+    const c = commit(r2, "x"), pinned = pinnedSnapshot(r2, c), plain = gitSnapshot(r2, c);
+    check("content: a token joined to a name is seen", pinned.excluded().map((x) => `${x.path}=${x.rule}`).join() === "a.js=content:aws_access_key_id,b.js=content:github_token", pinned.excluded());
+    const i1 = build(pinned), i2 = build({ ...plain, paths: () => ["bom.js"] });
+    check("a byte order mark: both snapshots read the same text, and the first symbol is found", pinned.read("bom.js") === plain.read("bom.js") && codeDigest(i1) === codeDigest(i2) && findSymbol(i1, "alpha").length === 1);
+  }
   // A reviewed waiver is pinned to one blob: it admits that exact file and nothing after a change.
   const blob = g(repo, "rev-parse", `${A}:docs/howto.md`);
   const waived = structuredClone(DEFAULT_POLICY);

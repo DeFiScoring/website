@@ -22,6 +22,7 @@ import { isHeldoutRecord } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.retrieval.v1";
 export const RRF_K = 60;
+const NAMED_PER_FILE = 5;
 export const MODES = Object.freeze(["lexical", "semantic", "graph"]);
 
 // ---------- tokens ----------
@@ -113,6 +114,8 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
   const nbr = new Map();
   for (const [a, b] of index.edges) { if (!fileOf.has(a) || !fileOf.has(b)) continue; for (const [x, y] of [[a, b], [b, a]]) { if (!nbr.has(x)) nbr.set(x, new Set()); nbr.get(x).add(y); } }
 
+  const headings = new Set(Object.entries(index.files).flatMap(([p, f]) => f.symbols.filter((s) => s.kind === "heading").map((s) => `${p}\0${s.line}`)));
+
   const bm25 = (q) => {
     const qt = [...new Set(tokens(q))];
     return docs.map((d, i) => {
@@ -125,7 +128,15 @@ export function createRetriever({ index, embedder = hashedNgramEmbedder(), right
   const graph = (q, lex, sem) => {
     const named = new Set((String(q).match(/[A-Za-z_$][\w$]*/g) || []));
     const out = new Map();
-    admitted.forEach((c, i) => { if (c.symbol && named.has(c.symbol)) out.set(i, 2); });
+    // A definition, not a heading: any document can carry a heading with a
+    // symbol's name. A few per file, so one file cannot fill the list.
+    const perFile = new Map();
+    admitted.forEach((c, i) => {
+      if (!c.symbol || !named.has(c.symbol) || headings.has(`${c.path}\0${c.start_line}`)) return;
+      const n = (perFile.get(c.path) ?? 0) + 1;
+      perFile.set(c.path, n);
+      if (n <= NAMED_PER_FILE) out.set(i, 2);
+    });
     const seedFiles = [...new Set([...lex.slice(0, 3), ...sem.slice(0, 3)].map(([i]) => admitted[i].path))];
     const lexScore = new Map(lex);
     for (const f of seedFiles) for (const n of nbr.get(f) || []) for (const i of fileOf.get(n)) if (!out.has(i)) out.set(i, 1 + Math.min(0.99, (lexScore.get(i) || 0) / 100));

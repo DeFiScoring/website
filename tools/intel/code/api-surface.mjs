@@ -688,6 +688,9 @@ function compareMigrations(a, b, add) {
     if (s.kind === "add-column" && s.not_null && !s.has_default) say("breaking", "add-column-not-null-without-default", f.name, { table: s.table, column: s.column });
     if (s.kind === "delete") say("breaking", "existing-rows-deleted", f.name, { table: s.table });
     if (s.kind === "update" || s.kind === "upsert") say("review", "existing-rows-rewritten", f.name, { table: s.table });
+    // The final schema can look the same: a column dropped and added again is empty.
+    if (s.kind === "drop-column" && own(own(before.tables, s.table).columns, s.column) && own(own(after?.tables, s.table)?.columns, s.column)) say("breaking", "existing-column-data-dropped", f.name, { table: s.table, column: s.column });
+    if (s.kind === "rename-column" && own(own(before.tables, s.table).columns, s.column) && own(own(after?.tables, s.table)?.columns, s.column)) say("breaking", "existing-column-data-moved", f.name, { table: s.table, column: s.column, to: s.to });
     if (s.kind === "drop-table" && own(after?.tables, s.table)) say("review", "existing-table-rebuilt", f.name, { table: s.table });
     if (s.kind === "create-unique-index") say("review", "unique-index-on-existing-table", f.name, { table: s.table });
   }
@@ -702,6 +705,7 @@ function compareMigrations(a, b, add) {
       if (p.type !== q.type) say("breaking", "column-type-changed", w, { from: p.type, to: q.type });
       if (!p.not_null && q.not_null) say("breaking", "column-now-not-null", w, {});
       if (p.default !== null && q.default === null && q.not_null) say("breaking", "column-default-removed", w, {});
+      else if (p.default !== q.default) say("review", "column-default-changed", w, { from: p.default, to: q.default });
       if (p.pk !== q.pk) say("breaking", "primary-key-changed", w, { from: p.pk, to: q.pk });
     }
     let added = false;

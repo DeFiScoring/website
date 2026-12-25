@@ -250,6 +250,8 @@ migCase("a bad file name", { "4_x.sql": "SELECT 1;\n" }, ["bad-name 4_x.sql"]);
 migCase("SQL that does not apply after the files before it", { "0004_x.sql": "ALTER TABLE missing ADD COLUMN a TEXT;\n" }, ["migration-fails 0004_x.sql"]);
 migCase("a dropped table", { "0004_x.sql": "DROP TABLE rules;\n" }, ["table-removed rules"]);
 migCase("a dropped column", { "0004_x.sql": "ALTER TABLE rules DROP COLUMN note;\n" }, ["column-removed rules.note"]);
+migCase("a column dropped and added again is empty", { "0004_x.sql": "ALTER TABLE rules DROP COLUMN note;\nALTER TABLE rules ADD COLUMN note TEXT DEFAULT 'x';\n" }, ["existing-column-data-dropped 0004_x.sql"]);
+migCase("a column renamed away and added again is empty", { "0004_x.sql": "ALTER TABLE rules RENAME COLUMN note TO memo;\nALTER TABLE rules ADD COLUMN note TEXT;\n" }, ["existing-column-data-moved 0004_x.sql"]);
 migCase("a renamed column", { "0004_x.sql": "ALTER TABLE rules RENAME COLUMN note TO memo;\n" }, ["column-removed rules.note"]);
 migCase("NOT NULL without a default (accepted on an empty table, refused on a populated one)", { "0004_x.sql": "ALTER TABLE rules ADD COLUMN req TEXT NOT NULL;\n" }, ["column-added-required rules.req", "add-column-not-null-without-default 0004_x.sql"]);
 migCase("rows of an existing table deleted", { "0004_x.sql": "DELETE FROM users WHERE plan = 'free';\n" }, ["existing-rows-deleted 0004_x.sql"]);

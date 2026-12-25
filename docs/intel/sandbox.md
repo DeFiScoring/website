@@ -27,10 +27,10 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 | | `/out`: an optional host folder, the only writable host path. It is mounted with `noexec`. | policy |
 | | `/dev` holds only `null`, `zero`, `random` and `urandom`. `/proc` is the sandbox's own. | fixed |
 | Network | None. A new network namespace with no interface up. For OCI, `--network none`. The policy's only accepted value is `"none"`. | fixed |
-| Process | User 65534 (`nobody`), no supplementary groups, no capabilities (bounding, inheritable and ambient sets cleared), `no_new_privs`. | fixed |
+| Process | User 65534 (`nobody`), no supplementary groups (started by an ordinary user, the command keeps that user's own groups: a user namespace cannot drop them), no capabilities (bounding, inheritable and ambient sets cleared), `no_new_privs`. | fixed |
 | | Its own PID, IPC, UTS and mount namespaces. | fixed |
 | | Limits on processes, open files, file size, address space and CPU seconds. No core dumps. | policy, within bounds |
-| Time | A wall-clock deadline: the whole namespace is killed, including detached children. A CPU-seconds limit. `TZ=UTC`. | deadline is policy |
+| Time | A wall-clock deadline: the whole namespace is killed, including detached children. If the caller is killed first, the run ends one second after its deadline; its empty mount folder in the temporary directory stays. A CPU-seconds limit. `TZ=UTC`. | deadline is policy |
 | Environment | Built from nothing: `PATH` (from the policy), `TZ=UTC`, `HOME=/tmp`, `LANG`, plus the policy's own variables. The host environment is never passed, not even to the launcher, which gets only a fixed `PATH`. | fixed |
 
 **Policy checks** (`validatePolicy`). The check is strict: an unknown or missing field is an error.
@@ -63,6 +63,8 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 **Setup is separate from the command.**
 - A setup script, constant text, builds the new root. Every path and size reaches it as a separate argument, so a workspace path holding quotes, `$(...)` or `;` stays one argument and is never run as code.
 - **Masks refuse symlinks.** If a masked entry, or any folder along its path inside the workspace, is a symlink, the run is refused (`mask-symlink:<entry>`). A link could otherwise point past the mask to the file it hides, for example `.env -> config/local.env`.
+- **Descriptors of the caller are not passed on.** A lock or log that the caller's own parent left open (`exec 200>lock`) would give the command a path around every mount. Each one is replaced by an empty read-only descriptor. If they cannot be listed, or one is above 1023, the run is refused (`inherited-descriptors`).
+- **A launch that cannot work is not a run.** Before `ready`, the script tries the same limits, root, identity and folder with a harmless command. If that fails, the result is `setup-failed: launch`, never the exit status of a command that did not start.
 - **The setup result can't be forged.** The setup script reports only on file descriptor 3. It writes `ready` there and closes it just before starting the command, so the command never holds it. `run()` treats only `ready` on that channel as "the command started". A failure marker there, or no `ready` at all (for example `unshare` refused by AppArmor or sysctl), is `setup-failed`, and nothing ran. Whatever the command prints to stderr, including the marker, cannot turn its own exit into a setup failure.
 
 ## Using it

@@ -167,11 +167,12 @@ Each method has one of three outcomes:
 | **Verification:** the same assertion passed on a trusted default-branch run at or after the merge commit | `verification_missing` |
 | **No recurrence:** no occurrence at or after the merge commit | `recurred_after_repair` |
 | The confirmer is neither the proposer nor the repair author (case-insensitive) | `confirmer_not_independent` |
+| No approval or change request was submitted after the confirmation | `review_after_confirmation` |
 | The hypothesis is `under_test` | `state_not_allowed` |
 
 All failed rules are reported together.
 
-`reopen` returns a confirmed cause to `under_test` when an occurrence is found at or after its merge commit. The new history must extend the confirmed one (`history_rewritten`, `recurrence_missing`). The old repair can then no longer re-confirm the cause.
+`reopen` returns a confirmed cause to `under_test` when an occurrence is found at or after its merge commit. The new history must extend the confirmed one (`history_rewritten`, `recurrence_missing`). The old repair can then no longer re-confirm the cause. The ledger remembers the recurrence for the fingerprint: any later confirmation, also of a new hypothesis, must extend that history (`history_rewritten`) and hold those occurrences (`recurrence_omitted`).
 
 **INT-034 suspects.** A hypothesis can record suspected locations (repository-relative path and line) from INT-034 (#1102). They are shown as `unresolved`, no rule reads them, and a bundle that carries them is rejected (`unknown_field`).
 
@@ -261,7 +262,8 @@ CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `veri
 | The link's stored evidence still passes `rc/1`. This is re-checked here, not taken from the state | `link_unverified` |
 | **Review gate**, applied again: an independent approval on the head commit and no outstanding changes requested | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale`, `repair_changes_requested` |
 | **No passing-only claims:** a trusted failure before the fix *and* a trusted pass after it | `passing_only` |
-| The change is not test-only: a change touching only `test/`, `fixtures/`, `*.test.*` or `*.spec.*` files, with or without documents and changelog notes beside them, fails | `test_only_repair` |
+| The change has at least one added or removed line in a file that is neither a test nor a document. Documents, changelog notes, a rename or a mode change repair nothing. A change of comments only is **not** detected, because the input holds line counts and not text | `no_code_change` |
+| The change is not test-only: a change touching only `test/`, `__tests__/`, `__snapshots__/`, `fixtures/`, `*.test.*` or `*.spec.*` files, with or without documents and changelog notes beside them, fails | `test_only_repair` |
 | The changed files belong to the linked PR (repository, number, head commit) and are not empty | `changes_mismatch`, `changes_missing` |
 | All links share one repository and one failure kind | `scope_mismatch` |
 

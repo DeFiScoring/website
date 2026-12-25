@@ -35,7 +35,7 @@ When it stops passing at HEAD, the fixture has caught a regression.
 
 - **`id`**: `rf1:` plus the SHA-256 of the canonical JSON of schema, slug, revisions, reproducibility, subject (including `subject.probe_sha256`, the SHA-256 of the probe file), input and expected output. Editing any of them, or the probe file, without recomputing the id or digest makes the fixture `invalid` before anything runs. This is an unkeyed content hash: it catches accidental or partial edits, not a deliberate forgery that recomputes it. Tamper resistance belongs to signed admission (INT-025). The probe host and net-guard are not hashed.
 - **`revisions`**: full 40-hex commits.
-  - `failing` is normally the first parent of `fixing`.
+  - `failing` is normally the first parent of `fixing`. It must be an ancestor of it (`fixing_not_after_failing` otherwise). The first parent of `fixing` is replayed too and must still be wrong, so an unrelated later commit cannot be recorded as the fix. When a shallow history hides the order or the parent, the verdict is `invalid`.
   - `fixing` is `null` for an `open` case.
   - `failing_basis` says how the failing commit was chosen.
 - **`reproducibility.declared`**:
@@ -88,7 +88,7 @@ The result line carries a per-run nonce that is passed on stdin and never shown 
 | `open` | A genuine output at `failing` that differs; no fix recorded (`fixed_at_head` says whether HEAD already matches) | yes (reported, not hidden) |
 | `pending` | Declared not reproducible offline; not run | yes, and never counted as a reproduction |
 | `not_reproduced` | `failing` already gives the expected output: the fixture does not capture the failure | no |
-| `fix_not_verified` | `fixing` does not give the expected output | no |
+| `fix_not_verified` | `fixing` does not give the expected output, or its first parent already gives it (`already_fixed_before_fixing_revision`) | no |
 | `regressed_at_head` | Fixed once, wrong again at the checked revision | no |
 | `invalid` | Malformed or forged record, probe changed since it was recorded, missing revision, or no genuine output at `failing` or the head (crash, timeout, network attempt, missing tree path, failed extraction) | no |
 

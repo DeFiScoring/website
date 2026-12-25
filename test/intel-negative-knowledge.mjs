@@ -164,6 +164,8 @@ const ADM = [R1, R2, R3, G].map((r) => admit(r));
   const none = mem.query({}, { ctx });
   check("without admissions nothing is served", none.guidance.length + none.rejected.length + none.retired.length === 0);
   const cand = mem.query({}, { ctx, includeCandidates: true });
+  check("guidance nobody admitted is labelled and rendered as a candidate, never as approved", cand.guidance.filter((e) => !e.admitted).length > 0
+    && cand.guidance.filter((e) => !e.admitted).every((e) => e.label === "CANDIDATE GUIDANCE" && render(e).startsWith("CANDIDATE GUIDANCE (not approved")), cand.guidance);
   check("a reviewer may list candidates explicitly; they are marked not admitted", cand.rejected.length === 3 && cand.rejected.every((e) => e.admitted === false));
   check("a reviewer who recorded the item is not independent", verifyAdmission(R1, admit(R1, R1.provenance.recorded_by)).reason === "reviewer_not_independent");
   check("reviewer equal to submitter is not independent", verifyAdmission(R1, admit(R1, "same", "same")).reason === "reviewer_not_independent");

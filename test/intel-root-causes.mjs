@@ -58,7 +58,7 @@ const REPAIR = () => ({
 const evidence = (o = obs, repair = REPAIR(), history = HISTORY, fp = FP) => buildEvidence({ observations: o, fingerprint: fp, history, repair });
 
 let minute = 0;
-const at = () => T(++minute % 60);
+const at = () => new Date(Date.parse(T(0)) + ++minute * 60_000).toISOString().replace(".000Z", "Z");
 function underTest(ledger = new RootCauseLedger(), proposer = "dev-c") {
   const p = ledger.propose({ at: at(), actor: proposer, fingerprint: FP, statement: `fixture ${minute}: rejects path reads a stale cache`, suspects: [{ path: "worker/lib/cache.js", line: 12 }] });
   const b = ledger.beginTest({ at: at(), actor: proposer, hypothesis: p.hypothesis.id });
@@ -133,6 +133,17 @@ check("observations: passes of the beta 'rejects' assertion recorded at C3 and C
     l.confirmedFor(FP).length === 0 && annotateGroups(obs.catalogue.groups(), l).find((x) => x.fingerprint === FP).root_cause === null);
   const reconfirm = l.confirm({ at: at(), actor: "lead-d", hypothesis: p.hypothesis.id, evidence: buildEvidence({ observations: recurred, fingerprint: FP, history: [...HISTORY, C5], repair: REPAIR() }) });
   check("reopen: the old repair cannot re-confirm it (recurred_after_repair)", !reconfirm.ok && reconfirm.codes.includes("recurred_after_repair"), reconfirm);
+  const old = l.confirm({ at: at(), actor: "lead-d", hypothesis: p.hypothesis.id, evidence: evidence() });
+  check("reopen: the bundle from before the recurrence is refused", !old.ok && old.codes.join() === "history_rewritten,recurrence_omitted", old);
+  const hidden = l.confirm({ at: at(), actor: "lead-d", hypothesis: p.hypothesis.id, evidence: { ...evidence(), history: [...HISTORY, C5] } });
+  check("reopen: the new history without the recurrence is refused", !hidden.ok && hidden.codes.join() === "recurrence_omitted", hidden);
+  {
+    const twin = RootCauseLedger.load(l.entries()).ledger;
+    const q = twin.propose({ at: at(), actor: "dev-c", fingerprint: FP, statement: "the same failure under a new name", suspects: [] }).hypothesis.id;
+    twin.beginTest({ at: at(), actor: "dev-c", hypothesis: q });
+    const r = twin.confirm({ at: at(), actor: "lead-d", hypothesis: q, evidence: evidence() });
+    check("reopen: a new hypothesis for the failure cannot leave the recurrence out either", !r.ok && r.codes.includes("recurrence_omitted"), r);
+  }
 
   // Round trip.
   const entries = l.entries();
@@ -171,6 +182,8 @@ for (const [name, mk, want] of cases) {
     { reviewer: "rev-b", state: "CHANGES_REQUESTED", commit_id: OLD_HEAD, submitted_at: T(1) },
     { reviewer: "rev-b", state: "APPROVED", commit_id: HEAD, submitted_at: T(2) },
     { reviewer: "rev-b", state: "COMMENTED", commit_id: HEAD, submitted_at: T(3) }] });
+  const later = evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "rev-b", state: "APPROVED", commit_id: HEAD, submitted_at: "2099-01-01T00:00:00Z" }] });
+  check("review: an approval submitted after the confirmation does not count", codesOf(later).join() === "review_after_confirmation", codesOf(later));
   check("review: the latest non-comment review counts (changes requested, then approved, then a comment)", codesOf(latest).length === 0, codesOf(latest));
   // "00Z" sorts after "00.900Z" as text, but it is the earlier instant.
   const sub = (first, second) => ({ ...REPAIR(), reviews: [{ reviewer: "rev-b", state: first, commit_id: HEAD, submitted_at: "2026-12-19T09:00:00Z" }, { reviewer: "rev-b", state: second, commit_id: HEAD, submitted_at: "2026-12-19T09:00:00.900Z" }] });

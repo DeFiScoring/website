@@ -197,6 +197,12 @@ export function verdictFor(f, obs) {
   }
   if (!obs.fixing || obs.fixing.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "fixing_revision_unavailable" };
   if (!same(obs.fixing)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: obs.fixing.ok === true ? "fixing_revision_differs_from_expected" : `fixing_observation_${obs.fixing.error_kind || "failed"}` };
+  // The fix is the change made by the fixing revision: its first parent, a
+  // descendant of the failing revision, must still be wrong. Without this, any
+  // later commit, or an earlier one, could be recorded as the fix.
+  if (obs.order !== "after") return { verdict: VERDICTS.INVALID, reason: obs.order === "not_after" ? "fixing_not_after_failing" : "revision_order_unknown" };
+  if (!obs.parent || obs.parent.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "fixing_parent_unavailable" };
+  if (same(obs.parent)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: "already_fixed_before_fixing_revision" };
   if (obs.head && !same(obs.head)) return { verdict: VERDICTS.REGRESSED_AT_HEAD, reason: "head_differs_from_expected" };
   return { verdict: VERDICTS.REPRODUCED, reason: "fails_before_fix_passes_after" };
 }

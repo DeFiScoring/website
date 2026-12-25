@@ -49,7 +49,8 @@ export function compilePolicy(doc = DEFAULT_POLICY) {
   const detectors = (doc.content?.detectors ?? []).map((id) => {
     const d = byId.get(id);
     if (!d) throw new Error(`unknown_detector:${id}`);
-    return { id, re: new RegExp(d.re.source, d.re.flags.replace("g", "")), allow: d.allow };
+    // Without the leading word boundary, as in context.js: NAME_ghp_... is a token too.
+    return { id, re: new RegExp(d.re.source.replace(/^\\b/, ""), d.re.flags.replace("g", "")), allow: d.allow };
   });
   const pathRules = (doc.paths ?? []).map((r) => ({ rule: r.rule, cls: r.class, res: r.patterns.map((p) => new RegExp(p, r.ignore_case ? "i" : "")) }));
   const waivers = new Set((doc.content?.waivers ?? []).map((w) => {
@@ -77,7 +78,7 @@ export function listCommit(repo, commit) {
   return entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const decode = (b) => { try { return utf8.decode(b); } catch { return null; } };
 
 function pathRule(p, policy) {

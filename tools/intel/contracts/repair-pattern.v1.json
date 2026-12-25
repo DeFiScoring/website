@@ -34,7 +34,7 @@
     "changed files belong to the linked pull request (repository, number, head commit)",
     "all links share one repository and one failure kind"
   ],
-  "test_paths": "/^(?:test|tests|__tests__)\\/|(?:^|\\/)fixtures\\/|\\.(?:test|spec)\\.[cm]?[jt]sx?$/",
+  "test_paths": "/(?:^|\\/)(?:test|tests|__tests__|__snapshots__|fixtures)\\/|\\.(?:test|spec)\\.[cm]?[jt]sx?$/",
   "refusal_codes": [
     "ledger_invalid",
     "link_unknown",
@@ -46,6 +46,7 @@
     "repair_changes_requested",
     "passing_only",
     "test_only_repair",
+    "no_code_change",
     "changes_mismatch",
     "changes_missing",
     "scope_mismatch"

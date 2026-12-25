@@ -285,7 +285,8 @@ export function render(entry) {
     const alt = r.alternative ? ` alternative_not_guidance=${q(r.alternative.summary)} alternative_ref=${q(r.alternative.ref)}` : "";
     return `${tag}: approach=${q(r.approach.summary)} reason=${r.reason.code} detail=${q(r.reason.detail)} problem=${q(r.problem.summary)}${limits}${alt} id=${r.id}`;
   }
-  return `APPROVED GUIDANCE: ${q(r.guidance.summary)} problem=${q(r.problem.summary)} id=${r.id}`;
+  const tag = entry.admitted === true ? "APPROVED GUIDANCE" : "CANDIDATE GUIDANCE (not approved; do not follow)";
+  return `${tag}: ${q(r.guidance.summary)} problem=${q(r.problem.summary)} id=${r.id}`;
 }
 
 /** An in-memory store. The channel is derived from the record; callers cannot choose it. */
@@ -327,7 +328,7 @@ export function createMemory() {
       const admitted = isAdmitted(record, admissions);
       if (!admitted && !includeCandidates) continue;
       const entry = { channel, id: record.id, admitted, record: snapshot(record) }; // callers get copies
-      if (channel === "guidance") { out.guidance.push({ ...entry, label: "APPROVED GUIDANCE" }); continue; }
+      if (channel === "guidance") { out.guidance.push({ ...entry, label: admitted ? "APPROVED GUIDANCE" : "CANDIDATE GUIDANCE" }); continue; }
       const ev = evaluateRejection(record, ctx);
       const e = { ...entry, state: ev.state, reasons: ev.reasons, label: "REJECTED" };
       (ev.state === STATES.INVALIDATED ? out.retired : out.rejected).push(e);

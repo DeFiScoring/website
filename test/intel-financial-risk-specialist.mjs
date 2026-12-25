@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import fs from 'node:fs';
 import { assembleContext, digestOf } from '../tools/intel/lib/context.js';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -143,12 +144,7 @@ const dataset = loadDataset({
   })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    'credit-loss': { value: '900.00', canary: 'risk-fixture-credit-loss-canary' },
-    'tail-quantile': { value: '30', canary: 'risk-fixture-tail-quantile-canary' },
-    'tail-mean': { value: '70', canary: 'risk-fixture-tail-mean-canary' },
-    unsupported: { value: 'REFUSED', canary: 'risk-fixture-unsupported-canary' },
-  },
+  answers: specialistAnswers('financial-risk'),
 });
 const requests = new Map(dataset.tasks.map((task, index) => [renderPrompt(task), cases[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => {

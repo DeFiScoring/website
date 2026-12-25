@@ -41,6 +41,13 @@ export function resolveCommit(rev, repo = REPO_ROOT) {
   return r.status === 0 ? r.stdout.trim() : null;
 }
 
+/** "after" when `failing` is an ancestor of `fixing`, "not_after" when it is not, null when a shallow history cannot tell. */
+export function revisionOrder(failing, fixing, repo = REPO_ROOT) {
+  const r = git(["merge-base", "--is-ancestor", failing, fixing], { repo });
+  if (r.status === 0) return "after";
+  return r.status === 1 && git(["rev-parse", "--is-shallow-repository"], { repo }).stdout.trim() === "false" ? "not_after" : null;
+}
+
 /** Materialise a revision's tree paths into a fresh directory. */
 export function materialise(rev, treePaths, { repo = REPO_ROOT, scratch = os.tmpdir() } = {}) {
   const commit = resolveCommit(rev, repo);
@@ -113,6 +120,10 @@ export function replayFixture(fixture, { head = "HEAD", repo = REPO_ROOT, scratc
       else {
         obs.failing = observe(fixture, fixture.revisions.failing, opts);
         obs.fixing = observe(fixture, fixture.revisions.fixing, opts);
+        if (fixture.revisions.fixing) {
+          obs.order = revisionOrder(fixture.revisions.failing, fixture.revisions.fixing, repo);
+          obs.parent = observe(fixture, fixture.revisions.fixing + "^1", opts);
+        }
         obs.head = head ? observe(fixture, head, opts) : null;
       }
     }

@@ -122,6 +122,15 @@ check("tokens: stop words and single characters dropped", eq(tokens("return the 
   check("citation: a wrong commit, a wrong range and a wrong digest fail", verifyCitation(h, memorySnapshot("syn-x", CORPUS, scope)).reason === "wrong_commit" && verifyCitation({ ...h, end_line: 9999 }, snap).reason === "line_range" && verifyCitation({ ...h, digest: "0".repeat(64) }, snap).reason === "digest_mismatch");
   const g = r.search("where is percentile defined", { commit: index.commit, k: 10, modes: ["graph"] });
   check("graph: a chunk defining a named symbol is returned", g.hits.some((x) => x.symbol === "percentile" && x.path === "src/util/math.js"));
+  {
+    // Documents with headings that carry the query's words, sorted before the code.
+    const flood = { ...CORPUS, "AAA.md": Array.from({ length: 60 }, (_, i) => `# percentile\nzz ${i}`).join("\n") + "\n", "AAB.md": "# where\nzz\n# is\nzz\n# defined\nzz\n",
+      "AAC.js": Array.from({ length: 60 }, (_, i) => `function percentile() { return ${i}; }`).join("\n") + "\n" };
+    const ix = build(memorySnapshot("syn-flood", flood, scope));
+    const hits = createRetriever({ index: ix, rights: ALL }).search("where is percentile defined", { commit: ix.commit, k: 50, modes: ["graph"] }).hits;
+    check("graph: headings do not count as definitions, and one file cannot fill the list", hits.some((x) => x.path === "src/util/math.js" && x.ranks.graph <= 6)
+      && !hits.some((x) => /^AA[AB]/.test(x.path) && x.score === hits[0].score) && hits.filter((x) => x.path === "AAC.js").length <= 5, hits.map((x) => [x.path, x.ranks.graph]).slice(0, 12));
+  }
   const gn = r.search("historical value at risk from returns", { commit: index.commit, k: 20, modes: ["lexical", "graph"] });
   check("graph: expansion reaches the imported helper module", gn.hits.some((x) => x.path === "src/util/math.js" && x.ranks.graph));
   check("deterministic: the same search twice gives the same hits", eq(r.search("token bucket", { commit: index.commit }), r.search("token bucket", { commit: index.commit })));

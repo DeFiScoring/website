@@ -19,7 +19,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as S from "../tools/intel/sandbox/sandbox.mjs";
 import * as C from "../tools/intel/sandbox/canaries.mjs";
 
@@ -275,7 +275,7 @@ check("setup classification: any other container exit is the command's own", [0,
   check("masks oci: a link on a masked path is refused", S.hostMasks(p).error === "mask-symlink:/work/.config/gcloud", S.hostMasks(p));
   fs.rmSync(w, { recursive: true, force: true });
 }
-check("setup script: the private channel is closed before the command starts", (() => { const t = S.SETUP_SCRIPT; const ready = t.indexOf("printf 'ready\\n' >&3"), close = t.indexOf("exec 3>&-"), cmd = t.lastIndexOf('"$@"'); return ready > 0 && close > ready && cmd > close && /fail\(\) \{[^}]*>&3/.test(t) && !/fail\(\) \{[^}]*>&2/.test(t); })());
+check("setup script: the private channel is closed before the command starts", (() => { const t = S.SETUP_SCRIPT; const ready = t.indexOf("printf 'ready\\n' >&3"), close = t.indexOf("exec 3>&-", ready), cmd = t.lastIndexOf('"$@"'); return ready > 0 && close > ready && cmd > close && /fail\(\) \{[^}]*>&3/.test(t) && !/fail\(\) \{[^}]*>&2/.test(t); })());
 
 // Host paths: the mounted path is the validated path.
 {
@@ -397,6 +397,41 @@ if (!live.available || trial.status !== "completed") {
     const pre = new AbortController(); pre.abort();
     const ab2 = await S.run(pol(), ["/usr/bin/sleep", "20"], { signal: pre.signal });
     check("live: an already-aborted signal runs nothing", ab2.status === "aborted" && ab2.duration_ms < 2000);
+    {
+      // Descriptors that the caller's own parent left open. Node cannot make
+      // such a one itself, so a child process holds them and starts the run.
+      const secret = path.join(host.dir, "held.txt"), log = path.join(host.dir, "held.log");
+      fs.writeFileSync(secret, "HELD-CANARY"); fs.writeFileSync(log, "");
+      const r20 = fs.openSync(secret, "r"), w200 = fs.openSync(log, "a"), d30 = fs.openSync(host.dir, "r");
+      const stdio = Array.from({ length: 201 }, (_, i) => (i === 0 ? "ignore" : i < 3 ? "pipe" : i === 20 ? r20 : i === 30 ? d30 : i === 200 ? w200 : "ignore"));
+      const shell = "cat /proc/self/fd/20; ls /proc/self/fd/30/; echo changed > /proc/self/fd/200; exec 9<&0; true";
+      const code = `const S = await import(${JSON.stringify(path.join(root, "tools/intel/sandbox/sandbox.mjs"))}); const r = await S.run(S.defaultPolicy(), ["/bin/sh", "-c", ${JSON.stringify(shell)}]); console.log(JSON.stringify([S.inheritedDescriptors(), r]));`;
+      const held = spawnSync(process.execPath, ["--input-type=module", "-e", code], { stdio, encoding: "utf8", timeout: 20000 });
+      for (const fd of [r20, w200, d30]) fs.closeSync(fd);
+      const [seen, got] = JSON.parse(held.stdout || "[[],{}]");
+      check("live: descriptors the caller inherited are seen", [20, 30, 200].every((fd) => seen.includes(fd)), held.stderr || seen);
+      check("live: the command cannot read, list or write through them", got.status === "completed" && !got.stdout.includes("HELD-CANARY") && !got.stdout.includes("workspace") && fs.readFileSync(log, "utf8") === "", got);
+      check("inherited descriptors: an unreadable list is not taken as none", S.inheritedDescriptors("/proc/intel-no-such") === null);
+    }
+    {
+      const mark = `23.${String(process.pid).padStart(7, "0")}`;
+      const code = `const S = await import(${JSON.stringify(path.join(root, "tools/intel/sandbox/sandbox.mjs"))}); const p = S.defaultPolicy(); p.time.deadline_ms = 1500; await S.run(p, ["/usr/bin/sleep", "${mark}"]);`;
+      const caller = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: "ignore", env: { PATH: process.env.PATH, TMPDIR: host.dir } });
+      const alive = () => fs.readdirSync("/proc").filter((d) => /^\d+$/.test(d)).some((d) => { try { const a = fs.readFileSync(`/proc/${d}/cmdline`, "utf8").split("\0"); return a[0].endsWith("sleep") && a[1] === mark; } catch { return false; } });
+      for (let i = 0; i < 40 && !alive(); i++) await new Promise((r) => setTimeout(r, 50));
+      const ran = alive();
+      caller.kill("SIGKILL");
+      await new Promise((r) => setTimeout(r, 200));
+      const after = alive();
+      for (let i = 0; i < 80 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+      check("live: when the caller is killed, the run still ends at its deadline", ran && after && !alive(), { ran, after });
+    }
+    if (process.getuid() === 0) {
+      fs.chmodSync(host.workspace, 0o700);
+      const shut = await S.run(pol(), ["/usr/bin/true"]);
+      fs.chmodSync(host.workspace, 0o755);
+      check("live: a workspace the command cannot enter is a failed setup, not a completed run", shut.status === "setup-failed" && shut.errors[0] === "launch", shut);
+    }
     const nf = await S.run(pol(), ["/usr/bin/intel-no-such-tool"]);
     check("live: a missing command fails without escaping", nf.status === "completed" && nf.ok === false && nf.exit_code === 127, nf);
     const wd = await S.run(pol(), [n.node, "-e", "console.log(process.cwd())"]);

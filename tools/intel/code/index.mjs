@@ -80,7 +80,7 @@ function chunksFor(path, text, extracted) {
 
 function extractFile(snapshot, path, extractor) {
   const text = snapshot.read(path);
-  const x = extractor.extract(path, text);
+  const x = extractor.extract(path, text.replace(/^\uFEFF/, "")); // a byte order mark is content for the digest, not for the parser
   return {
     blob: snapshot.blob(path),
     language: x.language,

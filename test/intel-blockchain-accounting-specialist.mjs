@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -259,12 +260,7 @@ const scoring = loadDataset({
     limits: { max_output_tokens: 32, timeout_ms: 5000 }, input: { prompt } })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    ledger: { value: '1000000', canary: 'acct-ledger-fixture-canary' },
-    bridge: { value: '500000000000000000', canary: 'acct-bridge-fixture-canary' },
-    exposure: { value: '1560000000', canary: 'acct-exposure-fixture-canary' },
-    unfinalized: { value: 'REFUSED', canary: 'acct-finality-fixture-canary' },
-  },
+  answers: specialistAnswers('blockchain-accounting'),
 });
 const casesByPrompt = new Map(scoring.tasks.map((task, index) => [renderPrompt(task), cases[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => {

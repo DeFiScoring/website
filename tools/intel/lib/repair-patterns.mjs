@@ -45,7 +45,7 @@ export const ADMISSION_CONTRACT = "intel.admission-state.v1";
 export const REFUSAL_CODES = Object.freeze([
   "ledger_invalid", "link_unknown", "link_not_confirmed", "link_unverified",
   "repair_unreviewed", "repair_self_approved", "repair_review_stale", "repair_changes_requested",
-  "passing_only", "test_only_repair", "changes_mismatch", "changes_missing", "scope_mismatch",
+  "passing_only", "test_only_repair", "no_code_change", "changes_mismatch", "changes_missing", "scope_mismatch",
 ]);
 export const REJECTION_CODES = Object.freeze(["malformed", "text_unsanitized"]);
 export const CANDIDATE_CODES = Object.freeze(["candidate_malformed", "digest_mismatch", "id_mismatch", "admitted_set"]);
@@ -68,16 +68,17 @@ const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_@+.\/-]{1,300}$/;
 const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "changed"];
 // Test files, by this repository's layout (test/, *.test.*, *.spec.*, fixtures).
-const TEST_PATH = /^(?:test|tests|__tests__)\/|(?:^|\/)fixtures\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+const TEST_PATH = /(?:^|\/)(?:test|tests|__tests__|__snapshots__|fixtures)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 export const isTestPath = (p) => TEST_PATH.test(p);
 // Text that ships with a change but repairs nothing by itself. A lockfile is
 // not listed: a dependency change there does change what runs.
-const PROSE_PATH = /^_changelog\/|^docs\/|\.(?:md|mdx|txt|rst)$/i;
+const PROSE_PATH = /^_changelog\/|^docs\/|\.(?:md|mdx|txt|rst)$|(?:^|\/)(?:readme|licen[cs]e|notice|changelog|authors|contributing)$/i;
 export const isProsePath = (p) => !isTestPath(p) && PROSE_PATH.test(p);
-const codeFiles = (files) => {
-  const rest = files.filter((f) => !isTestPath(f.path)), code = rest.filter((f) => !isProsePath(f.path));
-  return (code.length ? code : rest).map((f) => f.path); // a repair of documents only keeps them
-};
+const isCodeFile = (f) => !isTestPath(f.path) && !isProsePath(f.path);
+const codeFiles = (files) => files.filter(isCodeFile).map((f) => f.path);
+// At least one line of something that runs. A rename, a mode change or prose
+// can sit next to a failure that went away for another reason.
+const changesCode = (files) => files.some((f) => isCodeFile(f) && f.additions + f.deletions > 0);
 
 function text(s, max) {
   if (typeof s !== "string" || !s.trim() || s.length > max) return "malformed";
@@ -133,6 +134,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (!changesShape(ch)) return { ok: false, code: "malformed" };
     if (ch.repository !== ev.repair.repository || ch.number !== ev.repair.number || ch.head_sha !== ev.repair.head_sha || !ch.files.length) { codes.add("changes_mismatch"); continue; }
     if (ch.files.some((f) => isTestPath(f.path)) && ch.files.every((f) => isTestPath(f.path) || isProsePath(f.path))) codes.add("test_only_repair");
+    else if (!changesCode(ch.files)) codes.add("no_code_change");
     cases.push({ h, entry, ev, rc, rv, ch });
   }
   if (cases.length > 1) {

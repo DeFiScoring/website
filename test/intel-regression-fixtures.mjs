@@ -81,7 +81,12 @@ const TP = (n) => path.join(root, "test/fixtures/intel-regression/probes", n);
 {
   const f = bySlug["freshness-stale-after-inclusive"];
   const good = { ok: true, output: f.expected.output }, bad = { ok: true, output: [{ wrong: true }] };
-  const v = (obs, g = f) => verdictFor(g, obs).verdict;
+  const chain = { order: "after", parent: bad };
+  const v = (obs, g = f) => verdictFor(g, { ...chain, ...obs }).verdict;
+  const why = (obs) => { const r = verdictFor(f, { failing: bad, fixing: good, head: good, ...chain, ...obs }); return `${r.verdict}:${r.reason}`; };
+  check("the parent of the fixing revision already passes: it fixed nothing", why({ parent: good }) === "fix_not_verified:already_fixed_before_fixing_revision");
+  check("a fixing revision that is not after the failing one is invalid", why({ order: "not_after" }) === "invalid:fixing_not_after_failing");
+  check("an order or a parent that a shallow history hides is invalid, not assumed", why({ order: null }) === "invalid:revision_order_unknown" && why({ parent: { ok: false, error_kind: "revision_unavailable" } }) === "invalid:fixing_parent_unavailable");
   check("fails before, passes after, holds at head: reproduced", v({ failing: bad, fixing: good, head: good }) === VERDICTS.REPRODUCED);
   check("failing already matches expected: not_reproduced", v({ failing: good, fixing: good, head: good }) === VERDICTS.NOT_REPRODUCED);
   check("fixing does not match: fix_not_verified", v({ failing: bad, fixing: bad, head: good }) === VERDICTS.FIX_NOT_VERIFIED);
@@ -123,6 +128,11 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
 
 /* ---------- adversarial ---------- */
 {
+  const later = clone(bySlug["alert-state-threshold-shadowed"]);
+  later.revisions.fixing = resolveCommit("HEAD");
+  const rl = replayFixture(reid(later), { scratch });
+  check("a later commit recorded as the fix is refused: its parent was already right", rl.verdict === VERDICTS.FIX_NOT_VERIFIED && rl.reason === "already_fixed_before_fixing_revision", rl);
+
   const f = clone(bySlug["freshness-stale-after-inclusive"]);
   f.expected.output = run1.find((r) => r.slug === f.slug).observations.failing.output; // copy the buggy output
   const r = replayFixture(reid(f), { scratch });

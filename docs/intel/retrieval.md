@@ -23,7 +23,7 @@ Retrieval runs locally over the chunks of **one** published code-index revision.
 |---|---|
 | `lexical` | BM25 (k1 1.2, b 0.75) over tokens of the chunk's path, symbol and text. Identifiers are split at camelCase, `_` and `$`, and the whole identifier is kept as a token too. |
 | `semantic` | Cosine similarity of embeddings from an injected embedder |
-| `graph` | (a) Chunks that define a symbol whose exact name appears in the query. (b) Chunks of files one import edge away from the top three lexical and top three semantic files. |
+| `graph` | (a) Chunks that define a symbol whose exact name appears in the query: code definitions only, never document headings, and at most five per file. (b) Chunks of files one import edge away from the top three lexical and top three semantic files. |
 
 The modes are combined by reciprocal rank fusion: score = Σ 1/(60 + rank) over the modes asked for, using each mode's top 50. Ties are broken by corpus order, so a search is deterministic.
 

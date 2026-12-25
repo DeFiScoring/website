@@ -236,6 +236,11 @@ for (const [name, over, code] of reviewCases) {
   const prose = (p) => { const r = request(S, ["beta"]); r.changes[S.ids.beta].files = [{ path: "test/beta.mjs", status: "modified", additions: 1, deletions: 1 }, { path: p, status: "added", additions: 1, deletions: 0 }]; return deriveCandidate(r); };
   check("a test change with only a changelog note or a document beside it → test_only_repair", ["_changelog/x.md", "CHANGELOG.md", "docs/a.md"].every((p) => prose(p).codes?.join() === "test_only_repair"));
   check("a lockfile beside a test is a dependency change, not prose", prose("package-lock.json").ok);
+  const only = (...files) => { const r = request(S, ["beta"]); r.changes[S.ids.beta].files = files.map(([p, additions = 1, status = "modified"]) => ({ path: p, status, additions, deletions: 0 })); return deriveCandidate(r).codes?.join() ?? "accepted"; };
+  const nothing = [[["docs/a.md"]], [["_changelog/1.md", 3, "added"]], [["README.md"], ["CHANGELOG.md"]], [["LICENSE"], ["docs/README"]], [["worker/a.js", 0, "changed"]], [["worker/b.js", 0, "renamed"]], [["test/beta.mjs"], ["worker/a.js", 0, "renamed"]]];
+  check("documents, notes, a rename or a mode change repair nothing → no_code_change", nothing.every((f) => only(...f) === "no_code_change"), nothing.map((f) => only(...f)));
+  check("nested test folders, snapshots and a LICENSE beside a test → test_only_repair", [[["worker/test/a.mjs"]], [["tools/__tests__/a.js"]], [["worker/__snapshots__/a.snap"]], [["test/beta.mjs"], ["LICENSE"]]].every((f) => only(...f) === "test_only_repair"));
+  check("one changed line of code beside documents is a repair", only(["worker/a.js"], ["docs/a.md", 200]) === "accepted");
   const fixtures = request(S, ["beta"]); fixtures.changes[S.ids.beta].files = [
     { path: "test/fixtures/beta/expected.json", status: "modified", additions: 1, deletions: 1 },
     { path: "worker/lib/cache.test.mjs", status: "added", additions: 9, deletions: 0 }];

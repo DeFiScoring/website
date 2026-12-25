@@ -72,9 +72,15 @@ const why = (d) => d.unresolved.map((u) => `${u.kind}:${u.reason}`).join();
   const d = run({ entries: before });
   check("no confirmation: no cause, and the pattern, fixture and rejection do not attach", d.causes.length === 0 && d.hypotheses.length === 2 && !d.repair_patterns.length && !d.regression_fixtures.length && !d.rejected_solutions.length && why(d) === "repair_pattern:cause_not_confirmed_now" && d.gaps.join() === "no_confirmed_cause,no_repair_pattern,no_regression_fixture", d);
   const again = RootCauseLedger.load(entries).ledger;
-  again.reopen({ at: at(), actor: "ops-f", hypothesis: cause, history: [C1, C2, C3, C4], occurrences: [{ ...evidence.occurrences[0], commit: C4 }] });
+  again.reopen({ at: at(), actor: "ops-f", hypothesis: cause, history: [C1, C2, C3, C4], occurrences: [{ ...evidence.occurrences[0], occurrence: "fal_" + "c".repeat(24), commit: C4 }] });
   check("a cause reopened by a recurrence no longer supports its pattern", again.get(cause).state === "under_test" && why(run({ entries: again.entries() })) === "repair_pattern:cause_not_confirmed_now");
-  again.confirm({ at: at(), actor: "lead-d", hypothesis: cause, evidence });
+  check("the evidence from before the recurrence cannot confirm it again", again.confirm({ at: at(), actor: "lead-d", hypothesis: cause, evidence }).ok === false);
+  // A second repair, merged at C5, with a pass after it.
+  const C5 = "5".repeat(40), HEAD2 = "b".repeat(40);
+  const second = { ...clone(evidence), history: [C1, C2, C3, C4, C5], occurrences: [...evidence.occurrences.filter((o) => o.commit !== C4), { ...evidence.occurrences[0], occurrence: "fal_" + "c".repeat(24), commit: C4 }],
+    passes: [{ ...evidence.passes[0], commit: C5 }], repair: { ...repair, number: 42, head_sha: HEAD2, merge_commit: C5, reviews: [{ ...repair.reviews[0], commit_id: HEAD2 }] } };
+  const c2 = again.confirm({ at: at(), actor: "lead-d", hypothesis: cause, evidence: second });
+  check("a second repair, with the recurrence in its evidence, confirms it", c2.ok, c2);
   check("a pattern from an earlier confirmation is not carried to a new one", again.get(cause).state === "confirmed" && why(run({ entries: again.entries() })) === "repair_pattern:confirmation_differs");
   const forged = clone(entries); forged.at(-1).actor = "dev-c";
   check("a ledger that does not replay is refused whole", run({ entries: forged }).code === "ledger_invalid" && run({ entries: null }).code === "ledger_invalid");

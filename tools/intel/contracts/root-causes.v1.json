@@ -148,7 +148,9 @@
     "recurred_after_repair",
     "confirmer_not_independent",
     "history_rewritten",
-    "recurrence_missing"
+    "recurrence_missing",
+    "recurrence_omitted",
+    "review_after_confirmation"
   ],
   "rejection_codes": [
     "malformed",
