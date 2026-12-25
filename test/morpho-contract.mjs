@@ -94,8 +94,8 @@ const fold = (s, ev = eventsOf(s)) => positionsFromEvents(ev, { feeRecipient: "t
   check("a borrow without a price says that health was not checked", MO.act(fresh(), { kind: "borrow", who: "b", t: 0, assets: "10" }).health_checked === false);
   check("a liquidation without a price, or with a price of 0, is refused", attempt(() => MO.act(fresh(), { kind: "liquidate", who: "b", t: 0, assets: "1" })).e === "missing_quote" && attempt(() => MO.act(fresh(), { kind: "liquidate", who: "b", t: 0, assets: "1", price: "0" })).e === "invalid_quote");
   // States the seeded actions rarely reach: shares worth so little that the debt rounds up past the total.
-  const tight = (o) => { const m = fresh(); Object.assign(m, { borrowAssets: 10n, borrowShares: 10n ** 9n }); m.positions.b.borrowShares = 10n ** 9n; const r = MO.act(m, { kind: "liquidate", who: "b", t: 0, price: "1", ...o }); return { r, m }; };
-  const all = tight({ shares: String(10n ** 9n) }), some = tight({ assets: "1000" });
+  const tight = (o) => { const m = fresh(); Object.assign(m, { borrowAssets: 10n, borrowShares: 10n ** 9n }); m.positions.b.borrowShares = 10n ** 9n; const r = MO.act(m, { kind: "liquidate", who: "b", t: 0, ...o }); return { r, m }; };
+  const all = tight({ shares: String(10n ** 9n), price: String(2n * 10n ** 34n) }), some = tight({ assets: "1000", price: String(5n * 10n ** 33n) });
   check("a last repayment that rounds past the total leaves 0, not -1", all.r.repaid === 11n && all.m.borrowAssets === 0n && all.m.borrowShares === 0n, all.r.repaid.toString());
   check("bad debt that rounds past the total is capped at it, and suppliers lose that much", some.r.bad_debt_shares > 0n && some.m.borrowAssets === 0n && some.r.bad_debt === 10n - some.r.repaid && some.m.supplyAssets === 1000000n - some.r.bad_debt, String(some.r.bad_debt));
   const ev = (event, onBehalf, assets, log) => ({ block: 1, log, event, onBehalf, assets, shares: "5" });
