@@ -84,9 +84,46 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
 - **No time or network of its own:** no wall clock, randomness, network or test
   imports (asserted).
 
+## Durable store (migration 0083)
+
+`worker/lib/chain/ha-store-d1.js` makes `store` durable without changing the
+controller, as `checkpoint-store-d1.js` does for the checkpointer:
+
+```js
+const durable = createD1HaStore(env.HEALTH_DB, chainId);
+const store = await durable.load();     // empty, or the last commit
+const co = createHaController({ ..., store });
+await co.startDrain("a1", { reason: "os-update" });
+await durable.commit(store);            // one atomic batch per action
+```
+
+- **Tables:**
+  `ha_routes` (serving, epoch, preferred, routing, session sequence, version),
+  `ha_drains` (current drain per instance, reason, forced) and
+  `ha_drain_events` (every drain state change, append-only).
+- **Single writer per chain:** each statement is guarded on the commit id that
+  only the winning `ha_routes` write sets. A writer that loaded an older
+  version gets `version_conflict` and writes nothing.
+- **Commit before acting.** An epoch or session id that was handed out but not
+  committed is lost if the process dies, and the next controller uses it again.
+  So commit after each action, before anything relies on it. A writer that gets
+  `version_conflict` has lost the route and must stop.
+- **Database guards:** the epoch and the session sequence never decrease, and
+  the row cannot be deleted or replaced to reset them; a cancelled or complete
+  drain only reopens as `draining`; history cannot be updated, deleted or replaced.
+- **Refused before writing:** an unknown store key (`unknown_key`) or field
+  (`unknown_field`), an invalid drain state (`invalid_drain`), and a store that
+  lost a drain record (`drain_removed`).
+- **Restoring the database** brings back an older epoch. The database cannot
+  detect that. Restore with routing disabled and every connector disconnected.
+- `test/ha-store-d1.mjs` runs on every migration in the D1 shim. It restarts the controller from D1 (epoch, session
+  ids, disabled routing and an in-force drain survive), cancels a drain across
+  a restart, and injects a failed batch.
+
 ## Not in this slice
 
-- The Durable Object or D1 backing for `store` (needs a #200 slot).
+- Using the durable store. The module and its tables exist (above), but nothing
+  in the Worker constructs it yet.
 - The Worker route, and wiring to live connector sessions (#213 platform
   handler).
 - The Super Admin drain and failback actions with step-up and audit (#214,
