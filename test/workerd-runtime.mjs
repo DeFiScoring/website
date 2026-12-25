@@ -531,6 +531,9 @@ await group("B", "static responses vs API fallback (assets binding, run_worker_f
       check(`${method} ${p} → 404, not the home page (#555)`, x.res.status === 404 && !isSpaHtml(x.type, x.body), [x.res.status, x.type]);
     }
   }
+  // #585: the version_metadata binding exists in the runtime and /health names it.
+  const health = await get("/health");
+  check("GET /health → the version_metadata id as `version`, a well-formed version id", health.res.status === 200 && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(JSON.parse(health.body).version), health.body.slice(0, 200));
   const api = await get("/api/auth/methods");
   const apiOk = api.res.status === 200 && /application\/json/.test(api.type) && !isSpaHtml(api.type, api.body);
   check("GET /api/auth/methods → JSON from the Worker, never the static page", apiOk, [api.res.status, api.type]); if (!apiOk) await capture("B_api_methods", api.res, api.body);

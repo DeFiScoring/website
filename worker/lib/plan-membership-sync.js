@@ -28,10 +28,11 @@ const ATTEMPTS = 5;
  * which linked wallets to keep (`selection_required`), the membership is left
  * as it was and none of its linked wallets are observed.
  *
- * Two requests can do this at once, for example an edit and a downgrade. The
- * plan and the wallet list are therefore read again at the end, and the work
- * repeats when they moved: the last one to finish leaves the state of the
- * current plan, not of the plan it started with.
+ * Two requests can do this at once, for example an edit and a downgrade. What
+ * the decision rests on (the plan, the wallet list and every portfolio's
+ * membership version) is therefore read again at the end, and the work repeats
+ * when it moved: the last one to finish leaves the state of the current plan
+ * and choice, not of those it started with.
  *
  * When the plan cannot be applied, reads that no longer belong still stop and
  * no new one starts.
@@ -39,11 +40,15 @@ const ATTEMPTS = 5;
 export async function applyPlanToPortfolios(db, userId, { selection = null, clock = Date.now } = {}) {
   const membership = new D1MembershipStore(db, { clock });
   const shared = new D1SharedObservationStore(db, membership, { clock });
-  const rights = async () => JSON.stringify(await accountWallets(db, userId));
+  const basis = async () => JSON.stringify([await accountWallets(db, userId), (await db.prepare(
+    `SELECT p.id, (SELECT COUNT(*) FROM portfolio_membership_events e WHERE e.portfolio_id = p.id) AS version
+       FROM portfolios p WHERE p.user_id = ? ORDER BY p.id`).bind(userId).all()).results]);
+  const moved = new Map();   // what all passes together paused or resumed
   let r;
   for (let i = 0; i < ATTEMPTS; i++) {
-    const before = await rights();
+    const before = await basis();
     r = await membership.applyPlanCapacity(userId, { selection });
+    for (const k of ["paused", "resumed"]) for (const m of r[k] ?? []) moved.set(`${m.portfolio_id}|${m.account_id}`, [k, m]);
     if (r.error === "stale_version" && i < ATTEMPTS - 1) continue;
     const applied = r.ok || r.error === "selection_required";
     const { results } = await db.prepare("SELECT id FROM portfolios WHERE user_id = ? ORDER BY id").bind(userId).all();
@@ -52,9 +57,10 @@ export async function applyPlanToPortfolios(db, userId, { selection = null, cloc
       const s = await shared.syncBook(userId, p.id, { hold: r.error === "selection_required" ? "linked" : null, add: applied });
       if (!s.ok && s.error !== "not_found") settled = false;   // not_found: deleted meanwhile
     }
-    if (!applied || (settled && (await rights()) === before)) break;
+    if (!applied || (settled && (await basis()) === before)) break;
   }
-  return r;
+  const of = (k) => [...moved.values()].filter(([x]) => x === k).map(([, m]) => m);
+  return r.ok ? { ...r, paused: of("paused"), resumed: of("resumed") } : r;
 }
 
 /**

@@ -357,6 +357,13 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
     overtake(w, async () => { w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'"); await sync(w); });
     await sync(w);
     check("a slower rebuild does not undo the hold of a downgrade that finished first", read(w) === "", read(w)); }
+  { const { w } = await plus();
+    w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+    // The slower request has found "nothing chosen yet"; the choice is made and applied before it writes.
+    const plan = D1MembershipStore.prototype.applyPlanCapacity; let once = true;
+    D1MembershipStore.prototype.applyPlanCapacity = async function (...a) { const r = await plan.apply(this, a); if (once) { once = false; await w.call("POST", "/portfolio-capacity", { selection: [W("a1")] }); } return r; };
+    try { await sync(w); } finally { D1MembershipStore.prototype.applyPlanCapacity = plan; }
+    check("a slower rebuild does not put back the hold after the owner has chosen", read(w) === "a1", read(w)); }
   { const { w, id } = await plus();
     const apply = D1MembershipStore.prototype.applyPlanCapacity;
     D1MembershipStore.prototype.applyPlanCapacity = async () => ({ ok: false, error: "stale_version", http: 409 });
