@@ -236,6 +236,19 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
       of({}) === 'pass' && of({ failed_widths: [320] }) === 'fail' && of({ assertions: 0 }) === 'unrun' && of({}, 'canceled_export') === 'unrun' && of({ not_covered: 'x' }) === 'unrun'
       && of({ not_covered: 'x', failed_widths: [320] }) === 'fail' && V2.seedDevices().mobile_report.stale_source.result === 'unrun');
   }
+  {
+    const evidence = JSON.parse(readFileSync(V2.EVIDENCE_PATH, 'utf8')), manifest = JSON.parse(readFileSync('test/manifest.json', 'utf8'));
+    const bad = V2.evidenceProblems(evidence, manifest);
+    check('V2: each of the 203 checks says what the code does; every file, suite and quoted check exists', evidence.entries.length === 203 && !bad.length, bad);
+    const broken = (id, change) => { const e = structuredClone(evidence); change(e.entries.find((r) => r.id === id), e); return V2.evidenceProblems(e, manifest).map((x) => x.code); };
+    const row = evidence.entries.find((r) => r.state === 'partly' && r.suites.length && !r.pending_pr).id;
+    check('V2: a missing file, an unknown suite, a check the suite lacks, an unsaid gap and a dropped row are each caught',
+      broken(row, (r) => { r.code = ['assets/js/none.js']; }).includes('link_broken') && broken(row, (r) => { r.suites[0].id = 'none'; }).includes('link_broken')
+      && broken(row, (r) => { r.suites[0].checks = 'words that no suite contains'; }).includes('check_not_in_suite') && broken(row, (r) => { r.missing = ''; }).includes('missing_not_said')
+      && broken(row, (r, e) => { e.entries.splice(e.entries.indexOf(r), 1); }).includes('not_listed_once') && broken(row, (r) => { r.code = ['docs/design/tokens.md']; }).includes('not_product_code'));
+    check('V2: a link to code or a suite sets no stage', gate.rows.filter((r) => r.evidence?.state === 'built').every((r) => !r.stages.implemented && !r.stages.tested));
+    check('V2: the evidence page matches the generator', readFileSync(V2.EVIDENCE_PAGE, 'utf8') === V2.evidencePage(evidence, gate, manifest));
+  }
   check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0
     && gate.failures.every((f) => existsSync(f.artifact.path)), gate.failures.filter((f) => !existsSync(f.artifact.path)).map((f) => f.artifact.path));
   check('V2: emulated widths do not make any capability releasable', [...new Set(gate.rows.map((r) => r.capability))].every((c) => V2.releaseGate(gate, c, gate.devices).decision === 'blocked'));
