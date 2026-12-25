@@ -41,6 +41,7 @@ export const REFUSED = new Set([
   "0048_override_conditions.sql", // ALTER TABLE risk_overrides ADD COLUMN condition_code: duplicate column (#525)
   "0077_snapshot_selection_version.sql", // ALTER TABLE rank_snapshots ADD COLUMN selection_version: duplicate column (#169)
   "0038_endpoint_hosting.sql",    // ALTER TABLE provider_endpoints ADD COLUMN hosting: duplicate column
+  "0047_risk_snapshot_integrity.sql", // ALTER TABLE risk_snapshot_pointer_events ADD COLUMN kind: duplicate column (#179)
 ]);
 // Files that replay without error AND write rows on an evolved registry.
 // 0017: owner decision of 2026-12-16 in #595 is A + C. The applied bytes stay

@@ -15,7 +15,9 @@ sitemap: false
   .tc table{width:100%;border-collapse:collapse}.tc th,.tc td{text-align:left;padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.12);vertical-align:top}
   .tc .st{font-weight:700}.tc .st--operational{color:#7fe7a0}.tc .st--degraded,.tc .st--interrupted{color:#ffd166}.tc .st--unknown{color:#cfd8e3}
   .tc .banner{border-left:4px solid #ffd166;padding:8px 12px;background:rgba(255,209,102,.08);margin:12px 0}
-  .tc a:focus-visible,.tc button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .tc th,.tc td{overflow-wrap:break-word}.tc code{overflow-wrap:anywhere}.tc time{white-space:nowrap}
+  .tc-scroll{overflow-x:auto}.tc h3{font-size:16px;margin:16px 0 6px}
+  .tc a:focus-visible,.tc button:focus-visible,.tc-scroll:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .tc button{min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid rgba(0,245,255,.4);background:transparent;color:inherit;font:inherit;cursor:pointer}
 </style>
 <div class="tc">
@@ -24,11 +26,18 @@ sitemap: false
   <div id="tc-banner" role="status" aria-live="polite"></div>
   <h2 id="tc-status-h">Service status</h2>
   <table aria-labelledby="tc-status-h"><thead><tr><th scope="col">Component</th><th scope="col">State</th><th scope="col">Last verified</th></tr></thead>
-    <tbody id="tc-rows"><tr><td colspan="3">Checking…</td></tr></tbody></table>
-  <p><button type="button" id="tc-retry">Check again</button></p>
+    <tbody id="tc-rows"><tr><td colspan="3">Not checked yet.</td></tr></tbody></table>
+  <noscript><p>The check needs JavaScript. Without it this page cannot say what is working.</p></noscript>
+  <p><button type="button" id="tc-retry">Check again</button> <span id="tc-checked" role="status"></span></p>
   <p>A component shows <strong>Unknown</strong> when we have no current health evidence for it. That does not mean it is working.</p>
   <h2>Corrections and replaced results</h2>
-  <p>When a published result is corrected, it links to its replacement. Copies of the earlier result that were already shared or downloaded are not updated automatically.</p>
+  <p>When a published result is corrected, it links to its replacement. Copies of the earlier result that were already shared or downloaded are not updated automatically. The <a href="/methodology/corrections/">corrections policy</a> says how a correction is decided.</p>
+  <h3 id="tc-corr-h">Decided corrections</h3>
+  <div id="tc-corrections" role="status" aria-live="polite"><p>Checking…</p></div>
+  <div id="tc-corr-table"></div>
+  <p>These are corrections to registry records, such as an asset's name, ticker or issuer.</p>
+  <h2>Incident history</h2>
+  <p>No incident history is published yet. That does not mean there were no incidents.</p>
   <h2>Methods and coverage</h2>
   <p><a href="/methodology/">Methodology</a> explains how scores are produced and when we abstain. Unsupported networks, protocols and assets are not scored, and nothing is inferred about them.</p>
   <h2>Help and challenges</h2>
@@ -38,22 +47,40 @@ sitemap: false
     <li>Accessibility: if any page cannot be used with a keyboard, a screen reader or at 200% text, <a href="/dashboard/report-issue/">tell us</a>.</li>
   </ul>
 </div>
+<script src="{{ '/assets/js/api-client.js' | relative_url }}"></script>
 <script type="module">
-  import { publicStatus, COMPONENTS } from "{{ '/assets/js/pro/trust.js' | relative_url }}";
+  import { publicStatus, correctionsView } from "{{ '/assets/js/pro/trust.js' | relative_url }}";
   const LABEL = { site: "Website", price_feeds: "Price feeds", chain_reads: "Chain reads", scoring: "Scoring", report_exports: "Report exports (server)", issued_reports: "Issued reports" };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const button = document.getElementById("tc-retry"), note = document.getElementById("tc-checked");
   async function load() {
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-disabled", "true"); // not `disabled`: that would drop keyboard focus
+    note.textContent = "Checking…";
     const now = new Date().toISOString();
     const health = {};
     try {
-      const r = await fetch("/health", { cache: "no-store" });
+      const r = await fetch("/health", { cache: "no-store", signal: AbortSignal.timeout(8000) });
       if (r.ok && (await r.json()).ok === true) health.site = { state: "ok", last_verified_at: now };
     } catch { /* no evidence → unknown */ }
     const s = publicStatus(health, { now });
     document.getElementById("tc-rows").innerHTML = s.components.map((c) =>
       `<tr><th scope="row">${esc(LABEL[c.component])}</th><td><span class="st st--${esc(c.state)}">${esc(c.label)}</span></td><td>${c.last_verified_at ? esc(new Date(c.last_verified_at).toUTCString()) : "No evidence"}</td></tr>`).join("");
-    document.getElementById("tc-banner").innerHTML = s.banner ? `<p class="banner">${esc(s.banner)} Scores shown elsewhere are dated, not current.</p>` : "";
+    document.getElementById("tc-banner").innerHTML = s.banner ? `<p class="banner">${esc(s.banner)}${s.cause === "interrupted" ? " Scores shown elsewhere are dated, not current." : ""}</p>` : "";
+    note.textContent = health.site ? "Checked." : "Checked. The website's health check did not answer.";
+    button.removeAttribute("aria-disabled");
   }
-  document.getElementById("tc-retry").addEventListener("click", load);
+  const day = (iso) => iso ? `<time datetime="${esc(iso)}">${esc(iso.slice(0, 10))}</time>` : "Date not recorded";
+  async function loadCorrections() {
+    const v = correctionsView(await window.DefiApi.create({ mode: "live", base: window.DEFI_API_BASE || "" }).correctionsLog());
+    const box = document.getElementById("tc-corrections");
+    box.dataset.state = v.state;
+    box.innerHTML = `<p>${esc(v.text)}</p>`;
+    document.getElementById("tc-corr-table").innerHTML = v.rows.length ? `<div class="tc-scroll" role="region" aria-labelledby="tc-corr-h" tabindex="0"><table aria-labelledby="tc-corr-h"><thead><tr><th scope="col">Decided</th><th scope="col">Record</th><th scope="col">Decision</th></tr></thead><tbody>${v.rows.map((r) =>
+      `<tr><td>${day(r.decided_at)}</td><th scope="row">${esc(r.field)}<br><code>${esc(r.subject_id)}</code></th><td>${esc(r.decision)}${r.reason ? ` (${esc(r.reason)})` : ""}${
+        r.before && r.after ? `<br><a href="${esc(r.before)}">Record before</a> · <a href="${esc(r.after)}">Record after</a> (JSON)` : ""}</td></tr>`).join("")}</tbody></table></div>` : "";
+  }
+  button.addEventListener("click", () => { load(); loadCorrections(); });
   load();
+  loadCorrections();
 </script>

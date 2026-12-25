@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"437b517b4188df3cf0e38da7b8fa3da2\""
+    "etag": "\"8d345fe415db9f9ad05c8877c3262971\""
   },
   "body": {
     "data": [
@@ -163,7 +163,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": "1.0.0",
-      "methodology_url": "/docs/data-contracts/capitalization/",
+      "methodology_url": "/methodology/capitalization/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": {
         "scope": "catalogue",

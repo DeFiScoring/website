@@ -54,3 +54,10 @@ Checked with `scripts/verification/validation-probes.mjs` (record: `docs/verific
   - The tail-dependence challenger is registered but not fitted.
   - The decision signature is `blocked_for_owner`.
 - **DFS-20261218-S02 (2026-12-17).** `robustRanking` no longer treats a missing or non-numeric scenario value as 0. Before, `[null, null]` against `[15, 25]` returned a robust ranking. It now returns `scenario_value_missing`, `tied_in_every_scenario` or `no_scenarios`. The residual probe T6 was stale: it predates the required `calibration_rule`, so three of its checks failed on main and its first passed for the wrong reason. It is corrected. Independent oracle: `test/evidence-oracles.mjs`.
+- **DFS-20261224-S05 (2026-12-24, harness 0.2.0).** Probes found inputs that passed when they should not have:
+  - An observation with no `observed_until`, `predicted_at` or horizon counted as a clean non-event. It is now `undated`. An outcome outside the list is `unknown_outcome`.
+  - One event group in both train and test of the same fold passed the overlap check. It is now `event_group_across_split`, and a row with no group is `event_group_unknown`.
+  - A test label revised after the labels were frozen was missed. Test rows are now checked against `label_cutoff`; without one the revision is reported as unchecked.
+  - `gate()` stayed reportable with revised, undated or unknown labels. Any of them now withholds.
+- **Assembled report.** `validationReport()` applies the gate and the leakage checks first. If either fails, `scores`, `calibration` and `at_budget` are null with the reasons. `R13-772-synthetic-report.json` archives one supported and one withheld report on 48 invented rows, with an unsigned `collect_more_evidence` decision that names the replayed report. Refresh it with `node scripts/validation/rare-event-replay.mjs --write`. `test/risk-rare-event.mjs` recomputes its scores and budget figures from the archived rows with separate arithmetic.
+- **Still open for #772.** The signature is the owner's. The rows are synthetic, so nothing here compares a challenger.
