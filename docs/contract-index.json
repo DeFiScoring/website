@@ -6082,6 +6082,22 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "issue-queue",
+   "test": "test/issue-queue.mjs",
+   "pr": 1478,
+   "status": "requested",
+   "note": "DFS-20261223-S07N: requested on #200; anchor after client-books"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "client-books",
+   "test": "test/client-books.mjs",
+   "pr": 1478,
+   "status": "requested",
+   "note": "needs node:sqlite; the client report workflow through the real router (#779)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-release-e2e",
    "test": "test/intel-release-e2e.mjs",
    "pr": 1326,
