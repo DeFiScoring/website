@@ -304,7 +304,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
 
   // ── client viewer, stranger, switching clients ────────────────────────────
   const cl = await person("u-client", `/dashboard/client-reports/?book=${BOOK}`);
-  await seen(cl.page, "Issued copies");
+  await seen(cl.page, "Issued copies", "#cr-book");
   const clText = await inner(cl.page, "#cr-root");
   ok("the client viewer sees issued copies, and no review, note, person or label", /JSON/.test(clText) && !/Internal|Approved|People|Synthetic|Start review/.test(clText), clText);
   await cl.ctx.close();
