@@ -26,6 +26,10 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
    polite `role="status"` region per view (`DefiStatus.announce`), created on
    first use. Loading regions carry `aria-busy="true"` until they resolve
    (`DefiStatus.render` sets and clears it).
+   The result of an action (saved, removed, not saved) is not a data state. On
+   a dashboard page it goes through the one message box,
+   `DefiToast(message, kind)` in `assets/js/toast.js`: a success is a status, a
+   failure an alert. What is wrong with a field stands beside that field.
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
    adopt it.
