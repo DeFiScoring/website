@@ -431,7 +431,9 @@
         <td>${escapeHtml(d.destination || "—")}</td>
         <td>${pill(d.status, d.status)}</td>
         <td style="color:var(--ds-muted);font-size:12px">${escapeHtml(d.error_message || "")}</td>
-        <td><button class="ds-admin__btn" data-act="replay">Replay</button></td>
+        <td>${d.can_reconcile
+          ? `<button class="ds-admin__btn" data-act="delivered">It arrived</button> <button class="ds-admin__btn" data-act="not_delivered">It did not arrive</button>`
+          : d.status === "sending" ? "" : `<button class="ds-admin__btn" data-act="replay">Replay</button>`}</td>
       </tr>
     `).join("");
     tbody.addEventListener("click", onAlertRowClick, { once: true });
@@ -439,10 +441,23 @@
 
   async function onAlertRowClick(e) {
     $("#alerts-table tbody").addEventListener("click", onAlertRowClick, { once: true });
-    const btn = e.target.closest("[data-act='replay']");
+    const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const tr = e.target.closest("tr[data-id]");
     if (!tr) return;
+    if (btn.dataset.act !== "replay") {
+      // Nobody knows whether this one arrived: record it, send nothing (#757).
+      const reason = askReason(btn.dataset.act === "delivered" ? "Record that this alert arrived" : "Record that this alert did not arrive");
+      if (!reason) return;
+      btn.disabled = true;
+      try {
+        await api(`/api/admin/alerts/deliveries/${encodeURIComponent(tr.dataset.id)}/reconcile`,
+          { method: "POST", body: JSON.stringify({ outcome: btn.dataset.act, reason }) });
+        toast("Outcome recorded");
+        loadAlerts();
+      } catch (err) { toast(err.message, true); btn.disabled = false; }
+      return;
+    }
     if (!confirm("Re-send this delivery now?")) return;
     btn.disabled = true; btn.textContent = "Sending…";
     try {
@@ -601,6 +616,15 @@
     return m < 60 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " d";
   }
   function optCount(v) { return v == null || !isFinite(Number(v)) ? "—" : String(Number(v)); }
+  // Expected runs of the last 24 h (#753). The slot still open is not counted.
+  // No slot data (off, or not recorded) is a dash, never "none missed".
+  function slotCell(slots) {
+    const c = slots && slots.counts;
+    if (!c) return "—";
+    const n = (k) => Number(c[k]) || 0;
+    const ended = n("satisfied") + n("skipped") + n("running") + n("failed") + n("missing");
+    return ended ? n("missing") + " / " + n("failed") + " of " + ended : "—";
+  }
   function jobQueuesHtml(rows) {
     if (!Array.isArray(rows) || !rows.length) {
       return '<h3>Job queues</h3><p>Queue state is unavailable (job tables not migrated).</p>';
@@ -609,7 +633,8 @@
       "<thead><tr><th>Job</th><th>State</th><th>Due</th><th>Oldest due</th><th>In progress</th><th>Parked</th>" +
       '<th title="Due items never attempted: not started yet, not given up">Never started</th>' +
       '<th title="Failed, waiting for a scheduled retry">Retrying</th>' +
-      "<th>Last run</th><th>Last success</th><th>Recent runs</th></tr></thead><tbody>";
+      "<th>Last run</th><th>Last success</th><th>Recent runs</th>" +
+      '<th title="Expected runs of the last 24 hours that never happened, or ran without success">Missed / failed slots</th></tr></thead><tbody>';
     rows.forEach((q) => {
       const [color, label] = JOB_STATE[q.state] || ["#9ca3af", String(q.state || "unknown").toUpperCase()];
       const recent = (q.recent_runs || []).map((r) => escapeHtml(r.status)).join(" · ") || "—";
@@ -622,9 +647,30 @@
         // Absent from an older API response → "—", never a made-up 0 (S07-N45).
         "<td>" + optCount(q.never_attempted) + "</td><td>" + optCount(q.retrying) + "</td>" +
         "<td>" + fmtTs(q.last_invocation_at) + "</td><td>" + fmtTs(q.last_success_at) + "</td>" +
-        "<td>" + recent + "</td></tr>";
+        "<td>" + recent + "</td><td>" + slotCell(q.slots) + "</td></tr>";
     });
     return out + "</tbody></table></div>";
+  }
+
+  function feedMonitorHtml(m) {
+    const heading = '<h3 id="feed-monitor-title">Source monitor</h3>';
+    if (!m) return heading + "<p>Source monitor state is unavailable.</p>";
+    const rows = Array.isArray(m.sources) ? m.sources : [];
+    const lead = "<p>The source monitor is " + (m.enabled ? "on" : "off") + ". " +
+      (m.last_run_at ? "Last result " + escapeHtml(m.last_run_at) + "." : "It has no stored results.") + "</p>";
+    if (!rows.length) return heading + lead + "<p>No source is monitored yet.</p>";
+    return heading + lead + '<div class="ds-admin__table-wrap" role="region" tabindex="0" aria-labelledby="feed-monitor-title">' + window.DefiTable.html({
+      id: "feed-monitor",
+      className: "ds-admin__table",
+      caption: { title: "Source monitor" },
+      complete: true,
+      columns: [
+        { key: "source", label: "Source", rowHeader: true },
+        { key: "state", label: "State" },
+        { key: "why", label: "Why" },
+      ],
+      rows: rows.map((r) => ({ source: r.source_id, state: r.state || "unknown", why: (r.reasons || []).join(", ") || "—" })),
+    }) + "</div>";
   }
 
   function reviewQueueHtml(queue) {
@@ -711,6 +757,7 @@
       "</tbody></table></div>";
 
     out += jobQueuesHtml(h.job_queues);
+    out += feedMonitorHtml(h.feed_monitor);
     out += reviewQueueHtml(h.review_queue);
 
     body.innerHTML = out;

@@ -130,7 +130,7 @@ const ADMIN = [
   ["PATCH", "/api/admin/users/" + B.user?.id, { is_admin: 1, reason: "probe" }],
   ["GET", "/api/admin/subscriptions"], ["PATCH", "/api/admin/subscriptions/" + B.user?.id, { tier: "enterprise", reason: "probe" }],
   ["POST", "/api/admin/subscriptions/" + B.user?.id + "/cancel", { reason: "probe" }], ["POST", "/api/admin/subscriptions/" + B.user?.id + "/refund", { reason: "probe" }],
-  ["GET", "/api/admin/alerts/deliveries"], ["POST", "/api/admin/alerts/deliveries/1/replay", { reason: "probe" }],
+  ["GET", "/api/admin/alerts/deliveries"], ["POST", "/api/admin/alerts/deliveries/1/replay", { reason: "probe" }], ["POST", "/api/admin/alerts/deliveries/1/reconcile", { outcome: "delivered", reason: "probe" }],
   ["GET", "/api/admin/leads"], ["DELETE", "/api/admin/leads/lead%40example.com", { reason: "probe" }],
   ["GET", "/api/admin/audit"], ["GET", "/api/admin/backfill"], ["POST", "/api/admin/backfill", { reason: "probe" }],
   ["POST", "/api/admin/retention/run", { reason: "probe" }],

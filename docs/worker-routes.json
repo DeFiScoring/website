@@ -96,6 +96,7 @@
     {"method": "PATCH", "route": "/api/admin/subscriptions/{user_id}", "sample": "/api/admin/subscriptions/id-1", "handler": "handleAdminSubPatch", "module": "worker/handlers/admin/subscriptions.js"},
     {"method": "GET", "route": "/api/admin/alerts/deliveries", "sample": "/api/admin/alerts/deliveries", "handler": "handleAdminAlertDeliveries", "module": "worker/handlers/admin/alerts.js"},
     {"method": "POST", "route": "/api/admin/alerts/deliveries/{id}/replay", "sample": "/api/admin/alerts/deliveries/id-1/replay", "handler": "handleAdminAlertReplay", "module": "worker/handlers/admin/alerts.js"},
+    {"method": "POST", "route": "/api/admin/alerts/deliveries/{id}/reconcile", "sample": "/api/admin/alerts/deliveries/id-1/reconcile", "handler": "handleAdminAlertReconcile", "module": "worker/handlers/admin/alerts.js"},
     {"method": "GET", "route": "/api/admin/leads", "sample": "/api/admin/leads", "handler": "handleAdminLeadsList", "module": "worker/handlers/admin/leads.js"},
     {"method": "PATCH", "route": "/api/admin/leads/{email}", "sample": "/api/admin/leads/a%40example.com", "handler": "handleAdminLeadPatch", "module": "worker/handlers/admin/leads.js"},
     {"method": "DELETE", "route": "/api/admin/leads/{email}", "sample": "/api/admin/leads/a%40example.com", "handler": "handleAdminLeadDelete", "module": "worker/handlers/admin/leads.js"},

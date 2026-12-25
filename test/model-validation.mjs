@@ -2,8 +2,8 @@
 // S21 (#185, #526; policy #527): independent validation record and gate.
 //
 // Pure contract checks, then the gate driven through the real
-// model-registry transition() on the real migrations plus the proposed
-// model_validations table. Synthetic fixtures only; no person is named.
+// model-registry transition() on the real migrations (0065 holds
+// model_validations). Synthetic fixtures only; no person is named.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,7 +29,7 @@ const REC = (extra = {}) => ({
   validator_ref: VALIDATOR, validator_role: "model_reviewer", independence: "separate_person",
   scopes: ["conceptual_soundness", "implementation_check"],
   evidence: [{ kind: "independent_oracle", ref: "test/model-inventory.mjs#oracle", sha256: h("e") }, { kind: "fixture_set", ref: "test/fixtures/snapshot-cohort-25.mjs", sha256: h("f") }],
-  outcome: "passed", findings: [], statement: "Conceptual soundness and implementation checked against an independent oracle.", at: T(1), ...extra,
+  outcome: "passed", findings: [], statement: "Conceptual soundness and implementation checked against an independent oracle.", at: T(1), valid_until: T(200), ...extra,
 });
 const POLICY = {
   decided: true, issue: "#527", decided_by_role: "owner", decided_at: T(0),
@@ -43,7 +43,7 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
 
 // ── record contract ────────────────────────────────────────────────────────
 {
-  check(`contract version ${V.MODEL_VALIDATION_VERSION}`, V.MODEL_VALIDATION_VERSION === "0.1.0");
+  check(`contract version ${V.MODEL_VALIDATION_VERSION}`, V.MODEL_VALIDATION_VERSION === "0.2.0");
   check("independence levels are the four #527 options, weakest first",
     JSON.stringify(V.INDEPENDENCE_LEVELS) === JSON.stringify(["second_role", "separate_person", "external_reviewer", "review_group"]));
   check("a complete record has no problems", V.validationRecordProblems(REC()).length === 0, V.validationRecordProblems(REC()));
@@ -113,6 +113,14 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   check("an expired record refuses", has(G({ records: [REC({ valid_until: T(1, 12) })] }), "validation_expired"));
   check("a record older than the tier's max age refuses", has(G({ now: T(400) }), "validation_too_old"));
   check("only malformed records → validation_record_invalid with the reasons", has(G({ records: [REC({ validator_ref: AUTHOR })] }), "validation_record_invalid (validator_is_author"));
+  check("a record dated after now does not count yet", has(G({ now: T(0) }), "validation_in_future"));
+  const failNow = REC({ outcome: "failed", findings: [{ severity: "blocking", text: "x" }] });
+  check("at the same instant the later row governs: pass then failure refuses, failure then pass opens",
+    has(G({ records: [REC(), failNow] }), "validation_failed") && G({ records: [failNow, REC()] }).length === 0);
+  check("exact boundary: valid_until equal to now is expired; one millisecond earlier is not",
+    has(G({ records: [REC({ valid_until: T(2) })] }), "validation_expired") && G({ records: [REC({ valid_until: T(2) })], now: "2026-12-02T23:59:59.999Z" }).length === 0);
+  check("exact boundary: max_age_days is inclusive", G({ records: [REC({ valid_until: undefined })], now: T(366) }).length === 0
+    && has(G({ records: [REC({ valid_until: undefined })], now: "2027-12-03T00:00:00.001Z" }), "validation_too_old"), G({ records: [REC({ valid_until: undefined })], now: T(366) }));
   check("records for another version do not count", has(G({ records: [REC({ version_id: "stablecoin-risk@0.9.0" })] }), "validation_missing"));
 }
 
@@ -123,16 +131,18 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   const s1 = V.validationStatement({ policy: POLICY, records: [REC()], version_id: "stablecoin-risk@1.0.0" });
   check("a pass is stated with who, when and what, and says outcomes were not validated",
     s1 === "Reviewed by a person who did not author it on 2026-12-02 (conceptual soundness, implementation check); passed. Not validated against outcomes.", s1);
+  const pass = REC(), fail = REC({ outcome: "failed", findings: ["synthetic finding"] });
+  const st = (records) => V.validationStatement({ policy: POLICY, records, version_id: "stablecoin-risk@1.0.0" });
+  check("at the same instant the card states the record that governs the gate, not the one before it",
+    /did not pass/.test(st([pass, fail])) && /; passed\./.test(st([fail, pass])), [st([pass, fail]), st([fail, pass])]);
   check("no statement uses a refused word", [s0, s1].every((s) => !V.validationRecordProblems(REC({ statement: s })).some((p) => p.startsWith("claim_not_permitted"))));
   check("the statement satisfies the class-gate card rule ('not yet validated against outcomes' or equivalent)",
     /Not validated against outcomes/.test(s1));
 }
 
-// ── end to end: real transition(), real migrations, proposed table ─────────
+// ── end to end: real transition(), real migrations ─────────
 {
-  const SQL = fs.readFileSync(path.join(root, "test/fixtures/model-validation/proposed-model-validation.sql"), "utf8");
   const db = new D1(path.join(root, "migrations"));
-  db.db.exec(SQL);
   const FAM = "stablecoin-risk";
   await registerFamily(db, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
   const v = await registerVersion(db, { family_id: FAM, version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
@@ -172,14 +182,65 @@ const has = (list, code) => list.some((p) => p === code || p.startsWith(code));
   let upd = null, del = null;
   try { db.db.prepare("UPDATE model_validations SET outcome = 'failed'").run(); } catch (x) { upd = x; }
   try { db.db.prepare("DELETE FROM model_validations").run(); } catch (x) { del = x; }
+  const dated = (at, valid_until = null) => { try {
+    db.db.exec("DROP TABLE IF EXISTS temp.dated_copy; CREATE TEMP TABLE dated_copy AS SELECT * FROM model_validations LIMIT 1");
+    db.db.prepare("UPDATE dated_copy SET validation_id = NULL, outcome = 'failed', findings_json = '[\"f\"]', at = ?, valid_until = ?").run(at, valid_until);
+    db.db.exec("SAVEPOINT d; INSERT INTO model_validations SELECT * FROM dated_copy; ROLLBACK TO d; RELEASE d"); return "stored";
+  } catch (x) { return x.message; } };
+  check("a validation dated so that it cannot be ordered is refused, so it cannot hide behind an older pass",
+    ["soon", "", "5", "now", "2026-13-40T00:00:00Z"].every((x) => /CHECK constraint|non-deterministic/.test(dated(x))) && /CHECK constraint/.test(dated(T(1, 7), "never")) && dated(T(1, 7)) === "stored", ["soon", "", "5", "now", "2026-13-40T00:00:00Z", T(1, 7)].map((x) => dated(x)));
+  let rep = null;
+  try { db.db.exec("CREATE TEMP TABLE failed_copy AS SELECT * FROM model_validations; UPDATE failed_copy SET outcome = 'passed'; INSERT OR REPLACE INTO model_validations SELECT * FROM failed_copy"); } catch (x) { rep = x; }
+  check("INSERT OR REPLACE cannot turn a failed validation into a passed one", /append-only/.test(String(rep?.message)), rep?.message);
   check("validation rows are append-only (no update, no delete)", /append-only/.test(String(upd?.message)) && /append-only/.test(String(del?.message)));
+}
+
+// ── the recorded #527 decision ─────────────────────────────────────────────
+{
+  const rec = JSON.parse(fs.readFileSync(path.join(root, "docs/models/validation-policy.json"), "utf8"));
+  check("#527 policy: recorded policy passes policyProblems", V.policyProblems(rec).length === 0, V.policyProblems(rec));
+  check("#527 policy: every tier requires at least separate_person",
+    TIERS.every((t) => V.INDEPENDENCE_LEVELS.indexOf(rec.tiers[t].independence) >= V.INDEPENDENCE_LEVELS.indexOf("separate_person")), rec.tiers);
+  check("#527 policy: no-validator fallback is unpublished, enforced after the governance cutover, nothing obtained is claimed",
+    rec.fallback_when_no_validator === "unpublished" && rec.enforced === "after_governance_cutover" && rec.legal_advice === "not_obtained" && rec.external_quotes === "not_obtained");
+  const ver = { version_id: "stablecoin-risk@1.0.0", params_hash: h("1"), author_ref: AUTHOR };
+  const at = { now: T(2) };
+  for (const tier of TIERS) {
+    const ok = V.validationMissing({ policy: rec, tier, version: ver, records: [REC()], ...at });
+    check(`#527 policy ${tier}: a separate-person pass satisfies the gate`, ok.length === 0, ok);
+    const same = V.validationMissing({ policy: rec, tier, version: ver, records: [REC({ validator_ref: AUTHOR })], ...at });
+    check(`#527 policy ${tier}: author validating their own model is refused`, same.length > 0 && same.some((m) => /validator_is_author/.test(m)), same);
+    const weak = V.validationMissing({ policy: rec, tier, version: ver, records: [REC({ independence: "second_role" })], ...at });
+    check(`#527 policy ${tier}: a second-role-only review is refused`, weak.length > 0, weak);
+    const none = V.validationMissing({ policy: rec, tier, version: ver, records: [], ...at });
+    check(`#527 policy ${tier}: no validator → stays blocked`, none.some((m) => m.startsWith("validation_missing")), none);
+  }
+  const year = 365 * 86400000, from = Date.parse(REC().at), aged = (ms, extra) => ({ now: new Date(from + ms).toISOString(), records: [REC({ valid_until: undefined, ...extra })] });
+  check("#527 policy: a validation counts for exactly 365 days at every tier, then is refused",
+    TIERS.every((t) => rec.tiers[t].max_age_days === 365
+      && V.validationMissing({ policy: rec, tier: t, version: ver, ...aged(year) }).length === 0
+      && has(V.validationMissing({ policy: rec, tier: t, version: ver, ...aged(year + 1) }), "validation_too_old")));
+  check("#527 policy: a later valid_until does not extend the 365 days",
+    has(V.validationMissing({ policy: rec, tier: "tier_1", version: ver, ...aged(year + 1, { valid_until: new Date(from + 2 * year).toISOString() }) }), "validation_too_old"));
+  check("#527 policy: every tier has the same rule", TIERS.every((t) => JSON.stringify(rec.tiers[t]) === JSON.stringify(rec.tiers.tier_1)));
+  const noAge = { ...rec, tiers: Object.fromEntries(TIERS.map((t) => [t, { ...rec.tiers[t], max_age_days: null }])) };
+  check("a policy with no review period refuses a record with no expiry of its own, rather than treating it as valid forever",
+    TIERS.every((t) => has(V.validationMissing({ policy: noAge, tier: t, version: ver, records: [REC({ valid_until: undefined })], ...at }), "validation_expiry_unset")));
+  check("#527 policy: the module enforces the recorded file", JSON.stringify(V.VALIDATION_POLICY) === JSON.stringify(rec));
+  const decision = fs.readFileSync(path.join(root, "docs/models/validation-decision-527.md"), "utf8");
+  check("#527 record: names option, reason, date, deciding role, definition, fallback, not-obtained evidence, #202",
+    /separate person/i.test(decision) && /\*\*Reason\.\*\*/.test(decision) && decision.includes("2026-12-18") && /Deciding role: owner/.test(decision)
+    && /## What "validated" means/.test(decision) && /stays unpublished/.test(decision) && /not obtained/i.test(decision) && decision.includes("#202"));
+  check("#527 record: names no person (no email or @handle)", !/@[A-Za-z0-9_-]+|[\w.]+@[\w.]+/.test(decision));
 }
 
 // ── documentation ──────────────────────────────────────────────────────────
 {
   const doc = fs.readFileSync(path.join(root, "docs/models/validation.md"), "utf8");
   check("validation.md names the fail-closed code and #527", doc.includes("validation_policy_unset") && doc.includes("#527"));
-  check("validation.md says the gate is not wired into promote()", /not wired/i.test(doc) && doc.includes("promote()"));
+  check("validation.md says when promote() applies the gate", /governance cutover/.test(doc) && doc.includes("promote()") && !/not wired/i.test(doc));
+  check("validation.md and the decision say an AI session is not a validator",
+    [doc, fs.readFileSync(path.join(root, "docs/models/validation-decision-527.md"), "utf8")].every((d) => /AI session[^.]*(is not|cannot be)[^.]*validator/i.test(d)));
   check("validation.md lists every independence level", V.INDEPENDENCE_LEVELS.every((l) => doc.includes(`\`${l}\``)));
 }
 
