@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { CONSOLE_READ_ROUTES, handleAdminConsoleRead } from "../worker/handlers/admin/console-read.js";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
@@ -245,9 +246,12 @@ const assetAbs = new Set(ASSET_MODULES.map((m) => path.join(root, "worker", m)))
 // other), so the asset-risk modules its handlers reach (#222 evidence) are checked
 // like a direct import: by the guard on its dispatch below.
 const V1_ENTRY = path.join(root, "worker/handlers/v1/index.js");
+// The staff console shows model versions and restated snapshots (#244). Its own
+// dispatch is checked below: only under /api/admin/, read-only, off by default.
+const CONSOLE_ENTRY = path.join(root, "worker/handlers/admin/console-read.js");
 const viaLegacy = [];
 for (const dep of importsOf(indexFile)) {
-  if (assetAbs.has(dep) || dep === V1_ENTRY) continue; // a direct import is checked by its dispatch below
+  if (assetAbs.has(dep) || dep === V1_ENTRY || dep === CONSOLE_ENTRY) continue; // a direct import is checked by its dispatch below
   const seen = new Set(), stack = [dep];
   while (stack.length) {
     const f = stack.pop();
@@ -258,6 +262,15 @@ for (const dep of importsOf(indexFile)) {
   }
 }
 check("no legacy handler imports asset-risk code", viaLegacy.length === 0, viaLegacy);
+{
+  const lines0 = (src, re) => src.split("\n").flatMap((l, i, all) => (re.test(l) ? [{ line: i + 1, before: all[i - 1] }] : []));
+  const calls = lines0(indexSrc, /\bhandleAdminConsoleRead\(/), keys = Object.keys(CONSOLE_READ_ROUTES);
+  check("the staff console is dispatched once, under /api/admin/ only, and answers only paths there",
+    calls.length === 1 && calls[0].before.includes('url.pathname.startsWith("/api/admin/")') && keys.length > 0 && keys.every((k) => k.startsWith("/api/admin/")), calls);
+  const off = await handleAdminConsoleRead(new Request("https://x.example/api/admin/models"), {}, new URL("https://x.example/api/admin/models"));
+  const legacy = await handleAdminConsoleRead(new Request("https://x.example/api/health-score"), { ADMIN_CONSOLE_READS_ENABLED: "true" }, new URL("https://x.example/api/health-score"));
+  check("it answers nothing while switched off, and never a legacy path", off === null && legacy === null, [off, legacy]);
+}
 const direct = [...indexSrc.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)]
   .filter((m) => assetAbs.has(path.resolve(path.dirname(indexFile), m[2])) || path.resolve(path.dirname(indexFile), m[2]) === V1_ENTRY)
   .flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean));

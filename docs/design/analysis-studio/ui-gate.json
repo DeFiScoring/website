@@ -1,0 +1,91 @@
+{
+  "id": "X-865",
+  "issue": 865,
+  "role": "pro_owner",
+  "fixture_roles": [
+    "member with hosted allowance",
+    "member without hosted allowance",
+    "read-only viewer"
+  ],
+  "route": null,
+  "entry": "Analysis action from a position, book, event, flow or report draft in the fixture",
+  "return_path": "Back to the originating snapshot. Resume an existing run using its stored reference.",
+  "surface": "Analysis Studio and side-by-side review",
+  "design_status": "Designed · editable phone and desktop prototype",
+  "design_test": "Emulated Chromium fixture journeys",
+  "frames": {
+    "phone": [
+      "docs/design/analysis-studio/frames/865-phone.png",
+      "docs/design/analysis-studio/frames/865-phone-interrupted.png",
+      "docs/design/analysis-studio/frames/865-phone-review.png"
+    ],
+    "desktop": [
+      "docs/design/analysis-studio/frames/865-desktop.png",
+      "docs/design/analysis-studio/frames/865-desktop-review.png"
+    ],
+    "reflow": [
+      "docs/design/analysis-studio/frames/865-keyboard-reflow.png",
+      "docs/design/analysis-studio/frames/865-phone-zoom.png"
+    ]
+  },
+  "capability": "analysis_studio",
+  "owner": "#865",
+  "flag": null,
+  "plan": "Included fixture for members and viewers. Hosted quote and confirmation for an entitled member. Connected scope is read-only.",
+  "sample_data": "docs/design/analysis-studio/fixture.js",
+  "impl_pr": null,
+  "test": {
+    "kind": "prototype",
+    "path": "test/analysis-studio.mjs",
+    "report": "docs/design/analysis-studio/README.md"
+  },
+  "reviewer": null,
+  "stages": {
+    "design_complete": true,
+    "implemented": false,
+    "tested": false,
+    "released": false
+  },
+  "required_states": [
+    "included",
+    "quoted",
+    "queued",
+    "running",
+    "completed",
+    "canceled",
+    "interrupted",
+    "expired_quote",
+    "denied_source",
+    "stale_revision",
+    "rejected",
+    "unavailable",
+    "viewer"
+  ],
+  "covered_states": [
+    "included",
+    "quoted",
+    "queued",
+    "running",
+    "completed",
+    "canceled",
+    "interrupted",
+    "expired_quote",
+    "denied_source",
+    "stale_revision",
+    "rejected",
+    "unavailable",
+    "viewer"
+  ],
+  "exclusions": [],
+  "unrun": [
+    "physical iOS Safari",
+    "physical Android Chrome",
+    "screen reader",
+    "live entry routes and authorization",
+    "live inference and settlement",
+    "human review and release sign-off"
+  ],
+  "primary_action": {
+    "visible": true
+  }
+}

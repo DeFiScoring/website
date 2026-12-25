@@ -66,7 +66,8 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | `worker/lib/ingest-adapters.js#fetchObservations` | market_feed | `spot_price` |  |
 | `worker/lib/ingest-market-sink.js#fetchTransport` | market_feed | per #162 dataset: price → `spot_price`; supply:* → `supply` | injected `fetchImpl`; no market source is registered by default (#195) |
 | `worker/lib/chain/egress.js#rpcCall` | chain_state | read-only JSON-RPC method (#210): eth_getBalance → `account_balance`; eth_call, eth_getCode, eth_getStorageAt → `contract_call`; eth_getTransactionCount → `tx_count`; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → `block_tip`; eth_getLogs → `event_log` | injected `fetchImpl`; chain RPC to a registry endpoint |
-| `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
+| `worker/lib/protocols.js#fetchTvl` | protocol_aggregate | `tvl` |  |
+| `worker/lib/protocols.js#loadMetadata` | protocol_aggregate | `protocol_metadata` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
 | `worker/lib/etherscan-legacy.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |

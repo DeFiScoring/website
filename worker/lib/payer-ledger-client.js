@@ -21,8 +21,11 @@ export function payerLedgerClient(namespace, payer) {
     hostedEntitlement: (scope) => call('hosted_entitlement', { scope }),
     reserve: (args) => call('reserve', args),
     allocate: (key, tasks) => call('allocate', { key, tasks }),
-    dispatch: (key, now) => call('dispatch', { key, now }),
+    dispatch: (key, now, workflow_id) => call('dispatch', { key, now, workflow_id }),
+    claimAttempt: (key, workflow_id, task) => call('claim_attempt', { key, workflow_id, task }),
+    cancel: (key, now) => call('cancel', { key, now }),
     markUncertain: (key) => call('mark_uncertain', { key }),
+    statement: (args) => call('statement', args),
     settle: (key, priced, now) => call('settle', { key, priced, now }),
   };
 }
