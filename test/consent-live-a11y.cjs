@@ -19,7 +19,7 @@ const c = H.counter(), ok = c.check;
     import("../worker/index.js"), import("../worker/lib/auth.js"), import("../assets/js/pro/consent-live.js")]);
   const ORIGIN = "https://defiscoring.com", NOW = Date.now(), T = new Date(NOW).toISOString();
   const world = async () => {
-    const db = new D1("./migrations"), env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "k", ALLOWED_ORIGINS: ORIGIN, PRO_REPORT_FLAGS: '{"consent_center":true}' };
+    const db = new D1("./migrations"), env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "k", ALLOWED_ORIGINS: ORIGIN, PRO_REPORT_FLAGS: '{"consent_center":true,"client_books":true}' };
     const cookie = {};
     for (const u of ["ann", "bob"]) {
       db.db.prepare("INSERT INTO users (id, created_at, last_login_at) VALUES (?, ?, ?)").run(u, NOW, NOW);
@@ -29,7 +29,7 @@ const c = H.counter(), ok = c.check;
     const w = { db, env, who: "ann", sent: [], hook: null };
     w.api = async (u, route) => {
       const q = route.request(), body = q.postData();
-      if (!u.pathname.startsWith("/api/v2/reports/consents")) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+      if (!/^\/api\/v2\/reports\/(consents|books)/.test(u.pathname)) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
       w.sent.push(q.method() + " " + u.pathname.slice(15) + u.search);
       const h = w.hook && await w.hook(q);
       if (h === "before") return route.abort();
@@ -60,9 +60,10 @@ const c = H.counter(), ok = c.check;
       await B.recordConsent(w.db, { receipt_id: "cr_ai", user_id: "ann", book_id: "bk_ann", scope: "ai", now: T });
       await B.recordConsent(w.db, { receipt_id: "cr_bob", user_id: "bob", book_id: "bk_bob", scope: "ai", now: T });
       const x = await open(w, width), t = await x.text();
-      ok(n("all four permissions with the exact wording, on only where a receipt is open"), Object.values(B.CONSENT_TEXT).every((s) => t.includes(s)) && (t.match(/: On/g) || []).length === 1 && /book bk_ann: On/.test(t), t);
+      ok(n("all four permissions with the exact wording, on only where a receipt is open"), Object.values(B.CONSENT_TEXT).every((s) => t.includes(s)) && (t.match(/: On/g) || []).length === 1 && /book bk_ann \(Client\): On/.test(t), t);
       ok(n("another member's receipt is not shown"), !/bk_bob|cr_bob/.test(await x.page.content()));
-      ok(n("one read, no change sent by opening the page"), w.sent.join() === "GET /consents", w.sent);
+      ok(n("one read of each list, no change sent by opening the page"), w.sent.join() === "GET /consents,GET /books", w.sent);
+      ok(n("every permission can be given for the member's own book"), await x.page.$$eval(P + ' [data-key$="|bk_ann"]', (l) => l.map((b) => b.dataset.key + ":" + b.dataset.act).join()) === "sync|bk_ann:give,client_share|bk_ann:give,ai|bk_ann:withdraw,archive|bk_ann:give", await x.page.$$eval(P + " [data-key]", (l) => l.map((b) => b.dataset.key)));
       let m = await x.act("sync|");
       ok(n("give: recorded once, the receipt is named, focus stays on that permission"), /permission given\. Receipt cr_/.test(m) && w.open() === "ann:ai:bk_ann,ann:sync:,bob:ai:bk_bob" && await x.focus() === "sync|", [m, w.open(), await x.focus()]);
       m = await x.act("ai|bk_ann");
@@ -103,6 +104,31 @@ const c = H.counter(), ok = c.check;
       ok("wording that changed since the page was read is refused, with the reason", /wording has changed/.test(m) && w.open() === "", [m, w.changed]);
       await x.ctx.close();
     }
+    {
+      // Client books: giving for one's own, never for another person's, and a role or a list that changes meanwhile.
+      const w = await world();
+      const grant = (book, role) => B.grantMandate(w.db, { mandate_id: `m_${book}_${role}`, book_id: book, user_id: "ann", role, purpose: "client_review", expires_at: new Date(NOW + 864e5).toISOString(), now: T });
+      await grant("bk_bob", "reviewer");
+      const x = await open(w);
+      ok("a book where the member is only a reviewer is not offered", !/bk_bob/.test(await x.page.content()));
+      let m = await x.act("client_share|bk_ann");
+      ok("sharing is given for one book, by its owner, and only for that book", /for book bk_ann \(Client\): permission given\. Receipt cr_/.test(m) && w.open() === "ann:client_share:bk_ann" && await x.focus() === "client_share|bk_ann", [m, w.open()]);
+      m = await x.act("archive|bk_ann");
+      ok("a permission for a book leaves the account-wide one off", w.open() === "ann:archive:bk_ann,ann:client_share:bk_ann" && await x.page.getAttribute(btn("archive|"), "data-act") === "give", [m, w.open()]);
+      await x.page.evaluate(() => { const f = window.fetch; window.fetch = (u, i) => f(u, i?.body ? { ...i, body: i.body.replace("bk_ann", "bk_bob") } : i); });
+      m = await x.act("ai|bk_ann");
+      ok("a request altered to name another person's book is refused by the server", /Only the owner/.test(m) && w.open() === "ann:archive:bk_ann,ann:client_share:bk_ann", [m, w.open()]);
+      w.hook = (q) => (/\/books/.test(q.url()) ? "before" : null);
+      await x.page.reload(); await x.page.waitForFunction(() => document.querySelector("#pc-live").dataset.state);
+      ok("the list of books cannot be read: said so, and permissions already given can still be withdrawn", /client books could not be read/.test(await x.text()) && await x.page.getAttribute(btn("client_share|bk_ann"), "data-act") === "withdraw", await x.text());
+      w.hook = null;
+      await x.ctx.close();
+      const v = await world(); v.env.PRO_REPORT_FLAGS = '{"consent_center":true}';
+      const y = await open(v);
+      ok("client books switched off: the account's own permissions still work, without a warning", await y.state() === "list" && !/could not be read|bk_ann/.test(await y.text()), await y.text());
+      await y.ctx.close();
+    }
+    ok("an unreadable list of books is unknown, never empty", [{ status: 200, body: {} }, { status: 200, body: { books: [{ role: "owner" }] } }, { status: 503 }, { status: 0 }, undefined].every((a) => L.readBooks(a) === null) && L.readBooks({ status: 404 }).length === 0);
     {
       const w = await world(); w.env.PRO_REPORT_FLAGS = undefined;
       const x = await open(w);
