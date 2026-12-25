@@ -232,6 +232,42 @@ const assign = (p, role, extra = {}) => db.prepare(
       }
     }
   }
+  // Access that ends between the permission check and the change: the first statement after the
+  // caller's roles were read finds the access gone. Nothing may change, nor reach another service.
+  {
+    const raced = async (r, path, cookie, end) => {
+      let state = "waiting";
+      const seen = new Proxy(db, { get(t, k) {
+        const v = t[k]; if (k !== "prepare") return typeof v === "function" ? v.bind(t) : v;
+        return (q) => {
+          if (state === "read") { state = "ended"; end(); }
+          if (/FROM role_assignments WHERE principal_id = \? AND status = 'active' ORDER BY/.test(q)) state = "read";
+          return t.prepare(q);
+        };
+      } });
+      const res = await call(path, { cookie, method: r.method, body: r.body, e: { ...env, HEALTH_DB: seen } });
+      return { status: res.status, text: res.text, ended: state === "ended" };
+    };
+    const stub = globalThis.fetch; let sent = 0;
+    globalThis.fetch = (...a) => { sent++; return stub(...a); };
+    const rows = async () => (await db.prepare("SELECT COUNT(*) AS c FROM admin_audit_log WHERE action <> 'role.expire'").first()).c;
+    const dump = async () => JSON.stringify(await Promise.all(["users WHERE id = '" + f.customer + "'", "subscriptions", "alert_deliveries", "chatbot_leads", "admin_notes", "job_checkpoints"].map((t) => db.prepare("SELECT * FROM " + t).all().then((x) => x.results))));
+    for (const [how, sql] of [["the role is revoked", "UPDATE role_assignments SET status = 'revoked' WHERE principal_id = ?"], ["the account is suspended", "UPDATE users SET suspended_at = 1 WHERE id = ?"]]) {
+      for (const r of ROUTES.filter((x) => x.method !== "GET")) {
+        db.db.exec("UPDATE alert_deliveries SET status = 'sending', reason = NULL WHERE id = 'd_fx_open'; UPDATE job_checkpoints SET cursor = json_set(cursor, '$.status', 'planned') WHERE partition_key = 'plan:bf_fx'");
+        const p = await signIn(n++), path = r.path(f), role = Object.keys(MATRIX).find((k) => MATRIX[k].includes(r.action));
+        await db.prepare("INSERT INTO role_assignments (id, principal_id, role_id, status, granted_by, granted_at, reason) VALUES (?, ?, ?, 'active', 'fixture', 1, 'fixture')").bind("ra_raced_" + p.id, p.id, role).run();
+        const before = [await rows(), await dump()]; sent = 0;
+        const got = await raced(r, path, p.cookie, () => db.db.prepare(sql).run(p.id));
+        const after = [await rows(), await dump()];
+        check(`${how} just after the permission check × ${r.method} ${r.path({ customer: "{id}", lead: () => "{email}" })} [${r.action}]: refused, nothing changed, nothing sent`,
+          got.ended && got.status === 403 && sent === 0 && after[0] === before[0] && after[1] === before[1], [got, sent, before[0], after[0], after[1] === before[1]]);
+        await db.prepare("UPDATE role_assignments SET status = 'revoked' WHERE principal_id = ?").bind(p.id).run().catch(() => {});
+      }
+    }
+    globalThis.fetch = stub;
+  }
+
   const routedActions = new Set(ROUTES.map((r) => r.action));
   const existing = Object.entries(PERMISSIONS).filter(([a, p]) => p.status === "existing" && !a.startsWith("roles.") && a !== "registry.read").map(([a]) => a);
   check("coverage: every existing routed action is exercised", existing.every((a) => coveredActions.has(a)), existing.filter((a) => !coveredActions.has(a)));
