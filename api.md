@@ -1267,6 +1267,7 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "source_verdict": "agreed",
     "divergent_definitions": { "alternatives": 1, "spread_bps": null },
     "representations_netted": [],
+    "represents": null,
     "netting_status": null,
     "netting_reason": null,
     "fully_diluted_valuation": null,
@@ -1276,6 +1277,11 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
   "status": "populated"
 }
 ```
+
+`representations_netted` lists each bridged part that is not counted, with its
+reason and the deployment that backs it. `represents` is set on a wrapped token
+or a receipt: `kind`, and in `of` the asset it is counted through. Both are
+given for ranked, withheld and excluded rows.
 
 A withheld row has no cap and no rank, and says why:
 

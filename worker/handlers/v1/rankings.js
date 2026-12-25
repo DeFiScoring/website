@@ -616,6 +616,8 @@ async function capitalization(ctx, raw) {
     source_verdict: inputs.source_verdict ?? null, source_policy_version: r.source_policy_version,
     divergent_definitions: div,
     representations_netted: Array.isArray(inputs.netted) ? inputs.netted : [],
+    // The asset this one is a wrapper, receipt or bridged form of, and is counted through (#164).
+    represents: inputs.represents?.of ? { kind: inputs.represents.kind ?? null, of: inputs.represents.of } : null,
     netting_status: inputs.netting_status ?? null, netting_reason: inputs.netting_reason ?? null,
     netting_policy_version: r.netting_policy_version,
     // Separate measures, never under a capitalization key.
