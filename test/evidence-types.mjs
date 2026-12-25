@@ -194,6 +194,20 @@ const TOKENS = {
 for (const [k, v] of Object.entries(TOKENS)) check(`containsCredential detects a bare ${k}`, containsCredential(v), v);
 check("a secret-named JSON field holding 0x-hex or <redacted> is not a credential",
   !containsCredential(JSON.stringify({ privateKey: "0x" + "ab".repeat(32) })) && !containsCredential(JSON.stringify({ apiKey: "<redacted>" })));
+/* ---------- evidence type beside a served `source` (#194) ---------- */
+{
+  const { evidenceTypeOf, LABELLED_SOURCES, NFT_FLOOR_TYPE } = await import("../worker/lib/evidence-labels.js");
+  const all = Object.entries(LABELLED_SOURCES).flatMap(([k, list]) => list.map((x) => evidenceTypeOf(k, x)));
+  check("every served label is a type of the taxonomy", all.length > 0 && [...all, NFT_FLOOR_TYPE].every((t) => TYPE_NAMES.includes(t)), all);
+  check("an unknown, missing or inherited source name has no type", ["new-vendor", null, undefined, "", "constructor", "identity"].every((x) => evidenceTypeOf("token", x) === null));
+  let threw = false; try { evidenceTypeOf("nope", "alchemy"); } catch { threw = true; }
+  check("an unknown kind is an error, not a null", threw);
+  // A provider tier added without a label would be served as null.
+  const src = (f) => fs.readFileSync(new URL(`../worker/lib/${f}`, import.meta.url), "utf8");
+  const named = (f) => [...new Set([...src(f).matchAll(/^\s*source:\s*'([a-z_]+)'/gm)].map((x) => x[1]))].sort();
+  check("every source name the NFT and token readers write has a label",
+    named("nft.js").length === 3 && named("nft.js").every((x) => evidenceTypeOf("nft", x)) && named("providers.js").length === 3 && named("providers.js").every((x) => evidenceTypeOf("token", x)), [named("nft.js"), named("providers.js")]);
+}
 /* ---------- a path key inside other text (#1352) ---------- */
 {
   const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");

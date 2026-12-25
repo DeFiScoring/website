@@ -8,21 +8,23 @@
     "training": "[{ task, digest, skill, difficulty 1..5, answer? }] — the only tasks ever selected",
     "heldout": "[{ digest, skill }] — digests only; any other field is refused (heldout_answer_exposed)",
     "mastery": "masteryFrom(INT-067 report, learner): per-skill { status, k, n, ci, report } from held-out counts only",
+    "mastery_target": "optional Wilson lower-bound threshold for planning, default 0.8",
     "learner": "{ kind, id, operator }",
     "history": "[{ task, outcome }] over training tasks, in order",
     "gaps": "optional INT-068 result: orders open skills by gap priority"
   },
-  "mastery_rule": "mastered when the Wilson lower bound ≥ mastery with n ≥ min_n; failed when n ≥ min_n and below; unmeasured otherwise",
+  "mastery_rule": "planner recomputes from inventory-bounded counts: mastered when the Wilson lower bound ≥ mastery with n ≥ min_n; failed when n ≥ min_n and below; unmeasured otherwise",
   "mastery_report_rules": [
     "digest checks",
     "about this learner",
     "qualifying (measured runs)",
-    "evaluator is neither the learner nor its operator"
+    "neither evaluator is the learner or its operator"
   ],
   "gate": "a skill opens only when every transitive prerequisite is mastered; else blocked with prerequisite_failed or prerequisite_unmeasured",
   "difficulty": "replayed from history per skill: start 1; after `window` attempts at the level, up when success ≥ up, down when ≤ down",
   "leakage_guards": [
     "held-out entries carry digests only",
+    "a digest belongs to one held-out skill",
     "no training digest on the held-out list",
     "selection drawn from training only, re-checked",
     "planner sees mastery counts, never held-out task ids or results"
@@ -59,6 +61,7 @@
     "report_rejected",
     "subject_mismatch",
     "report_not_qualifying",
-    "evaluator_not_independent"
+    "evaluator_not_independent",
+    "malformed"
   ]
 }
