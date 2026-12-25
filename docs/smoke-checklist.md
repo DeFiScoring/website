@@ -140,8 +140,11 @@ Sidebar shows `Curated dossiers · not live feeds` on the RWA group and
 `/pricing/` at 390px: **no horizontal scroll**, compare table restacks per
 tier, Enterprise in its own strip.
 
-Signed in: `#pr-current-plan` appears and the current tier's CTA reads
-"Current plan". Signed out: it stays hidden.
+Signed in: `#pr-current-plan` names the plan, and that plan's card shows the
+words "Current plan" in place of its button. On a paid plan the other cards
+read "Change plan" and open the Stripe billing portal; "Upgrade to …" appears
+only on Free. Signed out: the plan line stays hidden, and "Upgrade to Pro"
+leads to `/account/`, which says that you will return to checkout for Pro.
 
 ## 12. API keys — unblocked (migrations applied 2026-09-16, see §B)
 

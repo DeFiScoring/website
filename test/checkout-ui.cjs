@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Browser checks for how /pricing/ looks and for the usage-data switch on
-// /account/privacy/. The switch checks read what the page says and what it
-// sends, not only one of the two.
+// Browser checks for the way to a paid plan (/pricing/, /account/ and back) and
+// for the usage-data switch on /account/privacy/. Each check reads what the
+// page says and what it sends, not only one of the two.
 //
 //   SITE_DIR=dist node test/checkout-ui.cjs     (after npm run build)
 //
-// Emulated Chromium with /api/* stubbed: no real account. Not a device or
-// screen-reader run.
+// Emulated Chromium with /api/* stubbed: no Stripe and no real account. Not a
+// device or screen-reader run.
 "use strict";
 
 const fs = require("node:fs");
@@ -20,37 +20,279 @@ const same = (name, got, want) => ok(name, JSON.stringify(got) === JSON.stringif
 const WALLET = "0x" + "11".repeat(20);
 const CONSENT = "defi:intel:consent";
 
+const OUT = [401, { success: false, error: "unauthenticated" }];
 const signedIn = (tier, status = "active", more = {}) =>
   [200, { success: true, user: { id: "m", primary_wallet: null, email: "m@example.test" }, subscription: { tier, status, current_period_end: null, cancel_at_period_end: false, ...more } }];
+const failed = (status, error) => [status, { success: false, error }];
+const goesTo = (url) => [200, { success: true, url }];
+const ENDS = Date.UTC(2031, 0, 15, 12);
+
+// What a visitor gets, in words: the pill, one entry per card (its button, link
+// or text, and where a button leads), the notice and the messages by role.
+const read = (page) => page.evaluate(() => {
+  const shown = (e) => !!e && e.getClientRects().length > 0;
+  const text = (e) => e.textContent.replace(/\s+/g, " ").trim();
+  const pill = document.getElementById("pr-current-plan"), notice = document.getElementById("pr-notice");
+  return {
+    path: location.pathname + location.search,
+    pill: shown(pill) ? text(pill) : null,
+    cards: [...document.querySelectorAll(".pr-tier[data-tier]")].map((c) => [...c.querySelectorAll(".pr-cta, .pr-tier__current")].filter(shown)
+      .map((e) => (e.tagName === "BUTTON" ? `[${text(e)}] ${e.dataset.prAction}` : text(e))).join(" + ")),
+    notice: notice.textContent ? text(notice) : null,
+    status: text(document.getElementById("pr-toast-status")), alert: text(document.getElementById("pr-toast-alert")),
+    focus: document.activeElement === document.body ? null : text(document.activeElement),
+    sideways: document.documentElement.scrollWidth - innerWidth,
+  };
+});
 
 (async () => {
-  H.requireBuilt("account/privacy/index.html");
+  H.requireBuilt("pricing/index.html");
+  // The address the page itself gives; the messages must name the same one.
+  const SALES = /mailto:(sales@[^"?]+)"/.exec(fs.readFileSync(path.join(H.SITE, "pricing/index.html"), "utf8"))[1];
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
-  // answers: /api path → [status, body].
+  // answers: /api path → [status, body], "offline", or a function returning one.
   const visit = async (route, answers, { width = 1440, height = 900, stored = {} } = {}) => {
     const sent = [];
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
       api: async (u, r) => {
+        let a = answers[u.pathname];
+        if (typeof a === "function") a = await a();
         sent.push({ path: u.pathname, body: r.request().postDataJSON() });
-        const [status, body] = answers[u.pathname] || [404, { success: false, error: "stubbed" }];
+        if (a === "offline") return r.abort();
+        const [status, body] = a || [404, { success: false, error: "stubbed" }];
         return r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
       },
     });
     await ctx.addInitScript((s) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, stored);
     await page.goto(base + route);
     const count = (p) => sent.filter((s) => s.path === p).length;
-    return { ctx, page, errors, sent, count };
+    return { ctx, page, errors, sent, count, card: (tier) => page.locator(`.pr-tier[data-tier="${tier}"]`) };
   };
+  const pricing = async (account, answers = {}, opts = {}) => {
+    const v = await visit("/pricing/" + (opts.query || ""), { "/api/auth/me": account, ...answers }, opts);
+    // The account answer is on the page: a pill, or nothing left to wait for.
+    if (Array.isArray(account) && account[0] === 200) await v.page.locator("#pr-current-plan").waitFor();
+    else await v.page.waitForLoadState("networkidle");
+    return v;
+  };
+  const CHECKOUT = "/api/billing/checkout", PORTAL = "/api/billing/portal";
 
-  /* ---------- the pricing page: how it looks ---------- */
+  /* ---------- 1. what each account sees ---------- */
+
+  const SALE = "Contact sales", OWN = "Current plan";
+  const OUT_CARDS = ["[Get started] dashboard", "[Upgrade to Pro] checkout", "[Upgrade to Plus] checkout", SALE];
+  const FREE_CARDS = [OWN, "[Upgrade to Pro] checkout", "[Upgrade to Plus] checkout", SALE];
+  const PRO_CARDS = ["[Change plan to Free] portal", OWN, "[Change plan to Plus] portal", SALE];
+  for (const [who, account, pill, cards] of [
+    ["signed out", OUT, null, OUT_CARDS],
+    ["Free", signedIn("free"), "You're on the Free plan. Upgrade for alerts and more wallets", FREE_CARDS],
+    ["Free after a cancelled plan", signedIn("free", "canceled"), "You're on the Free plan. Upgrade for alerts and more wallets", FREE_CARDS],
+    ["Pro", signedIn("pro"), "You're on the Pro plan. Manage subscription", PRO_CARDS],
+    ["Plus", signedIn("plus"), "You're on the Plus plan. Manage subscription", ["[Change plan to Free] portal", "[Change plan to Pro] portal", OWN, SALE]],
+    ["Enterprise", signedIn("enterprise"), "You're on the Enterprise plan. Manage subscription", ["[Change plan to Free] portal", "[Change plan to Pro] portal", "[Change plan to Plus] portal", OWN + " + " + SALE]],
+    ["Pro, payment overdue", signedIn("pro", "past_due"), "You're on the Pro plan. Your last payment did not go through. Update payment", PRO_CARDS],
+    ["Free, payment overdue", signedIn("free", "past_due"), "You're on the Free plan. Your last payment did not go through. Update payment", [OWN, "[Change plan to Pro] portal", "[Change plan to Plus] portal", SALE]],
+    ["Pro, set to cancel", signedIn("pro", "active", { cancel_at_period_end: true, current_period_end: ENDS }), "You're on the Pro plan until January 15, 2031. It will not renew. Manage subscription", PRO_CARDS],
+    ["Pro, never paid for", signedIn("pro", "incomplete"), "The payment for your Pro plan is not complete. Manage subscription", OUT_CARDS],
+    // Not read is not "Free" and not "signed out": the page names no plan.
+    ["account not readable", failed(500, "internal_error"), null, OUT_CARDS],
+  ]) {
+    const { ctx, page, errors } = await pricing(account);
+    const s = await read(page);
+    same(`plan buttons, ${who}`, { pill: s.pill, cards: s.cards }, { pill, cards });
+    if (who === "Pro") {
+      ok("the current plan is text, not a button that does nothing", (await page.getByRole("button", { name: OWN }).count()) === 0);
+      ok("no page errors", errors.length === 0, errors);
+    }
+    await ctx.close();
+  }
+
+  /* ---------- 2. starting a checkout ---------- */
+
+  {
+    const { ctx, page, card, count, sent } = await pricing(signedIn("free"), { [CHECKOUT]: async () => { await new Promise((r) => setTimeout(r, 400)); return goesTo("/terms/?stripe"); } });
+    const pro = card("pro").getByRole("button");
+    await pro.focus();
+    await page.keyboard.press("Enter");
+    const busy = await pro.evaluate((b) => [b.textContent, b.getAttribute("aria-disabled"), document.activeElement === b]);
+    await page.keyboard.press("Enter");
+    await page.waitForURL(/\?stripe/);
+    same("checkout: the button says it is working and keeps the focus", busy, ["Opening…", "true", true]);
+    ok("checkout: pressing twice asks once, for the chosen plan", count(CHECKOUT) === 1 && sent.find((s) => s.path === CHECKOUT).body.tier === "pro", sent);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, card, count } = await pricing(OUT, { [CHECKOUT]: OUT, "/api/auth/methods": [200, { wallet: true, email: true, google: true }] });
+    await card("plus").getByRole("button").click();
+    await page.locator("#pr-toast-status p").waitFor();
+    ok("checkout, signed out: says where it goes on", (await read(page)).status.includes("Sign in to continue. We will bring you back to Plus checkout."));
+    await page.waitForURL((u) => u.pathname === "/account/");
+    ok("checkout, signed out: sign-in keeps the plan", new URL(page.url()).searchParams.get("next") === "/pricing/?checkout=plus", page.url());
+    await page.getByText("After you sign in you will return to checkout for Plus.").waitFor();
+    ok("checkout, signed out: asked once", count(CHECKOUT) === 1);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, card, count } = await pricing(signedIn("free"), { [CHECKOUT]: failed(409, "already_subscribed"), [PORTAL]: goesTo("/terms/?portal") });
+    await card("plus").getByRole("button").click();
+    await page.waitForURL(/\?portal/);
+    ok("checkout refused for a second subscription: the billing portal opens instead", count(CHECKOUT) === 1 && count(PORTAL) === 1);
+    await ctx.close();
+  }
+  for (const [bought, focus] of [["pro", "Change plan to Plus"], ["plus", "Manage subscription"]]) {
+    // Bought in another tab since this page was opened, and Stripe is down.
+    let plan = signedIn("free");
+    const { ctx, page, card } = await pricing(() => plan, { [CHECKOUT]: failed(409, "already_subscribed"), [PORTAL]: failed(502, "stripe_portal_failed") });
+    await page.locator("#pr-current-plan").waitFor();
+    plan = signedIn(bought);
+    await card("plus").getByRole("button").click();
+    await page.locator("#pr-toast-alert p").waitFor();
+    const s = await read(page);
+    ok(`checkout refused, ${bought} bought meanwhile, portal fails: says why no checkout was started, and what to do`, s.alert.startsWith("You already have a subscription, so no new checkout was started. The billing portal did not open. Nothing was changed. Try again, or email " + SALES), s.alert);
+    ok(`checkout refused, ${bought} bought meanwhile, portal fails: the page shows the plan as it is now`, s.pill === `You're on the ${bought === "pro" ? "Pro" : "Plus"} plan. Manage subscription` && s.cards[bought === "pro" ? 1 : 2] === OWN, s);
+    await page.getByRole("button", { name: "Close this message" }).click();
+    ok(`checkout refused, ${bought} bought meanwhile, portal fails: closing the message leads to a button that is there`, (await read(page)).focus === focus, (await read(page)).focus);
+    await ctx.close();
+  }
+  for (const [what, answer, says, again] of [
+    ["500", failed(500, "stripe_checkout_failed"), `Checkout did not open. You have not been charged. Try again, or email ${SALES} for help.`, true],
+    ["no connection", "offline", "We could not reach the server, so checkout did not open. You have not been charged. Check your connection and try again.", true],
+    ["Stripe not set up", failed(503, "stripe_not_configured"), `Online checkout for Pro is not available right now. You have not been charged. To start the plan, email ${SALES}.`, false],
+  ]) for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const { ctx, page, card, count } = await pricing(signedIn("free"), { [CHECKOUT]: answer }, { width, height });
+    const pro = card("pro").getByRole("button");
+    await pro.click();
+    await page.locator("#pr-toast-alert p").waitFor();
+    const s = await read(page);
+    ok(`checkout, ${what} @${width}: plain words, no code`, s.alert.includes(says) && !/stripe_|_/.test(s.alert), s.alert);
+    if (says.includes(SALES)) ok(`checkout, ${what} @${width}: the address is a link`, (await page.locator("#pr-toast-alert a").getAttribute("href")) === "mailto:" + SALES);
+    ok(`checkout, ${what} @${width}: the button is back as it was, with the focus`, s.cards[1] === "[Upgrade to Pro] checkout" && s.focus === "Upgrade to Pro", s);
+    await page.locator(".pr-toast").evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished)));
+    const box = await page.evaluate(() => { const t = document.querySelector(".pr-toast").getBoundingClientRect(); return [t.top - document.querySelector(".ds-nav").getBoundingClientRect().bottom, t.left, innerWidth - t.right].map(Math.round); });
+    ok(`checkout, ${what} @${width}: the message clears the header and the edges`, box.every((n) => n >= 12) && s.sideways <= 0, { box, sideways: s.sideways });
+    ok(`checkout, ${what} @${width}: offers another try only when one can help`, (await page.getByRole("button", { name: "Try again" }).count()) === (again ? 1 : 0));
+    if (again) {
+      await page.getByRole("button", { name: "Try again" }).click();
+      await page.waitForFunction(() => document.querySelector(".pr-toast p"));
+      ok(`checkout, ${what} @${width}: trying again asks again`, count(CHECKOUT) === 2, count(CHECKOUT));
+    }
+    await page.getByRole("button", { name: "Close this message" }).click();
+    ok(`checkout, ${what} @${width}: closing gives the focus back`, (await read(page)).focus === "Upgrade to Pro" && (await page.locator(".pr-toast").count()) === 0);
+    await ctx.close();
+  }
+
+  {
+    const { ctx, page, card } = await pricing(signedIn("free"), { [CHECKOUT]: failed(500, "internal_error") });
+    await page.evaluate(() => document.querySelector('a[href^="mailto:sales@"]').remove());
+    await card("pro").getByRole("button").click();
+    await page.locator("#pr-toast-alert p").waitFor();
+    ok("the message still says who to ask when the page no longer gives the address", (await read(page)).alert.includes("Try again, or email our sales team for help."));
+    await ctx.close();
+  }
+
+  /* ---------- 3. the billing portal ---------- */
+
+  {
+    const { ctx, page, card, count } = await pricing(signedIn("plus"), { [PORTAL]: goesTo("/terms/?portal") });
+    await card("pro").getByRole("button").click();
+    await page.waitForURL(/\?portal/);
+    ok("a paid plan changes in the portal, never through a new checkout", count(PORTAL) === 1 && count(CHECKOUT) === 0);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, card } = await pricing(signedIn("pro"), { [PORTAL]: failed(502, "stripe_portal_failed") });
+    for (const [label, control] of [["Change plan to Plus", card("plus").getByRole("button")], ["Manage subscription", page.locator("#pr-current-plan button")]]) {
+      await control.click();
+      await page.locator("#pr-toast-alert p").waitFor();
+      const s = await read(page);
+      ok(`portal fails from "${label}": says nothing changed, and the label comes back`, s.alert.includes("The billing portal did not open. Nothing was changed.") && s.focus === label, s);
+      await page.getByRole("button", { name: "Close this message" }).click();
+    }
+    await ctx.close();
+  }
+  {
+    // A plan our team set up by hand has no Stripe customer.
+    const { ctx, page, card, count } = await pricing(signedIn("pro"), { [PORTAL]: failed(409, "no_billing_account"), [CHECKOUT]: goesTo("/terms/?stripe") }, { width: 320, height: 700 });
+    await card("plus").getByRole("button").click();
+    await page.locator("#pr-toast-status p").waitFor();
+    const s = await read(page);
+    ok("plan set by hand: says why there is no portal, and starts nothing by itself", s.status.includes("Your Pro plan was not bought online, so there is no billing to manage here. Nothing was changed.") && s.status.includes(SALES) && count(CHECKOUT) === 0, s.status);
+    ok("plan set by hand @320: no sideways scrolling", s.sideways <= 0, s.sideways);
+    await page.getByRole("button", { name: "Start Plus checkout" }).click();
+    await page.waitForURL(/\?stripe/);
+    ok("plan set by hand: the higher plan can still be bought, with a click of its own", count(CHECKOUT) === 1);
+    await ctx.close();
+  }
+
+  /* ---------- 4. coming back from sign-in and from Stripe ---------- */
+
+  {
+    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") });
+    await page.goto(base + "/pricing/?checkout=pro");
+    await page.waitForURL(/\?stripe/);
+    ok("back from sign-in on Free: the checkout goes on by itself, once", count(CHECKOUT) === 1 && sent.find((s) => s.path === CHECKOUT).body.tier === "pro");
+    await page.goBack();
+    await page.locator("#pr-current-plan").waitFor();
+    await page.waitForLoadState("networkidle");
+    ok("Back from Stripe: the plans, and no second checkout", (await read(page)).path === "/pricing/" && count(CHECKOUT) === 1, { path: (await read(page)).path, n: count(CHECKOUT) });
+    await ctx.close();
+  }
+  for (const [what, account, checkout] of [["still signed out", OUT, OUT], ["signed in for the page but not for the checkout", signedIn("free"), OUT]]) {
+    const { ctx, page, count } = await visit("/pricing/?checkout=pro", { "/api/auth/me": account, [CHECKOUT]: checkout });
+    const link = page.locator("#pr-notice").getByRole("link", { name: "Sign in" });
+    await link.waitFor();
+    // Longer than the pause before a click's redirect.
+    await page.waitForTimeout(2000);
+    const s = await read(page);
+    ok(`${what}: a notice with a link, and no redirect that could loop`, s.path === "/pricing/" && s.notice === "You are not signed in. Sign in to continue to Pro checkout.Sign in" && (await link.getAttribute("href")) === "/account/?next=%2Fpricing%2F%3Fcheckout%3Dpro", s);
+    ok(`${what}: at most one request for a checkout`, count(CHECKOUT) <= 1, count(CHECKOUT));
+    same(`${what}: the page does not name a plan next to that`, { pill: s.pill, cards: s.cards }, { pill: null, cards: OUT_CARDS });
+    await ctx.close();
+  }
+  for (const [what, account, tier, says, action] of [
+    ["another plan", signedIn("pro"), "plus", "You already have the Pro plan, so no new checkout was started. You can change your plan in the billing portal.", "Change plan"],
+    ["the same plan", signedIn("pro"), "pro", "You already have the Pro plan, so no new checkout was started.", "Manage subscription"],
+    ["an overdue payment", signedIn("pro", "past_due"), "plus", "Your last payment did not go through, so no new checkout was started.", "Update payment"],
+    ["an account that cannot be read", failed(500, "internal_error"), "pro", "We could not check your account, so checkout did not open. You have not been charged.", "Try again"],
+  ]) {
+    const { ctx, page, count } = await visit("/pricing/?checkout=" + tier, { "/api/auth/me": account }, { width: 390, height: 844 });
+    await page.locator("#pr-notice").getByRole("button", { name: action }).waitFor();
+    const s = await read(page);
+    ok(`back from sign-in with ${what}: says so and starts nothing`, s.notice.startsWith(says) && count(CHECKOUT) === 0 && s.sideways <= 0, s);
+    await ctx.close();
+  }
+  {
+    const { ctx, page, count } = await pricing(signedIn("free"), { [CHECKOUT]: goesTo("/terms/?stripe") }, { query: "?checkout=enterprise&ref=a" });
+    const s = await read(page);
+    ok("an unknown plan in the address is ignored and removed, the rest stays", s.path === "/pricing/?ref=a" && s.notice === null && count(CHECKOUT) === 0, s);
+    await page.goto(base + "/pricing/?billing=cancelled&checkout=pro");
+    await page.locator("#pr-toast-status p").waitFor();
+    await page.locator("#pr-current-plan").waitFor();
+    const c = await read(page);
+    ok("cancelled at Stripe: says nothing was charged and does not start again", c.status.includes("Checkout cancelled. You have not been charged.") && c.path === "/pricing/" && count(CHECKOUT) === 0, c);
+    await ctx.close();
+  }
+  {
+    // The browser can bring the page back as it was left, mid-click.
+    let plan = signedIn("free");
+    const { ctx, page, card } = await pricing(() => plan, { [CHECKOUT]: () => new Promise(() => {}) });
+    await page.locator("#pr-current-plan").waitFor();
+    await card("pro").getByRole("button").click();
+    plan = signedIn("pro");
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
+    await page.getByText("Manage subscription").waitFor();
+    same("restored page: no stuck button, and the plan as it is now", (await read(page)).cards, PRO_CARDS);
+    await ctx.close();
+  }
+
+  /* ---------- 5. how the page looks ---------- */
 
   for (const [width, height] of [[1440, 900], [390, 844]]) {
-    const { ctx, page } = await visit("/pricing/", { "/api/auth/me": [401, { success: false, error: "unauthenticated" }] }, { width, height });
-    await page.waitForLoadState("networkidle");
+    const { ctx, page } = await pricing(OUT, {}, { width, height });
     const look = await page.evaluate(() => {
       const lum = (c) => c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
       const rgb = (s) => s.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
@@ -75,7 +317,7 @@ const signedIn = (tier, status = "active", more = {}) =>
     await ctx.close();
   }
 
-  /* ---------- usage data: the switch and what is sent ---------- */
+  /* ---------- 6. usage data: the switch and what is sent ---------- */
 
   const INTEL = "/api/intel/event";
   // What a page with a connected wallet reports, through the script itself.

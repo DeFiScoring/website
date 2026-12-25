@@ -297,9 +297,10 @@ Copy-paste as-is.
 >
 > **States to draw, all of them:**
 > 1. Signed out — every card shows its own call to action.
-> 2. Signed in on Free — the Free card reads "Current plan" and its button is
->    disabled; Pro and Plus show upgrade actions.
-> 3. Signed in on Pro — same treatment moved to Pro, and Plus reads "Upgrade".
+> 2. Signed in on Free — the Free card reads "Current plan" in place of its
+>    button; Pro and Plus show upgrade actions.
+> 3. Signed in on Pro — same treatment moved to Pro, and the other cards read
+>    "Change plan" and open the billing portal.
 > 4. At-limit nudge — a user on Pro who has linked their third wallet, showing
 >    an inline "3 of 3 wallets linked" state on the Pro card with the upgrade
 >    path, not a modal.
