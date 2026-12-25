@@ -536,6 +536,9 @@ jobs:
   more-browser:
     name: More browser checks
     if: inputs.scope != 'site'
+    concurrency:
+      group: more-browser-${{ github.ref }}
+      cancel-in-progress: true
     # Same pinned image as site-build (#579).
     runs-on: ubuntu-24.04
     timeout-minutes: 20
