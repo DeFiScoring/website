@@ -127,6 +127,58 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 
 Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`. Each ranking row in a response also gives, for every cited observation, `price_source_id`, `price_observed_at`, `supply_source_id`, `supply_observed_at`, `fx_source_id` and `fx_observed_at` (#166). They are read from the cited observation rows (one query per observation table per page) and are `null` when nothing is cited. `test/read-api-v1-caps.mjs` walks each ranked row's ids to the stored observations and checks the subject, source and time.
 
+## Peers and comparison (#219)
+
+Module `worker/handlers/v1/compare.js`, `handleV1Compare(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-compare.mjs`.
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/assets/{id}/peers` | The asset's peer group with its published definition, the peers in it, and every other asset of the same published ranking in `others`. That is the ranking the asset is in, named in `ranking_cohort`, or `fungible` if it is in none. |
+| `GET /api/v1/compare?ids=` | Two to four assets side by side, with a `comparability` verdict. |
+
+Both take `?as_of=`.
+
+- **Peer group:** the same primary class and the same sub-class of the published vocabulary (`worker/lib/classification.js`), at the date asked for. An asset with no recorded class, no sub-class where its class has them, or more than one, has `status: "no_peer_group"` and a `reason`. Disputed labels do not count.
+- **Peers:** `peers` and `others` hold only assets of the published ranking. Each rating is the one the asset's own evidence read gives for that date. `members_not_ranked` counts the rest of the group. If ratings cannot be read, `rating_summary` is `null`, `ratings_status` is `unavailable` and the envelope status is `partial`. The status is also `partial` when there is no ranking or it exceeds 500 rows.
+- **Compared values** come from the directory, capitalization and evidence reads of each asset, called in-process, so they equal that asset's own answers and follow the same licence rules.
+- **Subjects:** `status` is `ok`, `not_found` or `tombstoned`. A repeated identifier counts once. Identifiers past the fourth are named in `trimmed`; more than 20 is a 400. An unrated asset has a `rating` with `status: "not_published"` and a null value.
+- **`comparability.checks`:** `subject_type` (all must be assets), `peer_group`, `model_version` and `as_of_spread` (rating dates at most 24 hours apart). `comparable` is true only if all four pass. A check that cannot be made, for example because an asset has no rating, has failed. With fewer than two assets to show, `checks` is empty and `comparable` is false. The answer never names a better asset.
+- **Failure:** if any underlying read fails, the comparison answers 503. It never gives a verdict on part of the assets.
+
+## Asset timeline (#218)
+
+Module `worker/handlers/v1/timeline.js`, `handleV1Timeline(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-timeline.mjs`.
+
+`GET /api/v1/assets/{id}/timeline?types=&from=&to=&limit=&cursor=` answers `events[]`, newest first, and `coverage { from, to, gaps[] }`. `limit` is 1 to 200, default 100. Later pages stay at the time the first page was read.
+
+| `type` | Read from |
+|---|---|
+| `rating_published`, `band_changed`, `rating_withheld` | Each published risk snapshot that holds the asset (#179) |
+| `model_version_changed` | Two snapshots in a row under different model versions |
+| `coverage_lost`, `coverage_restored` | Published snapshots of the same cohort without the asset. The same interval is in `coverage.gaps`; `to` is `null` while it lasts. |
+| `correction` | An accepted registry correction (#158), a reissued rating, or the current rating set back to an earlier snapshot. `amends` names the earlier event where there is one. |
+| `override_applied`, `override_expired` | Audited review measures (#184) |
+| `identifier_event` | Registry operations on the asset (#157) |
+
+- **`attribution`** is `{ model_change, input_change, coverage_change }` or `null`. It comes from the attribution stored at publication. Between two ratings of one model version, the publication's own data rule is applied to the two stored items. If neither gives a cause, it is `null` and the summary says the cause was not recorded.
+- **No score:** a summary names the band, never the number, so the history of a withheld asset holds no overall figure.
+- **Not served:** a reviewer's free text, role or approval reference. New evidence is not an event of its own; `evidence_ids` and the evidence route give it for each snapshot.
+- **Failure:** if any record cannot be read, or a stored rating does not match its hash, the answer is a 503, never a shorter history.
+
+## Methodology changes (#220)
+
+Module `worker/handlers/v1/methodology-changes.js`. Read only. Tests: `test/v1-methodology-changes.mjs`.
+
+`GET /api/v1/methodology/changes?since=&type=&model=&limit=&cursor=` answers `entries[]`, newest first: `{ id, at, date, type, title, summary, effect, model_versions, cohorts, transition_id, asset_ids, snapshot_id, url }`. `model` is a family or one version. `limit` is 1 to 200, default 100.
+
+| `type` | Read from |
+|---|---|
+| `model` | A version put into use, with its change note (#176, #185), or withdrawn by a rollback |
+| `correction` | A reissued rating snapshot (#179). `asset_ids` names up to 50 assets whose overall rating changed. |
+| `data-source`, `coverage`, `policy` | Nothing records these yet, so the list is empty. `types_recorded` names the types that are recorded. |
+
+An entry exists only where a record does. A version put into use without a change note says that none was recorded. `test/v1-methodology-changes.mjs` checks that every model version behind a published snapshot has an entry dated on or before that snapshot.
+
 ## Asset evidence (#222)
 
 Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{now, register, licenceRegister})`. It returns `null` for any other path. Tests: `test/v1-evidence.mjs`.

@@ -161,7 +161,8 @@
   var id = q.get("id") || "", asOf = /^\d{4}-\d{2}-\d{2}$/.test(q.get("as_of") || "") ? q.get("as_of") : "";
 
   if (root.DEFI_REGISTRY_LIVE !== true) {
-    body.innerHTML = '<p data-registry="off">The public registry is not connected in this build. The ratings above come from the dated research fixtures; no registry figure is shown in their place.</p>';
+    body.innerHTML = '<p data-registry="off">The public registry is not connected in this build. ' +
+      (root.DEFI_RESEARCH_LIVE === true ? "Its full record is not shown here." : "The ratings above come from the dated research fixtures; no registry figure is shown in their place.") + "</p>";
     return;
   }
   // Reads go through the shared client (#538, assets/js/api-client.js): one

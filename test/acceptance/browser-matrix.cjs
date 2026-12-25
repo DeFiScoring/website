@@ -11,6 +11,8 @@
 // For every present view in test/acceptance/views.json, per engine:
 //   • reflow: no horizontal scroll at 390×844, at 640×400 (1280×800 at 200%
 //     zoom, as #139 emulates it) and with 200% root text scale at 1280×800
+//     and, layout only, at 320 and 768 wide: the heading shows, nothing
+//     scrolls sideways and no link, button or badge covers another
 //   • keyboard: Tab reaches a control inside <main>; every focused control is
 //     visible, not covered (e.g. by the fixed top bar) and shows an indicator
 //   • deep link: cold load, reload and back/forward land on the stated
@@ -78,6 +80,8 @@ const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800 },
   { name: "200%", width: 640, height: 400 },
 ];
+// Sizes checked for layout only: the narrowest reflow width and a tablet.
+const LAYOUT_VIEWPORTS = [{ name: "320", width: 320, height: 640 }, { name: "768", width: 768, height: 1024 }];
 // The two sizes the workflow gate reads: steps and states are exercised at both.
 const WF_VIEWPORTS = VIEWPORTS.filter((v) => E.WORKFLOW_VIEWPORTS.includes(v.name));
 const TYPES = {
@@ -177,6 +181,23 @@ async function settle(probe, ok, ms = 2500) {
 const overflow = (page) => page.evaluate(() => {
   const d = document.documentElement;
   return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, overflows: d.scrollWidth > d.clientWidth + 1 };
+});
+// Links, controls and badges in <main> that cover one another. Only near
+// neighbours in the document are compared; fixed and sticky ones are meant to.
+const overlaps = (page) => page.evaluate(() => {
+  const els = [...document.querySelectorAll("main a, main button, main input, main select, main summary, main .defi-state-badge")].filter((e) => {
+    const c = getComputedStyle(e), r = e.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1 || c.visibility === "hidden" || !e.checkVisibility()) return false; // not in a closed <details>
+    for (let p = e; p && p.tagName !== "MAIN"; p = p.parentElement) if (["fixed", "sticky"].includes(getComputedStyle(p).position)) return false;
+    return true;
+  });
+  const rects = els.map((e) => [...e.getClientRects()]), name = (e) => (e.textContent || e.id || e.tagName).trim().replace(/\s+/g, " ").slice(0, 24);
+  const out = [];
+  for (let i = 0; i < els.length; i++) for (let k = i + 1; k < Math.min(els.length, i + 12); k++) {
+    if (els[i].contains(els[k]) || els[k].contains(els[i])) continue;
+    if (rects[i].some((p) => rects[k].some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 3 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 5))) out.push(`${name(els[i])} / ${name(els[k])}`);
+  }
+  return out;
 });
 const heading = (page) => page.evaluate(() => {
   const h = document.querySelector("main h1, h1");
@@ -394,6 +415,7 @@ async function workflowRun(browser, base, vp, steps, done) {
         const text = await page.evaluate(() => document.querySelector("main").innerText);
         st[which] = {
           overflow: (await overflow(page)).overflows,
+          overlap: (await overlaps(page)).length > 0,
           focusProblem: kb.problems.length > 0,
           chartMissingAlt: ch.some((c) => !c.ok && !c.hidden),
           badText: BAD_TEXT.test(text),
@@ -461,6 +483,23 @@ async function workflowRun(browser, base, vp, steps, done) {
           record(engine, v.path, vp.name, "evaluation", false, e.message.split("\n")[0]);
         }
         res.viewports[vp.name] = r;
+        await ctx.close();
+      }
+      for (const vp of LAYOUT_VIEWPORTS) {
+        const { ctx, page } = await newPage(browser, base, vp, "signed-out", v);
+        try {
+          await page.goto(base + v.path, { waitUntil: "load" });
+          const shown = await settle(() => heading(page), (h) => !!h && new RegExp(v.heading, "i").test(h));
+          // Rows arrive after the heading: measure once nothing is loading.
+          await settle(() => page.evaluate(() => !document.querySelector('main [aria-busy="true"], main [data-state="loading"]')), (x) => x);
+          const o = await overflow(page), hit = await overlaps(page);
+          res.viewports[vp.name] = { heading: shown, overflow: o, overlaps: hit };
+          record(engine, v.path, vp.name, "loads with its heading", !!shown && new RegExp(v.heading, "i").test(shown), `h1=${JSON.stringify(shown)}`);
+          record(engine, v.path, vp.name, "no horizontal scroll", !o.overflows, `${o.scrollWidth} > ${o.clientWidth}`);
+          record(engine, v.path, vp.name, "no link, control or badge covers another", hit.length === 0, `${hit.length}: ${hit.slice(0, 3).join("; ")}`);
+        } catch (e) {
+          record(engine, v.path, vp.name, "evaluation", false, e.message.split("\n")[0]);
+        }
         await ctx.close();
       }
       if (v.data) {

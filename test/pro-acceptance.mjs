@@ -246,7 +246,7 @@ check("a wrapper cycle is unresolved value shown as missing, never counted", cyc
 
 /* ================= §1 #743–#778 ================= */
 section("§1 #743–#778: create, save, reopen, preview and export locally");
-const caps = resolveCapabilities({ account: { id: "u_solo", plan: "pro", plan_status: "active" } });
+const caps = resolveCapabilities({ account: { id: "u_solo", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } });
 check("a solo Pro account may do every personal action and no restricted one", PERSONAL_ACTIONS.every((a) => caps.allowed.includes(a)) && RESTRICTED_ACTIONS.every((a) => !caps.allowed.includes(a)));
 const store = memoryStorage({});
 const lib = createLibrary({ storage: store, accountId: "u_solo", now: () => "2026-12-02T09:00:00Z", random: (() => { let i = 0; return () => `r${++i}`; })() });
@@ -407,7 +407,7 @@ check("#782 a membership change between periods is attributed, not shown as perf
 section("§10 #871: personal Pro report acceptance");
 check("AC1 two-wallet fixture with one excluded asset: created, saved, reopened, previewed, exported", saved.ok && reopened && owner.status === "ready" && REV.positions.some((p) => p.reason === "excluded_by_owner") && REV.account_subtotals.length === 2);
 check("AC1 zero AI budget and no external host: no token, connection, archive or second seat is required",
-  networkCalls === 0 && can({ account: { id: "u_solo", plan: "pro", plan_status: "active", ai_balance: "0" } }, "export_pdf").ok && !caps.allowed.includes("archive") && !caps.allowed.includes("client_review"));
+  networkCalls === 0 && can({ account: { id: "u_solo", plan: "pro", plan_status: "active", ai_balance: "0" }, flags: { pro_reports: true } }, "export_pdf").ok && !caps.allowed.includes("archive") && !caps.allowed.includes("client_review"));
 const all = [OUT.json, OUT.csv, OUT.pdf];
 check("AC2 the report flags account B below threshold in every format",
   J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>0\.8000<\/td><td class="num">[^<]*<\/td><td>Breach/.test(OUT.pdf));
