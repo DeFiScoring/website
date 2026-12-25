@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { patchDigest, sealVerification } from '../tools/intel/github/submit.mjs';
+import { createAudit, patchDigest, sealVerification, submitPullRequest } from '../tools/intel/github/submit.mjs';
 import { SUITE_SCHEMA, VERIFICATION_SCHEMA, suiteDigest, verifyPatch } from '../tools/intel/lib/patch-verification.mjs';
 import { RESULT_SCHEMA } from '../tools/intel/sandbox/sandbox.mjs';
 
@@ -226,6 +226,12 @@ try {
       assert.equal(result.status, 'passed');
       assert.equal(result.verified, true);
       assert.equal(result.checks.length, 2);
+      // The submitter accepts exactly this record: it stops at the next step, the missing human approval.
+      const sent = request();
+      const policy65 = JSON.parse(readFileSync(new URL('../tools/intel/contracts/pr-submission.v1.json', import.meta.url), 'utf8'));
+      const submit = (verification) => submitPullRequest(sent, { policy: policy65, approvers: {}, submitter: sent.submitter, now: '2026-12-19T12:00:00Z', audit: createAudit(), used: new Set(), verification, approval: null, client: {} }).reason;
+      assert.equal(submit(result), 'approval_missing');
+      assert.equal(submit(report), 'not_verified');
     }
   });
   await check('an expected output with truncation or stderr cannot pass', async () => {

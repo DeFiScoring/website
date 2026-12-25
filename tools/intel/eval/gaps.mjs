@@ -31,6 +31,7 @@
 // contribute nothing. Pure: no I/O, no clock (`now` is an input), no network.
 // Status: provisional.
 import { createHash } from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 import { REPORT_SCHEMA } from "./longitudinal.mjs";
 import { checkRegistry, dependents, RISKS } from "./skills.mjs";
 
@@ -47,8 +48,32 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && 
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,99}$/;
-const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 const DAY = 86_400_000;
+const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const subjectOf = (r) => `${r.subject.kind}:${r.subject.id}@${r.subject.candidate_version}`;
+const skillPath = (skill) => `by_skill.skills.${skill}`;
+
+function skillResult(report, skill) {
+  const skills = report?.by_skill?.skills;
+  return skills && Object.hasOwn(skills, skill) ? skills[skill] : undefined;
+}
+
+function regressionFields(result) {
+  return {
+    verdict: result.verdict, fixed: result.fixed, broken: result.broken,
+    broken_tasks: result.broken_tasks, p_two_sided: result.sign_test.p_two_sided, exploratory: true,
+  };
+}
+
+function failureFields(result, target) {
+  const { k, n, ci } = result.candidate;
+  return { k, n, ci, target };
+}
+
+function belowTarget(result, minPairs, target) {
+  const { n, ci } = result.candidate;
+  return result.pairs >= minPairs && n >= minPairs && ci && ci[1] < target;
+}
 
 /** True when a report's digest matches its content (INT-067 digests). */
 export function reportDigestOk(r) {
@@ -57,16 +82,34 @@ export function reportDigestOk(r) {
   return sha(canon(content)) === digest;
 }
 
-function knowledgeOk(k) {
+function knowledgeOk(k, nowMs) {
   if (!exactKeys(k, ["id", "skills", "admitted", "verified_at", "source", "revision"])) return false;
   if (!SLUG.test(k.id) || !Array.isArray(k.skills) || !k.skills.length || !k.skills.every((s) => SLUG.test(s)) || typeof k.admitted !== "boolean") return false;
-  if (!(k.verified_at === null || ISO.test(k.verified_at))) return false;
+  if (!(k.verified_at === null || utcMs(k.verified_at) <= nowMs)) return false; // a real UTC time, not in the future
   if (!(k.source === null || (exactKeys(k.source, ["kind", "system", "uri"]) && Object.values(k.source).every((v) => typeof v === "string" && v.length > 0 && v.length <= 512)))) return false;
   return k.revision === null || (typeof k.revision === "string" && k.revision.length > 0 && k.revision.length <= 128);
 }
 
 /** Digest of the knowledge set, as cited by absence evidence. */
 export const knowledgeDigest = (items) => sha(canon([...items].sort((a, b) => (a.id < b.id ? -1 : 1))));
+
+function staleness(item, now, maxAgeDays, resolveSource) {
+  const reasons = [];
+  const evidence = { type: "knowledge", id: item.id, verified_at: item.verified_at, revision: item.revision };
+  if (item.verified_at === null) reasons.push("never_verified");
+  else if (utcMs(now) - utcMs(item.verified_at) > maxAgeDays * DAY) reasons.push("age");
+  if (item.source && resolveSource) {
+    const resolved = resolveSource(item.source);
+    const status = isObj(resolved) && ["resolved", "pending", "unknown"].includes(resolved.status) ? resolved.status : "unknown";
+    evidence.source_status = status;
+    if (status !== "resolved") reasons.push("source_unresolved");
+    else if (typeof resolved.revision === "string" && item.revision !== null && resolved.revision !== item.revision) {
+      reasons.push("source_superseded");
+      evidence.current_revision = resolved.revision;
+    }
+  }
+  return reasons.length ? { ...evidence, reasons } : null;
+}
 
 /**
  * Discovers gaps. Returns { ok: true, result } or { ok: false, code } when
@@ -76,7 +119,7 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   const opts = { ...DEFAULTS, ...options };
   const rc = checkRegistry(registry);
   if (!rc.ok) return { ok: false, code: rc.code };
-  if (typeof now !== "string" || !ISO.test(now) || !Array.isArray(reports) || !Array.isArray(knowledge)) return { ok: false, code: "malformed" };
+  if (!Number.isFinite(utcMs(now)) || !Array.isArray(reports) || !Array.isArray(knowledge)) return { ok: false, code: "malformed" };
   if (!(opts.target > 0 && opts.target <= 1) || !Number.isInteger(opts.min_n) || opts.min_n < 1 || !(opts.max_age_days > 0)) return { ok: false, code: "malformed" };
   if (resolveSource !== null && typeof resolveSource !== "function") return { ok: false, code: "malformed" };
 
@@ -88,13 +131,18 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   // Latest valid report per subject (by candidate start time, then digest).
   const latest = new Map();
   reports.forEach((r, i) => {
-    if (!reportDigestOk(r)) { warn("report_rejected", `reports[${i}]`); return; }
+    const time = utcMs(r?.candidate?.started_at);
+    if (!reportDigestOk(r) || !(time <= utcMs(now)) || !isObj(r.subject) || !isObj(r.by_skill?.skills)) {
+      warn("report_rejected", `reports[${i}]`);
+      return;
+    }
     const key = `${r.subject.kind}:${r.subject.id}`;
     const prev = latest.get(key);
-    if (!prev || r.candidate.started_at > prev.candidate.started_at || (r.candidate.started_at === prev.candidate.started_at && r.digest > prev.digest)) latest.set(key, r);
+    if (!prev || time > prev.time || (time === prev.time && r.digest > prev.report.digest)) latest.set(key, { time, report: r });
   });
+  const selected = [...latest.values()].map(({ report }) => report).sort((a, b) => ascending(a.digest, b.digest));
   const items = [];
-  knowledge.forEach((k, i) => { if (knowledgeOk(k)) items.push(k); else warn("knowledge_rejected", `knowledge[${i}]`); });
+  knowledge.forEach((k, i) => { if (knowledgeOk(k, utcMs(now))) items.push(k); else warn("knowledge_rejected", `knowledge[${i}]`); });
   const kDigest = knowledgeDigest(items);
 
   const gaps = [];
@@ -110,24 +158,24 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
 
   // From reports.
   const unregistered = new Set();
-  for (const r of [...latest.values()].sort((a, b) => (a.digest < b.digest ? -1 : 1))) {
-    const subject = `${r.subject.kind}:${r.subject.id}@${r.subject.candidate_version}`;
-    const per = r.by_skill.skills;
-    for (const sk of Object.keys(per).sort()) if (!skills.has(sk)) unregistered.add(sk);
+  for (const r of selected) {
+    const subject = subjectOf(r);
+    for (const sk of Object.keys(r.by_skill.skills).sort()) if (!skills.has(sk)) unregistered.add(sk);
     for (const sk of [...skills.keys()].sort()) {
-      const c = per[sk];
-      const ref = (fields) => ({ type: "report", digest: r.digest, path: `by_skill.skills.${sk}`, ...fields });
+      const c = skillResult(r, sk);
+      const path = skillPath(sk);
+      const ref = (fields) => ({ type: "report", digest: r.digest, path, ...fields });
       if (!c || c.pairs < opts.min_n) {
-        add("unmeasured_skill", sk, subject, [{ type: "absence", searched: "report", digest: r.digest, path: `by_skill.skills.${sk}`, pairs: c ? c.pairs : 0, min_n: opts.min_n }],
+        add("unmeasured_skill", sk, subject, [{ type: "absence", searched: "report", digest: r.digest, path, pairs: c ? c.pairs : 0, min_n: opts.min_n }],
           `${sk}: ${c ? c.pairs : 0} held-out pairs for ${subject}, fewer than ${opts.min_n}; its state is unknown`);
         continue;
       }
       if (c.verdict === "regressed") {
-        add("regressed_skill", sk, subject, [ref({ verdict: c.verdict, fixed: c.fixed, broken: c.broken, broken_tasks: c.broken_tasks, p_two_sided: c.sign_test.p_two_sided, exploratory: true })],
+        add("regressed_skill", sk, subject, [ref(regressionFields(c))],
           `${sk}: ${c.broken} held-out tasks broken and ${c.fixed} fixed for ${subject} (p ${c.sign_test.p_two_sided}, exploratory)`);
       }
-      if (c.candidate.n >= opts.min_n && c.candidate.ci && c.candidate.ci[1] < opts.target) {
-        add("failing_skill", sk, subject, [ref({ k: c.candidate.k, n: c.candidate.n, ci: c.candidate.ci, target: opts.target })],
+      if (belowTarget(c, opts.min_n, opts.target)) {
+        add("failing_skill", sk, subject, [ref(failureFields(c, opts.target))],
           `${sk}: ${c.candidate.k}/${c.candidate.n} held-out tasks pass for ${subject}; the 95% upper bound ${c.candidate.ci[1]} is below the target ${opts.target}`);
       }
     }
@@ -143,32 +191,19 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
         `${sk}: no admitted knowledge item${mine.length ? ` (${mine.length} awaiting admission, which do not count)` : ""}`);
     }
     for (const k of admitted.sort((a, b) => (a.id < b.id ? -1 : 1))) {
-      const reasons = [];
-      const ev = { type: "knowledge", id: k.id, verified_at: k.verified_at, revision: k.revision };
-      if (k.verified_at === null) reasons.push("never_verified");
-      else if (Date.parse(now) - Date.parse(k.verified_at) > opts.max_age_days * DAY) reasons.push("age");
-      if (k.source && resolveSource) {
-        const res = resolveSource(k.source);
-        const status = isObj(res) && ["resolved", "pending", "unknown"].includes(res.status) ? res.status : "unknown";
-        ev.source_status = status;
-        if (status === "resolved") {
-          if (typeof res.revision === "string" && k.revision !== null && res.revision !== k.revision) { reasons.push("source_superseded"); ev.current_revision = res.revision; }
-        } else reasons.push("source_unresolved");
-      }
-      if (reasons.length) {
-        ev.reasons = reasons;
-        add("stale_knowledge", sk, null, [ev], `${sk}: admitted item ${k.id} is stale (${reasons.join(", ")})`);
-      }
+      const evidence = staleness(k, now, opts.max_age_days, resolveSource);
+      if (evidence) add("stale_knowledge", sk, null, [evidence], `${sk}: admitted item ${k.id} is stale (${evidence.reasons.join(", ")})`);
     }
   }
 
-  gaps.sort((a, b) => b.priority - a.priority || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) || (a.skill < b.skill ? -1 : a.skill > b.skill ? 1 : 0) || ((a.subject ?? "") < (b.subject ?? "") ? -1 : 1) || (a.id < b.id ? -1 : 1));
+  gaps.sort((a, b) => b.priority - a.priority || ascending(a.kind, b.kind) || ascending(a.skill, b.skill)
+    || ascending(a.subject ?? "", b.subject ?? "") || ascending(a.id, b.id));
   const content = {
     schema: SCHEMA,
     contract: CONTRACT_ID,
     now,
     options: { target: opts.target, min_n: opts.min_n, max_age_days: opts.max_age_days, source_resolution: resolveSource ? "adapter" : "none" },
-    inputs: { registry: registry.digest, reports: [...latest.values()].map((r) => r.digest).sort(), knowledge: kDigest },
+    inputs: { registry: registry.digest, reports: selected.map((r) => r.digest), knowledge: kDigest },
     gaps,
     warnings,
   };
@@ -179,35 +214,50 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
  * Checks that every reference in a result resolves to the inputs and that
  * the copied values and stated absences are true. Returns { ok, problems }.
  */
-export function checkCitations(result, { reports = [], knowledge = [] } = {}) {
+export function checkCitations(result, { reports = [], knowledge = [], resolveSource = null } = {}) {
   const problems = [];
-  const byDigest = new Map(reports.filter(reportDigestOk).map((r) => [r.digest, r]));
-  const items = knowledge.filter(knowledgeOk);
+  const selected = new Set(result.inputs.reports);
+  const byDigest = new Map(reports.filter((r) => selected.has(r?.digest) && reportDigestOk(r)).map((r) => [r.digest, r]));
+  const items = knowledge.filter((k) => knowledgeOk(k, utcMs(result.now)));
   const byId = new Map(items.map((k) => [k.id, k]));
   const kd = knowledgeDigest(items);
-  const at = (obj, path) => path.split(".").reduce((o, p) => (o == null ? undefined : o[p]), obj);
+  const { target, min_n, max_age_days, source_resolution } = result.options;
   for (const g of result.gaps) {
-    for (const e of g.evidence) {
-      if (e.type === "report") {
-        const r = byDigest.get(e.digest);
-        const c = r && at(r, e.path);
-        if (!c) { problems.push({ gap: g.id, problem: "report_not_in_inputs" }); continue; }
-        for (const [k, v] of Object.entries(e)) {
-          if (["type", "digest", "path", "target", "exploratory"].includes(k)) continue;
-          const actual = { k: c.candidate.k, n: c.candidate.n, ci: c.candidate.ci, verdict: c.verdict, fixed: c.fixed, broken: c.broken, broken_tasks: c.broken_tasks, p_two_sided: c.sign_test.p_two_sided }[k];
-          if (canon(actual) !== canon(v)) problems.push({ gap: g.id, problem: `value_differs:${k}` });
-        }
-      } else if (e.type === "knowledge") {
-        const k = byId.get(e.id);
-        if (!k || !k.admitted || k.verified_at !== e.verified_at || k.revision !== e.revision) problems.push({ gap: g.id, problem: "knowledge_not_in_inputs" });
-      } else if (e.type === "absence" && e.searched === "knowledge") {
-        const mine = items.filter((k) => k.skills.includes(e.skill));
-        if (e.digest !== kd || mine.filter((k) => k.admitted).length !== e.admitted_found || mine.length !== e.unadmitted_found) problems.push({ gap: g.id, problem: "absence_false" });
-      } else if (e.type === "absence" && e.searched === "report") {
-        const r = byDigest.get(e.digest);
-        const c = r && at(r, e.path);
-        if (!r || (c ? c.pairs : 0) !== e.pairs) problems.push({ gap: g.id, problem: "absence_false" });
-      } else problems.push({ gap: g.id, problem: "unknown_evidence_type" });
+    const problem = (reason) => problems.push({ gap: g.id, problem: reason });
+    const e = g.evidence?.[0];
+    if (!isObj(e) || g.evidence.length !== 1) { problem("invalid_evidence_count"); continue; }
+    if (g.kind === "missing_evidence" && e.type === "absence" && e.searched === "knowledge") {
+      const mine = items.filter((k) => k.skills.includes(g.skill));
+      if (g.subject !== null || e.skill !== g.skill || e.digest !== kd || e.admitted_found !== 0
+          || mine.some((k) => k.admitted) || mine.length !== e.unadmitted_found) problem("absence_false");
+    } else if (g.kind === "stale_knowledge" && e.type === "knowledge") {
+      const k = byId.get(e.id);
+      if (g.subject !== null || !k?.admitted || !k.skills.includes(g.skill)) { problem("knowledge_not_in_inputs"); continue; }
+      const needsResolver = k.source && source_resolution === "adapter";
+      if (needsResolver && typeof resolveSource !== "function") { problem("source_unverified"); continue; }
+      const expected = staleness(k, result.now, max_age_days, needsResolver ? resolveSource : null);
+      if (canon(e) !== canon(expected)) problem("knowledge_evidence_differs");
+    } else if (g.kind === "unmeasured_skill" && e.type === "absence" && e.searched === "report") {
+      const r = byDigest.get(e.digest);
+      const pairs = skillResult(r, g.skill)?.pairs ?? 0;
+      if (!r || e.path !== skillPath(g.skill) || g.subject !== subjectOf(r) || e.min_n !== min_n
+          || e.pairs !== pairs || pairs >= min_n) problem("absence_false");
+    } else if (["regressed_skill", "failing_skill"].includes(g.kind) && e.type === "report") {
+      const r = byDigest.get(e.digest);
+      const c = skillResult(r, g.skill);
+      if (!c || e.path !== skillPath(g.skill) || g.subject !== subjectOf(r)) { problem("report_not_in_inputs"); continue; }
+      const regression = g.kind === "regressed_skill";
+      if (regression ? c.pairs < min_n || c.verdict !== "regressed" : !belowTarget(c, min_n, target)) {
+        problem("report_criterion_not_met");
+        continue;
+      }
+      const expected = { type: "report", digest: r.digest, path: skillPath(g.skill),
+        ...(regression ? regressionFields(c) : failureFields(c, target)) };
+      for (const key of new Set([...Object.keys(expected), ...Object.keys(e)])) {
+        if (canon(expected[key]) !== canon(e[key])) problem(`value_differs:${key}`);
+      }
+    } else {
+      problem("unknown_evidence_type");
     }
   }
   return { ok: problems.length === 0, problems };
@@ -222,7 +272,7 @@ export function describe() {
     schema: SCHEMA,
     inputs: {
       registry: "intel.skill-registry/1 (tools/intel/eval/skills.mjs)",
-      reports: "intel.longitudinal-report/1 (INT-067); digest re-checked; latest per subject",
+      reports: "intel.longitudinal-report/1 (INT-067); digest re-checked; latest per subject by UTC instant, then digest",
       knowledge: "items { id, skills, admitted, verified_at, source{kind, system, uri}|null, revision }; only admitted items count",
       resolveSource: "optional adapter (source) -> { status: resolved | pending | unknown, revision? }, shaped like INT-022 crosswalk resolve()",
       now: "caller-supplied ISO time",
@@ -233,6 +283,7 @@ export function describe() {
     priority: "risk weight × (1 + transitive dependents) × kind weight; ties by kind, skill, subject, id",
     defaults: DEFAULTS,
     evidence_types: ["report (digest, path, copied values)", "knowledge (id, verified_at, revision, reasons)", "absence (searched, digest, counts)"],
+    citation_verification: "one citation per gap; confirms input, gap skill and criterion; source claims require the discovery resolver",
     gap_fields: ["id", "kind", "skill", "subject", "status", "risk", "dependents", "priority", "evidence", "summary"],
     status_values: ["proposed"],
     warning_codes: WARNING_CODES,

@@ -375,6 +375,8 @@ try {
       "worker/lib/control-events-d1.js": "CONTROL_EVENTS_SCHEMA: exported for tests; the store is not constructed by the Worker until its migration slot lands (#200)",
       // Durable Object storage, not the D1 database. wrangler.jsonc does not bind it, so a deploy does not run it (#858).
       "worker/do/payer-ledger-do.js": "ctx.storage.sql creates the object's own ledger table; it never writes d1_migrations",
+      // Also Durable Object storage and also not bound by wrangler.jsonc (#755).
+      "worker/do/recovery-control-do.js": "ctx.storage.sql creates the object's own control and journal tables; it never writes d1_migrations",
       "worker/lib/cohorts-d1.js": "COHORTS_SCHEMA: exported for tests and kept in step with migrations/0061_cohorts.sql; the Worker does not execute it",
       "worker/lib/source-probe-results-d1.js": "PROBE_RESULTS_SCHEMA: exported for tests and kept in step with migrations/0062_source_probe_results.sql; the Worker does not execute it",
     };

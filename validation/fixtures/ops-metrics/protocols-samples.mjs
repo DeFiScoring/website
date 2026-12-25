@@ -23,13 +23,16 @@ function withClock(ms, fn) {
   return Promise.resolve().then(fn).finally(() => { globalThis.Date = RealDate; });
 }
 
+// The upstream list (metadata) names no catalog protocol here; /tvl/{slug} answers one number.
+const isList = (url) => String(url).endsWith("/protocols");
+
 function stubFetch({ failing = new Set() } = {}) {
   const calls = [];
   const f = async (url) => {
     calls.push(String(url));
     const slug = decodeURIComponent(String(url).split("/").pop());
     if (failing.has(slug) || failing.has("*")) return new Response("upstream error", { status: 502 });
-    return new Response(JSON.stringify({ tvl: 1000 + slug.length, chainTvls: {}, audits: 0, audit_links: [] }), { status: 200, headers: { "content-type": "application/json" } });
+    return Response.json(isList(url) ? [] : 1000 + slug.length);
   };
   f.calls = calls;
   return f;
@@ -103,9 +106,10 @@ export async function collectSeries({ hours = 48, every_min = 15, seed = 254, fa
     for (let i = 0, ms = T0; ms < T0 + hours * 3600e3; i++, ms += every_min * 60e3) {
       const f = async (url) => {
         upstream++;
+        if (isList(url)) return Response.json([]);
         if (rand() < fail_share) return new Response("upstream error", { status: 502 });
         const slug = decodeURIComponent(String(url).split("/").pop());
-        return new Response(JSON.stringify({ tvl: 1000 + slug.length }), { status: 200 });
+        return Response.json(1000 + slug.length);
       };
       globalThis.fetch = f;
       samples.push(await call(env, "/api/protocols", ms, `series-${String(i).padStart(4, "0")}`));

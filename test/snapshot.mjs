@@ -12,6 +12,7 @@ import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFea
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage, previousBand } from "../worker/lib/snapshot.js";
 import { REASON_CODES } from "../worker/lib/asset-bands.js";
+import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { SNAPSHOT_EVALUATORS, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
@@ -263,16 +264,34 @@ check("handler: the reconstruct body carries item_hash, content_hash, recomputed
 // No response carrying an overall rating lacks snapshot id and as-of.
 const responses = [];
 for (const p of [`/api/v1/snapshots/latest?cohort=${COHORT}`, `/api/v1/snapshots/${b.snapshot_id}`, `/api/v1/snapshots/${a.snapshot_id}`]) responses.push(await (await get(p)).json());
+// Items and their reconstructions, rated and withheld, from the current and the revised snapshot.
+for (const [snap, i] of [[a, 0], [b, 0], [b, 3], [d, 5]]) for (const tail of ["", "/reconstruct"]) {
+  responses.push(await (await get(`/api/v1/snapshots/${snap.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[i].subject_id)}${tail}`)).json());
+}
+check("a reconstruction names the as-of of the item it rebuilds, beside the snapshot id", responses.slice(3).every((x) => (x.as_of ?? x.item?.as_of) && (x.snapshot_id ?? x.item?.snapshot_id)), responses.slice(3).map((x) => [x.as_of, x.snapshot_id]));
+// Every other public GET route, for a rated asset. A route added later is walked without a change here.
+const gets = V1_ROUTES.filter((r) => r.method === "GET"), walked = [];
+for (const { path: p } of gets) {
+  const u = p.startsWith("/api/v1/snapshots/") ? p.replace("{id}", b.snapshot_id).replace("{subject_type}", "asset").replace("{subject_id}", encodeURIComponent(SUBJECTS[0].subject_id))
+    : p.replace("{id}", encodeURIComponent(SUBJECTS[0].subject_id)).replace("{cohort}", COHORT);
+  let body = null;
+  try { body = await (await handleV1(new Request("https://defiscoring.com" + u), { HEALTH_DB: db, DB: db }, { now: () => Date.parse(T(3, 13)) })).json(); } catch { /* a route that cannot answer serves no rating */ }
+  if (body) { walked.push(p); responses.push(body); }
+}
 const orphan = [];
+let ratings = 0;
 const walk = (n, ctx) => {
   if (Array.isArray(n)) return n.forEach((x) => walk(x, ctx));
   if (!n || typeof n !== "object") return;
   const here = { snapshot_id: n.snapshot_id || ctx.snapshot_id, as_of: n.as_of || ctx.as_of };
+  if (n.rating && n.rating.value != null) { ratings++; if (!here.snapshot_id || !(n.rating.as_of || here.as_of)) orphan.push(n.rating); }
+  if (n.overall) ratings++;
   if (n.overall && (!here.snapshot_id || !here.as_of)) orphan.push(n);
   for (const v of Object.values(n)) walk(v, here);
 };
 responses.forEach((x) => walk(x, {}));
-check("no response returns a rating without snapshot id and as-of", orphan.length === 0, orphan[0]);
+check(`no response returns a rating without snapshot id and as-of (${gets.length} public GET routes, ${ratings} ratings seen)`, orphan.length === 0 && ratings > 75 &&
+  walked.some((p) => /evidence/.test(p)), { orphan: orphan[0], ratings, walked, not: gets.map((g) => g.path).filter((p) => !walked.includes(p)) });
 
 // ── payload tags (read time, outside the hashed item) ───────────────────────
 {
@@ -656,8 +675,10 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
     const obs = (await observationsAsOf(w, { ...S, metric_key: "top10_share" }, T(0, 12))).filter((o) => o.observed_at === at);
     const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "top10_share", definition_version: "1", unit: "ratio", window_start: at, window_end: at, computed_at: T(0, 12), required_sources: ["indexer_a"], min_sources: 1, tolerance: 0.01 }, obs);
     await recordFeature(w, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
-    const rev0 = await republish(w, 0, { revision_of: r[0].p.snapshot_id, revision_reason: "indexer_a restated the day-0 share" });
-    const rev1 = await republish(w, 1, { revision_of: r[1].p.snapshot_id, revision_reason: "day 0 was revised" });
+    const rev0 = await republish(w, 0, { revision_of: r[0].p.snapshot_id, revision_reason: "indexer_a restated the day-0 share",
+      revision: { revision_kind: "source_restatement", actor_role: "data_steward" } });
+    const rev1 = await republish(w, 1, { revision_of: r[1].p.snapshot_id, revision_reason: "day 0 was revised",
+      revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
     check("…after day 0 is revised to Elevated, a revised day 1 is held against the revision; the original day 1 still reads High",
       rev0.item.overall.band === "elevated" && rev1.p.state === "published" && rev1.item.overall.band === "elevated" && rev1.inputs.prev_band === "elevated" &&
       (await getSnapshot(w, r[1].p.snapshot_id)).items[0].overall.band === "high", [rev0.item.overall, rev1.item.overall]);
