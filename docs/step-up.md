@@ -44,11 +44,13 @@ change cannot be its proposer. Routing revisions (#258) already enforce this rul
 
 ## Flow
 
-1. `POST /api/admin/step-up/challenge {action, resource, payload, summary}`. A challenge is issued only for an
+1. `POST /api/admin/step-up/challenge {action, resource, payload}`. A challenge is issued only for an
    action the caller is allowed to take on that resource. The server computes
    `payload_digest = sha256(canonical({action, resource, payload}))`, mints a 16-byte nonce, and returns a
    human-readable statement. The statement covers the environment, action, principal, wallet, summary, digest,
-   nonce, issue time and expiry. The challenge lasts 5 minutes.
+   nonce, issue time and expiry. The challenge lasts 5 minutes. The summary is written by the server from the
+   same values as the digest (`describeChange`); nothing the page sends is used. For a change it has no words
+   for, the summary gives the action and the ids it names, and says that the details are only in the digest.
 2. The principal signs the statement with their primary wallet (EIP-191 `personal_sign`, method class
    `wallet_signature`).
 3. `POST /api/admin/step-up/verify {challenge_id, signature}`. The signer must be the challenged principal's

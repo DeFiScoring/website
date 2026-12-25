@@ -144,6 +144,12 @@ the subject's restored sessions, and closes a request that the audit log shows a
 re-grants the beneficiary. If revoking the subject would leave no owner, the last-owner guard refuses it. In that
 case the subject's sessions are still ended and the result lists the case under `needs_owner_decision`.
 
+The same run re-applies, from the audit log: role revocations; the newest expiry and scope of each role, when the
+restored row reaches further; and, for each account, a suspension or the removal of the admin flag. It never raises
+anything. An account that was reinstated after the backup stays suspended until the owner lifts it. When a step
+would leave no owner or no admin, or when two scopes cannot be compared, the person's sessions end, the case goes to
+`needs_owner_decision`, the result is `ok: false`, and the rest still runs.
+
 **Audit.** The rows are `owner.recovery_request`, `_verify`, `_cancel`, `_complete` and `_restore_guard`. They hold
 ids, states and times only. They are rows in `audit.js` `ACTIONS`, equal to `RECOVERY_AUDIT_ACTIONS` in `owner.js`
 (`test/admin-audit.mjs` compares them). The request table's triggers (`recovery_not_ready`, `recovery_closed`,
