@@ -96,6 +96,9 @@ export const SEED_STAGES = [
   // Risk overrides (0034), so 0048 adds its condition columns to a table that
   // holds rows (#525).
   { after: 34, file: "populated-0034.sql" },
+  // Evidence, model, ranking and coverage tables (0019-0045), so 0067's guards
+  // are created over existing rows (#251).
+  { after: 45, file: "populated-0045.sql" },
 ];
 
 // Reviewed transformations (#594): the only value changes a post-baseline
@@ -895,13 +898,13 @@ function selfTest() {
        && keep.some((e) => /table registry_names: lost AUTOINCREMENT/.test(e)),
        "…but the same CREATE TABLE AS SELECT rebuild is reported for the triggers, CHECKs and AUTOINCREMENT it loses");
     const full = checkPopulatedUpgrade(all);
-    ok(full.uncompared.length > 0 && !full.uncompared.includes("job_runs") && full.uncompared.includes("risk_snapshots"),
+    ok(full.uncompared.length > 0 && !full.uncompared.includes("job_runs") && full.uncompared.includes("chain_checkpoints"),
        "tables with no seeded rows are reported as not compared");
     // #82: a later migration that guards or alters an unseeded table fails.
     ok(changedTables("CREATE TABLE a (x); CREATE TRIGGER t BEFORE INSERT ON b BEGIN SELECT 1; END; ALTER TABLE c ADD COLUMN y; CREATE INDEX i ON d (x);").join() === "b,c",
        "changedTables: a trigger or ALTER on an existing table counts; a new table and a plain index do not");
-    const unseeded = checkPopulatedUpgrade([...all, { name: next, sql: "ALTER TABLE risk_snapshots ADD COLUMN fixture_note TEXT;" }]);
-    ok(unseeded.errors.some((e) => e.startsWith(`${next}: changes table risk_snapshots, which has no seeded rows`)),
+    const unseeded = checkPopulatedUpgrade([...all, { name: next, sql: "ALTER TABLE chain_checkpoints ADD COLUMN fixture_note TEXT;" }]);
+    ok(unseeded.errors.some((e) => e.startsWith(`${next}: changes table chain_checkpoints, which has no seeded rows`)),
        "a migration that alters a table with no seeded rows fails, named");
     ok(full.errors.length === 0 && ["cap_observations", "fdv_observations", "model_transitions"].every((t) => !full.uncompared.includes(t)),
        "every table a later migration guards or alters is seeded before it (cap/fdv before 0042, model_transitions before 0025)");
