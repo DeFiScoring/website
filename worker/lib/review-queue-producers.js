@@ -93,15 +93,22 @@ export const EVIDENCE_FEEDS = Object.freeze([
     },
   },
   {
-    // #507: the latest loss-event review of each subject. Past its review-by
-    // date the subject reads review_stale, so someone has to search again.
+    // #507: the latest loss-event review of each subject, by the date it was
+    // carried out, not the date it was entered. Past its review-by date the
+    // subject reads review_stale, so someone has to search again. Dates are
+    // compared as times because they are stored as given, offsets included.
+    // Same rule as subjectStatus() in loss-events.js; the test holds them equal.
     name: "external_loss_event_reviews",
-    async read(db) {
+    async read(db, now) {
       const { results } = await db.prepare(
-        `SELECT id, subject_id, review_by FROM external_loss_event_reviews r
-          WHERE NOT EXISTS (SELECT 1 FROM external_loss_event_reviews n WHERE n.subject_id = r.subject_id
-                             AND (n.recorded_at > r.recorded_at OR (n.recorded_at = r.recorded_at AND n.id > r.id)))`).all();
-      return results.map((r) => ({ id: `loss_event_review:${r.id}`, subject_id: r.subject_id, review_by: ms(r.review_by), status: "current" }));
+        "SELECT id, subject_id, reviewed_at, review_by FROM external_loss_event_reviews WHERE recorded_at <= ? ORDER BY id").bind(now).all();
+      const latest = new Map();
+      for (const r of results) {
+        const kept = latest.get(r.subject_id);
+        if (!kept || ms(r.reviewed_at) > ms(kept.reviewed_at)
+          || (ms(r.reviewed_at) === ms(kept.reviewed_at) && ms(r.review_by) < ms(kept.review_by))) latest.set(r.subject_id, r);
+      }
+      return [...latest.values()].map((r) => ({ id: `loss_event_review:${r.id}`, subject_id: r.subject_id, review_by: ms(r.review_by), status: "current" }));
     },
   },
 ]);

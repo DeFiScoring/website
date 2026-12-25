@@ -16,6 +16,8 @@ import {
 import { JOB_CATALOG } from "../worker/lib/job-lag.js";
 import { overrideState, listOverrides, toReviewQueueOverrides } from "../worker/lib/overrides.js";
 import { overrideExpiryRequests } from "../worker/lib/review-queue.js";
+import { subjectStatus } from "../worker/lib/loss-events.js";
+import { d1LossEventStore } from "../worker/lib/loss-events-d1.js";
 import { overrideRows, overrideRowState, OVERRIDE_NOTICE_MS } from "../worker/lib/review-queue-producers.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -74,6 +76,33 @@ async function override(db, id, subject, { starts, expires, review_by, revoked =
   const { requests } = await collectRequests(db, NOW);
   check("a loss-event review past its review-by date is queued; a renewed or future one is not",
     requests.length === 1 && requests[0].subject_id === DUE && requests[0].type === "evidence_review_due" && requests[0].due_at === NOW - DAY && requests[0].links.feed === "external_loss_event_reviews", requests);
+  // A review carried out earlier but entered later must not replace the newer one: the
+  // latest review is the one with the latest reviewed_at, as subjectStatus() reads it.
+  const LATE_OLD = "ast_00000000000000000000000004", LATE_NEW = "ast_00000000000000000000000005", OFFSET = "ast_00000000000000000000000006", TIE = "ast_00000000000000000000000007", UNSEEN = "ast_00000000000000000000000008";
+  const dated = (subject, reviewedAt, reviewBy, recorded) => db.prepare(`INSERT INTO external_loss_event_reviews (subject_id, taxonomy_version, reviewer, reviewed_at, review_by, sources_searched, recorded_at, recorded_by)
+    VALUES (?, '1', 'analyst:fx', ?, ?, '["fixture:index"]', ?, 'steward:fx')`).bind(subject, reviewedAt, iso(reviewBy), recorded).run();
+  await dated(LATE_OLD, iso(NOW - 10 * DAY), NOW + 60 * DAY, NOW - 10 * DAY);
+  await dated(LATE_OLD, iso(NOW - 90 * DAY), NOW - DAY, NOW - 5 * DAY);
+  await dated(LATE_NEW, iso(NOW - 10 * DAY), NOW - 2 * DAY, NOW - 10 * DAY);
+  await dated(LATE_NEW, iso(NOW - 90 * DAY), NOW + 60 * DAY, NOW - 5 * DAY);
+  // The same instants written with an offset: text order would pick the wrong one.
+  const offset = (t) => iso(t + 14 * 3600e3).replace(/(\.\d+)?Z$/, "+14:00");
+  await dated(OFFSET, offset(NOW - 10 * DAY - 3600e3), NOW - DAY, NOW - 9 * DAY);
+  await dated(OFFSET, iso(NOW - 10 * DAY), NOW + 60 * DAY, NOW - 8 * DAY);
+  await dated(TIE, iso(NOW - 10 * DAY), NOW + 60 * DAY, NOW - 9 * DAY);
+  await dated(TIE, iso(NOW - 10 * DAY), NOW - DAY, NOW - 8 * DAY);
+  await dated(UNSEEN, iso(NOW - 90 * DAY), NOW - DAY, NOW - 90 * DAY);
+  await dated(UNSEEN, iso(NOW + DAY), NOW + 60 * DAY, NOW + 2 * DAY);
+  const due = (await collectRequests(db, NOW)).requests.map((r) => r.subject_id);
+  check("an older review entered late does not make a renewed subject due", !due.includes(LATE_OLD), due);
+  check("an older review entered late does not hide a due one", due.includes(LATE_NEW), due);
+  check("review dates are compared as times, not as text", !due.includes(OFFSET), due);
+  check("of two reviews at the same time, the one that expires first counts", due.includes(TIE), due);
+  check("a review recorded after now does not count yet", due.includes(UNSEEN), due);
+  const store = d1LossEventStore(db);
+  const status = {};
+  for (const s of [DUE, RENEWED, LATER, LATE_OLD, LATE_NEW, OFFSET, UNSEEN]) status[s] = subjectStatus([], await store.reviewsFor(s, { as_of: iso(NOW) }), s, { as_of: iso(NOW) }).state;
+  check("the queue names exactly the subjects whose own status is review_stale", Object.entries(status).every(([s, st]) => (st === "review_stale") === due.includes(s)), { status, due });
   db.exec("DROP TABLE external_loss_event_reviews;");
   const gone = await collectRequests(db, NOW);
   check("without the 0052 table the feed is named as unavailable and the others still run", gone.feeds_unavailable.join() === "external_loss_event_reviews" && gone.requests.length === 0, gone);
