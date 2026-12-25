@@ -231,6 +231,7 @@
 .pr-cta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 .pr-cta--primary {
   background: linear-gradient(135deg, var(--ds-cyan), var(--ds-purple));
+  background-origin: border-box;   /* or it repeats under the border, as a line at both ends */
   color: #0a0a0a;
   box-shadow: 0 10px 30px rgba(0, 245, 255, 0.25);
 }
@@ -256,7 +257,7 @@
 
 /* ---------- Compare table -------------------------------------------------*/
 
-.pr-compare { margin: 0 0 80px; }
+.pr-compare { margin: 64px 0 80px; }
 .pr-compare__scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -404,6 +405,8 @@
   color: var(--ds-text-dim, #9ca3af);
 }
 .pr-table__legend span { color: var(--ds-gold, #facc15); font-weight: 700; }
+/* Inside the table's frame the note lines up with the cells above it. */
+.pr-compare__scroll .pr-table__legend { margin: 0; padding: 14px 18px; }
 td.is-soon-cell { color: var(--ds-gold, #facc15); font-weight: 700; }
 
 

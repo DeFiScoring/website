@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Browser checks for the usage-data switch on /account/privacy/. Each check
-// reads what the page says and what it sends, not only one of the two.
+// Browser checks for how /pricing/ looks and for the usage-data switch on
+// /account/privacy/. The switch checks read what the page says and what it
+// sends, not only one of the two.
 //
 //   SITE_DIR=dist node test/checkout-ui.cjs     (after npm run build)
 //
@@ -44,6 +45,35 @@ const signedIn = (tier, status = "active", more = {}) =>
     const count = (p) => sent.filter((s) => s.path === p).length;
     return { ctx, page, errors, sent, count };
   };
+
+  /* ---------- the pricing page: how it looks ---------- */
+
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    const { ctx, page } = await visit("/pricing/", { "/api/auth/me": [401, { success: false, error: "unauthenticated" }] }, { width, height });
+    await page.waitForLoadState("networkidle");
+    const look = await page.evaluate(() => {
+      const lum = (c) => c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const rgb = (s) => s.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+      const left = (e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().left; };
+      const links = [...document.querySelectorAll("a.pr-cta")].map((a) => {
+        const s = getComputedStyle(a);
+        const stops = [...s.backgroundImage.matchAll(/rgb\([^)]+\)/g)].map((m) => rgb(m[0]));
+        const text = lum(rgb(s.color));
+        return { name: a.textContent.trim(), underline: s.textDecorationLine, worst: Math.min(...stops.map((c) => { const b = lum(c); return (Math.max(text, b) + 0.05) / (Math.min(text, b) + 0.05); })) };
+      });
+      const legend = document.querySelector(".pr-compare .pr-table__legend"), frame = legend.closest(".pr-compare__scroll").getBoundingClientRect();
+      return {
+        links, gap: document.querySelector(".pr-compare .pr-h2").getBoundingClientRect().top - document.querySelector(".pr-ent").getBoundingClientRect().bottom,
+        legend: left(legend) - frame.left, cell: left(document.querySelector(".pr-compare__table tbody th")) - frame.left,
+      };
+    });
+    const dash = look.links.find((l) => l.name === "Open dashboard");
+    ok(`"Open dashboard" @${width}: dark text without underline, 4.5:1 at both ends of its gradient`, dash && dash.underline === "none" && dash.worst >= 4.5, look.links);
+    ok(`"Contact sales" @${width}: looks like the other plan buttons`, look.links.find((l) => l.name === "Contact sales")?.underline === "none", look.links);
+    ok(`"Compare every feature" @${width}: stands clear of the Enterprise strip`, look.gap >= 48, look.gap);
+    ok(`the note under the table @${width}: starts where the cells do`, Math.abs(look.legend - look.cell) <= 2, look);
+    await ctx.close();
+  }
 
   /* ---------- usage data: the switch and what is sent ---------- */
 
