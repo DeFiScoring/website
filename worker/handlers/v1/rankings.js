@@ -253,7 +253,24 @@ async function displayFields(ctx, h) {
   };
 }
 
-function rowOut(r, { tieValues, prevRanks, cohort, cited, display }) {
+// #172: executed sales and bid depth beside a collection's indicative value,
+// as its snapshot stored them (nftEvidence in cohort-transforms.js). Each says
+// its source and time, or why it is missing. A licence hides every figure and
+// the status that would give a zero away.
+const NFT_PARTS = Object.freeze({ executed_sales: 'sales', bid_depth: 'bids' });
+function nftParts(ctx, inputs, cohort) {
+  if (cohort !== 'nft') return {};
+  const out = {};
+  for (const [field, kind] of Object.entries(NFT_PARTS)) {
+    const v = inputs.nft?.[field];
+    if (!v) out[field] = { status: 'unavailable', reason: 'not-recorded', observed_at: null, source_id: null };
+    else if (ctx.withheld.has(field) || inputs.licence?.[kind] === 'restricted') out[field] = { status: 'withheld', reason: 'licence', observed_at: v.observed_at ?? null, source_id: v.source_id ?? null };
+    else out[field] = v;
+  }
+  return out;
+}
+
+function rowOut(r, { ctx, tieValues, prevRanks, cohort, cited, display }) {
   const inputs = JSON.parse(r.inputs || 'null') || {};
   const src = (kind) => {
     const o = inputs[`${kind}_obs_id`] ? cited?.[kind].get(inputs[`${kind}_obs_id`]) : null;
@@ -269,6 +286,7 @@ function rowOut(r, { tieValues, prevRanks, cohort, cited, display }) {
     previous_rank: prevRanks.has(r.subject_id) ? prevRanks.get(r.subject_id) : null,
     reason: r.reason ?? null,
     [measureKeyFor(cohort)]: capFields(r, cohort),
+    ...nftParts(ctx, inputs, cohort),
     inputs: {
       price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
       ...src('price'), ...src('supply'), ...src('fx'),
@@ -382,7 +400,7 @@ async function rankings(ctx, cohort) {
   if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { tieValues, prevRanks, cohort, cited, display })), status,
+    data: page.map((x) => rowOut(x.r, { ctx, tieValues, prevRanks, cohort, cited, display })), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
@@ -575,6 +593,7 @@ async function capitalization(ctx, raw) {
     price: summary(ctx, 'price', price, lic.price),
     supply: summary(ctx, 'supply', supply, lic.supply),
     fx: summary(ctx, 'fx', fx, lic.fx),
+    ...nftParts(ctx, inputs, cohort),
     staleness: {
       max_observation_age_s: r.max_observation_age_s,
       price_age_s: price ? Math.floor((atMs - price.observed_at) / 1000) : null,
