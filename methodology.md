@@ -419,7 +419,7 @@ Each rating also states its own **model confidence** (low, medium or high) and i
 
 ### 7.1 Ranking and ties {#ranking}
 
-Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
+Assets are ranked within one cohort. Fungible tokens are ranked by circulating capitalization. Real-world assets have their own list, ordered by value at the issuer's net asset value, and NFT collections have theirs, ordered by an indicative value (floor price × eligible supply). Neither of those is a market capitalization. A stablecoin that also represents a real-world asset is ranked once, with the fungible tokens. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
 
 Every ranked asset has its own rank. Assets with equal capitalization are ordered by asset ID, ascending, so four assets of which two are equal are ranked 1, 2, 3, 4. The order between equal assets says nothing about size. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
 

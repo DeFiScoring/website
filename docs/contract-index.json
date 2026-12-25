@@ -1853,6 +1853,14 @@
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
   },
   {
+   "route": "/api/v1/ratings",
+   "method": "GET",
+   "owner_issue": 217,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#217)"
+  },
+  {
    "route": "/api/v1/assets/{id}/timeline",
    "method": "GET",
    "owner_issue": 218,
@@ -2084,6 +2092,13 @@
    "status": "planned",
    "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0060 applied and the variable set (owner / session 03)",
    "pr": 1009
+  },
+  {
+   "route": "/api/v1/status",
+   "method": "GET",
+   "owner_issue": 820,
+   "status": "planned",
+   "note": "public; declared in STATUS_ROUTES (worker/handlers/v1/status.js), not in V1_ROUTES, and dispatched by handleV1 only when PUBLIC_STATUS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Contract: docs/data-contracts/public-status.md. Activation: the variable set (owner)"
   },
   {
    "route": "/api/v1/views",

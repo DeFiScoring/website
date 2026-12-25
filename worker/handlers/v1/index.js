@@ -49,7 +49,9 @@ import { handleV1History } from './history.js';
 import { handleV1Models } from './models.js';
 import { handleSnapshots } from '../snapshots.js';
 import { handleV1Evidence } from './evidence.js';
+import { handleV1Status, STATUS_ROUTES } from './status.js';
 import { handleV1Compare } from './compare.js';
+import { handleV1Ratings } from './ratings.js';
 import { handleV1Timeline } from './timeline.js';
 import { handleV1MethodologyChanges } from './methodology-changes.js';
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from '../account-risk-v1.js';
@@ -58,6 +60,7 @@ import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-
 import { handlePortfolioV1, PORTFOLIO_ROUTES } from '../portfolio-v1.js';
 import { handleReportRecords, REPORT_RECORD_ROUTES } from '../report-records.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
+import { publicStatusEnabled } from '../../lib/public-status.js';
 
 export const V1_ROUTES = Object.freeze([
   { method: 'POST', path: '/api/v1/corrections', handler: 'handleV1Corrections' },
@@ -70,6 +73,7 @@ export const V1_ROUTES = Object.freeze([
   { method: 'GET', path: '/api/v1/assets/{id}/evidence', handler: 'handleV1Evidence' },
   { method: 'GET', path: '/api/v1/assets/{id}/peers', handler: 'handleV1Compare' },
   { method: 'GET', path: '/api/v1/compare', handler: 'handleV1Compare' },
+  { method: 'GET', path: '/api/v1/ratings', handler: 'handleV1Ratings' },
   { method: 'GET', path: '/api/v1/assets/{id}/timeline', handler: 'handleV1Timeline' },
   { method: 'GET', path: '/api/v1/methodology/changes', handler: 'handleV1MethodologyChanges' },
   { method: 'GET', path: '/api/v1/coverage', handler: 'handleV1Coverage' },
@@ -103,7 +107,8 @@ export const V1_ROUTES = Object.freeze([
 // PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED. Portfolios (#847)
 // are in PORTFOLIO_ROUTES, behind PORTFOLIO_API_ENABLED.
 // Stored reports (#234) are in REPORT_RECORD_ROUTES, behind REPORT_RECORDS_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES, REPORT_RECORD_ROUTES };
+// The public status read (#820) is in STATUS_ROUTES, behind PUBLIC_STATUS_ENABLED.
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES, REPORT_RECORD_ROUTES, STATUS_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -111,6 +116,7 @@ const ORDER = [
   ['handleV1Coverage', handleV1Coverage],
   ['handleV1Evidence', handleV1Evidence],
   ['handleV1Compare', handleV1Compare],
+  ['handleV1Ratings', handleV1Ratings],
   ['handleV1Timeline', handleV1Timeline],
   ['handleV1MethodologyChanges', handleV1MethodologyChanges],
   ['handleV1Directory', handleV1Directory],
@@ -119,6 +125,7 @@ const ORDER = [
   ['handleSnapshots', handleSnapshots],
   // Off unless the variable is exactly "true": null falls through to the typed 404.
   ['handleAccountRiskV1', (request, env, opts) => (env?.ACCOUNT_RISK_API_ENABLED === 'true' ? handleAccountRiskV1(request, env, opts) : null)],
+  ['handleV1Status', (request, env, opts) => (publicStatusEnabled(env) ? handleV1Status(request, env, opts) : null)],
   ['handleSavedViews', (request, env, opts) => (env?.SAVED_VIEWS_API_ENABLED === 'true' ? handleSavedViews(request, env, opts) : null)],
   ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
   ['handlePortfolioV1', (request, env, opts) => (env?.PORTFOLIO_API_ENABLED === 'true' ? handlePortfolioV1(request, env, opts) : null)],
