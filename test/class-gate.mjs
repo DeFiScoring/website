@@ -8,7 +8,7 @@ import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
 import {
   ARTIFACTS, CLASS_TRACKS, CARD_HEADINGS, BANNED_CARD_WORDS, NEGATIVE_FIXTURE_KINDS,
-  recordArtifact, hierarchyProblems, gateMissing, gateFor, recordGateEvent, classReadiness, gateStatusTable, renderGateStatusTable,
+  recordArtifact, gateMissing, gateFor, recordGateEvent, classReadiness, gateStatusTable, renderGateStatusTable,
   cardProblems, exclusionsProblems, matchExclusion, exclusionFor,
 } from "../worker/lib/class-gate.js";
 import { decide, REFERENCE_BANDS, HARD_REASONS } from "../worker/lib/asset-bands.js";
@@ -114,6 +114,7 @@ check("complete version: gateMissing is empty", (await gateMissing(db, vid)).len
   const later = await again("fixtures", GOOD.fixtures, { ...signed, signed_off_at: "2099-01-01T00:00:00.000Z" });
   const unread = await again("fixtures", GOOD.fixtures, { ...signed, signed_off_at: "soon" });
   check("a sign-off dated after it was recorded, or with an unreadable date, does not pass", [later, unread].every((m) => m === "fixtures (sign-off dated after it was recorded)"), [later, unread]);
+  const { hierarchyProblems } = await import("../worker/lib/class-gate.js");
   const age = (x) => hierarchyProblems({ features: GOOD.source_hierarchy.features.map((f, i) => (i ? f : { ...f, max_age_days: x }))}).filter((p) => /max_age/.test(p)).length;
   check("max_age_days is a positive number, or null while not set", [0, -5, "never", "30", NaN, Infinity, true, undefined].every((x) => age(x) === 1) && [null, 1, 0.5, 365].every((x) => age(x) === 0));
   check("the restored set passes again", (await gateMissing(d2, v)).length === 0);
