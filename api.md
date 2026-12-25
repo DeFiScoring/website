@@ -1456,7 +1456,7 @@ GET /api/v1/models/changelog?family=wallet-credit
 
 These three routes answer from stored records only. Nothing in them is a forecast.
 
-- `models/history` lists a period each time a version became active. A rolled-back version keeps its period. `validation_report` is null on this route.
+- `models/history` lists a period each time a version became active. A rolled-back version keeps its period. `versions_without_period` lists versions that rated published items but were never active. `documented_history` lists the wallet versions described in the methodology before dates were recorded. `validation_report` is null until a report is published.
 - `coverage/history` returns up to 31 snapshot dates, newest page first, oldest date first within a page. A date on which publication failed has status `unknown` and null counts.
 - `revisions` returns up to 5 corrected snapshots. `reason` is null when no reason code was recorded.
 

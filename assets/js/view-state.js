@@ -147,7 +147,7 @@
       path: null, version: 1, pin: null, pinnable: false, screen: "not built (#235)",
       keys: {
         type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
-          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due"] },
+          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due", "model_monitoring_breach"] },
         state: { set: true, values: ["open", "claimed", "resolved", "dismissed"], default: ["claimed", "open"] },
         subject_id: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
         holder: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
