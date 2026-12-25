@@ -75,7 +75,7 @@ These suites are on `main` but fail there on 25 December and are not registered:
 | `mcp-hosts`, `mcp-portfolio` | stops, 55 of 56 | #1438 |
 | `role-name-guards` | 30 of 31 | #1585 |
 | `published-links` | 30 of 33 | nobody yet, see below |
-| `intel-repository-comprehension` | 46 of 47: "known symbols resolve to their defining file" | nobody yet |
+| `intel-repository-comprehension` | Reported here as 46 of 47 by mistake: it was run in the middle of a merge. It passes, 47 of 47 | Registered by #1633 |
 
 The three links left in `published-links` point to pages that do not exist: `/docs/data-contracts/lookthrough/#concentration`, `/docs/api/v2/#deprecation` and `/research/review/queue/`. No user gets the first two today, because their modules have no route. They must be published or changed before those routes open. The v2 page would commit to 180 days of notice before a field is removed, so the owner decides that text.
 
