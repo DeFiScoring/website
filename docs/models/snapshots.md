@@ -15,8 +15,6 @@ Status: draft (#179). Schema: [`migrations/0021_risk_snapshots.sql`](../../migra
 
 `runPublicationJob` refuses an unreadable as-of (`as_of_invalid`) and a publication time before the as-of (`published_before_as_of`). An accepted, unresolved, material contradiction withholds the dimension it names; see [evidence-items.md](../data-contracts/evidence-items.md).
 
-`runPublicationJob` refuses an unreadable as-of (`as_of_invalid`) and a publication time before the as-of (`published_before_as_of`). An accepted, unresolved, material contradiction withholds the dimension it names; see [evidence-items.md](../data-contracts/evidence-items.md).
-
 A run that fails validation is recorded as `failed`. It is never readable as a snapshot and can never become current (trigger). The previous snapshot stays current and is reported as `current_but_aged` with its age.
 
 ## Current pointer
