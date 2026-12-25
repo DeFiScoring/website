@@ -36,6 +36,7 @@ import { canonicalJson, paramsHash as hashOf, resolveForEvaluation, LOOKUP_TO_RE
 import { classReadiness, exclusionFor } from './class-gate.js';
 import { decide, REASON_CODES, ABSENT_LABEL, ABSTENTION_CONTRACT_VERSION } from './asset-bands.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
+import { assertRevisionKind, revisionKindStatement } from './model-history.js';
 import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
 
 export class SnapshotError extends Error {
@@ -115,8 +116,10 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
  * class without a ready version is withheld with `class_model_not_ready`,
  * never rated by another class's model. Without `familyFor` the behaviour is
  * unchanged.
+ *
+ * A revision (`revision_of`) also needs `revision_reason` and `revision`, see publishRevision.
  */
-export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, canary = null }) {
+export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, revision = null, canary = null }) {
   // Readiness and the promoted-from version, per class (one class unless familyFor is given).
   const perClass = new Map();
   const classState = async (cls) => {
@@ -224,7 +227,7 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers });
   }
   const result = revision_of
-    ? await publishRevision(db, { revision_of, revision_reason, as_of, published_at, subjects, items })
+    ? await publishRevision(db, { revision_of, revision_reason, revision, as_of, published_at, subjects, items })
     : await publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
   // #176: a stored version whose parameters no longer match their hash is refused (withheld) and reported.
   return integrity_alerts.length ? { ...result, integrity_alerts } : result;
@@ -324,7 +327,11 @@ export async function currentPointer(db, cohort_id) {
 }
 
 /** Validate and publish. Returns { state: 'published'|'failed', snapshot_id, created, problems? }. */
-export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null }) {
+export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null, revision = null }) {
+  if (revision_of) {
+    if (!revision) throw new SnapshotError('revision_kind_required');
+    await assertRevisionKind(db, revision);
+  }
   const problems = await validateCohort(db, { subjects, items, as_of });
   const versions = [...new Set(items.map((i) => i.version_id).filter(Boolean))].sort();
   if (problems.length) {
@@ -370,6 +377,7 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     ).bind(snapshot_id, o.subject_type, o.subject_id, o.evaluation_id, o.version_id, as_of, o.state, canonicalJson(o.item),
       canonicalJson(evidence.get(subjKey(o))), o.item_hash)),
+    ...(revision ? [revisionKindStatement(db, { ...revision, snapshot_id, at: published_at })] : []),
     ...(becomesCurrent ? [pointerSwap(db, cohort_id, snapshot_id, published_at, cur ? cur.snapshot_id : null)] : []),
   ];
   await commitSwap(db, cohort_id, cur, () => db.batch(stmts));
@@ -381,11 +389,18 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
  * cohort's latest pointer is still `expected` (null: none yet); otherwise it
  * names NULL, the insert is refused, and the whole batch rolls back.
  */
-function pointerSwap(db, cohort_id, snapshot_id, at, expected) {
+function pointerSwap(db, cohort_id, snapshot_id, at, expected, why = null) {
   return db.prepare(
-    `INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at)
-     VALUES (?, CASE WHEN (SELECT snapshot_id FROM risk_snapshot_pointer_events WHERE cohort_id = ? ORDER BY event_id DESC LIMIT 1) IS ? THEN ? ELSE NULL END, ?)`,
-  ).bind(cohort_id, cohort_id, expected, snapshot_id, at);
+    `INSERT INTO risk_snapshot_pointer_events (cohort_id, snapshot_id, at${why ? ', kind, reason, actor_role' : ''})
+     VALUES (?, CASE WHEN (SELECT snapshot_id FROM risk_snapshot_pointer_events WHERE cohort_id = ? ORDER BY event_id DESC LIMIT 1) IS ? THEN ? ELSE NULL END, ?${why ? ', ?, ?, ?' : ''})`,
+  ).bind(cohort_id, cohort_id, expected, snapshot_id, at, ...(why ? [why.kind, why.reason, why.actor_role] : []));
+}
+
+/** Whether migration 0047's reason columns exist; false on a database that has not applied it. */
+async function pointerReasonColumns(db) {
+  const { results } = await db.prepare("SELECT name FROM pragma_table_info('risk_snapshot_pointer_events')").all();
+  const names = new Set(results.map((r) => r.name));
+  return ['kind', 'reason', 'actor_role'].every((c) => names.has(c));
 }
 
 async function commitSwap(db, cohort_id, cur, run) {
@@ -446,9 +461,9 @@ async function evidenceLinks(db, snapshot_id, o) {
  * an actor role; refused for a failed, unknown or other-cohort snapshot, and
  * for the snapshot that is already current. The pointer event is a
  * compare-and-swap. `commit(statements, record)` defaults to db.batch; pass
- * one that writes a durable audit row in the same batch. Until the proposed
- * pointer-event columns land (test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql),
- * the reason and actor are only in the returned record and that audit row.
+ * one that writes a durable audit row in the same batch. The pointer row
+ * carries the reason and actor role; where migration 0047 is not applied
+ * they are only in the returned record and that audit row.
  */
 export async function repointCurrent(db, cohort_id, snapshot_id, { reason, actor_role, at, commit = null } = {}) {
   if (!reason) throw new SnapshotError('reason_required');
@@ -463,17 +478,22 @@ export async function repointCurrent(db, cohort_id, snapshot_id, { reason, actor
   const cur = await currentPointer(db, cohort_id);
   if (cur && cur.snapshot_id === snapshot_id) throw new SnapshotError('already_current', snapshot_id);
   const record = { kind: 'repoint', cohort_id, from_snapshot_id: cur ? cur.snapshot_id : null, to_snapshot_id: snapshot_id, reason, actor_role, at };
-  const stmts = [pointerSwap(db, cohort_id, snapshot_id, at, cur ? cur.snapshot_id : null)];
+  const stmts = [pointerSwap(db, cohort_id, snapshot_id, at, cur ? cur.snapshot_id : null, (await pointerReasonColumns(db)) ? record : null)];
   await commitSwap(db, cohort_id, cur, () => (commit ? commit(stmts, record) : db.batch(stmts)));
   return record;
 }
 
-/** Publish a correction of an earlier snapshot. The original stays readable, marked superseded. */
-export async function publishRevision(db, { revision_of, revision_reason, ...rest }) {
+/**
+ * Publish a correction of an earlier snapshot. The original stays readable, marked superseded.
+ *   revision: { revision_kind, actor_role, rolled_back_version_id? } — why it was
+ *   published, as a code (#252). Stored in the same batch as the snapshot, so a
+ *   revision is never published without its reason. Needs migration 0050.
+ */
+export async function publishRevision(db, { revision_of, revision_reason, revision, ...rest }) {
   if (!revision_reason) throw new SnapshotError('revision_reason_required');
   const orig = await db.prepare("SELECT * FROM risk_snapshots WHERE snapshot_id = ? AND state = 'published'").bind(revision_of).first();
   if (!orig) throw new SnapshotError('unknown_snapshot', revision_of);
-  return publishCohort(db, { ...rest, cohort_id: orig.cohort_id, revision_of, revision_reason });
+  return publishCohort(db, { ...rest, cohort_id: orig.cohort_id, revision_of, revision_reason, revision });
 }
 
 // ── readers ─────────────────────────────────────────────────────────────────
@@ -495,6 +515,8 @@ async function supersededBy(db, snapshot_id) {
 /**
  * Current snapshot for a cohort. `current_but_aged` when a later run failed
  * or the snapshot is older than max_age_seconds; age is always reported.
+ * `withdrawn` when every model version in it was rolled back;
+ * `withdrawn_versions` names them, also when only some were.
  */
 export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infinity) {
   const ptr = await currentPointer(db, cohort_id);
@@ -506,8 +528,13 @@ export async function currentSnapshot(db, cohort_id, now, max_age_seconds = Infi
     .bind(cohort_id, row.published_at).first();
   const age_seconds = Math.max(0, Math.round((Date.parse(now) - Date.parse(row.published_at)) / 1000));
   const aged = !!failed || age_seconds > max_age_seconds;
+  // #754: a rollback does not move the pointer, so the current cohort can hold
+  // ratings of a withdrawn model until the next publication.
+  const versions = JSON.parse(row.model_versions_json), withdrawn = await withdrawnVersions(db);
+  const withdrawn_versions = versions.filter((v) => withdrawn.has(v));
   return {
-    status: aged ? 'current_but_aged' : 'current', age_seconds,
+    status: versions.length && withdrawn_versions.length === versions.length ? 'withdrawn' : aged ? 'current_but_aged' : 'current', age_seconds,
+    ...(withdrawn_versions.length ? { withdrawn_versions } : {}),
     last_failed_run: failed ? { at: failed.published_at, problems: JSON.parse(failed.failure_json) } : null,
     snapshot: publicSnapshot(row, await supersededBy(db, row.snapshot_id)),
   };
@@ -520,7 +547,7 @@ async function withdrawnVersions(db) {
 }
 
 /** Hash of one stored item row, as publishCohort computed it. */
-function rowItemHash(r) {
+export function rowItemHash(r) {
   return hashOf({ s: subjKey(r), version_id: r.version_id, evaluation_id: r.evaluation_id, item: JSON.parse(r.item_json) });
 }
 
@@ -622,9 +649,11 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const row = await db.prepare('SELECT * FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_type = ? AND subject_id = ?').bind(snapshot_id, subject_type, subject_id).first();
   const snap = await db.prepare('SELECT content_hash FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   const stored = JSON.parse(row.item_json);
+  // #754: a reconstruction repeats the published rating, so it carries that rating's markers.
+  const marks = { superseded: got.superseded, ...(got.item.model_withdrawn ? { model_withdrawn: true } : {}) };
   const hashes = (rec) => {
     const recomputed_item_hash = rec ? hashOf({ s: subjKey(row), version_id: row.version_id, evaluation_id: row.evaluation_id, item: { ...stored, ...rec } }) : null;
-    return { item_hash: row.item_hash, content_hash: snap.content_hash, integrity: 'verified', recomputed_item_hash, hash_equal: recomputed_item_hash === row.item_hash };
+    return { ...marks, item_hash: row.item_hash, content_hash: snap.content_hash, integrity: 'verified', recomputed_item_hash, hash_equal: recomputed_item_hash === row.item_hash };
   };
   if (!row.evaluation_id) {
     // Nothing was evaluated, so no value is recomputed. What is recomputed is the withholding
