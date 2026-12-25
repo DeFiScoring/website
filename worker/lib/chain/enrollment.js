@@ -351,15 +351,24 @@ export async function runShadow(env, auth, endpointId, { candidate, reference, r
   const candHead = await candidate.getHead({ tag: "latest" }).catch(() => ({ ok: false }));
   const refHead = await reference.getHead({ tag: "latest" }).catch(() => ({ ok: false }));
   if (!refFin.ok) throw new EnrollmentError("reference_unavailable", 503);
+  // An endpoint compared with itself always agrees.
+  if (candidate === reference || referenceEndpointId === endpointId) throw new EnrollmentError("reference_is_candidate", 400);
   let n = 0, mismatches = 0, errors = 0;
-  const detail = [];
+  const detail = [], seen = new Set();
   for (const s of samples || []) {
+    // One question asked many times is one sample.
+    const key = `${s.block}:${String(s.address).toLowerCase()}`;
+    if (seen.has(key)) { detail.push({ ...s, skipped: "duplicate_sample" }); continue; }
+    seen.add(key);
     if (!(Number.isSafeInteger(s.block) && s.block <= refFin.value.number)) { detail.push({ ...s, skipped: "not_finalized" }); continue; }
     n++;
     const [rb, cb] = await Promise.all([reference.getBalanceAt({ address: s.address, block: s.block }), candidate.getBalanceAt({ address: s.address, block: s.block }).catch((e) => ({ ok: false, error: { code: "malformed" } }))]);
     if (!rb.ok) { n--; detail.push({ ...s, skipped: "reference_error" }); continue; }
     if (!cb.ok) { errors++; detail.push({ ...s, error: cb.error.code }); continue; }
-    const hashDiff = rb.block && cb.block && rb.block.hash && cb.block.hash && rb.block.hash !== cb.block.hash;
+    if (!rb.block || !rb.block.hash) { n--; detail.push({ ...s, skipped: "reference_error" }); continue; }
+    // The block hash is half of the comparison: an answer without one is not agreement.
+    if (!cb.block || !cb.block.hash) { errors++; detail.push({ ...s, error: "unpinned_answer" }); continue; }
+    const hashDiff = rb.block.hash !== cb.block.hash;
     if (rb.value !== cb.value || hashDiff) { mismatches++; detail.push({ ...s, mismatch: { reference: rb.value, candidate: cb.value, referenceHash: rb.block && rb.block.hash, candidateHash: cb.block && cb.block.hash } }); }
   }
   const lag = candHead.ok && refHead.ok ? Math.max(0, refHead.value.number - candHead.value.number) : null;
@@ -389,6 +398,9 @@ async function latestPassingReport(db, endpointId, crit, now) {
   const r = await db.prepare("SELECT * FROM endpoint_shadow_reports WHERE endpoint_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(endpointId).first();
   if (!r) return { ok: false, code: "no_shadow_report" };
   if (!r.passed) return { ok: false, code: "shadow_report_failed", report: r.id };
+  // Evidence from before a quarantine says nothing about the endpoint that came back.
+  const v = await db.prepare("SELECT created_at FROM endpoint_transitions WHERE endpoint_id = ? AND kind = 'start_verification' ORDER BY created_at DESC, rowid DESC LIMIT 1").bind(endpointId).first();
+  if (v && r.created_at < v.created_at) return { ok: false, code: "shadow_report_predates_verification", report: r.id };
   if (now - r.created_at > crit.max_report_age_ms) return { ok: false, code: "shadow_report_stale", report: r.id };
   return { ok: true, report: r };
 }
@@ -427,9 +439,12 @@ export async function increase(env, auth, endpointId, { reason, request, now = D
   const i = crit.ladder.indexOf(ctx.ep.traffic_bps);
   const next = i < 0 ? crit.ladder.find((x) => x > ctx.ep.traffic_bps) : crit.ladder[i + 1];
   if (next == null) throw new EnrollmentError("at_top_of_ladder", 409);
+  // Every approval that adds traffic rests on a passing, fresh report (rule 2).
+  const rep = await latestPassingReport(db, endpointId, crit, now);
+  if (!rep.ok) throw new EnrollmentError(rep.code, 409, { report: rep.report });
   trafficCheck(ctx, "serving", next);
   const su = await stepUpFor(env, auth, "traffic.allocate", endpointId, { kind: "increase", from_bps: ctx.ep.traffic_bps, to_bps: next }, stepUpGrant, now);
-  return commitTransition(env, { auth, ctx, kind: "increase", toState: "serving", toBps: next, reason, stepUp: su, request, now });
+  return commitTransition(env, { auth, ctx, kind: "increase", toState: "serving", toBps: next, reason, evidenceRef: "shadow:" + rep.report.id, stepUp: su, request, now });
 }
 
 /** Back to the previous rung, or to zero (→ shadow). Step-up when enforced (#214 owner decision). */

@@ -28,9 +28,7 @@ function check(name, cond, detail) {
 const EX = JSON.parse(fs.readFileSync(path.join(here, "fixtures/pro-reports/ex-104.json"), "utf8"));
 const clone = (o) => JSON.parse(JSON.stringify(o));
 function freshDb() {
-  const db = new D1(path.join(here, "..", "migrations"));
-  db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8"));
-  return db;
+  return new D1(path.join(here, "..", "migrations"));
 }
 const NOW = "2026-12-10T12:00:00Z";
 const LATER = "2026-12-11T12:00:00Z";
@@ -80,7 +78,7 @@ const rc = await B.recordConsent(db, { receipt_id: "cr1", user_id: "owner", book
 check("#779 consent receipt records exact wording digest", rc.ok && rc.receipt.text_digest.startsWith("sha256:") && await B.activeConsent(db, { user_id: "owner", scope: "client_share", book_id: "bk_c1" }));
 await B.revokeConsent(db, { user_id: "owner", scope: "client_share", book_id: "bk_c1", now: LATER });
 check("#779 consent revocation takes effect", !(await B.activeConsent(db, { user_id: "owner", scope: "client_share", book_id: "bk_c1" })));
-check("#779 personal Pro download still works with one member and no mandate", can({ account: { id: "solo", plan: "pro", plan_status: "active" } }, "export_pdf").ok);
+check("#779 personal Pro download still works with one member and no mandate", can({ account: { id: "solo", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, "export_pdf").ok);
 
 /* ============ #780 issuance ============ */
 const db3 = freshDb();
@@ -145,7 +143,7 @@ const jn = (await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-n
 const before = bucket.size;
 const pn = await processIssueJob(db3, jn, deps);
 check("#780 no archive consent → no stored object (no silent upload)", pn.ok && bucket.size === before && pn.artifacts[0].bytes && !(await db3.prepare("SELECT object_key FROM pro_issued WHERE job_id = ?").bind(jn).first()).object_key);
-check("#780 personal printing works during an archive outage", can({ account: { id: "solo", plan: "pro", plan_status: "active" } }, "export_pdf").ok);
+check("#780 personal printing works during an archive outage", can({ account: { id: "solo", plan: "pro", plan_status: "active" }, flags: { pro_reports: true } }, "export_pdf").ok);
 const noSigner = await processIssueJob(db3, await job("idem-nosigner"), { ...deps, signer: null });
 check("#780 without the issuance service's key → unavailable, nothing signed", noSigner.state === "unavailable");
 
@@ -176,8 +174,12 @@ check("#781 withdrawn: reader receives no metadata and no file", (await retrieve
 const g3 = await createGrant(db3, { artifact_id: replacement.artifact_id, book_id: "bk_i", recipient_ref: "rcp_3", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
 await revokeGrant(db3, { grant_id: g3.grant_id, now: LATER });
 const log = (await db3.prepare("SELECT kind, ref_id, at FROM pro_revocation_log ORDER BY seq").all()).results;
+// A restore loads older rows; it does not update current ones, so the guards that keep access closed step aside here.
+const reopenGuards = db3.db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name IN ('pro_access_grants_stay_revoked', 'pro_issued_stays_withdrawn')").all();
+for (const t of reopenGuards) db3.db.exec(`DROP TRIGGER ${t.name}`);
 await db3.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id = ?").bind(g3.grant_id).run(); // simulate restored pre-revocation row
 await db3.prepare("UPDATE pro_issued SET status = 'superseded' WHERE artifact_id = ?").bind(art.artifact_id).run();
+for (const t of reopenGuards) db3.db.exec(t.sql);
 const rec = await reconcileAfterRestore(db3, log);
 check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
 // Residual check 48: a correction made after the backup is still in force after a restore.
@@ -309,8 +311,8 @@ const call = async (method, p, { user = "solo", body, headers = {}, flags } = {}
   const res = await handleReportsV2(req, e, { session: async () => ({ user: { id: user } }), now: () => NOW });
   return { status: res.status, body: await res.json().catch(() => null), headers: Object.fromEntries(res.headers) };
 };
-const capFree = await call("GET", "/capabilities");
-check("handler: no subscription row → Free; server denial equals UI hint", capFree.status === 200 && capFree.body.denied.create === "plan_required" && capFree.body.denied.create === can({ account: { id: "solo", plan: "free", plan_status: "active" } }, "create").reason);
+const capFree = await call("GET", "/capabilities", { flags: { pro_reports: true } });
+check("handler: no subscription row → Free; server denial equals UI hint", capFree.status === 200 && capFree.body.denied.create === "plan_required" && capFree.body.denied.create === can({ account: { id: "solo", plan: "free", plan_status: "active" }, flags: { pro_reports: true } }, "create").reason);
 check("handler: responses are no-store", capFree.headers["cache-control"].includes("no-store"));
 check("handler: a book outside the membership is 404 (with client books on)", (await call("GET", "/capabilities?book=bk_c2", { flags: { client_books: true } })).status === 404);
 check("handler: issuance and sharing routes are off by default", (await call("POST", "", { body: {} })).body.error === "feature_disabled" && (await call("GET", "/art_x/files/csv")).status === 404);
@@ -351,7 +353,7 @@ const NOWMS = Date.parse(NOW);
 const setSub = (status, end, cancel = 0) => dbG.prepare("INSERT OR REPLACE INTO subscriptions (user_id, tier, status, current_period_end, cancel_at_period_end, created_at, updated_at) VALUES ('solo','pro',?,?,?,0,0)").bind(status, end, cancel).run();
 const QUOTA = { "issued.reports": { remaining: 5 }, "archive.bytes": { remaining: 1e6 } };
 const callG = async (method, p, { body, flags, extra = {}, quota = QUOTA } = {}) => {
-  const e = { HEALTH_DB: dbG, PRO_REPORT_FLAGS: JSON.stringify(flags || {}), ...extra };
+  const e = { HEALTH_DB: dbG, PRO_REPORT_FLAGS: JSON.stringify({ pro_reports: true, ...flags }), ...extra };
   const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
@@ -406,7 +408,7 @@ check("handler: with a consent receipt the archived job is accepted", archived.s
     { id: "pro_incomplete", row: ["pro", "incomplete", NOWMS + DAY, 0], ui: { plan: "pro", plan_status: "incomplete" } },
     { id: "read_failure", row: "throw", ui: { plan: null, plan_status: null } },
   ];
-  const FLAGSETS = [{}, { report_sync: true, client_books: true, report_issuance: true, report_sharing: true }];
+  const FLAGSETS = [{}, { pro_reports: true }, { pro_reports: true, report_sync: true, client_books: true, report_issuance: true, report_sharing: true }];
   const QUOTAS = [{}, { "issued.reports": { remaining: 5 }, "sync.objects": { unavailable: true } }];
   const throwingDb = { prepare: () => { throw new Error("D1 unavailable"); } };
   const mismatches = [];

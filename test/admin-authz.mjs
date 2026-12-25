@@ -67,6 +67,7 @@ const ROUTES = [
   { handler: "handleAdminSubPatch",         method: "PATCH",  path: (f) => `/api/admin/subscriptions/${f.customer}`,             action: "subscriptions.tier_override", body: { tier: "pro", reason: "authz fixture" } },
   { handler: "handleAdminAlertDeliveries",  method: "GET",    path: () => "/api/admin/alerts/deliveries",                       action: "alerts.read" },
   { handler: "handleAdminAlertReplay",      method: "POST",   path: () => "/api/admin/alerts/deliveries/d_fx/replay",           action: "alerts.replay", body: {} },
+  { handler: "handleAdminAlertReconcile",   method: "POST",   path: () => "/api/admin/alerts/deliveries/d_fx_open/reconcile",   action: "alerts.replay", body: { outcome: "not_delivered", reason: "authz fixture" } },
   { handler: "handleAdminLeadsList",        method: "GET",    path: () => "/api/admin/leads",                                   action: "leads.read" },
   { handler: "handleAdminLeadPatch",        method: "PATCH",  path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.opt_out", body: { optOut: true } },
   { handler: "handleAdminLeadDelete",       method: "DELETE", path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.delete", body: { reason: "authz fixture" } },
@@ -150,6 +151,7 @@ const assign = (p, role, extra = {}) => db.prepare(
   await db.prepare("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, is_active, created_at, updated_at) VALUES ('r_fx', ?, ?, 'health_factor', '{}', 1, ?, ?)").bind(customer.id, customer.address, now, now).run();
   await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c_fx', ?, 'telegram', '1', 1, ?)").bind(customer.id, now).run();
   await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx', 'r_fx', 'c_fx', ?, ?, 'failed', '{}')").bind(customer.id, now).run();
+  await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx_open', 'r_fx', 'c_fx', ?, 1000, 'sending', '{}')").bind(customer.id).run();
   // A planned backfill: the one principal allowed backfill.run starts it.
   await planBackfill(env, { id: "bf_fx", source_id: "fixture-prices", adapter: "fixture", partitions: ["a"], pages_hint: 1, pages_per_invocation: 1 });
   let leadN = 0;
