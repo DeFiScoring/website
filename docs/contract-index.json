@@ -551,6 +551,14 @@
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   },
   {
+   "slot": "0065",
+   "file": "0065_model_validations.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "claimed by DFS-20261223-S05 on #200, first free after 0064; independent validation records (#527 policy) and the canary-to-active backstop trigger; additive",
+   "sha256": "47e3b20e8b752a1e4c5a7789f7d077bab9d0d01f735ef9b96ecafde2c6edcc21"
+  },
+  {
    "slot": "0066",
    "file": "0066_portfolio_risk_runs.sql",
    "status": "main",
@@ -1529,6 +1537,12 @@
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
+   "status": "implemented"
+  },
+  {
+   "name": "model_validations",
+   "owner_issue": 185,
+   "migration": "0065",
    "status": "implemented"
   },
   {
