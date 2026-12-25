@@ -5754,6 +5754,13 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "report-entitlement",
+   "test": "test/report-entitlement.mjs",
+   "pr": 1342,
+   "status": "requested",
+   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
+  },
+  {
    "entry": "pro-storage",
    "test": "test/pro-storage.mjs",
    "pr": 1467,
