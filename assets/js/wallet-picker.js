@@ -24,17 +24,7 @@
   function fmtAddr(a) { return a ? a.slice(0, 6) + "…" + a.slice(-4) : ""; }
   function tierLabel(t) { return t ? (t[0].toUpperCase() + t.slice(1)) : "Free"; }
 
-  function toast(msg, kind) {
-    var el = document.createElement("div");
-    el.className = "defi-toast defi-toast--" + (kind || "ok");
-    el.textContent = msg;
-    document.body.appendChild(el);
-    requestAnimationFrame(function () { el.classList.add("is-show"); });
-    setTimeout(function () {
-      el.classList.remove("is-show");
-      setTimeout(function () { el.remove(); }, 320);
-    }, 4000);
-  }
+  function toast(msg, kind) { window.DefiToast(msg, kind); }
 
   // True from the moment a session ends until a live one is rendered again.
   var ended = false;

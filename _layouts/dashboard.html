@@ -137,6 +137,7 @@
           integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4"
           crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
   {%- endif %}
+  <script src="{{ '/assets/js/toast.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/billing-return.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/auth.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/wallet-picker.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>

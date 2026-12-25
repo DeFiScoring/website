@@ -209,6 +209,63 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // The message box of the dashboard pages (assets/js/toast.js). The page clock
+  // is held, so that "how long" is measured and not waited for.
+  for (const [width, height] of [[1440, 900], [320, 568]]) {
+    const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, width, height });
+    const name = (n) => `message box@${width}: ${n}`;
+    await page.clock.install();
+    const say = async (text, kind) => { await page.evaluate(([t, k]) => window.DefiToast(t, k), [text, kind]); await page.waitForTimeout(350); };
+    const box = () => page.evaluate(() => {
+      const e = document.querySelector(".defi-toast"), r = e.getBoundingClientRect(), bar = document.querySelector(".defi-topbar").getBoundingClientRect();
+      const button = e.querySelector("button"), text = (role) => e.querySelector(`[role=${role}]`).textContent;
+      return { boxes: document.querySelectorAll(".defi-toast").length, shown: getComputedStyle(e).opacity === "1", status: text("status"), alert: text("alert"),
+        button: getComputedStyle(button).visibility === "visible" && button.offsetWidth >= 24 && button.offsetHeight >= 24 && button.getAttribute("aria-label"),
+        inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, clearOfTopBar: r.top >= bar.bottom || r.bottom <= bar.top, focus: document.activeElement.id };
+    });
+    const rest = await box();
+    ok(name("both live regions are there, empty, before the first message; nothing to tab to"), rest.boxes === 1 && !rest.shown && rest.status === "" && rest.alert === "" && !rest.button, rest);
+
+    await say("Saved.");
+    let b = await box();
+    ok(name("a success is a polite status, with a named way to dismiss it"), b.shown && b.status === "Saved." && b.alert === "" && b.button === "Dismiss message", b);
+    await page.clock.runFor(4500);
+    ok(name("a short message is still there after 4.5 seconds"), (await box()).shown);
+    await page.clock.runFor(2000);
+    await page.waitForTimeout(350);
+    b = await box();
+    ok(name("then it goes, and its text with it"), !b.shown && b.status === "", b);
+
+    const long = "The rule was not turned on because of a problem on our side. Try again in a few minutes.";
+    await say(long, "bad");
+    b = await box();
+    ok(name("a failure is an alert, inside the screen and clear of the top bar"), b.shown && b.alert === long && b.status === "" && b.inside && b.clearOfTopBar, b);
+    await page.hover(".defi-toast");
+    await page.clock.runFor(60000);
+    ok(name("it stays while the pointer is on it"), (await box()).shown);
+    await page.mouse.move(2, 2);
+    await page.clock.runFor(60000);
+    await page.waitForTimeout(350);
+    ok(name("and goes after the pointer has left"), !(await box()).shown);
+
+    await page.focus("#defi-wallet-picker-toggle, .defi-wallet-picker button, .defi-topbar button");
+    const from = await page.evaluate(() => { document.activeElement.id = document.activeElement.id || "from-here"; return document.activeElement.id; });
+    await say("Not saved.", "bad");
+    await page.focus(".defi-toast button");
+    await page.clock.runFor(60000);
+    ok(name("it stays while it has focus"), (await box()).shown);
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(350);
+    b = await box();
+    ok(name("dismissing by keyboard hides it and gives focus back"), !b.shown && b.focus === from, b);
+    await say("Not saved.", "warn");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(350);
+    ok(name("Escape hides it"), !(await box()).shown);
+    ok(name("no page errors"), errors.length === 0, errors);
+    await ctx.close();
+  }
+
   // #1043 wallet bar: once a data call answers 401 while /api/auth/me still
   // says signed in (a session that ended mid-task), the bar stops presenting
   // the wallet and plan as live and one shared notice says so.
