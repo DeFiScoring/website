@@ -88,6 +88,19 @@ const unusualFamily = run(csv.replace("Bitcoin,bitcoin_utxo", "constructor,__pro
 check("source labels are data even if they match prototype property names",
   unusualFamily.native_families_by_cap.some((r) => r.family === "__proto__" && near(r.cap_share_of_native, 600 / 930)), "family");
 
+// Labels are matched exactly, so a label in another case must stop the run.
+check("'Unknown' is not read as a known home chain that any-EVM covers",
+  refuses(csv.replace("Ethereum Classic,evm", "Unknown,evm"), /home_chain/), "home");
+check("an asset type in another case does not leave the native universe unnoticed",
+  refuses(csv.replace("600,native_l1", "600,Native_L1"), /asset_type/), "type");
+check("a chain family in another case does not leave its scenario unnoticed",
+  refuses(csv.replace("Bitcoin,bitcoin_utxo", "Bitcoin,Bitcoin_UTXO"), /chain_family/), "family");
+check("the same asset ID in another case is a duplicate",
+  refuses(csv.replace("2,syn-eth,", "2,SYN-BTC,"), /coingecko_id/), "id case");
+for (const at of ["yesterday", "2026-01-01", "2026-02-30T00:00:00Z", "2026-01-01T00:00:00+02:00"]) {
+  check(`reject retrieval time ${at}`, refuses(csv.replace(T, at), /retrieved_at_utc/), at);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

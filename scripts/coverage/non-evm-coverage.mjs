@@ -42,8 +42,20 @@ export function parseCsv(text) {
     for (const field of required) {
       if (!r[field]) throw new Error('missing ' + field + ' at row ' + row);
     }
-    if (ids.has(r.coingecko_id)) throw new Error('duplicate coingecko_id at row ' + row);
-    ids.add(r.coingecko_id);
+    const id = r.coingecko_id.toLowerCase();
+    if (ids.has(id)) throw new Error('duplicate coingecko_id at row ' + row);
+    ids.add(id);
+    // The scenarios match these labels exactly: 'Unknown' would count as a known
+    // home chain, and 'Native_L1' would drop the asset from the native universe.
+    for (const field of ['asset_type', 'chain_family']) {
+      if (r[field] !== r[field].toLowerCase()) throw new Error('invalid ' + field + ' at row ' + row);
+    }
+    if (r.home_chain !== 'unknown' && r.home_chain.toLowerCase() === 'unknown') throw new Error('invalid home_chain at row ' + row);
+    const at = new Date(r.retrieved_at_utc);
+    if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/.test(r.retrieved_at_utc) || Number.isNaN(at.getTime()) ||
+        at.toISOString().slice(0, 19) !== r.retrieved_at_utc.slice(0, 19)) {
+      throw new Error('invalid retrieved_at_utc at row ' + row);
+    }
     const rank = Number(r.rank);
     if (!/^\d+$/.test(r.rank) || !Number.isSafeInteger(rank) || rank < 1 || ranks.has(rank)) {
       throw new Error('invalid or duplicate rank at row ' + row);
