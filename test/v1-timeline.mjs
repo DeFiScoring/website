@@ -71,16 +71,16 @@ const only = (a, k) => a && a[k] === true && Object.values(a).filter(Boolean).le
 
 // ── review measures, reissue, set back ───────────────────────────────────────
 {
-  const base = { subject_type: "asset", subject_id: w.ids.model, kind: "withhold", reason_code: "source_dispute", reason_text: "SECRET-REVIEW-TEXT", evidence_refs: ["evidence:synthetic"], actor_role: "SECRET_ROLE", approval_ref: "SECRET-APPROVAL" };
+  const base = { subject_type: "asset", subject_id: w.ids.model, kind: "withhold", reason_code: "source_dispute", reason_text: "SECRET-REVIEW-TEXT", evidence_refs: ["evidence:synthetic"], actor_role: "risk_committee_secretary", approval_ref: "SECRET-APPROVAL" };
   const o = { max_seconds: 30 * 86400, evidence: async () => [] };
   const mk = (starts, ends, more = {}) => createOverride(w.db, { ...base, starts_at: starts, expires_at: ends, review_by: ends, ...more }, { ...o, at: starts });
   await mk(T(9), T(10));
   const b = await mk(T(9, 1), T(20), { kind: "cap_dimension", dimension_key: "peg", min_severity: 60, reason_code: "material_incident" });
-  await revokeOverride(w.db, b.override_id, { actor_role: "SECRET_ROLE", reason: "SECRET-REVOKE", at: T(11) });
+  await revokeOverride(w.db, b.override_id, { actor_role: "risk_committee_secretary", reason: "SECRET-REVOKE", at: T(11) });
   await mk(T(11, 2), T(25));
   const r = await ask(url(w.ids.model)), e = r.body.data.events.filter((x) => /^override/.test(x.type));
   check("review: measures applied, expired and lifted early are listed; one still in force has no end", e.filter((x) => x.type === "override_applied").length === 3 && e.filter((x) => x.type === "override_expired").length === 2 && e.some((x) => /lifted early/.test(x.summary)) && e.some((x) => /expired/.test(x.summary)), e);
-  check("review: the reason is the category in words; free text, roles and approvals are not served", e.some((x) => /source dispute/.test(x.summary)) && !/SECRET/.test(JSON.stringify(r.body)));
+  check("review: the reason is the category in words; free text, roles and approvals are not served", e.some((x) => /source dispute/.test(x.summary)) && !/SECRET|risk_committee_secretary/.test(JSON.stringify(r.body)));
 
   await w.put(w.S.model, 8, "1.0000", "0.31", 11.5);
   const reissued = await w.publish(8, { revision_of: w.snapshots[8], revision_reason: "A synthetic input was restated.", published_at: T(9, 3) });
