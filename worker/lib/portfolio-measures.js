@@ -41,7 +41,8 @@ export function scenarioContributions(run) {
   const part = (value, x) => D.neg(D.mul(value, x));
   const contributions = run.affected.map((l) => ({
     position_id: l.position_id, path: [...l.path], value: l.value,
-    value_change: part(l.value, d.value), low: part(l.value, d.high), high: part(l.value, d.low),
+    ...(l.shocked_value != null ? { shocked_value: l.shocked_value } : {}),
+    value_change: part(l.shocked_value ?? l.value, d.value), low: part(l.shocked_value ?? l.value, d.high), high: part(l.shocked_value ?? l.value, d.low),
   }));
   const sums = {
     value: D.sum(contributions.map((c) => c.value_change)),
@@ -208,7 +209,8 @@ export function exitLadder(legs, depth, { ladder, participation }) {
  * gross = Σ unlevered leg values + Σ collateral; debt = Σ debt; net = gross − debt,
  * which must equal the look-through valued total exactly or the figure is withheld.
  * reuse_of names the lending position whose borrowed proceeds are posted here;
- * reused_value is how much of this collateral they are (≤ that position's debt).
+ * reused_value is how much of this collateral they are; over every position that
+ * names one source, the sum is ≤ that source's debt.
  */
 export function grossNetExposure(legs, { valued_total } = {}) {
   const valued = legs.filter((l) => l.value != null);
@@ -243,6 +245,13 @@ export function grossNetExposure(legs, { valued_total } = {}) {
     }
     if (loop) { problems.push({ position_id: l.position_id, code: "reuse_cycle" }); continue; }
     reuse.push({ position_id: l.position_id, reuse_of: src, reused_value: rv, chain, depth: chain.length - 1 });
+  }
+  // One borrowing can be posted in several places, but not for more than was borrowed.
+  for (const src of [...new Set(reuse.map((r) => r.reuse_of))].sort()) {
+    const users = reuse.filter((r) => r.reuse_of === src), posted = D.sum(users.map((r) => r.reused_value));
+    if (D.cmp(posted, lendingById.get(src).lending.debt_value) > 0) {
+      problems.push({ position_id: src, code: "reused_more_than_borrowed", reused_by: users.map((r) => r.position_id).sort(), reused_value: posted });
+    }
   }
   reuse.sort((a, b) => (a.position_id < b.position_id ? -1 : 1));
   const net = D.sub(gross, debt);

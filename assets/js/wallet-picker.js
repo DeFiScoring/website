@@ -36,11 +36,14 @@
     }, 4000);
   }
 
-  function setLegacyWallet(addr) {
+  // True from the moment a session ends until a live one is rendered again.
+  var ended = false;
+
+  function setLegacyWallet(addr, force) {
     if (!window.DefiState) return;
     var current = window.DefiState.wallet || "";
     var next = addr || "";
-    if (current.toLowerCase() === next.toLowerCase()) return;
+    if (!force && current.toLowerCase() === next.toLowerCase()) return;
     if (typeof window.DefiState.setWallet === "function") {
       window.DefiState.setWallet(next || null);
     }
@@ -85,8 +88,12 @@
       return;
     }
 
+    // Signed in again: the pages behind the notice still say "session ended",
+    // so announce the wallet even if it is the same one, and they reload (#1043).
+    var recovered = ended;
+    ended = false;
     var active = activeWallet(s);
-    setLegacyWallet(active);
+    setLegacyWallet(active, recovered);
 
     if (status) {
       status.textContent = active ? fmtAddr(active) : "Signed in · no linked wallet";
@@ -144,6 +151,7 @@
   }
 
   function renderExpired() {
+    ended = true;
     var status = $("#defi-wallet-status");
     var connect = $("#defi-connect-btn");
     var scan = $("#defi-scan-btn");

@@ -86,7 +86,6 @@ check("pit-archive never keeps values for non-committable classes",
   const E = await import("../worker/lib/evidence.js");
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const db = new D1(path.join(root, "migrations"));
-  db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/evidence-items/proposed-evidence-items.sql"), "utf8"));
   const REG = JSON.parse(fs.readFileSync(path.join(root, "assets/fixtures/research/licences.json"), "utf8"));
 
   const hexOf = (n) => n.toString(16).padStart(2, "0").repeat(32);
@@ -135,7 +134,18 @@ check("pit-archive never keeps values for non-committable classes",
   refused = null;
   try { db.db.exec(`UPDATE evidence_items SET stance = 'supports' WHERE item_id = '${B}'`); } catch (e) { refused = e.message; }
   check("evidence items are append-only (schema trigger)", /append-only/.test(String(refused)), refused);
+  // The item with a changed stance under its own id: SQLite's REPLACE skips the delete trigger.
+  refused = null;
+  const wasA = JSON.stringify(db.db.prepare("SELECT * FROM evidence_items WHERE item_id = ?").get(A));
+  try {
+    const r = { ...db.db.prepare("SELECT * FROM evidence_items WHERE item_id = ?").get(A), summary: "rewritten" };
+    db.db.prepare(`INSERT OR REPLACE INTO evidence_items (${Object.keys(r).join(",")}) VALUES (${Object.keys(r).map(() => "?").join(",")})`).run(...Object.values(r));
+  } catch (e) { refused = e.message; }
+  check("INSERT OR REPLACE cannot rewrite an evidence item", /append-only/.test(String(refused)) && JSON.stringify(db.db.prepare("SELECT * FROM evidence_items WHERE item_id = ?").get(A)) === wasA, refused);
   for (const id of [A, B, C, D, G]) await accept(id);
+  refused = null;
+  try { db.db.exec("INSERT OR REPLACE INTO evidence_item_reviews SELECT review_id, item_id, 'rejected', reviewer_role, reason, at FROM evidence_item_reviews"); } catch (e) { refused = e.message; }
+  check("INSERT OR REPLACE cannot turn an acceptance into a rejection", /append-only/.test(String(refused)) && db.db.prepare("SELECT COUNT(*) n FROM evidence_item_reviews WHERE decision = 'rejected'").get().n === 0, refused);
   await E.reviewEvidenceItem(db, { item_id: F, decision: "rejected", reviewer_role: "model_reviewer", reason: "not about this subject", at: AT(3) });
   // G's object expires: the link breaks, the item stays on record.
   db.db.prepare("UPDATE evidence_objects SET state = 'expired', tombstone_rule = 'fixture', tombstone_reason = 'synthetic expiry', expired_at = ? WHERE ref = ?").run(AT(4), `sha256:${hG}`);

@@ -74,7 +74,7 @@ export function caseArchive(doc) {
  * knowledge time T (default D). Returns ok with values, unknown with every
  * missing input named, or not_applicable with the fixture's reason.
  */
-export function resolveInputs(archive, c, feature, D, { knowledge_time = D, max_age_ms = Infinity, onRead = null } = {}) {
+export function resolveInputs(archive, c, feature, D, { knowledge_time = D, max_age_ms = null, onRead = null } = {}) {
   const spec = FEATURES[feature];
   if (!spec) throw new Error(`unknown feature ${feature}`);
   const a = c.applicability[feature];

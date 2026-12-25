@@ -39,3 +39,10 @@ Displayed ratings dated and linked to the methodology; override dates fail close
 - #166: `test/read-api-v1-lineage.mjs` walks every ranked row from the list
   read to the detail read to the observation row, current and addressed by
   snapshot id (lane `deferred`; runner line requested on #200).
+- `GET /api/v1/methodology/changes` lists model versions put into use or
+  withdrawn, and reissued ratings, newest first.
+- Every entry comes from a stored record. A version without a change note says
+  so. Data-source, coverage and policy changes have no register yet, so none
+  is listed.
+- The research changelog and rating record pages use it in live mode, which is
+  still off.

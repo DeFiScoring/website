@@ -20,7 +20,7 @@
 import { contentHash, seededRandom } from '../../validation/lib/canonical.js';
 import { OUTCOMES_VERSION, labellerAgreement, calibrationCell } from './outcomes.mjs';
 
-export const COHORT_CONTRACT_VERSION = 'outcome-cohort/0.1.0';
+export const COHORT_CONTRACT_VERSION = 'outcome-cohort/0.2.0';
 
 /** Lending outcomes this cohort may register. Redemption studies use a separate contract. */
 export const LENDING_OUTCOMES = Object.freeze(['bad_debt', 'liquidation_shortfall']);
@@ -38,7 +38,7 @@ export const LABEL_DICTIONARY = Object.freeze({
   non_event: 'Repaid or closed with evidence, horizon ended inside the data range, no outcome adjudicated. The only source of confirmed non-events.',
   unknown: 'Missing status, unresolved, censored (horizon past the data range), delisted without adjudication, or adjudication pending. Never counted as a non-event.',
   unscored: 'Eligible but the model produced no prediction. Kept in the population; a missing score is not an exclusion.',
-  excluded: 'Outside the registered eligibility, or a duplicate receipt of an episode already in the ledger. Reason recorded.',
+  excluded: 'Outside the registered eligibility (including an episode with no readable opening date), or a duplicate id or receipt of an episode already in the ledger. Reason recorded.',
 });
 
 const PLAN_FIELDS = Object.freeze([
@@ -69,6 +69,7 @@ function eligibilityReason(plan, e) {
   const el = plan.eligibility;
   if (e.study && e.study !== 'lending') return 'separate_study';
   if (e.deployment !== plan.deployment) return 'other_deployment';
+  if (!Number.isFinite(ms(e.opened_at))) return 'opening_date_missing';
   if (ms(e.opened_at) > ms(plan.cutoff)) return 'opened_after_cutoff';
   if (el.min_debt_usd != null && Number(e.debt_usd) < el.min_debt_usd) return 'below_min_debt';
   return null;
@@ -80,13 +81,14 @@ function evidenceOk(e) {
 
 /**
  * Classify one eligible episode's outcome as of the adjudication on record.
- * Unknown outcomes never become non-events.
+ * Unknown outcomes never become non-events. An event dated before the position
+ * opened, or after the data ends, is not confirmed: its date is wrong.
  */
 export function outcomeOf(plan, e) {
   const horizonEnd = ms(e.opened_at) + plan.horizon_days * DAY;
   const dataEnd = ms(plan.data_end);
   if (e.status === 'event') {
-    if (e.adjudication === 'confirmed' && evidenceOk(e) && ms(e.event_time) <= horizonEnd) return 'event';
+    if (e.adjudication === 'confirmed' && evidenceOk(e) && ms(e.event_time) >= ms(e.opened_at) && ms(e.event_time) <= Math.min(horizonEnd, dataEnd)) return 'event';
     return 'unknown';
   }
   if (horizonEnd > dataEnd || e.status === 'censored') return 'unknown';
@@ -97,21 +99,27 @@ export function outcomeOf(plan, e) {
 /**
  * The eligibility ledger. Every input episode appears exactly once: either
  * excluded (with reason) or eligible (with outcome class). Duplicate receipts
- * (same evidence ref as an earlier episode) are excluded, never double counted.
+ * (any receipt ref already seen on an earlier episode, compared without case or
+ * surrounding space) are excluded, never double counted. The same id twice with
+ * the same content is a re-delivery and is excluded; with different content the
+ * input contradicts itself and is refused.
  */
 export function buildLedger(plan, episodes) {
   const rows = [];
-  const seenReceipts = new Map();
+  const seenReceipts = new Map(), seenIds = new Map();
   for (const e of [...episodes].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
-    const receipt = (e.evidence || []).find((x) => x.kind === 'receipt')?.ref;
-    let reason = eligibilityReason(plan, e);
-    if (!reason && receipt && seenReceipts.has(receipt)) reason = 'duplicate_receipt';
+    const content = contentHash(e);
+    if (seenIds.has(e.id) && seenIds.get(e.id) !== content) throw new RangeError(`episode ${e.id} appears twice with different content`);
+    const receipts = (e.evidence || []).filter((x) => x.kind === 'receipt' && typeof x.ref === 'string').map((x) => x.ref.trim().toLowerCase());
+    let reason = seenIds.has(e.id) ? 'duplicate_id' : eligibilityReason(plan, e);
+    seenIds.set(e.id, content);
+    if (!reason && receipts.some((r) => seenReceipts.has(r))) reason = 'duplicate_receipt';
     // A missing status is retained as eligible with an unknown outcome (#748):
     // only a status that is present but outside the dictionary is excluded.
     if (!reason && e.status != null && !STATUSES.includes(e.status)) reason = 'unknown_status';
     if (!reason && !EVIDENCE_CLASSES.includes(e.evidence_class)) reason = 'unknown_evidence_class';
     if (reason) { rows.push({ id: e.id, eligible: false, reason, evidence_class: e.evidence_class ?? null }); continue; }
-    if (receipt) seenReceipts.set(receipt, e.id);
+    for (const r of receipts) seenReceipts.set(r, e.id);
     const horizon_end = new Date(ms(e.opened_at) + plan.horizon_days * DAY).toISOString();
     rows.push({
       id: e.id, eligible: true, status: e.status ?? 'missing', outcome: e.status == null ? 'unknown' : outcomeOf(plan, e),
@@ -155,7 +163,7 @@ const BLIND_FIELDS = Object.freeze(['id', 'event_time', 'first_known_at', 'horiz
 
 /** What one reviewer sees: evidence and times only. No prediction, score, outcome or other reviewer. */
 export function blindPacket(ledger, sample, reviewer) {
-  const byId = new Map(ledger.rows.map((r) => [r.id, r]));
+  const byId = new Map(ledger.rows.filter((r) => r.eligible).map((r) => [r.id, r]));
   return {
     reviewer,
     sample_digest: sample.digest,
@@ -230,6 +238,12 @@ export function descriptiveBounds(balance) {
   return { low: balance.event / n, high: (balance.event + balance.unknown) / n, n };
 }
 
+/** When the earliest eligible episode opened. Rows carry the horizon end, so the opening is that less the horizon. */
+function firstOpening(plan, ledger) {
+  const opened = ledger.rows.filter((r) => r.eligible).map((r) => ms(r.horizon_end) - plan.horizon_days * DAY);
+  return opened.length ? new Date(Math.min(...opened)).toISOString() : plan.data_end;
+}
+
 /**
  * The published cohort report. Below the registered support rule it returns
  * descriptive bounds and a blocked calibration decision, never a rate.
@@ -252,22 +266,25 @@ export function cohortReport(plan, ledger, adjudication, { sealed = null } = {})
   // Reviewer finals must agree with the ledger they adjudicate (#899 review):
   // a final label that differs from the row's outcome, or names a row that is
   // not eligible, means the counts below do not reflect the adjudication.
-  const rowById = new Map(ledger.rows.map((r) => [r.id, r]));
+  const rowById = new Map(ledger.rows.filter((r) => r.eligible).map((r) => [r.id, r]));
   const unreconciled = Object.entries(adjudication?.final ?? {})
     .filter(([id, label]) => { const r = rowById.get(id); return !r || !r.eligible || r.outcome !== label; })
     .map(([id, label]) => ({ id, final: label, ledger: rowById.get(id)?.eligible ? rowById.get(id).outcome : 'not_eligible' }))
     .sort((x, y) => (x.id < y.id ? -1 : 1));
   const supported = indep >= minEv && adjudication?.status === 'adjudicated' && unreconciled.length === 0 && !plan_changed && adjudicated_early.length === 0 && !!sealed;
-  const cell = calibrationCell({ events: indep, subjects_at_risk: ledger.balance.event + ledger.balance.non_event, horizon: `P${plan.horizon_days}D`, min_events: minEv });
+  const cell = calibrationCell({ events: indep, subjects_at_risk: ledger.balance.event + ledger.balance.non_event, horizon: `P${plan.horizon_days}D`, min_events: minEv,
+    data_range: { start: firstOpening(plan, ledger), end: plan.data_end } });
   // `eligible_for_review` opens a review; it does not publish a rate. The
   // probability stays withheld until that review is approved (#899 review).
-  const reviewCell = { status: cell.status, horizon: cell.horizon, counts: cell.counts, probability: null, probability_withheld: 'pending_calibration_review' };
+  const reviewCell = { status: cell.status, horizon: cell.horizon, data_range: cell.data_range, counts: cell.counts, probability: null, probability_withheld: 'pending_calibration_review' };
   // Observed-only means no synthetic and no unresolved rows (#899 review).
   const empirical = observedOnly.eligible > 0 && byClass.synthetic.eligible === 0 && byClass.unresolved.eligible === 0;
   return {
     contract: COHORT_CONTRACT_VERSION,
     outcomes_version: OUTCOMES_VERSION,
     study_id: plan.study_id,
+    // Every figure below, the descriptive bounds included, covers this range and horizon.
+    horizon: cell.horizon, data_range: cell.data_range,
     plan_hash: contentHash(plan),
     sealed_plan_hash: sealed?.plan_hash ?? null,
     registration: { sealed: !!sealed, plan_changed, adjudicated_before_registration: adjudicated_early },

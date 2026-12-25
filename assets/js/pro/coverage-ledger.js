@@ -12,7 +12,7 @@
 //     .setContext({ context, at, version })                eoa | delegated | smart_account | unknown
 //     .marketCoverage(markets)                             assessed / excluded / unknown / observed_zero + last success
 //     .summary()                                           counts and omission reasons (shared with the Pro preview)
-//     .comparable(fromIso, toIso)                          false across an execution-context change
+//     .comparable(fromIso, toIso)                          false across an execution-context change, or while it is unknown
 // ----------------------------------------------------------------------------
 
 export const LEDGER_KINDS = Object.freeze(["transfers", "first_seen", "borrowing", "repayment", "liquidation", "lp", "governance", "allowance", "execution_model"]);
@@ -52,9 +52,17 @@ export function createLedger(address, { monitored_only = true } = {}) {
       const ok = rows.filter((r) => r.result === "observed" || r.result === "observed_zero");
       if (!rows.length) return { market: m, state: "unknown", reason: "not_scanned", last_success: null };
       if (rows.some((r) => r.result === "partial") && !ok.length) return { market: m, state: "unknown", reason: "partial_scan", last_success: null };
-      const last = ok.sort((a, b) => (a.at < b.at ? 1 : -1))[0];
-      if (!last) return { market: m, state: "unknown", reason: "scan_failed", last_success: null };
-      return { market: m, state: last.result === "observed_zero" ? "observed_zero" : "assessed", last_success: last.at, interval: { from: last.from, to: last.to } };
+      if (!ok.length) return { market: m, state: "unknown", reason: "scan_failed", last_success: null };
+      // The newest complete read of each kind. Finding none of one kind (no
+      // liquidations) says nothing about another (borrowing).
+      const newest = new Map();
+      for (const r of ok) if (!newest.has(r.kind) || r.at >= newest.get(r.kind).at) newest.set(r.kind, r);
+      const found = [...newest.values()].some((r) => r.result === "observed");
+      if (!found && !newest.has("borrowing")) return { market: m, state: "unknown", reason: "borrowing_not_scanned", last_success: null };
+      const last = found ? [...newest.values()].reduce((a, r) => (r.at > a.at ? r : a)) : newest.get("borrowing");
+      const later = rows.filter((r) => !ok.includes(r) && r.at > last.at).reduce((a, r) => (!a || r.at > a.at ? r : a), null);
+      return { market: m, state: found ? "assessed" : "observed_zero", last_success: last.at, interval: { from: last.from, to: last.to },
+        ...(later ? { reason: `later_read_${later.result}` } : {}) };
     });
   }
 
@@ -74,6 +82,9 @@ export function createLedger(address, { monitored_only = true } = {}) {
   }
 
   function comparable(fromIso, toIso) {
+    const at = contexts.filter((c) => c.at <= fromIso).pop();
+    const inside = contexts.filter((c) => c.at > fromIso && c.at <= toIso);
+    if (!at || [at, ...inside].some((c) => c.context === "unknown")) return { ok: false, reason: "execution_context_unknown" };
     const changes = contexts.filter((c, i) => i > 0 && c.at > fromIso && c.at <= toIso && c.context !== contexts[i - 1].context);
     return changes.length ? { ok: false, reason: "execution_context_changed", changes } : { ok: true };
   }
