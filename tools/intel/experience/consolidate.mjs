@@ -33,6 +33,7 @@
  */
 import { createHash } from "node:crypto";
 import { adaptNotice, noticeExpired } from "./notice-adapter.mjs";
+import { sameActor as sameIdentity } from "../lib/identity.mjs";
 
 export const LESSON_SCHEMA = "intel.lesson/1";
 export const GENERATION_SCHEMA = "intel.experience-generation/1";
@@ -55,7 +56,6 @@ const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { 
 /* Revocation is read leniently (any case, spacing or kind), because missing one
  * would admit a revoked lesson; admission is read strictly. */
 const isRevocation = (a) => plain(a) && typeof a.state === "string" && a.state.trim().toLowerCase() === "revoked" && lessonIdOk(a.id);
-const sameIdentity = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 export function canonicalJson(v) {
   if (v === null || typeof v !== "object") {

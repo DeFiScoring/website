@@ -261,4 +261,13 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   check("mastery: a report that does not say how many were left out is refused", masteryFrom(forged, LEARNER).code === "report_rejected", masteryFrom(forged, LEARNER));
 }
 
+/* ---------- tasks the baseline did not have, and tasks that did not run ---------- */
+{
+  const more = cohort("cur", 2, [...C1.tasks, ...tasks("np", 80, { skill: "parsing" })]);
+  const b = run("cur-v1", C1, { version: "v1", outcome: () => "fail", started_at: "2026-12-10T00:00:00Z" });
+  const with80 = (how) => masteryFrom(compare(b, run("cur-v2", more, { version: "v2", outcome: (t) => (t.startsWith("np") ? how : passing(PASS)(t)), started_at: "2026-12-17T00:00:00Z" }), { cohorts: new Map([...COH, [more.digest, more]]) }).report, LEARNER).mastery.parsing;
+  for (const how of ["fail", "error", "skipped"]) check(`mastery: 80 new tasks that ${how === "fail" ? "fail" : how === "error" ? "error" : "are skipped"} end mastery`, with80(how).status !== "mastered" && with80(how).n === 110, with80(how));
+  check("mastery: 80 new tasks that pass keep it", with80("pass").status === "mastered" && with80("pass").k === 109);
+}
+
 suiteResult(passed, failed);

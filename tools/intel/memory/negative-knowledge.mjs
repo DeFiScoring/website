@@ -22,6 +22,7 @@
  * Contract: tools/intel/contracts/rejected-solution.v1.json.
  */
 import { createHash } from "node:crypto";
+import { sameActor as sameIdentity } from "../lib/identity.mjs";
 
 export const REJECTED_SCHEMA = "intel.rejected-solution/1";
 export const GUIDANCE_SCHEMA = "intel.guidance/1"; // provisional; INT-039 (#1107) owns approved repair patterns
@@ -79,7 +80,6 @@ export function rejectedId(r) {
 }
 /** A plain-data snapshot: accessors, prototypes and later mutation cannot reach it. */
 const snapshot = (o) => { try { return JSON.parse(JSON.stringify(o)); } catch { return null; } };
-const sameIdentity = (a, b) => typeof a === "string" && typeof b === "string" && a.trim().toLowerCase() === b.trim().toLowerCase();
 
 const TOP = ["schema", "id", "polarity", "knowledge_state", "problem", "approach", "context", "reason", "invalidation", "provenance"];
 

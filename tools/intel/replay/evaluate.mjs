@@ -44,7 +44,7 @@ const sha = (s) => createHash("sha256").update(s).digest("hex");
 
 /** Files the retrieval process may read: its own code only. No data file. */
 export function retrievalReadSet() {
-  return [path.join(HERE, "retrieve.mjs"), RUNNER, path.join(ROOT, "tools/intel/memory/negative-knowledge.mjs")];
+  return [path.join(HERE, "retrieve.mjs"), RUNNER, path.join(ROOT, "tools/intel/memory/negative-knowledge.mjs"), path.join(ROOT, "tools/intel/lib/identity.mjs")];
 }
 function spawnRetrieval(args, input, readSet = retrievalReadSet(), timeoutMs = 60000) {
   const r = spawnSync(process.execPath, ["--no-warnings", "--permission", ...readSet.map((p) => "--allow-fs-read=" + p), RUNNER, ...args],

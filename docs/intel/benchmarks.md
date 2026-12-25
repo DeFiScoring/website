@@ -210,7 +210,7 @@ the INT-051 registry.
 
 | Field | Rule |
 | --- | --- |
-| `measured` | Requires the built-in monotonic clock and collected hardware metadata. Mock, test-double, replay and unknown runtime kinds are unmeasured. |
+| `measured` | Requires the built-in monotonic clock, collected hardware metadata, the runtime kind `local-http` or `local-process`, and the sha256 digest of the model. Any other kind, however it is spelled, is unmeasured. |
 | `runtime_kind` | The adapter's self-declared `kind`. An adapter with no `kind` is `unknown` and is treated as non-mock |
 | `authorization` | The reference given for a non-mock run, otherwise null |
 | `authorization_verified` | `true` only when the caller's injected `verifyAuthorization(ref, {runtime_kind, model_id})` returned exactly `true`. No verifier, `false`, a throw or any other value: `false` |

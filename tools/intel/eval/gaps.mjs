@@ -8,11 +8,13 @@
 //   regressed_skill   an INT-067 report shows a skill's held-out tasks
 //                     significantly worse than before (per-skill signal,
 //                     marked exploratory as INT-067 does)
-//   failing_skill     a report shows a skill's held-out pass rate confidently
-//                     below target: the Wilson upper bound is under `target`,
-//                     with at least `min_n` tasks
-//   unmeasured_skill  a registered skill with fewer than `min_n` held-out
-//                     tasks in a subject's latest report: its state is unknown
+//   failing_skill     the pass rate over ALL the candidate's held-out tasks of a
+//                     skill, new ones included, is confidently below target:
+//                     the Wilson upper bound is under `target`, with at least
+//                     `min_n` scored tasks
+//   unmeasured_skill  a registered skill with fewer than `min_n` scored held-out
+//                     tasks in a subject's latest run, or too many errors: its
+//                     state is unknown
 //   missing_evidence  a registered skill with no admitted knowledge item
 //                     (candidates awaiting admission do not count)
 //   stale_knowledge   an admitted item that is older than `max_age_days`,
@@ -32,7 +34,7 @@
 // Status: provisional.
 import { createHash } from "node:crypto";
 import { utcMs } from "../lib/utc-time.mjs";
-import { REPORT_SCHEMA } from "./longitudinal.mjs";
+import { DEFAULTS as COMPARE_DEFAULTS, REPORT_SCHEMA, wilson } from "./longitudinal.mjs";
 import { checkRegistry, dependents, RISKS } from "./skills.mjs";
 
 export const CONTRACT_ID = "intel.research-gaps.v1";
@@ -40,7 +42,7 @@ export const SCHEMA = "intel.research-gaps/1";
 export const STATUS = "provisional";
 export const KINDS = Object.freeze({ regressed_skill: 4, failing_skill: 3, missing_evidence: 2, stale_knowledge: 1, unmeasured_skill: 1 });
 export const DEFAULTS = Object.freeze({ target: 0.8, min_n: 20, max_age_days: 90 });
-export const WARNING_CODES = Object.freeze(["report_rejected", "report_not_qualifying", "knowledge_rejected", "unregistered_skill"]);
+export const WARNING_CODES = Object.freeze(["report_rejected", "report_not_qualifying", "report_method_weaker", "knowledge_rejected", "unregistered_skill"]);
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x)
@@ -58,24 +60,52 @@ function skillResult(report, skill) {
   return skills && Object.hasOwn(skills, skill) ? skills[skill] : undefined;
 }
 
+const r4 = (x) => Number(x.toFixed(4));
+
+/** Every held-out result of the candidate on a skill, new tasks included. */
+function candidateTotals(report, skill) {
+  const all = report?.heldout_totals?.candidate;
+  const t = all && Object.hasOwn(all, skill) ? all[skill] : { passed: 0, scored: 0, total: 0 };
+  return { ...t, excluded: t.total - t.scored };
+}
+
 // Too many tasks that errored or were skipped: what is left does not measure the skill.
-const measuredSkill = (c, minPairs) => !!c && c.pairs >= minPairs && !(c.warnings ?? []).includes("exclusions_high");
+function measuredSkill(report, skill, minN) {
+  const t = candidateTotals(report, skill);
+  return t.scored >= minN && t.excluded / t.total <= COMPARE_DEFAULTS.max_excluded_share
+    && !(skillResult(report, skill)?.warnings ?? []).includes("exclusions_high");
+}
+
+/** Significantly worse than before: a regression, or a re-run of one version that lost more than it gained. */
+function regressed(result, minPairs) {
+  return !!result && result.pairs >= minPairs && (result.verdict === "regressed"
+    || (result.verdict === "drift_detected" && result.broken + result.passes_unscored > result.fixed));
+}
 
 function regressionFields(result) {
   return {
-    verdict: result.verdict, fixed: result.fixed, broken: result.broken,
+    verdict: result.verdict, fixed: result.fixed, broken: result.broken, passes_unscored: result.passes_unscored,
     broken_tasks: result.broken_tasks, p_two_sided: result.sign_test.p_two_sided, exploratory: true,
   };
 }
 
-function failureFields(result, target) {
-  const { k, n, ci } = result.candidate;
-  return { k, n, ci, target };
+function failureFields(totals, target) {
+  const ci = wilson(totals.passed, totals.scored);
+  return { k: totals.passed, n: totals.scored, ci: ci && ci.map(r4), target };
 }
 
-function belowTarget(result, minPairs, target) {
-  const { n, ci } = result.candidate;
-  return result.pairs >= minPairs && n >= minPairs && ci && ci[1] < target;
+function belowTarget(totals, minN, target) {
+  const ci = wilson(totals.passed, totals.scored);
+  return totals.scored >= minN && !!ci && r4(ci[1]) < target;
+}
+
+/** A report counts when both runs are measured, whatever it says about itself, and its method can see what the default one sees. */
+function reportRefusal(r) {
+  if (r.qualifying !== true || [r.baseline, r.candidate].some((x) => x?.source_kind !== "measured")) return "report_not_qualifying";
+  const o = r.options, d = COMPARE_DEFAULTS;
+  if (!isObj(o) || !(o.alpha >= d.alpha && o.alpha < 1) || !(o.min_pairs >= 1 && o.min_pairs <= d.min_pairs)
+    || !(o.max_excluded_share >= 0 && o.max_excluded_share <= d.max_excluded_share)) return "report_method_weaker";
+  return null;
 }
 
 /** True when a report's digest matches its content (INT-067 digests). */
@@ -131,20 +161,30 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   const warnings = [];
   const warn = (code, ref) => warnings.push({ code, ref });
 
-  // Latest valid report per subject (by candidate start time, then digest).
+  // Latest valid report per subject (by candidate start time, then digest), one of
+  // each kind: a re-run of the same version compares it with itself, so it cannot
+  // clear a regression against the version before.
   const latest = new Map();
   reports.forEach((r, i) => {
     const time = utcMs(r?.candidate?.started_at);
-    if (!reportDigestOk(r) || !(time <= utcMs(now)) || !isObj(r.subject) || !isObj(r.by_skill?.skills)) {
+    if (!reportDigestOk(r) || !(time <= utcMs(now)) || !isObj(r.subject) || !isObj(r.by_skill?.skills) || !isObj(r.heldout_totals?.candidate)) {
       warn("report_rejected", `reports[${i}]`);
       return;
     }
     // Otherwise a later mock report would hide a measured regression.
-    if (r.qualifying !== true) { warn("report_not_qualifying", `reports[${i}]`); return; }
-    const key = `${r.subject.kind}:${r.subject.id}`;
+    const refusal = reportRefusal(r);
+    if (refusal) { warn(refusal, `reports[${i}]`); return; }
+    const key = `${r.subject.kind}:${r.subject.id} ${r.kind}`;
     const prev = latest.get(key);
     if (!prev || time > prev.time || (time === prev.time && r.digest > prev.report.digest)) latest.set(key, { time, report: r });
   });
+  // The state of a skill comes from the newest run of either kind.
+  const newest = new Map();
+  for (const x of latest.values()) {
+    const key = `${x.report.subject.kind}:${x.report.subject.id}`, prev = newest.get(key);
+    if (!prev || x.time > prev.time || (x.time === prev.time && x.report.digest > prev.report.digest)) newest.set(key, x);
+  }
+  const current = new Set([...newest.values()].map(({ report }) => report.digest));
   const selected = [...latest.values()].map(({ report }) => report).sort((a, b) => ascending(a.digest, b.digest));
   const items = [];
   knowledge.forEach((k, i) => { if (knowledgeOk(k, utcMs(now))) items.push(k); else warn("knowledge_rejected", `knowledge[${i}]`); });
@@ -170,18 +210,22 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
       const c = skillResult(r, sk);
       const path = skillPath(sk);
       const ref = (fields) => ({ type: "report", digest: r.digest, path, ...fields });
-      if (!measuredSkill(c, opts.min_n)) {
-        add("unmeasured_skill", sk, subject, [{ type: "absence", searched: "report", digest: r.digest, path, pairs: c ? c.pairs : 0, excluded: c ? c.excluded : 0, min_n: opts.min_n }],
-          `${sk}: ${c ? c.pairs : 0} held-out pairs for ${subject}${c && c.pairs >= opts.min_n ? `, with ${c.excluded} left out` : `, fewer than ${opts.min_n}`}; its state is unknown`);
+      const t = candidateTotals(r, sk);
+      if (regressed(c, opts.min_n)) {
+        const errors = c.passes_unscored ? `, ${c.passes_unscored} passed before and now have no result` : "";
+        add("regressed_skill", sk, subject, [ref(regressionFields(c))],
+          `${sk}: ${c.broken} held-out tasks broken and ${c.fixed} fixed for ${subject}${errors} (p ${c.sign_test.p_two_sided}, exploratory)`);
+      }
+      if (!current.has(r.digest)) continue;
+      if (!measuredSkill(r, sk, opts.min_n)) {
+        add("unmeasured_skill", sk, subject, [{ type: "absence", searched: "report", digest: r.digest, path, scored: t.scored, excluded: t.excluded, min_n: opts.min_n }],
+          `${sk}: ${t.scored} held-out results for ${subject}${t.scored >= opts.min_n ? `, with ${t.excluded} left out` : `, fewer than ${opts.min_n}`}; its state is unknown`);
         continue;
       }
-      if (c.verdict === "regressed") {
-        add("regressed_skill", sk, subject, [ref(regressionFields(c))],
-          `${sk}: ${c.broken} held-out tasks broken and ${c.fixed} fixed for ${subject} (p ${c.sign_test.p_two_sided}, exploratory)`);
-      }
-      if (belowTarget(c, opts.min_n, opts.target)) {
-        add("failing_skill", sk, subject, [ref(failureFields(c, opts.target))],
-          `${sk}: ${c.candidate.k}/${c.candidate.n} held-out tasks pass for ${subject}; the 95% upper bound ${c.candidate.ci[1]} is below the target ${opts.target}`);
+      if (belowTarget(t, opts.min_n, opts.target)) {
+        const f = failureFields(t, opts.target);
+        add("failing_skill", sk, subject, [ref(f)],
+          `${sk}: ${f.k}/${f.n} held-out tasks pass for ${subject}; the 95% upper bound ${f.ci[1]} is below the target ${opts.target}`);
       }
     }
   }
@@ -244,20 +288,20 @@ export function checkCitations(result, { reports = [], knowledge = [], resolveSo
       if (canon(e) !== canon(expected)) problem("knowledge_evidence_differs");
     } else if (g.kind === "unmeasured_skill" && e.type === "absence" && e.searched === "report") {
       const r = byDigest.get(e.digest);
-      const pairs = skillResult(r, g.skill)?.pairs ?? 0;
+      const t = candidateTotals(r, g.skill);
       if (!r || e.path !== skillPath(g.skill) || g.subject !== subjectOf(r) || e.min_n !== min_n
-          || e.pairs !== pairs || e.excluded !== (skillResult(r, g.skill)?.excluded ?? 0) || measuredSkill(skillResult(r, g.skill), min_n)) problem("absence_false");
+          || e.scored !== t.scored || e.excluded !== t.excluded || measuredSkill(r, g.skill, min_n)) problem("absence_false");
     } else if (["regressed_skill", "failing_skill"].includes(g.kind) && e.type === "report") {
       const r = byDigest.get(e.digest);
-      const c = skillResult(r, g.skill);
-      if (!c || r.qualifying !== true || e.path !== skillPath(g.skill) || g.subject !== subjectOf(r)) { problem("report_not_in_inputs"); continue; }
+      const c = skillResult(r, g.skill), t = candidateTotals(r, g.skill);
       const regression = g.kind === "regressed_skill";
-      if (regression ? c.pairs < min_n || c.verdict !== "regressed" : !belowTarget(c, min_n, target)) {
+      if (!r || (regression && !c) || reportRefusal(r) || e.path !== skillPath(g.skill) || g.subject !== subjectOf(r)) { problem("report_not_in_inputs"); continue; }
+      if (regression ? !regressed(c, min_n) : !belowTarget(t, min_n, target)) {
         problem("report_criterion_not_met");
         continue;
       }
       const expected = { type: "report", digest: r.digest, path: skillPath(g.skill),
-        ...(regression ? regressionFields(c) : failureFields(c, target)) };
+        ...(regression ? regressionFields(c) : failureFields(t, target)) };
       for (const key of new Set([...Object.keys(expected), ...Object.keys(e)])) {
         if (canon(expected[key]) !== canon(e[key])) problem(`value_differs:${key}`);
       }
@@ -277,7 +321,7 @@ export function describe() {
     schema: SCHEMA,
     inputs: {
       registry: "intel.skill-registry/1 (tools/intel/eval/skills.mjs)",
-      reports: "intel.longitudinal-report/1 (INT-067); digest re-checked; qualifying reports only; latest per subject by UTC instant, then digest",
+      reports: "intel.longitudinal-report/1 (INT-067); digest re-checked; measured runs and a method no weaker than the default only; latest improvement report and latest re-run per subject by UTC instant, then digest",
       knowledge: "items { id, skills, admitted, verified_at, source{kind, system, uri}|null, revision }; only admitted items count",
       resolveSource: "optional adapter (source) -> { status: resolved | pending | unknown, revision? }, shaped like INT-022 crosswalk resolve()",
       now: "caller-supplied ISO time",

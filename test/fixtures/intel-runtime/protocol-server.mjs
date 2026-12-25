@@ -69,6 +69,12 @@ const server = http.createServer((req, res) => {
       case "over-usage": return send(answer(b, { usage: { prompt_tokens: 1, completion_tokens: b.max_tokens + 1 } }));
       case "filtered": return send(choice(b, { content: "x" }, "content_filter"));
       case "repeated-key": return send(`{"model":"a",${JSON.stringify(answer(b)).slice(1)}`);
+      case "upgrade": return req.socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\n"); // left open
+      case "answer-and-error": return send(answer(b, { error: { message: secret } }));
+      case "stream-chunk": return send(answer(b, { object: "chat.completion.chunk" }));
+      case "refusal": return send(choice(b, { content: "x", refusal: "no" }));
+      case "free-text": return send(answer(b, { usage: { prompt_tokens: 1, completion_tokens: 0 } }));
+      case "half-character": return send(JSON.stringify(choice(b, { content: "@" })).replace("@", "\\ud800"));
       case "bad-utf8": { // a complete answer but for one byte that is not UTF-8
         const [a, z] = JSON.stringify(choice(b, { content: "@" })).split("@");
         return send(Buffer.concat([Buffer.from(a), Buffer.from([0xff]), Buffer.from(z)]));

@@ -15,7 +15,8 @@
 //                the patch neither verified it nor evaluated the result
 //   measurement  the comparison is recomputed here from the runs. The skill
 //                improved, the held-out set and every other skill did not
-//                regress, and both runs are measured
+//                regress, every skill measured at discovery is measured again,
+//                and both runs are measured
 //   closure      the INT-068 criterion is applied to the new report
 //   promotion    INT-064 assess() and promote() are run here on the evidence
 //
@@ -31,7 +32,8 @@ import { utcMs } from "../lib/utc-time.mjs";
 import { VERIFICATION_SCHEMA, sealVerification } from "../github/submit.mjs";
 import { assess, promote } from "../qualify/gates.mjs";
 import { SCHEMA as GAPS_SCHEMA, checkCitations, discover } from "./gaps.mjs";
-import { cohortDiff, compare, reproduce } from "./longitudinal.mjs";
+import { DEFAULTS as COMPARE_DEFAULTS, cohortDiff, compare, reproduce } from "./longitudinal.mjs";
+import { sameActor as same } from "../lib/identity.mjs";
 
 export const CONTRACT_ID = "intel.improvement-cycle.v1";
 export const SCHEMA = "intel.improvement-cycle/1";
@@ -44,7 +46,7 @@ export const CODES = Object.freeze([
   "gaps_malformed", "gaps_digest_mismatch", "gap_not_found", "gap_kind_not_measurable", "citation_false", "gap_not_reproduced", "report_not_reproduced",
   "baseline_wrong_version", "baseline_is_discovery_run", "baseline_before_discovery", "heldout_tasks_changed",
   "correction_not_verified", "correction_digest_mismatch", "verifier_not_independent", "build_unknown", "build_mismatch", "evaluator_is_author",
-  "comparison_refused", "not_an_improvement_run", "not_qualifying", "skill_not_improved", "heldout_regressed", "other_skill_regressed",
+  "comparison_refused", "not_an_improvement_run", "not_qualifying", "skill_not_improved", "heldout_regressed", "heldout_incomplete", "other_skill_regressed", "other_skill_unmeasured",
   "gap_still_open",
 ]);
 
@@ -53,7 +55,6 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && 
   ? Object.fromEntries(Object.keys(x).sort().map((key) => [key, x[key]])) : x));
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const digestOk = (o) => { const { digest, ...rest } = o; return sha(canon(rest)) === digest; };
-const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 const HEX64 = /^[0-9a-f]{64}$/;
 class Stop extends Error { constructor(code, detail = null) { super(code); this.code = code; this.detail = detail; } }
 const need = (ok, code, detail) => { if (!ok) throw new Stop(code, detail); };
@@ -181,6 +182,17 @@ function measurementStage(input, facts) {
   need(r.verdict !== "regressed", "heldout_regressed");
   const worse = Object.keys(r.by_skill.skills).filter((s) => r.by_skill.skills[s].verdict === "regressed").sort();
   need(!worse.length, "other_skill_regressed", worse.join(","));
+  // A skill that errors, or whose tasks are gone, does not read as regressed. It
+  // was measured when the gap was found, so it has to be measured again.
+  const lostTasks = r.splits.heldout.warnings.filter((w) => w !== "passes_lost");
+  need(!lostTasks.length, "heldout_incomplete", lostTasks.join(","));
+  const counts = {};
+  for (const t of cohorts.get(facts.report.candidate.cohort.digest).tasks) if (t.split === "heldout") counts[t.skill] = (counts[t.skill] ?? 0) + 1;
+  const unmeasured = Object.keys(counts).filter((s) => counts[s] >= COMPARE_DEFAULTS.min_pairs).filter((s) => {
+    const x = r.by_skill.skills[s];
+    return !x || x.verdict === "insufficient_data" || x.warnings.includes("exclusions_high");
+  }).sort();
+  need(!unmeasured.length, "other_skill_unmeasured", unmeasured.join(","));
   use(input, facts, "baseline_run", baseline.digest);
   use(input, facts, "candidate_run", candidate.digest);
   use(input, facts, "comparison", r.digest);

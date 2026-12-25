@@ -134,6 +134,29 @@ refuses("a mock result", "measurement", "not_qualifying", { candidate: R("c-v3",
 refuses("two more passes, which chance explains", "measurement", "skill_not_improved", { candidate: R("c-v3", "v3", 28, 15, 16) });
 refuses("the skill improved and another got worse", "measurement", "other_skill_regressed", { candidate: R("c-v3", "v3", 18, 29, 16) });
 refuses("the skill improved while the held-out set got worse", "measurement", "heldout_regressed", { candidate: R("c-v3", "v3", 0, 22, 16) });
+{
+  // The other skill must be measured again: errors, skips and missing tasks are not "did not regress".
+  const parsing = (outcome) => run("c-v3", C1, { version: "v3", started_at: "2026-12-16T00:00:00Z", outcome: (t) => (t.startsWith("pa") ? outcome(t) : passes(28, 29)(t)) });
+  refuses("every task of the other skill errors", "measurement", "heldout_incomplete", { candidate: parsing(() => "error") });
+  const FOUR = [...TASKS, ...tasks("qu", 300, { skill: "queries" }), ...tasks("sm", 30, { skill: "small" })], C5 = cohort("skills", 5, FOUR);
+  const reg = sealRegistry({ skills: [...REG.skills, { skill: "queries", risk: "low", prerequisites: [] }, { skill: "small", risk: "low", prerequisites: [] }] });
+  const four = new Map([[C5.digest, C5]]);
+  const R5 = (id, version, day, ca, small, more = {}) => R(id, version, 28, ca, day, { cohort: C5, outcome: (t) => (t.startsWith("sm") ? small(t) : t.startsWith("qu") ? "pass" : passes(28, ca)(t)), ...more });
+  const failing = () => "fail";
+  const d = { baseline: R5("d-v1", "v1", 10, 28, failing), candidate: R5("d-v2", "v2", 12, 12, failing) };
+  const reports = [compare(d.baseline, d.candidate, { cohorts: four }).report], gap_inputs = { registry: reg, reports, knowledge: [] };
+  const gaps = discover({ ...gap_inputs, now: "2026-12-13T00:00:00Z" }).result;
+  const ctx = { gaps, gap_id: gaps.gaps.find((g) => g.kind === "failing_skill" && g.skill === "caching").id, gap_inputs, discovery: d, cohorts: four, baseline: R5("b-v2", "v2", 14, 13, failing) };
+  check("control: four skills, one of them failing throughout", go({ ...ctx, candidate: R5("c-v3", "v3", 16, 29, failing) }).outcome === "gap_closed");
+  refuses("a failing skill turned into errors", "measurement", "other_skill_unmeasured", { ...ctx, candidate: R5("c-v3", "v3", 16, 29, () => "error") });
+  refuses("a failing skill was skipped", "measurement", "other_skill_unmeasured", { ...ctx, candidate: R5("c-v3", "v3", 16, 29, () => "skipped") });
+}
+for (const verifier of ["", "author\u2010x", "\u0430uthor-x", "author-x\u200b"]) {
+  refuses(`verifier ${JSON.stringify(verifier) ?? "missing"}`, "correction", "verifier_not_independent", { verification: reseal({ ...receipt, verifier }) });
+  refuses(`suite author ${JSON.stringify(verifier) ?? "missing"}`, "correction", "verifier_not_independent", { verification: reseal({ ...receipt, suite_author: verifier }) });
+}
+for (const bad of [undefined, { name: "verifier-y" }, ["verifier-y"]]) check(`correction: ${JSON.stringify(bad) ?? "a missing name"} is nobody`,
+  ["verifier", "suite_author"].every((k) => go({ verification: reseal({ ...receipt, [k]: bad }) }).stages.some((x) => x.stage === "correction" && x.status === "refused")));
 refuses("a result dated in the future", "closure", "malformed", { candidate: R("c-v3", "v3", 28, 29, 25) });
 refuses("a run on a task set nobody supplied", "evaluation", "comparison_refused", { candidate: R("c-v3", "v3", 28, 29, 16, { cohort: cohort("other", 1, TASKS) }) });
 refuses("part of the skill was left out as errors in the new run", "measurement", "skill_not_improved", { candidate: run("c-v3", C1, { version: "v3", started_at: "2026-12-16T00:00:00Z", outcome: (t) => (t.startsWith("ca") && Number(t.slice(3)) <= 8 ? "error" : "pass") }) });

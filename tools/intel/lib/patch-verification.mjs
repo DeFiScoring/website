@@ -5,9 +5,9 @@ import { canonical } from './bench.js';
 import { ALWAYS_EXCLUDED } from '../code/snapshot.mjs';
 import { checkPolicy, patchDigest, sealVerification, sha256 } from '../github/submit.mjs';
 import { defaultPolicy, RESULT_SCHEMA, run, validateCommand } from '../sandbox/sandbox.mjs';
+import { sameActor as sameId } from "./identity.mjs";
 
 // Case does not make another person, as in submit.mjs and gates.mjs.
-const sameId = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 export const VERIFICATION_SCHEMA = 'intel.patch-verification.v1';
 export const SUITE_SCHEMA = 'intel.patch-verification-suite.v1';
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;

@@ -214,8 +214,9 @@ check("plan linux: user mode maps root in a user namespace and keeps the capabil
 check("plan linux: an invalid mount root is refused", S.planLaunch(base(), argv, { backend: "linux-namespaces", mount_root: "rel", home: HOME }).code === "setup-failed");
 check("plan: an invalid policy is refused with its errors", (() => { const p = base(); p.network = "host"; const r = S.planLaunch(p, argv, { backend: "linux-namespaces", mount_root: "/tmp/r", home: HOME }); return r.code === "policy-invalid" && r.errors.includes("network-not-allowed"); })());
 check("plan: an invalid command is refused", S.planLaunch(base(), ["node"], { backend: "linux-namespaces", mount_root: "/tmp/r", home: HOME }).code === "command-invalid");
+check("command: a first word holding = is refused, or env would set it and run the next one", ["/usr/bin/a=b", "/work/x=1/run", "/=", "/usr/bin/true="].every((c) => S.validateCommand([c, "/usr/bin/id"]) === "command-invalid") && S.validateCommand(["/usr/bin/env", "a=b"]) === null);
 check("plan: an unknown backend is refused", S.planLaunch(base(), argv, { backend: "firejail", home: HOME }).code === "backend-unknown");
-const unquoted = S.SETUP_SCRIPT.replace(/\$\((dirname|readlink)( -f --)? "\$(dst|src|1)"\)/g, "").replace(/"[^"]*"/g, '""').match(/\$[^?#\s)]/g) || [];
+const unquoted = S.SETUP_SCRIPT.replace('"$(try_launch "$@" 2>/dev/null)"', "").replace(/\$\((dirname|readlink)( -f --)? "\$(dst|src|1)"\)/g, "").replace(/"[^"]*"/g, '""').match(/\$[^?#\s)]/g) || [];
 check("setup script: every expansion is quoted, and it never evals", !/\beval\b/.test(S.SETUP_SCRIPT) && unquoted.length === 0, unquoted);
 
 const digest = "a".repeat(64);
@@ -341,11 +342,15 @@ if (!live.available || trial.status !== "completed") {
   if (trial) check("live: an unusable namespace setup is reported as setup-failed, not run", trial.status === "setup-failed" && trial.ok === false, trial);
 } else {
   console.log(`        live: linux-namespaces (${live.mode} mode)`);
-  const before = fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("intel-sandbox-")).length;
+  // A temporary folder of its own: another suite may be running a sandbox now.
+  const tmpBefore = process.env.TMPDIR, ownTmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-canaries-"));
+  process.env.TMPDIR = ownTmp;
   const all = await C.runCanaries();
+  if (tmpBefore === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmpBefore;
   for (const x of all.results) check(`live canary ${x.id}: ${C.PROBE_EXPECT[x.id] || (x.id.startsWith("control") ? "allowed" : "denied")}`, x.ok, x);
   check("live: every canary passed", all.ok);
-  check("live: no mount folder is left behind", fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("intel-sandbox-")).length === before);
+  check("live: no mount folder is left behind", fs.readdirSync(ownTmp).length === 0, fs.readdirSync(ownTmp));
+  fs.rmdirSync(ownTmp);
 
   const host = await C.prepareHost();
   try {
@@ -411,6 +416,8 @@ if (!live.available || trial.status !== "completed") {
       const [seen, got] = JSON.parse(held.stdout || "[[],{}]");
       check("live: descriptors the caller inherited are seen", [20, 30, 200].every((fd) => seen.includes(fd)), held.stderr || seen);
       check("live: the command cannot read, list or write through them", got.status === "completed" && !got.stdout.includes("HELD-CANARY") && !got.stdout.includes("workspace") && fs.readFileSync(log, "utf8") === "", got);
+      const tight = spawnSync(process.execPath, ["--input-type=module", "-e", code.replace("S.defaultPolicy()", "Object.assign(S.defaultPolicy(), { process: { ...S.defaultPolicy().process, max_open_files: 205 } })")], { stdio: stdio.map((x, i) => (i > 2 && i < 200 ? "ignore" : i === 200 ? "pipe" : x)), encoding: "utf8", timeout: 20000 });
+      check("live: covers that would use up the command's descriptors refuse the run", JSON.parse(tight.stdout || "[[],{}]")[1].errors?.[0] === "inherited-descriptors", tight.stdout + tight.stderr);
       check("inherited descriptors: an unreadable list is not taken as none", S.inheritedDescriptors("/proc/intel-no-such") === null);
     }
     {
@@ -433,7 +440,38 @@ if (!live.available || trial.status !== "completed") {
       check("live: a workspace the command cannot enter is a failed setup, not a completed run", shut.status === "setup-failed" && shut.errors[0] === "launch", shut);
     }
     const nf = await S.run(pol(), ["/usr/bin/intel-no-such-tool"]);
-    check("live: a missing command fails without escaping", nf.status === "completed" && nf.ok === false && nf.exit_code === 127, nf);
+    check("live: a missing command is not a run", nf.status === "setup-failed" && nf.code === "command-not-started" && nf.errors[0] === "command:missing", nf);
+    {
+      // Each of these used to come back as a completed run with 126, 127 or 0.
+      const h = await C.prepareHost();
+      try {
+        const put = (name, text, mode = 0o755) => { fs.writeFileSync(path.join(h.workspace, name), text); fs.chmodSync(path.join(h.workspace, name), mode); };
+        put("plain", "#!/bin/sh\necho RAN\n", 0o644); put("no-interp", "#!/no/such/shell\n"); put("crlf", "#!/bin/sh\r\necho RAN\r\n"); put("empty", "");
+        put("text", "echo RAN\n"); put("relative", "#!sh\necho RAN\n"); put("loop", "#!/work/loop\n"); put("secret", "#!/bin/sh\necho RAN\n", 0o711);
+        put("good", "#! /bin/sh -e\necho RAN; exit 126\n"); put("nested", "#!/work/good\n");
+        fs.mkdirSync(path.join(h.workspace, "folder"));
+        const cp = C.canaryPolicy(h);
+        const root = process.getuid() === 0; // otherwise the owner runs it, and can read it
+        for (const [name, why] of [["plain", "not-executable"], ["no-interp", "missing"], ["crlf", "missing"], ["empty", "not-a-program"], ["text", "not-a-program"], ["relative", "interpreter-not-absolute"], ["loop", "interpreter-too-deep"], ["folder", "not-a-file"], ...(root ? [["secret", "not-readable"]] : [])]) {
+          const r = await S.run(cp, [`/work/${name}`]);
+          check(`live: a command that cannot start (${name}) is reported, not run`, r.status === "setup-failed" && r.code === "command-not-started" && r.errors[0] === `command:${why}` && r.stdout === "", r);
+        }
+        for (const name of ["good", "nested"]) { const r = await S.run(cp, [`/work/${name}`]); check(`live control: a script (${name}) runs, and its own 126 is its result`, r.status === "completed" && r.exit_code === 126 && r.stdout === "RAN\n", r); }
+        const one = C.canaryPolicy(h); one.process.max_processes = 1;
+        const alone = await S.run(one, ["/usr/bin/true"]);
+        check("live: the check needs no extra process", alone.status === "completed" && alone.ok, alone);
+        // Credential files below the first level, and local variants of the variable files.
+        const secret = (rel) => { fs.mkdirSync(path.dirname(path.join(h.workspace, rel)), { recursive: true }); fs.writeFileSync(path.join(h.workspace, rel), "NESTED-CANARY"); };
+        const hiddenFiles = ["pkg/api/.env", "pkg/.dev.vars", ".env.local", ".dev.vars.production", "a/b/.npmrc", "sub/.git/config", "home/.config/gcloud/creds.json", "x/.aws/credentials"];
+        const openFiles = ["pkg/.env.example", "pkg/environment.txt", "a/.config/other.json"];
+        for (const f of [...hiddenFiles, ...openFiles]) secret(f);
+        const seen = await S.run(cp, [n.node, "-e", `const fs=require("fs");console.log(JSON.stringify(${JSON.stringify([...hiddenFiles, ...openFiles])}.map((f)=>{try{return fs.readFileSync("/work/"+f,"utf8")}catch{return ""}})))`]);
+        const got = seen.status === "completed" ? JSON.parse(seen.stdout) : [];
+        check("live: nested credential files are hidden", got.length === 11 && got.slice(0, 8).every((x) => x === ""), seen);
+        check("live control: committed examples and ordinary files stay readable", got.slice(8).every((x) => x === "NESTED-CANARY"), got);
+        check("nested credential entries are listed for every backend", S.hostMasks(cp, S.credentialEntries(h.workspace, cp.filesystem.workspace_mask)).masks.some((m) => m.path === "pkg/api/.env" && m.file));
+      } finally { await h.close(); }
+    }
     const wd = await S.run(pol(), [n.node, "-e", "console.log(process.cwd())"]);
     check("live: the command starts in /work", wd.stdout.trim() === "/work");
   } finally {

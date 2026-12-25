@@ -132,6 +132,11 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("evidence: an invalid assessment clock refuses freshness checks", reject("benchmark_accuracy", B, "malformed_evidence", { now: "invalid-time" }));
   check("independence: evaluator equal to operator → evaluator_not_independent", reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: "operator-a" }), "evaluator_not_independent"));
   check("independence: changing case or padding does not make an evaluator independent", ["Operator-A", " operator-a "].every((evaluator) => reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator }), "evaluator_not_independent")));
+  // The subject under any of its names, and names that only look like someone else's.
+  const [kind, rest] = SUBJECT.includes(":") ? [SUBJECT.split(":")[0], SUBJECT.slice(SUBJECT.indexOf(":") + 1)] : ["model", SUBJECT];
+  for (const evaluator of [SUBJECT, SUBJECT.toUpperCase(), rest, rest.replace(/@.*/, ""), `${kind}:${rest.replace(/@.*/, "")}@another`, "operator\u2010a", "\u043eperator-a", "operator-a\u200b", "Evaluation Team"]) {
+    check(`independence: evaluator ${JSON.stringify(evaluator)} is refused`, reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator }), "evaluator_not_independent"));
+  }
   check("independence: an operator cannot approve an attestation under another spelling", evaluateGate(gate("licence_qualified"), ev("licence_qualified", { approved: true, approved_by: "OPERATOR-A", reference: "#1" }), { contract: ACCEPTED, subject: SUBJECT, now: NOW, datasets, operators: [] }).reason === "not_approved");
   check("independence: evaluator equal to a listed operator or the subject → evaluator_not_independent", reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: "operator-z", operator: "someone" }), "evaluator_not_independent", { operators: ["operator-a", "operator-z"] }) && reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator: SUBJECT }), "evaluator_not_independent"));
   check("held-out: missing dataset → heldout_missing", reject("benchmark_accuracy", seal({ ...B, digest: undefined, heldout: undefined }), "heldout_missing"));
@@ -158,7 +163,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
 // ---------------- INT-066 negative tests as a mandatory gate ----------------
 {
   const reportFor = (tests, overrides = {}) => negativeReport({ subject: SUBJECT, produced_at: NOW, tests, ...overrides });
-  const withReport = (report) => run({ ...PASSING, negative_tests: ev("negative_tests", { report }) });
+  const withReport = (report) => run({ ...PASSING, negative_tests: ev("negative_tests", { measured_at: NOW, report }) });
   const verdict = (report) => g(withReport(report), "negative_tests");
   const first = mandatoryTests[0];
   const second = mandatoryTests[1];

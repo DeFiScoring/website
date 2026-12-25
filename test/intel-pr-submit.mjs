@@ -50,7 +50,7 @@ function request(base_sha, over = {}) {
   const r = { repository: REPO, base: "main", base_sha, head: "intel/fix-fee-rounding", files: [{ path: "src/fee.js", content: "export const fee = (x) => Math.floor(x);\n" }, { path: "README.md", content: null }], title: "Fix fee rounding", body: "Synthetic change for the INT-065 suite.", ...over };
   return { ...r, patch_digest: over.patch_digest ?? patchDigest(r) };
 }
-const verify = (req, over = {}) => sealVerification({ schema: VERIFICATION_SCHEMA, status: "passed", engine: "linux-namespaces", submitter: SUBMITTER, base_sha: req.base_sha, patch_digest: req.patch_digest, verified: true, verifier: "verifier-int063", verified_at: NOW, ...over });
+const verify = (req, over = {}) => sealVerification({ schema: VERIFICATION_SCHEMA, status: "passed", engine: "linux-namespaces", submitter: SUBMITTER, base_sha: req.base_sha, patch_digest: req.patch_digest, verified: true, verifier: "verifier-int063", suite_author: "suite-author", verified_at: NOW, ...over });
 const approve = (req, over = {}, key = human.privateKey) => signApproval({ approval_id: over.approval_id || crypto.randomUUID(), approver: "human-reviewer", repository: req.repository, base: req.base, base_sha: req.base_sha, head: req.head, patch_digest: req.patch_digest, text_digest: textDigest(req), approved_at: "2026-12-19T11:30:00Z", expires_at: "2026-12-19T12:20:00Z", ...over }, key);
 
 function attempt(over = {}) {

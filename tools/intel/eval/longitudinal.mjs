@@ -10,6 +10,11 @@
 //                   skill: pass rates with Wilson 95% intervals, the tasks
 //                   fixed and broken, and an exact two-sided sign test on the
 //                   discordant pairs
+//   lost passes     a baseline pass the candidate errored on, skipped or no
+//                   longer has cannot help: `improved` must hold with them
+//                   counted as broken
+//   totals          each run's held-out results per skill, new tasks included,
+//                   so a candidate that fails the new tasks does not look good
 //   kind            `improvement` when the subject version differs, `drift`
 //                   when it is the same version re-run (a change then means
 //                   non-determinism or an environment change, not progress)
@@ -59,6 +64,7 @@ const ACTOR = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const r4 = (x) => (x === null ? null : Number(x.toFixed(4)));
 const r6 = (x) => Number(x.toPrecision(6));
+const matches = (re, x) => typeof x === "string" && re.test(x); // an array of one string would pass re.test() alone
 const isScored = (outcome) => outcome === "pass" || outcome === "fail";
 const ascending = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -94,10 +100,10 @@ export function sealCohort(c) { const x = cohortContent(c); return { ...x, diges
 
 /** Checks a cohort. Returns { ok, code }. */
 export function checkCohort(c) {
-  if (!exactKeys(c, ["schema", "cohort", "version", "tasks", "digest"]) || c.schema !== COHORT_SCHEMA || !SLUG.test(c.cohort)
+  if (!exactKeys(c, ["schema", "cohort", "version", "tasks", "digest"]) || c.schema !== COHORT_SCHEMA || !matches(SLUG, c.cohort)
     || !Number.isInteger(c.version) || c.version < 1 || !Array.isArray(c.tasks) || !c.tasks.length || c.tasks.length > 100_000) return { ok: false, code: "cohort_malformed" };
   for (const t of c.tasks) {
-    if (!exactKeys(t, ["task", "digest", "skill", "split"]) || !SLUG.test(t.task) || !HEX64.test(t.digest) || !SLUG.test(t.skill) || !SPLITS.includes(t.split)) return { ok: false, code: "cohort_malformed" };
+    if (!exactKeys(t, ["task", "digest", "skill", "split"]) || !matches(SLUG, t.task) || !matches(HEX64, t.digest) || !matches(SLUG, t.skill) || !SPLITS.includes(t.split)) return { ok: false, code: "cohort_malformed" };
   }
   if (new Set(c.tasks.map((t) => t.task)).size !== c.tasks.length) return { ok: false, code: "cohort_duplicate_task" };
   // One content is one trial and belongs to one split. A copy under another id
@@ -126,10 +132,10 @@ export function sealRun(r) { const x = runContent({ ...r, schema: RUN_SCHEMA });
 /** Checks a run against its cohort. Returns { ok, code }. */
 export function checkRun(r, cohort) {
   const keys = ["schema", "run", "subject", "cohort", "operator", "evaluator", "source_kind", "started_at", "results", "digest"];
-  if (!exactKeys(r, keys) || r.schema !== RUN_SCHEMA || !SLUG.test(r.run) || !Number.isFinite(utcMs(r.started_at)) || !SOURCE_KINDS.includes(r.source_kind)) return { ok: false, code: "run_malformed" };
-  if (!exactKeys(r.subject, ["kind", "id", "version"]) || !["model", "specialist"].includes(r.subject.kind) || !SLUG.test(r.subject.id) || !SLUG.test(r.subject.version)) return { ok: false, code: "run_malformed" };
-  if (!exactKeys(r.cohort, ["cohort", "version", "digest"]) || !ACTOR.test(r.operator) || !ACTOR.test(r.evaluator) || !Array.isArray(r.results)) return { ok: false, code: "run_malformed" };
-  for (const x of r.results) if (!exactKeys(x, ["task", "digest", "outcome"]) || !SLUG.test(x.task) || !HEX64.test(x.digest) || !OUTCOMES.includes(x.outcome)) return { ok: false, code: "run_malformed" };
+  if (!exactKeys(r, keys) || r.schema !== RUN_SCHEMA || !matches(SLUG, r.run) || !Number.isFinite(utcMs(r.started_at)) || !SOURCE_KINDS.includes(r.source_kind)) return { ok: false, code: "run_malformed" };
+  if (!exactKeys(r.subject, ["kind", "id", "version"]) || !["model", "specialist"].includes(r.subject.kind) || !matches(SLUG, r.subject.id) || !matches(SLUG, r.subject.version)) return { ok: false, code: "run_malformed" };
+  if (!exactKeys(r.cohort, ["cohort", "version", "digest"]) || !matches(ACTOR, r.operator) || !matches(ACTOR, r.evaluator) || !Array.isArray(r.results)) return { ok: false, code: "run_malformed" };
+  for (const x of r.results) if (!exactKeys(x, ["task", "digest", "outcome"]) || !matches(SLUG, x.task) || !matches(HEX64, x.digest) || !OUTCOMES.includes(x.outcome)) return { ok: false, code: "run_malformed" };
   if (r.digest !== sha(canon(runContent(r)))) return { ok: false, code: "run_digest_mismatch" };
   if (r.evaluator.toLowerCase() === r.operator.toLowerCase() || r.evaluator.toLowerCase() === r.subject.id.toLowerCase()) return { ok: false, code: "evaluator_not_independent" };
   if (r.cohort.digest !== cohort.digest || r.cohort.cohort !== cohort.cohort || r.cohort.version !== cohort.version) return { ok: false, code: "run_cohort_mismatch" };
@@ -149,33 +155,59 @@ export function checkRun(r, cohort) {
 
 function rate(k, n) { const ci = wilson(k, n); return { k, n, rate: n ? r4(k / n) : null, ci: ci ? ci.map(r4) : null, method: "wilson-95" }; }
 
-/** Paired comparison over a list of task ids present in both runs. */
-function paired(tasks, A, B, opts, kind) {
-  let both_pass = 0, both_fail = 0, fixed = 0, broken = 0, excluded = 0;
+/**
+ * Paired comparison over a list of task ids present in both runs.
+ *
+ * Two kinds of baseline pass have no candidate score: tasks the candidate
+ * errored on or skipped (`passes_unscored`) and tasks no longer in the cohort
+ * (`dropped`, given by the caller). Left out, up to max_excluded_share of them
+ * could each turn a regression into an improvement. So a regression counts the
+ * first kind as broken, and `improved` must hold with both kinds broken.
+ */
+function paired(tasks, A, B, opts, kind, dropped = 0) {
+  let both_pass = 0, both_fail = 0, fixed = 0, broken = 0, excluded = 0, unscored = 0;
   const fixedTasks = [], brokenTasks = [];
   for (const t of tasks) {
     const a = A.get(t), b = B.get(t);
-    if (!isScored(a) || !isScored(b)) { excluded++; continue; }
+    if (!isScored(a) || !isScored(b)) { excluded++; if (a === "pass") unscored++; continue; }
     if (a === "pass" && b === "pass") both_pass++;
     else if (a === "fail" && b === "fail") both_fail++;
     else if (a === "fail") { fixed++; fixedTasks.push(t); } else { broken++; brokenTasks.push(t); }
   }
   const pairs = both_pass + both_fail + fixed + broken;
   const p = signTest(fixed, broken);
+  const worse = broken + unscored, lost = worse + dropped;
+  const down = worse > fixed && signTest(fixed, worse) <= opts.alpha;
+  const up = fixed > broken && p <= opts.alpha, upAnyway = fixed > lost && signTest(fixed, lost) <= opts.alpha;
   let verdict;
   if (pairs < opts.min_pairs) verdict = "insufficient_data";
-  else if (p <= opts.alpha) verdict = kind === "drift" ? "drift_detected" : fixed > broken ? "improved" : "regressed";
-  else verdict = kind === "drift" ? "stable" : "no_significant_change";
+  else if (kind === "drift") verdict = down || up ? "drift_detected" : "stable";
+  else verdict = down ? "regressed" : up && upAnyway ? "improved" : "no_significant_change";
   const warnings = [];
+  if (up && !upAnyway) warnings.push("passes_lost");
   if (pairs + excluded > 0 && excluded / (pairs + excluded) > opts.max_excluded_share) warnings.push("exclusions_high");
   return {
     tasks: tasks.length, pairs, excluded, both_pass, both_fail, fixed, broken,
-    fixed_tasks: fixedTasks, broken_tasks: brokenTasks,
+    fixed_tasks: fixedTasks, broken_tasks: brokenTasks, passes_unscored: unscored, passes_dropped: dropped,
     baseline: rate(both_pass + broken, pairs), candidate: rate(both_pass + fixed, pairs),
     delta: pairs ? r4((fixed - broken) / pairs) : null,
     sign_test: { discordant: fixed + broken, p_two_sided: r6(p), alpha: opts.alpha },
     verdict, warnings,
   };
+}
+
+/** Per skill, every held-out result of one run, also on tasks the other run does not have. */
+function heldoutTotals(run, cohort) {
+  const meta = new Map(cohort.tasks.map((t) => [t.task, t])), out = {};
+  for (const x of run.results) {
+    const t = meta.get(x.task);
+    if (t.split !== "heldout") continue;
+    const s = (out[t.skill] ??= { passed: 0, scored: 0, total: 0 });
+    s.total++;
+    if (isScored(x.outcome)) s.scored++;
+    if (x.outcome === "pass") s.passed++;
+  }
+  return out;
 }
 
 function naiveRate(run) {
@@ -189,7 +221,8 @@ function naiveRate(run) {
  */
 export function compare(baseline, candidate, { cohorts, ...options } = {}) {
   const opts = { ...DEFAULTS, ...options };
-  if (!(opts.alpha > 0 && opts.alpha < 1) || !Number.isInteger(opts.min_pairs) || opts.min_pairs < 1) return { ok: false, code: "run_malformed", which: "options" };
+  if (!(opts.alpha > 0 && opts.alpha < 1) || !Number.isInteger(opts.min_pairs) || opts.min_pairs < 1
+    || typeof opts.max_excluded_share !== "number" || !(opts.max_excluded_share >= 0 && opts.max_excluded_share < 1)) return { ok: false, code: "run_malformed", which: "options" };
   const get = (r) => (cohorts instanceof Map ? cohorts.get(r?.cohort?.digest) : undefined);
   for (const [which, r] of [["baseline", baseline], ["candidate", candidate]]) {
     const c = get(r);
@@ -210,15 +243,17 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
   const diff = cohortDiff(cA, cB);
   const A = new Map(baseline.results.map((x) => [x.task, x.outcome])), B = new Map(candidate.results.map((x) => [x.task, x.outcome]));
   const meta = new Map(cB.tasks.map((t) => [t.task, t]));
-  const bySplit = Object.fromEntries(SPLITS.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).split === s), A, B, opts, kind)]));
   // Tasks taken out of the held-out set leave the comparison. Taking out the
   // ones that broke turns a regression into an improvement, so say when there are many.
   const was = new Map(cA.tasks.map((t) => [t.task, t]));
+  const gone = [...diff.removed, ...diff.changed].filter((t) => A.get(t) === "pass");
+  const bySplit = Object.fromEntries(SPLITS.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).split === s), A, B, opts, kind, gone.filter((t) => was.get(t).split === s).length)]));
   const heldBefore = cA.tasks.filter((t) => t.split === "heldout").length;
   const lost = [...diff.removed, ...diff.changed].filter((t) => was.get(t).split === "heldout").length;
   if (heldBefore && lost / heldBefore > opts.max_excluded_share) bySplit.heldout.warnings.push("heldout_tasks_dropped");
   const skills = [...new Set(diff.common.map((t) => meta.get(t).skill))].sort();
-  const bySkill = Object.fromEntries(skills.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).skill === s && meta.get(t).split === "heldout"), A, B, opts, kind)]));
+  const bySkill = Object.fromEntries(skills.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).skill === s && meta.get(t).split === "heldout"), A, B, opts, kind,
+    gone.filter((t) => was.get(t).skill === s && was.get(t).split === "heldout").length)]));
   const nA = naiveRate(baseline), nB = naiveRate(candidate);
   const comparable = diff.same && diff.common.every((task) => isScored(A.get(task)) === isScored(B.get(task)));
   const naiveNote = !diff.same ? "cohorts differ; not evidence of improvement" : comparable
@@ -238,6 +273,7 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
     verdict_basis: "held-out tasks common to both cohorts with the same task digest; paired exact sign test",
     splits: bySplit,
     by_skill: { exploratory: true, note: "per-skill p-values are not corrected for multiple comparisons", skills: bySkill },
+    heldout_totals: { note: "every held-out result per skill, also on tasks only one run has; an error or skip is not scored", baseline: heldoutTotals(baseline, cA), candidate: heldoutTotals(candidate, cB) },
     naive: {
       comparable,
       baseline: nA, candidate: nB, delta: nA.n && nB.n ? r4(nB.k / nB.n - nA.k / nA.n) : null,
@@ -301,7 +337,9 @@ export function describe() {
       interval: `Wilson score, z = ${Z95} (same as INT-064)`,
       test: "exact two-sided sign test on fixed vs broken tasks",
       verdict_split: "heldout",
-      warnings: { exclusions_high: "more than max_excluded_share of the pairs errored or were skipped", heldout_tasks_dropped: "more than max_excluded_share of the baseline's held-out tasks were removed or changed" },
+      warnings: { exclusions_high: "more than max_excluded_share of the pairs errored or were skipped", heldout_tasks_dropped: "more than max_excluded_share of the baseline's held-out tasks were removed or changed", passes_lost: "an improvement that does not hold when baseline passes without a candidate score count as broken" },
+      lost_passes: "a baseline pass the candidate errored on or skipped counts towards a regression; `improved` must also hold when those and the removed or changed ones count as broken",
+      heldout_totals: "per skill, passed, scored and total over every held-out result of each run",
       naive_comparability: "equivalent cohorts and identical scored task membership",
       series_order: "UTC instant, then run ID and digest",
       kinds: { improvement: "subject versions differ", drift: "same subject version re-run" },

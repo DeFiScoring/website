@@ -47,7 +47,8 @@ export const SCORER_NAMES = Object.freeze(['exact', 'set_f1', 'citation', 'regex
 export const TRIAL_OUTCOMES = Object.freeze(['completed', 'timeout', 'runtime_error', 'output_limit_exceeded', 'malformed_output']);
 export const HELDOUT_FLAGS = Object.freeze({ split: 'heldout', may_train: false, may_index: false, may_retrieve: false });
 export const REQUEST_KEYS = Object.freeze(['max_tokens', 'model_id', 'params', 'prompt', 'signal']);
-export const NON_EVIDENCE_RUNTIME_KINDS = Object.freeze(['mock', 'test-double', 'replay']);
+/** The runtime kinds that can hold a model. Any other label, however spelled, is not a measured run. */
+export const EVIDENCE_RUNTIME_KINDS = Object.freeze(['local-http', 'local-process']);
 export const HARDWARE_FIELDS = Object.freeze(['arch', 'cpu_count', 'cpu_model', 'node_version', 'platform', 'total_memory_mb']);
 export const PROTOCOL_FIELDS = Object.freeze(['bench_version', 'max_output_bytes', 'max_prompt_bytes', 'params', 'repetitions', 'scorers', 'seed', 'settle_grace_ms', 'task_order', 'warmup_runs']);
 const ANSWER_KEYS_FORBIDDEN_IN_TASKS = ['answer', 'answers', 'expected', 'solution', 'canary', 'gold', 'label'];
@@ -470,8 +471,9 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
       bench_version: BENCH_VERSION, task_order: tasks.map((t) => t.task_id), seed: P.seed, warmup_runs: P.warmup_runs, repetitions: P.repetitions,
       params, max_prompt_bytes: P.max_prompt_bytes, max_output_bytes: P.max_output_bytes, settle_grace_ms: P.settle_grace_ms, scorers: [...SCORER_NAMES],
     };
+    // Without the digest of the weights nobody can say which model was measured.
     const measured = timing === 'monotonic' && hardware == null
-      && runtimeKind !== 'unknown' && !NON_EVIDENCE_RUNTIME_KINDS.includes(runtimeKind);
+      && EVIDENCE_RUNTIME_KINDS.includes(runtimeKind) && typeof model.digest === 'string' && /^(?:sha256:)?[0-9a-f]{64}$/.test(model.digest);
     // runtime.kind is self-declared, so it can only take eligibility away. A non-mock run got
     // here only with a verified authorization (checked before the first call).
     const eligible = measured && authorizationVerified;
@@ -507,7 +509,7 @@ export async function runBenchmark({ dataset, runtime, model, authorization = nu
         evidence_status: eligible ? 'candidate_pending_independent_review' : 'not_capability_evidence',
         notice: eligible
           ? 'Measured on an authorized non-mock runtime. Not a qualification: an independent reviewer must accept it before any registry evidence_ref may cite it.'
-          : 'NOT capability evidence. Mock, test-double, replay, unknown runtime, injected-clock or injected-hardware runs do not provide a measured result for admission.',
+          : 'NOT capability evidence. A run without a model digest, on a runtime kind that holds no model, or with an injected clock or hardware does not provide a measured result for admission.',
       },
     };
     record.result_id = `${RESULT_RECORD}:${sha256(canonical(record))}`;

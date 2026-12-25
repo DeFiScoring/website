@@ -15,6 +15,7 @@
 // refused, is appended to a hash-chained audit log.
 
 import crypto from "node:crypto";
+import { isActor, sameActor as same } from "../lib/identity.mjs";
 import { utcMs } from "../lib/utc-time.mjs";
 
 export const AUDIT_SCHEMA = "intel.pr-audit.v1";
@@ -49,8 +50,6 @@ export const sealVerification = (v) => ({ ...v, digest: sha256(canonical({ ...v,
 
 /** The digest of the title (also the commit message) and body an approver has read. */
 export const textDigest = ({ title, body }) => sha256(canonical({ title, body }));
-// The one form of an identity, as in qualify/gates.mjs: case and outer spaces do not make another person.
-const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 /** The exact bytes an approver signs. */
 export const approvalPayload = (a) => canonical({ schema: APPROVAL_SCHEMA, approval_id: a.approval_id, approver: a.approver, repository: a.repository, base: a.base, base_sha: a.base_sha, head: a.head, patch_digest: a.patch_digest, text_digest: a.text_digest, approved_at: a.approved_at, expires_at: a.expires_at });
@@ -193,9 +192,9 @@ export function submitPullRequest(request, ctx) {
   if (patchDigest(req) !== req.patch_digest) return record("refused", "patch_digest_mismatch");
   if (!verification || verification.verified !== true || verification.patch_digest !== req.patch_digest
     || verification.schema !== VERIFICATION_SCHEMA || verification.status !== "passed" || verification.engine !== "linux-namespaces"
-    || verification.base_sha !== req.base_sha || !same(verification.submitter, submitter)) return record("refused", "not_verified");
+    || verification.base_sha !== req.base_sha || !isActor(submitter) || !isActor(verification.submitter) || !same(verification.submitter, submitter)) return record("refused", "not_verified");
   if (verification.digest !== sha256(canonical({ ...verification, digest: undefined }))) return record("refused", "verification_digest_mismatch");
-  if (!verification.verifier || same(verification.verifier, submitter)) return record("refused", "verifier_not_independent");
+  if (same(verification.verifier, submitter) || same(verification.suite_author, submitter)) return record("refused", "verifier_not_independent");
   const a = checkApproval(req, approval, { ...ctx, time });
   if (a) return record("refused", a);
   // The approval is consumed before any write, so a failure below cannot be replayed.

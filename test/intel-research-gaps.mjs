@@ -9,6 +9,7 @@
  *
  * Standalone, offline: node --no-warnings test/intel-research-gaps.mjs
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -97,7 +98,7 @@ const byKey = Object.fromEntries(G.map((g) => [sig(g), g]));
 check("regressed: cites the report digest, broken tasks and p, marked exploratory",
   byKey["regressed_skill:caching"]?.evidence[0].digest === REPORT.digest && byKey["regressed_skill:caching"].evidence[0].broken === 14 && byKey["regressed_skill:caching"].evidence[0].exploratory === true, byKey["regressed_skill:caching"]);
 check("failing: 10/30 with the Wilson upper bound below 0.8", byKey["failing_skill:queries"]?.evidence[0].k === 10 && byKey["failing_skill:queries"].evidence[0].ci[1] < 0.8, byKey["failing_skill:queries"]?.evidence);
-check("unmeasured: docs cited as an absence in the report (0 pairs)", byKey["unmeasured_skill:docs"]?.evidence[0].type === "absence" && byKey["unmeasured_skill:docs"].evidence[0].pairs === 0);
+check("unmeasured: docs cited as an absence in the report (0 results)", byKey["unmeasured_skill:docs"]?.evidence[0].type === "absence" && byKey["unmeasured_skill:docs"].evidence[0].scored === 0);
 check("missing evidence: cited as a query over the knowledge set (0 admitted, 1 awaiting)",
   byKey["missing_evidence:caching"]?.evidence[0].admitted_found === 0 && byKey["missing_evidence:caching"].evidence[0].unadmitted_found === 1 && /awaiting admission/.test(byKey["missing_evidence:caching"].summary));
 check("stale: superseded source cites both revisions", byKey["stale_knowledge:parsing:k-parse-1"]?.evidence[0].reasons.join() === "source_superseded" && byKey["stale_knowledge:parsing:k-parse-1"].evidence[0].current_revision === "r2");
@@ -178,7 +179,7 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   check("uncertain: 22/30 has rate < 0.8 but Wilson upper ≥ 0.8 (fixture premise)", pc.rate < 0.8 && pc.ci[1] >= 0.8, pc);
   check("uncertain: no failing gap for parsing at 22/30", !r.gaps.some((g) => g.kind === "failing_skill" && g.skill === "parsing"), r.gaps.map(sig));
   const dg = r.gaps.find((g) => g.kind === "unmeasured_skill" && g.skill === "docs");
-  check("uncertain: docs with 10 failing tasks is unmeasured (10 < 20 pairs), not failing", dg?.evidence[0].pairs === 10 && !r.gaps.some((g) => g.kind === "failing_skill" && g.skill === "docs"), r.gaps.map(sig));
+  check("uncertain: docs with 10 failing tasks is unmeasured (10 < 20 results), not failing", dg?.evidence[0].scored === 10 && !r.gaps.some((g) => g.kind === "failing_skill" && g.skill === "docs"), r.gaps.map(sig));
   check("uncertain: citations still resolve", checkCitations(r, { reports: [rep], knowledge: [] }).ok);
 }
 
@@ -266,7 +267,38 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const errored = compare(run3("e-v1", 17, "measured", passing(V1)), run3("e-v2", 18, "measured", (t) => (t.startsWith("ca-") && Number(t.slice(3)) <= 20 ? "error" : "pass")), { cohorts: COH }).report;
   const five = discover({ ...INPUT, reports: [errored], options: { ...(INPUT.options ?? {}), min_n: 5 } });
   const g = five.result?.gaps.find((x) => x.skill === "caching" && x.kind === "unmeasured_skill");
-  check("a skill where most tasks errored is unmeasured, whatever the minimum", !!g && g.evidence[0].excluded === 20 && g.evidence[0].pairs === 10, five.result?.gaps ?? five);
+  check("a skill where most tasks errored is unmeasured, whatever the minimum", !!g && g.evidence[0].excluded === 20 && g.evidence[0].scored === 10, five.result?.gaps ?? five);
+}
+
+/* ---------- ways a report could hide a gap ---------- */
+{
+  const gapsOf = (reports) => { const r = discover({ ...INPUT, reports }); return { sigs: r.result.gaps.map(sig), codes: r.result.warnings.map((w) => w.code), r }; };
+  const reseal = (r, change) => { const c = structuredClone(r); change(c); delete c.digest; c.digest = createHash("sha256").update(canon(c)).digest("hex"); return c; };
+  const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, x[q]])) : x));
+  check("premise: a resealed report has a valid digest", reportDigestOk(reseal(REPORT, () => {})));
+  for (const [name, change, code] of [
+    ["a mock run labelled qualifying", (c) => { c.candidate.source_kind = "mock"; }, "report_not_qualifying"],
+    ["a run with no source kind", (c) => { delete c.baseline.source_kind; }, "report_not_qualifying"],
+    ["a test too strict to see a regression", (c) => { c.options.alpha = 1e-9; }, "report_method_weaker"],
+    ["a minimum no skill can reach", (c) => { c.options.min_pairs = 1000; }, "report_method_weaker"],
+    ["any share of errors allowed", (c) => { c.options.max_excluded_share = 0.9; }, "report_method_weaker"],
+    ["no options", (c) => { delete c.options; }, "report_method_weaker"],
+  ]) check(`not evidence: ${name}`, gapsOf([reseal(REPORT, change)]).codes.includes(code));
+
+  // v2 regressed against v1. v2 is then run again, twice: nothing changed between those runs.
+  const again = (id, day, list = V2) => run(id, C1, { version: "v2", outcome: passing(list), started_at: `2026-12-${day}T00:00:00Z` });
+  const rerun = compare(again("d-1", 18), again("d-2", 19), { cohorts: COH }).report;
+  check("premise: a re-run of one version is a drift report", rerun.kind === "drift" && rerun.verdict === "stable");
+  check("a re-run cannot clear the regression against the version before", gapsOf([REPORT, rerun]).sigs.includes("regressed_skill:caching"), gapsOf([REPORT, rerun]).sigs);
+  check("each gap is listed once", new Set(gapsOf([REPORT, rerun]).sigs).size === gapsOf([REPORT, rerun]).sigs.length);
+  const slipped = gapsOf([compare(again("d-1", 18, V1), again("d-2", 19, V2), { cohorts: COH }).report]);
+  check("a version that got worse with no change is a regression too", slipped.sigs.includes("regressed_skill:caching") && checkCitations(slipped.r.result, { ...INPUT, reports: [compare(again("d-1", 18, V1), again("d-2", 19, V2), { cohorts: COH }).report] }).ok, slipped.sigs);
+
+  // 80 new parsing tasks, all failing, next to 30 old ones that pass.
+  const more = cohort("skills", 2, [...C1.tasks, ...tasks("np", 80, { skill: "parsing" })]);
+  const grown = compare(base, run("n-v2", more, { version: "v2", outcome: passing(V1), started_at: "2026-12-17T00:00:00Z" }), { cohorts: new Map([...COH, [more.digest, more]]) }).report;
+  const g = gapsOf([grown]);
+  check("failures on tasks new to the cohort count", g.sigs.includes("failing_skill:parsing") && g.r.result.gaps.find((x) => sig(x) === "failing_skill:parsing").evidence[0].n === 110, g.sigs);
 }
 
 suiteResult(passed, failed);

@@ -62,7 +62,8 @@ try {
   const code = async (mode, req = base, opts) => (await runtime(mode).generate(req, opts)).error?.code ?? "accepted";
   const want = { redirect: "provider-error", error: "provider-error", busy: "provider-unavailable", "models-down": "provider-unavailable", "other-model": "provider-unavailable", html: "malformed-output", gzip: "malformed-output",
     "wrong-model": "malformed-output", "two-choices": "malformed-output", "tool-call": "malformed-output", "function-call": "malformed-output", "null-content": "malformed-output", "no-usage": "malformed-output",
-    "over-usage": "malformed-output", filtered: "malformed-output", "repeated-key": "malformed-output", "bad-utf8": "malformed-output", "cut-off": "provider-unavailable", endless: "malformed-output" };
+    "over-usage": "malformed-output", filtered: "malformed-output", "repeated-key": "malformed-output", "bad-utf8": "malformed-output", "cut-off": "provider-unavailable", endless: "malformed-output",
+    upgrade: "provider-error", "answer-and-error": "malformed-output", "stream-chunk": "malformed-output", refusal: "malformed-output", "free-text": "malformed-output", "half-character": "malformed-output" };
   for (const [mode, expected] of Object.entries(want)) { const got = await code(mode); check(`a ${mode} answer is ${expected}`, got === expected, got); }
   const s2 = await stats();
   check("a redirect is not followed", s2.counts.redirect === 2 && !s2.seen.some((x, i) => x.mode === "ok" && s2.seen[i - 1]?.mode === "redirect"), s2.counts);
@@ -93,6 +94,7 @@ try {
   const refused = ["http://127.0.0.1", "https://127.0.0.1:1", "http://127.0.0.1:1/?x=1", "http://127.0.0.1:1/#x", "http://10.0.0.1:1", "http://0.0.0.0:1", "http://localhost.example:1", "http://user:pass@127.0.0.1:1", "http://[::ffff:10.0.0.1]:1", "http://169.254.169.254:80", "unix:relative", "ftp://127.0.0.1:1", "", undefined];
   const accepted = refused.filter((e) => !(throws(() => createHttpProvider({ id: "x", endpoint: e, models })) instanceof TypeError));
   check(`${refused.length} endpoints that are not loopback, or are ambiguous, are refused when the provider is made`, accepted.length === 0, accepted);
+  check("a stated port 80 is accepted, an unstated one is not", parseEndpoint("http://127.0.0.1:80/v").port === 80 && ["http://localhost", "http://localhost/", "http://[::1]/v", "http://localhost/a:80/"].every((e) => throws(() => parseEndpoint(e))));
   check("localhost is dialled as 127.0.0.1, not looked up", parseEndpoint("http://localhost:9/v").host === "127.0.0.1" && parseEndpoint("http://[::1]:9").host === "::1");
   check("models without limits or with unknown features are refused", [undefined, [], [{ id: MODEL }], [{ ...models[0], features: ["telepathy"] }]].every((m) => throws(() => createHttpProvider({ id: "x", endpoint: at("ok"), models: m })) instanceof TypeError));
   let proxied = 0;

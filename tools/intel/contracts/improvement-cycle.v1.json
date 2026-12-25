@@ -52,7 +52,9 @@
     "not_qualifying",
     "skill_not_improved",
     "heldout_regressed",
+    "heldout_incomplete",
     "other_skill_regressed",
+    "other_skill_unmeasured",
     "gap_still_open"
   ],
   "promotion_codes": "INT-064 promote() reasons, no_qualification_evidence, qualification_malformed",

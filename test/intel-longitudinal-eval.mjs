@@ -262,6 +262,39 @@ check("no change: 3 fixed, 3 broken → `no_significant_change` (p = 1)", E?.ver
   check("run: impossible calendar timestamps are refused", checkRun(invalid, C1).code === "run_malformed");
 }
 
+/* ---------- baseline passes that have no candidate score ---------- */
+{
+  // 100 held-out tasks; the baseline passes the first 60. The candidate fixes 8
+  // failures and loses 9 passes: worse, whatever the loss is called.
+  const L = tasks("lo", 100), CL = cohort("lost", 1, L), num = (t) => Number(t.slice(3));
+  const before = run("l-a", CL, { version: "v1", outcome: (t) => (num(t) <= 60 ? "pass" : "fail") });
+  const after = (how, c = CL, lost = 9, fixed = 8) => run("l-b", c, { version: "v2", started_at: "2026-12-20T00:00:00Z",
+    outcome: (t) => (num(t) <= lost ? how : num(t) <= 60 + fixed ? "pass" : "fail") });
+  const of = (b, c = CL, options) => compare(before, b, { cohorts: new Map([[CL.digest, CL], [c.digest, c]]), ...options });
+  check("lost passes: failing them is no improvement", of(after("fail")).report.verdict === "no_significant_change");
+  for (const how of ["error", "skipped"]) {
+    const h = of(after(how)).report.splits.heldout;
+    check(`lost passes: ${how} instead of failing is no improvement either, and it says why`, h.verdict === "no_significant_change" && h.warnings.includes("passes_lost") && h.passes_unscored === 9, h);
+  }
+  const rewritten = cohort("lost", 2, L.map((t) => (num(t.task) <= 9 ? tasks("lo", 100, { rev: 1 })[num(t.task) - 1] : t))), removed = cohort("lost", 3, L.slice(9));
+  for (const [name, c] of [["rewritten", rewritten], ["removed", removed]]) {
+    const h = of(after("fail", c), c).report.splits.heldout;
+    check(`lost passes: the nine tasks ${name} → not improved`, h.verdict === "no_significant_change" && h.passes_dropped === 9 && h.warnings.includes("passes_lost"), h);
+  }
+  check("lost passes: seven errors on passing tasks and nothing fixed is a regression", of(after("error", CL, 7, 0)).report.verdict === "regressed");
+  check("lost passes: a clear improvement survives one error", of(after("error", CL, 1, 20)).report.verdict === "improved");
+  const more = cohort("lost", 4, [...L, ...tasks("nw", 80)]);
+  const added = run("l-c", more, { version: "v2", started_at: "2026-12-20T00:00:00Z", outcome: (t) => (t.startsWith("nw") ? "fail" : "pass") });
+  const T = of(added, more).report.heldout_totals;
+  check("totals: the report counts the failures on tasks only the candidate has", T.candidate.parsing.passed === 100 && T.candidate.parsing.scored === 180 && T.baseline.parsing.total === 100, T);
+  for (const x of ["0.1", null, NaN, -0.1, 1, [0.1]]) check(`options: max_excluded_share ${JSON.stringify(x)} is refused`, of(after("pass"), CL, { max_excluded_share: x }).ok === false);
+  for (const [k, v] of [["evaluator", ["eval-b"]], ["operator", ["ops-a"]], ["run", ["l-a"]], ["evaluator", "ev\u0430l-b"]]) {
+    const { digest, ...rest } = before;
+    let ok; try { ok = checkRun(sealRun({ ...rest, [k]: v }), CL).ok; } catch { ok = false; }
+    check(`run: ${k} ${JSON.stringify(v)} is refused`, ok === false);
+  }
+}
+
 /* ---------- contract and CLI ---------- */
 {
   const file = path.join(root, "tools/intel/contracts/longitudinal-eval.v1.json");
