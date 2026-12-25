@@ -1,4 +1,4 @@
-## Unreleased — Twelve browser suites now run on every pull request (#200)
+## Unreleased — Twelve browser suites now run on every pull request (#1673, #200)
 
 - A second browser job, "More browser checks", runs twelve suites that no
   workflow ran before. "Tests result", and so the required CI verdict, waits
