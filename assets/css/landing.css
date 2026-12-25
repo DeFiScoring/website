@@ -17,7 +17,10 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+/* Clears the sticky site nav (65px, 69px on a phone) for whatever the browser
+   scrolls to: a section link, a page opened with a hash, the skip link's target
+   and a control reached with the keyboard (#139). */
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 
 .ds-body {
   margin: 0;
@@ -887,6 +890,9 @@ code {
 .ds-section {
   padding: 96px 0;
   position: relative;
+  /* A linked section brings its own top padding. Its edge may go under the nav,
+     or blank space rather than the heading would follow the bar. */
+  scroll-margin-top: -56px;
 }
 .ds-section--alt {
   background:

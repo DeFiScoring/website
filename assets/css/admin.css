@@ -16,6 +16,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Clears the sticky top bar (58 to 69px) for a control reached with the keyboard. */
+html { scroll-padding-top: 88px; }
 html, body { margin: 0; padding: 0; }
 body.ds-admin {
   background: var(--ds-bg);
