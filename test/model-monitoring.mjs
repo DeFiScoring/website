@@ -16,6 +16,7 @@ import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS, CARD_HEADINGS } fr
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob } from "../worker/lib/snapshot.js";
+import { promote, publishMonitored } from "../worker/lib/model-change.js";
 import { createItem, ITEM_TYPES } from "../worker/lib/review-queue.js";
 import * as M from "../worker/lib/model-monitoring.js";
 import { recordValidation } from "../worker/lib/model-validation.js";
@@ -82,17 +83,25 @@ for (const s of ["shadow", "canary"]) await transition(db, v1, s, { actor_role: 
 }
 await M.recordVersionReview(db, REVIEW(v1), { at: T(0) });
 {
-  // This gate checks only #526; the 0065 trigger still refuses a version with no #527 validation.
   let e = null;
-  try { await transition(db, v1, "active", { actor_role: "model_owner", reason: "fixture", at: T(0), gate: GATE }); } catch (x) { e = x; }
-  check("#527: with the review but no validation record, the database refuses the edge into active", /no current independent validation/.test(String(e?.message)), e?.message);
+  try { await transition(db, v1, "active", { actor_role: "model_owner", reason: "around promote()", at: T(0), gate: GATE }); } catch (x) { e = x; }
+  check("after the cutover a direct transition to active is refused even when its gate passes", e?.code === "change_control_required" && /only through promote\(\)/.test(e.message), e?.message);
+  e = null;
+  try { await transition(db, v1, "active", { actor_role: "model_owner", reason: "a gate that always passes", at: T(0), gate: async () => [] }); } catch (x) { e = x; }
+  check("…and so is one with a gate that checks nothing; the version stays in canary", e?.code === "change_control_required" && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "canary");
+  // promote() alone is not enough: #527 needs a validation record as well.
+  e = null;
+  try { await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", at: T(0) }); } catch (x) { e = x; }
+  check("#527: with the review but no validation record, promote() is refused and the version stays in canary", /validation_missing|no current independent validation/.test(`${e?.code} ${e?.message} ${JSON.stringify(e?.detail ?? e?.reasons ?? "")}`)
+    && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "canary", e?.message);
   const hx = (c) => "sha256:" + c.repeat(64);
   await recordValidation(db, { version_id: v1, params_hash: `sha256:${db.db.prepare("SELECT params_hash h FROM model_versions WHERE version_id = ?").get(v1).h}`,
     author_ref: hx("a"), author_role: "risk_research", validator_ref: hx("b"), validator_role: "independent_validator", independence: "separate_person",
     scopes: ["conceptual_soundness", "implementation_check"], evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: hx("e") }],
     outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(0), valid_until: T(30) });
 }
-await transition(db, v1, "active", { actor_role: "model_owner", reason: "first version via readiness gate", at: T(0), gate: GATE });
+await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", at: T(0) });
+check("the first version of a class is promoted with a changelog entry", (await db.prepare("SELECT previous_version_id, changelog_json FROM model_promotions WHERE version_id = ?").bind(v1).first())?.changelog_json.includes("first version"));
 await recordGateEvent(db, CLASS, "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
 check("with a review record it becomes active", (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "active");
 {
@@ -267,10 +276,26 @@ check("no rating, band, snapshot hash or registry state changed", hashes() === b
   check("a version past review-by opens one model_card_review_due item in S14's queue (and not again)",
     r1.length === 1 && r1[0].created && !r2[0].created && queue.length === 1 && queue[0].type === "model_card_review_due" && queue[0].links.version_id === v1, [r1, r2, queue]);
   check("before review-by: no item", M.reviewDueRequests([review], T(1)).length === 0);
-  let e = null;
-  try { await M.submitReviewRequests(M.breachRequests(runs[3].ev), s14); } catch (x) { e = x.message; }
-  check("S14 gate: the queue does not list model_monitoring_breach yet, so its createItem refuses it (request open)",
-    !ITEM_TYPES.includes(M.BREACH_ITEM_TYPE) && /unknown item type/.test(String(e)), e);
+  // The review queue itself takes a breach, through the monitoring step, with its own one-open-item rule.
+  const q = [], real = M.reviewQueueSink(q, createItem, Date.parse(T(5)));
+  const out = [];
+  for (const snapshot_id of snaps) out.push(await M.monitorPublication(db, { snapshot_id, limits: LIMITS, sink: real, at: T(13) }));
+  check("the review queue lists the breach type and opens exactly one item per breached indicator and version", ITEM_TYPES.includes(M.BREACH_ITEM_TYPE) && q.length === 5 && new Set(q.map((i) => i.cause_key)).size === 5 &&
+    q.every((i) => i.type === M.BREACH_ITEM_TYPE && i.links.version_id === v1 && i.links.indicator && i.links.window && i.links.snapshot_id), q.map((i) => i.cause_key));
+  check("the monitoring step finds the model versions and features itself and gives the same figures", out.every((o, i) => o.versions.length === 1 && JSON.stringify(o.versions[0].indicators) === JSON.stringify(runs[i].ev)));
+  await M.monitorPublication(db, { snapshot_id: snaps[3], limits: LIMITS, sink: real, at: T(14) });
+  check("running it again opens nothing new", q.length === 5);
+  const none = await M.monitorPublication(db, { snapshot_id: snaps[3], sink: M.memorySink(), at: T(14) });
+  check("with no limits every value reads limit_not_set or insufficient_history, and nothing is queued", none.versions[0].items.length === 0 && none.versions[0].indicators.every((x) => ["limit_not_set", "insufficient_history"].includes(x.status)));
+  const refused = async (o) => { try { await M.monitorPublication(db, { snapshot_id: snaps[3], sink: M.memorySink(), at: T(14), ...o }); return null; } catch (x) { return x.code; } };
+  check("a missing sink, time or snapshot is refused, not skipped", (await refused({ sink: undefined })) === "review_sink_required" && (await refused({ at: undefined })) === "at_required" && (await refused({ snapshot_id: "0".repeat(64) })) === "snapshot_not_published");
+  // Publish and monitor in one step. A broken queue is reported and the snapshot stands.
+  const as_of = await ingest(5), publish = { cohort_id: COHORT, family_id: FAM, class_label: CLASS, subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor };
+  const broken = await publishMonitored(db, { publish, limits: { coverage: { min: "1.1", source: SRC } }, sink: { submit() { throw new Error("queue_down"); } }, at: T(15) });
+  check("a queue failure is returned, and the published snapshot stays current", broken.state === "published" && broken.monitoring === null && broken.monitoring_error === "queue_down" &&
+    (await db.prepare("SELECT state FROM risk_snapshots WHERE snapshot_id = ?").bind(broken.snapshot_id).first()).state === "published", broken);
+  const q2 = [], retry = await publishMonitored(db, { publish, limits: { coverage: { min: "1.1", source: SRC } }, sink: M.reviewQueueSink(q2, createItem, Date.parse(T(5))), at: T(16) });
+  check("repeating the step completes it on the same snapshot", retry.snapshot_id === broken.snapshot_id && retry.monitoring_error === null && q2.length === 1, retry);
 }
 
 // ── refused words over every output ─────────────────────────────────────────

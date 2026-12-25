@@ -33,6 +33,7 @@ A version created after the recorded governance cutover (`model_governance_cutov
 - **Legacy versions** (created before the cutover) are exempt. They get a tier and a review-by date through a reviewed, recorded back-fill script. Their values stay pending until the owner sets them.
 - **Where it is enforced:**
   - `reviewGateFor(db, gateFor(db), { cutover_at })` adds the check to `model-registry.js` `transition()` on the edge out of canary.
+  - Once the cutover is recorded, `transition()` refuses to make a gated version active (`change_control_required`), whatever gate it is given. `promote()` is then the only path, so every rule in it applies and every activation has a changelog entry, the first version of a class included. Raw SQL is not covered.
   - `model-change.js` `promote()` calls `activationMissing` once a cutover row exists in `model_governance_cutover`. With no cutover recorded the rule is not yet in force and promotion behaves as before; the owner turns it on by recording the cutover.
 - **Card template:** the template and `class-gate.js` `CARD_HEADINGS` are owned elsewhere. The new heading is requested there. Until then, this module checks the section itself.
 
@@ -76,7 +77,8 @@ A breach becomes a review-queue create request (S14, `worker/lib/review-queue.js
 - **One item per breach.** The cause is the indicator and the version, so a breach that persists over several publications stays one open item. The item names the first breached window. A rerun of the same publication creates nothing.
 - **Review-by overdue** uses the existing `model_card_review_due` type, with `cause_ref` `<version_id>@<review_by>`.
 - **Delivery:** requests go to an injected sink (`{ submit(request) → { created, item } }`). `reviewQueueSink(items, createItem, now)` wraps S14's own `createItem`, so the queue's dedupe applies.
-- **Pending type:** `model_monitoring_breach` is not in `ITEM_TYPES` yet. It is requested from S14, and until then the queue refuses it.
+- **Queue type:** `model_monitoring_breach` is in `ITEM_TYPES`. Who may act on it is the role rule passed to the queue, as for every type.
+- **The step:** `monitorPublication(db, { snapshot_id, limits, sink, at })` does all of this for every model version in a published snapshot. `publishMonitored` in `model-change.js` publishes and then runs it. A monitoring failure is returned as `monitoring_error`; the snapshot stands, and the step can be run again. No scheduled job publishes asset ratings yet, so nothing calls it in production.
 - **No automatic change:** a breach never changes a rating, band, snapshot or registry state. The test compares every snapshot hash and registry state before and after.
 
 ## Public model history (#252)
