@@ -58,11 +58,11 @@ Stable codes, in precedence order. The first that applies is the primary reason;
 | `subject_tombstoned` | Subject merged, migrated or removed | no |
 | `subject_excluded` | Subject matches a class-card exclusion (#186) | no |
 | `subject_model_mismatch` | Version does not declare this subject type or class | no |
-| `override_withholding` | Active, unexpired override withholds (#184) | no |
+| `override_withholding` | Active override withholds until its expiry has passed (#184); an expiry that cannot be read has not passed | no |
 | `class_model_not_ready` | No active, gate-passed version; thresholds unset or not yet effective; parameter document invalid | yes, if assessed |
-| `below_onboarding_threshold` | Fails a set onboarding threshold | yes, if assessed |
+| `below_onboarding_threshold` | Fails a set onboarding threshold, or the coverage, source count or history is not a number the threshold can apply to | yes, if assessed |
 | `required_dimension_insufficient` | A required dimension is missing or unusable | yes, if assessed |
-| `sources_in_conflict` | A required dimension has unresolved source conflict | yes, if assessed |
+| `sources_in_conflict` | A required dimension has unresolved source conflict, or is given twice | yes, if assessed |
 | `input_stale` | A required input is older than `max_input_age_days`, or an assessed required dimension carries no parseable `as_of` (an undated input cannot be checked, so it is never read as fresh) or one later than the decision (it could not have been an input) | yes, if assessed |
 
 ## 6. Publication states

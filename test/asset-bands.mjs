@@ -263,6 +263,17 @@ for (const [key, values] of Object.entries({ effective_from: ["TBD", "", 0, 2026
 }
 check("usable and unset thresholds are no problem", onboardingProblems(params.onboarding).length === 0 && onboardingProblems(Object.fromEntries(Object.keys(params.onboarding).map((k) => [k, null]))).length === 0 &&
   onboardingProblems({ ...params.onboarding, min_coverage: 0, min_sources: 0, min_history_days: 0, min_required_assessed: 0 }).length === 0);
+// Inputs that cannot be applied withhold: none of them may pass a comparison by being converted or by being unreadable.
+for (const expires_at of ["soon", undefined, null]) check(`a withholding override whose expiry is ${JSON.stringify(expires_at) ?? "left out"} still withholds`,
+  decide({ ...base, override: { withhold: true, reason: "x", expires_at } }, params).reasons[0] === "override_withholding");
+check("an override ends at its expiry, not before", decide({ ...base, override: { withhold: true, reason: "x", expires_at: base.now } }, params).state === "rated" &&
+  decide({ ...base, override: { withhold: true, reason: "x", expires_at: new Date(Date.parse(base.now) + 1).toISOString() } }, params).state === "withheld");
+for (const [key, values] of Object.entries({ coverage: [1.01, "1", true, NaN, Infinity, null, undefined], sources: ["5", 2.5, true, Infinity, null, undefined], history_days: ["400", true, Infinity, null, undefined] }))
+  check(`a ${key} of ${values.map(String).join(", ")} meets no threshold`, values.every((v) => { const r = decide({ ...base, [key]: v }, params); return r.overall === null && r.reasons[0] === "below_onboarding_threshold"; }));
+{
+  const twice = (a, b) => decide({ ...base, dimensions: [...base.dimensions.filter((d) => d.key !== "governance"), ...[a, b].map((severity) => ({ key: "governance", state: "assessed", severity, as_of: base.now }))] }, params);
+  check("a dimension given twice is a conflict, in either order", eq(twice(5, 95), twice(95, 5)) && twice(5, 95).overall === null && twice(5, 95).reasons[0] === "sources_in_conflict", twice(5, 95));
+}
 check("the dated base input is still rated (the date rule adds no other refusal)", decide(base, params).state === "rated");
 
 check("no fixture yields an overall rating", overallWithMissing === 0);

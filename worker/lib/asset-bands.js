@@ -318,7 +318,8 @@ export function decide(input, params) {
   // its own hard reason code (e.g. subject_model_mismatch); otherwise subject_excluded.
   if (subj.excluded_by) reasons.add(HARD_REASONS.includes(subj.exclusion_reason) ? subj.exclusion_reason : 'subject_excluded');
   const ov = input.override;
-  if (ov && ov.withhold && Date.parse(ov.expires_at) > now) reasons.add('override_withholding');
+  // Only an expiry that has passed ends it: one that cannot be read has not.
+  if (ov && ov.withhold && !(Date.parse(ov.expires_at) <= now)) reasons.add('override_withholding');
 
   const paramProblems = [...bandTableProblems(table), ...onboardingProblems(onb)];
   if (!model.gate_passed || model.state !== 'active' || unsetThresholds(onb).length || paramProblems.length ||
@@ -328,7 +329,9 @@ export function decide(input, params) {
 
   const required = params?.dimensions?.required || [];
   const optional = params?.dimensions?.optional || [];
-  const byKey = new Map((input.dimensions || []).map((d) => [d.key, d]));
+  // A dimension given twice is a conflict: the order of the list must not decide the rating.
+  const byKey = new Map();
+  for (const d of input.dimensions || []) byKey.set(d.key, byKey.has(d.key) ? { key: d.key, state: 'conflicting' } : d);
   const maxAge = onb.max_input_age_days;
 
   // Classify each declared dimension; stale/conflicting/insufficient are never assessed.
@@ -362,9 +365,9 @@ export function decide(input, params) {
     // conflicting / stale is reported under that specific code, not twice.
     const explained = reasons.has('required_dimension_insufficient') || reasons.has('sources_in_conflict') || reasons.has('input_stale');
     if ((!explained && requiredAssessed < onb.min_required_assessed) ||
-        !(input.coverage >= onb.min_coverage) ||
-        !(input.sources >= onb.min_sources) ||
-        !(input.history_days >= onb.min_history_days)) {
+        !(Number.isFinite(input.coverage) && input.coverage <= 1 && input.coverage >= onb.min_coverage) ||
+        !(Number.isInteger(input.sources) && input.sources >= onb.min_sources) ||
+        !(Number.isFinite(input.history_days) && input.history_days >= onb.min_history_days)) {
       reasons.add('below_onboarding_threshold');
     }
   }
