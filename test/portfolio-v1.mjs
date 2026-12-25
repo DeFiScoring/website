@@ -9,7 +9,10 @@ import { D1 } from "./d1.mjs";
 import { handleV1 } from "../worker/handlers/v1/index.js";
 import { handleAccountRiskV1 } from "../worker/handlers/account-risk-v1.js";
 import { handleStripeWebhook } from "../worker/handlers/billing.js";
-import { signSessionToken } from "../worker/lib/auth.js";
+import { signSessionToken, eip191Digest } from "../worker/lib/auth.js";
+import { handleAuthNonce } from "../worker/handlers/auth-siwe.js";
+import { handleWalletLink, handleWalletUnlink } from "../worker/handlers/wallets.js";
+import { handleWatchedWalletsAdd, handleWatchedWalletsDelete } from "../worker/handlers/watched-wallets.js";
 import { D1MembershipStore } from "../worker/lib/membership-store-d1.js";
 import { D1PortfolioViewStore, MAX_PENDING_JOBS } from "../worker/lib/portfolio-view-store-d1.js";
 import { D1SharedObservationStore } from "../worker/lib/shared-observation-store-d1.js";
@@ -21,6 +24,8 @@ import * as R from "../worker/lib/registry.js";
 import { mintId } from "../worker/lib/ids.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { secp256k1 } from "@noble/curves/secp256k1";
 
 const results = [];
 function check(name, cond, detail) {
@@ -495,6 +500,31 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
     VALUES ('sar_x', 'usr_a', 'portfolio', ?, 'm', 'above', 2, 1, 'active', 1, 1, 1)`, px);
   await x.join(px, "d1", "watched", 1);
   check("an edit keeps a portfolio that raises alerts in the alert lane", eq(subs(x), [["a1", 1], ["d1", 1]]) && x.all("SELECT DISTINCT lane FROM shared_observation_jobs").map((r) => r.lane).join() === "risk_alert", [subs(x), x.all("SELECT lane FROM shared_observation_jobs")]);
+}
+
+/* ---------- a wallet taken off the account and put back (#1024) ---------- */
+{
+  const w = world({ linked: ["a1"], watched: ["d1"] }), pf = await w.create();
+  const key = new Uint8Array(32).fill(7), addr = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key, false).slice(1))).toString("hex").slice(-40);
+  const env = { HEALTH_DB: w.db, SESSION_HMAC_KEY: KEY, ...ON };
+  w.run("UPDATE sessions SET created_at = ? WHERE id = 'ses_a'", Date.now());
+  const req = (path, method = "GET", body) => new Request("https://defiscoring.com" + path, { method, headers: { origin: "https://defiscoring.com", cookie: "ds_session=" + signSessionToken("ses_a", KEY) }, body: body && JSON.stringify(body) });
+  const link = async () => {
+    const { nonce, address_checksum } = await (await handleAuthNonce(req(`/api/auth/nonce?address=${addr}&intent=link`), env)).json();
+    const message = `defiscoring.com wants you to sign in with your Ethereum account:\n${address_checksum}\n\nLink this wallet to your DeFi Scoring account.\n\nURI: https://defiscoring.com\nVersion: 1\nChain ID: 1\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
+    const s = secp256k1.sign(eip191Digest(message), key);
+    return handleWalletLink(req("/api/wallets/link", "POST", { message, signature: "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16) }), env);
+  };
+  const first = await link();
+  await w.join(pf, "a1", "linked", 0); await w.join(pf, "d1", "watched", 1);
+  await w.call("POST", `/portfolios/${pf}/members`, { op: "join", chain: 1, address: addr, source: "linked" }, { v: 2 });
+  const read = () => w.all("SELECT account_id FROM shared_observation_subscriptions ORDER BY account_id").map((r) => r.account_id.split(":")[2]).join();
+  const all = [W("a1"), W("d1"), addr].sort().join(), start = read();
+  await handleWalletUnlink(req("/api/wallets/" + addr, "DELETE"), env, addr);
+  await handleWatchedWalletsDelete(req("/x", "DELETE"), env, "wd1");
+  const without = read(), again = [(await link()).status, (await handleWatchedWalletsAdd(req("/x", "POST", { wallet: W("d1") }), env)).status];
+  check("a wallet unlinked or no longer watched stops being read, and is read again once it is back on the account",
+    first.status === 200 && start === all && without === W("a1") && eq(again, [200, 200]) && read() === all, [first.status, start, without, again, read()]);
 }
 
 const failed = results.filter((x) => !x).length;

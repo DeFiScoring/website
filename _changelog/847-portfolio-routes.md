@@ -10,3 +10,4 @@
 - Fixed: changing a portfolio's wallets could start monitoring wallets that the plan was holding back, and moved that portfolio's reads out of the alert lane.
 - Fixed: when two changes to one portfolio overlapped, a wallet that had just been removed, or that the plan no longer allowed, could start being monitored again.
 - A portfolio with an active alert rule is monitored in the alert lane. Creating, pausing or deleting the rule moves it at once, and it returns to that lane after a plan hold ends.
+- A wallet that was unlinked or no longer watched, and is then added back, is monitored again in the portfolios that kept it.

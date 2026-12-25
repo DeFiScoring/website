@@ -91,6 +91,8 @@ export async function handleWatchedWalletsAdd(request, env) {
       current: n, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/",
     }, 402);
   }
+  // A wallet put back on the account may be in portfolios that paused it when it left.
+  await syncPlanMembership(env, auth.user.id);
   return json({ success: true, id, wallet, label });
 }
 
