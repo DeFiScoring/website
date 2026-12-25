@@ -16,7 +16,8 @@
 // after the valuation time is not settled cash. A rate, route or amount that
 // cannot be used gives a reason, never a number.
 // Version 4: a transfer that should have arrived by the valuation time, with no
-// receipt on record, is unknown and not spendable. Obligations funded after one
+// receipt on record, is unknown and not spendable. One not yet instructed at the
+// valuation time is conditional, also on a guaranteed route. Obligations funded after one
 // that cannot be valued name it.
 // Contract: docs/data-contracts/risk-fx-treasury.md. Exact (Q).
 // ----------------------------------------------------------------------------
@@ -194,6 +195,8 @@ function classify(leg, deadline, knownBy, asOf) {
   // Its latest credit time has passed and no receipt is on record: the bound
   // was missed or the record is behind, and neither is money to spend.
   if (Date.parse(w.latest) <= asOf) return { bucket: "unknown", reason: "receipt_overdue" };
+  // A route's guarantee covers an instruction it has received, not a planned one.
+  if (Date.parse(leg.instruction_at) > asOf) return { bucket: "conditional", reason: "not_yet_instructed" };
   return { bucket: Date.parse(w.latest) <= deadline && w.guaranteed ? "guaranteed_by_deadline" : "conditional" };
 }
 

@@ -103,7 +103,7 @@ def view(case):
             b = "conditional"
         else:
             first, last = window(leg)
-            b = "late" if first > due else "unknown" if last <= ts(at) else "guaranteed_by_deadline" if last <= due and leg["route"]["guaranteed"] else "conditional"
+            b = "late" if first > due else "unknown" if last <= ts(at) else "guaranteed_by_deadline" if last <= due and leg["route"]["guaranteed"] and ts(leg["instruction_at"]) <= ts(at) else "conditional"
         where[name] = b
         total[b] += amount
     usable = total["settled"] + total["guaranteed_by_deadline"]

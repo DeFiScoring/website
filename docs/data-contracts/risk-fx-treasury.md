@@ -27,6 +27,7 @@ No answer depends on the order of an input list. When an input cannot be used, t
 | Leg or obligation id listed twice | Counted once when the terms are the same; `conflicting_leg` or `conflicting_obligation` when they differ |
 | `credited_at` after the valuation time | Not settled. The route's window decides, or `conditional` without a route |
 | A route's latest credit time is at or before the valuation time and no receipt is on record | Bucket `unknown`, reason `receipt_overdue`. Not spendable, also on a guaranteed route. Without `restated_at`, a restated view tests this at `at` |
+| `instruction_at` after the valuation time | `conditional`, reason `not_yet_instructed`, also on a guaranteed route: a route guarantees what it was sent, not a plan. Not spendable |
 | An obligation that cannot be valued, in `shareBalance` | Takes nothing. Every later row names it in `after_unvalued`: there `used` is the most that could be funded and the shortfall the least |
 | Route bounds that are crossed, negative or fractional | Window `unknown`, reason `route_bounds_invalid` |
 | No holiday calendar, or a date past `calendar.covers` | Window `unknown`. Weekends alone are never assumed |

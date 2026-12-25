@@ -177,6 +177,15 @@ const legs = [
   const clash = [bill("x", "2026-12-20"), bill("m", "2026-12-18"), bill("x", "2026-12-17")];
   check("a bill listed with two dates counts from the earlier one, in either order", [clash, [...clash].reverse()].every((l) => { const r = share(l); return r[0].reason === "conflicting_obligation" && r[1].obligation === "m" && r[1].after_unvalued.join() === "x"; }), share(clash));
 }
+{
+  const route = { id: "r", tz: "UTC", cutoff: "15:00", credit_time: "17:00", min_bd: 0, max_bd: 1, guaranteed: true, calendar: { holidays: [] } };
+  const o = { id: "o", ccy: "USD", amount: "10", due_local: { date: "2026-03-13", time: "18:00", tz: "UTC" } };
+  const see = (at, more = {}) => obligationView(o, [{ id: "l", ccy: "USD", amount: "10", instruction_at: "2026-03-11T10:00:00Z", route }], [], { at, ...more });
+  const plan = see("2026-03-11T09:59:59Z"), sent = see("2026-03-11T10:00:00Z");
+  check("a transfer nobody has sent yet is a plan, not guaranteed money; from the moment it is sent the guarantee holds", plan.rows[0].bucket === "conditional" && plan.rows[0].reason === "not_yet_instructed" && plan.shortfall === "10" && sent.rows[0].bucket === "guaranteed_by_deadline" && sent.shortfall === "0", [plan.rows, sent.rows]);
+  const later = see("2026-03-09T00:00:00Z", { rate_view: "restated", restated_at: "2026-03-11T12:00:00Z" });
+  check("a restated view tests it at its own cutoff", later.rows[0].bucket === "guaranteed_by_deadline", later.rows);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
