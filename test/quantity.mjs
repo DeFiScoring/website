@@ -211,6 +211,11 @@ rejects("model confidence with the severity direction", { ...conf, direction: "h
 rejects("model confidence carrying a horizon", { ...conf, horizon: "P30D" }, "horizon_not_used");
 rejects("coverage without direction", { ...cov, direction: undefined }, "direction_missing_or_wrong");
 rejects("coverage carrying a horizon", { ...cov, horizon: "point_in_time" }, "horizon_not_used");
+rejects("coverage that repeats a missing input", { ...cov, value: 0.5, observed: 2, required: 4, missing: ["x", "x"] }, "coverage_missing_entry_repeated", { validatorOnly: true });
+for (const [value, observed, required, missing] of [[1, 0, 2, ["x", "y"]], [1, 1, 2, ["x"]], [0, 1, 2, ["x"]], [0, 2, 2, []], [0.9, 2, 2, []], [0.5, 0, 2, ["x", "y"]]]) {
+  rejects(`coverage ${value} with ${observed} of ${required} observed`, { ...cov, value, observed, required, missing }, "coverage_value_contradicts_counts", { validatorOnly: true });
+}
+check("a weighted coverage between the ends may differ from observed ÷ required", validateQuantity({ ...cov, value: 0.9, observed: 1, required: 2, missing: ["x"] }).ok);
 rejects("coverage whose missing list holds a non-name", { ...cov, missing: ["reserve_attestation", 7] }, "coverage_missing_entry_not_a_name");
 rejects("wallet index without direction", { ...wal, direction: undefined }, "direction_missing_or_wrong");
 rejects("wallet index with the legacy protocol direction", { ...wal, direction: "higher_is_safer" }, "direction_missing_or_wrong");

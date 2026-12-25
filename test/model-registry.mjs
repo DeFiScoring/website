@@ -299,6 +299,11 @@ check("a personal name and email as actor is refused (bad_role)",
 check("a personal name as author is refused", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "3.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 6 }), author_role: "Jane Doe" }, T0), "bad_role"));
 check("a reviewer role must also be a role name", await throwsCode(() => registerVersion(db3, { family_id: "stablecoin-risk", version: "3.0.0", class_label: "stablecoin", subject_types: ["asset"], params: classParams({ hysteresis: 6 }), author_role: "risk_research", reviewer_role: "jane@example.com" }, T0), "bad_role"));
 check("a public reason with an email is refused", await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: "ask jane@example.com", at: T0 }), "reason_contains_contact"));
+for (const [what, reason, code] of [["a key", "checked with sk_live_abcdefghijk1234567890", "reason_contains_credential"], ["an internal host", "checked on db-primary.corp", "reason_contains_internal_host"],
+  ["an address", "checked on 10.0.0.12", "reason_contains_internal_host"], ["localhost", "checked on localhost", "reason_contains_internal_host"]]) {
+  const got = await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason, at: T0 }), code);
+  check(`a public reason with ${what} is refused`, got);
+}
 check("a public reason with a link is refused", await throwsCode(() => transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: "see https://internal.example/x", at: T0 }), "reason_contains_contact"));
 check("a reason naming a version id is not mistaken for an email", (await transition(db3, s1.version_id, "shadow", { actor_role: "model_owner", reason: `fixture; replaces nothing (${s1.version_id})`, at: T0 })).to === "shadow");
 check("no transition row was written by a refused attempt", db3.db.prepare("SELECT COUNT(*) n FROM model_transitions WHERE version_id = ?").get(s1.version_id).n === 1);

@@ -24,6 +24,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
 import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
+import { containsCredential } from './evidence.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -47,6 +48,8 @@ export const LEGACY_VERSION = /^[a-z0-9][a-z0-9.-]{0,31}$/;
 export const ROLE_PATTERN = /^[a-z][a-z0-9_]{0,47}$/;
 const CONTACT_IN_TEXT = [/[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/, /\bhttps?:\/\//i];
 
+const INTERNAL_HOST = /\blocalhost\b|\b(?:[a-z0-9-]+\.)+(?:internal|local|corp|lan|intranet)\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/i;
+
 export function assertRole(role, field = 'actor_role') {
   if (typeof role !== 'string' || !ROLE_PATTERN.test(role)) throw new RegistryError('bad_role', `${field} must be a role name (${ROLE_PATTERN}), never a person`);
   return role;
@@ -54,6 +57,9 @@ export function assertRole(role, field = 'actor_role') {
 export function assertPublicReason(reason) {
   if (typeof reason !== 'string' || !reason.trim()) throw new RegistryError('actor_and_reason_required');
   if (CONTACT_IN_TEXT.some((re) => re.test(reason))) throw new RegistryError('reason_contains_contact', 'transition reasons are public: no emails or links');
+  // These texts are served unauthenticated. A person's name cannot be recognised here; the reviewer checks for that.
+  if (containsCredential(reason)) throw new RegistryError('reason_contains_credential');
+  if (INTERNAL_HOST.test(reason)) throw new RegistryError('reason_contains_internal_host');
   return reason;
 }
 

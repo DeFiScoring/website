@@ -31,7 +31,7 @@
 
 import { BANDS as WALLET_BANDS } from './score.js';
 
-export const QUANTITIES_CONTRACT_VERSION = '1.2.0';
+export const QUANTITIES_CONTRACT_VERSION = '1.3.0';
 
 /**
  * Canonical subject types (#156). worker/lib/subject.js is the source; this is
@@ -464,6 +464,11 @@ export function validateQuantity(v) {
         if (Number.isInteger(observed) && Number.isInteger(required) && missing.length !== required - observed) {
           err(errors, 'coverage_missing_list_length_mismatch', `${missing.length} != ${required - observed}`);
         }
+        if (new Set(missing).size !== missing.length) err(errors, 'coverage_missing_entry_repeated');
+        // Weights may make the value differ from observed ÷ required, but not at the ends: all observed is 1, none is 0, some is neither.
+        if (Number.isInteger(observed) && observed >= 0 && observed <= required && ((value === 1) !== (observed === required) || (value === 0) !== (observed === 0))) {
+          err(errors, 'coverage_value_contradicts_counts', `${value} with ${observed} of ${required}`);
+        }
       }
       break;
     }
@@ -625,6 +630,8 @@ const HORIZON_PATTERN = '^(point_in_time|' + ISO_DURATION.source.slice(1, -1) + 
 export const SCHEMA_VALIDATOR_ONLY = Object.freeze([
   'coverage_needs_numerator_and_denominator: coverage observed <= required',
   'coverage_missing_list_length_mismatch: coverage missing.length = required - observed',
+  'coverage_missing_entry_repeated: coverage missing names each input once',
+  'coverage_value_contradicts_counts: coverage value is 1 only when all required inputs are observed, and 0 only when none is',
 ]);
 
 /** The JSON Schema (2020-12) for one quantity value, rendered from QUANTITIES. */

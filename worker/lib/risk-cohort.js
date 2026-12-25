@@ -25,6 +25,7 @@ import { decide } from './asset-bands.js';
 import { canonicalJson, paramsHash } from './model-registry.js';
 import { lineageChain } from './lineage.js';
 import { applyOverrides, overrideExportFields } from './overrides.js';
+import { applyContradictions } from './evidence.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
 import { withholdingBasis, withholdingReason } from './snapshot.js';
 
@@ -188,6 +189,7 @@ export async function evidenceExport(db, snapshot_id, subject_type, subject_id) 
     // Overrides in force at publication (#184, #525): the stored markers, which the recompute re-applies,
     // and the marker, reason code, expiry and condition fields every export row carries.
     overrides, ...overrideExportFields({ as_of: row.as_of, overrides }),
+    ...(stored.counterevidence ? { counterevidence: stored.counterevidence } : {}),
     model: { family_id: v.family_id, version: v.version, class_label: v.class_label, card_ref: v.card_ref, params: JSON.parse(v.params_json) },
     features: chain ? chain.features.map((f) => ({ feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_id,
       // Evidence behind each value (#183): which observations, from which source, when, and why an input did not count.
@@ -255,7 +257,7 @@ export function recomputeFromExport(exp, evaluator) {
       reason: 'withheld_before_evaluation', basis: 'export_withholding', missing_inputs: [], recomputed: rec };
   }
   // A cap_dimension override in force at publication is re-applied from its marker, as reconstruct() does.
-  const dims = applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims;
+  const dims = applyContradictions(applyOverrides(evaluator(exp.model.params, exp.features), (exp.overrides || []).filter((m) => m.kind === 'cap_dimension')).dims, exp.counterevidence);
   const inputs = { ...exp.decision_inputs, dimensions: dims.map((d) => ({ key: d.key, state: d.state, severity: d.severity ?? null, as_of: d.as_of || null })) };
   const r = decide(inputs, exp.model.params);
   const rec = { state: r.state, overall: r.overall, dimensions: r.dimensions, reasons: r.reasons };

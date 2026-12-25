@@ -417,6 +417,27 @@ export function counterevidenceEffect(itemsWithState) {
   return out;
 }
 
+/**
+ * The contradictions that make a dimension `conflicting` in a publication at
+ * `as_of` (#184): the rule above, on the items recorded and the reviews made by
+ * then, so a later review never changes an earlier cut-off. One marker per
+ * dimension, in key order; empty when nothing conflicts.
+ */
+export async function contradictionsAsOf(db, subject, as_of) {
+  const by = Date.parse(as_of), known = (t) => Date.parse(t) <= by;
+  const items = (await evidenceItemsFor(db, subject)).filter((it) => known(it.recorded_at)).map((it) => ({ ...it, reviews: it.reviews.filter((r) => known(r.at)) }));
+  const effect = counterevidenceEffect(effectiveStates(items));
+  const open = new Map(items.map((it) => [it.item_id, it]));
+  return Object.keys(effect).filter((k) => effect[k].effect === "conflicting").sort()
+    .map((dimension) => ({ dimension, reason_code: effect[dimension].reason_code, item_ids: effect[dimension].contradicting_ids.filter((id) => open.get(id).material).sort() }));
+}
+
+/** Dimensions with the markers applied: an assessed one that a marker names is `conflicting` and carries no severity. */
+export function applyContradictions(dims, markers) {
+  const named = new Set((markers || []).map((m) => m.dimension));
+  return named.size ? dims.map((d) => (d.state === "assessed" && named.has(d.key) ? { ...d, state: "conflicting", severity: null } : d)) : dims;
+}
+
 /** Licence check, the same rule as the browser export: only a register entry saying "allowed" is redistributable. */
 export function redistributable(register, source_id) {
   const e = register?.sources?.[source_id];
