@@ -1,6 +1,8 @@
 // One SQLite-backed Durable Object per payer (#858). Only the isolated worker
 // binds it. The request supplies an identity and quote; the trusted binding
-// supplies current membership, policy and budget. D1 is a reporting projection.
+// supplies current membership, policy and budget. A versioned record inside the
+// object holds each member's plan, switch and hosted-AI opt-in (#1020), so a
+// withdrawal counts at once. D1 is a reporting projection.
 import { PayerLedger } from '../lib/usage-ledger.js';
 
 const toJson = (v) => JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? { $n: x.toString() } : x));
@@ -18,6 +20,7 @@ export class PayerLedgerDO {
       this.sql.exec('CREATE TABLE IF NOT EXISTS reservation_keys (key TEXT PRIMARY KEY, period TEXT NOT NULL)');
       this.sql.exec('CREATE TABLE IF NOT EXISTS effect_keys (kind TEXT, id TEXT, key TEXT NOT NULL, PRIMARY KEY (kind, id))');
       this.sql.exec('CREATE TABLE IF NOT EXISTS payer_freeze (id INTEGER PRIMARY KEY CHECK (id = 1), reason TEXT NOT NULL)');
+      this.sql.exec('CREATE TABLE IF NOT EXISTS hosted_authority (member_id TEXT NOT NULL, book_id TEXT NOT NULL, record TEXT NOT NULL, PRIMARY KEY (member_id, book_id))');
       const legacy = this.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ledger'").toArray()[0];
       if (legacy) {
         const row = this.sql.exec('SELECT snap FROM ledger WHERE id = 1').toArray()[0];
@@ -39,6 +42,27 @@ export class PayerLedgerDO {
 
   recordEffect(kind, id, key) {
     this.sql.exec('INSERT OR IGNORE INTO effect_keys VALUES (?, ?, ?)', kind, id, key);
+  }
+
+  readHostedAuthority = ({ member_id, book_id }) => {
+    const row = this.sql.exec('SELECT record FROM hosted_authority WHERE member_id = ? AND book_id = ?', member_id, book_id).toArray()[0];
+    return row ? JSON.parse(row.record) : null;
+  };
+
+  // Private server-side control operation. Reservations never carry plan,
+  // opt-in or switch values. Versions only move forward.
+  setHostedAuthority({ member_id, book_id, account_kind, policy_version, flag, hosted_opt_in, version }) {
+    if (![member_id, book_id, account_kind, policy_version].every((s) => typeof s === 'string' && s.length > 0)
+        || typeof flag !== 'boolean' || typeof hosted_opt_in !== 'boolean' || !Number.isSafeInteger(version) || version < 0) {
+      return refused('invalid_hosted_authority');
+    }
+    const next = JSON.stringify({ account_kind, policy_version, flag, hosted_opt_in, version });
+    const current = this.readHostedAuthority({ member_id, book_id });
+    if (current && version <= current.version) {
+      return next === JSON.stringify(current) ? { ok: true, replay: true } : refused('stale_hosted_authority');
+    }
+    this.sql.exec('INSERT INTO hosted_authority VALUES (?, ?, ?) ON CONFLICT(member_id, book_id) DO UPDATE SET record = excluded.record', member_id, book_id, next);
+    return { ok: true };
   }
 
   // Keep the binding private to the calling Worker. There is no public route.
@@ -63,13 +87,14 @@ export class PayerLedgerDO {
   }
 
   apply(payer, authority, op, args) {
+    if (op === 'set_hosted_authority') return this.setHostedAuthority(args);
     const { key, scope, now } = args;
-    if (!['state', 'set_ceiling', 'review_holds'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
-    if (op === 'reserve' && !scope) return refused('invalid_scope');
+    if (!['state', 'set_ceiling', 'review_holds', 'hosted_entitlement'].includes(op) && (typeof key !== 'string' || !key.trim())) return refused('invalid_key');
+    if (['reserve', 'hosted_entitlement'].includes(op) && (!scope || typeof scope !== 'object')) return refused('invalid_scope');
     const prior = key && this.sql.exec('SELECT period FROM reservation_keys WHERE key = ?', key).toArray()[0];
     if (op === 'reserve' && prior && prior.period !== scope.period) return refused('idempotency_conflict');
     const period = prior?.period ?? (op === 'reserve' ? scope.period : args.period ?? authority?.period);
-    if (['reserve', 'dispatch'].includes(op) && !authority) return refused('authority_unavailable');
+    if (['reserve', 'dispatch', 'hosted_entitlement'].includes(op) && !authority) return refused('authority_unavailable');
     if (['reserve', 'dispatch'].includes(op)) {
       const freeze = this.sql.exec('SELECT reason FROM payer_freeze WHERE id = 1').toArray()[0];
       if (freeze) return { ...refused('frozen'), reason: freeze.reason };
@@ -77,9 +102,10 @@ export class PayerLedgerDO {
     if (!periodId(period)) return refused('wrong_period');
     if (op === 'reserve' && !prior && authority.period !== period) return refused('wrong_period');
     const row = this.sql.exec('SELECT snap FROM ledger_periods WHERE period = ?', period).toArray()[0];
-    if (!row && !['reserve', 'state', 'set_ceiling'].includes(op)) return refused('no_reservation');
+    if (!row && !['reserve', 'state', 'set_ceiling', 'hosted_entitlement'].includes(op)) return refused('no_reservation');
     if (!row && authority?.period !== period) return refused('wrong_period');
-    const L = row ? PayerLedger.restore(JSON.parse(row.snap)) : new PayerLedger({ ...authority, payer_id: payer });
+    const ports = { readHostedAuthority: this.readHostedAuthority };
+    const L = row ? PayerLedger.restore(JSON.parse(row.snap), ports) : new PayerLedger({ ...authority, payer_id: payer }, ports);
     if (L.payer_id !== payer) return refused('wrong_payer');
     const effectId = op === 'settle' ? args.priced?.callback_id : op === 'refund' ? args.refund_id : op === 'adjust' ? args.adjustment_id : null;
     const effectKind = op === 'adjust' ? 'refund' : op;
@@ -89,19 +115,22 @@ export class PayerLedgerDO {
     }
     let out;
     switch (op) {
+      case 'hosted_entitlement': {
+        // A decision only: no hold, no idempotency key and nothing saved.
+        this.applyPolicy(L, authority);
+        const membership = this.membership(authority, scope);
+        if (membership?.members?.includes(scope.member_id) !== true) return refused('permission_denied');
+        if (membership.version !== scope.membership_version) return refused('stale_membership');
+        return L.hostedEntitlement(scope);
+      }
       case 'reserve': {
         if (!Number.isFinite(now)) return refused('invalid_time');
         if (!prior && authority.tariff_revision !== scope.tariff_revision) return refused('stale_tariff');
-        if (!prior && L.policy_version !== authority.policy_version) {
-          const { payer, members, books, ceilings } = authority.caps;
-          // Replace policy caps while retaining individually configured ceilings.
-          L.caps = { payer, members: { ...members }, books: { ...books }, ceilings: { ...ceilings, ...L.caps.ceilings } };
-          L.changePlan({ policy_version: authority.policy_version, tariff_multiplier: authority.tariff_multiplier ?? 1n });
-        }
+        if (!prior) this.applyPolicy(L, authority);
         if (!prior) L.invoice_capacity = authority.invoice_capacity_nano ?? authority.caps.payer;
         const membership = this.membership(authority, scope);
-        out = L.reserve({ key, now, scope: { ...scope, current_membership_version: membership?.version,
-          permission: membership?.members?.includes(scope.member_id) === true && scope.permission === true } });
+        if (!prior && membership && membership.version === scope.membership_version && membership.members?.includes(scope.member_id) !== true) return refused('permission_denied');
+        out = L.reserve({ key, now, scope: { ...scope, current_membership_version: membership?.version } });
         if (out.ok && !out.replay) this.sql.exec('INSERT INTO reservation_keys VALUES (?, ?)', key, period);
         break;
       }
@@ -150,6 +179,14 @@ export class PayerLedgerDO {
     if (L.frozen) this.sql.exec('INSERT OR IGNORE INTO payer_freeze VALUES (1, ?)', L.frozen);
     if (out.ok || L.frozen) this.save(L);
     return out;
+  }
+
+  applyPolicy(L, authority) {
+    if (L.policy_version === authority.policy_version) return;
+    const { payer, members, books, ceilings } = authority.caps;
+    // Replace policy caps while retaining individually configured ceilings.
+    L.caps = { payer, members: { ...members }, books: { ...books }, ceilings: { ...ceilings, ...L.caps.ceilings } };
+    L.changePlan({ policy_version: authority.policy_version, tariff_multiplier: authority.tariff_multiplier ?? 1n });
   }
 
   membership(authority, scope) {

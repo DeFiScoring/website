@@ -31,15 +31,18 @@ It also carries:
 | `unsupported` | No record matches **every** key field. The reason names the first mismatch: `other_network`, `other_deployment`, `other_version`, `other_configuration`, `other_asset_or_share_class`, `route_not_covered`, `holder_unsupported`, `purpose_not_covered`. Also returned when no record is in force at `at`. |
 | `withdrawn` | The record was withdrawn at or before `at`. The reason is recorded. |
 | `suspended` | A material upgrade of the same chain and deployment to another implementation, after the record took effect and at or before `at`. `detail.suspended_from` is the upgrade time. |
-| `candidate` | Something is missing (`detail.gaps`): evidence manifest, implementation evidence, known fee behaviour, a reconciled packet, a recorded review, or the review is overdue. A reinstatement additionally needs evidence collected, and a review recorded, at or after its own effective start. |
+| `suspended`, `upgrade_unresolved` | Such an upgrade whose materiality is not stated or whose date cannot be read. Only `material: false`, or a date outside the interval, leaves the use admitted. |
+| `candidate` | Something is missing (`detail.gaps`): evidence manifest, implementation evidence, known fee behaviour, a reconciled packet, a recorded review, a next review date, or the review is overdue. A reinstatement additionally needs evidence collected, and a review recorded, at or after its own effective start. |
 | `admitted` | None of the above. |
 
 `blocked_by` is separate from the verdict:
-- `endpoint_unavailable`: the data could not be read; the verdict is unchanged;
+- `endpoint_unavailable`: the data could not be read, or the caller did not state `endpoint: 'ok'` and an upgrade list (which may be empty); the verdict is unchanged;
 - `claim_unsupported`;
-- `model_unapproved`.
+- `model_unapproved`: the model is not approved, or no model was stated.
 
 A blocked or non-admitted use is `usable: false`. Its exposure is `null`: never `0`, never "safe", never borrowed from another chain.
+
+Evidence that does not state `synthetic: false` is treated as synthetic. A withdrawal whose date cannot be read withdraws the use.
 
 ## Reconciliation
 
@@ -57,6 +60,7 @@ Before 2026-12-17 (DFS-20261218-S02), a rounding of `5`, a negative fee, a missp
 
 `reconcileRedemption` keeps the six stages apart: eligibility, claim, request, entitlement, transfer and settled receipt.
 - A request with no settlement receipt is `pending`.
+- A missing or negative amount, or a receipt or request with no readable time, is `unreconciled`.
 - Otherwise: entitlement = request − fee, transfer = entitlement, receipt = transfer, and the receipt must not come before the request.
 
 ## Matrix `admission-matrix/1` (fixture)

@@ -464,10 +464,10 @@ fault = null;
   // no caller left: every INSERT goes through the wallet-score handler. Since
   // #532 (2026-12-17) it is not defined either, and no INSERT into
   // health_scores remains in the entry file.
-  const index = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
+  const index = ["worker/index.js", "worker/handlers/health-score.js"].map((f) => fs.readFileSync(path.join(root, f), "utf8")).join("\n");
   const callers = [...index.matchAll(/^.*\bpersistScore\(.*$/gm)].map((m) => m[0].trim());
-  check("the unversioned legacy writer is gone from the entry file (no definition, no caller)", callers.length === 0, callers);
-  check("the entry file has no INSERT INTO health_scores of its own", !/INSERT INTO health_scores/.test(index));
+  check("the unversioned legacy writer is gone from the entry file and the health-score handler (no definition, no caller)", callers.length === 0, callers);
+  check("neither the entry file nor the health-score handler has an INSERT INTO health_scores of its own", !/INSERT INTO health_scores/.test(index));
 }
 
 const failed = results.filter((r) => !r.ok).length;

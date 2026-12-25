@@ -27,6 +27,7 @@ import { send as sendTelegram, isConfigured as telegramConfigured } from "../lib
 import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
+import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
@@ -66,6 +67,8 @@ export function d1Meter(budget) {
     }),
   };
 }
+// A suspended account's rules are neither checked nor sent. They run again when the suspension ends.
+const NOT_SUSPENDED = "user_id IN (SELECT id FROM users WHERE suspended_at IS NULL)";
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
@@ -145,7 +148,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
       const { results } = await env.HEALTH_DB.prepare(
         `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
                 cooldown_secs, last_fired_at, last_value
-         FROM alert_rules WHERE is_active = 1 AND id > ? AND (? IS NULL OR id <= ?)
+         FROM alert_rules WHERE is_active = 1 AND ${NOT_SUSPENDED} AND id > ? AND (? IS NULL OR id <= ?)
          ORDER BY id ASC LIMIT ?`
       ).bind(String(cursor), pass.upTo, pass.upTo, pageLimit).all();
 
@@ -263,7 +266,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   let waiting = null;
   try {
     const w = await env.HEALTH_DB.prepare(
-      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND updated_at < ?"
+      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND " + NOT_SUSPENDED + " AND updated_at < ?"
     ).bind(tickStart).first();
     waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
   } catch (e) {
@@ -302,7 +305,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
     `SELECT id, kind, destination, secret FROM alert_channels
-     WHERE user_id = ? AND is_verified = 1 AND kind IN (${placeholders})`
+     WHERE user_id = ? AND ${NOT_SUSPENDED} AND is_verified = 1 AND kind IN (${placeholders})`
   ).bind(rule.user_id, ...rule.channels).all();
 
   if (!results || !results.length) {
@@ -336,7 +339,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
         // Audit-first: write a 'pending' row BEFORE the network call so a
         // worker timeout / crash mid-send still leaves a recoverable trail.
         const claim = await startDelivery(env, rule, ch, evalRes);
-        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        if (!claim.id) { if (claim.unknown) out.unknown.push(ch.id); else (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
         deliveryId = claim.id;
         delivery = await sendEmail(env, { to: ch.destination, subject, html, text });
       } else if (ch.kind === "telegram") {
@@ -346,7 +349,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
           continue;
         }
         const claim = await startDelivery(env, rule, ch, evalRes);
-        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        if (!claim.id) { if (claim.unknown) out.unknown.push(ch.id); else (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
         deliveryId = claim.id;
         delivery = await sendTelegram(env, { chatId: ch.destination, text: tgMsg });
       } else if (ch.kind === "webhook") {
@@ -364,7 +367,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
           continue;
         }
         const claim = await startDelivery(env, rule, ch, evalRes);
-        if (!claim.id) { (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
+        if (!claim.id) { if (claim.unknown) out.unknown.push(ch.id); else (claim.done ? out.skipped : out.deferred).push({ channel: ch.id, reason: claim.reason }); continue; }
         deliveryId = claim.id;
         delivery = await sendWebhook(env, {
           url: guard.url,
@@ -411,6 +414,9 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
  * { id: null, reason } with reason
  *   claim_exists        another tick (or an interrupted earlier one) holds it
  *   claim_done          an earlier tick finished it (sent or failed); no resend
+ *   outcome_unknown     an earlier tick was stopped in the middle of the send
+ *                       and its lease is over: no resend, but the cooldown
+ *                       starts, or this rule would never fire again
  *   claim_insert_failed D1 refused or failed the insert
  *   db_unavailable      no binding
  * The caller sends nothing without an id. (Before #757 a null id fell
@@ -442,12 +448,16 @@ async function startDelivery(env, rule, channel, evalRes) {
   } catch (e) {
     // Distinguish "someone holds this claim" from "the write failed": both
     // defer, but only the first is expected under overlapping ticks.
-    const held = await env.HEALTH_DB.prepare("SELECT status FROM alert_deliveries WHERE id = ?")
+    const held = await env.HEALTH_DB.prepare("SELECT status, claimed_at FROM alert_deliveries WHERE id = ?")
       .bind(id).first().catch(() => null);
     // A terminal claim (sent, failed) means this logical event already had
     // its known outcome on this channel, e.g. the cooldown write after it
     // was lost: nothing to send, and nothing left to wait for.
     if (held && (held.status === "sent" || held.status === "failed")) return { id: null, reason: "claim_done", done: true };
+    if (held && held.status === "sending" && held.claimed_at != null && now - held.claimed_at >= DEFAULT_POLICY.sending_lease_ms) {
+      await markOutcomeUnknown(env, id, "interrupted");
+      return { id: null, reason: "outcome_unknown", unknown: true };
+    }
     if (held) return { id: null, reason: "claim_exists" };
     console.warn("[cron] claim insert failed:", redactAddresses(e.message));
     return { id: null, reason: "claim_insert_failed" };
@@ -468,7 +478,7 @@ export function knownRejection(delivery) {
 async function markOutcomeUnknown(env, id, error) {
   try {
     await env.HEALTH_DB.prepare(
-      `UPDATE alert_deliveries SET error_message = ? WHERE id = ? AND status = 'sending'`
+      `UPDATE alert_deliveries SET reason = 'outcome_unknown', error_message = COALESCE(error_message, ?) WHERE id = ? AND status = 'sending'`
     ).bind(`outcome_unknown:${String(error || "").slice(0, 200)}`, id).run();
   } catch (e) {
     console.warn("[cron] could not mark outcome unknown:", redactAddresses(e.message));
