@@ -56,7 +56,7 @@ The next free migration slot is 0087.
 | #754 | On `main` | The maximum age of a rating; design frames | Owner; design |
 | #755 | On `main` | Bind the control object; put the fence on publication; one fence library instead of two | Owner; Session 03 |
 | #758 | On `main` | Policy values; measured load | Owner |
-| #759 | On `main` | Call `evaluateJourney()` in the release evidence check; an exercise with people | Session 03; owner |
+| #759 | Code done: the release report reads the journey verdict | An exercise with people; design frames | Owner; design |
 | #785 | D02 to D04 answered | The other decisions | Owner |
 | #786 | Checks done, #1630 | The 15 gate answers | Owner |
 | #787 | Local only | The Sepolia endpoint and credential | Owner |
@@ -89,7 +89,6 @@ No result here comes from a live chain, a hosted Cloudflare environment or a rea
 ## Next tasks
 
 1. Close #194 when #1577 and #1633 are on `main`.
-2. #759: call `evaluateJourney()` from the release evidence check.
-3. #755: one fence library, and the fence on publication.
-4. #790: eMode, isolation mode, stable debt and newer rounding, on fixtures.
-5. #209: D1 storage for endpoint health, then the admin section.
+2. #755: one fence library, and the fence on publication.
+3. #790: eMode, isolation mode, stable debt and newer rounding, on fixtures.
+4. #209: D1 storage for endpoint health, then the admin section.
