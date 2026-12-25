@@ -66,8 +66,8 @@ deploy refused.
 - [ ] **Give a reviewer a token**, if dead letters should be replayable: its
   SHA-256 goes in `INTEL_REVIEWER_TOKEN_HASHES` on `intel-engine`, and the
   `/review/` paths need a way in ([pipeline.md](pipeline.md)).
-- [ ] **Name who may decide**, in `INTEL_REVIEWER_GRANTS`: each person's roles or
-  duties, who granted them, and until when. At least two people are needed,
+- [ ] **Name who may decide**, in the Worker secret `INTEL_REVIEWER_GRANTS`
+  on `intel-engine`, never in the config: each person's roles or duties, who granted them, and until when. At least two people are needed,
   because nobody can approve their own submission. Nothing is granted today.
 - [ ] **Decide what happens to test names that look like credentials.** Until
   then real test records are collected but held ([collector.md](collector.md)).

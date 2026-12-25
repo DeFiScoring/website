@@ -352,6 +352,10 @@ function validState(s, channel) {
 
 // Without a start time to compare (no /proc, or a lock of an older version), a lock this old is a leftover.
 const LOCK_MAX_MS = 86400_000;
+// A lock from another container: its process numbers mean nothing here, so only its age counts.
+const FOREIGN_LOCK_MAX_MS = 3600_000;
+/** The space in which process numbers are unique (Linux), else null. */
+function processSpace() { try { return fs.readlinkSync("/proc/self/ns/pid"); } catch { return null; } }
 /** Tells two processes with one number apart: the boot and the start time (Linux), else null. */
 function processStart(pid) {
   try {
@@ -503,7 +507,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const fd = fs.openSync(lockFile, "wx", 0o600);
-        try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, start: processStart(process.pid), at: Date.now() })); } finally { fs.closeSync(fd); }
+        try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, start: processStart(process.pid), space: processSpace(), at: Date.now() })); } finally { fs.closeSync(fd); }
         return true;
       } catch (e) {
         if (e.code !== "EEXIST") return false;
@@ -527,11 +531,13 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
       // A lock with no readable owner: stale only once it is old.
       try { return Date.now() - fs.statSync(lockFile).mtimeMs < 60000; } catch { return false; }
     }
+    const younger = (ms) => Number.isFinite(h.at) && Math.abs(Date.now() - h.at) < ms;
+    if ((h.space ?? null) !== null && h.space !== processSpace()) return younger(FOREIGN_LOCK_MAX_MS);
     try { process.kill(h.pid, 0); } catch (k) { if (k.code !== "EPERM") return false; }
     // The number is in use, but after a restart it may be another program's, or this client's own.
     const start = processStart(h.pid);
     if (h.start && start) return h.start === start;
-    return Number.isFinite(h.at) && Math.abs(Date.now() - h.at) < LOCK_MAX_MS;
+    return younger(LOCK_MAX_MS);
   }
   function releaseLock() { try { fs.rmSync(lockFile, { force: true }); } catch { /* already gone */ } }
 

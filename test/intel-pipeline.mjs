@@ -27,6 +27,7 @@ import { MAX_ASSEMBLED_BYTES, STOPPED_DELAY_S, STRANDED_AFTER_S } from "../tools
 import { queueMetrics } from "../tools/intel/lib/ingest-role.mjs";
 import { r2CounterStore, r2NonceStore, receiptKey } from "../tools/intel/lib/r2-intake.mjs";
 import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
+import { d1Manifest } from "../tools/intel/lib/d1-stores.mjs";
 import { SWEEP_EVERY_S } from "../tools/intel/lib/upkeep.mjs";
 import { buildMessage, newMessageId } from "../tools/intel/lib/queue.js";
 import { provenanceId } from "../tools/intel/lib/quarantine.js";
@@ -383,6 +384,8 @@ console.log("split artifacts");
     }
     await g.deliver();
     check(`a credential in one part holds the whole artifact (${order})`, g.evidence().length === 0 && g.env.INTEL_EVIDENCE.map.size === 0 && g.effects().length === parts.length && g.effects().some((z) => z.result?.state === "held") && g.effects().every((z) => ["held", "waiting"].includes(z.result?.state)), g.effects().map((z) => [z.state, z.result]));
+    const at = sha256(bodies[1]), rows = (await d1Manifest(g.env.INTEL_DB).listHeld()).rows, marked = rows.filter((r) => r.provenance.digest !== "sha256:" + at);
+    check(`every held part names the one at fault (${order}: ${marked.length} clean part(s) held with it)`, rows.length > 0 && rows.every((r) => r.held_by === "sha256:" + at) && (order === "clean part first" || marked.length > 0), rows);
   }
 
   const big = buildIngestBatches({ state: "accepted", envelope: { trust: "trusted", artifact: { name: "intel-records" }, provenance: { repo: REPO, head_sha: HEAD, run_id: 7900, run_attempt: 2, workflow_path: ".github/workflows/ci.yml" } },

@@ -168,7 +168,8 @@ function checkBinding(text, h) {
  *   staged   the whole artifact is in the evidence bucket with a staged ei_evidence row
  *   held     it stays in quarantine for a reviewer: a credential was found in it
  *            (restricted), ingest removed one, so the bytes are not the signed
- *            ones (altered), or no valid record can carry the redaction
+ *            ones (altered), or no valid record can carry the redaction. held_by
+ *            names the batch at fault, which may be another part of the artifact
  *   waiting  other batches of the same artifact have not arrived; the last one stages it.
  *            If one of them is held as altered, the others stay waiting
  * Anything that can never succeed throws PermanentError and becomes a dead letter.
@@ -199,7 +200,7 @@ export function createProcessor({ db, evidence, quarantine, manifest, intake, no
         if (!r.ok) throw new TransientError(`quarantine: ${r.reason}`);
         b = openBatch(r.bytes, provenance);
       }
-      if (b.held) return { result: { state: "held", reason: b.held } };
+      if (b.held) return { result: { state: "held", reason: b.held, held_by: provenance.digest } };
       if (b.series !== first.series || b.part !== part) refuse("artifact: a batch differs from its recorded part");
       if ((size += b.bytes) > MAX_ASSEMBLED_BYTES * 1.25) refuse("artifact: too large to join");
       all.changed ||= b.changed;
@@ -214,7 +215,7 @@ export function createProcessor({ db, evidence, quarantine, manifest, intake, no
     const art = await ctx.readArtifact();
     const prov = art.provenance.find((p) => p.provenance_id === ctx.provenance_id);
     const batch = openBatch(art.bytes, prov);
-    if (batch.held) return { state: "held", reason: batch.held };
+    if (batch.held) return { state: "held", reason: batch.held, held_by: ctx.digest };
     if (batch.part > batch.total) refuse("artifact: a part number is out of range");
     const a = await assemble(ctx, batch);
     if (a.result) return a.result;

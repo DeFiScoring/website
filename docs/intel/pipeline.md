@@ -151,13 +151,16 @@ POST /review/decide      {"command": "…", …}     one decision
   `crosswalk` (merge and unmerge), `record_right` and `revoke_right`. The
   libraries that own the rules decide; `tools/intel/lib/knowledge.mjs` loads the
   logs, saves the result and uses the Worker's clock only.
-- **A token is not enough.** `INTEL_REVIEWER_GRANTS`, a Worker variable, lists
-  who holds which role or duty and until when. Without it every decision is
+- **A token is not enough.** `INTEL_REVIEWER_GRANTS` lists who holds
+  which role or duty and until when. It is a Worker secret, never a variable in
+  the config: this repository is public. Without it every decision is
   refused (`no_grants`). Rights need the `rights-steward` duty. Nobody can
   approve their own submission.
 - A refused admission decision is saved too, in the audit. If a log changed
   meanwhile the answer is 409 and nothing is saved.
-- `held` names the detector, line and field, never the content.
+- `held` names the detector, line and field, never the content. A part of a split
+  artifact can be held because of another part: ask about the digest that `open`
+  gives as `held_by`.
 - A decision containing something like a credential is refused.
 - Decisions obey the kill switch (`admission.decide`).
 

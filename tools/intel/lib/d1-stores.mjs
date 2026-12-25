@@ -99,8 +99,8 @@ export function d1Manifest(db) {
     async listHeld(limit = 100) {
       const from = `FROM ei_queue_effects e JOIN ei_quarantine_provenance q ON q.provenance_id = e.provenance_id
         WHERE e.state = 'done' AND json_extract(e.result_json, '$.state') = 'held' AND e.digest NOT IN (SELECT digest FROM ei_quarantine_removals)`;
-      const { results } = await db.prepare(`SELECT json_extract(e.result_json, '$.reason') AS held_reason, e.done_at AS held_at, q.* ${from} ORDER BY e.done_at, e.effect_key LIMIT ?`).bind(limit).all();
-      return { total: await db.prepare(`SELECT COUNT(*) AS n ${from}`).first("n"), rows: results.map((x) => ({ reason: x.held_reason, held_at: iso(x.held_at), provenance: provenanceRow(x) })) };
+      const { results } = await db.prepare(`SELECT json_extract(e.result_json, '$.reason') AS held_reason, json_extract(e.result_json, '$.held_by') AS held_by, e.done_at AS held_at, q.* ${from} ORDER BY e.done_at, e.effect_key LIMIT ?`).bind(limit).all();
+      return { total: await db.prepare(`SELECT COUNT(*) AS n ${from}`).first("n"), rows: results.map((x) => ({ reason: x.held_reason, held_by: x.held_by ?? "sha256:" + x.digest, held_at: iso(x.held_at), provenance: provenanceRow(x) })) };
     },
     /** For reconcile(): objects retention has not removed. complete is false when the page limit was reached. */
     async objectRows(limit = 100000) {

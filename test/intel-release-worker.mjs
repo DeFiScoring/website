@@ -161,6 +161,13 @@ try {
     check("a recent lock of a running process is respected", (await client(c)).sync?.reason === "sync-in-progress");
     fs.writeFileSync(path.join(c, "sync.lock"), JSON.stringify({ pid: process.pid, at: Date.now() - 2 * DAY }));
     check("one without a start time is given up after a day", (await client(c)).sync?.outcome === "unchanged");
+    if (start === undefined) {
+      // Two containers on one directory: the other one's process 1 is not this one's.
+      const lock = (ms) => fs.writeFileSync(path.join(c, "sync.lock"), JSON.stringify({ pid: process.pid, start: "another-boot:1", space: "pid:[1]", at: Date.now() - ms }));
+      lock(60_000); const held = await client(c);
+      lock(2 * 3600_000); const old = await client(c);
+      check("a lock from another container is respected for an hour, whatever its process number is here", held.sync?.reason === "sync-in-progress" && old.sync?.outcome === "unchanged", [held.sync, old.sync]);
+    }
     const both = await Promise.all(Array.from({ length: 6 }, () => client(c)));
     check("six clients on one directory at once: each finishes or steps back, and the release stays whole", both.every((r) => (r.sync?.ok || r.sync?.reason === "sync-in-progress") && r.ids.join() === BOTH) && !fs.existsSync(path.join(c, "sync.lock")), both.map((r) => r.sync));
   }
