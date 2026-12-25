@@ -99,6 +99,8 @@ function decodeState(cp) {
 // trigger, budget, checkpoints, retry and order; a sink owns only the write.
 // Contract: async write(env, { source, partition, observations, runId, now, page })
 // (page = { cursor, next_cursor, as_of }: the page's identity)
+// Optional: async before(env, { source, partition }) runs before each request;
+// what it returns is passed to write() as `before`. It must not write.
 // → { written: number, dead_letters?: number } and must be idempotent (a
 // replayed page writes 0). A page with dead letters is partial (#197).
 // It throws only on a storage failure; the scheduler then leaves the
@@ -211,6 +213,13 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     if (!isDue(st, now)) { r.reason = "backing_off"; r.next_attempt_at = st.next_attempt_at; continue; }
     while (true) {
       if (used + w.adapter.costPerPage > budget || pages >= maxPages) { aborted = true; r.reason = "budget"; break; }
+      let before = null;
+      try { if (w.sink.before) before = await w.sink.before(env, { source: w.source, partition: w.partition }); }
+      catch (e) {
+        console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed before the request:`, e && e.message);
+        r.reason = "sink_failed"; r.state = "sink_failed";
+        break;
+      }
       // Optional lane admission (#144): a refused page is not fetched and is
       // not an attempt (no backoff, cursor kept); retried on the next tick.
       const lane = await admitCall(opts.admission, {
@@ -243,7 +252,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         let n, spent, dead;
         try {
           ({ written: n, metrics: spent, dead_letters: dead = 0 } = await w.sink.write(env, {
-            source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
+            source: w.source, partition: w.partition, observations: page.observations || [], runId, now, before,
             // Page identity: stable across a re-read of the same page, so a sink
             // can key an idempotent attempt to it (#197).
             page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },

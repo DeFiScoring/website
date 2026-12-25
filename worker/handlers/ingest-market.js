@@ -213,7 +213,9 @@ async function ingestBatch(ctx, src, dataset, batch) {
   const ids = mapped.map((s) => s.provider_ids[src.source_id]);
   const req = src.request(dataset, ids, now());
   m.subrequests++;
-  const res = await callSource(opts.transport, req, { timeoutMs: opts.timeoutMs, now });
+  const newest_before = await newestRow(db, dataset);
+  m.rows_read++;
+  const res = { ...await callSource(opts.transport, req, { timeoutMs: opts.timeoutMs, now }), newest_before };
   if (!res.ok) {
     for (const s of mapped) mark(s, res.failure);
     return { completed: 0, failure: res.failure };
@@ -245,7 +247,12 @@ async function ingestBatch(ctx, src, dataset, batch) {
     const rec = records.get(s.provider_ids[src.source_id]);
     if (typeof rec === "string") { mark(s, rec); completed++; continue; }
     if (m.rows_written >= budgets.maxRowsWritten) return { completed, budget: "rows" };
-    mark(s, await writeRecord(ctx, src, dataset, s, rec, res, rawKey));
+    try { mark(s, await writeRecord(ctx, src, dataset, s, rec, res, rawKey)); }
+    catch (e) {
+      if (!(e instanceof ResponseOvertaken)) throw e;
+      mark(s, "overtaken");
+      return { completed, failure: "overtaken" };
+    }
     completed++;
   }
   return { completed };
@@ -260,6 +267,21 @@ function canonical(v) {
   const t = v.replace(/0+$/, "").replace(/\.$/, "");
   return t === "" ? "0" : t;
 }
+/**
+ * A response that has been overtaken: another run stored a different value for
+ * the same source time after this one was requested. Which of the two the source
+ * said last cannot be known, so nothing is written and the page is read again.
+ */
+export class ResponseOvertaken extends Error {
+  constructor(id) { super(`observation write: ${id} was stored after this response was requested`); this.name = "ResponseOvertaken"; }
+}
+
+/** The newest row before a request is sent. Rows are never deleted, so a later row has a higher number. */
+export async function newestRow(db, dataset) {
+  const r = await db.prepare(`SELECT COALESCE(MAX(rowid), 0) AS n FROM ${dataset === "price" ? "price_observations" : "supply_observations"}`).first();
+  return Number(r.n);
+}
+
 const isZero = (v) => /^0+(\.0+)?$/.test(v);
 
 // Two runs can overlap. A run that finds another row appended since its read
@@ -320,11 +342,13 @@ async function tryWriteRecord(ctx, src, dataset, subject, rec, res, rawKey) {
     prev = null; // a different response without a time is a new observation, not a restatement
   } else {
     prev = await db.prepare(
-      `SELECT obs_id, ${col} AS v, ${unitCol} AS u FROM ${table} WHERE source_id = ? AND subject_type = ? AND subject_id = ?${defSql}
+      `SELECT rowid AS n, obs_id, ${col} AS v, ${unitCol} AS u FROM ${table} WHERE source_id = ? AND subject_type = ? AND subject_id = ?${defSql}
          AND observed_at = ? ORDER BY ingested_at DESC, rowid DESC LIMIT 1`,
     ).bind(src.source_id, subject.subject_type, subject.subject_id, ...defArg, observed_at).first();
     m.rows_read++;
     if (prev && prev.v === value && prev.u === unit) return "unchanged";
+    // Only a response asked for after `prev` was stored may restate it.
+    if (prev && Number(prev.n) > (res.newest_before ?? Infinity)) throw new ResponseOvertaken(prev.obs_id);
     match = { ...series, observed_at };
     latest = prev?.obs_id ?? null;
   }

@@ -129,7 +129,7 @@ const r1 = await runMarketIngest(env, { ...base, transport: tr });
   const run = one(db, "SELECT * FROM job_runs WHERE job = ? ORDER BY id DESC LIMIT 1", JOB);
   const d = JSON.parse(run.detail);
   check("run metrics recorded for #114: subrequests, rows read/written, wall time", run.outcome === "ok" && run.subrequests_used === 8 &&
-    d.rows_written === 100 && d.rows_read === 100 && Number.isInteger(d.wall_ms), { run, d });
+    d.rows_written === 100 && d.rows_read === 100 + 8 && /* one read before each of the 8 requests */ Number.isInteger(d.wall_ms), { run, d });
   const lc = await lastCompleteSet(env, "src:feed-b", "price", T + 1000);
   check("each partition records its completed cycle", lc.cycle === 1 && lc.completed_at === T + 1000 && lc.in_progress_after === null, lc);
 }
@@ -236,6 +236,14 @@ for (const [kind, o] of Object.entries(kinds)) {
   await go(at(ts0, "2.5"), T + 4000);
   const rows = all(d, "SELECT obs_id, price, supersedes FROM price_observations WHERE observed_at = ? ORDER BY ingested_at", T);
   check("a restated value is a new row naming the one it supersedes", rows.length === 2 && rows[1].supersedes === rows[0].obs_id && rows[1].price === "2.5", rows);
+
+  // While one response is under way, another run stores a correction.
+  const overtaken = await go(async () => { await go(at(ts0, "2.75"), T + 5000); return at(ts0, "2.5")(); }, T + 5000);
+  const same = await go(async () => { await go(at(ts0, "2.8"), T + 5500); return at(ts0, "2.8")(); }, T + 5500);
+  const now = async () => (await latestPrice(d, s[0], { asOf: T + 6000 })).price;
+  check("a response overtaken by a correction writes nothing, and the subject is not completed", overtaken.outcome === "failed" && overtaken.partitions[0].lastFailure === "overtaken"
+    && one(d, "SELECT COUNT(*) n FROM price_observations WHERE price = '2.5'").n === 1, overtaken.partitions);
+  check("…one that agrees with it is only a repeat", same.outcome === "ok" && await now() === "2.8", same.partitions);
   check("…and latest reads the restatement", (await latestPrice(d, s[0], { asOf: T + 5000 })).price === "2.5");
   check("…while the original is still readable as of before", (await latestPrice(d, s[0], { asOf: T + 1500 })).price === "2");
 
