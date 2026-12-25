@@ -32,6 +32,7 @@ accept prices, depth or reserve evidence from the request.
   runs share a look-through id, only the one that `?run=` opens has
   `opened_by_id: true`. `limit` is 1 to 100, 50 if left out. `links.next` is the
   next page, or null. A portfolio with no stored run is `empty`.
+  The portfolio page reads this list only when the reader opens it.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
 - `data.run` states `run_id`, `as_of`, `currency` and `positions_changed_since`.

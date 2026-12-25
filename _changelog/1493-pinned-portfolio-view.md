@@ -6,3 +6,4 @@
 - If the run is gone, the page and the views list say so. No other run is shown in its place.
 - Look-through and concentration reads accept `run`. Everything here stays off until `SAVED_VIEWS_API_ENABLED` and `PORTFOLIO_RISK_API_ENABLED` are `"true"`.
 - The stored runs of a portfolio can be listed, newest first, so a run can be found and named. The list shows dates and ids, no figures.
+- The portfolio page has a Stored runs list, closed until opened. Each date opens that run as a pinned view.
