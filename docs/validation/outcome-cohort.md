@@ -1,6 +1,6 @@
 # Outcome cohort: adjudicated, missing, closed and censored episodes (#748)
 
-Status: **synthetic fixture only, contract `outcome-cohort/0.1.0`**. This run validates mechanics only. It does not complete the empirical benchmark.
+Status: **synthetic fixture only, contract `outcome-cohort/0.2.0`**. This run validates mechanics only. It does not complete the empirical benchmark.
 
 Code: `scripts/validation/outcome-cohort.mjs`, offline tooling. It builds on the #249 definitions in `scripts/validation/outcomes.mjs` (`labellerAgreement` and `calibrationCell`). Test: `test/outcome-cohort.mjs`. Fixture: `validation/fixtures/outcome-cohort/cases.json`.
 

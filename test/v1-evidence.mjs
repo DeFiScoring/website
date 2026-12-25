@@ -379,6 +379,8 @@ const ov1 = past.body.data.evidence_items.overrides;
 check("overrides: the override in force at publication is shown applied, with reason code and expiry, and is expired now",
   ov1.applied.length === 1 && ov1.applied[0].override_id === liveOv.override_id && ov1.applied[0].reason_code === "source_dispute" && ov1.applied[0].expires_at === at(AS_OF, 6) &&
   ov1.applied[0].applied_in_snapshot === true && ov1.applied[0].state_now === "expired", ov1);
+check("overrides: the snapshot part of the answer, which the export reads, carries the same applied markers",
+  JSON.stringify((past.body.data.snapshot.overrides || []).map((o) => [o.override_id, o.reason_code, o.expires_at])) === JSON.stringify(ov1.applied.map((o) => [o.override_id, o.reason_code, o.expires_at])), past.body.data.snapshot.overrides);
 check("overrides: an override that expired before the as-of is listed as not applied (state expired), never as applied",
   ov1.not_applied.some((o) => o.override_id === expiredOv.override_id && o.applied_in_snapshot === false && o.state_at_snapshot === "expired") &&
   !ov1.applied.some((o) => o.override_id === expiredOv.override_id) &&

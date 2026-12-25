@@ -183,7 +183,7 @@ function decisionsFor(spec, model, foldIndex) {
   for (let D = Date.parse(f.test.start); D <= Date.parse(f.test.end); D += spec.step_seconds * 1000) {
     const view = createView(entries, new Date(D).toISOString());
     const members = view.cohort(spec.universe).active;
-    const regime = spec.regimes.classify(view, members);
+    const regime = spec.regimes.classify(view, members, spec.regimes.params);
     for (const s of members) {
       const r = model.score(view, s, null);
       out.push({ subject: s, t: new Date(D).toISOString(), cell: `${classOf(s)}|${regime}`, abstained: !!r.abstained });

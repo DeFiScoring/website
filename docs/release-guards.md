@@ -180,8 +180,7 @@ evidence is:
   environment. `test/workflow-guards.mjs` and `test/release-ledger.mjs` pin
   that one step and refuse any other secret in attest.yml.
 - Every third-party action is pinned to a 40-hex SHA with its version in a
-  comment. The one exception on main, `ruby/setup-ruby@v1` in tests.yml, is
-  pinned by the S03 patch.
+  comment. (`ruby/setup-ruby` left the workflows with Jekyll, #79.)
 - No workflow grants a write permission, and none runs on
   `pull_request_target`. attest.yml alone runs on `workflow_run`, as a
   read-only observer of "Deploy to Cloudflare" on `main`: no event field in a
@@ -220,8 +219,9 @@ evidence is:
   …") and some are skipped by design. Block force pushes and deletion. The
   proposed policy, with the owner's open decisions, is
   `docs/branch-policy.json`; `node scripts/branch-policy.mjs compare` checks
-  the result offline (docs/release-publisher.md step 2). Pages checks are not
-  yet inside the verdict (`.github/ci-verdict.json` `uncovered`).
+  the result offline (docs/release-publisher.md step 2). The Pages
+  build, its publish list and parity are inside the verdict through the
+  browser job of `tests.yml` (#572); only the preview upload is not.
 - **OWNER-78-2:** environment `production` → deployment branches `main`
   only. Keep the Worker token there, then delete the repository-level secret
   of the same name.

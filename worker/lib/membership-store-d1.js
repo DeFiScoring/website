@@ -91,6 +91,21 @@ export function heldMembers(book, t = Infinity) {
   return [...state.values()];
 }
 
+// Whether a member is off because of the plan, not its owner. The owner's edit
+// of something else (its purpose, whether it is in the totals) leaves the
+// plan's pause in place; an edit that changes nothing but says "off" is theirs.
+function pausedByPlan(book, account_id) {
+  let paused = false, prev = null;
+  const rest = (e) => JSON.stringify([e.source, e.purpose, e.role, e.flags.include, e.flags.proof]);
+  for (const e of book.events.filter((x) => x.account_id === account_id).sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
+    if (e.op === "remove" || e.flags.monitor) paused = false;
+    else if (e.actor === PLAN_REF) paused = true;
+    else paused = paused && rest(e) !== rest(prev);
+    prev = e;
+  }
+  return paused;
+}
+
 function rowToEvent(r) {
   return {
     seq: r.seq, op: r.op, account_id: r.account_id, source: r.source, purpose: r.purpose, role: r.role,
@@ -223,9 +238,26 @@ export class D1MembershipStore {
       }
       if (used <= limit || !e.flags.monitor) continue;
       const held = heldMembers(before).find((m) => m.account_id === e.account_id);
-      if (!(held?.source === e.source && held.flags.monitor)) return fail("limit_reached", 402, { quota_key: key, used, limit });
+      if (held?.source === e.source && held.flags.monitor) continue;
+      // Over the plan, what counts is the wallets monitored. Once they fit it,
+      // one of them may join another portfolio or another chain.
+      const on = await this.#monitoredWallets(userId, e.source, wallets);
+      if (on.add(walletOf(e.account_id)).size > limit) return fail("limit_reached", 402, { quota_key: key, used, limit });
     }
     return null;
+  }
+
+  /** The account's own wallets of one source that any of its books monitors. */
+  async #monitoredWallets(userId, source, wallets) {
+    const on = new Set();
+    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    for (const { id } of results) {
+      const { ok, book } = await this.loadBook(userId, id);
+      for (const m of ok ? heldMembers(book) : []) {
+        if (m.source === source && m.flags.monitor && wallets.includes(walletOf(m.account_id))) on.add(walletOf(m.account_id));
+      }
+    }
+    return on;
   }
 
   /**
@@ -271,7 +303,7 @@ export class D1MembershipStore {
       for (const m of heldMembers(book)) {
         if (!active[m.source]) continue;   // imported members are not wallets the plan counts
         const fits = active[m.source].has(walletOf(m.account_id));
-        if (fits === m.flags.monitor || (fits && m.actor !== PLAN_REF)) continue;
+        if (fits === m.flags.monitor || (fits && !pausedByPlan(book, m.account_id))) continue;
         const res = applyPure(next, { op: "correct", account_id: m.account_id, source: m.source, purpose: m.purpose, role: m.role,
           flags: { ...m.flags, monitor: fits }, effective_at: Math.max(now, m.effective_at), known_at: now, actor: PLAN_ACTOR },
         { tenant_id: userId, expected_version: next.version });

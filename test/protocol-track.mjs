@@ -284,6 +284,14 @@ const protocols = Array.isArray(yml) ? yml : yml.protocols;
   check("promotion to canary is refused while the gate is not passed", err?.code === "gate_not_passed", err?.message);
 }
 
+// ── evidence that names nobody ──────────────────────────────────────────────
+{
+  const unnamed = { observations: controls().observations.map(({ protocol_id, ...x }) => x) };
+  const good = evalCat("lending", healthy.lending), r = evalCat("lending", { ...healthy.lending, control_evidence: unnamed });
+  const mentions = (x) => JSON.stringify(x).includes("evidence_for_other_subject");
+  check("control observations that name no protocol are not borrowed", mentions(r) && !mentions(good), r);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -121,10 +121,26 @@ async function run(browser, base, vp) {
   }
   const s3 = stub();
   ({ ctx, page } = await open(browser, base, vp, s3));
-  await page.evaluate(() => { document.getElementById("pi-paste").value = "quantity\n" + "1\n".repeat(270000); });
+  // Over 512 KB in few lines: many short ones freeze Chromium 161 for a minute.
+  await page.evaluate(() => { document.getElementById("pi-paste").value = "quantity\n" + ("1".repeat(1999) + "\n").repeat(270); });
   await page.click('#pi-form button[type="submit"]');
   await page.waitForSelector('[data-refusal="file_too_large"]');
   ok(`${vp.name} too large: refused before any upload`, !s3.calls.length && /512 KB/.test(await page.textContent("#pi-out")));
+  await ctx.close();
+
+  // A paste over either limit never reaches the box. True when the page stopped it.
+  const s4 = stub();
+  ({ ctx, page } = await open(browser, base, vp, s4));
+  const stopped = (head, line, n) => page.evaluate(([h, l, k]) => {
+    const d = new DataTransfer(); d.setData("text/plain", h + l.repeat(k));
+    document.getElementById("pi-out").innerHTML = "";
+    return !document.getElementById("pi-paste").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+  }, [head, line, n]);
+  ok(`${vp.name} paste of 5,000 rows: allowed`, !(await stopped("quantity\n", "1\n", 5000)) && !(await page.$("[data-refusal]")));
+  ok(`${vp.name} paste of 5,001 rows: refused, both limits named`, (await stopped("quantity\n", "1\n", 5001)) && /512 KB or 5000 rows/.test(await page.textContent('[data-refusal="file_too_large"]')));
+  ok(`${vp.name} paste over 512 KB: refused, announced, box still empty, nothing sent`, (await stopped("quantity\n", "1\n", 270000)) && !!(await page.$('[data-refusal="file_too_large"]')) &&
+    (await heard(page, /File too large/)) && (await page.inputValue("#pi-paste")) === "" && !s4.calls.length);
+  ok(`${vp.name} paste of JSON over many lines: allowed, the service counts its rows`, !(await stopped("[\n", "{},\n", 6000)));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));

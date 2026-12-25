@@ -7,7 +7,8 @@
  * CHANGELOG.md); the CLI on a temporary Git repository, including two
  * branches that each add a note (merge clean, both assembled) and a third
  * that reuses a file name (merge conflict on that file); and the publication
- * guards: the notes directory is in neither dist/ nor Jekyll's _site/.
+ * guards: the notes directory is in neither dist/ nor _site/ (both from
+ * scripts/build-site.mjs since Jekyll was retired, #79).
  * Offline. Standalone: node test/changelog.mjs
  */
 import fs from "node:fs";
@@ -206,12 +207,12 @@ check("CLI --write refuses to assemble while a note is malformed (exit 1, file u
 // ------------------------------------------------------------ publication
 
 // dist/ (scripts/build-site.mjs): ignored() skips every path segment that
-// starts with "_" unless it is a configured collection; _site/ (Jekyll)
-// does the same. The allowlist both builds enforce must refuse the
+// starts with "_" unless it is a configured collection; _site/ is the same
+// build with --target worker. The allowlist both builds enforce must refuse the
 // directory, the worker must not serve it, and neither config may opt it in.
 const config = yaml.load(read(path.join(root, "_config.yml")));
 const name = NOTES_DIR.replace(/^_/, "");
-check(`${NOTES_DIR} starts with "_" (skipped by Jekyll and build-site ignored())`, NOTES_DIR.startsWith("_"));
+check(`${NOTES_DIR} starts with "_" (skipped by build-site ignored())`, NOTES_DIR.startsWith("_"));
 check(`_config.yml declares no "${name}" collection and does not include ${NOTES_DIR}`,
   !Object.keys(config.collections || {}).includes(name) && !(config.include || []).some((p) => String(p).replace(/\/$/, "") === NOTES_DIR));
 const sample = [`${NOTES_DIR}/598-changelog-notes.md`, `${NOTES_DIR}/598-changelog-notes/index.html`, `${NOTES_DIR}/index.html`];
@@ -222,7 +223,7 @@ const buildSrc = read(path.join(root, "scripts", "build-site.mjs"));
 check("build-site ignored() still skips _-prefixed segments", /parts\.some\(\(p\) => \/\^\[_\.#\]\/\.test\(p\)/.test(buildSrc));
 const siteBuildSrc = read(path.join(root, "test", "site-build.mjs"));
 check(`test/site-build.mjs lists ${NOTES_DIR} as never published`, new RegExp(`NEVER = \\[[^\\]]*"${NOTES_DIR}"`).test(siteBuildSrc));
-// A Jekyll _site/ or Node dist/ from an earlier build in this checkout must
+// A _site/ or dist/ from an earlier build in this checkout must
 // not hold it either (CI's site job builds _site/ before its own checks).
 for (const out of ["_site", "dist"]) {
   const p = path.join(root, out);
