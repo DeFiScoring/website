@@ -136,6 +136,7 @@ async function source(input, init) {
     }
     if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: empty ? "0" : "1000000000000000000" });
     if (a === "getsourcecode") return J({ status: "1", message: "OK", result: [{ SourceCode: "contract X {}", Proxy: "0", ContractName: "X" }] });
+    if (q.get("action") === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });   // lending pools answer: no position
     if (q.get("module") === "account") return J({ status: "0", message: "No transactions found", result: [] });
     return J({ status: "0", message: "No records found", result: [] });
   }
