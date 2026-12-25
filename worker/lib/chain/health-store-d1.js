@@ -2,7 +2,7 @@
 // ----------------------------------------------------------------------------
 // Durable, bounded storage for endpoint health aggregates (#209 §2).
 // Contract: docs/data-contracts/endpoint-health.md
-// Schema: migrations/0088_endpoint_health.sql. Nothing in production writes the
+// Schema: migrations/0089_endpoint_health.sql. Nothing in production writes the
 // table: no cron or route calls this module's writers, and starting a probe is
 // an owner decision. The admin node routes read it through health-view.js.
 //
@@ -193,7 +193,7 @@ export function createD1HealthStore(db) {
 }
 
 const causeText = (e) => `${(e && e.message) || e} ${(e && e.cause && e.cause.message) || ""}`;
-/** The table is not there: migration 0088 has not been applied. */
+/** The table is not there: migration 0089 has not been applied. */
 export const isMissingTable = (e) => new RegExp(`no such table: (?:main\\.)?${HEALTH_TABLE}`, "i").test(causeText(e));
 
 /**
@@ -203,7 +203,7 @@ export const isMissingTable = (e) => new RegExp(`no such table: (?:main\\.)?${HE
  * A row the store refuses is left out and listed by its index; the others are
  * still written. `error` is null or one of:
  *   snapshot_failed  the snapshot could not be built
- *   table_missing    migration 0088 is not applied (not retried)
+ *   table_missing    migration 0089 is not applied (not retried)
  *   write_refused    the schema refused a value (not retried)
  *   write_failed     every one of `attempts` tries failed
  * The database's message is not returned or logged.

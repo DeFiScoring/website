@@ -615,12 +615,12 @@
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   },
   {
-   "slot": "0088",
-   "file": "0088_endpoint_health.sql",
+   "slot": "0089",
+   "file": "0089_endpoint_health.sql",
    "status": "main",
    "owner_issue": 209,
    "note": "endpoint_health_daily: stored endpoint health, one bounded row per endpoint per UTC day; additive, read by the admin node routes, nothing in the Worker writes it yet",
-   "sha256": "2c37605cc88b5d2502976ee2ee96d9e4f5597de8b66b9919b6db4753f3f1c026"
+   "sha256": "2aae69de325d53c1e497d90feec89247ac4d9087760ce3de4c970a0427c54ec6"
   }
  ],
  "tables": [
@@ -1157,7 +1157,7 @@
   {
    "name": "endpoint_health_daily",
    "owner_issue": 209,
-   "migration": "0088",
+   "migration": "0089",
    "status": "implemented"
   },
   {

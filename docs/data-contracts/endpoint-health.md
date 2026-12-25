@@ -5,14 +5,14 @@ Owner: #209. Version: 1.3.0 (see History)
 | Part | Location |
 |---|---|
 | Health engine | `worker/lib/chain/health.js` |
-| D1 store | `worker/lib/chain/health-store-d1.js`, table `endpoint_health_daily` (`migrations/0088_endpoint_health.sql`) |
+| D1 store | `worker/lib/chain/health-store-d1.js`, table `endpoint_health_daily` (`migrations/0089_endpoint_health.sql`) |
 | Stored health as served | `worker/lib/chain/health-view.js`, on `GET /api/admin/nodes` and `GET /api/admin/nodes/{id}` |
 | Page | `/admin/nodes/`: see [`admin-nodes-view.md`](admin-nodes-view.md) |
 | Store, route and page tests | `test/endpoint-health-admin.mjs` (node:sqlite and local workerd D1), `test/endpoint-health-browser.cjs` (Chromium, 1280px and 390px) |
 | Tests | `test/endpoint-health.mjs` (offline). They drive the #206 simulator through the #205 adapter and the #208 checkpointer. For each of the seven probed fixtures, the admin row is compared field by field with expected values for all seven groups. The expected values come from the fixture's own facts (endpoint head, finalized pointer, reads beyond the head, divergence rounds and the failover), not from the recorder. |
 
 **Nothing writes stored health in production.** No cron job, route or script
-calls the writer, and production does not have the table until migration 0088 is
+calls the writer, and production does not have the table until migration 0089 is
 applied. Until both change, the console reads "Unknown" for every endpoint.
 Starting the probe is an owner decision.
 
@@ -98,7 +98,7 @@ stale field is never hidden behind a current one.
 ## Storage (D1)
 
 `createD1HealthStore(db)` persists the admin-view rows in
-`endpoint_health_daily` (migration 0088, additive).
+`endpoint_health_daily` (migration 0089, additive).
 
 - **Bounded:** one row per endpoint per UTC day. `recordSnapshot(rows, now)`
   folds a snapshot into it in one batch of upserts, and `snapshots` counts the
@@ -135,7 +135,7 @@ the caller's own work. It returns `{ ok, written, attempts, refused, error }`.
 | `null` | Written. `ok` is still false when a row was refused | |
 | `write_failed` | The database failed on every try | Up to 3 tries (at most 5), waiting 100 ms, then 200 ms |
 | `write_refused` | The schema refused a value | No |
-| `table_missing` | Migration 0088 is not applied | No |
+| `table_missing` | Migration 0089 is not applied | No |
 | `snapshot_failed` | The snapshot could not be built | No |
 
 One refused row is listed by its index and does not stop the others. The
@@ -195,7 +195,7 @@ keeps degraded ones. The caller must say what to do with `unknown`: `"allow"`
 
 ## Not yet covered
 
-- **Applying migration 0088** to production, and a scheduled probe that calls
+- **Applying migration 0089** to production, and a scheduled probe that calls
   `recordHealthSnapshot`. Both are owner decisions.
 - **Delivering operator notices** (#209 §6): the recorder raises each once per
   incident in memory; nothing sends them.
@@ -209,7 +209,7 @@ keeps degraded ones. The caller must say what to do with `unknown`: `"allow"`
 
 ## History
 
-- 1.3.0 (#209): migration 0088; stored health on the admin node routes and page;
+- 1.3.0 (#209): migration 0089; stored health on the admin node routes and page;
   `recordHealthSnapshot`; `healthGate`, off; stricter shape checks in the store.
 - 1.2.0 (S09, #209): D1 store on a proposed schema, one row per endpoint per
   UTC day; latest values only move forward, day maxima fold in any order;

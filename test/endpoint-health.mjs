@@ -372,7 +372,7 @@ check("drill-down: unknown observation → null", sourceTrace(cp.store, 999999, 
   check("non-EVM: a lagging source's finalized pointer trails by its lag", pb.ok && pb.finalized != null && pb.finalized?.number === pa.finalized?.number - 2, [pa.finalized, pb.finalized]);
 }
 
-// ---- D1 storage (migration 0088, on the shim over the real migrations) ---------------------------
+// ---- D1 storage (migration 0089, on the shim over the real migrations) ---------------------------
 const hdb = new D1("./migrations");
 const hstore = createD1HealthStore(hdb);
 const T0 = Date.UTC(2026, 11, 15, 10, 0, 0);

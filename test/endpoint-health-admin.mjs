@@ -1,4 +1,4 @@
-// Stored endpoint health (#209): migration 0088, the guarded snapshot writer,
+// Stored endpoint health (#209): migration 0089, the guarded snapshot writer,
 // the admin node routes that serve it, how the page words it, and the routing
 // gate. D1 on the node:sqlite shim, and the store and read again on workerd.
 // The recorder itself is tested by endpoint-health.mjs. Offline, synthetic.
@@ -187,7 +187,7 @@ let workerd;
 try {
   await mf.ready;
   const db = await mf.getD1Database("HEALTH_DB"), m = await H.applyMigrations(db, H.migrationFiles());
-  check(`workerd: every migration applies (${m.applied.length}), 0088 with them`, !m.failedAt && m.applied.includes("0088_endpoint_health.sql"), m);
+  check(`workerd: every migration applies (${m.applied.length}), 0089 with them`, !m.failedAt && m.applied.includes("0089_endpoint_health.sql"), m);
   workerd = await scenario(db);
 } finally { await mf.dispose(); }
 const shim = await scenario(new D1("./migrations"));

@@ -1,6 +1,6 @@
 ## Unreleased — The nodes page can show stored endpoint health (#209)
 
-- Migration `0088_endpoint_health.sql` adds one table: one bounded row per
+- Migration `0089_endpoint_health.sql` adds one table: one bounded row per
   endpoint per UTC day. It refuses values shaped like a URL.
 - The two admin node routes also return stored health: last verified block,
   lag, reorg depth, p95 latency, errors, source divergence and fallback state.

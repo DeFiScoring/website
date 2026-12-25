@@ -1,4 +1,4 @@
--- 0088 stored health of blockchain endpoints (#209).
+-- 0089 stored health of blockchain endpoints (#209).
 -- Store: worker/lib/chain/health-store-d1.js. Contract: docs/data-contracts/endpoint-health.md.
 --
 -- Additive: one new table and its index. Nothing in production writes it yet:
