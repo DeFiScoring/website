@@ -108,6 +108,20 @@ for (const missing of ARTIFACTS) {
 const { db, vid } = await freshDb();
 for (const a of ARTIFACTS) await recordArtifact(db, vid, a, GOOD[a], signed);
 check("complete version: gateMissing is empty", (await gateMissing(db, vid)).length === 0, await gateMissing(db, vid));
+{ // sign-off and age rules (#186): each defect is its own version-level copy of a passing set
+  const { db: d2, vid: v } = await freshDb();
+  for (const a of ARTIFACTS) await recordArtifact(d2, v, a, GOOD[a], signed);
+  const again = async (artifact, content, by) => { await recordArtifact(d2, v, artifact, content, by); const m = await gateMissing(d2, v); await recordArtifact(d2, v, artifact, GOOD[artifact], signed); return m.join("; "); };
+  const own = await again("fixtures", GOOD.fixtures, { author_role: "data_steward", reviewer_role: "risk_research", at: T0 });
+  check("an artifact signed off by the version's own author role does not pass, whoever wrote the artifact", own === "fixtures (signed off by the version's own author role)", own);
+  const later = await again("fixtures", GOOD.fixtures, { ...signed, signed_off_at: "2099-01-01T00:00:00.000Z" });
+  const unread = await again("fixtures", GOOD.fixtures, { ...signed, signed_off_at: "soon" });
+  check("a sign-off dated after it was recorded, or with an unreadable date, does not pass", [later, unread].every((m) => m === "fixtures (sign-off dated after it was recorded)"), [later, unread]);
+  const { hierarchyProblems } = await import("../worker/lib/class-gate.js");
+  const age = (x) => hierarchyProblems({ features: GOOD.source_hierarchy.features.map((f, i) => (i ? f : { ...f, max_age_days: x }))}).filter((p) => /max_age/.test(p)).length;
+  check("max_age_days is a positive number, or null while not set", [0, -5, "never", "30", NaN, Infinity, true, undefined].every((x) => age(x) === 1) && [null, 1, 0.5, 365].every((x) => age(x) === 0));
+  check("the restored set passes again", (await gateMissing(d2, v)).length === 0);
+}
 check("complete version: promotion to canary succeeds", (await promoteRefusal(db, vid)) === null);
 let passedEarly = true;
 try { await recordGateEvent(db, "stablecoin", "passed", { version_id: "wallet-credit@2026.11", actor_role: "model_reviewer", reason: "x", at: T0 }); } catch { passedEarly = false; }

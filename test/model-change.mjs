@@ -335,8 +335,9 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
   const toCanary = async (vid, at) => {
     await transition(db, vid, "shadow", { actor_role: "model_owner", reason: "approved change enters shadow", at });
     await runShadow(db, { version_id: vid, cycles: [asOf4], subjects: SUBJECTS, contextFor, evaluators: EVAL, at });
-    await startCanary(db, { version_id: vid, subjects: SUBJECTS, fraction: 0.4, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
+    const plan = await startCanary(db, { version_id: vid, subjects: SUBJECTS, fraction: 0.4, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
       guardrails: { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, actor_role: "model_owner", at });
+    await job(await ingest(Math.floor((Date.parse(at) - Date.parse(T(0))) / 86400000)), { canary: { version_id: vid, subject_ids: plan.subject_ids } });
   };
   const CL = { what: "Hysteresis set.", why: "Synthetic fixture change.", expected_effect: "Fewer band flips." };
   const active = () => db.db.prepare("SELECT version_id FROM model_versions WHERE family_id = ? AND state = 'active'").get(FAM).version_id;
@@ -536,7 +537,7 @@ async function rehearse(label, dir) {
   const asOf5 = await put(5);
   const LIMIT3 = 0.3;
   let frac3 = null, cohortShare3 = null;
-  await toCanary(v3, v1, T(5), { max_band_change_share: LIMIT3, max_abstention_rate: 0.2, max_evaluation_failures: 0 }, (impact) => {
+  await toCanary(v3, v1, T(5, 12), { max_band_change_share: LIMIT3, max_abstention_rate: 0.2, max_evaluation_failures: 0 }, (impact) => {
     const movers = new Set(impact.band_changes.map((b) => b.subject_id));
     cohortShare3 = movers.size / SUBJECTS.length;
     frac3 = [0.5, 0.4, 0.3, 0.2, 0.1].find((f) => { const sub = canarySubset(v3, SUBJECTS, f); return sub.length >= 3 && sub.filter((x) => movers.has(x)).length / sub.length < LIMIT3; });
@@ -558,6 +559,7 @@ async function rehearse(label, dir) {
   const v4 = await nv("1.3.0", { ...PARAMS, hysteresis: 7 }, T(8));
   R.not_canary_cycle = await throwsCode(() => publishCanaryCycle(d, { version_id: v4, publish: base(T(7, 12)), at: T(8) }));
   await toCanary(v4, v1, T(8), { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, 0.4);
+  await publishCanaryCycle(d, { version_id: v4, publish: base(await put(8)), at: T(8, 13) });
   await promote(d, { version_id: v4, changelog: { what: "Hysteresis 3.", why: "Rehearsal.", expected_effect: "Fewer flips." }, actor_role: "model_owner", at: T(9) });
   const raw = (st) => { try { d.db.prepare("INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?,?,?,?,?,?)").run(v1, "retired", "active", "model_owner", st, T(10)); return "accepted"; } catch (e) { return /not an allowed transition/.test(e.message) ? "refused" : e.message; } };
   R.stale_rollback_while_v4_active = raw("stale reuse");
@@ -566,6 +568,120 @@ async function rehearse(label, dir) {
   R.transitions_attributable = d.db.prepare("SELECT actor_role FROM model_transitions").all().every((t) => /^[a-z][a-z0-9_]{0,47}$/.test(t.actor_role));
   return R;
 }
+// ── A suspension, thin evidence and a blind guardrail (#185, #186) ─────────
+{
+  const { recordGateEvent, classReadiness, gateFor: gate } = await import("../worker/lib/class-gate.js");
+  const { judgedCanaryCycles } = await import("../worker/lib/model-change.js");
+  const LIMITS = { max_band_change_share: 0.5, max_abstention_rate: 0.2, max_evaluation_failures: 0 };
+  const LOG = { what: "Band floor moved.", why: "Synthetic fixture.", expected_effect: "Some items change band." };
+  const floor = (f) => ({ ...PARAMS, bands: PARAMS.bands.map((b) => (b.key === "high" ? { ...b, floor: f } : { ...b })) });
+  const world = async () => {
+    const d = new D1(path.join(root, "migrations"));
+    await registerFamily(d, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+    const nv = async (version, params, at) => {
+      const v = await registerVersion(d, { family_id: FAM, version, class_label: "stablecoin", subject_types: ["asset"], params, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
+      for (const a of ARTIFACTS) await recordArtifact(d, v.version_id, a, a === "model_card" ? { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion ${version}\n` } : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
+      return v.version_id;
+    };
+    const put = async (day) => {
+      for (let i = 0; i < SUBJECTS.length; i++) {
+        const S = SUBJECTS[i], inp = inputsFor(i, { day }), seen = { observed_at: T(day, 11), ingested_at: T(day, 11), status: "observed" };
+        for (const [src, val] of inp.price) await recordObservation(d, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"), value_text: val, ...seen });
+        await recordObservation(d, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text: inp.share, ...seen });
+        for (const [metric, feature_key, required_sources, min_sources, unit] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2, "USD"], ["top10_share", "top10_share", ["indexer_a"], 1, "ratio"]]) {
+          const obs = (await observationsAsOf(d, { ...S, metric_key: metric }, T(day, 12))).filter((o) => o.observed_at === T(day, 11));
+          const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key, definition_version: "1", unit, window_start: T(day, 11), window_end: T(day, 11), computed_at: T(day, 11), required_sources, min_sources, tolerance: 0.01 }, obs);
+          await recordFeature(d, feature, input_observation_ids);
+        }
+      }
+      return T(day, 12);
+    };
+    const v1 = await nv("1.0.0", PARAMS, T(0));
+    for (const s of ["shadow", "canary", "active"]) await transition(d, v1, s, { actor_role: "model_owner", reason: "first version", at: T(0), gate: gate(d) });
+    await recordGateEvent(d, "stablecoin", "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+    const pub = (as_of, cohort_id = COHORT) => ({ cohort_id, family_id: FAM, class_label: "stablecoin", subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor });
+    const review = (v, prev, at) => reviewChange(d, { version_id: v, previous_version_id: prev, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed", at });
+    const shadow = (v, cycles, at, subjects = SUBJECTS) => runShadow(d, { version_id: v, cycles, subjects, contextFor, evaluators: EVAL, at });
+    const canary = async (v, prev, cycle, at, guardrails = LIMITS, canary_cycles = 1) => {
+      await review(v, prev, at);
+      await transition(d, v, "shadow", { actor_role: "model_owner", reason: "approved", at });
+      await shadow(v, [cycle], at);
+      return startCanary(d, { version_id: v, subjects: SUBJECTS, fraction: 0.4, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles }, guardrails, actor_role: "model_owner", at });
+    };
+    const cycle = async (v, day, cohort) => { const a = await put(day); return publishCanaryCycle(d, { version_id: v, publish: pub(a, cohort), at: a }); };
+    const up = (v, at) => promote(d, { version_id: v, changelog: LOG, actor_role: "model_owner", at });
+    const suspend = (v, at) => recordGateEvent(d, "stablecoin", "suspended", { version_id: v, actor_role: "model_reviewer", reason: "defect in a feature", at });
+    const rated = async (a) => (await getSnapshot(d, (await runPublicationJob(d, pub(a))).snapshot_id)).items.filter((i) => i.state === "rated").length;
+    return { d, nv, put, v1, pub, review, shadow, canary, cycle, up, suspend, rated };
+  };
+
+  { // a suspension outlives promotion, rollback and the guardrails
+    const w = await world(), a0 = await w.put(0);
+    check("setup: the class is rated before the suspension", (await w.rated(a0)) === 25);
+    const v2 = await w.nv("1.1.0", floor(55), T(1));
+    await w.canary(v2, w.v1, a0, T(1));
+    await w.cycle(v2, 2);
+    await w.suspend(w.v1, T(3));
+    const n = () => w.d.db.prepare("SELECT COUNT(*) n FROM risk_snapshots").get().n, before = n();
+    check("a suspended class refuses a promotion (class_suspended)", (await throwsCode(() => w.up(v2, T(3, 1)))) === "class_suspended");
+    check("a suspended class refuses a canary cycle, and nothing is published", (await throwsCode(() => w.cycle(v2, 3))) === "class_suspended" && n() === before && (await candidateState(w.d, v2)) === "canary");
+    await recordGateEvent(w.d, "stablecoin", "passed", { version_id: w.v1, actor_role: "model_reviewer", reason: "defect fixed", at: T(4) });
+    await w.up(v2, T(4, 1));
+    check("once a recorded gate decision ends the suspension the promotion goes through", (await classReadiness(w.d, "stablecoin")).ready);
+    await w.suspend(v2, T(5));
+    check("a suspended class refuses the post-promotion cycle, so the suspension is not read as a model failure",
+      (await throwsCode(async () => publishAfterPromotion(w.d, { version_id: v2, publish: w.pub(await w.put(6)), at: T(6, 12) }))) === "class_suspended");
+    const rb = await rollback(w.d, { family_id: FAM, class_label: "stablecoin", actor_role: "model_owner", reason: "withdraw the version", at: T(7) });
+    const r = await classReadiness(w.d, "stablecoin");
+    check("a rollback of a suspended class restores the version and keeps the suspension", rb.restored_version_id === w.v1 && !r.ready && r.gate_state === "suspended" && r.version_id === w.v1, r);
+    check("the next publication after that rollback rates nothing", (await w.rated(await w.put(8))) === 0);
+  }
+  { // evidence that shows nothing
+    const w = await world(), a0 = await w.put(0);
+    await runPublicationJob(w.d, w.pub(a0));
+    const v2 = await w.nv("1.1.0", floor(55), T(1));
+    await w.review(v2, w.v1, T(1));
+    await transition(w.d, v2, "shadow", { actor_role: "model_owner", reason: "approved", at: T(1) });
+    const codes = [await throwsCode(() => w.shadow(v2, [a0], T(1), [])), await throwsCode(() => w.shadow(v2, [], T(1))), await throwsCode(() => w.shadow(v2, [a0, a0], T(1))),
+      await throwsCode(() => w.shadow(v2, [T(2)], T(1))), await throwsCode(() => w.shadow(v2, ["zzz"], T(1)))];
+    check("a shadow run over no subjects, no cycles, a repeated, future or unreadable cycle is refused and not recorded",
+      codes.join() === "shadow_set_empty,shadow_set_empty,shadow_cycle_repeated,shadow_cycle_not_past,shadow_cycle_not_past" && w.d.db.prepare("SELECT COUNT(*) n FROM model_shadow_runs").get().n === 0, codes);
+  }
+  { // declared exit criteria
+    const w = await world(), a0 = await w.put(0);
+    await runPublicationJob(w.d, w.pub(a0));
+    const v2 = await w.nv("1.1.0", floor(55), T(1));
+    await w.canary(v2, w.v1, a0, T(1), LIMITS, 2);
+    await w.cycle(v2, 2);
+    const m = await throwsMsg(() => w.up(v2, T(2, 13)));
+    check("a promotion with fewer canary cycles than its plan declares is refused", /^exit_criteria_not_met.*canary_cycles 1 of 2/.test(m), m);
+    await w.cycle(v2, 3);
+    check("with the declared cycles published it promotes", (await w.up(v2, T(3, 13))).version_id === v2);
+  }
+  { // a first cycle has nothing to compare with
+    const w = await world(), a0 = await w.put(0);
+    const v2 = await w.nv("1.1.0", floor(41), T(1));
+    await w.canary(v2, w.v1, a0, T(1), { max_band_change_share: 0, max_abstention_rate: 1, max_evaluation_failures: 0 });
+    const g = await w.cycle(v2, 2, "new-cohort");
+    check("a canary cycle with no earlier snapshot reports the band change as unmeasured, not as 0",
+      g.observed.band_change_share === null && JSON.stringify(g.unmeasured) === '["band_change_share"]' && !g.halted && g.basis === "canary_only", g.observed);
+    check("and does not count towards the exit criteria", (await judgedCanaryCycles(w.d, v2)) === 0 && (await throwsCode(() => w.up(v2, T(2, 13)))) === "exit_criteria_not_met");
+    check("a null metric nobody declared unmeasured is still refused", (await throwsCode(() => checkGuardrails(w.d, { version_id: v2, stage: "canary", observed: g.observed, at: T(3) }))) === "guardrail_metric_missing");
+  }
+  { // the shadow run must be against the version being replaced
+    const w = await world(), a0 = await w.put(0);
+    await runPublicationJob(w.d, w.pub(a0));
+    const v2 = await w.nv("1.1.0", floor(55), T(1)), v3 = await w.nv("1.2.0", floor(50), T(1));
+    await w.canary(v2, w.v1, a0, T(1)); await w.canary(v3, w.v1, a0, T(1));
+    const a2 = (await w.cycle(v2, 2), T(2, 12)); await w.cycle(v3, 3);
+    await w.up(v2, T(4));
+    await w.review(v3, v2, T(5));
+    check("a new review does not replace a shadow run against a version that is no longer active", (await throwsCode(() => w.up(v3, T(5, 1)))) === "shadow_base_changed");
+    await w.shadow(v3, [a2], T(6));
+    check("a shadow run repeated from canary against the active version lets it promote", (await w.up(v3, T(6, 1))).previous_version_id === v2);
+  }
+}
+
 const R1 = await rehearse("before 0046", BEFORE_0046);
 const R2 = await rehearse("with 0046", path.join(root, "migrations"));
 console.log("REHEARSAL " + JSON.stringify([R1, R2]));

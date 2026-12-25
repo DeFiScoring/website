@@ -222,6 +222,7 @@ export function hierarchyProblems(h) {
     if (!Number.isInteger(f.corroboration_min) || f.corroboration_min < 1) p.push(`hierarchy_corroboration_missing:${k}`);
     if (!f.tie_break) p.push(`hierarchy_tie_break_missing:${k}`);
     if (!('max_age_days' in f)) p.push(`hierarchy_max_age_missing:${k}`);
+    else if (f.max_age_days !== null && !(Number.isFinite(f.max_age_days) && f.max_age_days > 0)) p.push(`hierarchy_max_age_invalid:${k}`); // null = not set yet
     if (!DISAGREEMENT_RULES.includes(f.on_disagreement)) p.push(`hierarchy_disagreement_rule_missing:${k}`);
   }
   return p;
@@ -284,7 +285,7 @@ async function latestArtifacts(db, version_id) {
  * Empty list = the version passes the gate. Messages name the artifact first.
  */
 export async function gateMissing(db, version_id) {
-  const v = await db.prepare('SELECT card_ref FROM model_versions WHERE version_id = ?').bind(version_id).first();
+  const v = await db.prepare('SELECT card_ref, author_role FROM model_versions WHERE version_id = ?').bind(version_id).first();
   const latest = await latestArtifacts(db, version_id);
   const out = [];
   if (!v?.card_ref) out.push('model_card (no card reference on the version)');
@@ -295,6 +296,8 @@ export async function gateMissing(db, version_id) {
     const problems = CHECKS[a](JSON.parse(r.content_json));
     if (problems.length) out.push(`${a} (${problems.join(', ')})`);
     else if (!r.reviewer_role) out.push(`${a} (no reviewer sign-off)`);
+    else if (r.reviewer_role === v?.author_role) out.push(`${a} (signed off by the version's own author role)`);
+    else if (!(Date.parse(r.signed_off_at) <= Date.parse(r.recorded_at))) out.push(`${a} (sign-off dated after it was recorded)`);
   }
   return out;
 }
