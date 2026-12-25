@@ -6,7 +6,7 @@ status: provisional
 
 # Local model runtime abstraction (INT-049, #1117)
 
-This is part of the **internal engineering intelligence system**, not a customer-facing feature. It defines how callers ask a local model for an answer without depending on any one runtime. No model, runtime or weights are acquired, installed or run by this change. The only providers are mock runtimes in `tools/intel/runtime/mock-providers.mjs`.
+This is part of the **internal engineering intelligence system**, not a customer-facing feature. It defines how callers ask a local model for an answer without depending on any one runtime. No model, runtime or weights are acquired, installed or run by this change. The providers are mock runtimes in `tools/intel/runtime/mock-providers.mjs`, and an HTTP client for a server that the host already runs on the same machine.
 
 | Piece | Path |
 |---|---|
@@ -14,7 +14,8 @@ This is part of the **internal engineering intelligence system**, not a customer
 | Contract (`intel.runtime.v1`) | `tools/intel/contracts/runtime.v1.json` |
 | Provider contract suite | `tools/intel/runtime/contract-suite.mjs` |
 | Mock runtimes | `tools/intel/runtime/mock-providers.mjs` |
-| Tests | `test/intel-runtime.mjs` |
+| Local HTTP provider | `tools/intel/runtime/http-provider.mjs` |
+| Tests | `test/intel-runtime.mjs`, `test/intel-http-provider.mjs` |
 
 ## Interface
 
@@ -41,9 +42,26 @@ A **provider** is an object with:
 - `capabilities()`: returns `{ contract: "intel.runtime.v1", models: [{ id, context_tokens, max_output_tokens, features }] }`.
 - `generate(call, { signal })`: returns `{ text, finish_reason, usage: { prompt_tokens, output_tokens } }`.
 
-An adapter for a real runtime is a provider. Examples are llama.cpp's server on `127.0.0.1`, Ollama, MLX or an in-process binding. No such adapter is part of this change. Adding one needs:
+An adapter for a real runtime is a provider. Using one needs:
 - an approved runtime and model (INT-051);
 - a pass of `runProviderContract`.
+
+### Local HTTP provider
+
+`createHttpProvider({ id, endpoint, models })` talks to a server that uses the
+chat-completions format (`/v1/models`, `/v1/chat/completions`, no streaming),
+over `http://` on loopback with a stated port, or over a `unix:/…` socket.
+
+- **Connection.** `localhost` is dialled as `127.0.0.1`. Proxy settings in the environment are not used. A redirect is an error.
+- **Request.** Model, messages and generation settings only. No credential is sent.
+- **Limits and features** come from the host in `models`. The server only has to list the model.
+- **Answer.** One assistant text answer from the model that was asked for. These are `malformed-output`: a tool call, a second choice, another model's name, a repeated key, invalid UTF-8, compression, or more bytes than the request allows.
+- **Not checked:** which weights the server loaded. The name is the server's word.
+
+**In the sandbox.** Run the server with INT-061 (#1129) and an output folder, and
+let it listen on a socket there. It then has no network at all, and the provider
+reaches it through the socket. Raise `address_space_bytes`: Node's own HTTP stack
+fails at 8 GiB and works at 16 GiB. This limits addresses, not memory.
 
 ### Request
 
@@ -149,13 +167,16 @@ Every mock passes all ten. The deliberately broken mocks each fail the check aim
 
 ```bash
 node test/intel-runtime.mjs
+node test/intel-http-provider.mjs
 ```
 
-The suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner line is requested on #200, and the suite is registered as `deferred` in `test/manifest.json`.
+The second suite starts a separate process and connects to it for real, over TCP, a unix socket and from inside the sandbox. Where user namespaces do not work it prints that the sandboxed part was not run.
+
+The first suite uses mock providers and traps calls to `globalThis.fetch`. It also checks cancellation and expiry during authorization, expiry during capability lookup, and structured errors for malformed capabilities. The runner line is requested on #200, and the suite is registered as `deferred` in `test/manifest.json`.
 
 ## Limitations and dependencies
 
-- Only mock runtimes exist. No real runtime has been run or qualified, and nothing here measures model quality.
+- No model server has been run or qualified, and nothing here measures model quality. The HTTP provider was tested against a stand-in process that holds no model. No named product (llama.cpp, Ollama, MLX) has been tried.
 - Streaming is a declared feature, but no streaming call is defined yet. It is left for a later revision of `intel.runtime.v1`.
 - The token estimate is a byte heuristic, not a tokenizer.
 - INT-028 (#1096, the local sync client) and INT-036 (#1104, retrieval) are not implemented. This interface does not depend on their code. Retrieved context reaches the runtime as ordinary messages, and INT-052 (#1120) assembles them.

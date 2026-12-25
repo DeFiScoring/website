@@ -14,3 +14,4 @@
   - Hostile provider objects (throwing getters, Proxies, changing error codes) and a throwing log sink give a structured error with no provider text.
   - Results that arrive after a blocked deadline are discarded, and `capabilities()` has a deadline.
   - Request fields behind a getter are refused, and an approval expiry must be a real UTC time.
+- A local HTTP provider (`tools/intel/runtime/http-provider.mjs`) connects the interface to a server the host already runs, on loopback or a unix socket. It follows no redirect, uses no proxy, and refuses tool calls and oversized or ambiguous answers. Tested against a separate process that holds no model, also inside the sandbox with no network.
