@@ -49,7 +49,7 @@ This rule applies per dimension, for every class:
 
 The rule changes confidence levels only. It never changes a severity value. This module states it and computes it.
 
-**Where it is applied.** `runPublicationJob` applies step 2 for every class (`contradictionsAsOf`, `applyContradictions`). It reads the items recorded and the reviews made by the as-of, so a later review never changes an earlier cut-off. The published item carries `counterevidence: [{ dimension, reason_code, item_ids }]`, and reconstruction and the reviewer export re-apply it. The stored evaluation keeps what the model gave, because it depends on the version and its features alone. Step 3 is shown on the evidence read and is not yet applied to a published confidence: published items carry no confidence level. Shadow runs do not read evidence items.
+**Where it is applied.** `runPublicationJob` applies step 2 for every class (`contradictionsAsOf`, `applyContradictions`). It reads the items recorded and the reviews made by the as-of, so a later review never changes an earlier cut-off. A time that cannot be read is refused when the item or review is stored, and stops the publication if one is found (`evidence_time_unreadable`). The published item carries `counterevidence: [{ dimension, reason_code, item_ids }]`, and reconstruction and the reviewer export re-apply it. The stored evaluation keeps what the model gave, because it depends on the version and its features alone. Step 3 is shown on the evidence read and is not yet applied to a published confidence: published items carry no confidence level. Shadow runs do not read evidence items.
 
 ## Public payload: `GET /api/v1/assets/{id}/evidence`
 

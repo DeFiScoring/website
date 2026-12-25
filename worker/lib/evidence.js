@@ -424,7 +424,9 @@ export function counterevidenceEffect(itemsWithState) {
  * dimension, in key order; empty when nothing conflicts.
  */
 export async function contradictionsAsOf(db, subject, as_of) {
-  const by = Date.parse(as_of), known = (t) => Date.parse(t) <= by;
+  const by = Date.parse(as_of);
+  // Without a readable time nobody can say whether the evidence was known. Leaving it out would publish the rating it contradicts.
+  const known = (t) => { const at = Date.parse(t); if (Number.isNaN(at) || Number.isNaN(by)) throw new EvidenceItemError("evidence_time_unreadable", String(Number.isNaN(by) ? as_of : t)); return at <= by; };
   const items = (await evidenceItemsFor(db, subject)).filter((it) => known(it.recorded_at)).map((it) => ({ ...it, reviews: it.reviews.filter((r) => known(r.at)) }));
   const effect = counterevidenceEffect(effectiveStates(items));
   const open = new Map(items.map((it) => [it.item_id, it]));
@@ -565,6 +567,7 @@ export async function evidenceItemId(it) {
 export async function recordEvidenceItem(db, it, { at }) {
   const problems = evidenceItemProblems(it);
   if (problems.length) throw new EvidenceItemError("evidence_item_invalid", problems.join(", "));
+  if (Number.isNaN(Date.parse(at))) throw new EvidenceItemError("evidence_time_unreadable", String(at));
   const obj = await db.prepare("SELECT ref, state FROM evidence_objects WHERE ref = ?").bind(it.storage_ref).first();
   if (!obj || obj.state !== "stored") throw new EvidenceItemError("evidence_object_not_stored", it.storage_ref);
   for (const k of ["contradicts_item_id", "supersedes_id"]) {
@@ -588,6 +591,7 @@ export async function reviewEvidenceItem(db, { item_id, decision, reviewer_role,
   if (!REVIEW_DECISIONS.includes(decision)) throw new EvidenceItemError("unknown_decision", decision);
   if (!ROLE_RE.test(String(reviewer_role || ""))) throw new EvidenceItemError("reviewer_role_required");
   if (!reason || !String(reason).trim()) throw new EvidenceItemError("reason_required");
+  if (Number.isNaN(Date.parse(at))) throw new EvidenceItemError("evidence_time_unreadable", String(at));
   const it = await db.prepare("SELECT stance FROM evidence_items WHERE item_id = ?").bind(item_id).first();
   if (!it) throw new EvidenceItemError("item_not_found", item_id);
   if (decision === "resolved" && it.stance !== "contradicts") throw new EvidenceItemError("only_contradicting_items_are_resolved");

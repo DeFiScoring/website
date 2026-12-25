@@ -634,6 +634,11 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
   const r3 = await job(await put(43), { cohort_id: "contradiction" });
   check("(k) resolved by two roles, the asset is rated again", (await publicOf(r3, hit)).state === "rated" && (await publicOf(r3, later)).state === "partially_assessed");
 
+  check("(k) evidence and reviews with no readable time are refused when they are stored",
+    await refusedCode(() => contradict(minor, { at: "soon" }), "evidence_time_unreadable") && await refusedCode(() => say(small, "accepted", "model_reviewer", undefined), "evidence_time_unreadable"));
+  db.db.prepare("INSERT INTO evidence_item_reviews (item_id, decision, reviewer_role, reason, at) VALUES (?, 'accepted', 'model_reviewer', 'synthetic review', 'soon')").run(small);
+  check("(k) one that is stored anyway stops the publication instead of being left out", await refusedCode(() => job(T(43, 14), { cohort_id: "unreadable", subjects: [minor] }), "evidence_time_unreadable"));
+
   const p4 = { cohort_id: "contradiction", subjects: [other] };
   check("(k) a publication dated before its as-of, or with an unreadable as-of, is refused",
     await refusedCode(() => job(T(43, 12), { ...p4, published_at: T(43, 11) }), "published_before_as_of") && await refusedCode(() => job(T(43, 12), { ...p4, published_at: "soon" }), "published_before_as_of") &&
