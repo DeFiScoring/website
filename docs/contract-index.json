@@ -2319,6 +2319,20 @@
    "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
   },
   {
+   "route": "/api/v1/review/incidents/{id}/reports",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Making a report also needs REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS (0072). Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/reports",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Making a report also needs REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS (0072). Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
    "route": "/api/v1/review/items",
    "method": "GET",
    "owner_issue": 235,

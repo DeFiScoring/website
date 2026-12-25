@@ -309,8 +309,11 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .ri-scroll:focus-visible { outline: 3px solid var(--defi-focus, #1d4ed8); outline-offset: 2px; }
 .ri-change { font-size: 1.05rem; overflow-wrap: anywhere; }
 #ri-body dd { overflow-wrap: anywhere; }
+/* --defi-muted has no value on this page, and its fallback is a grey for light pages (3.3:1 here). */
+#reviewer-incident { --defi-muted: var(--defi-text-muted); }
 .ri-note { color: var(--defi-muted, #5b6472); font-size: .875rem; }
 .ri-error { color: #991b1b; background: #fef2f2; border-left: 4px solid #991b1b; padding: .5rem .75rem; font-weight: 600; }
+.ri-dl { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
 .ri-history { padding-left: 1.25rem; }
 .ri-history li { margin: .3rem 0; overflow-wrap: anywhere; }
 .ri-when { font-variant-numeric: tabular-nums; color: var(--defi-muted, #5b6472); }

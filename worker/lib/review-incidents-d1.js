@@ -9,12 +9,15 @@
  * entry that claims it did. A caller awaits flush() before it answers, so a
  * refusal is stored before the caller hears of it.
  *
- * Reports are not here: they belong to the store of #234.
+ * Reports live in the store of #234 (report_records). An attached report is an
+ * `attach_report` entry in the history of the incident, so the link is as
+ * lasting as the history, and there is no second copy of it.
  */
 
 import { ReviewHistory } from "./review-queue-d1.js";
 import { GENESIS, refOf } from "./reviewer-store.js";
 import { hashOf } from "./review-queue-producers.js";
+import { D1ReportRecords } from "./report-records-d1.js";
 
 const STATUS_SQL = "SELECT id, subject_type, subject_id, class, kind, rating_change_asserted, severity, status, opened_at, last_event_at, event_count, attribution_status, assignee, version";
 const ref = (id) => `incident:${id}`;
@@ -50,8 +53,11 @@ export class D1IncidentStore extends ReviewHistory {
     const events = await this.events(id);
     const history = (await this.history(ref(id))).map((h) => h.entry).filter((e) => e.after?.version && !e.refused);
     return { ...base(r), ...JSON.parse(r.detail_json), events, event_ids: events.map((e) => e.id), history,
-      dispositions: history.filter((e) => e.action === "disposition") };
+      dispositions: history.filter((e) => e.action === "disposition"),
+      reports: history.filter((e) => e.action === "attach_report").map((e) => ({ report_id: e.report_id, content_hash: e.content_hash, attached_at: e.at, attached_by: e.actor })) };
   }
+
+  getReport(id) { return new D1ReportRecords(this.db).get(id); }
 
   async events(id) {
     return (await this.db.prepare("SELECT event_json FROM review_incident_events WHERE incident_id = ? ORDER BY at, id").bind(id).all()).results.map((e) => JSON.parse(e.event_json));

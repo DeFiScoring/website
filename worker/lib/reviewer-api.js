@@ -258,6 +258,7 @@ export async function incidentReports(store, { incident_id, session, now }) {
     let status;
     if (!rec) status = "missing";
     else if (rec.deleted_at) status = "deleted";
+    else if (rec.expires_at && Date.parse(rec.expires_at) <= now) status = "expired"; // before the daily purge has run
     else if (!verifyStored(rec).matches || rec.content_hash !== link.content_hash || rec.inputs?.incident_id !== incident_id) status = "hash_mismatch";
     else status = "verified";
     reports.push({ report_id: link.report_id, attached_hash: link.content_hash, attached_at: link.attached_at,

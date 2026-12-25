@@ -16,8 +16,8 @@ const c = H.counter(), ok = c.check, ORIGIN = "https://defiscoring.com", DAY = 8
 const [A, B, C] = ["1", "2", "3"].map((x) => "ast_" + x.repeat(26));
 
 async function world() {
-  const [{ publishedCohort, T }, worker, { signSessionToken }, { scanReviewIncidents }, { D1IncidentStore }] = await Promise.all([import("./lib/published-cohort.mjs"), import("../worker/index.js"),
-    import("../worker/lib/auth.js"), import("../worker/lib/review-incident-scan.js"), import("../worker/lib/review-incidents-d1.js")]);
+  const [{ publishedCohort, T }, worker, { signSessionToken }, { scanReviewIncidents }, { D1IncidentStore }, { handleV1 }] = await Promise.all([import("./lib/published-cohort.mjs"), import("../worker/index.js"),
+    import("../worker/lib/auth.js"), import("../worker/lib/review-incident-scan.js"), import("../worker/lib/review-incidents-d1.js"), import("../worker/handlers/v1/index.js")]);
   const w = await publishedCohort([A, B, C]), t = Date.now(), sql = (s) => w.db.db.exec(s);
   await w.publish(1); await w.publish(2, { [A]: { share: "0.75" }, [B]: { price: null }, [C]: { share: "0.25" } });
   w.env = { HEALTH_DB: w.db, SESSION_HMAC_KEY: "k", ALLOWED_ORIGINS: ORIGIN, AUTHZ_MODE: "roles", REVIEW_INCIDENTS_ENABLED: "true" };
@@ -32,7 +32,11 @@ async function world() {
   const store = new D1IncidentStore(w.db);
   w.ids = Object.fromEntries((await store.scanIncidents()).map((i) => [i.subject, i.id]));
   w.get = (s) => store.getIncident(w.ids[s]);
-  w.call = (who, method, p, version, body) => worker.default.fetch(new Request(ORIGIN + p, { method, body: body && JSON.stringify(body), headers: { origin: ORIGIN, cookie: "ds_session=" + signSessionToken("ses_" + who, "k"), "content-type": "application/json", ...(version ? { "if-match": String(version) } : {}) } }), w.env, { waitUntil() {} });
+  // Reports re-run the model, so they get the fixture's evaluators, as the scan does.
+  w.call = (who, method, p, version, body) => {
+    const request = new Request(ORIGIN + p, { method, body: body && JSON.stringify(body), headers: { origin: ORIGIN, cookie: "ds_session=" + signSessionToken("ses_" + who, "k"), "content-type": "application/json", ...(version ? { "if-match": String(version) } : {}) } });
+    return /\/reports$/.test(p) ? handleV1(request, w.env, { evaluators: w.evaluators }) : worker.default.fetch(request, w.env, { waitUntil() {} });
+  };
   w.api = async (u, route) => {
     const q = route.request(), h = q.headers();
     if (!u.pathname.startsWith("/api/v1/review/")) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
@@ -110,6 +114,67 @@ async function detail(browser, base, vp) {
   await key(page, '#ri-form button[type="submit"]');
   await page.waitForFunction(() => document.getElementById("ri-banners").textContent.trim());
   ok(n("session ended in the form: not saved, the entry is kept"), (await w.get(A)).status === "dispositioned" && await page.inputValue("#ri-reason") === "new filing");
+  ok(n("no page error"), !errors.length, errors);
+  await ctx.close();
+  await corrected(browser, base, vp);
+  await reported(browser, base, vp);
+}
+
+// A figure that was restated says so before the attribution, with the published reason as text.
+async function corrected(browser, base, vp) {
+  const n = (s) => `${vp}px correction: ${s}`, w = await world();
+  const [{ T }, { scanReviewIncidents }] = await Promise.all([import("./lib/published-cohort.mjs"), import("../worker/lib/review-incident-scan.js")]);
+  const cur = w.db.db.prepare("SELECT snapshot_id FROM risk_snapshot_pointer_events ORDER BY event_id DESC").get().snapshot_id;
+  await w.publish(2, { [A]: { share: "0.10" } }, { coverage: {}, revision_of: cur, revision_reason: "indexer <b>restated</b> its count", published_at: T(2, 16) });
+  await scanReviewIncidents(w.env, { now: Date.parse(T(2, 17)), evaluators: w.evaluators });
+  const id = w.db.db.prepare("SELECT id FROM review_incidents WHERE subject_id = ? ORDER BY opened_at DESC").get(A).id;
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: vp, height: 844, api: w.api });
+  await page.goto(`${base}/research/review/incident/?id=${id}`);
+  await page.waitForSelector('[data-published-as="restated"]');
+  const t = await page.textContent('[data-published-as="restated"]');
+  ok(n("said in words, with the reason shown as text"), /^Correction\./.test(t) && t.includes("indexer <b>restated</b> its count") && /not a new observation/.test(t), t);
+  ok(n("it stands before the attribution"), await page.evaluate(() => !!(document.querySelector("[data-published-as]").compareDocumentPosition(document.querySelector("[data-attribution]")) & Node.DOCUMENT_POSITION_FOLLOWING)));
+  // A second correction within half an hour joins the incident: both reasons are shown, each with its time.
+  const next = w.db.db.prepare("SELECT snapshot_id FROM risk_snapshot_pointer_events ORDER BY event_id DESC").get().snapshot_id;
+  await w.publish(2, { [A]: { share: "0.45" } }, { coverage: {}, revision_of: next, revision_reason: "count restored", published_at: T(2, 16.25) });
+  await scanReviewIncidents(w.env, { now: Date.parse(T(2, 17.25)), evaluators: w.evaluators });
+  await page.reload();
+  await page.waitForSelector('[data-published-as="restated"] li');
+  const both = await page.locator('[data-published-as="restated"] li').allTextContents();
+  ok(n("two corrections in one incident: both reasons, each with its time"), both.length === 2 && both.some((x) => x.includes("<b>restated</b>")) && both.some((x) => x.includes("count restored")) && both.every((x) => /2026/.test(x)), both);
+  ok(n("no sideways scroll, no page error"), !(await H.horizontalOverflow(page)) && !errors.length, errors);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/incident-correction-${vp}.png`, fullPage: true });
+  await ctx.close();
+}
+
+// A report made from the incident: when it cannot be made, made by keyboard, a lost answer, and a refusal.
+async function reported(browser, base, vp) {
+  const n = (s) => `${vp}px report: ${s}`, w = await world();
+  const open = async (s) => { const p = await H.newPage(browser, base, { width: vp, height: 844, api: w.api }); await p.page.goto(`${base}/research/review/incident/?id=${w.ids[s]}`); await p.page.waitForSelector("[data-reports]"); return p; };
+  let { ctx, page, errors } = await open(A);
+  ok(n("switched off: says so and offers no button"), !!(await page.$('[data-cannot="reports_off"]')) && !(await page.$("[data-make-report]")));
+  await ctx.close();
+  w.env.REPORT_RECORDS_ENABLED = "true"; w.env.REPORT_RETENTION_DAYS = "30";
+  ({ ctx, page, errors } = await open(A));
+  ok(n("none made yet"), /No report has been made/.test(await page.textContent('[data-section="reports"]')));
+  await page.fill("#ri-reason", "half written");
+  w.lose = true; await key(page, "[data-make-report]");
+  await page.waitForSelector("[data-report-failed]");
+  ok(n("no answer: says it is not known, keeps the focus"), /not known whether/.test(await page.textContent("[data-report-failed]")) && await page.evaluate(() => document.activeElement.hasAttribute("data-make-report")));
+  w.lose = false; await key(page, "[data-make-report]");
+  await page.waitForSelector('[data-report-status="verified"]');
+  const keys = w.posts.filter((p) => /reports$/.test(p.path)).map((p) => p.body.request_key);
+  ok(n("made and attached: focus on the list, announced, same key as the lost request"), await focused(page) === "ri-rep-h" && await page.waitForFunction(() => /Report made and attached/.test(document.querySelector('#reviewer-incident [aria-live="polite"]')?.textContent || ""), null, { timeout: 3000 }).then(() => true, () => false) && keys.length === 2 && keys[0] === keys[1] && (await w.get(A)).reports.length === 1, keys);
+  ok(n("the entry in the form is kept, and the history has the report"), await page.inputValue("#ri-reason") === "half written" && /Report attached/.test(await page.textContent(".ri-history")));
+  ok(n("four downloads, named, at least 44px"), (await page.$$eval(".ri-dl", (l) => l.map((a) => { const b = a.getBoundingClientRect(); return a.textContent + (b.width >= 44 && b.height >= 44) + /\/api\/v1\/reports\/rpt_\w+\/download\?format=/.test(a.getAttribute("href")); }).join())) === "HTMLtruetrue,PDFtruetrue,CSVtruetrue,JSONtruetrue");
+  ok(n("contrast is at least 4.5:1, no sideways scroll"), !(await lowContrast(page)).length && !(await H.horizontalOverflow(page)), await lowContrast(page));
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/incident-report-${vp}.png`, fullPage: true });
+  await w.call("ben", "POST", `/api/v1/review/incidents/${w.ids[A]}/actions`, 2, { type: "acknowledge" });
+  await key(page, "[data-make-report]");
+  await page.waitForSelector("[data-report-failed]");
+  ok(n("someone else changed the incident: no report, and why"), /someone else changed this incident/.test(await page.textContent("[data-report-failed]")) && (await w.get(A)).reports.length === 1);
+  w.who = "ben"; await page.reload(); await page.waitForSelector('[data-report-status="verified"]');
+  ok(n("another reviewer sees it, without a download"), /by ana/.test(await page.textContent("[data-report]")) && !(await page.$(".ri-dl")));
   ok(n("no page error"), !errors.length, errors);
   await ctx.close();
 }

@@ -119,7 +119,7 @@ async function flow(browser, base, vp) {
   ok(`${vp.name} loaded: status, attribution parts and their sum`, /Acknowledged \(version 2\)/.test(await page.textContent("[data-incident-status]")) &&
     (await page.$$('[data-part]')).length === 4 && !!(await page.$('[data-sum="ok"]')));
   ok(`${vp.name} loaded: announced with the change`, await heard(page, /Incident Acknowledged\. Rating change −40\./), await live(page));
-  ok(`${vp.name} loaded: one h1, sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#ri-body h2", (l) => l.map((h) => h.id))).join() === "ri-attr-h,ri-act-h,ri-hist-h");
+  ok(`${vp.name} loaded: one h1, sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#ri-body h2", (l) => l.map((h) => h.id))).join() === "ri-attr-h,ri-act-h,ri-rep-h,ri-hist-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
 
   // Replay, by keyboard.

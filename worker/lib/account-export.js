@@ -155,7 +155,8 @@ export const SECTIONS = {
     read: async (db, u) => {
       const events = await all(db, "SELECT report_id, action, at FROM report_record_events WHERE owner_user_id = ? ORDER BY report_id, seq", u);
       return (await all(db, "SELECT id, type, subject_type, subject_id, inputs_json, snapshot_schema, snapshot_json, content_hash, created_at, expires_at, deleted_at FROM report_records WHERE owner_user_id = ? ORDER BY created_at, id", u))
-        .map(({ inputs_json, snapshot_json, ...r }) => ({ ...r, inputs: parse(inputs_json), snapshot: parse(snapshot_json), history: events.filter((e) => e.report_id === r.id).map(({ report_id, ...e }) => e) }));
+        .map(({ inputs_json, snapshot_json, ...r }) => ({ ...r, inputs: parse(inputs_json), // A report on a reviewer incident is an internal record: it is listed here without its content.
+          snapshot: r.type === "incident" ? null : parse(snapshot_json), history: events.filter((e) => e.report_id === r.id).map(({ report_id, ...e }) => e) }));
     },
   },
   // Pro reports (#779 to #782, migration 0070). Whole books the member owns;
