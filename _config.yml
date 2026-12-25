@@ -96,6 +96,11 @@ client_books: false
 # Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
 pro_shell: false
 
+# Portfolios page (#845). Builds /dashboard/portfolios/ and links it in the
+# sidebar. It also needs the Worker's PORTFOLIO_API_ENABLED. Off until the owner
+# releases both. Rollback: set false.
+portfolios_page: false
+
 # Stress lab (#231). Builds /dashboard/stress-lab/ and links it in the sidebar.
 # Runs also need the Worker's PORTFOLIO_RISK_API_ENABLED. Off until the owner
 # releases both. Rollback: set false.
