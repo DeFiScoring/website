@@ -169,18 +169,24 @@ async function publishedBefore(db, header) {
  * The snapshot's coverage rows (#167) are stored with it. If that write fails
  * after the snapshot was stored, the error is thrown, and running the same
  * publication again stores the missing rows and nothing else.
+ *
+ * `archive(built)` writes the immutable copy (snapshot-archive.js). It runs
+ * once the gate allows and before anything becomes public; unless it answers
+ * { ok: true }, the result is 'not-archived' and nothing is published.
  */
-export async function publishSnapshot(db, built, records, { now, restates = null, note = null } = {}) {
+export async function publishSnapshot(db, built, records, { now, restates = null, note = null, archive = null } = {}) {
   const gate = await evaluatePublication({
     ...records, built, now,
     observations: await loadCitedObservations(db, built.rows),
     previous: await publishedBefore(db, built.header),
   });
   if (gate.decision !== 'allowed') return { result: 'refused-by-gate', gate };
+  const copy = archive ? await archive(built) : null;
+  if (archive && copy?.ok !== true) return { result: 'not-archived', gate, archive: copy };
   const write = restates ? await restateSnapshot(db, restates, built, { note, now }) : await persistSnapshot(db, built, { now });
   if (write.result !== 'applied' && write.result !== 'no-op') return { ...write, gate };
   const { chains, legs, references } = records.coverage ?? {};
   const metrics = computeCoverage({ header: built.header, rows: built.rows, chains, legs, references });
   const stored = await persistCoverage(db, { ...built.header, snapshot_id: write.snapshot_id }, metrics, { now });
-  return { ...write, gate, coverage: stored.result };
+  return { ...write, gate, coverage: stored.result, ...(copy ? { archive: copy } : {}) };
 }
