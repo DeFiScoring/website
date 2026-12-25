@@ -6,10 +6,12 @@
 //   createIssueJob(db, req)          idempotency key + payload digest; reuse with a different payload → 409
 //   processIssueJob(db, job_id, deps) recheck everything, render (bounded), checksum, store (archive consent only), sign, finalize
 //   signManifest / verifyIssued       ed25519 over the canonical manifest; unknown key ≠ altered bytes
-//   approvalRecheck(db)               deps.recheck for the consumer: still approved, same revision
+//   approvalRecheck(db, now)          deps.recheck for the consumer: still approved, same revision, reviewer still authorized
 //
 // deps = {
-//   now, recheck(job) → { ok, reason? },          role, policy, evidence status, revision and approval
+//   now,                                           () → ISO text, read again at every step; a fixed text in tests
+//   recheck(job) → { ok, reason? },                role, reviewer, plan, consent, revision and approval, before each
+//                                                  render, before signing and before release
 //   render(job, format) → Promise<Uint8Array>,      bounded Cloudflare Browser Run job, or throws {code:"unavailable"}
 //   r2: { put(key, bytes, meta), head(key), delete(key) },   reportStore(bucket); private, never a public URL
 //   signer: { key_id, sign(bytes) → Uint8Array } | null   held only by the issuance service
@@ -18,6 +20,8 @@
 // }
 // No external renderer and no upload without archive consent: without it the
 // rendered bytes are hashed, signed and returned once, and no object is stored.
+//
+// "Cannot tell" (the plan could not be read) is not "no": the job then waits as unavailable.
 //
 // One delivery works on a job at a time. A claim takes a lease and a new attempt
 // number, and every later write names that attempt, so a delivery that lost its
@@ -28,6 +32,7 @@
 import { canonicalJson, digestOf, sha256Hex } from "../../../assets/js/pro/canon.js";
 import { ed25519 } from "@noble/curves/ed25519";
 import { activeConsent } from "./books.js";
+import { approvalRefusal, HELD_SQL, heldArgs, UNKNOWN_REASONS } from "./release-gate.js";
 
 export const MANIFEST_SCHEMA = "issued-manifest/1";
 export const FORMATS = Object.freeze(["pdf", "csv", "json"]);
@@ -54,8 +59,16 @@ export async function createIssueJob(db, { org_id, idempotency_key, book_id, rev
   return { ok: true, status: ins.meta.changes === 1 ? 202 : 200, job: publicJob(job), created: ins.meta.changes === 1 };
 }
 
+/** The formats a job row asks for, or null when the row differs from the request that was accepted. */
+function requested(job) {
+  let formats;
+  try { formats = JSON.parse(job.formats); } catch { return null; }
+  if (!Array.isArray(formats) || !formats.length || !formats.every((f) => FORMATS.includes(f))) return null;
+  return digestOf({ book_id: job.book_id, review_id: job.review_id, revision_digest: job.revision_digest, formats, archive: !!job.archive }) === job.payload_digest ? formats : null;
+}
+
 export function publicJob(j) {
-  return { id: j.job_id, state: j.state, attempts: j.attempts, revision_digest: j.revision_digest, formats: JSON.parse(j.formats), archive: !!j.archive, last_error: j.last_error, updated_at: j.updated_at };
+  return { id: j.job_id, state: j.state, attempts: j.attempts, revision_digest: j.revision_digest, formats: requested(j) ?? [], archive: !!j.archive, last_error: j.last_error, updated_at: j.updated_at };
 }
 
 const LEASE_MS = 15 * 60 * 1000; // the longest a queue consumer can run
@@ -80,8 +93,16 @@ async function setState(db, job, from, to, error, now) {
   return r.meta.changes === 1;
 }
 
+/** Files of a job that ended without a copy. Best effort: account deletion removes whatever is left. */
+async function discard(r2, job) {
+  if (!job.archive || !r2) return;
+  for (const f of FORMATS) try { await r2.delete(issuedObjectKey(job, f)); } catch { /* storage is out */ }
+}
+
 export async function processIssueJob(db, job_id, deps) {
-  const now = deps.now;
+  // Rendering can take minutes, so every step reads the time again: a role, link or plan that ran out meanwhile has ended.
+  const clock = typeof deps.now === "function" ? deps.now : () => deps.now;
+  const now = clock();
   const max = deps.maxAttempts ?? 3;
   const job = await claimJob(db, job_id, { now, max, leaseMs: deps.leaseMs ?? LEASE_MS });
   if (!job) {
@@ -90,13 +111,13 @@ export async function processIssueJob(db, job_id, deps) {
     if (CLOSED.includes(other.state)) return { ok: true, state: other.state, duplicate: true };
     if (other.lease_until > now) return { ok: true, state: "in_progress_elsewhere", duplicate: true };
     // The last allowed attempt stopped without an answer: close it, so it is not left "in progress".
-    if (other.state !== "failed") await setState(db, other, other.state, "failed", "interrupted", now);
+    if (other.state !== "failed" && await setState(db, other, other.state, "failed", "interrupted", now)) await discard(deps.r2, other);
     return { ok: false, state: "failed", reason: "attempts_exhausted" };
   }
 
-  const formats = JSON.parse(job.formats);
+  const formats = requested(job);
   const retryable = job.attempts < max;
-  const removeFiles = async () => { if (job.archive) for (const f of formats) await deps.r2.delete(issuedObjectKey(job, f)); };
+  const removeFiles = async () => { if (job.archive && deps.r2) for (const f of FORMATS) await deps.r2.delete(issuedObjectKey(job, f)); };
   const seen = () => db.prepare(`SELECT attempts FROM pro_issue_jobs WHERE job_id = ?`).bind(job_id).first();
   // This attempt no longer holds the job. If the job is gone, its account was deleted meanwhile and took the
   // files it knew of: remove any stored since. Otherwise the files belong to the newer attempt.
@@ -105,22 +126,26 @@ export async function processIssueJob(db, job_id, deps) {
     return { ok: false, state: "conflict" };
   };
   const fail = async (from, reason) => {
-    if (!(await setState(db, job, from, "failed", reason, now))) return lost();
+    if (!(await setState(db, job, from, "failed", reason, clock()))) return lost();
+    if (!retryable && reason !== "stored_file_not_removed") await discard(deps.r2, job); // no later attempt will use what was stored
     return { ok: false, state: "failed", reason, retryable };
   };
-  const unavailable = async (reason) => {
-    if (!(await setState(db, job, "rendering", "unavailable", reason, now))) return lost();
+  const unavailable = async (reason, from = "rendering") => {
+    if (!(await setState(db, job, from, "unavailable", reason, clock()))) return lost();
     return { ok: false, state: "unavailable", reason };
   };
   // A refused job leaves no stored file. If a file cannot be removed the job stays open for another try.
   const refuse = async (from, reason) => {
     if ((await seen())?.attempts !== job.attempts) return lost();
     try { await removeFiles(); } catch { return fail(from, "stored_file_not_removed"); }
+    if (UNKNOWN_REASONS.includes(reason)) return unavailable(reason, from);
     const to = reason === "withdrawn" ? "withdrawn" : "denied";
-    if (!(await setState(db, job, from, to, reason, now))) return lost();
+    if (!(await setState(db, job, from, to, reason, clock()))) return lost();
     return { ok: false, state: to, reason };
   };
 
+  // What will be made must be what was asked for and approved.
+  if (!formats) return refuse("rendering", "job_record_damaged");
   const check = await deps.recheck(job);
   if (!check.ok) return refuse("rendering", check.reason);
   if (!deps.signer) return unavailable("signing_unavailable");
@@ -128,9 +153,14 @@ export async function processIssueJob(db, job_id, deps) {
 
   const rendered = [];
   for (const f of formats) {
+    if (rendered.length) {
+      const still = await deps.recheck(job);
+      if (!still.ok) return refuse("rendering", still.reason);
+    }
     let bytes;
     try { bytes = await deps.render(job, f); }
     catch (e) { return e?.code === "unavailable" ? unavailable("renderer_unavailable") : fail("rendering", "render_failed"); }
+    if (!(bytes instanceof Uint8Array) || !bytes.length) return fail("rendering", "render_failed");
     const sha = sha256Hex(bytes);
     let object_key = null;
     if (job.archive) {
@@ -144,36 +174,35 @@ export async function processIssueJob(db, job_id, deps) {
     rendered.push({ format: f, bytes, sha, object_key });
   }
 
-  if (!(await setState(db, job, "rendering", "signing", null, now))) return lost();
-  // The writes themselves ask for the approval, the requester's current role and the archive consent,
-  // so one that ends after the last recheck still releases nothing.
-  const held = `EXISTS (SELECT 1 FROM pro_issue_jobs j JOIN pro_reviews v ON v.review_id = j.review_id
-                         WHERE j.job_id = ? AND j.state = 'signing' AND j.attempts = ? AND v.state = 'approved' AND v.revision_digest = j.revision_digest
-                           AND (SELECT m.revoked_at IS NULL FROM pro_mandates m WHERE m.user_id = j.org_id AND m.book_id = j.book_id ORDER BY m.grant_revision DESC LIMIT 1)
-                           AND (j.archive = 0 OR EXISTS (SELECT 1 FROM pro_consent_receipts c WHERE c.user_id = j.org_id AND c.scope = 'archive'
-                                                           AND (c.book_id IS NULL OR c.book_id = j.book_id) AND c.revoked_at IS NULL)))`;
+  const ready = await deps.recheck(job);
+  if (!ready.ok) return refuse("rendering", ready.reason);
+  const signedAt = clock();
+  if (!(await setState(db, job, "rendering", "signing", null, signedAt))) return lost();
   const artifacts = [];
   const stmts = [];
   for (const r of rendered) {
     const manifest = {
       schema: MANIFEST_SCHEMA, artifact_sha256: r.sha, format: r.format, revision_digest: job.revision_digest,
       review_id: job.review_id, report_schema: "report-export/1", template: deps.template || "pro-report/1",
-      key_id: deps.signer.key_id, issued_at: now, attestation: ISSUER_ATTESTATION,
+      key_id: deps.signer.key_id, issued_at: signedAt, attestation: ISSUER_ATTESTATION,
     };
     let sig;
     try { sig = await signManifest(deps.signer, manifest); }
     catch { return fail("signing", "signing_interrupted"); }
     const artifact_id = "art_" + digestOf({ job: job.job_id, format: r.format }).slice(7, 31);
     artifacts.push({ artifact_id, format: r.format, manifest, signature: sig, bytes: job.archive ? undefined : r.bytes });
-    stmts.push(db.prepare(`INSERT OR IGNORE INTO pro_issued (artifact_id, job_id, book_id, revision_digest, format, object_key, sha256, manifest_json, signature, key_id, status, issued_at)
-                           SELECT ?,?,?,?,?,?,?,?,?,?, 'issued', ? WHERE ${held}`)
-      .bind(artifact_id, job.job_id, job.book_id, job.revision_digest, r.format, r.object_key, r.sha, canonicalJson(manifest), sig, deps.signer.key_id, now, job.job_id, job.attempts));
+    stmts.push((held) => db.prepare(`INSERT OR IGNORE INTO pro_issued (artifact_id, job_id, book_id, revision_digest, format, object_key, sha256, manifest_json, signature, key_id, status, issued_at)
+                           SELECT ?,?,?,?,?,?,?,?,?,?, 'issued', ? WHERE ${HELD_SQL}`)
+      .bind(artifact_id, job.job_id, job.book_id, job.revision_digest, r.format, r.object_key, r.sha, canonicalJson(manifest), sig, deps.signer.key_id, signedAt, ...held));
   }
-  stmts.push(db.prepare(`UPDATE pro_issue_jobs SET state = 'finalized', lease_until = NULL, updated_at = ? WHERE job_id = ? AND ${held}`).bind(now, job.job_id, job.job_id, job.attempts));
   // Recheck everything right before release: whatever ended while rendering or signing wins.
   const late = await deps.recheck(job);
   if (!late.ok) return refuse("signing", late.reason);
-  const done = await db.batch(stmts);
+  // The writes themselves ask again for the approval, the reviewer, the requester's role and plan and the archive
+  // consent, so one that ends after this last recheck still releases nothing.
+  const at = clock(), held = heldArgs(job, at);
+  const done = await db.batch([...stmts.map((s) => s(held)),
+    db.prepare(`UPDATE pro_issue_jobs SET state = 'finalized', lease_until = NULL, updated_at = ? WHERE job_id = ? AND ${HELD_SQL}`).bind(at, job.job_id, ...held)]);
   if (done[done.length - 1].meta.changes !== 1) {
     const last = await deps.recheck(job);
     return last.ok ? { ok: false, state: "conflict" } : refuse("signing", last.reason);
@@ -185,19 +214,16 @@ export async function processIssueJob(db, job_id, deps) {
 }
 
 /**
- * The approval check a queue consumer passes as deps.recheck. processIssueJob
- * calls it before rendering and again after signing, right before release, so a copy is issued only
- * while the review is still approved for the job's exact revision: a
- * withdrawal ends the job as withdrawn; anything else (invalidated, a new
- * revision, a review that is gone, archive consent withdrawn) ends it as denied.
+ * The approval check a queue consumer passes as deps.recheck: the review is
+ * approved for the job's exact revision and its reviewer is still authorized
+ * (release-gate.js). A withdrawal ends the job as withdrawn; anything else ends
+ * it as denied. `now` is ISO text or a function that returns it.
  */
-export function approvalRecheck(db) {
+export function approvalRecheck(db, now = () => new Date().toISOString()) {
   return async (job) => {
-    const rv = await db.prepare("SELECT state, revision_digest, book_id FROM pro_reviews WHERE review_id = ?").bind(job.review_id).first();
-    if (!rv || rv.book_id !== job.book_id) return { ok: false, reason: "approval_missing" };
-    if (rv.state === "withdrawn") return { ok: false, reason: "withdrawn" };
-    if (rv.state !== "approved") return { ok: false, reason: "approval_required" };
-    if (rv.revision_digest !== job.revision_digest) return { ok: false, reason: "revision_changed" };
+    const at = typeof now === "function" ? now() : now;
+    const reason = await approvalRefusal(db, { review_id: job.review_id, book_id: job.book_id, revision_digest: job.revision_digest, now: at });
+    if (reason) return { ok: false, reason };
     // An archived job needs the requester's archive consent still in force at render and at release:
     // a withdrawal after enqueue leaves no stored copy (#751). job.org_id is the requesting account.
     if (job.archive && !(await activeConsent(db, { user_id: job.org_id, scope: "archive", book_id: job.book_id }))) return { ok: false, reason: "archive_consent_withdrawn" };

@@ -7,6 +7,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import * as B from "../worker/lib/pro/books.js";
 import { createIssueJob, processIssueJob, ed25519Signer, verifyIssued, issuedObjectKey } from "../worker/lib/pro/issuance.js";
 import { createGrant, revokeGrant, retrieve, correct } from "../worker/lib/pro/distribution.js";
@@ -34,6 +35,7 @@ const bucket = () => {
 /** One advisor's book from draft to a corrected, shared copy. Every id carries the advisor's name. */
 async function fill(db, r2, who, reviewer) {
   const book_id = `bk_${who}`;
+  paidPlan(db, who);
   await B.createBook(db, { book_id, org_id: who, owner_user_id: who, kind: "client", client_alias: `Alias ${who}`, purpose: "client_review", now: NOW });
   await B.recordConsent(db, { receipt_id: `rc_arch_${who}`, user_id: who, book_id, scope: "archive", now: NOW });
   await B.grantMandate(db, { mandate_id: `md_${who}_${reviewer}`, book_id, user_id: reviewer, role: "reviewer", purpose: "client_review", expires_at: EXP, now: NOW });

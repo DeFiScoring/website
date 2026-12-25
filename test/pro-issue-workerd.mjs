@@ -8,6 +8,7 @@ import path from "node:path";
 import { build } from "esbuild";
 import * as H from "../scripts/workerd-harness.mjs";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
+import { digestOf } from "../assets/js/pro/canon.js";
 import { consentDigest } from "../worker/lib/pro/books.js";
 import { ed25519Signer, verifyIssued } from "../worker/lib/pro/issuance.js";
 
@@ -124,7 +125,7 @@ try {
   check("four repeated deliveries change nothing", (await result(id)) === "finalized,,2,2,1" && (await ask(rv)).body.state === "finalized", await result(id));
 
   // A job that is not on the queue, so that the test decides who delivers it and when.
-  const hold = async (rvx) => { const j = `job_${(++n).toString(16).padStart(24, "0")}`; await run(`INSERT INTO pro_issue_jobs (job_id, org_id, idempotency_key, payload_digest, book_id, review_id, revision_digest, formats, archive, state, created_at, updated_at) VALUES (?, 'u-advisor', ?, 'x', ?, ?, ?, '["csv","json"]', 1, 'queued', ?, ?)`, j, `held-${j}`, BOOK, rvx.id, rvx.digest, iso(T), iso(T)); return j; };
+  const hold = async (rvx) => { const j = `job_${(++n).toString(16).padStart(24, "0")}`; await run(`INSERT INTO pro_issue_jobs (job_id, org_id, idempotency_key, payload_digest, book_id, review_id, revision_digest, formats, archive, state, created_at, updated_at) VALUES (?, 'u-advisor', ?, ?, ?, ?, ?, '["csv","json"]', 1, 'queued', ?, ?)`, j, `held-${j}`, digestOf({ book_id: BOOK, review_id: rvx.id, revision_digest: rvx.digest, formats: ["csv", "json"], archive: true }), BOOK, rvx.id, rvx.digest, iso(T), iso(T)); return j; };
   const raced = await hold(await approved());
   await Promise.all([1, 2, 3, 4, 5].map(() => deliver(raced)));
   check("five deliveries at once make one set of copies and one charge", (await result(raced)) === "finalized,,2,2,1" && (await row(raced)).attempts === 1, await result(raced));
@@ -139,6 +140,13 @@ try {
   const plan = await ending("UPDATE subscriptions SET status = 'canceled' WHERE user_id = ?", () => ["u-advisor"]);
   check("the plan ended while rendering: the same", /^denied,[a-z_]+,0,0,0$/.test(plan), plan);
   await run("UPDATE subscriptions SET status = 'active' WHERE user_id = 'u-advisor'");
+  const gone = await ending("UPDATE pro_mandates SET revoked_at = ? WHERE user_id = 'u-reviewer' AND revoked_at IS NULL", () => [iso(Date.now())]);
+  await add("u-reviewer", "reviewer");
+  const ran = await ending("INSERT INTO pro_mandates (mandate_id, book_id, user_id, role, purpose, expires_at, grant_revision, created_at) VALUES ('md_short', ?, 'u-reviewer', 'reviewer', 'client_review', ?, 99, ?)", () => [BOOK, iso(Date.now() - 1), iso(T)]);
+  await add("u-reviewer", "reviewer");
+  check("the reviewer removed, or out of time, while rendering: the same", gone === "denied,reviewer_not_authorized,0,0,0" && ran === gone, [gone, ran]);
+  const broken = await hold(await approved()); await run("UPDATE pro_issue_jobs SET formats = '{' WHERE job_id = ?", broken); await deliver(broken);
+  check("a damaged job record is refused, not retried for ever", (await result(broken)) === "denied,job_record_damaged,0,0,0", await result(broken));
 
   // ── the runtime is killed halfway ─────────────────────────────────────────
   const crashed = await hold(await approved());
@@ -167,6 +175,15 @@ try {
   await sleep(1600);
   check("a link works until its end time and not after", inTime === 200 && (await read(short.token)).status === 404, inTime);
   check("a client viewer sees the copy; a stranger learns nothing", (await call("u-client", "GET", `/books/${BOOK}/issued`)).body.issued?.length >= 1 && (await call("u-stranger", "GET", `/books/${BOOK}/issued`)).status === 404, null);
+  const shut = async (sql, back) => { await run(...sql); const r = (await read(L1.token)).status; await run(...back); return r; };
+  const planEnd = await shut(["UPDATE subscriptions SET status = 'canceled' WHERE user_id = 'u-advisor'"], ["UPDATE subscriptions SET status = 'active' WHERE user_id = 'u-advisor'"]);
+  check("no file while the advisor's plan has ended", planEnd === 404 && (await read(L1.token)).status === 200, planEnd);
+  await call("u-advisor", "DELETE", `/books/${BOOK}/members/u-reviewer`);
+  const noReviewer = (await read(L1.token)).status; await add("u-reviewer", "reviewer");
+  check("no file while the reviewer who approved it has no role", noReviewer === 404 && (await read(L1.token)).status === 200, noReviewer);
+  const kept = await (await bucket.get(copies[1].object_key)).arrayBuffer(); await bucket.put(copies[1].object_key, "changed");
+  const altered = await read(L1.token); await bucket.put(copies[1].object_key, kept);
+  check("a file changed in storage is not served", altered.status === 503 && altered.body.error === "checksum_mismatch" && (await read(L1.token)).status === 200, altered);
   await call("u-advisor", "DELETE", "/consents/client_share?book=" + BOOK);
   check("withdrawing the sharing consent closes every link", (await read(L1.token)).status === 404, null);
   await call("u-advisor", "POST", "/consents", { scope: "client_share", book_id: BOOK, text_digest: consentDigest("client_share") });

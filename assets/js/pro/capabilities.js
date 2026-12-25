@@ -172,10 +172,11 @@ function decide(action, ctx, planState, flags) {
     return { ok: false, reason: planState === "lapsed" ? "plan_expired" : "plan_unknown" };
   }
 
-  // Restricted: own grant + own flag; plan only gates that the account is in good standing.
+  // Restricted: own grant + own flag, on a paid plan in good standing. A plan never grants one, and a downgrade to Free ends it.
   const rule = RESTRICTED_RULES[action];
   if (!flags[rule.flag]) return { ok: false, reason: "feature_disabled" };
   if (planState !== "active") return { ok: false, reason: planState === "lapsed" ? "plan_expired" : "plan_unknown" };
+  if (!PLAN_CATALOG[acct.plan]?.personal_reports) return { ok: false, reason: "plan_required" };
   if (!ctx.grants?.[rule.grant]) return { ok: false, reason: "grant_missing" };
   if (rule.metered) {
     const q = ctx.quota?.[rule.metered];

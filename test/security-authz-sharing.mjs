@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { D1, KV } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
@@ -375,7 +376,9 @@ if (pro.missing) {
   const EXP = "2026-12-20T00:00:00Z";
   const db = fresh();
   // Tenant 1 (org-sec-1) and tenant 2 (org-sec-2), each with a client book.
+  paidPlan(db, "own-t1");
   await Bk.createBook(db, { book_id: "bk_sec_t1", org_id: "org-sec-1", owner_user_id: "own-t1", kind: "client", client_alias: "Alias T1", purpose: "client_review", now: NOW });
+  paidPlan(db, "own-t2");
   await Bk.createBook(db, { book_id: "bk_sec_t2", org_id: "org-sec-2", owner_user_id: "own-t2", kind: "client", client_alias: "Alias T2 secret", purpose: "client_review", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t1", book_id: "bk_sec_t1", user_id: "rev-t1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t2", book_id: "bk_sec_t2", user_id: "rev-t2", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });

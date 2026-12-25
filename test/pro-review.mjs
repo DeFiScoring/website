@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import { buildRevision } from "../assets/js/pro/revision.js";
 import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
 import { toCSV, toJSON } from "../assets/js/pro/export.js";
@@ -35,7 +36,9 @@ const LATER = "2026-12-11T12:00:00Z";
 
 /* ============ #779 books and approval ============ */
 const db = freshDb();
+paidPlan(db, "owner");
 await B.createBook(db, { book_id: "bk_c1", org_id: "org1", owner_user_id: "owner", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
+paidPlan(db, "other_owner");
 await B.createBook(db, { book_id: "bk_c2", org_id: "org2", owner_user_id: "other_owner", kind: "client", client_alias: "Other tenant", purpose: "client_review", now: NOW });
 await B.grantMandate(db, { mandate_id: "md_an", book_id: "bk_c1", user_id: "analyst", role: "analyst", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 await B.grantMandate(db, { mandate_id: "md_r1", book_id: "bk_c1", user_id: "rev1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
@@ -82,6 +85,7 @@ check("#779 personal Pro download still works with one member and no mandate", c
 
 /* ============ #780 issuance ============ */
 const db3 = freshDb();
+paidPlan(db3, "owner");
 await B.createBook(db3, { book_id: "bk_i", org_id: "org1", owner_user_id: "owner", kind: "client", purpose: "client_review", now: NOW });
 await B.recordConsent(db3, { receipt_id: "rc_i_archive", user_id: "owner", book_id: "bk_i", scope: "archive", now: NOW });
 await B.recordConsent(db3, { receipt_id: "cr_i", user_id: "owner", book_id: "bk_i", scope: "client_share", now: NOW }); // recipient links need it (#751)
@@ -391,6 +395,7 @@ await setSub("active", NOWMS + 86400e3);
   check("a revoked acceptance is withheld and a Free account never calls the provider", !(await caps(`?revision=${digest}`)).accepted_commentary
     && !(await caps(`?revision=${digest}`, "other_account")).commentary_available && queries === 2);
 }
+paidPlan(dbG, "solo");
 await B.createBook(dbG, { book_id: "bk_g", org_id: "solo", owner_user_id: "solo", kind: "client", purpose: "client_review", now: NOW });
 await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 const revG = buildRevision({ ...clone(EX), book_id: "bk_g", audience: "client" }).revision;
@@ -500,6 +505,7 @@ check("handler: with a consent receipt the archived job is accepted", archived.s
   check("check 12: the corrected copy names the superseded version (id, revision, original issue time, reason)",
     c.ok && hNew.body.supersedes.length === 1 && hNew.body.supersedes[0].artifact_id === replacement.artifact_id && hNew.body.supersedes[0].revision_digest === replacement.revision_digest && hNew.body.supersedes[0].issued_at === replacement.issued_at && hNew.body.supersedes[0].reason === "restated price", hNew.body);
   check("check 12: the superseded copy points forward to the correction, keeping its own issue time", hOld.body.status === "superseded" && hOld.body.replaced_by === next.artifact_id && hOld.body.issued_at === replacement.issued_at);
+  paidPlan(db3, "other");
   await B.createBook(db3, { book_id: "bk_foreign", org_id: "org2", owner_user_id: "other", kind: "client", purpose: "client_review", now: NOW });
   const fj = await createIssueJob(db3, { org_id: "org2", idempotency_key: "idem-foreign-1", book_id: "bk_foreign", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW });
   await db3.prepare(`INSERT INTO pro_issued (artifact_id, job_id, book_id, revision_digest, format, object_key, sha256, manifest_json, signature, key_id, status, issued_at) VALUES ('art_foreign',?,'bk_foreign','sha256:00','json',NULL,'00','{}','00','k','issued',?)`).bind(fj.job.id, NOW).run();

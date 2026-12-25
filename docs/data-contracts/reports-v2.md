@@ -8,7 +8,7 @@ Module: `assets/js/pro/capabilities.js`. The UI, the plan comparison (`assets/js
 |---|---|---|
 | Public | `public_read`, `rwa_local_export` | Unchanged current rules. Allowed for everyone, anonymous included. |
 | Personal | `create`, `edit`, `local_save`, `reopen`, `render_preview`, `export_pdf`, `export_csv`, `export_json` | The `pro_reports` switch, then the plan's `personal_reports` (Pro, Plus, Enterprise), book ownership, and source use `personal`. **Never** a seat count or an AI balance. |
-| Restricted | `sync`, `client_review`, `sign`, `archive`, `share` | Each needs its own flag (all off by default), its own grant, good standing and, when metered, a readable quota counter. A plan purchase never grants one. |
+| Restricted | `sync`, `client_review`, `sign`, `archive`, `share` | Each needs its own flag (all off by default), a paid plan in good standing, its own grant and, when metered, a readable quota counter. A plan purchase never grants one, and a move to Free ends them. |
 
 Denial reasons are typed:
 
@@ -32,13 +32,13 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|
 | `GET /api/v2/reports/capabilities[?book=]` | — | session | A book outside the caller's mandates returns `404 not_found`, the same as a missing one. |
-| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved`. The same key with the same payload returns the same job; the same key with a different payload returns `409`. |
+| `POST /api/v2/reports` | `report_issuance` | session + book `issue` | Body `{idempotency_key, book_id, review_id, formats[], archive}`. The review must be `approved` and its reviewer still authorized. The same key with the same payload returns the same job; the same key with a different payload returns `409`. |
 | `GET /api/v2/reports/{job_id}` | `report_issuance` | session + book member | Returns the job state. |
 | `POST /api/v2/reports/{review_id}/approve` | `client_books` | session, reviewer | Body `{expected_version}`. Compare-and-set; self-approval returns `403`. |
 | `GET /api/v2/reports/consents` | `consent_center` | session | The current wording and digest per scope, and the member's own receipts, withdrawn ones included. |
 | `POST /api/v2/reports/consents` | `consent_center` | session, and book owner when a book is named | Body `{scope, book_id?, text_digest}`. `client_share` and `ai` need a book. An outdated digest returns `409 consent_wording_changed`. Giving the same consent twice returns the open receipt. |
 | `DELETE /api/v2/reports/consents/{scope}[?book=]` | `consent_center` | session | Withdraws that scope for that book, or the account-wide one without `book`. Book membership is not needed. Withdrawing `client_share` also ends the book's live links. |
-| `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is checked on every request, `If-None-Match` included, and again after the file is read from storage. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
+| `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is checked on every request, `If-None-Match` included, and again, at the new time, after the file is read from storage. Every refusal returns the same `404` with no body and no ETag. See [what a signed copy needs](#what-a-signed-copy-needs). |
 | `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | The token alone decides which copy is read; the page sends `shared` as `{artifact}`. Returns `format`, `manifest`, `signature` and `public_key` (`null` when the key is not known), the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
 The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
@@ -57,9 +57,9 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `GET /books/{id}/reviews` | `client_books` | owner, analyst, reviewer | Every review of one book, newest first, at most 200. |
 | `GET /reviews`, `GET /reviews/{id}` | `client_books` | members | The inbox; one review with its history. |
 | `POST /reviews/{id}/state` | `client_books` | by role | Body `{to, expected_version, revision_digest, reason?}`. The version and the revision must be the ones on screen. |
-| `GET /books/{id}/issued` | `client_books` and `report_issuance` | members | A client viewer also needs the owner's `client_share` consent, and does not see withdrawn copies. |
+| `GET /books/{id}/issued` | `client_books` and `report_issuance` | members | A client viewer also needs the owner's `client_share` consent, and sees only the copies a recipient's link could open now. |
 | `POST /issued/{id}/corrections` | `report_issuance` | owner | Body `{kind, reason, replacement_id?}`. Readers of the copy see the reason. A copy is replaced once, by a current copy. The approval behind a wrong copy ends. |
-| `GET`, `POST /issued/{id}/links` | `report_issuance` and `report_sharing` | owner | Body `{expires_at}`, at most 90 days ahead. Needs the `client_share` consent. The token is returned once and never stored. |
+| `GET`, `POST /issued/{id}/links` | `report_issuance` and `report_sharing` | owner | Body `{expires_at}`, at most 90 days ahead. Needs the `client_share` consent and a copy that may be read now. The token is returned once and never stored. |
 | `DELETE /links/{id}` | `report_sharing` | owner | Closes the link for good. |
 | `GET`, `POST /schedules` | `report_sync` | Pro member | Body `{cadence, tz, template_id, book_id?}`. Needs the `sync` consent. Without `book_id` it is a personal draft. |
 | `POST /schedules/{id}/state` | `report_sync` | its owner | Body `{action: pause, resume, skip or cancel, period_key?}`. |
@@ -130,20 +130,42 @@ Each transition checks the role. Two reviewers racing on one version get one acc
 
 ## Issuance (#780)
 
+### What a signed copy needs
+
+`worker/lib/pro/release-gate.js` holds the one rule. Everything is read from the database again, at the current time, at each step:
+
+| Condition | Before each file is made, before signing, before release | In the final database write | Before and after a file is read |
+|---|---|---|---|
+| The owner's paid plan is in force | yes | yes | yes |
+| The approval stands, for exactly this revision | yes | yes | yes |
+| The approving reviewer still has a reviewer role that has not ended | yes | yes | yes |
+| The requester still owns the book | yes | yes | — |
+| The issuance grant and flags | yes | — | flags |
+| Archive consent for this book (stored copies) | yes | yes | — |
+| Client sharing consent | — | — | yes |
+| The recipient's link is open and in time | — | — | yes |
+| The copy is not withdrawn | — | — | yes |
+| The stored records agree with each other | the job | — | the copy, its manifest and signature |
+
+- **"Cannot tell" is not "no".** If the plan cannot be read, a job waits as `unavailable` and uses no attempt, and a reader gets `503`. A refusal is final for a job and `404` for a reader.
+- **A replaced copy** stays readable and marked `superseded`, although its own approval ended with the correction. Everything else still applies to it.
+- **A damaged record** never yields a file. A job that differs from the request that was accepted ends as `job_record_damaged`; a copy that differs from its manifest or signature is `503 record_damaged`. A signature is checked when this server knows the key.
+- **Consequence for the owner to confirm:** links also close when the reviewer leaves or their role ends, when the report is edited after issue, and when the owner's plan lapses. They open again if the reviewer or the plan is restored. Nothing can recall a file already downloaded.
+
 `worker/lib/pro/issuance.js` runs these steps:
 
-1. Recheck role, policy, evidence, revision and approval.
-2. Render (bounded, injected). A Browser Run binding is used where configured; otherwise `unavailable`.
+1. Check that the job is the request that was accepted, then every condition above.
+2. Render (bounded, injected). A Browser Run binding is used where configured; otherwise `unavailable`. The conditions are checked again before each further file.
 3. Hash the bytes.
 4. Store in R2, only with archive consent, and confirm by `head` and checksum.
-5. Sign an `issued-manifest/1` with ed25519.
-6. Recheck again, right before release.
-7. Finalize in one D1 batch.
+5. Check the conditions again, then sign an `issued-manifest/1` with ed25519.
+6. Check again, right before release.
+7. Finalize in one D1 batch, which repeats the conditions itself.
 8. Charge usage once.
 
-Failures are recorded as recoverable job states: render failure, storage failure, missing object, checksum mismatch, interrupted signing and unavailable renderer, storage or key. An attempt that finds a service unavailable does not count; otherwise a job has 3 attempts, including attempts that crash. A withdrawal before finalization releases nothing, and the stored file is removed.
+Failures are recorded as recoverable job states: render failure, storage failure, missing object, checksum mismatch, interrupted signing and unavailable renderer, storage or key. An attempt that finds a service unavailable does not count; otherwise a job has 3 attempts, including attempts that crash. Any condition that ends before finalization releases nothing, and the stored file is removed. So is the file of a job that has no attempts left.
 
-**One delivery at a time.** A claim takes a 15-minute lease and a new attempt number. Every later write names that attempt, so a delivery that lost its lease can release nothing. The final write also requires that the review is still approved for the same revision, that the requester still has a role on the book and, for an archived copy, that the archive consent still stands.
+**One delivery at a time.** A claim takes a 15-minute lease and a new attempt number. Every later write names that attempt, so a delivery that lost its lease can release nothing.
 
 **The queue.** `runIssueQueue(batch, env)` in `worker/handlers/reports-v2.js` is the consumer. A message holds only the job id. Each run reads the review, archive consent, role, plan and issuance grant again. Sending the same request again is the retry for a job that is waiting or failed. Without a queue, `POST /v2/reports` answers `503 issuance_unavailable` and creates no job.
 
