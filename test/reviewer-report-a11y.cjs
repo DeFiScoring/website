@@ -9,7 +9,7 @@
 // is the stored record (fetched blob equals the stored object), regenerate
 // differs / identical / not retained. Verify: format errors focus the field,
 // known, not recognised, service missing; no account needed. Keyboard only;
-// no horizontal overflow; no browser storage.
+// no horizontal overflow; no browser storage. Notes meet 4.5:1.
 //
 // Not part of `npm test`. Locally: npm run build && node test/reviewer-report-a11y.cjs
 "use strict";
@@ -18,6 +18,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { lowContrast } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/review/report/index.html");
 const T = H.counter();
@@ -90,6 +91,8 @@ async function report(browser, base, vp) {
   ok(`${vp.name} current: announced`, await heard(page, "reviewer-report", /Report opened\. Hash verified\./));
   ok(`${vp.name} one h1; sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#rr-body h2", (l) => l.map((h) => h.id))).join() === "rr-in-h,rr-snap-h,rr-ver-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  const pale = await lowContrast(page, ["#rr-body .ri-note", "#rr-body .pf-facts dt"]);
+  ok(`${vp.name} text contrast: notes at least 4.5:1`, !pale.length, pale);
   // The download is the stored record.
   const dl = await page.evaluate(async () => { const a = document.querySelector("[data-download]"); const t = await (await fetch(a.href)).text(); return { name: a.getAttribute("download"), t }; });
   ok(`${vp.name} download: named with the id and equal to the stored record`, dl.name === RID + ".json" && JSON.stringify(JSON.parse(dl.t)) === JSON.stringify(OWN.report));

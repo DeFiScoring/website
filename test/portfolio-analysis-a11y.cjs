@@ -12,6 +12,7 @@
 // interaction, a rule with coverage lost reads "No data since" and is not
 // styled as breached, keyboard reach of scroll regions and route details, the
 // load announcement, no horizontal overflow, no browser storage written.
+// Contrast of the disclaimer, every position status and the grey notes.
 // #230 look-through states on variants of the same payload: all held
 // directly, relationships unavailable (partial), stale relationships, cycle
 // shown and cut, depth limit, bridge unknown, issuer unknown, custodian and
@@ -26,6 +27,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { lowContrast } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/index.html");
 const T = H.counter();
@@ -208,6 +210,9 @@ async function loaded(browser, base, vp) {
   });
   ok(`${vp.name} disclaimer: verbatim, visible, not collapsed, within the viewport width`, disc.text === G.scenario.disclaimer && !disc.inDetails && disc.h > 0 && disc.vis === "visible" && disc.disp !== "none" && disc.right <= disc.vw + 1, disc);
 
+  const pale = await lowContrast(page, ["[data-disclaimer]", ".pf-st", ".pf-note", ".pf-src", ".pf-once", ".pf-basis", ".pf-facts dt"]);
+  ok(`${vp.name} text contrast: disclaimer, statuses and notes at least 4.5:1`, !pale.length, pale);
+
   // Rule chips: only this portfolio's; coverage lost reads No data, not breached.
   await page.waitForSelector("[data-rule-id]", { timeout: 5000 });
   const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim() })));
@@ -240,6 +245,15 @@ async function partialFailures(browser, base, vp) {
   await page.waitForSelector('[data-rules="unavailable"]', { timeout: 5000 });
   ok(`${vp.name} rules unavailable: said quietly, analysis still shown`, !!(await page.$('[data-section="positions"]')) && /could not be loaded/.test(await page.textContent("#pf-rules")));
   await ctx.close();
+
+  // Every status the vocabulary has, plus one it does not: all readable on the page's own background.
+  const every = clone(G), words = ["observed", "observed_zero", "stale", "unpriced", "unknown_asset", "unavailable", "maybe_priced"];
+  every.lookthrough.legs = words.map((w, n) => ({ ...clone(G.lookthrough.legs[n % G.lookthrough.legs.length]), status: w }));
+  const all = await open(browser, base, vp, url(ID), stub({ payload: every }));
+  const tones = await all.page.$$eval("#pf-positions .pf-st", (l) => l.map((e) => e.dataset.status));
+  const dim = await lowContrast(all.page, ["#pf-positions .pf-st"]);
+  ok(`${vp.name} text contrast: every position status at least 4.5:1`, tones.join() === "observed,observed_zero,stale,insufficient,insufficient,unavailable,error" && !dim.length, [tones, dim]);
+  await all.ctx.close();
 
   const odd = clone(G); odd.lookthrough.legs[0].status = "maybe_priced";
   const r = await open(browser, base, vp, url(ID), stub({ payload: odd }));

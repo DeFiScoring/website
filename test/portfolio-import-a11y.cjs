@@ -18,6 +18,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { lowContrast } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/import/index.html");
 const T = H.counter();
@@ -83,6 +84,9 @@ async function run(browser, base, vp) {
   ok(`${vp.name} preview: unknown kept, duplicates flagged, quantities exact`, !!(await page.$('tr[data-row="4"][data-unknown]')) && (await page.$$("tr[data-duplicate]")).length === 2 && (await page.textContent('tr[data-row="2"] [data-quantity]')) === "0.25");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
 
+  const pale = await lowContrast(page, ["#pi-out .pi-note", "#pi-out .pf-src", "#pi-paste-hint"]);
+  ok(`${vp.name} text contrast: hints, labels and the file fingerprint at least 4.5:1`, !pale.length, pale);
+
   // Confirm while blocked: list of decisions, focus on it, nothing sent.
   await page.focus("[data-confirm]");
   await page.keyboard.press("Enter");
@@ -118,6 +122,8 @@ async function run(browser, base, vp) {
     await page.waitForSelector(`[data-refusal="${k}"]`);
     ok(`${vp.name} ${k}: nothing imported, problem named, focus on it`, /Nothing was imported/.test(await page.textContent("#pi-out")) && re.test(await page.textContent("#pi-out")) &&
       (await page.evaluate(() => document.activeElement.hasAttribute("data-refusal"))) && !s2.calls.some((c) => c.path.endsWith("/confirm")));
+    const dim = await lowContrast(page, ["#pi-out .pi-error"]);
+    ok(`${vp.name} ${k}: the message is readable (at least 4.5:1)`, !dim.length, dim);
     await ctx.close();
   }
   const s3 = stub();
