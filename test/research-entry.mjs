@@ -228,9 +228,13 @@ function activationProblems(yml, flagOn) {
     return names(r).filter((n) => { const m = n.match(/^(\w+)(?:\[\])?\.(\w+)$/); if (m) group = m[1]; return !((m ? m[2] : n.slice(1)) in (from[group] || {})); });
   });
   check("journey contract: every field called demo is in the demo fixture", rows.some((r) => r[7] === "demo") && !missing.length, missing);
-  const pending = read("assets/js/api-client.js").match(/var PENDING = \{([\s\S]*?)\n  \};/)[1];
-  const proposed = [...doc.matchAll(/`GET (\/api\/v1\/[^`]+)`/g)].map((m) => m[1]).filter((u) => !u.includes("/rankings/"));
-  check("journey contract: the routes called not served are the client's pending ones", proposed.length === 3 && proposed.every((u) => pending.includes('"' + u + '"')), proposed);
+  // A heading names its routes; "not served" in it means the client holds them back as pending.
+  const client = read("assets/js/api-client.js");
+  const list = (name, close) => [...client.match(new RegExp("var " + name + " = [^\\[{]*[\\[{]([\\s\\S]*?)\\n  " + close))[1].matchAll(/"(\/api\/v1\/[^"]+)"/g)].map((m) => m[1]);
+  const pending = list("PENDING", "\\}"), called = list("ROUTES", "\\]");
+  const heads = doc.split("\n").filter((l) => l.startsWith("### ")).flatMap((l) => [...l.matchAll(/`GET (\/api\/v1\/[^`]+)`/g)].map((m) => ({ url: m[1], served: !/not served/.test(l) })));
+  const wrong = heads.filter((h) => (h.served ? !called.includes(h.url) || pending.includes(h.url) : !pending.includes(h.url)));
+  check("journey contract: each route is called served or not served as the client has it", heads.length === 4 && !wrong.length, wrong.length ? wrong : heads);
 }
 
 const failed = results.filter((r) => !r.ok).length;
