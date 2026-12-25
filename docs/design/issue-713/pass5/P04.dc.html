@@ -72,14 +72,20 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             <input id="lt" inputmode="decimal" value="{{ lt }}" onInput="{{ onLt }}" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; padding: 0 10px">
             <fieldset style="border: 1px solid #26262E; border-radius: 6px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 4px">
               <legend style="font-size: 14px; color: #A3A3B2">Fixture variants</legend>
-              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ multi }}" onChange="{{ onMulti }}" style="width: 22px; height: 22px"> Two collateral legs (wstETH and WBTC)</label>
-              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ missing }}" onChange="{{ onMissing }}" style="width: 22px; height: 22px"> wstETH price missing</label>
+              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ multi }}" onChange="{{ onMulti }}" style="width: 22px; height: 22px"> Two collateral legs (sSTK-A and WBTC)</label>
+              <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ missing }}" onChange="{{ onMissing }}" style="width: 22px; height: 22px"> sSTK-A price missing</label>
             </fieldset>
             <button type="button" onClick="{{ reset }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Reset inputs</button>
           </section>
 
           <section aria-labelledby="out-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
             <h2 id="out-h" style="margin: 0; font-size: 18px; font-weight: 700">Result</h2>
+            <sc-if value="{{ resHidden }}" hint-placeholder-val="{{ false }}">
+              <p role="status" style="margin: 0">Result hidden: the inputs are stale. Last observed health factor 1.25 at 12:00:00 UTC.</p>
+              <button type="button" onClick="{{ showDated }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start; text-align: left">Show the dated result from 12:00:00 UTC</button>
+            </sc-if>
+            <sc-if value="{{ resShown }}" hint-placeholder-val="{{ true }}">
+            <sc-if value="{{ historical }}" hint-placeholder-val="{{ false }}"><p id="hist" role="status" tabindex="-1" style="margin: 0; color: #FDE68A"><span aria-hidden="true">⏱</span> Historical · inputs from 12:00:00 UTC · not a current result</p></sc-if>
             <div role="status" aria-live="polite" style="border: 1px solid {{ stBd }}; background: {{ stBg }}; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px">
               <span style="font-size: 14px; color: #A3A3B2">Health factor in this scenario</span>
               <span style="font-size: 30px; font-weight: 700">{{ hfText }}</span>
@@ -110,11 +116,12 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <thead><tr><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Price change</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">HF</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Margin</th></tr></thead>
               <tbody><sc-for list="{{ tableRows }}" as="r" hint-placeholder-count="4"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500">{{ r.d }}</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.h }}</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ r.m }}</td></tr></sc-for></tbody>
             </table>
+            </sc-if>
           </section>
 
           <section aria-labelledby="pin-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
             <h2 id="pin-h" style="margin: 0; font-size: 18px; font-weight: 700">Report draft</h2>
-            <button type="button" onClick="{{ pin }}" disabled="{{ cantPin }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer">Pin this comparison</button>
+            <button type="button" onClick="{{ pin }}" disabled="{{ cantPin }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer; opacity: {{ pinOp }}">Pin this comparison</button>
             <p style="margin: 0; font-size: 14px; color: #A3A3B2">{{ pinHint }}</p>
             <sc-for list="{{ pins }}" as="q" hint-placeholder-count="1">
               <article aria-label="Pinned comparison {{ q.n }}" style="border: 1px solid #5B3B80; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 4px">
@@ -143,7 +150,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { chg: '-15', debt: '8000', lt: '80', multi: false, missing: false, pins: [] }); }
+  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { chg: '-15', debt: '8000', lt: '80', multi: false, missing: false, pins: [], dated: false }); }
 
   baseVals(active, over, extra) {
     const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
@@ -189,9 +196,11 @@ class Component extends DCLogic {
 
   fmt(x) { const r = Math.round(x * 10000) / 10000; let t = String(r); if (t.indexOf('.') < 0) t += '.00'; else if (t.split('.')[1].length < 2) t += '0'; return t; }
   renderVals() {
+    const stale = this.state.sc === 'stale', dated = stale && this.state.dated, hidden = stale && !dated;
     const b = this.baseVals('P04', {
+      stale: { what: 'No observation newer than 12:00:00 UTC (block 24,000,000). ' + (dated ? 'There is no current result. The dated result is shown as history.' : 'The scenario result is hidden from 12:02:00 UTC.'), rely: 'The 12:00:00 inputs are kept as history.' },
       empty: { what: 'No open position in this book.', rely: 'A book with no positions has no health factor. It is not a zero.' },
-      partial: { what: 'P-01 can be explored. P-02 is withheld: price missing since 11:58:00 UTC. P-03 on Base is unsupported.', rely: 'Use the “wstETH price missing” variant to see how a withheld result looks.' }
+      partial: { what: 'P-01 can be explored. P-02 is withheld: its sUSD-E debt has had no price since 11:58:00 UTC. P-03 on Base is unsupported.', rely: 'Use the “sSTK-A price missing” variant to see how a withheld result looks.' }
     });
     const s = this.state;
     const money = (v) => (v < 0 ? '−$' : '$') + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -200,7 +209,7 @@ class Component extends DCLogic {
     const missing = s.missing, multi = s.multi;
     const coll = 12500 * (1 + chg / 100), w = coll * lt;
     let hf = null, status, fg = '#E8E8F0', bg = '#0F0F14', bd = '#3A3A46', sym = '▲';
-    if (missing) { status = 'Withheld: wstETH price missing since 11:58:00 UTC. No figure is shown, and it is not zero.'; fg = '#FDE68A'; sym = '✕'; }
+    if (missing) { status = 'Withheld: sSTK-A price missing in this what-if. No figure is shown, and it is not zero.'; fg = '#FDE68A'; sym = '✕'; }
     else if (bad) { status = 'Input not usable: enter a change from −100%, a debt of 0 or more and a threshold up to 100%.'; fg = '#FDE68A'; sym = '!'; }
     else if (debt === 0) { status = 'No debt: the health factor is not defined and nothing can be liquidated.'; sym = '∅'; }
     else {
@@ -219,8 +228,10 @@ class Component extends DCLogic {
     const presets = P.map((v) => { const on = String(s.chg) === v; return { label: v === '0' ? '0%' : '−' + v.slice(1) + '%', on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46', pick: () => this.setState({ chg: v }) }; });
     const rows = [0, 15, 20, 25].map((d) => ({ d: d === 0 ? '0%' : '−' + d + '%', h: ok ? this.fmt(hfAt(d)) : (missing ? 'Withheld' : '—'), m: ok ? money(12500 * (1 - d / 100) * lt - debt) : (missing ? 'Withheld' : '—') }));
     const showCross = ok && !multi && cross >= 0 && cross <= 40;
-    const assume = (multi ? 'two legs, same % change on both' : 'one collateral leg') + ' · price ' + (isFinite(chg) ? chg + '%' : '—') + ' · debt ' + (isFinite(debt) ? money(debt) : '—') + ' · threshold ' + (isFinite(lt) ? (lt * 100) + '%' : '—');
+    const assume = (multi ? 'two legs, same % change on both' : 'one collateral leg') + ' · price ' + (isFinite(chg) ? chg + '%' : '—') + ' · debt ' + (isFinite(debt) ? money(debt) : '—') + ' · threshold ' + (isFinite(lt) ? (lt * 100) + '%' : '—') + (dated ? ' · pinned from historical inputs' : '');
     return Object.assign(b, {
+      onSc: (e) => this.setState({ sc: e.target.value, dated: false }),
+      resHidden: hidden, resShown: !hidden, historical: dated, showDated: () => this.setState({ dated: true }, () => this.focusId('hist')),
       presets, chg: s.chg, debt: s.debt, lt: s.lt, multi: multi, missing: missing,
       onChg: (e) => this.setState({ chg: e.target.value }), onDebt: (e) => this.setState({ debt: e.target.value }), onLt: (e) => this.setState({ lt: e.target.value }),
       onMulti: (e) => this.setState({ multi: e.target.checked }), onMissing: (e) => this.setState({ missing: e.target.checked }),
@@ -235,7 +246,7 @@ class Component extends DCLogic {
       crossNote: missing ? 'No crossing is shown while an input price is missing.' : (multi ? 'No single crossing price: the two legs can move separately. The line assumes both fall by the same percentage.' : (ok ? 'The dashed vertical line marks where the health factor reaches 1.00.' : 'No crossing: there is no debt or an input is not usable.')),
       chartLabel: ok ? 'Health factor against collateral price change from 0% to −40%. Now ' + this.fmt(hfAt(drop)) + ' at −' + drop + '%.' + (showCross ? ' Reaches 1.00 at −' + cross.toFixed(2) + '%.' : '') : 'No health factor line: ' + status,
       tableRows: rows,
-      cantPin: !(hf !== null), pinHint: hf !== null ? 'Pins the before and after values with their assumptions.' : 'Pin needs a computed health factor.',
+      cantPin: hidden || hf === null, pinOp: hidden || hf === null ? 0.6 : 1, pinHint: hidden ? 'Pin needs a shown result.' : hf !== null ? 'Pins the before and after values with their assumptions.' : 'Pin needs a computed health factor.',
       pin: () => { if (hf === null) return; const n = (s.pins.length ? s.pins[s.pins.length - 1].n : 0) + 1; this.setState({ pins: s.pins.concat([Object.freeze({ n, at: '12:06:' + String(10 + n).padStart(2, '0') + ' UTC (simulated)', before: '1.25', after: this.fmt(hf), status, assume })]) }); },
       pins: s.pins.map((q) => Object.assign({}, q, { remove: () => this.setState({ pins: s.pins.filter((z) => z.n !== q.n) }) }))
     });

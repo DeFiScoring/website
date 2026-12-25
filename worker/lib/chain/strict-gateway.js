@@ -17,8 +17,10 @@
 //   - a proof-assurance label: a proof anchored to a header from the same
 //     gateway is self-consistency, not independent consensus.
 //
-// Separate instances serve chain 1 and Sepolia; the adapter's identity gate
-// (chain id + genesis hash) refuses the other network.
+// Separate instances serve chain 1 and Sepolia. The adapter's identity gate
+// (chain id + genesis hash) checks the node against the adapter's own
+// expectation; the reader then checks that expectation against the network it
+// was built for, so an adapter configured for Sepolia never answers as chain 1.
 
 export const FAILURE_CLASSES = Object.freeze([
   "http_200_rpc_error", "http_429", "rpc_rate_limit", "unsupported_method", "malformed",
@@ -79,20 +81,35 @@ export function proofAssurance({ proofSource, anchorSource, anchorIndependent = 
 
 /**
  * createStrictReader({ adapter, network, sleep, maxRetries, baseDelayMs, maxDelayMs, maxPages })
+ * An ok answer is pinned to a block hash; it is not a claim that the block is
+ * finalized. Only an adapter built with readClass "published" refuses reads
+ * above the finalized block, so published data needs one of those.
  * `adapter` is one #212 adapter; `sleep(ms)` is injected (tests pass a recorder).
  */
 export function createStrictReader(opts = {}) {
   for (const k of FORBIDDEN_OPTIONS) if (k in opts) throw new TypeError(`strict reader takes no ${k}: the source is fixed server-side`);
   const { adapter, network, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), maxRetries = 3, baseDelayMs = 250, maxDelayMs = 4000, maxPages = 50 } = opts;
   if (!adapter || typeof adapter.getBlock !== "function") throw new TypeError("adapter required");
-  if (!(network in STRICT_NETWORKS)) throw new TypeError(`network must be one of ${Object.keys(STRICT_NETWORKS).join(", ")}`);
+  if (!Object.hasOwn(STRICT_NETWORKS, network)) throw new TypeError(`network must be one of ${Object.keys(STRICT_NETWORKS).join(", ")}`);
   const schedule = backoffSchedule(maxRetries, baseDelayMs, maxDelayMs);
 
+  // Which network the adapter answers for. Checked with the first read and
+  // remembered once it matches; a mismatch is an answer, never a retry.
+  let bound = false;
+  async function identityProblem() {
+    if (bound) return null;
+    const id = typeof adapter.identifyNetwork === "function" ? await adapter.identifyNetwork({}) : null;
+    if (id && !id.ok) return id;
+    if (id?.value?.networkId !== STRICT_NETWORKS[network]) return { ok: false, error: { code: "wrong_network", detail: "adapter_network_mismatch" } };
+    bound = true;
+    return null;
+  }
+
   async function read(op, request) {
-    if (typeof adapter[op] !== "function") throw new TypeError(`unknown operation ${op}`);
+    if (op in Object.prototype || typeof adapter[op] !== "function") throw new TypeError(`unknown operation ${op}`);
     const waits = [];
     for (let attempt = 0; ; attempt++) {
-      const env = await adapter[op](request);
+      const env = (await identityProblem()) ?? await adapter[op](request);
       if (env.ok) return { ...env, network, attempts: attempt + 1, backoff_ms: waits, alternate_provider: false };
       const failure_class = classifyFailure(env.error);
       if (!RETRYABLE_CLASSES.includes(failure_class) || attempt >= schedule.length) {
@@ -103,13 +120,23 @@ export function createStrictReader(opts = {}) {
     }
   }
 
+  const refuse = (failure_class, code, detail, extra = {}) => ({ ok: false, network, failure_class, error: { code, detail }, alternate_provider: false, ...extra });
+
+  /** The header at `block`: the height asked for, with a hash, or a failure. */
+  async function headerAt(block) {
+    if (!Number.isSafeInteger(block) || block < 0) return refuse("malformed", "malformed", "block_height_required");
+    const r = await read("getBlock", { block });
+    if (r.ok && (r.value?.number !== block || typeof r.value?.hash !== "string" || !r.value.hash)) return refuse("malformed", "malformed", "header_mismatch");
+    return r;
+  }
+
   /** Read at `block` by hash, then confirm the hash still holds at that height. */
   async function pinnedRead(op, request) {
-    const before = await read("getBlock", { block: request.block });
+    const before = await headerAt(request.block);
     if (!before.ok) return before;
     const r = await read(op, { ...request, block: undefined, blockHash: before.value.hash });
     if (!r.ok) return r;
-    const after = await read("getBlock", { block: request.block });
+    const after = await headerAt(request.block);
     if (!after.ok) return after;
     if (after.value.hash !== before.value.hash) {
       return { ok: false, network, failure_class: "hash_disagreement", error: { code: "unavailable", detail: "hash_disagreement" },
@@ -124,11 +151,28 @@ export function createStrictReader(opts = {}) {
     try { ranges = planLogRanges(fromBlock, toBlock, maxRange); }
     catch (e) { return { ok: false, network, failure_class: "range_too_large", error: { code: "range_too_large", detail: e.message }, pages: 0, alternate_provider: false }; }
     if (ranges.length > maxPages) return { ok: false, network, failure_class: "range_too_large", error: { code: "range_too_large", detail: "max_pages" }, pages: 0, alternate_provider: false };
+    // Pages are read one after another, so they are one history only if the
+    // last block is the same before the first page and after the last one.
+    const before = await headerAt(toBlock);
+    if (!before.ok) return { ...before, pages: 0, partial: true };
     const logs = [];
+    const hashes = new Map([[toBlock, before.value.hash]]);
+    let pages = 0;
     for (const [a, b] of ranges) {
       const r = await read("getLogs", { fromBlock: a, toBlock: b, ...(address ? { address } : {}) });
-      if (!r.ok) return { ...r, pages: logs.length, partial: true };
+      if (!r.ok) return { ...r, pages, partial: true };
+      for (const l of r.value) {
+        if (!Number.isSafeInteger(l.blockNumber) || l.blockNumber < a || l.blockNumber > b) return refuse("malformed", "malformed", "log_outside_range", { pages, partial: true });
+        if ((hashes.get(l.blockNumber) ?? l.blockHash) !== l.blockHash) return refuse("hash_disagreement", "unavailable", "hash_disagreement", { pages, partial: true });
+        hashes.set(l.blockNumber, l.blockHash);
+      }
       logs.push(...r.value);
+      pages += 1;
+    }
+    const after = await headerAt(toBlock);
+    if (!after.ok) return { ...after, pages, partial: true };
+    if (after.value.hash !== before.value.hash) {
+      return refuse("hash_disagreement", "unavailable", "hash_disagreement", { pages, partial: true, pinned: { number: toBlock, before: before.value.hash, after: after.value.hash } });
     }
     return { ok: true, network, value: logs, pages: ranges.length, ranges, alternate_provider: false };
   }

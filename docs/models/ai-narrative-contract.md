@@ -2,7 +2,7 @@
 
 The language model is a narrator, not a scorer. This contract says what a generated value must carry, and how each state is shown. `worker/lib/ai-narrative.js` implements it and `test/ai-narrative.mjs` checks it without making a model call. `docs/ai-output-inventory.md` lists every place the rule applies.
 
-Status: the library and its tests are in place. The four call sites are **not yet wired**; that change touches `worker/index.js` and is coordinated through #200. Until then the open defects in the inventory are live.
+Status: the library and its tests are in place. The four call sites are **not yet wired**; that change touches three handlers in `worker/handlers/` and is coordinated through #200. Until then the open defects in the inventory are live.
 
 ## 1. What every generated value carries
 | Field | Meaning |

@@ -28,9 +28,9 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "usage"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/nodes", "admin/review-incidents", "admin/review-queue", "api", "api/migration", "audits", "badge", "disclaimer",
-  "methodology/corrections", "methodology/inclusion-policy",
+  "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
   "methodology", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
   "pricing", "privacy", "terms", "trust",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare", "research/dependencies",
@@ -48,7 +48,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("30 dashboard pages are built", DASHBOARD.length === 30 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("31 dashboard pages are built", DASHBOARD.length === 31 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -428,6 +428,16 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   }
   r = trees({}, { "_worker.js": "export default {}", "release.json": "{}" });
   check("parity accepts _worker.js (only_pages) and release.json on the new side only", r.ok && r.addedOk.join() === "_worker.js,release.json", brief(r));
+  // Both targets of the Node build write a stamp (#79): its own time may
+  // differ, the commit it names may not.
+  const stamp = (sha, at) => JSON.stringify({ sha, built_at: at }) + "\n";
+  const c1 = "a".repeat(40), c2 = "b".repeat(40), t1 = "2026-12-24T10:00:00.000Z", t2 = "2026-12-24T10:00:03.500Z";
+  r = trees({ "release.json": stamp(c1, t1) }, { "release.json": stamp(c1, t2) });
+  check("parity ignores built_at alone in release.json", r.ok, brief(r));
+  r = trees({ "release.json": stamp(c1, t1) }, { "release.json": stamp(c2, t1) });
+  check("parity flags two builds stamped with different commits", !r.ok, brief(r));
+  r = trees({ "release.json": stamp(c1, t1) }, { "release.json": JSON.stringify({ sha: c1 }) + "\n" });
+  check("parity flags a stamp that lost built_at", !r.ok, brief(r));
   r = trees({}, { "docs/x.md": "internal" });
   check("parity fails on an internal file only the new tree holds", !r.ok && r.onlyNew.join() === "docs/x.md", r.onlyNew);
   r = trees({ "index.html": "" });

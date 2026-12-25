@@ -386,7 +386,7 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     row.summary === "Health factor: hf below threshold" && !/[{}]/.test(row.summary), row);
   check("dashboard list: an unknown status is labelled as unknown, not shown as success", view({ status: "delivered" }).tone !== "success" && /Unknown status/.test(view({ status: "delivered" }).label));
   const handler = readFileSync(new URL("../worker/handlers/alerts.js", import.meta.url), "utf8");
-  check("the deliveries route returns the reason column the list shows", /SELECT id, rule_id, channel_id, fired_at, status, reason, payload_json/.test(handler));
+  check("the deliveries route returns the reason column the list shows", /SELECT id, rule_id, channel_id, fired_at, status, \$\{col\("reason"\)\}, payload_json/.test(handler));
 }
 
 /* ---------- privacy and determinism ---------- */
