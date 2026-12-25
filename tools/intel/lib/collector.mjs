@@ -420,6 +420,7 @@ export function buildIngestBatches(result, { batch_id, created_at, producer = IN
   const files = (result.entries ?? []).filter((e) => e.name.endsWith(".jsonl"));
   if (!files.length) return no("no-records", "the artifact has no .jsonl entry");
   const lines = [], seen = new Map();
+  let total = 0;
   for (const f of files) {
     let text;
     try { text = new TextDecoder("utf-8", { fatal: true }).decode(f.data); } catch { return no("invalid-records", `${f.name}: not UTF-8`); }
@@ -441,6 +442,8 @@ export function buildIngestBatches(result, { batch_id, created_at, producer = IN
         continue;
       }
       seen.set(r.id, key);
+      // The processor joins the batches of one artifact in memory, up to a limit.
+      if ((total += Buffer.byteLength(raw) + 1) > INGEST.max_artifact_bytes) return no("too-large", `more than ${INGEST.max_artifact_bytes} bytes of records`);
       lines.push(line);
     }
   }

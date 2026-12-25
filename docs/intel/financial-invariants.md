@@ -192,27 +192,27 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 
 | Id | Area | Statement (short) | Applies when | Known divergences |
 | --- | --- | --- | --- | --- |
-| PM-01 | Shock | HF non-increasing as the collateral shock deepens; relation never improves | outcome `computed`; debt > 0; shocks in [−100%, 0%], collateral only; basis hypothetical | DIV-004 |
-| PM-02 | Monotonicity | HF non-decreasing in collateral amount, non-increasing in debt amount | outcome `computed`; debt > 0 before and after; one amount grows | DIV-004 |
-| PM-03 | Bounds | 0 ≤ weighted ≤ eligible; threshold in [0, 1]; LTV = D/E; buffer = W − D; HF = W/D; definedness iff denominator > 0 | outcome `computed` (a valid input, including amount 0 and threshold 10000, must be computed) | DIV-004 |
-| PM-04 | Liquidation boundary | below iff exact W < D, at iff equal, above iff greater; HF < 1 iff below | outcome `computed`; debt > 0 | DIV-004 |
-| PM-05 | Scaling | moving decimals between amount and price, trailing zeros, rescaling all prices by 10^m leave ratios, relation and displays unchanged | outcome `computed`; protocol (8-place base) fields excluded under rescaling, by design | DIV-004 |
-| PM-06 | Permutation | every aggregate is invariant to leg order | unique leg ids; for non-computed outcomes only the kind is compared | DIV-004, DIV-005 |
-| PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled collateral contributes 0 | outcome `computed` | DIV-004 |
-| PM-08 | Display rounding | displays are the exact value rounded half even, except DIV-001; the relation follows the exact comparison even when HF displays 1.00 | outcome `computed` | DIV-001, DIV-004 |
-| PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; reference provisional until #1112 | DIV-004 |
+| PM-01 | Shock | HF non-increasing as the collateral shock deepens; relation never improves | outcome `computed`; debt > 0; shocks in [−100%, 0%], collateral only; basis hypothetical | none |
+| PM-02 | Monotonicity | HF non-decreasing in collateral amount, non-increasing in debt amount | outcome `computed`; debt > 0 before and after; one amount grows | none |
+| PM-03 | Bounds | 0 ≤ weighted ≤ eligible; threshold in [0, 1]; LTV = D/E; buffer = W − D; HF = W/D; definedness iff denominator > 0 | outcome `computed` (a valid input, including amount 0 and threshold 10000, must be computed) | none |
+| PM-04 | Liquidation boundary | below iff exact W < D, at iff equal, above iff greater; HF < 1 iff below | outcome `computed`; debt > 0 | none |
+| PM-05 | Scaling | moving decimals between amount and price, trailing zeros, rescaling all prices by 10^m leave ratios, relation and displays unchanged | outcome `computed`; protocol (8-place base) fields excluded under rescaling, by design | none |
+| PM-06 | Permutation | every aggregate is invariant to leg order | unique leg ids; for non-computed outcomes only the kind is compared | DIV-005 |
+| PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled collateral contributes 0 | outcome `computed` | none |
+| PM-08 | Display rounding | displays are the exact value rounded half even, except DIV-001; the relation follows the exact comparison even when HF displays 1.00 | outcome `computed` | DIV-001 |
+| PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; reference provisional until #1112 | none |
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |
-| PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | DIV-004 |
-| PM-12 | Shock | HF non-increasing as the debt shock rises, non-decreasing as the threshold override rises | outcome `computed`; debt > 0; one shock varied at a time | DIV-004 |
-| PM-13 | Applicability | the outcome is `expectedOutcome`'s: valid inputs computed; duplicate id, empty, shock on observed basis, unknown basis, threshold out of range, negative amount, shock below −100%, override out of range refused with their own outcome, reason or leg | observed legs; one rule broken per case, from a fixed list of kinds | DIV-004, DIV-006, DIV-007 |
+| PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | none |
+| PM-12 | Shock | HF non-increasing as the debt shock rises, non-decreasing as the threshold override rises | outcome `computed`; debt > 0; one shock varied at a time | none |
+| PM-13 | Applicability | the outcome is `expectedOutcome`'s: valid inputs computed; duplicate id, empty, shock on observed basis, unknown basis, threshold out of range, negative amount, shock below −100%, override out of range refused with their own outcome, reason or leg | observed legs; one rule broken per case, from a fixed list of kinds | none |
 | LH-01 | Liquidation boundary | breached iff exact W < D, at_threshold iff equal, healthy iff greater | values ≤ 18 places (a quarter below 1 with ≤ 14 places, so nothing truncates and D < 1); no missing price; debt > 0; no shocks | DIV-002 |
 | LH-02 | Rounding direction | rounding is conservative except DIV-003: an exactly breached scope is never reported better; a worse state only within DIV-002 | 18-place values, 4-place thresholds (products below one step), collateral and debt shocks; a quarter of cases are `mirrorGen` scopes | DIV-002, DIV-003 |
 | LH-03 | Scope netting | one result per (protocol, account, isolated market); each scope equals itself computed alone; no cross-scope field | unique claim ids; scope identity from the reference | — |
 | LH-04 | Shock | a deeper collateral shock never raises a scope's HF or improves its state; under any shock, gross, weighted and debt totals are the reference's to the cent | the deepened asset is not held as debt; collateral and debt shocks; no missing price | — |
 | LH-05 | Display rounding | 4-place HF and 2-place deficit/buffer within half a step (plus 18-place resolution) of exact; breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000; a deficit only when breached, a buffer only when at_threshold or healthy | no missing price; debt > 0; half the cases on the boundary | — |
-| LH-06 | Permutation | `scopeHealth` is invariant to position order | unique claim ids (LH-08 covers duplicates) | — |
+| LH-06 | Permutation | `scopeHealth` is invariant to position order | unique claim ids (LH-08 covers repeated ids) | — |
 | LH-07 | Applicability | missing price or threshold ⇒ scope `unknown`, no HF, every missing input counted; other scopes unaffected | missing = `null`, more than 18 places, or no threshold | — |
-| LH-08 | Scope netting | with repeated claim ids the first position wins, later copies (any scope, any value) change nothing and are listed in `duplicate_claims` in order | copies appended after the original | — |
+| LH-08 | Scope netting | rows with one claim id that agree count once, in any order, and are listed in `duplicate_claims`; when they disagree, every scope they name is `unknown` and the id is in `conflicting_claims`; other scopes are unchanged | copies placed at random among the originals, sometimes with another scope or value | — |
 | DEC-01 | Decimal rounding | `div(a, b, s)` is a/b rounded half even | b ≠ 0; s in [0, 20] | — |
 | DEC-02 | Decimal rounding | `add`, `sub`, `mul` exact; `cmp` is the sign; `round` half even; `normalize` canonical | canonical decimal strings | — |
 
@@ -234,7 +234,7 @@ reaches breached and healthy exactly, and that LH-04 sees a strict decrease.
 ## Divergences found in the system under test
 
 These are real behaviours of `worker/lib` at `681edb54`, found by the properties.
-**Worker code is not changed by this issue.** Each has a minimal counterexample
+Worker code was not changed by INT-046. Each has a minimal counterexample
 in the register, replayed on every run; the invariants report them as known
 divergences (counted, sampled) instead of failing, and fail on anything else.
 Each divergence is matched narrowly (for example DIV-005 only when each order
@@ -246,13 +246,13 @@ collateral truncation and HF resolution, never for debt truncation).
 | DIV-001 | position-math | HF, LTV and threshold displays are double rounded (`div` to 8 places, then half even to 2). Exact HF 0.994999999996 displays `1.00` (correct: `0.99`); 1.014999999996 displays `1.02` (correct: `1.01`). The relation is still decided exactly. | CX-001, CX-002 | display only; a below-threshold HF can display 1.00 |
 | DIV-002 | loan-health | 18-place fixed point truncates collateral products: within that resolution a scope is reported one state worse (e.g. collateral 1.000000000000000001 at threshold 0.5 against debt 0.5 is reported `at_threshold`). Since #850 the state no longer reads the truncated HF; CX-006 (exact HF 1.0000000000000000005) is now a fixed regression case. | CX-015 | conservative, ≤ 1e-18 relative |
 | DIV-003 | loan-health | A shocked debt is truncated (rounded down) at 18 places: a scope breached by < 1e-18 USD per shocked debt can be reported `at_threshold`/`healthy`, and a shocked 1e-18 debt becomes `no_debt`. | CX-004, CX-005 | non-conservative direction, ≤ 1e-18 USD |
-| DIV-004 | position-math | `positionMeasures` **throws** `RangeError: Division by zero` when debt is positive but every debt leg, after any debt shock, is below 1e-8: each leg is truncated to 8 places separately, so the base debt is 0. The total can be above 1e-8 (two legs of 9e-9 throw), and a debt shock can bring a leg below it (1e-8 at −1%). This contradicts the module's "nothing divides by zero" contract. | CX-003, CX-010, CX-011 | crash on dust debt |
 | DIV-005 | position-math | With both a stale and an unknown leg, the outcome kind (`stale_input` or `unknown_price`) depends on leg order. | CX-007 | order dependence of an error outcome |
-| DIV-006 | position-math | `shocks.lt_bps = 0` is falsy, so an observed-basis request with it is not refused as hypothetical: it is computed with every threshold 0 and labelled `observed`. | CX-012 | hypothetical result labelled observed |
-| DIV-007 | position-math | The `shocks.lt_bps` override is not validated: 20000 gives a 200% weighted threshold, −5 a negative HF, and a non-integer (80.5) throws `RangeError` from `BigInt()`. | CX-013, CX-014 | missing input validation |
 
-DIV-004, DIV-006 and DIV-007 warrant worker fixes (a defined outcome for a base
-debt of 0; treat any provided shock as a shock; validate the override). DIV-001
+DIV-004 (dust debt divided by zero), DIV-006 (a threshold override of 0 was not
+seen as a shock) and DIV-007 (the override was not validated) are fixed in
+`worker/lib/position-math.js`. CX-003 and CX-010 to CX-014 are now regression
+cases, and their ids are not reused. A debt below one base unit has a null
+protocol HF with `protocol_reason: "debt_below_base_unit"`. DIV-001
 is a display defect. DIV-002, DIV-003 and DIV-005 are precision or ordering
 limits that should at least be documented by the module owners. Fixing any of
 them belongs to the owners of #791 and #850; when one is fixed the register
@@ -305,6 +305,8 @@ R23, R27, R28, R30 and R31 survived that version):
 | R12 | Liquidation boundary | position-math.js | relation from 8-place rounded values | PM-04 |
 | R13 | Scaling | position-math.js | ratios not reduced | PM-05 |
 | R14 | Scope netting | loan-health.js | duplicate claims counted again | LH-08 |
+| R14b | Scope netting | loan-health.js | a disputed claim keeps its values | LH-08 |
+| R14c | Scope netting | loan-health.js | the first of two disagreeing rows wins | LH-08 |
 | R15 | Liquidation boundary | loan-health.js | HF division rounds half up | LH-01 |
 | R16 | Rounding direction | loan-health.js | debt truncated to 17 places | LH-02 |
 | R17 | Shock | loan-health.js | weighted collateral from the unshocked value | LH-04 |
@@ -391,7 +393,7 @@ property.
   `scripts/score-mutants.mjs`, not here.
 - Shock values themselves (non-decimal percentages, percentages with more than
   16 places) are outside the generated domain; the `lt_bps` override range is
-  covered by PM-13 and DIV-007.
+  covered by PM-13.
 - 200 cases per invariant at one seed is evidence, not proof; seeds 1, 2, 3, 7,
   42, 77, 99, 1000, 65535, 123456 and 4294967295 were also run by hand, but they
   are not part of the default run.

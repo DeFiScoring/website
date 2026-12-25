@@ -38,12 +38,14 @@ export const REASON_TEXT = Object.freeze({
   over_member_cap: "Your member limit would be exceeded. Nothing was reserved.",
   plan_downgraded: "Paused because the plan changed.",
   permission_withdrawn: "Paused because permission was withdrawn.",
+  price_changed: "Paused because the price changed.",
   data_denied: "Paused because data access was denied.",
   book_changed: "Paused because the book changed.",
   billing_evidence_missing: "Paused because billing evidence is missing.",
   end_date: "Ended on its end date.",
   reconfirmation_required: "Confirm the schedule again before it resumes.",
   not_payer: "Only the payer and finance can see charges.",
+  grant_revoked: "Billing access to this book was withdrawn. You can still return to your reports.",
   collection_disabled: "No payment is collected. Charges are shown for review only.",
   already_accepted: "The sample price has already been accepted.",
 });
@@ -70,9 +72,14 @@ export function rightsRows(S) {
 
 /** Rows for a quote: one per task, with rates, estimated and maximum tokens. */
 export function quoteRows(q) {
+  const multiplier = BigInt(q.tariff_multiplier);
+  const rate = (value) => {
+    const [whole, fraction = ""] = String(value).split(".");
+    return usdOf((BigInt(whole) * NANO + BigInt(fraction.padEnd(9, "0").slice(0, 9))) * multiplier);
+  };
   return q.lines.map((l) => ({
     task: TASK_LABEL[l.task] || l.task, model: l.model.replace("@cf/openai/", ""),
-    rates: `USD ${l.rates_usd_per_m.input} in / ${l.rates_usd_per_m.output} out per million tokens`,
+    rates: `USD ${rate(l.rates_usd_per_m.input)} in / ${rate(l.rates_usd_per_m.output)} out per million tokens`,
     estimate_tokens: `${l.estimated_tokens.input.toLocaleString("en-US")} in, ${l.estimated_tokens.output.toLocaleString("en-US")} out`,
     max_tokens: `${l.max_tokens.input.toLocaleString("en-US")} in, ${l.max_tokens.output.toLocaleString("en-US")} out`,
     estimate: moneyText(l.estimate), maximum: moneyText(l.maximum),
@@ -99,9 +106,12 @@ export function expiresIn(q, now) {
 }
 
 export function receiptRows(r) {
-  const rows = r.specialists.map((s) => ({ part: TASK_LABEL[s.task] || s.task, amount: moneyText({ usd: usdOf(s.nano), label: small(s.nano) }), note: "" }));
-  rows.push({ part: TASK_LABEL[r.shared_editor.task] || "Shared editor", amount: moneyText({ usd: usdOf(r.shared_editor.nano), label: small(r.shared_editor.nano) }), note: "" });
-  for (const w of r.waived_attempts) rows.push({ part: `${TASK_LABEL[w.task] || w.task}, earlier attempt`, amount: { text: "USD 0", note: "", state: "priced" }, note: `Not charged: ${w.reason}` });
+  const tokenCount = (n) => n == null ? "Unavailable" : n.toLocaleString("en-US");
+  const parts = r.shared_editor ? [...r.specialists, r.shared_editor] : r.specialists;
+  const rows = parts.map((s) => ({ part: TASK_LABEL[s.task] || s.task, input: tokenCount(s.input_tokens), output: tokenCount(s.output_tokens),
+    amount: moneyText({ usd: usdOf(s.nano), label: small(s.nano) }), note: "" }));
+  for (const w of r.waived_attempts) rows.push({ part: `${TASK_LABEL[w.task] || w.task}, attempt ${w.attempt}`, input: "—", output: "—",
+    amount: moneyText({ usd: "0" }), note: `Not charged: ${w.reason}` });
   return rows;
 }
 
@@ -114,7 +124,7 @@ export function statementView(st) {
       { kind: "Subscription", value: `${st.subscription.plan} · ${st.subscription.state}`, note: "Monthly plan. Separate from AI usage." },
       { kind: "API data quota", value: `${st.api_data_quota.used.toLocaleString("en-US")} of ${st.api_data_quota.limit.toLocaleString("en-US")} requests`, note: "Included in the plan. Not billed per request." },
       { kind: "Held for running AI work", value: moneyText(st.held.amount).text, note: [cap(moneyText(st.held.amount).note), st.held.pending_reconciliation.length ? `${st.held.pending_reconciliation.length} run waiting for reconciliation. It is not charged until reconciled.` : ""].filter(Boolean).join(". ") },
-      ...st.billed_usage.map((l) => ({ kind: l.kind === "billed_usage" ? "Hosted AI run" : l.kind === "adjustment" ? "Adjustment" : "Reversal", value: moneyText(l.amount).text, note: [cap(moneyText(l.amount).note), `Price book ${l.rate_revision}`, l.disputed ? `Disputed (${l.disputed.reference})` : ""].filter(Boolean).join(" · "), ref: l.job_id })),
+      ...st.billed_usage.map((l) => ({ kind: l.kind === "billed_usage" ? "Hosted AI run" : l.kind === "adjustment" ? "Adjustment" : "Reversal", value: moneyText(l.amount).text, note: [cap(moneyText(l.amount).note), `Price book ${l.rate_revision}`, l.disputed ? `Disputed (${l.disputed.reference} · ${l.disputed.state})` : ""].filter(Boolean).join(" · "), ref: l.job_id })),
       { kind: "Credits", value: moneyText(st.credits).text, note: "" },
       ...st.outstanding_invoices.map((i) => ({ kind: `Invoice ${i.id}`, value: i.amount ? moneyText(i.amount).text : "Unavailable", note: i.amount ? "" : `State ${i.state}: amount unknown, not zero` })),
     ],
@@ -146,6 +156,7 @@ export function parseCeiling(text, usedNano) {
 /** Which recurring-review actions are offered in each state (recurring-review.js rules). */
 export function recurringActions(status, pausedReason) {
   if (status === "active") return ["pause", "cancel"];
+  if (status === "paused" && ["permission_withdrawn", "billing_evidence_missing"].includes(pausedReason)) return ["cancel"];
   if (status === "paused") return pausedReason === "user" ? ["resume", "cancel"] : ["reconfirm", "cancel"];
   return [];
 }

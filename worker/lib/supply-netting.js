@@ -79,6 +79,7 @@ export const REASONS = Object.freeze({
   residual: 'escrow-and-minted-do-not-reconcile',
   cycle: 'relationship-cycle',
   representation: 'counted-once-via-underlying',
+  underlyingNotCounted: 'underlying-not-counted',
   excludedByPolicy: 'excluded-by-inclusion-policy',
   noPrice: 'no-price-observation',
   duplicateUnresolved: 'duplicate representation unresolved',
@@ -360,7 +361,9 @@ export function nettedSupply(asset, relationships, supplyObservations, opts = {}
  * notInTotal }. `total` counts each economic asset once: a representation is
  * counted via its underlying, a bridged leg via its escrow, and withheld,
  * excluded or unpriced rows are left out. Every row left out is listed in
- * `notInTotal` with its reason, so nothing is dropped silently. `naiveTotal`
+ * `notInTotal` with its reason, so nothing is dropped silently. A
+ * representation whose canonical asset is itself out of the total was not
+ * counted anywhere, and is listed as `underlying-not-counted`. `naiveTotal`
  * adds every observed leg of every priced, policy-included row with no netting.
  * It exists only so tests can show the size of the double count.
  */
@@ -401,6 +404,19 @@ export function nettedUniverse(assets, relationships, supplyObservations, prices
         if (c.status === CAP_STATUS.computed || c.status === CAP_STATUS.observedZero) naive.push(c);
       }
     }
+  }
+  // "Counted via" is true only when the canonical asset at the end of the
+  // chain is in the total. A chain cannot loop here: cycles are withheld.
+  const byId = new Map(rows.map((r) => [r.assetId, r]));
+  const uncounted = new Set(notInTotal.map((n) => n.assetId));
+  for (const n of notInTotal) {
+    if (n.reason !== REASONS.representation) continue;
+    let root = n.assetId;
+    for (let hops = rows.length; hops > 0 && byId.get(root)?.representation?.of; hops--) root = byId.get(root).representation.of;
+    if (byId.has(root) && !uncounted.has(root)) continue;
+    n.reason = REASONS.underlyingNotCounted;
+    n.underlying = n.counted_via;
+    delete n.counted_via;
   }
   return {
     rulesVersion: NETTING_RULES_VERSION,

@@ -193,6 +193,19 @@ check("coverage series shows both steps", series.length === 2);
     capLatest.data.snapshot_id !== p1.snapshot_id, [capPinned.data.snapshot_id, capPinned.data.rank, capLatest.data.snapshot_id]);
   const newcomer = await capOf(150, alias);
   check("rollback alias: an asset ranked only in the newer step reads as not in the pinned snapshot", newcomer.data.snapshot_id !== cur.meta.coverage.snapshot.snapshot_id && newcomer.data.rank == null, newcomer.data);
+  // The same rollback, set the way an operator sets it: a Worker variable, through the API's own entry point.
+  const { handleV1 } = await import("../worker/handlers/v1/index.js");
+  const via = async (path, setting) => { const { error } = console; console.error = () => {}; try { const x = await handleV1(new Request("https://defiscoring.test" + path), { HEALTH_DB: db, ...(setting === undefined ? {} : { RANKING_CURRENT_SNAPSHOTS: setting }) }, {}); return { status: x.status, body: await x.json() }; } finally { console.error = error; } };
+  const R = "/api/v1/rankings/fungible?limit=1", snapOf = (x) => x.body.meta?.coverage?.snapshot;
+  const set = await via(R, JSON.stringify({ fungible: p1.snapshot_id })), unset = await via(R), blank = await via(R, " ");
+  check("rollback setting: the variable pins the current read through the router, and removing it restores the newest",
+    snapOf(set).snapshot_id === p1.snapshot_id && snapOf(set).current_alias === "pinned" && [unset, blank].every((x) => snapOf(x).snapshot_id !== p1.snapshot_id && snapOf(x).current_alias === "latest"), [set, unset]);
+  const capSet = await via(`/api/v1/assets/${ids[inBothIdx]}/capitalization`, JSON.stringify({ fungible: p1.snapshot_id }));
+  check("rollback setting: one asset's capitalization follows it", capSet.body.data.snapshot_id === p1.snapshot_id, capSet);
+  const bad = await Promise.all(["{", "[]", "null", '"x"', '{"fungible":3}', '{"fungible":""}', '{"fungibel":"x"}'].map((v) => via(R, v)));
+  check("rollback setting: one that cannot be read answers 503, never the newest snapshot", bad.every((x) => x.status === 503 && !snapOf(x)), bad.map((x) => x.status));
+  const lost = await via(R, '{"fungible":"snap-that-is-not-there"}');
+  check("rollback setting: an unknown snapshot serves no ranking, not the newest", lost.status === 200 && lost.body.data.length === 0 && lost.body.status === "none-yet", lost.body);
   check("rollback alters no published snapshot", still.status === 200 && before.status === 200 && still.text === before.text && (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots WHERE status = 'published'").first()).n === 2);
 }
 

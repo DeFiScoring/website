@@ -26,11 +26,8 @@ function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
-const SCHEMA = fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8");
 function freshDb() {
-  const db = new D1(path.join(here, "..", "migrations"));
-  db.db.exec(SCHEMA);
-  return db;
+  return new D1(path.join(here, "..", "migrations"));
 }
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pro-restore-"));
 let backups = 0;
@@ -291,6 +288,7 @@ const R = {};
   // A revocation whose target row is already gone after restore still reports, with nothing reopened.
   const dbOpen = restore(file);
   await reconcileAfterRestore(dbOpen, log, { attested: head });
+  dbOpen.db.exec("DROP TRIGGER pro_access_grants_stay_revoked"); // the database itself refuses this; test the reconciliation without that guard
   await dbOpen.prepare("UPDATE pro_access_grants SET revoked_at = NULL WHERE grant_id = ?").bind(R.gB2.grant_id).run(); // a stale writer re-opens one grant
   // Re-running the report re-applies the log first, so the stale write is closed again before counting.
   const repOpen = await restoreReport(dbOpen, log, { attested: head, now: T3, clock });

@@ -41,4 +41,4 @@ Sanctions screening status (`worker/lib/sanctions.js`) reads the `sanctions_list
 
 ## Not yet wired
 
-Adding `as_of` and `freshness` to API responses, excluding expired inputs from the wallet score, the admin worst-age view (#148) and the coverage-loss alert hook (#116) are follow-ups. They edit handlers and `api.md`, which are shared with other lanes.
+Adding `as_of` and `freshness` to API responses, excluding expired inputs from the wallet score, and the coverage-loss alert hook (#116) are follow-ups. They edit handlers and `api.md`, which are shared with other lanes.

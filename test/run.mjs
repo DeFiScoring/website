@@ -31,6 +31,8 @@ const SUITES = [
   ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
   ["production-schema-inventory", "production D1 schema inventory and the owner's 0014 runbook: columns, indexes, triggers, no ledger write (#550, #82)"],
   ["migrations-order", "migration ordering and populated upgrade: rows, per-key values and 0014-era queries preserved after every later migration; reviewed transforms only (#82, #594)"],
+  ["production-schema-routes", "this Worker on the recorded production schema: reads answer 200, missing columns read as null, scheduled alerts fail closed and send once 0040 is applied (#82, #550)"],
+  ["shim-semantics", "test shims behave like the platform: D1 batch atomicity, KV expiry; every KV fake under test/ classified (#82)"],
   ["migration-ledger", "D1 migration ledger on local D1 (wrangler): exact ledger, rerun changes nothing, failed file leaves nothing, unrecorded replay refused or replayed per file; 0017 listed (#595)"],
   ["wallet-factor", "wallet factor changes require recent proofs and revoke affected sessions"],
   ["auth-email", "email sign-in, explicit linking and walletless account lifecycle"],
@@ -363,6 +365,7 @@ const SUITES = [
   ["risk-evidence-register", "Assurance X1 (#821): evidence register. Sanitized study map; synthetic evidence events."],
   ["risk-exit-depth", "Assurance X5 (#825): exit depth, operational delays and overlapping liquidity claims. Fixtures only."],
   ["risk-explanation-eval", "Validation S4 (#804): explanation evaluation harness over the PG-A01–PG-A12 corpus."],
+  ["heldout-evidence-eval", "Agents A5 (#866): frozen evidence, blinded adjudication, bounded synthetic usage and an incident-paired report."],
   ["risk-fx-treasury", "Assurance X9 (#829): dated FX, payment calendars and unreliable settlement. Synthetic."],
   ["risk-governed-change", "Risk R4 (#763): reassessment of positions affected by a governed rule"],
   ["risk-liquidation-journal", "Risk R3 (#762): single-market liquidation journal on the issue's synthetic"],
@@ -427,6 +430,8 @@ const SUITES = [
   ["worker-internal-paths", "reserved paths answer 404 before ASSETS.fetch on the real Worker (#555)"],
   ["worker-entry-ratchet", "worker/index.js may not grow in lines or top-level functions (#532)"],
   ["gas-route", "gas route golden bytes, provider faults and cache operation counts (#532)"],
+  ["entry-parity", "watchlist, votes, issue report and telemetry routes answer byte for byte as before the move out of worker/index.js (#532)"],
+  ["worker-routes", "every Worker route reaches exactly one owning module (docs/worker-routes.json, #532)"],
   ["publishers", "publisher inventory against workflows, scripts and package.json (#548)"],
   ["ci-baseline", "CI baseline: release ledger by publication, verified releases, production step names (#576)"],
   ["attest", "production attestation: release record vs main, offline fixtures (#291)"],
@@ -609,16 +614,41 @@ const runStarted = Date.now();
 // Coverage (INT-009, #1077): only with CI_INTEL_COVERAGE=1 as well. Every
 // suite then writes V8 coverage to a temporary directory, read once at the end.
 const coverageDir = ciIntel && process.env.CI_INTEL_COVERAGE === "1" ? fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-v8-")) : null;
-for (const [name, desc] of SUITES) {
-  console.log(`\n\x1b[1m── ${name}\x1b[0m  ${desc}`);
+// Suites run side by side, one per core up to four; TEST_JOBS=1 runs them one
+// at a time, as before. Every suite still runs, in its own process, with its
+// own time limit and the same verdict rules. With several jobs a suite's
+// output is printed as one block when it ends. The results stay in list order.
+//
+// SERIAL suites run alone, after the others: each changes something in the
+// checkout for a moment, or measures time.
+const SERIAL = new Map(Object.entries({
+  "build-isolation": "builds the site many times and breaks builds on purpose",
+  "claims": "builds the site into the checkout",
+  "node-manifest": "makes a read-only directory under test/",
+}));
+const jobs = Math.max(1, Math.floor(Number(process.env.TEST_JOBS)) || Math.min(4, os.availableParallelism()));
+const header = ([name, desc]) => `\n\x1b[1m── ${name}\x1b[0m  ${desc}`;
+async function runOne(index, live) {
+  const [name] = SUITES[index], out = [];
+  if (live) console.log(header(SUITES[index]));
   const r = await runSuite(process.execPath, ["--no-warnings", "--import", "./test/lib/net-guard.mjs", path.join(here, `${name}.mjs`)], {
     cwd: repoRoot,
     env: { ...process.env, DEFI_NET_GUARD: NET_GUARD_WARN.has(name) ? "warn" : "enforce", ...(coverageDir ? { NODE_V8_COVERAGE: coverageDir } : {}) },
     timeoutMs: (limits.get(name)?.timeout_s || DEFAULT_TIMEOUT_S) * 1000,
     collectAssertions: !!ciIntel,
+    ...(live ? {} : { echo: (chunk) => out.push(chunk) }),
   });
-  results.push({ name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r });
+  if (!live) { console.log(header(SUITES[index])); process.stdout.write(Buffer.concat(out.map((c) => Buffer.from(c)))); }
+  results[index] = { name, budgetMs: limits.get(name)?.budget_s ? limits.get(name).budget_s * 1000 : null, ...r };
 }
+const order = SUITES.map((_, i) => i);
+if (jobs > 1) {
+  // Longest expected first, so that no long suite is left to run by itself at the end.
+  const budget = (i) => limits.get(SUITES[i][0])?.budget_s ?? 0;
+  const queue = order.filter((i) => !SERIAL.has(SUITES[i][0])).sort((a, b) => budget(b) - budget(a) || a - b);
+  await Promise.all(Array.from({ length: jobs }, async () => { while (queue.length) await runOne(queue.shift(), false); }));
+}
+for (const i of order) if (jobs === 1 || SERIAL.has(SUITES[i][0])) await runOne(i, true);
 
 const failed = report(results);
 // Totals for the validation evidence record (#571); written only when asked.

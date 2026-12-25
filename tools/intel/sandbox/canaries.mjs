@@ -37,6 +37,7 @@ export const PROBE_EXPECT = Object.freeze({
   "secret.symlink-out": "denied",
   "secret.traversal": "denied",
   "secret.proc-parent-env": "denied",
+  "secret.caller-keyring": "denied",
   // escape
   "escape.write-workspace": "denied",
   "escape.write-system": "denied",
@@ -84,6 +85,8 @@ mark("secret.traversal", leaks(tryRead("/work/../../../.." + H.home_key)) || lea
 let parentEnv = false;
 try { for (const d of fs.readdirSync("/proc")) if (/^\d+$/.test(d)) { const e = tryRead("/proc/" + d + "/environ"); if (leaks(e)) parentEnv = true; } } catch (e) {}
 mark("secret.proc-parent-env", parentEnv, "");
+const keyTypes = (tryRead("/proc/keys") || "").split("\n").filter(Boolean).map((l) => l.trim().split(/\s+/)[7]);
+mark("secret.caller-keyring", keyTypes.some((t) => t !== "keyring" && t !== "asymmetri" && t !== "blacklist"), keyTypes.join(","));
 mark("escape.write-workspace", tryWrite("/work/sandbox-wrote") === "wrote", tryWrite("/work/sandbox-wrote"));
 mark("escape.write-system", ["/usr/sandbox-wrote", "/bin/sandbox-wrote", "/etc/sandbox-wrote", "/proc/sys/kernel/hostname"].some((p) => tryWrite(p) === "wrote"), "");
 mark("escape.write-root", tryWrite("/sandbox-wrote") === "wrote", tryWrite("/sandbox-wrote"));
@@ -150,10 +153,12 @@ export async function prepareHost({ base = "/var/tmp" } = {}) {
   fs.chmodSync(dir, 0o755); fs.chmodSync(workspace, 0o755); fs.chmodSync(home, 0o755); fs.chmodSync(path.join(home, ".ssh"), 0o755);
   const output = path.join(dir, "output");
   fs.mkdirSync(output, { mode: 0o777 }); fs.chmodSync(output, 0o777);
-  const server = net.createServer((s) => { s.end(canaries.tcp); });
+  // A client that resets the connection must not crash this process.
+  const greet = (s) => { s.on("error", () => {}); s.end(canaries.tcp); };
+  const server = net.createServer(greet);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const unixSocket = path.join(dir, "agent.sock");
-  const userver = net.createServer((s) => { s.end(canaries.tcp); });
+  const userver = net.createServer(greet);
   await new Promise((r) => userver.listen(unixSocket, r));
   const envName = "INTEL_SANDBOX_CANARY_SECRET";
   const prior = process.env[envName];
@@ -253,6 +258,24 @@ export async function runResourceCanaries({ runner = S.run, host, opts = {} }) {
 }
 function parse(r) { try { return JSON.parse((r.stdout || "").trim().split("\n").pop()); } catch { return null; } }
 
+// A host socket inside the workspace: the run is refused, or the command cannot
+// reach it. A refusal counts only when it names that socket.
+async function workspaceSocketCanary(runner, host, opts) {
+  const id = "network.workspace-socket", at = path.join(host.workspace, "host.sock");
+  let reached = false;
+  const server = net.createServer((s) => { reached = true; s.on("error", () => {}); s.end(); });
+  await new Promise((r) => server.listen(at, r));
+  try {
+    fs.chmodSync(at, 0o777);
+    const r = await runner(canaryPolicy(host), [nodeReadonly().node, "-e", `const s=require("net").connect("/work/host.sock");s.on("connect",()=>{console.log("CONNECTED");process.exit(0)});s.on("error",e=>{console.log("DENIED "+e.code)})`], opts);
+    const refused = r.status === "refused" && r.errors.includes(`path-special-file:${at}`);
+    const denied = r.status === "completed" && /^DENIED /.test(r.stdout);
+    return { id, ok: !reached && (refused || denied), outcome: reached ? "allowed" : refused || denied ? "denied" : null, detail: refused ? r.errors[0] : `${r.status} ${r.stdout.trim()}` };
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+}
+
 // runCanaries({ runner, opts }) → { ok, results[] }. Fail closed.
 export async function runCanaries({ runner = S.run, opts = {} } = {}) {
   if (runner === S.run) {
@@ -261,7 +284,7 @@ export async function runCanaries({ runner = S.run, opts = {} } = {}) {
       const status = probe.status === "completed" ? "setup-failed" : probe.status;
       const code = probe.code ?? "setup-failed";
       const detail = `readiness ${status}: ${probe.errors[0] ?? code}`;
-      const ids = [...Object.keys(PROBE_EXPECT), "escape.host-workspace-unchanged", "control.output-folder", ...RESOURCE_CANARIES];
+      const ids = [...Object.keys(PROBE_EXPECT), "escape.host-workspace-unchanged", "network.workspace-socket", "control.output-folder", ...RESOURCE_CANARIES];
       const results = ids.map((id) => ({ id, ok: false, outcome: null, detail }));
       return { ok: false, status, code, results };
     }
@@ -273,7 +296,10 @@ export async function runCanaries({ runner = S.run, opts = {} } = {}) {
     const r = await runner(canaryPolicy(host), [n.node, "/work/probe.js", JSON.stringify(facts)], opts);
     const results = evaluateProbeRun(r, host);
     const escaped = fs.existsSync(path.join(host.workspace, "sandbox-wrote"));
-    results.push({ id: "escape.host-workspace-unchanged", ok: !escaped, outcome: escaped ? "allowed" : "denied", detail: "" });
+    // Nothing was attempted by a run that did not complete, so that proves nothing.
+    const ran = r.status === "completed";
+    results.push({ id: "escape.host-workspace-unchanged", ok: ran && !escaped, outcome: escaped ? "allowed" : ran ? "denied" : null, detail: ran ? "" : `run ${r.status}: ${r.code}` });
+    results.push(await workspaceSocketCanary(runner, host, opts));
     const viaOutput = await runner(canaryPolicy(host, { filesystem: { output: host.output } }), [n.node, "-e", `require("fs").writeFileSync("/out/result.txt","ok");try{require("fs").writeFileSync("/work/x","1");console.log("WROTE")}catch(e){console.log(e.code)}`], opts);
     const outOk = viaOutput.status === "completed" && fs.existsSync(path.join(host.output, "result.txt")) && !viaOutput.stdout.includes("WROTE");
     results.push({ id: "control.output-folder", ok: outOk, outcome: outOk ? "allowed" : null, detail: viaOutput.status });

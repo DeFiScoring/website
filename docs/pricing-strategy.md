@@ -5,11 +5,11 @@ below is expressed in `worker/lib/tiers.js`'s own limit keys so it can be typed
 straight into `TIERS`.
 
 **Provenance rule for this document.** Anything about *our* product is verified
-against the repository and cited by file. Anything about *other companies'*
-pricing is from my own knowledge, is marked `[recall]`, and should be checked
-against a live pricing page before it is used in a board deck or a sales call.
-Competitor pricing moves quarterly and I could not reach those sites from the
-build environment.
+against the repository and cited by file. Figures about *other companies'*
+pricing that were written from memory were removed on 2026-12-23 (#542). A new
+one needs a source and the date it was read. Statements about buyers and demand
+are untested hypotheses: no interview, usage or sales evidence supports them.
+See #542 for customer discovery.
 
 ---
 
@@ -48,11 +48,11 @@ Two supporting facts, both verified:
 The product has two buyers and one price list, and that is the root problem.
 
 A credit score is worth a lot to whoever is **extending credit**, and
-comparatively little to the **subject** of the score. This is not a theory
-about DeFi; it is how the consumer bureaus work — Experian, Equifax and
-TransUnion earn the large majority of revenue from B2B data services, not from
-consumers buying their own score `[recall, high confidence]`. A borrower checks
-their score, feels something, and leaves. A lender pulls scores forever.
+comparatively little to the **subject** of the score. This is a hypothesis to
+test in customer discovery (#542), not a finding. An earlier version supported
+it with a claim about consumer credit bureau revenue that had no source, so it
+was removed. The reasoning is that a borrower checks
+their score, feels something, and leaves, while a lender pulls scores forever.
 
 So: **consumer plans exist to fund retention and the growth loop. The developer
 plans exist to make money.**
@@ -79,8 +79,8 @@ Three changes and their reasons:
 
 - **Pro $15 → $19.** $15 reads as an impulse purchase; $19 reads as a tool and
   is still comfortably consumer. It is a 27% revenue increase per subscriber
-  against, in my judgement, negligible conversion loss at this price elasticity
-  `[recall, medium confidence]`. Grandfather existing subscribers — the
+  if nobody leaves. The effect on conversion is unknown and has not been
+  measured. Grandfather existing subscribers — the
   goodwill is worth more than the delta on a small base.
 - **Pro history 30 → 90 days.** 30 days is too short to show a trend a borrower
   can act on, which undermines the one thing Pro is selling. 365 stays the Plus
@@ -115,11 +115,11 @@ economics: a lender scoring more borrowers is underwriting more loans.
 Why these numbers: at $299 for 50,000 the unit price is $0.006 per score, and
 at $1,499 for 500,000 it is $0.003 — a volume discount that reads as fair and
 still leaves a very large margin over the marginal cost of a cached edge read.
-For comparison `[recall, medium confidence]`, the on-chain data market clusters
-around a free tier, roughly $50–100 for an individual seat, roughly $300–800
-for a team/professional tier, and four-to-five figures for institutional
-contracts. $299 and $1,499 sit deliberately at the professional and
-institutional rungs of that ladder rather than inventing a new one.
+No competitor comparison supports these two prices. An earlier version quoted
+market price bands from memory; they had no source and were removed (#542).
+Before the owner decides on $299 and $1,499, compare them with dated prices
+from vendors' own pages and with what interviewed customers pay today.
+Until then both are proposals.
 
 **Monthly, not daily.** `bulk_api.requests.day` with a rolling 24h window is
 the wrong shape for a B2B buyer, who has monthly budget cycles and bursty
@@ -144,10 +144,10 @@ customer cannot buy their way out of until tomorrow. Add
   disguised as a pricing decision.
 
 **Behind the first paid tier:** *time* and *breadth*, never the number itself.
-History depth, multiple wallets, and monitoring. This is exactly the
-credit-monitoring model — the score is free, being *told when it moves* is what
-people pay for, which is the whole business of the consumer credit-monitoring
-category `[recall, high confidence]`.
+History depth, multiple wallets, and monitoring. This follows the
+credit-monitoring model: the score is free, being *told when it moves* is what
+people would pay for. That is a hypothesis about our users, to be tested in
+customer discovery (#542).
 
 **Behind the developer tiers:** *volume and integration*. Bulk, webhooks,
 time-series, throughput, and the right to depend on it (SLA, model pinning).

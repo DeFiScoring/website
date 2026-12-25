@@ -9,6 +9,7 @@
   "currency": "USD",
   "fx": null,
   "unit": "1",
+  "display_unit": "1",
   "cutoff": "2026-12-01T00:00:00Z",
   "observed_at": "2026-12-01T00:00:00Z",
   "mode": "current",
@@ -201,18 +202,7 @@
       "status": "excluded"
     }
   ],
-  "notes": [
-    {
-      "id": "n1",
-      "text": "Owner-only note: consider repaying 1,000 USDC.",
-      "visibility": "owner"
-    },
-    {
-      "id": "n2",
-      "text": "Recipient note: figures as of the cutoff.",
-      "visibility": "recipient"
-    }
-  ],
+  "notes": [],
   "redactions": [],
   "disclosures": [
     "Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.",
@@ -222,6 +212,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:066a17fd8885339e19bc926391ff2b3fd90c476ad33a4accd6ca8da0972a8ec0"
+    "content_digest": "sha256:66632c6eb5872f00a35153f1afe7fcf8426bc65e95758324239ef223a6f7f974"
   }
 }

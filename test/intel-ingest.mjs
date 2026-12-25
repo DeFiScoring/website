@@ -14,6 +14,7 @@
 //   node --import ./test/lib/net-guard.mjs test/intel-ingest.mjs
 import fs from "node:fs";
 import os from "node:os";
+import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -70,16 +71,31 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intel-ingest-"));
 const out = path.join(dir, "entry.js");
 await build({ entryPoints: [path.join(root, "test/fixtures/intel/ingest/entry.js")], bundle: true, format: "esm", outfile: out, platform: "neutral", logLevel: "silent" });
 const outbound = [];
-const baseEnv = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
+const baseEnv = { INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
 const mfFor = (bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOptions({
   modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
   cf: false, // no cf.json download: the run stays offline
-  r2Buckets: ["INTEL_QUARANTINE"], bindings: { ...baseEnv, ...bindings },
+  r2Buckets: ["INTEL_QUARANTINE"], queueProducers: { INTEL_PROCESSING: "test-work" }, bindings: { ...baseEnv, ...bindings },
   // The Worker has no business on the network: any outbound fetch is recorded and refused.
   outboundService: (req) => { outbound.push(req.url); return new Response("blocked", { status: 503 }); },
   ...extra,
 }));
 const send = async (mf, s) => { const r = await mf.dispatchFetch(s.url, s.init); return { status: r.status, headers: r.headers, body: await r.json() }; };
+// The endpoint refuses a large body without reading it, and workerd then closes
+// the connection. dispatchFetch pools connections, so the next request could be
+// sent on the closing one ("other side closed"). A large body gets its own.
+const sendLarge = async (mf, s) => {
+  const base = await mf.ready;
+  return new Promise((resolve, reject) => {
+    const req = http.request(new URL(new URL(s.url).pathname, base), { method: "POST", agent: false, headers: { ...s.init.headers, "content-length": Buffer.byteLength(s.init.body) } }, (res) => {
+      const parts = [];
+      res.on("data", (d) => parts.push(d)).on("error", reject);
+      res.on("end", () => { try { resolve({ status: res.statusCode, headers: new Headers(res.headers), body: JSON.parse(Buffer.concat(parts).toString("utf8")) }); } catch (e) { reject(e); } });
+    });
+    req.on("error", reject);
+    req.end(s.init.body);
+  });
+};
 const ctl = async (mf, p) => (await mf.dispatchFetch("http://test-control.invalid" + p)).json();
 
 let mf = mfFor();
@@ -96,7 +112,7 @@ try {
   r = await send(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: good, headers: { "content-type": NDJSON } } });
   check("auth: anonymous → 401, generic body, WWW-Authenticate", r.status === 401 && JSON.stringify(r.body.error) === '{"code":"unauthorized"}' && /IntelSignature/.test(r.headers.get("www-authenticate")), r);
 
-  r = await send(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: "x".repeat(70000), headers: { "content-type": NDJSON } } });
+  r = await sendLarge(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: "x".repeat(70000), headers: { "content-type": NDJSON } } });
   check("auth: anonymous with an oversized body → 401 before the body is considered", r.status === 401, r);
 
   const replayed = await signed(good);
@@ -130,7 +146,7 @@ try {
   r = await send(mf, s);
   check("limits: content type other than NDJSON → 415", r.status === 415, r);
   s = await signed("x".repeat(70000));
-  r = await send(mf, s);
+  r = await sendLarge(mf, s);
   check("limits: declared length over the limit → 413", r.status === 413, r);
   s = await signed(good);
   s.init.body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(good)); c.close(); } });
@@ -160,7 +176,7 @@ try {
   check("redact first: the stored records are still restricted, so never released", now.slice(1, -1).map((l) => classifyRecord(JSON.parse(l)).disposition).join() === "accept,quarantine,quarantine,accept_redacted");
   check("redact first: the response says the stored bytes are not the signed ones", r.body.exact === false, r.body);
   const prov = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
-  check("accept: provenance row binds repository, commit, run, workflow, artifact and the verified key", prov.length === 1 && prov[0].collector === "collector-1" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
+  check("accept: provenance row binds repository, commit, run, workflow and artifact; the sender of redacted bytes is not recorded as verified", prov.length === 1 && prov[0].collector === "unverified" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
   check("redact first: the signed digest is not kept when the bytes changed", prov[0].declared_digest === null, prov);
   check("accept: response carries no canary", leaked(JSON.stringify(r.body)).length === 0);
 
@@ -222,7 +238,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 {
   const registry = createRegistry().freeze();
   const objects = memoryObjects(), manifest = memoryManifest();
-  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} } };
+  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} }, INTEL_PROCESSING: { send() {} } };
   const keyring = loadKeyring(JSON.parse(keyringJson));
   const mk = (o = {}) => createIngestHandler({ registry, keyring, nonces: memoryNonceStore(), limits: { maxBatchBytes: 1024 }, sink: () => {},
     quarantine: () => createQuarantine({ objects, manifest, authorize: defaultQuarantinePolicy }), ...o });

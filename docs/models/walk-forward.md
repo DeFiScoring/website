@@ -11,10 +11,17 @@ Input is archive entries in the `pit-archive/1` format from #245 (session 10). O
 | Look-ahead | Models, fits and regime classifiers receive only a view at the decision time. Reading an entry ingested after that time, or observed after it, throws `LookAheadError` naming the record, its ingestion and observation times, and the decision time. Restatements ingested later are invisible to earlier decisions. |
 | Fitting | A fold's parameters are fitted on a view that ends at its training end. The test window must start after an embargo, and the embargo must be at least the outcome horizon. Folds move forward in time; inclusive test windows cannot overlap, even at a shared endpoint. |
 | Survivorship | The universe at each decision date is the archived membership known at that date, including subjects that later ended. Each fold reports how many such subjects it contains. A `survivors_only` mode exists only to show the bias and is labelled in the report. |
-| Thin cells | A class × regime cell below the minimum subjects or events (pending baseline measurement) is `insufficient` and carries no metric. |
-| Regimes | Definitions must be versioned and `frozen` before a run. Their hash (version, labels, classifier source) is part of the report version. |
-| Reproducibility | `report_version` hashes the harness, outcome definitions, model id/version/params hash, regimes, folds, windows and minimums. `content_hash` hashes the canonical report. Rerunning on the same export, in any delivery order, gives the same bytes. |
+| Archive start | A run whose data range, or any fold's training or test window, starts before the first archive date is refused (`before_first_archive`). Nothing earlier was recorded as it was known then. An empty archive is refused. |
+| Thin cells | Every fold lists every class and every declared regime, so an empty cell is visible. A cell with no decisions, or below the minimum subjects or events (pending baseline measurement) is `insufficient` and carries no metric. |
+| Regimes | Definitions must be versioned and `frozen` before a run, and must state every threshold and window they use in `regimes.params`, which the classifier receives. A value the classifier closes over is not in its source text, so the hash could not see it change. The hash (version, labels, parameters, classifier source) is part of the report version. |
+| Reproducibility | `report_version` hashes the harness, outcome definitions and their content hash, baselines with their versions and comparison settings, model id/version/params hash, regimes, folds, windows and minimums. `content_hash` hashes the canonical report. Rerunning on the same export, in any delivery order, gives the same bytes. |
 | Language | Report text is linted against forward-looking and guarantee phrases. |
+
+## Baselines in the report (#251)
+
+`spec.baselines` holds exactly one liquidity, one volatility and one market-cap baseline. The report's `baselines` then carries the paired comparison ([baseline-comparison.md](baseline-comparison.md)) per class and regime, with intervals, the uncertainty method, the minimums and the data range. A cell below the minimums is `insufficient` and still states them.
+
+Without baselines the report says `status: "missing"` and `publishable: false`. A `survivors_only` run is never publishable. `publishable` means only that the report has what a citation needs; it is not an approval.
 
 ## Warning rule
 
@@ -22,7 +29,7 @@ Input is archive entries in the `pit-archive/1` format from #245 (session 10). O
 
 ## Tail-risk block (optional, #511)
 
-When the spec carries `tail_risk: { subjects, method, level, dataset?, params? }`, each fold gets a `tail_risk` block in the `walk-forward-tail/1` format, and the report gets a top-level `tail_risk` entry with the settings and their limitations. Without the option, neither key is present. The report keeps the format `walk-forward-report/1`, because the change is additive and optional, and its bytes are unchanged. The test pins both hashes for the corrected v0.1.1 fixture run without a tail block; previous immutable report hashes remain historical. With the option, the settings enter `report_version`.
+When the spec carries `tail_risk: { subjects, method, level, dataset?, params? }`, each fold gets a `tail_risk` block in the `walk-forward-tail/1` format, and the report gets a top-level `tail_risk` entry with the settings and their limitations. Without the option, neither key is present. The report keeps the format `walk-forward-report/1`, because the change is additive and optional, and its bytes are unchanged. The test pins both hashes for the v0.2.0 fixture run without a tail block; previous immutable report hashes remain historical. With the option, the settings enter `report_version`.
 
 Per subject and fold, the block carries:
 - `horizon_days`, `level`, `method`, `sample_size` (scored one-step decisions), `decisions`, `abstained_decisions`, `exceedances` and `expected_exceedances`;
@@ -40,5 +47,5 @@ An event counts in every class × regime cell in which the subject had a decisio
 ## Open items
 
 - Real exports: need #245 on `main`. Once its `validation/lib/pit-archive.js` lands, the view will wrap `knownAt(…, { onRead })`, so both use one guard.
-- Baseline comparison (#251) attaches to the report's `baselines` field.
+- The minimum counts, and a first run on real archived data.
 - Storing reports as immutable artifacts referenced from the registry (#176) comes with the first real report.

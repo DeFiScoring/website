@@ -106,6 +106,8 @@ async function portfolio(addr, fiat, env = mkEnv()) {
 {
   const env = mkEnv();
   const p = await portfolio(wallet(500), "JPY", env);
+  check("evidence types: the rate is a market feed and a native balance is chain state (#194)",
+    p.fx.evidence_type === "market_feed" && p.positions.length > 0 && p.chains.flatMap((c) => c.tokens).every((t) => t.source !== "native" || t.evidence_type === "chain_state"), { fx: p.fx, tokens: p.chains.flatMap((c) => c.tokens).slice(0, 2) });
   check("rate available: JPY figures, fx observed with rate, as_of and source",
     p.fiat === "JPY" && Math.round(p.portfolioFiat) === 75000 && p.fx.status === "observed" && p.fx.rate === 150 &&
     !!p.fx.as_of && p.fx.source === "coingecko:usd-coin", { fiat: p.fiat, total: p.portfolioFiat, fx: p.fx });

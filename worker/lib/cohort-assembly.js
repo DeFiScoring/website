@@ -29,8 +29,9 @@ import { selectInputs, sourcePolicyAt, uncalibrated } from './source-policy.js';
 import { nettedUniverse, NETTING_RULES_VERSION, WITHHELD_STATUSES } from './supply-netting.js';
 import { chainIndex, chainOf, coverageLegs } from './deployment-chains.js';
 import { selectCohort } from './cohort-selection.js';
+import { ESCROW_PROBLEMS, escrowTotals, readEscrows } from './escrow.js';
 
-export const COHORT_ASSEMBLY_VERSION = '1.0.0';
+export const COHORT_ASSEMBLY_VERSION = '1.2.0';
 
 export const REFUSALS = Object.freeze({
   registryUnavailable: 'registry-unavailable',
@@ -38,6 +39,14 @@ export const REFUSALS = Object.freeze({
   noSourcePolicy: 'no-source-policy-in-force',
   notCalibrated: 'policy-not-calibrated',
 });
+
+/**
+ * Owner decision, 2026-12-23: a token whose primary class is `rwa` is ranked
+ * only in the RWA cohorts (#171), never here, so an issuer-stated value is not
+ * ordered against market prices. The primary class decides: a stablecoin that
+ * also carries the `rwa` label is counted once, in this cohort (cohort-transforms.js).
+ */
+export const SEPARATE_COHORT_REASON = 'separate-rwa-cohort';
 
 const SUBJECT_TYPE = 'asset'; // fungible only; NFT collections have their own cohort and measure (#172)
 const iso = (ms) => new Date(ms).toISOString();
@@ -73,7 +82,7 @@ export async function readUniverse(db, { at, knownAt }) {
   if (!(await registryAvailable(db))) return { status: 'refused', reason: REFUSALS.registryUnavailable, at, knownAt };
   const all = async (sql, ...b) => (await db.prepare(sql).bind(...b).all()).results || [];
   const b = R.asOfBinds(at, knownAt);
-  const [assets, events, labels, deployments, edges, decisions, prices, supplies, disputes] = await Promise.all([
+  const [assets, events, labels, deployments, edges, decisions, prices, supplies, disputes, escrows] = await Promise.all([
     all(`SELECT * FROM registry_assets WHERE asset_kind = 'fungible' AND valid_from <= ? AND recorded_at <= ? ORDER BY id`, at, knownAt),
     all(`SELECT row_ref, after_json, evidence_locator FROM registry_events WHERE table_name = 'registry_assets' AND recorded_at <= ? ORDER BY id`, knownAt),
     all(`SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`, ...b),
@@ -85,6 +94,7 @@ export async function readUniverse(db, { at, knownAt }) {
     all(`SELECT DISTINCT q.subject_id FROM correction_requests q
            JOIN correction_actions a ON a.action_id = (SELECT MAX(action_id) FROM correction_actions WHERE request_id = q.request_id AND recorded_at <= ?)
           WHERE q.duplicate_of IS NULL AND a.disputed = 1 AND a.state IN ('received', 'needs-evidence', 'under-review') ORDER BY q.subject_id`, knownAt),
+    readEscrows(db, { at, knownAt }),
   ]);
   // A closure recorded after knownAt had not happened yet as far as this view knows.
   const asKnown = (r) => (r.closed_at != null && r.closed_at > knownAt
@@ -99,7 +109,7 @@ export async function readUniverse(db, { at, knownAt }) {
     deployments: deployments.filter((d) => !(d.status === 'withdrawn' && d.closed_at != null && d.closed_at <= knownAt)),
     relationships: edges.map(asKnown),
     decisions: [...decisions.values()].filter((d) => d.subject_type === SUBJECT_TYPE),
-    prices, supplies,
+    prices, supplies, escrows,
     disputed: disputes.map((r) => r.subject_id),
   };
 }
@@ -124,13 +134,17 @@ const minus = (a, legs) => {
  * One deployment: the chosen supply is that leg. Several: the chosen supply
  * is a whole-asset figure (no chain named), and it must agree exactly with
  * the per-chain legs, either as the gross figure (minus the bridged legs) or
- * as the net one. Anything else is unreconciled and carries no supply.
+ * as the net one. Anything else is unreconciled and carries no supply, but
+ * still lists the legs that were excluded, so a withheld row shows them too.
  */
-function rankedSupply(row, whole, legRows) {
-  if (WITHHELD_STATUSES.includes(row.status)) return { unreconciled: row.reasons.join(',') || row.status };
+function rankedSupply(row, whole, legRows, escrow) {
+  // What a bridged leg cites, so the gate can check its backing again.
+  const backing = (e) => (escrow.get(e.deploymentId)?.obs_ids ? { minted_obs_id: legRows.get(e.deploymentId)?.obs_id ?? null, escrow_obs_ids: escrow.get(e.deploymentId).obs_ids } : {});
+  const listed = row.excluded.map((e) => ({ deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null, ...backing(e) }));
+  if (WITHHELD_STATUSES.includes(row.status)) return { unreconciled: row.reasons.join(',') || row.status, netted: listed };
   if (!whole) return {};
   if (sameAmount(tokens(whole), row.counted)) {
-    return { supply: tokens(whole), netted: row.excluded.map((e) => ({ deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null })) };
+    return { supply: tokens(whole), netted: listed };
   }
   const bridged = row.excluded.map((e) => ({ e, o: legRows.get(e.deploymentId) }));
   if (bridged.length && bridged.every((x) => x.o)) {
@@ -138,11 +152,11 @@ function rankedSupply(row, whole, legRows) {
     if (net.int > 0n && sameAmount({ base: net.int.toString(), decimals: net.decimals }, row.counted)) {
       return {
         supply: { base: net.int.toString(), decimals: net.decimals },
-        netted: bridged.map(({ e, o }) => ({ supply_obs_id: o.obs_id, amount_base: o.amount_base, decimals: o.decimals, chain: o.chain_ref, deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null })),
+        netted: bridged.map(({ e, o }) => ({ supply_obs_id: o.obs_id, amount_base: o.amount_base, decimals: o.decimals, chain: o.chain_ref, deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null, ...backing(e) })),
       };
     }
   }
-  return { unreconciled: 'whole-asset-supply-does-not-match-its-legs' };
+  return { unreconciled: 'whole-asset-supply-does-not-match-its-legs', netted: listed };
 }
 
 /**
@@ -150,7 +164,6 @@ function rankedSupply(row, whole, legRows) {
  *   cohort_id, size, max_observation_age_s,
  *   sources,            // source registry entries for the source policy (#161)
  *   sourcePolicy?,      // default: the published version in force at `at`
- *   escrows?,           // [{ deployment_id, amount_base, decimals, observed_at }]
  *   crawl,              // { complete, reason? }
  * })
  *
@@ -164,7 +177,7 @@ function rankedSupply(row, whole, legRows) {
 export function assembleCohort(universe, options) {
   if (universe?.status !== 'ok') return { status: 'refused', reason: universe?.reason ?? REFUSALS.registryUnavailable };
   const { at, knownAt } = universe;
-  const { cohort_id, size, max_observation_age_s: maxAge, sources, escrows = [], crawl } = options || {};
+  const { cohort_id, size, max_observation_age_s: maxAge, sources, crawl } = options || {};
   if (!Number.isInteger(maxAge) || maxAge <= 0) throw new TypeError('max_observation_age_s must be a positive integer');
   if (!Array.isArray(sources)) throw new TypeError('sources (the source registry) is required');
   const inclusionPolicy = policyAt(at);
@@ -222,9 +235,20 @@ export function assembleCohort(universe, options) {
       ...(dec && dec.decision !== 'included' ? { exclusion: { reason: dec.reasons.join(',') || dec.decision } } : {}) });
     facts.set(a.id, { a, cls, verdict, price, whole, legRows, legVerdicts, dec });
   }
-  for (const e of escrows) {
-    if (e.observed_at > at) continue;
-    netSupplies.push({ subject_id: e.deployment_id, measure: 'escrow', base: e.amount_base, decimals: e.decimals, observed_at: e.observed_at, status: 'observed' });
+  // Locked balances, for legs with an open bridge edge only. The escrow has to
+  // be on the deployment that edge names, or on any other one of the asset
+  // when the edge names the asset itself.
+  const backing = new Map(), owner = new Map([...facts.keys()].flatMap((id) => (deps.get(id) || []).map((d) => [d.id, id])));
+  for (const e of universe.relationships) {
+    if (e.kind !== 'bridged_from' || (e.valid_to != null && e.valid_to <= at)) continue;
+    const own = owner.get(e.from_id);
+    if (!own) continue;
+    const others = deps.get(own).map((d) => d.id).filter((id) => id !== e.from_id);
+    backing.set(e.from_id, new Set(others.filter((id) => e.to_id === own || id === e.to_id)));
+  }
+  const escrow = escrowTotals(universe.escrows || [], { backing, at, maxAgeMs: maxAge * 1000 });
+  for (const [leg, t] of escrow) {
+    if (!t.problem) netSupplies.push({ subject_id: leg, measure: 'escrow', base: t.base, decimals: t.decimals, observed_at: t.observed_at, status: 'observed' });
   }
   const net = nettedUniverse(netAssets, universe.relationships, netSupplies, {}, { asOf: at });
 
@@ -233,21 +257,24 @@ export function assembleCohort(universe, options) {
     const { cls, verdict, price, whole, legRows, legVerdicts, dec } = facts.get(row.assetId);
     const tooOld = (o) => o && at - o.observed_at > maxAge * 1000;
     const legObs = [...legRows.values()];
-    const isStale = [verdict, ...Object.values(legVerdicts)].some((v) => v.verdict === 'stale-input' && !v.computable)
+    const locked = Object.fromEntries((deps.get(row.assetId) || []).filter((d) => escrow.has(d.id)).map((d) => [d.id, escrow.get(d.id)]));
+    const escrowIs = (problem) => Object.values(locked).some((t) => t.problem === problem);
+    const isStale = escrowIs(ESCROW_PROBLEMS.stale) || [verdict, ...Object.values(legVerdicts)].some((v) => v.verdict === 'stale-input' && !v.computable)
       || [price, whole, ...legObs].some(tooOld);
     if (isStale) stale.add(row.assetId);
-    const s = rankedSupply(row, whole, legRows);
+    const s = rankedSupply(row, whole, legRows, escrow);
     // Counted through what it represents: ranking it too would expose the same value twice.
     const duplicate = row.representation?.of && !WITHHELD_STATUSES.includes(row.status);
     const inclusion = !dec ? { decision: 'pending', reasons: [INCLUSION_REASONS.notEvaluated] }
       : dec.decision === 'included' && duplicate ? { decision: 'excluded', reasons: [INCLUSION_REASONS.duplicateRepresentation] }
+      : dec.decision === 'included' && cls === 'rwa' ? { decision: 'excluded', reasons: [SEPARATE_COHORT_REASON] }
       : { decision: dec.decision, reasons: dec.reasons };
     const usedLegs = (s.netted || []).filter((e) => e.supply_obs_id).map((e) => legVerdicts[e.deployment_id]);
     const used = [verdict, ...usedLegs];
     const flags = {
       ...(disputed.has(row.assetId) ? { underCorrection: true } : {}),
       ...(used.some((v) => v.flags.includes('licence-restricted')) ? { licenceRestricted: true } : {}),
-      ...([verdict, ...Object.values(legVerdicts)].some((v) => v.verdict === 'conflicting') ? { conflictingSources: true } : {}),
+      ...([verdict, ...Object.values(legVerdicts)].some((v) => v.verdict === 'conflicting') || escrowIs(ESCROW_PROBLEMS.contradictory) ? { conflictingSources: true } : {}),
       ...(s.unreconciled && whole && !isStale ? { unreconciled: true } : {}),
     };
     candidates.push({
@@ -261,7 +288,7 @@ export function assembleCohort(universe, options) {
         ...(row.representation?.of ? { represents: { kind: row.representation.kind, of: row.representation.of } } : {}),
       },
     });
-    evidence[row.assetId] = { source: verdict, legs: legVerdicts, netting: row };
+    evidence[row.assetId] = { source: verdict, legs: legVerdicts, netting: row, escrow: locked };
   }
 
   const selection = selectCohort(candidates, { size });

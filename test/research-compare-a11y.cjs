@@ -16,7 +16,7 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 const FIX = path.join(H.SITE, "assets/fixtures/research");
-const rows = JSON.parse(fs.readFileSync(path.join(FIX, "rankings-fungible-2026-12-01.json"), "utf8")).rows;
+const rows = ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-2026-12-01.json`), "utf8")).rows);
 const id = (sym) => rows.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
 const ID = Object.fromEntries(["AUR", "HLC", "BSL", "KUSD", "TBL26", "AGN", "TWC", "FLX", "CVO", "ORY", "QLN", "PLD"].map((s) => [s, id(s)]));
 const tomb = fs.readdirSync(path.join(FIX, "assets")).map((f) => JSON.parse(fs.readFileSync(path.join(FIX, "assets", f), "utf8"))).find((d) => d.asset.lifecycle.status === "tombstoned");
@@ -88,6 +88,7 @@ async function notLikeForLike(browser, base, vp) {
     ["AUR+HLC+KUSD (different peer groups)", ids("AUR", "HLC", "KUSD"), "peer_group", /USD stablecoins/],
     ["AUR+BSL (mixed model versions)", ids("AUR", "BSL"), "model_version", /asset-2026\.11-demo/],
     ["TBL26+AGN+TWC (ratings dated apart)", ids("TBL26", "AGN", "TWC"), "as_of_spread", /2026-11-27/],
+    ["TBL26+AGN (ranked in different lists)", ids("TBL26", "AGN"), "measure", /different lists/],
     ["AUR+CVO (no peer group)", ids("AUR", "CVO"), "peer_group", /has no peer group/],
   ];
   for (const [name, q, key, detail] of cases) {
@@ -127,6 +128,24 @@ async function edges(browser, base, vp) {
   ok(`${vp.name} withheld (FLX): no severity number, labelled with the reason`,
     /Not scored/.test(col[3]) && /Withheld by a reviewer/.test(col[3]) && !/\d+\s*\/100/.test(col[3]), col[3]);
   ok(`${vp.name} withheld (FLX): no dimension values`, (await o.page.$$eval("#rc-table tr[data-dim]", (trs) => trs.map((tr) => tr.children[2].innerText))).every((t) => /No value/.test(t)));
+  await o.ctx.close();
+
+  // Stale and partial subjects (#136, #216): labelled in the cell, not only dated.
+  const column = (p, label) => p.$$eval("#rc-table tbody tr", (trs, l) => trs.find((tr) => tr.querySelector("th").innerText.includes(l)).children[2].innerText, label);
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "TWC")}`);
+  await settled(o.page);
+  const cap = await o.page.$$eval("#rc-table tbody tr", (trs) => [...trs].map((tr) => tr.children[2].innerText).find((t) => /\$/.test(t)));
+  ok(`${vp.name} stale (TWC): the old figure is labelled Stale with its date`, /Stale/.test(cap) && /2026-11-27/.test(cap), cap);
+  ok(`${vp.name} stale (TWC): the rating says it is older than the snapshot`, /Older than snapshot/.test(await column(o.page, "Overall risk severity")));
+  ok(`${vp.name} stale (TWC): the stale dimension is labelled`, /Stale/.test(await column(o.page, "Custody and control")));
+  ok(`${vp.name} stale (TWC): the date check fails and says so`, (await checks(o.page)).as_of_spread === false && (await warnings(o.page)).includes("as_of_spread"));
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "TBL26")}`);
+  await settled(o.page);
+  const part = await column(o.page, "Overall risk severity");
+  ok(`${vp.name} partial (TBL26): partially assessed with its reason, no severity number`, /Partially assessed/.test(part) && /required dimension/i.test(part) && !/\d+\s*\/100/.test(part), part);
+  ok(`${vp.name} partial (TBL26): no horizontal page scroll`, await fits(o.page, vp));
   await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "ast_00000000000000000000000000", tomb.asset.asset_id)}`);
@@ -184,7 +203,7 @@ async function edges(browser, base, vp) {
   ok(`${vp.name} loading: busy with a loading block, no table yet`, !(await o.page.$("#rc-table")));
   release();
   await settled(o.page);
-  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && /2 assets compared\. All comparability checks passed\./.test(await o.page.evaluate(() => document.querySelector("#research-compare [aria-live]")?.textContent || "")));
+  ok(`${vp.name} loading → loaded, announced`, !!(await o.page.$("#rc-table")) && await H.heard(o.page, "research-compare", /2 assets compared\. All comparability checks passed\./));
   await o.ctx.close();
 }
 

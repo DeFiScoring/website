@@ -50,52 +50,86 @@ export function incompatibilities(a, b) {
     else if (hashOf(a[k]) !== hashOf(b[k])) p.push(`${k} differs`);
   }
   if (a.metric === b.metric) {
-    for (const k of REGISTRY[a.metric]?.basis || []) if (k !== 'valuation' && a[k] !== b[k]) p.push(`${k} differs for ${a.metric}`);
+    for (const k of REGISTRY[a.metric]?.basis || []) {
+      if (k === 'valuation') continue;
+      if (absent(a[k]) || absent(b[k])) p.push(`${k} missing for ${a.metric}`);
+      else if (a[k] !== b[k]) p.push(`${k} differs for ${a.metric}`);
+    }
   }
   return p;
 }
 
+const rankable = (v) => (typeof v === 'number' ? Number.isFinite(v) : dec(v) !== null);
+// Two decimal strings compare exactly; a number compares as a number.
+function compareValues(x, y) {
+  const [a, b] = typeof x === 'string' && typeof y === 'string' ? [dec(x), dec(y)] : [Number(x), Number(y)];
+  return a > b ? 1 : a < b ? -1 : 0;
+}
+
 /**
  * Rank subjects under several metrics without voting. Each metric ranks on
- * its own; a reversal names the metrics whose orders disagree and the driver.
+ * its own, largest first. A reversal names two metrics and every pair of
+ * subjects they put in opposite orders, wherever they rank; an equal value is
+ * not an order. A subject with no value is `unranked`, never last.
  */
 export function compareRankings(results) {
   const metrics = Object.keys(results);
-  const orders = Object.fromEntries(metrics.map((m) => [m, Object.entries(results[m]).sort((x, y) => y[1] - x[1] || (x[0] < y[0] ? -1 : 1)).map(([s]) => s)]));
+  const orders = {}, unranked = {};
+  for (const m of metrics) {
+    const rows = Object.entries(results[m]);
+    orders[m] = rows.filter(([, v]) => rankable(v)).sort((x, y) => compareValues(y[1], x[1]) || (x[0] < y[0] ? -1 : 1)).map(([s]) => s);
+    unranked[m] = rows.filter(([, v]) => !rankable(v)).map(([s]) => s).sort();
+  }
   const reversals = [];
   for (let i = 0; i < metrics.length; i++) for (let j = i + 1; j < metrics.length; j++) {
-    if (orders[metrics[i]][0] !== orders[metrics[j]][0]) reversals.push({ metrics: [metrics[i], metrics[j]], leaders: [orders[metrics[i]][0], orders[metrics[j]][0]], explanation: `${metrics[i]} and ${metrics[j]} measure different quantities; neither overrides the other` });
+    const [a, b] = [metrics[i], metrics[j]];
+    const both = orders[a].filter((s) => orders[b].includes(s)), pairs = [];
+    for (let x = 0; x < both.length; x++) for (let y = x + 1; y < both.length; y++) {
+      if (compareValues(results[a][both[x]], results[a][both[y]]) * compareValues(results[b][both[x]], results[b][both[y]]) < 0) pairs.push([both[x], both[y]]);
+    }
+    if (pairs.length) reversals.push({ metrics: [a, b], leaders: [orders[a][0], orders[b][0]], pairs, explanation: `${a} and ${b} measure different quantities; neither overrides the other` });
   }
-  return { orders, reversals, combined_rank: null };
+  return { orders, unranked, reversals, combined_rank: null };
 }
 
 /**
- * Time-linked return over sub-periods. Each period: { start, end, flow_after?, currency? }.
- * The next period starts at end + flow_after. Refuses invalid bases and FX gaps.
+ * Time-linked return over sub-periods, in `currency`.
+ * Period: { start, end, flow_after?, currency?, fx_start?, fx_end? }.
+ * The next period starts at end + flow_after. A period held in another
+ * currency needs the rate at its start and at its end: with one rate for both,
+ * the currency's own move would be left out of the return. Refuses an invalid
+ * base, flow or rate. Exact until the final rounding.
  */
-export function linkedReturn(periods, { currency = 'USD', fx = {} } = {}) {
-  let growth = S;
+export function linkedReturn(periods, { currency = 'USD' } = {}) {
+  if (!Array.isArray(periods) || !periods.length) return { ok: false, reason: 'no periods' };
+  let num = 1n, den = 1n, expected = null;
   for (const [i, p] of periods.entries()) {
-    const rate = p.currency && p.currency !== currency ? dec(fx[p.currency] ?? '') : S;
-    if (rate === null) return { ok: false, reason: `missing FX ${p.currency}->${currency} for period ${i + 1}` };
-    const s = dec(p.start), e = dec(p.end);
-    if (s === null || e === null || s <= 0n) return { ok: false, reason: `invalid capital base in period ${i + 1}` };
-    if (i > 0) {
-      const prev = periods[i - 1];
-      const expect = dec(prev.end) + (dec(prev.flow_after ?? '0') ?? 0n);
-      if (expect !== s) return { ok: false, reason: `period ${i + 1} start does not equal prior end plus flow` };
-    }
-    growth = (growth * ((e * S) / s)) / S;
+    const n = i + 1, foreign = p.currency && p.currency !== currency;
+    const r0 = foreign ? dec(p.fx_start) : S, r1 = foreign ? dec(p.fx_end) : S;
+    if (r0 === null || r1 === null || r0 <= 0n || r1 <= 0n) return { ok: false, reason: `missing FX ${p.currency}->${currency} for period ${n}: a rate is needed at its start and end` };
+    const s = dec(p.start), e = dec(p.end), flow = dec(p.flow_after ?? '0');
+    if (s === null || e === null || s <= 0n || e < 0n) return { ok: false, reason: `invalid capital base in period ${n}` };
+    if (flow === null) return { ok: false, reason: `invalid flow after period ${n}` };
+    if (expected !== null && expected !== s * r0) return { ok: false, reason: `period ${n} start does not equal prior end plus flow` };
+    expected = (e + flow) * r1;
+    num *= e * r1; den *= s * r0;
   }
-  return { ok: true, return_fraction: str(growth - S, 6), return_pct: str((growth - S) * 100n, 4) };
+  const gain = ((num - den) * S * 100n) / den;   // percent, 18 places
+  return { ok: true, return_fraction: str(((num - den) * S) / den, 6), return_pct: str(gain, 4) };
 }
 
-/** A tail measure refuses to run on too few samples. */
+/** A tail measure refuses to run on too few samples, or on one that is not a number. */
 export function tailMeasure(samples, metric = 'conditional_tail', q = 0.05) {
-  const min = REGISTRY[metric].min_samples;
+  const min = REGISTRY[metric]?.min_samples;
+  if (!min) return { ok: false, reason: `${metric} is not a tail measure` };
   if (!Array.isArray(samples) || samples.length < min) return { ok: false, reason: `insufficient tail samples: ${samples?.length ?? 0} < ${min}` };
+  const bad = samples.filter((x) => !Number.isFinite(x)).length;
+  if (bad) return { ok: false, reason: `${bad} sample${bad === 1 ? ' is' : 's are'} not a number` };
+  const share = dec(String(q));
+  if (share === null || share <= 0n || share >= S) return { ok: false, reason: 'invalid tail share' };
   const sorted = [...samples].sort((a, b) => a - b);
-  const k = Math.max(1, Math.floor(sorted.length * q));
+  // Exact: 100 × 0.29 is 29, not 28.999….
+  const k = Math.max(1, Number((BigInt(sorted.length) * share) / S));
   const tail = sorted.slice(0, k);
   return { ok: true, value: tail.reduce((s, x) => s + x, 0) / k, samples: sorted.length };
 }
@@ -104,19 +138,23 @@ export function tailMeasure(samples, metric = 'conditional_tail', q = 0.05) {
  * Joint collateral, debt and depth shock. Liquidations sell collateral into
  * one finite depth per asset, consumed in order: liquidity is never reused.
  * positions: [{ id, asset_id, collateral_units: "d", price: "d", debt_usd: "d", threshold: "d" }]
- * depth: { asset_id: "usd available before price impact" }
+ * depth: { asset_id: "usd available before price impact, after the shock" }
+ * An asset with no usable depth is unknown, not zero: what could be sold, and
+ * so the shortfall, stays null for a position that has to sell it.
  */
-export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth = {} }) {
-  const left = Object.fromEntries(Object.entries(depth).map(([k, v]) => [k, dec(v)]));
+export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth = {} } = {}) {
+  const usable = (v) => { const d = dec(v); return d === null || d < 0n ? null : d; };
+  const left = Object.fromEntries(Object.entries(depth).map(([k, v]) => [k, usable(v)]));
   const rows = [];
   // A position that cannot be valued is excluded with its reason: it never
   // throws, never counts as safe and never draws on the shared depth.
   const exclusions = [];
   for (const p of [...positions].sort((a, b) => (a.id < b.id ? -1 : 1))) {
-    const missing = ['price', 'collateral_units', 'debt_usd', 'threshold'].filter((f) => dec(p[f]) === null);
+    const missing = ['price', 'collateral_units', 'debt_usd', 'threshold'].filter((f) => usable(p[f]) === null || (f === 'threshold' && dec(p[f]) > S));
     const pShock = dec(price_shock[p.asset_id] ?? '0'), dShock = dec(debt_shock[p.debt_asset_id] ?? '0');
-    if (pShock === null || dShock === null) missing.push('shock');
-    if (missing.length) { exclusions.push({ id: p.id, reason: `cannot value: missing ${missing.join(', ')}` }); continue; }
+    // A value cannot fall by more than all of itself.
+    if (pShock === null || dShock === null || pShock < -S || dShock < -S) missing.push('shock');
+    if (missing.length) { exclusions.push({ id: p.id, reason: `cannot value: missing or invalid ${missing.join(', ')}` }); continue; }
     const px = (dec(p.price) * (S + pShock)) / S;
     const colUsd = (dec(p.collateral_units) * px) / S;
     const weighted = (colUsd * dec(p.threshold)) / S;
@@ -125,15 +163,19 @@ export function jointShock(positions, { price_shock = {}, debt_shock = {}, depth
     const needs = weighted < debt;
     let sold = 0n, shortfall = 0n;
     if (needs) {
-      const avail = left[p.asset_id] ?? 0n;
+      const avail = left[p.asset_id] ?? null;
       const want = colUsd < debt ? colUsd : debt;
-      sold = want < avail ? want : avail;
-      left[p.asset_id] = avail - sold;
-      shortfall = debt - sold;
+      if (avail === null) sold = shortfall = null;
+      else {
+        sold = want < avail ? want : avail;
+        left[p.asset_id] = avail - sold;
+        shortfall = debt - sold;
+      }
     }
-    rows.push({ id: p.id, driver: needs ? (dShock > 0n && (colUsd * dec(p.threshold)) / S >= dec(p.debt_usd) ? 'debt shock pushed debt above weighted collateral' : 'collateral below threshold after shock') : 'none', denominator: 'debt_usd', debt_shock: str(dShock, 4), collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2), liquidated_usd: str(sold, 2), shortfall_usd: str(shortfall, 2) });
+    rows.push({ id: p.id, driver: needs ? (dShock > 0n && weighted >= dec(p.debt_usd) ? 'debt shock pushed debt above weighted collateral' : 'collateral below threshold after shock') : 'none', denominator: 'debt_usd', debt_shock: str(dShock, 4), collateral_usd: str(colUsd, 2), debt_usd: str(debt, 2),
+      liquidated_usd: sold === null ? null : str(sold, 2), shortfall_usd: shortfall === null ? null : str(shortfall, 2), ...(sold === null ? { reason: `market depth unknown for ${p.asset_id}` } : {}) });
   }
-  return { rows, exclusions, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, str(v, 2)])) };
+  return { rows, exclusions, depth_remaining: Object.fromEntries(Object.entries(left).map(([k, v]) => [k, v === null ? null : str(v, 2)])) };
 }
 
 /** Run a registered deterministic model. Hosted AI is never used. */

@@ -7,8 +7,9 @@ Record schema `report-record/1`.
 renderers are `worker/lib/report-render.js` (tests: `test/report-render.mjs`,
 see "Rendering"). Regeneration from stored inputs is
 `worker/lib/report-regenerate.js` (tests: `test/report-regenerate.mjs`, see
-"Regenerating from stored inputs"). The `reports` table, the `/api/v1/reports*` routes, the
-exports page, and retention and storage (#114) are not part of this slice.
+"Regenerating from stored inputs"). The table and the `/api/v1/reports*` routes exist and are switched off (see
+"Storage and routes"). The exports page, the source that supplies published
+snapshots and the retention period (owner, #114) are still open.
 
 ## What a record is
 
@@ -127,6 +128,41 @@ Checks:
 - `parseRendered(format, body)` reads the identity block and field table back
   out of any format, and `formatParity(record)` requires all four to agree
   with the record, value for value.
+
+## Storage and routes (`migrations/0072_report_records.sql`)
+
+Handler: `worker/handlers/report-records.js`. Storage: `worker/lib/report-records-d1.js`.
+Tests: `test/report-records-route.mjs`. Everything is off until three things exist:
+
+| Needed | Set by | Until then |
+|---|---|---|
+| `REPORT_RECORDS_ENABLED` = `"true"` | owner, after migration 0072 | the dispatcher's `404`, and no table is read |
+| `REPORT_RETENTION_DAYS`, a whole number from 1 to 9999 | owner (#114) | `503 retention_not_set`: nothing is saved |
+| a report source (`opts.reportSources`) | engineering, once snapshots are published (#217) | `503 source_unavailable` |
+
+| Route | Answer |
+|---|---|
+| `POST /api/v1/reports` `{request_key, type, subject {type, id}, as_of?, accept_withheld?}` | `201 {id, content_hash, inputs, created_at, expires_at}`; a retry with the same key is `200` with the same report. The page names what to report on. Any figure it sends is refused (`400 unknown_field`). |
+| `GET /api/v1/reports` | the caller's reports, newest first (see `reviewer-api.md`, "Export history") |
+| `GET /api/v1/reports/{id}` | metadata and status, no figures |
+| `GET /api/v1/reports/{id}/download?format=` | the file, rendered from the stored copy after it is checked against its hash |
+| `POST /api/v1/reports/{id}/verify` `{format?, artifact?}` | rebuilds the report from its stored inputs: `{matches, stored_hash, regenerated_hash, stored_intact, differences[], formats}`. A downloaded copy can be sent back as `artifact`. |
+| `DELETE /api/v1/reports/{id}` | removes the content; the id stays, so the owner sees `410 deleted` |
+| `GET /api/v1/reports/verify?id=&hash=` | public: `{known, created_at}`. An unknown id and a wrong hash give the same answer. It is under the read limit of the other public v1 routes. |
+
+- **Status is never guessed.** When no source can say whether the inputs are still
+  current, the status is `unavailable`.
+- **Another member's report** is the same `404` as one that does not exist.
+- **Withheld subjects** need `accept_withheld: true`; the report then gives the reason.
+- **Expiry** is fixed when the report is made. A report past its date is no longer
+  read, listed or confirmed. `purgeReportRecords(env)` then removes the content; its
+  cron line is requested on #200.
+- **The database refuses** any edit of a stored report, and any edit or removal of
+  its history while the report row exists. The history is one hash chain per report.
+  Deletion and its history entry are one batch.
+- **Limits** (engineering defaults, not plan allowances): 200 live reports per
+  account, 512 KB per snapshot.
+- **Account export** has `stored_reports`; account deletion removes both tables.
 
 ## Regenerating from stored inputs (`worker/lib/report-regenerate.js`)
 

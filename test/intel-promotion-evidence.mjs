@@ -11,7 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeLesson, build, verifyGeneration, validateNotice } from "../tools/intel/experience/consolidate.mjs";
-import { decide, promote, newLog, reconcile, rollback, current, BASELINE, policyAccepted, eligibility } from "../tools/intel/experience/promotion.mjs";
+import { decide, promote, newLog, reconcile, rollback, current, BASELINE, policyAccepted, qualifiedUnder, eligibility } from "../tools/intel/experience/promotion.mjs";
 import { adaptNotice } from "../tools/intel/experience/notice-adapter.mjs";
 import * as E from "../tools/intel/experience/evidence-adapter.mjs";
 import { buildNotice, noticeSha, signNotice, NOTICE_PAYLOAD_TYPE } from "../tools/intel/lib/revocation.mjs";
@@ -95,7 +95,7 @@ const negativeOf = (digest, tests = suite(), subject = digest) => E.negativeEvid
 // Replaying runs git archives of old commits; the verdict form is what matters here, and its suite runs the replays.
 const FIXTURES = loadFixtures().map((x) => x.fixture);
 const replays = (over = {}) => FIXTURES.map((f) => ({ slug: f.slug, id: f.id, verdict: over[f.slug] ?? VERDICTS.REPRODUCED, reason: "synthetic" }));
-const fixturesOf = (digest, r = replays()) => E.fixtureEvidence({ results: r, fixtures: FIXTURES, replayed_at: "2026-12-20T00:00:00Z", candidate_digest: digest });
+const fixturesOf = (digest, r = replays()) => E.fixtureEvidence({ results: r, replayed_at: "2026-12-20T00:00:00Z", candidate_digest: digest });
 function evidenceFor(digest, baseDigest) {
   const all = { comparison: comparisonOf(digest, baseDigest), qualification: qualificationOf(digest), negative_tests: negativeOf(digest), regression_fixtures: fixturesOf(digest) };
   for (const [k, r] of Object.entries(all)) if (!r.ok) throw new Error(`${k}: ${r.code} ${r.detail ?? ""}`);
@@ -110,7 +110,7 @@ const a1 = args(g1, BASELINE);
   check("why the adapter exists: a raw INT-067 report is not readable evidence", codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: raw } })).includes("evidence_invalid"));
   const d = decide(approve(a1));
   check("evidence from all four producers qualifies a generation for rehearsal, and only that", d.decision === "promote" && d.effective === false && codes(d).join() === "contract_provisional", d.blockers);
-  check("each part names the producer report it came from", d.evidence_sources.length === 3 && d.evidence_sources.every((x) => /^sha256:[0-9a-f]{64}$/.test(x)));
+  check("each part names the producer report it came from", d.evidence_sources.length === 3 + 3 + a1.evidence.qualification.input_digests.length && new Set(d.evidence_sources).size === d.evidence_sources.length && d.evidence_sources.every((x) => /^sha256:[0-9a-f]{64}$/.test(x)));
   check("the evaluator cannot approve", codes(decide(approve(a1, "eval-b"))).includes("approver_not_independent"));
 }
 
@@ -122,7 +122,9 @@ const a1 = args(g1, BASELINE);
   no("a report edited to say improved", comparisonOf(g1.digest, base, { pass: 31, edit: (r) => ({ ...r, verdict: "improved" }) }), "not_reproducible");
   no("a report made with a looser alpha", comparisonOf(g1.digest, base, { pass: 34, options: { alpha: 0.5 } }), "weaker_method");
   no("a report made with fewer pairs", comparisonOf(g1.digest, base, { options: { min_pairs: 2 } }), "weaker_method");
+  no("a report made with a looser exclusion limit", comparisonOf(g1.digest, base, { options: { max_excluded_share: 0.9 } }), "weaker_method");
   no("two runs with different evaluators", comparisonOf(g1.digest, base, { cand: { evaluator: "eval-c" } }), "evaluators_differ");
+  no("a candidate that errored on most tasks, whatever the verdict", (() => { const a = runFor("r-base", base, 30), b = run("r-cand", COHORT, { version: E.subjectVersion(g1.digest), outcome: (_, i) => (i < 22 ? "error" : "pass"), started_at: "2026-12-20T00:00:00Z" }); const { report } = compare(a, b, { cohorts }); if (report.verdict !== "improved") throw new Error(report.verdict); return E.comparisonEvidence({ report, baseline: a, candidate: b, cohorts, candidate_digest: g1.digest, baseline_digest: base }); })(), "too_many_exclusions");
   check("a mock run stays marked and is blocked", (() => { const e = comparisonOf(g1.digest, base, { cand: { source_kind: "mock" } }); return e.ok && codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: e.evidence } })).includes("comparison_not_measured"); })());
   check("a regression stays a regression and is blocked", (() => { const e = comparisonOf(g1.digest, base, { pass: 5 }); return e.ok && codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: e.evidence } })).includes("comparison_regressed"); })());
   check("an old baseline run makes the comparison stale", (() => { const e = comparisonOf(g1.digest, base, { base: { started_at: "2026-08-01T00:00:00Z" } }); return e.ok && codes(decide({ ...a1, evidence: { ...a1.evidence, comparison: e.evidence } })).includes("evidence_stale"); })());
@@ -141,6 +143,7 @@ const a1 = args(g1, BASELINE);
   check("a mandatory test relabelled optional counts as not run", n(suite().map((t, i) => (i ? t : { ...t, mandatory: false }))).includes("negative_test_not_run"));
   check("a failed negative test blocks", n(suite((t) => (t.id === TESTS[0].id ? "failed" : "passed"))).includes("negative_test_failed"));
 
+  no("a library the caller made up", E.fixtureEvidence({ results: [{ id: "x", slug: "x", verdict: VERDICTS.REPRODUCED }], fixtures: [{ id: "x", slug: "x" }], replayed_at: "2026-12-20T00:00:00Z", candidate_digest: g1.digest }), "fixtures_missing");
   no("a fixture left out of the replay", fixturesOf(g1.digest, replays().slice(1)), "fixtures_missing");
   no("one fixture listed twice in place of another", fixturesOf(g1.digest, [replays()[0], ...replays().slice(0, -1)]), "fixtures_missing");
   check("a fixture that regressed at head blocks", codes(decide({ ...a1, evidence: { ...a1.evidence, regression_fixtures: fixturesOf(g1.digest, replays({ [FIXTURES[0].slug]: VERDICTS.REGRESSED_AT_HEAD })).evidence } })).includes("fixture_not_passing"));
@@ -159,6 +162,10 @@ const a1 = args(g1, BASELINE);
   const src = notice({ addRecords: [{ record_id: "rec_bad_run", digest: p2.log.entries[1].evidence_sources[0], reason_code: "incorrect" }] });
   const s = reconcile(p2.log, src, NOW);
   check("revoking the producer report behind the evidence rolls back too", s.ok && s.changed && current(s.log).candidate_digest === g1.digest, s);
+  for (const [what, digest] of [["one evaluation run", a1.evidence.comparison.input_digests[1]], ["one gate's evidence", a1.evidence.qualification.input_digests[0]]]) {
+    const gone = notice({ addRecords: [{ record_id: "rec_bad_input", digest, reason_code: "incorrect" }] });
+    check(`revoking ${what} blocks the promotion and undoes one already made`, codes(decide(approve({ ...a1, notice: gone }))).includes("evidence_revoked") && current(reconcile(p1.log, gone, NOW).log) === null);
+  }
   const old = notice({ issuedAt: "2026-12-18T00:00:00Z", addRecords: [{ record_id: L2.id, reason_code: "poisoned" }] });
   check("an expired notice blocks a promotion", codes(promote(p1.log, approve({ ...args(g2, { digest: g1.digest }), notice: notice({ issuedAt: "2026-12-18T00:00:00Z" }) }), NOW).decision ?? { blockers: [] }).includes("notice_invalid"));
   check("but its revocations still roll back what is in force", reconcile(p2.log, old, NOW).changed === true);
@@ -169,9 +176,12 @@ const a1 = args(g1, BASELINE);
 /* ---------- the policy word ---------- */
 {
   const accepted = { ...CONTRACT, status: "accepted" };
+  const invented = { ...accepted, levels: accepted.levels.slice(0, 1) };
+  const under = (contract) => E.qualificationEvidence({ contract, evidence: gateEvidence(g1.digest), level: "L0", now: "2026-12-20T00:00:00Z", datasets: new Set([DATASET]), operators: ["ops-a"], candidate_digest: g1.digest }).evidence;
+  check("evidence assessed with another contract does not count under the accepted one", under(invented).contract_status === "qualified" && !qualifiedUnder(accepted, under(invented)) && qualifiedUnder(accepted, under(accepted)) && !qualifiedUnder(CONTRACT, under(accepted)));
   const digest = g1.digest, now = "2026-12-20T00:00:00Z";
   const a = assess({ contract: accepted, subject: digest, evidence: gateEvidence(digest), now, datasets: new Set([DATASET]), operators: ["ops-a"] });
-  check("promotion and INT-064 agree on when a policy is in force", policyAccepted(accepted) && promoteLevel({ contract: accepted, assessment: a, current: null, target: "L0" }).ok
+  check("promotion and INT-064 agree on when a policy is in force", policyAccepted(accepted) && promoteLevel({ contract: accepted, assessment: a, current: null, target: "L0", subject: digest, now }).ok
     && !policyAccepted(CONTRACT) && promoteLevel({ contract: CONTRACT, assessment: a, current: null, target: "L0" }).reason === "contract_provisional" && !policyAccepted({ ...CONTRACT, status: "qualified" }) && !policyAccepted(null));
   check("the committed policy is still provisional, so no promotion can take effect", CONTRACT.status === "provisional" && promote(newLog("effective"), approve(a1), NOW).refusal === "decision_not_effective");
 }

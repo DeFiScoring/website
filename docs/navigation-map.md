@@ -68,6 +68,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/oracle-integrity/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/portfolio-rwa-exposure/` | dashboard | not in the access map | wallet | sidebar, RWA Research |
 | `/dashboard/portfolio/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
+| `/dashboard/portfolios/` | dashboard | not in the access map | portfolio | sidebar, Wallet Scoring (hidden until `portfolios_page`) |
 | `/dashboard/report-issue/` | dashboard | not in the access map | none | sidebar, Account |
 | `/dashboard/reports/` | dashboard | not in the access map | report | sidebar, Wallet Scoring (hidden until `pro_reports`) |
 | `/dashboard/risk-chatbot/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
@@ -78,6 +79,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/score/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
 | `/dashboard/settings/` | dashboard | not in the access map | account | sidebar, Account |
 | `/dashboard/states-gallery/` | none | not in the access map | none | none: design review page, noindex |
+| `/dashboard/stress-lab/` | dashboard | not in the access map | portfolio | sidebar, Risk Tools (hidden until `stress_lab`) |
 | `/dashboard/usage/` | dashboard | not in the access map | account | sidebar, Wallet Scoring (hidden until `pro_shell`) |
 | `/dashboard/watchlist/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
 | `/dashboard/workspace/` | dashboard | not in the access map | account | sidebar, Wallet Scoring (hidden until `pro_shell`) |
