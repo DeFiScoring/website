@@ -88,6 +88,10 @@ research_entry: false
 # Rollback: set both false.
 pro_reports: false
 
+# Client reports (#779, #781). Shows the link on the Reports page. The Worker's
+# own switch is client_books in PRO_REPORT_FLAGS; the page says so while it is off.
+client_books: false
+
 # Responsive product shell (#809): phone bottom bar with Overview, Positions,
 # Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
 pro_shell: false
