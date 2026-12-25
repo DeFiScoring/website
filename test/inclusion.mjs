@@ -217,6 +217,88 @@ const subj = (n, t = "asset") => ({ subject_type: t, subject_id: a(n) });
   check("canonical doc and published page carry the same version line", readFileSync(path.join(root, "docs/methodology/inclusion-policy.md"), "utf8").includes(`**Version ${POLICY_V1.version}. Effective ${eff}.**`));
 }
 
+// ---- the evaluation job (#153): every catalogued asset gets one current decision -----------
+{
+  const { runInclusionEvaluation } = await import("../worker/handlers/evaluate-inclusion.js");
+  const { runScheduledJob } = await import("../worker/lib/scheduled-run.js");
+  const { createAsset, addDeployment, addName, addRelationship } = await import("../worker/lib/registry.js");
+  const { mintRegistryId, mintId, delist } = await import("../worker/lib/registry-lifecycle.js");
+  const { assertLabel } = await import("../worker/lib/classification.js");
+  const { appendPrice, appendSupply } = await import("../worker/lib/observations.js");
+  const { reconcile } = await import("../worker/lib/reconcile.js");
+  const { recordRun } = await import("../worker/lib/crosswalk-store.js");
+  const { handleV1Directory } = await import("../worker/handlers/v1/assets.js");
+  const jdb = new D1(path.join(root, "migrations")), T = Date.UTC(2026, 11, 10), H = 3600e3, NOW = T + DAY;
+  let k = 0;
+  const pv = (at = T - DAY) => ({ sourceRef: "steward", observedAt: at, recordedAt: at, recordedBy: "steward:fixture", evidenceLocator: "fixture://inclusion" });
+  const ev = () => ({ reason: "fixture", eventKey: "incjob:" + ++k });
+  const SOURCES = [["a", "g1"], ["b", "g2"], ["b2", "g2"], ["closed", "g3", "internal"]].map(([id, g, licence]) => ({ source_id: "src:" + id, attests: ["price", "supply:circulating"], independence_group: g, licence_class: licence || "redistributable" }));
+  const deployment = {};
+  const make = async (ticker, { cls = "protocol_token", dep = true, native = false, prices = ["a", "b"], supply = ["a"], at = NOW - H } = {}) => {
+    const id = await mintRegistryId(jdb, "asset");
+    await createAsset(jdb, { id, status: "active", validFrom: T - DAY }, pv(), ev());
+    await addName(jdb, { subjectId: id, nameKind: "ticker", value: ticker, validFrom: T - DAY }, pv(), ev());
+    if (dep) {
+      const ref = native ? "60" : "0x" + (++k).toString(16).padStart(40, "0");
+      deployment[id] = { chainNamespace: "eip155", chainReference: "1", assetNamespace: native ? "slip44" : "erc20", assetReference: ref };
+      const d = await addDeployment(jdb, { id: mintId("deployment"), assetId: id, ...deployment[id], decimals: 18, validFrom: T - DAY }, pv(), ev());
+      if (d.status !== "applied") throw new Error(JSON.stringify(d));
+    }
+    if (cls) await assertLabel(jdb, { subjectId: id, label: cls, primary: true, effectiveAt: T - DAY }, pv(), ev());
+    const o = (s) => ({ source_id: "src:" + s, evidence_locator: "fixture:" + ++k, observed_at: at, ingested_at: at + 1000, status: "observed" });
+    for (const s of prices) await appendPrice(jdb, { subject: { subject_type: "asset", subject_id: id }, ...o(s), price: "2", quote_currency: "USD", source_kind: "aggregator" });
+    for (const s of supply) await appendSupply(jdb, { subject: { subject_type: "asset", subject_id: id }, ...o(s), definition: "circulating", amount_base: "1000", decimals: 0, units: "token", attribution: "third_party_computed", methodology_ref: "fixture" });
+    return id;
+  };
+  const x = {
+    full: await make("FULL"), native: await make("ETH", { native: true, cls: "protocol_token" }), noClass: await make("NCL", { cls: null }),
+    oneGroup: await make("ONE", { prices: ["b", "b2"] }), noSupply: await make("NSU", { supply: [] }), stale: await make("OLD", { at: NOW - 3 * DAY }),
+    closed: await make("LIC", { supply: ["closed"] }), clone: await make("FULL", { prices: [], supply: [] }), noDep: await make("NOD", { dep: false }),
+    wrapped: await make("WFUL"), gone: await make("GONE"), m1: await make("MC1"), m2: await make("MC2"),
+  };
+  await addRelationship(jdb, { kind: "wraps", fromId: x.wrapped, toId: x.full, validFrom: T - DAY }, pv(), ev());
+  await delist(jdb, { assetId: x.gone, effectiveAt: T }, pv(T), ev());
+  const listing = [{ provider: "feed-a", observedAt: T, run: { ok: true, pagesExpected: 1, pagesReceived: 1 }, items: [{ providerId: "both", providerIdKind: "asset", deployments: [deployment[x.m1], deployment[x.m2]] }] }];
+  const reg = { deployments: (await jdb.prepare("SELECT id, natural_key, asset_id, decimals FROM registry_deployments").all()).results, mappings: [] };
+  await recordRun(jdb, { runId: "r1", result: reconcile(listing, reg), listings: listing, recordedAt: T, recordedBy: "job:fixture" });
+  await recordDecision(jdb, { subject: { subject_type: "asset", subject_id: x.noClass }, decided_at: T, override: { decision: "excluded", reason: "fixture", actor: "steward:fixture", expires_at: NOW + 2 * DAY } });
+
+  const env = { HEALTH_DB: jdb, INCLUSION_JOB_ENABLED: "1" };
+  const tick = async (now, o = {}, e = env) => { const { log } = console; console.log = () => {}; try { return await runScheduledJob(e, "evaluate-inclusion", (run) => runInclusionEvaluation(e, { run, now, sources: SOURCES, ...o })); } finally { console.log = log; } };
+  const cur = async (id) => decisionAt(jdb, { subject_type: "asset", subject_id: id });
+  const rowsN = async () => (await jdb.prepare("SELECT COUNT(*) n FROM inclusion_decisions").first()).n;
+
+  check("job: off by default; without a source register it does not call every asset unsourced", (await tick(NOW, {}, { HEALTH_DB: jdb })).skipped === "disabled" && (await tick(NOW, { sources: [] })).skipped === "no_source_register" && (await rowsN()) === 1);
+  const part = await tick(NOW, { maxWrites: 5 });
+  check("job: a write budget ends the tick partial and says how many wait", part.outcome === "partial" && part.written === 5 && part.waiting === 7, part);
+  const rest = await tick(NOW + 1000);
+  check("job: the next tick finishes, undecided assets only", rest.outcome === "ok" && rest.written === 7 && rest.waiting === 0 && (await rowsN()) === 13, rest);
+  const want = { full: ["included"], native: ["included"], oneGroup: ["unranked", REASONS.insufficientIndependentSources], noSupply: ["unranked", REASONS.supplyNotAttributable], stale: ["unranked", REASONS.staleData],
+    closed: ["unranked", REASONS.licensingRestriction], clone: ["excluded", REASONS.tickerCloneImpersonation], noDep: ["excluded", REASONS.identityUnresolved], wrapped: ["excluded", REASONS.duplicateRepresentation],
+    m1: ["excluded", REASONS.identityUnresolved], m2: ["excluded", REASONS.identityUnresolved], gone: ["included"] };
+  const bad = [];
+  for (const [n, [d, why]] of Object.entries(want)) { const c = await cur(x[n]); if (!c || c.decision !== d || (why ? !c.reasons.includes(why) : c.reasons.length)) bad.push([n, c?.decision, c?.reasons]); }
+  check("job: each asset gets the decision its stored evidence supports, with the reason", bad.length === 0, bad);
+  check("job: a steward override in force is left alone", (await cur(x.noClass)).decided_by_kind === "steward" && rest.overridden === 1);
+  const every = (await jdb.prepare("SELECT a.id, COUNT(d.decision_id) n FROM registry_assets a LEFT JOIN inclusion_decisions d ON d.subject_id = a.id AND d.superseded_at IS NULL GROUP BY a.id").all()).results;
+  check("job: every catalogued asset has exactly one current decision, with a reason unless it is included", every.length === 13 && every.every((r) => r.n === 1) &&
+    (await jdb.prepare("SELECT COUNT(*) n FROM inclusion_decisions WHERE superseded_at IS NULL AND decision <> 'included' AND reasons = '[]'").first()).n === 0, every);
+  const cov = (await (await handleV1Directory(new Request("https://x.test/api/v1/assets"), { HEALTH_DB: jdb }, { now: () => NOW + 2000 })).json()).meta.coverage;
+  check("job: the public counts reconcile and none is pending", cov.catalogued === 13 && cov.pending === 0 && cov.included + cov.unranked + cov.excluded === 13, cov);
+  const evid = JSON.parse((await jdb.prepare("SELECT evidence FROM inclusion_decisions WHERE subject_id = ? AND superseded_at IS NULL").bind(x.full).first()).evidence);
+  check("job: the decision cites the rows it used", evid.price_obs.length === 2 && evid.supply_obs.length === 1 && evid.independent_groups.join() === "g1,g2" && evid.deployments.length === 1, evid);
+  const n0 = await rowsN(), again = await tick(NOW + 2000);
+  check("job: running again on the same evidence writes nothing", again.written === 0 && (await rowsN()) === n0, again);
+  const later = await tick(NOW + 3 * DAY);
+  check("job: when the data goes stale a new decision supersedes the old one, which stays readable; the expired override is evaluated", (await cur(x.full)).reasons.join() === REASONS.staleData && later.overridden === 0 &&
+    (await cur(x.noClass)).decided_by_kind === "job" && (await decisionAt(jdb, { subject_type: "asset", subject_id: x.full }, NOW + 1500)).decision === "included", later);
+  check("job: an outage never turns a real asset that shares its ticker into a ticker clone", (await cur(x.full)).decision === "unranked" && (await cur(x.clone)).decision === "excluded");
+  const broken = (re) => ({ HEALTH_DB: { prepare(q) { if (re.test(q)) throw new Error("no such table: x"); return jdb.prepare(q); }, batch: (b) => jdb.batch(b) }, INCLUSION_JOB_ENABLED: "1" });
+  const n1 = await rowsN(), dark = await tick(NOW + 4 * DAY, {}, broken(/crosswalk_/));
+  let threw = false; try { await tick(NOW + 4 * DAY, {}, broken(/price_observations/)); } catch { threw = true; }
+  check("job: an input it cannot read stops the tick; no asset is unranked for an outage", dark.outcome === "failed" && threw && (await rowsN()) === n1, dark);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

@@ -1,10 +1,12 @@
 # Outcome definitions, warning metrics and the calibration rule
 
-Status: **draft specification v0.1.1** (#249). Machine form: [`scripts/validation/outcomes.mjs`](../../scripts/validation/outcomes.mjs), offline tooling only. Tests: [`test/outcomes.mjs`](../../test/outcomes.mjs) on labelled synthetic series.
+Status: **draft specification v0.1.2** (#249). Machine form: [`scripts/validation/outcomes.mjs`](../../scripts/validation/outcomes.mjs), offline tooling only. Tests: [`test/outcomes.mjs`](../../test/outcomes.mjs) on labelled synthetic series.
 
 These definitions say what counts as a bad outcome, so that a model's historical warnings can be compared with what happened. They describe history, not forecasts. **Every numeric threshold below is pending baseline measurement.** In the code they are `null`, and labelling functions take thresholds as explicit arguments. The values used in the test fixtures are fixture parameters, not proposals.
 
 ## Outcomes
+
+Duration: only `peg_loss` has a minimum duration. `severe_drawdown` and `liquidity_shock` start at the first sample at or beyond the threshold and end at the last such sample. Any confirmed `redemption_suspension` counts from its dated start.
 
 | Outcome | Definition | Source | Threshold | Horizon | Classes | Exclusions |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -34,8 +36,8 @@ Every reported metric carries its horizon and data range.
 
 ## Calibration rule
 
-A probability for a cell is estimated and shown only when the cell has at least a minimum number of events (pending baseline measurement), and always with its horizon. Below that minimum, or while the minimum is unset, the output shows counts only: no probability and no rate with implied precision. A shown probability is a historical frequency over the stated horizon, not a forecast. Until then the product shows ordinal bands (#178) and event counts.
+A probability for a cell is estimated and shown only when the cell has at least a minimum number of events (pending baseline measurement), and always with its horizon and data range. The count is of subjects with an event, so it cannot exceed the subjects at risk; a cell where it does is refused. Below that minimum, or while the minimum is unset, the output shows counts only: no probability and no rate with implied precision. A shown probability is a historical frequency over the stated horizon, not a forecast. Until then the product shows ordinal bands (#178) and event counts.
 
 ## Versioning
 
-Definitions are versioned (`OUTCOMES_VERSION`) and fixed before any walk-forward report that uses them (#248). Changing a definition or a threshold creates a new version.
+Definitions are versioned (`OUTCOMES_VERSION`) and fixed before any walk-forward report that uses them (#248). Changing a definition or a threshold creates a new version. `definitionsHash()` hashes the definitions as written; the test pins it to the version, and every walk-forward report carries it.

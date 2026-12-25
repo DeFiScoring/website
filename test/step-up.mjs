@@ -282,6 +282,14 @@ check("PATCH is_admin without a grant → 403 step_up_required", r.status === 40
 const s9 = await stepUp(owner, "users.admin_flag", { user_id: other.id }, { is_admin: true });
 r = await call(`/api/admin/users/${other.id}`, { cookie: owner.cookie, method: "PATCH", body: { is_admin: false, reason: "fixture", step_up_grant: s9.grant } });
 check("PATCH is_admin with a grant for the opposite value refused", r.status === 403 && r.json.reason === "grant_payload_mismatch", r.json);
+// Someone who holds both permissions, as the legacy flag does, still confirms one change at a time.
+await db.prepare("INSERT INTO role_assignments (id, principal_id, role_id, status, granted_by, granted_at, expires_at, reason) VALUES ('fx_both', ?, 'support', 'active', 'fixture', 1, NULL, 'fixture')").bind(owner.id).run();
+for (const step_up_grant of [undefined, s9.grant]) {
+  r = await call(`/api/admin/users/${other.id}`, { cookie: owner.cookie, method: "PATCH", body: { is_admin: true, suspended: true, reason: "fixture", step_up_grant } });
+  check(`a suspension cannot travel with a confirmed admin change (${step_up_grant ? "with" : "without"} a grant)`,
+    r.status === 400 && r.json.error === "one_change_per_confirmation" && (await db.prepare("SELECT suspended_at AS s FROM users WHERE id = ?").bind(other.id).first()).s === null, r.json);
+}
+await db.prepare("DELETE FROM role_assignments WHERE id = 'fx_both'").run();
 r = await call(`/api/admin/users/${other.id}`, { cookie: owner.cookie, method: "PATCH", body: { is_admin: true, reason: "fixture" }, headers: { "x-step-up-grant": s9.grant } });
 const flagRow = await db.prepare("SELECT step_up_json FROM admin_audit_log WHERE action = 'user.patch' AND target_id = ? ORDER BY created_at DESC LIMIT 1").bind(other.id).first();
 check("PATCH is_admin with a grant (header) succeeds and is audited with step-up", r.status === 200 && flagRow && JSON.parse(flagRow.step_up_json).method_class === "wallet_signature", [r.json, flagRow]);

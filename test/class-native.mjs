@@ -224,11 +224,19 @@ const ev1 = (d) => run(d).ev;
   check("#514 the child is never better than its parent: a conflicting parent settlement makes an all-assessed child conflicting",
     NP.inheritSettlement(prof("rollup_no_proof"), { ...base, dimensions: { ...base.dimensions, settlement_finality: "conflicting" } }).factors.parent_settlement.state === "conflicting" &&
     NP.inheritSettlement({ ...prof("rollup_single") }, { ...base, dimensions: { ...base.dimensions, settlement_finality: "stale" } }).dimensions.settlement_finality === "stale");
+  check("#514 until the parent is read, its settlement is stated as not read; a readable parent then fills it",
+    prof("rollup_single").factors.parent_settlement.reason === "parent_not_read" && prof("rollup_single").dimensions.settlement_finality === "insufficient" &&
+    NP.inheritSettlement(prof("rollup_single"), base).factors.parent_settlement.state === "assessed" && NP.inheritSettlement(prof("rollup_single"), base).dimensions.settlement_finality === "assessed",
+    [prof("rollup_single").dimensions, NP.inheritSettlement(prof("rollup_single"), base).dimensions]);
   // single sequencer
   const single = prof("rollup_single");
   check("#514 single sequencer: flagged true for one operator, false for two", single.flags.single_sequencer === true && prof("rollup_no_proof").flags.single_sequencer === false);
   check("#514 single sequencer: an unknown operator list is null, never false",
     NP.evaluateNetworkProfile({ ...SYN_NETWORKS.rollup_single, facts: { ...SYN_NETWORKS.rollup_single.facts, sequencer_operators: [] } }, { as_of: NP_AS_OF }).flags.single_sequencer === null);
+  check("#514 single sequencer: a deployment on a chain with unknown operators reads null, never false", (() => {
+    const unk = NP.evaluateNetworkProfile({ ...SYN_NETWORKS.rollup_single, facts: { ...SYN_NETWORKS.rollup_single.facts, sequencer_operators: [] } }, { as_of: NP_AS_OF });
+    return NP.networkDependency(unk.network_id, { ...profiles, [unk.network_id]: unk }).single_sequencer === null && NP.networkDependency("synthetic:pos-base", profiles).single_sequencer === false;
+  })());
   const depR = NP.networkDependency(DEPLOYMENT_ON_ROLLUP.network, profiles);
   check("#514 deployment on a single-sequencer rollup: chain read to the base, flag carried, weakest state assessed",
     depR.state === "assessed" && depR.single_sequencer === true && JSON.stringify(depR.chain) === JSON.stringify(["synthetic:rollup-single", "synthetic:pos-base"]), depR);

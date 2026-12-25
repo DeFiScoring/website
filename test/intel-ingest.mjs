@@ -14,6 +14,7 @@
 //   node --import ./test/lib/net-guard.mjs test/intel-ingest.mjs
 import fs from "node:fs";
 import os from "node:os";
+import http from "node:http";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -80,6 +81,21 @@ const mfFor = (bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOpt
   ...extra,
 }));
 const send = async (mf, s) => { const r = await mf.dispatchFetch(s.url, s.init); return { status: r.status, headers: r.headers, body: await r.json() }; };
+// The endpoint refuses a large body without reading it, and workerd then closes
+// the connection. dispatchFetch pools connections, so the next request could be
+// sent on the closing one ("other side closed"). A large body gets its own.
+const sendLarge = async (mf, s) => {
+  const base = await mf.ready;
+  return new Promise((resolve, reject) => {
+    const req = http.request(new URL(new URL(s.url).pathname, base), { method: "POST", agent: false, headers: { ...s.init.headers, "content-length": Buffer.byteLength(s.init.body) } }, (res) => {
+      const parts = [];
+      res.on("data", (d) => parts.push(d)).on("error", reject);
+      res.on("end", () => { try { resolve({ status: res.statusCode, headers: new Headers(res.headers), body: JSON.parse(Buffer.concat(parts).toString("utf8")) }); } catch (e) { reject(e); } });
+    });
+    req.on("error", reject);
+    req.end(s.init.body);
+  });
+};
 const ctl = async (mf, p) => (await mf.dispatchFetch("http://test-control.invalid" + p)).json();
 
 let mf = mfFor();
@@ -96,7 +112,7 @@ try {
   r = await send(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: good, headers: { "content-type": NDJSON } } });
   check("auth: anonymous → 401, generic body, WWW-Authenticate", r.status === 401 && JSON.stringify(r.body.error) === '{"code":"unauthorized"}' && /IntelSignature/.test(r.headers.get("www-authenticate")), r);
 
-  r = await send(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: "x".repeat(70000), headers: { "content-type": NDJSON } } });
+  r = await sendLarge(mf, { url: "http://ingest.invalid/ingest", init: { method: "POST", body: "x".repeat(70000), headers: { "content-type": NDJSON } } });
   check("auth: anonymous with an oversized body → 401 before the body is considered", r.status === 401, r);
 
   const replayed = await signed(good);
@@ -130,7 +146,7 @@ try {
   r = await send(mf, s);
   check("limits: content type other than NDJSON → 415", r.status === 415, r);
   s = await signed("x".repeat(70000));
-  r = await send(mf, s);
+  r = await sendLarge(mf, s);
   check("limits: declared length over the limit → 413", r.status === 413, r);
   s = await signed(good);
   s.init.body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(good)); c.close(); } });

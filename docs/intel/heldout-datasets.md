@@ -48,6 +48,8 @@ An unavailable reader, byte or document digest mismatch, wrong task pin, unappro
 - Context assembly excludes known holdout markers, reserved paths and registered references before checking retrieval rights. Supply `heldoutReferences(manifest, approved_manifest_sha256)` as the `heldout` set to the context or code retriever. The evaluator host may add known imported chunk or blob digests to that set.
 - At indexing or training intake, call `gateHeldoutUse(record, purpose, { restricted, rights })` with the held-out references and an INT-023 rights evaluator for ordinary material. A held-out record is denied before a general grant can permit it. For example, `rights: (record, use) => evaluate(ledger, crosswalk, record.ref, use, at)` delegates to the landed rights ledger. This interface is an intake decision for future training workflows.
 
+A JSON file marked `may_index: false` must sit in one of those directories: the index goes by path and does not read the flag. The suite checks every such file in the repository.
+
 The guards identify annotated material, known paths and exact registered identifiers or digests. Rewritten or derived content needs separate inventory and provenance. Literal contamination checks cover task inputs, answer literals and canaries, with the benchmark's documented allowances for closed-set choices. This work verifies sandbox mount planning and scorer request isolation with synthetic fixtures. Live sandbox verification and independent admission are pending.
 
 ## Verification

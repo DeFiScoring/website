@@ -343,7 +343,7 @@ async function scanner(body) {
   const again = await call(new Request("https://defiscoring.com/api/exposure", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ wallet: WALLET_FOR["m-stale"] }) }));
   check("chains back · the failed scan was not cached: the next scan is complete", again.body.status === "observed" && again.body.cached === false && again.body.exposures.length === 1, again.body);
   const un = await exposure("m-timeout"), unUi = await scanner(un.body);
-  check("only protocol unscored · the page is not a safe verdict and the row says why", unUi.kind === "info" && /could not score it/.test(unUi.text) && !NEVER.test(unUi.text) && /No score Data unavailable/.test(unUi.rows[0]), unUi);
+  check("only protocol unscored · the page is not a safe verdict and the row says why", unUi.kind === "info" && /could not score it/.test(unUi.text) && !NEVER.test(unUi.text) && /Not scored Data unavailable/.test(unUi.rows[0]), unUi);
   const row = (score) => ({ slug: "x", name: "X", chain_id: 1, score, band: score == null ? null : score < 60 ? "yellow" : "green", high_risk: score != null && score < 60, status: score == null ? "insufficient" : "observed", reason: score == null ? "coverage_below_minimum" : null });
   const page = (rows) => scanner({ success: true, status: "observed", exposures: rows, summary: { chain_errors: null } });
   const safe = await page([row(80), row(70)]), mixed = await page([row(80), row(null)]), warn = await page([row(40), row(null)]), none = await page([]);

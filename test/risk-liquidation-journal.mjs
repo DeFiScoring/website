@@ -102,6 +102,12 @@ const POOL = { x: "100", y: "9000", fee: "0" };
   const rep = report(r.journal, { requested: [{ id: "evt_liq_1", repay: "400" }] });
   check("report after execution: executed 400, unsettled 0, live debt 400", is(rep.executed_repay.value, "400") && is(rep.unsettled_repay.value, "0") && is(rep.live_debt.value, "400"));
   check("recognized deficit 0 (collateral 460 covers debt 400); verified coverage 23/20", is(rep.recognized_deficit.value, "0") && is(rep.verified_coverage.value, "23/20"));
+  // Collateral worth 500 against debt 1,000, plus a bonus: a repayment of 500 would seize more than there is.
+  const thin = openJournal({ collateral: "5", debt: "1000", price: "100" }, RULE), most = report(thin).eligible_repay.value;
+  check("report: eligible repayment is what eligibility accepts, to the last unit, when collateral is short",
+    most.cmp(Q.of("1000").mul(RULE.close_factor)) < 0 && eligibility(thin.position, RULE, most).eligible === true && eligibility(thin.position, RULE, most.add("1/1000000000")).reason === "insufficient_collateral", String(most));
+  const asked = report(openJournal(POS, RULE), { requested: [{ id: "a", repay: "400" }, { id: "a", repay: "400" }, { id: "over", repay: "401" }] });
+  check("report: a request sent twice counts once, and one above the close factor is not eligible", is(asked.unsettled_repay.value, "400"), String(asked.unsettled_repay.value));
   const noVer = report({ ...r.journal, rule: { ...RULE, version: undefined } });
   check("missing rule version withholds eligible, unsettled and HF — not executed or live debt",
     noVer.eligible_repay.withheld === "rule_version_missing" && noVer.unsettled_repay.withheld === "rule_version_missing" && noVer.health_factor.withheld === "rule_version_missing" &&
