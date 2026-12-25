@@ -37,7 +37,7 @@ H.requireBuilt("dashboard/reports/index.html");
   const api = (plan, { capsStatus = 200 } = {}) => (u, route) => {
     calls.push({ method: route.request().method(), path: u.pathname, body: route.request().postData() });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
-    if (u.pathname === "/api/v2/reports/capabilities") return capsStatus === 200 ? json(200, caps.resolveCapabilities({ account: { id: "u1", plan, plan_status: "active" } })) : json(capsStatus, { error: "x" });
+    if (u.pathname === "/api/v2/reports/capabilities") return capsStatus === 200 ? json(200, caps.resolveCapabilities({ account: { id: "u1", plan, plan_status: "active" }, flags: { pro_reports: true } })) : json(capsStatus, { error: "x" });
     if (u.pathname === "/api/auth/me") return json(200, { user: { id: "u1" } });
     return json(404, { error: "stubbed" });
   };
@@ -143,6 +143,47 @@ H.requireBuilt("dashboard/reports/index.html");
     await ctx.close();
   }
 
+  // --- phone Back, unsaved work, rename and discard (#776) ---
+  {
+    const { ctx, page, errors } = await open({ width: 390, height: 844, api: api("pro") });
+    const press = (name) => page.getByRole("button", { name, exact: true }).click();
+    const back = async (dir = "goBack") => { await page[dir](); await page.waitForTimeout(150); };
+    const inLibrary = () => page.evaluate(() => !document.querySelector("#pro-reports").classList.contains("has-draft") && document.activeElement?.id === "pr-lib-h" && location.pathname === "/dashboard/reports/");
+    await press("Lending stress"); await press("Preview report"); await page.waitForSelector("#pr-doc");
+    await page.fill("#pr-title", "Quarter end"); await page.locator("#pr-title").blur();
+    await back();
+    ok("Back: returns to the library, not away from the page, and keeps the unsaved report", await inLibrary() && /not saved/.test(await page.locator("#pr-unsaved").innerText()));
+    await press("Blank report");
+    ok("another report cannot replace the unsaved one unasked", await page.evaluate(() => document.activeElement.id) === "pr-continue" && await page.locator("#pr-unsaved").count() === 1);
+    await press("Continue");
+    ok("Continue brings back the same edits", (await page.inputValue("#pr-title")) === "Quarter end");
+    await press("Duplicate");
+    ok("an unsaved report asks to be saved before it is duplicated", /Save this report first/.test(await page.locator("#pr-save-status").innerText()));
+    await press("Save draft");
+    await page.fill("#pr-name", "December loans"); await page.locator("#pr-name").blur();
+    await page.waitForFunction(() => /Renamed/.test(document.querySelector("#pr-save-status").innerText));
+    await back();
+    ok("rename shows in the library, and a saved report leaves no unsaved notice", await inLibrary() && /December loans/.test(await page.locator("#pro-library").innerText()) && await page.locator("#pr-unsaved").count() === 0);
+    await back("goForward");
+    ok("Forward opens the report again", (await page.inputValue("#pr-title")) === "Quarter end");
+    await page.fill("#pr-name", "   "); await page.locator("#pr-name").blur();
+    ok("an empty name is refused and the old one stays", (await page.inputValue("#pr-name")) === "December loans");
+    await press("Duplicate");
+    await press("Discard…"); await page.keyboard.press("Enter");
+    ok("discard asks first, and Enter keeps the report", await page.locator("#pr-discard-yes").count() === 0 && /copy/.test(await page.inputValue("#pr-name")));
+    await press("Discard…"); await press("Discard report"); await page.waitForTimeout(150);
+    const left = await page.locator("[data-open]").allInnerTexts();
+    ok("discard removes only the copy", await inLibrary() && left.join() === "December loans", left);
+    await page.locator("[data-open]").click();
+    await page.fill("#pr-title", "Changed"); await page.locator("#pr-title").blur();
+    await press("Back to library"); await page.waitForSelector("#pr-unsaved");
+    await press("Drop changes"); await page.locator("[data-open]").click();
+    ok("dropped changes leave the saved report as it was", (await page.inputValue("#pr-title")) === "Quarter end");
+    await back(); await back();
+    ok("Back from the library leaves the page; no page errors", !page.url().includes("/dashboard/reports/") && errors.length === 0, [page.url(), errors]);
+    await ctx.close();
+  }
+
   // --- 320×568 ---
   {
     const { ctx, page } = await open({ width: 320, height: 568, api: api("pro") });
@@ -206,7 +247,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.getByRole("button", { name: "Save draft" }).click();
     await page.getByRole("button", { name: "Blank report" }).click().catch(() => null);
     await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" } })) }));
+      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" }, flags: { pro_reports: true } })) }));
     await page.reload(); await page.waitForSelector("#pro-library h2");
     await page.locator("[data-open]").first().click();
     await page.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
@@ -227,7 +268,7 @@ H.requireBuilt("dashboard/reports/index.html");
     await page.getByRole("button", { name: "Lending stress" }).click();
     await page.getByRole("button", { name: "Save draft" }).click();
     await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" } })) }));
+      body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" }, flags: { pro_reports: true } })) }));
     await page.reload(); await page.waitForSelector("#pro-library h2");
     await page.locator("[data-open]").first().click();
     await page.waitForTimeout(300);

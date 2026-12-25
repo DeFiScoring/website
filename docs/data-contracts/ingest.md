@@ -24,7 +24,7 @@ with failed inputs or a score that could not be persisted also backs off.
 ## Switches
 
 - `INGEST_ENABLED` must be `"1"`; `wrangler.jsonc` ships `"0"`. While it is off, each tick records a `skipped` run.
-- If `ENVIRONMENT` is set to anything other than `production`, the job refuses to run (`skipped: non_production`), so a preview or branch deployment bound to the production database cannot ingest into it (#80). Set `INGEST_ALLOW_NON_PRODUCTION=1` only for an isolated database.
+- Unless `ENVIRONMENT` is exactly `production`, the job refuses to run (`skipped: non_production`), so a preview or branch deployment bound to the production database cannot ingest into it (#80). An unset value is refused too, and `wrangler.jsonc` sets none: turning ingestion on in production takes both `ENVIRONMENT=production` and `INGEST_ENABLED=1`, set on the production Worker only. Set `INGEST_ALLOW_NON_PRODUCTION=1` only for an isolated database.
 - `INGEST_SOURCES` is a JSON list of `{ source_id, adapter, partitions, enabled }`. The first real sources are chosen by #111.
 
 ## Adapter interface
@@ -127,6 +127,14 @@ Contract: `async write(env, { source, partition, observations, runId, now, page 
 - It throws only on a storage failure. The partition is then reported `sink_failed`, with no backoff because the source is not at fault, and the checkpoint stays put so the page is read again.
 
 An unknown sink id refuses the source; it is never defaulted to `staging`. Refused sources are listed in the tick result as `refused: [{ source, reason: "unknown_sink:<id>" }]`. A tick where every source was refused is `skipped: "all_refused"`, not `"no_sources"`, so the misconfiguration stays visible.
+
+A sink may also return `dead_letters: <count>`. A page with dead letters makes its cycle `partial` with the reason `dead_letters`, so the last complete as-of does not move.
+
+### The contract sink
+
+`"sink": "contract"` (`worker/lib/ingest-contract-sink.js`) writes each page through `applyBatch()` (#197) into `observations`. The adapter must supply a #194 envelope per observation (`envelope`), or name an unreadable record (`malformed`). A row with neither is a `missing_envelope` dead letter, and one whose envelope names another source is `source_mismatch`. A page of chain rows also retires rows of the blocks it replaces, which costs one more read of the table per chain. A page costs one D1 read per observation plus one, and one atomic batch. No source uses it yet; the fixture adapter supplies no envelopes.
+
+### The market sink
 
 This is the hook #162 (#354, Session 04) needs. Its #160 writer (natural-key dedupe, restatements by `supersedes`, no zeros) registers as a sink, and #144's single scheduler drives it. No change to `worker/index.js` or `wrangler.jsonc` is needed for that.
 

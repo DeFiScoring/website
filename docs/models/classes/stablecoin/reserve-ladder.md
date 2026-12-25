@@ -1,7 +1,7 @@
 # Reserve liquidity ladder and redemption-run scenario (#515)
 
 **Status:** draft.
-- **Template:** `redemption_run` v1, status `draft`, defined in `worker/lib/reserve-ladder.js`.
+- **Template:** `redemption_run` v2, status `draft`, defined in `worker/lib/reserve-ladder.js`.
 - **Tier definitions:** `reserve-ladder-tiers@1`.
 - **Tests:** `test/reserve-ladder.mjs`, on a synthetic issuer.
 - **Not yet wired:** no route, page or stored run uses it. Registration in `scenarios.js` `TEMPLATES` is a follow-up (see below).
@@ -28,8 +28,8 @@ The tier definitions are versioned. A change of definitions is a new version, an
 | `assessed` | Tiers are evidenced, current, and sum to at least the reported reserves (or no total is reported) |
 | `partial` | Tiers sum to less than the reported reserves. The gap is shown. |
 | `stale` | The latest attestation is older than the #189 evidence limit |
-| `insufficient` | There is no tiered disclosure, a tier is not in the definitions, or a tier amount has no evidence item |
-| `conflicting` | Two sources give different amounts for one tier at the same date, whatever order they arrive in |
+| `insufficient` | There is no tiered disclosure, a tier is not in the definitions, a tier amount has no evidence item, or an amount is negative or not a decimal |
+| `conflicting` | Two sources give different amounts for one tier, or for the reported total, at the same date, whatever order they arrive in |
 | `withheld` | The evidence limit is unset (a model parameter) |
 
 A disclosure dated after the evaluation time is invisible.
@@ -49,8 +49,10 @@ A disclosure dated after the evaluation time is invisible.
 
 The provisional defaults are placeholders until baseline measurement (#113). **No default is an observed fact**, and every run lists each haircut and delay with its source: `request`, `template:provisional` or an evidence item.
 
+**Bounds.** Demand and haircuts are decimal strings from 0 to 1, and a demand range needs 0 ≤ low ≤ value ≤ high ≤ 1. The horizon is a whole number from 1 to 90. Delays are whole numbers, 0 or more. The gate starts at period 1 or later. Tier names must be in the definitions.
+
 **Run rule (one period):**
-1. New demand is `demand_fraction` × outstanding supply.
+1. New demand is `demand_fraction` × outstanding supply, and never more than the supply that is not already in the queue. A claim is counted once, so total claims cannot exceed the supply.
 2. What is due is the new demand plus the queue carried from the last period.
 3. Cash is drawn from the shortest tier first, using only tiers whose settlement delay has passed.
 4. A tier's payable value is its amount × (1 − haircut).
@@ -71,6 +73,8 @@ The provisional defaults are placeholders until baseline measurement (#113). **N
 | `complete` | The ladder is assessed |
 | `complete_on_partial_ladder` | The ladder is partial; the gap is carried in the output |
 | `withheld` | The ladder is stale, insufficient, conflicting or withheld. Nothing is run on assumed composition. |
+| `withheld` (`ladder_evidence_after_as_of`) | The ladder's evidence is dated after the run's as-of time |
+| `invalid_request` | A parameter is unknown or outside its bounds. `field` names it. Nothing is clamped or ignored. |
 | `not_applicable` | The peer group is crypto-collateralized or algorithmic (#189) |
 
 **Not modelled:** the legal enforceability of redemption claims; issuer discretion; contagion between issuers; behavioural feedback.

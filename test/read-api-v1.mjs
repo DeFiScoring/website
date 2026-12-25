@@ -12,6 +12,7 @@ import { D1 } from "./d1.mjs";
 import { handleV1Directory } from "../worker/handlers/v1/assets.js";
 import { DATA_STATUS, decodeCursor } from "../worker/lib/read-envelope.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
 import { createAsset, createEntity, addRelationship, addName } from "../worker/lib/registry.js";
 import { recordDecision, evaluate } from "../worker/lib/inclusion.js";
 
@@ -152,7 +153,7 @@ const list = await get(db, "/api/v1/assets");
   const d = await get(db, `/api/v1/assets/${A1}`);
   const errs = validate(def("envelope"), d.body); validate(def("directoryItem"), d.body.data, "data", errs);
   check("detail validates; issuer, facets, relationships, inclusion present", errs.length === 0 && d.body.data.issuer?.id === E &&
-    d.body.data.control_facets.length === 4 && d.body.data.relationships.some((r) => r.kind === "issued_by"), { errs, data: d.body.data });
+    d.body.data.control_facets.length === 4 && d.body.data.relationships.some((r) => r.kind === "issued_by") && d.body.data.classification_url === "/methodology/#classification", { errs, data: d.body.data });
   check("detail links the corrections policy and log, marker none", d.body.data.corrections?.marker === "none" &&
     d.body.data.corrections.policy_url === "/methodology/corrections/" && d.body.data.corrections.log === `/api/v1/assets/${A1}/corrections`, d.body.data.corrections);
   const R3 = FX["03-redenomination"].ids;
@@ -307,6 +308,19 @@ for (const n of [25, 100]) {
   measured[n].list_vs_detail_field_diffs = diffs;
 }
 console.log("MEASURE (#114)", JSON.stringify(measured));
+/* ---------- the table check does not read the schema (#157) ---------- */
+{
+  const { d, ids } = await bulk(2);
+  const sql = [];
+  const counter = (inner) => ({ prepare(q) { sql.push(q); return inner.prepare(q); }, batch: (s) => inner.batch(s) });
+  const st = [];
+  for (const u of ["/api/v1/assets?limit=2", `/api/v1/assets/${ids[0]}`, "/api/v1/resolve?ticker=T1"]) st.push((await get(d, u, { counter })).status);
+  check("no public registry read asks sqlite_master, which D1 bills as a scan of the whole schema", st.every((x) => x === 200) && sql.length > 0 && !sql.some((q) => /sqlite_master|sqlite_schema/i.test(q)), { st, bad: sql.filter((q) => /sqlite_/i.test(q)) });
+  const { registryAvailable, REGISTRY_TABLES } = await import("../worker/lib/registry.js");
+  const gone = [];
+  for (const t of REGISTRY_TABLES) { const x = new D1(MIG); x.db.exec(`PRAGMA foreign_keys = OFF; DROP TABLE ${t}`); if (await registryAvailable(x)) gone.push(t); }
+  check("the registry counts as unavailable when any one of its tables is missing", (await registryAvailable(d)) === true && gone.length === 0, gone);
+}
 check("list statements are constant in catalogue size (batched, #157)", measured[25].list_statements === measured[100].list_statements && measured[100].list_statements <= 8, measured);
 check("batched list items equal the per-subject detail projection, field for field", measured[25].list_vs_detail_field_diffs === 0 && measured[100].list_vs_detail_field_diffs === 0, measured);
 
@@ -350,6 +364,68 @@ check("batched list items equal the per-subject detail projection, field for fie
   check("resolve honours known_at too", res.body.data.resolution === "resolved" && res.body.data.subject_id === R8.A, res.body.data);
   check("a malformed known_at is a typed 400", (await g(`/api/v1/assets/${R8.A}?known_at=yesterday`)).status === 400);
   check("a future known_at is clamped to now", (await g(`/api/v1/assets/${R8.A}?known_at=${NOW + 100 * DAY}`)).body.meta.known_at === new Date(NOW).toISOString());
+}
+
+/* ---------- the lifecycle that held at as_of, not the current one (#152, #157) ---------- */
+{
+  const { db } = await seeded();
+  const id = FX["04-delisting"].ids.A, ev = FX["04-delisting"].events.find((e) => e.op === "delist");
+  const at = ev.args.effectiveAt, rec = ev.prov.recordedAt;
+  const read = async (q) => {
+    const d = (await get(db, `/api/v1/assets/${id}?${q}`)).body.data;
+    const l = (await get(db, `/api/v1/assets?limit=100&${q}`)).body.data.find((x) => x.id === id);
+    return [d.lifecycle, d.status, l?.lifecycle, l?.status].join();
+  };
+  check("a day before its delisting an asset reads active and undecided, in detail and in the list", await read(`as_of=${at - DAY}`) === "active,pending,active,pending", await read(`as_of=${at - DAY}`));
+  check("from the delisting on it reads delisted in both", await read(`as_of=${at}`) === "delisted,delisted,delisted,delisted", await read(`as_of=${at}`));
+  check("after the delisting, but as known before it was recorded, it reads active in both", await read(`as_of=${at}&known_at=${rec - 1}`) === "active,pending,active,pending", await read(`as_of=${at}&known_at=${rec - 1}`));
+
+  // The corrections marker follows known_at as well.
+  const t = NOW - 5 * DAY;
+  const q = await submitRequest(db, { subject_id: id, field: "other", claimed_value: "x", evidence_links: ["https://evidence.example.invalid/1"] }, { now: t });
+  await stewardAction(db, q.request_id, { actor: "steward:fixture", state: "under-review", disputed: true }, { now: t + DAY });
+  const marker = async (k) => (await get(db, `/api/v1/assets/${id}?known_at=${k}`)).body.data.corrections.marker;
+  check("the corrections marker is the one known at known_at: none, open, then disputed",
+    [await marker(t - 1), await marker(t), await marker(t + DAY)].join() === "none,correction-open,disputed", [await marker(t - 1), await marker(t), await marker(t + DAY)]);
+}
+
+/* ---------- resolve by name, and by address without a chain (#157) ---------- */
+{
+  const { db, A1, E } = await seeded();
+  const mk = async (kind, tag, names = []) => {
+    const id = await mintRegistryId(db, kind);
+    if (kind === "asset") await applyEvent(db, { eventKey: `rn:${tag}`, op: "create-asset", reason: "fixture", args: { id, effectiveAt: T0 }, prov: prov(T0, tag) });
+    for (const [k, v] of names) await addName(db, { subjectId: id, nameKind: k, value: v, validFrom: T0 }, prov(T0, `${tag}-${k}`), { reason: "name", eventKey: `rn:${tag}:${k}` });
+    return id;
+  };
+  const P = await mk("protocol", "p", [["display_name", "Fixture Lending"]]);
+  const X = await mk("asset", "x", [["display_name", "Shared Name"]]), Y = await mk("asset", "y", [["display_name", "Shared Name"]]);
+  const r = async (q) => { const x = await get(db, `/api/v1/resolve?${q}`); return { ...x, d: x.body.data }; };
+  const ent = await r("name=fixture%20issuer%20ltd");
+  check("name: an issuer is found by its legal name, any case, with a link to its record", ent.d.resolution === "resolved" && ent.d.subject_id === E && ent.d.candidates[0].canonical_path === `/api/v1/entities/${E}`
+    && validate(def("resolution"), ent.d).length === 0, [ent.d, validate(def("resolution"), ent.d)]);
+  const pr = await r("name=Fixture%20Lending");
+  check("name: a protocol is found; it has no by-id read, so no link is given", pr.d.subject_id === P && pr.d.candidates[0].canonical_path === null, pr.d);
+  const both = await r("name=Shared%20Name");
+  check("name: two subjects with one name are ambiguous, never one guess", both.d.resolution === "ambiguous" && both.d.subject_id === null && both.d.candidates.map((c) => c.id).sort().join() === [X, Y].sort().join(), both.d);
+  check("name: part of a name, or a wildcard, is not a match", (await r("name=Shared")).d.resolution === "not-found" && (await r("name=Shared%25")).d.resolution === "not-found");
+  check("name: not found before it was recorded", (await r(`name=Fixture%20Lending&known_at=${T0}`)).d.resolution === "not-found");
+
+  const addr = "0x" + "1a".repeat(20), dep = async (assetId, chain, tag, o = {}) => applyEvent(db, { eventKey: `rn:${tag}`, op: "add-deployment", reason: "fixture",
+    args: { effectiveAt: T0, deployment: { id: await mintRegistryId(db, "deployment"), assetId, chainNamespace: "eip155", chainReference: chain, assetNamespace: "erc20", assetReference: addr, tokenStandard: "erc20", decimals: 18, finalized: true, firstSeenRef: "fixture:1", ...o } }, prov: prov(T0, tag) });
+  const d1 = await dep(A1, "990011", "d1"), d2 = await dep(A1, "990012", "d2");
+  check("(fixture) deployments recorded", d1.status === "applied" && d2.status === "applied", [d1, d2]);
+  const one = await r(`address=${addr.toUpperCase().replace("0X", "0x")}`);
+  check("address only: one asset on two chains resolves to it, each chain named", one.d.by === "address" && one.d.subject_id === A1 && one.d.candidates.length === 1
+    && one.d.candidates[0].matches.map((m) => m.chain).join() === "eip155:990011,eip155:990012" && validate(def("resolution"), one.d).length === 0, one.d);
+  await dep(X, "990013", "d3");
+  const amb = await r(`address=${addr}`);
+  check("address only: another asset at that address on a third chain makes it ambiguous", amb.d.resolution === "ambiguous" && amb.d.subject_id === null && amb.d.candidates.length === 2, amb.d);
+  check("…and the chain settles it", (await r(`chain=eip155:990013&address=${addr}`)).d.subject_id === X);
+  await dep(Y, "990014", "d4", { finalized: false });
+  check("address only: a provisional deployment is never listed", !(await r(`address=${addr}`)).d.candidates.some((c) => c.id === Y));
+  check("address only: unknown → not-found; malformed, and the native slip44 form → 400", (await r(`address=0x${"2b".repeat(20)}`)).d.resolution === "not-found"
+    && (await r("address=0x12")).status === 400 && (await r("address=60&standard=slip44")).status === 400);
 }
 
 const failed = results.filter((r) => !r.ok);

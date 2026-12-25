@@ -52,6 +52,7 @@
   "release-refused",
   "notice-invalid",
   "generation-revoked",
+  "rights-not-permitted",
   "candidate-malformed",
   "candidate-mismatch",
   "candidate-blocked",
@@ -63,8 +64,140 @@
   "revocations/latest",
   "manifests/latest"
  ],
+ "compatibility": {
+  "$comment": "The one mapping between an INT-027 release and what the INT-028 client reads. A change to either side's version, fields or limits fails test/intel-channel-store.mjs until this section changes with it.",
+  "versions": {
+   "release": {
+    "schema": "intel.release-manifest.v1",
+    "version": 1
+   },
+   "channel_manifest": {
+    "schema": "intel.release-manifest",
+    "version": 1,
+    "payload_type": "intel.release-manifest.v1"
+   },
+   "record": {
+    "schema": "intel.knowledge-record",
+    "version": 1
+   },
+   "candidate": {
+    "schema": "intel.knowledge-candidate",
+    "version": 1
+   },
+   "notice": {
+    "schema": "intel.revocation-notice",
+    "version": 1,
+    "payload_type": "intel.revocation-notice.v1"
+   },
+   "envelope": {
+    "schema": "intel.signed-envelope",
+    "version": 1
+   }
+  },
+  "names": "intel.release-manifest.v1 names two things: the schema of the INT-027 release and the payload type of the client's envelope. They are told apart by the envelope: the client accepts only intel.signed-envelope.",
+  "verifiers": {
+   "release": "verifyRelease (release-manifest.mjs), publisher side only",
+   "channel": "verifyEnvelope and validateManifest (signed-envelope.mjs, sync-client.mjs), used by the client and by writeChannel"
+  },
+  "manifest_fields": {
+   "channel": "the publisher's channel name",
+   "created_at": "release.created_at",
+   "expires_at": "release.expires_at",
+   "generation": "release.generation",
+   "objects": "one per release entry, sorted by digest",
+   "previous": "generation of release.previous, with the sha256 of the previous channel manifest payload",
+   "record_schema": "constant",
+   "release_id": "release.release_id",
+   "schema": "constant",
+   "version": "constant"
+  },
+  "object_fields": {
+   "admission": "candidate_id from entry.item_id, decision_id from entry.admission_seq",
+   "class": "constant admitted-knowledge",
+   "digest": "sha256 of the record derived from the candidate, not entry.digest",
+   "record_id": "entry.id",
+   "size": "byte length of the record"
+  },
+  "release_fields": {
+   "release_id": "carried",
+   "schema": "not carried",
+   "version": "not carried",
+   "generation": "carried",
+   "previous": "generation carried; the digest is replaced",
+   "created_at": "carried",
+   "expires_at": "carried",
+   "release_uses": "not carried: checked when the release is built",
+   "admission_log": "not carried: checked by publishChannel",
+   "entries": "mapped to objects"
+  },
+  "entry_fields": {
+   "item_id": "admission.candidate_id: cnd_ and its first 24 hex",
+   "id": "record_id",
+   "kind": "the record's kind",
+   "data_class": "not carried: only releasable classes reach a release",
+   "digest": "not carried: the approved candidate's digest",
+   "size": "not carried: the candidate's size",
+   "media_type": "not carried",
+   "submitter": "not carried",
+   "reviewer": "not carried",
+   "decided_at": "not carried",
+   "admission_seq": "admission.decision_id",
+   "admission_hash": "not carried: checked by publishChannel"
+  },
+  "generations": {
+   "publisher": "each release names the one in force as previous (verifyRelease, writeChannel); a skipped generation is refused",
+   "client": "any higher generation is accepted, so a client that was offline goes straight to the latest; previous is compared only when it names the client's own highest generation"
+  },
+  "keys": "both sides judge a key at verification time: a key revoked by then is refused, whatever created_at says",
+  "notices": "a client accepts a release only under a notice issued at or after the release was created, so a withheld notice cannot be paired with a newer release; no separate minimum notice sequence is needed",
+  "limits": {
+   "release_max_entries": 10000,
+   "release_max_validity_days": 30,
+   "client_max_objects": 5000,
+   "client_max_manifest_bytes": 1048576,
+   "client_max_object_bytes": 262144,
+   "client_max_total_bytes": 67108864,
+   "binding": "the client's limits; publishChannel refuses a larger release before signing (manifest-refused)"
+  }
+ },
+ "store": {
+  "module": "tools/intel/lib/channel-store.mjs",
+  "steps": [
+   "check",
+   "objects",
+   "notice",
+   "manifest",
+   "done"
+  ],
+  "rules": [
+   "nothing is written until every input and the current channel have been checked",
+   "objects are create-only, checksummed and read back; damaged bytes under a digest key are replaced",
+   "pointers are replaced only if their etag is unchanged since the check, and read back",
+   "the manifest is written last, and only while the notice it was checked with is still in force",
+   "the same call repeated after an interruption finishes the job",
+   "a damaged pointer is replaced only with repair: true and the publisher's recorded floor",
+   "nothing is deleted"
+  ],
+  "floor": "{ release: { generation, manifest_sha256 } | null, notice: { sequence, notice_sha256 } | null }, returned by each write and recorded by the publisher outside the bucket",
+  "reasons": [
+   "ok",
+   "malformed-input",
+   "notice-refused",
+   "manifest-refused",
+   "object-refused",
+   "revoked-content",
+   "channel-corrupt",
+   "channel-rolled-back",
+   "generation-rollback",
+   "previous-mismatch",
+   "succession-refused",
+   "floor-notice-needed",
+   "conflict",
+   "read-back-mismatch"
+  ]
+ },
  "limits": [
-  "library only: nothing is wired, uploaded or deployed",
+  "library only: no bucket binding, route, schedule or key is wired, and nothing is deployed",
   "signatures are made with a CryptoKey the caller supplies; no key is generated or stored"
  ]
 }

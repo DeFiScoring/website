@@ -167,9 +167,15 @@ check("registrant cannot approve their own endpoint, even once granted owner (tr
 check("analyst cannot approve", (await code(() => approveCanary(env, N, H, { reason: "x" }))) === "forbidden");
 r = await approveCanary(env, P, H, { reason: "shadow report clean" });
 check("approver grants canary at the first rung (100 bps)", r.state === "canary" && (await bps(H)) === 100);
+const canaryTransition = (await history(db, H)).find(row => row.kind === "approve_canary");
+const atCanary = await versionAt(db, "endpoint", H, canaryTransition.created_at);
+check("the active registry configuration agrees with the canary transition",
+  atCanary?.version === canaryTransition.endpoint_version && JSON.parse(atCanary.snapshot_json).traffic_bps === 100, atCanary);
 check("canary endpoint is routable for its verified capability", await routableFor(H));
 r = await increase(env, P, H, { reason: "canary healthy" });
 check("increase 1 → serving 1000 bps", r.state === "serving" && (await bps(H)) === 1000);
+check("an increase on an old shadow report is refused and changes nothing",
+  (await code(() => increase(env, P, H, { reason: "later", now: Date.now() + 1e12 }))) === "shadow_report_stale" && (await bps(H)) === 1000);
 r = await increase(env, P, H, { reason: "still healthy" });
 check("increase 2 → serving 5000 bps", (await bps(H)) === 5000);
 check("the infrastructure operator cannot roll back (owner only)", (await code(() => rollBack(env, O, H, { reason: "role" }))) === "forbidden");
@@ -219,8 +225,13 @@ check("approver recorded separately from registrant", hist.find((h) => h.kind ==
 check("canary approval links the shadow report", hist.find((h) => h.kind === "approve_canary").evidence_ref === "shadow:" + rep.id);
 check("verification step links its evidence", /^verification:/.test(hist.find((h) => h.kind === "verification_passed").evidence_ref || ""));
 check("each transition is a registry version with attribution", (await db.prepare("SELECT COUNT(*) n FROM provider_registry_versions WHERE entity_type='endpoint' AND entity_id = ?").bind(H).first()).n === hist.length);
-const atCanary = await versionAt(db, "endpoint", H, hist.find((h) => h.kind === "approve_canary").created_at);
-check("configuration in force at the canary approval is recoverable", JSON.parse(atCanary.snapshot_json).traffic_bps === 100, atCanary);
+// Several transitions can share one millisecond. The transition's version
+// identifies the exact approval snapshot after subsequent writes.
+const recordedCanary = await db.prepare(
+  "SELECT snapshot_json FROM provider_registry_versions WHERE entity_type = 'endpoint' AND entity_id = ? AND version = ?"
+).bind(H, canaryTransition.endpoint_version).first();
+check("the canary approval still identifies its exact configuration after subsequent transitions",
+  !!recordedCanary && JSON.parse(recordedCanary.snapshot_json).traffic_bps === 100, recordedCanary);
 check("transition history is append-only", /enrollment_history_append_only/.test(await code(() => run("UPDATE endpoint_transitions SET reason = 'x' WHERE endpoint_id = ?", H)) || ""));
 check("history line count matches", hist.length === 10, hist.length);
 
@@ -488,6 +499,31 @@ delete env.STEP_UP_ENFORCE;
   check("probe: an adapter's own wrong_network refusal is recorded as wrong_genesis / wrong_network, not identity_unavailable",
     JSON.stringify([g.identity.problems, n.identity.problems, u.identity.problems]) === JSON.stringify([["wrong_genesis"], ["wrong_network"], ["identity_unavailable"]]),
     [g.identity.problems, n.identity.problems, u.identity.problems]);
+}
+
+// ---- shadow evidence must be a real comparison, and recent -----------------------------------
+{
+  await run("INSERT INTO providers (id, name, kind, owner_class, created_at, updated_at) VALUES ('fx-evid', 'fx-evid', 'https_rpc', 'designated_owner', 0, 0)");
+  const E = "EVID", shadow = (o = {}) => runShadow(env, O, E, { candidate: sim(), reference, referenceEndpointId: "REF", samples: samples(), ...o });
+  await register(env, O, spec(E, "fx-evid"), { reason: "evidence cases" });
+  await startVerification(env, O, E, { reason: "checks" });
+  await recordVerification(env, O, E, sim(), { reason: "probe" });
+  check("shadow: an endpoint cannot be its own reference", (await code(() => shadow({ referenceEndpointId: E }))) === "reference_is_candidate" && (await code(() => shadow({ candidate: reference }))) === "reference_is_candidate");
+  const same = await shadow({ samples: Array.from({ length: 25 }, () => samples(1)[0]) });
+  check("shadow: one question asked 25 times is one sample and does not pass", !same.passed && same.samples === 1, same);
+  const bare = (s) => ({ ...s, getBalanceAt: async (q) => ({ ...(await s.getBalanceAt(q)), block: null }) });
+  const noHash = await shadow({ candidate: bare(sim()) });
+  check("shadow: candidate answers with no block hash are errors, not agreement", !noHash.passed && noHash.errors === 25, noHash);
+  const noRef = await shadow({ reference: bare(sim()) });
+  check("shadow: samples whose reference has no block hash are not counted", !noRef.passed && noRef.samples === 0, noRef);
+  check("shadow: a full comparison passes", (await shadow()).passed);
+
+  // Quarantine and re-verify: the report from before no longer supports an approval.
+  await quarantine(env, P, E, { reason: "maintenance" });
+  await startVerification(env, O, E, { reason: "return", now: Date.now() + 10 });
+  await recordVerification(env, O, E, sim(), { reason: "probe" });
+  const canary = async () => code(async () => approveCanary(env, P, E, { reason: "back", stepUpGrant: await stepUp(P, "traffic.allocate", E, { kind: "approve_canary", from_bps: 0, to_bps: 100 }) }));
+  check("canary: a shadow report from before the latest verification is refused", (await canary()) === "shadow_report_predates_verification", await canary());
 }
 
 // ---- summary for the console, policy table, audit chain ------------------------------------

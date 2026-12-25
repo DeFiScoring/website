@@ -12,8 +12,9 @@
 //   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty] [--candidate <sha>]
 //   (--candidate emits the fail-closed release-gate-artifact/1, see candidateArtifact)
 //
-// Gate states (#246): pass | fail | not_applicable (only while the gate's
-// feature flag is off) | waived (named role, reason, expiry, audit ref; an
+// Gate states (#246): pass | fail | not_applicable (only while the bundle says
+// the gate's feature flag is off; a flag it does not state is an error) |
+// waived (named role, reason, expiry, and the audit row that recorded it; an
 // expired waiver fails) | error (evaluation error; blocks like fail).
 //
 // The six gates and their source-of-truth issues:
@@ -391,7 +392,25 @@ const contractEvaluators = {
 };
 
 // ── report ─────────────────────────────────────────────────────────────────
-function applyWaiver(key, failures, waivers, nowMs) {
+// The waiver's audit row, from bundle.waiver_audit: a reference alone proves
+// nothing. The row must record this waiver, for this gate, with the same terms.
+export const waiverScope = (gate) => `release_gate:${gate}`;
+function waiverAuditProblems(w, audit, nowMs) {
+  if (!nonEmpty(w.audit_ref)) return ["not written to the audit log"];
+  const rows = (Array.isArray(audit) ? audit : []).filter((r) => r?.id === w.audit_ref);
+  if (rows.length !== 1) return [`audit row ${w.audit_ref}: ${rows.length} found (exactly one required)`];
+  const a = rows[0], bad = [];
+  if (a.committed !== true) bad.push("was not committed");
+  if (a.scope !== waiverScope(w.gate)) bad.push(`is for ${a.scope ?? "(no scope)"}`);
+  for (const k of ["actor", "reason"]) if (a[k] !== w[k]) bad.push(`records a different ${k}`);
+  for (const k of ["role", "expires_at"]) if (a.after?.[k] !== w[k]) bad.push(`records a different ${k}`);
+  const at = isoMs(a.at);
+  if (at === null) bad.push("has no valid timestamp");
+  else if (at > nowMs) bad.push("is dated after the evaluation");
+  return bad.map((b) => `audit row ${w.audit_ref} ${b}`);
+}
+
+function applyWaiver(key, waivers, audit, nowMs) {
   const ws = (waivers || []).filter((w) => w.gate === key);
   if (!ws.length) return { status: "fail" };
   const notes = [];
@@ -400,7 +419,7 @@ function applyWaiver(key, failures, waivers, nowMs) {
     if (!WAIVER_ROLES.includes(w.role)) bad.push(`role ${w.role ?? "(none)"} may not waive`);
     if (!nonEmpty(w.actor)) bad.push("no named actor");
     if (!nonEmpty(w.reason)) bad.push("no reason");
-    if (!nonEmpty(w.audit_ref)) bad.push("not written to the audit log");
+    bad.push(...waiverAuditProblems(w, audit, nowMs));
     const exp = isoMs(w.expires_at);
     if (exp === null) bad.push("no expiry");
     else if (exp <= nowMs) bad.push(`expired ${w.expires_at}`);
@@ -432,7 +451,9 @@ export function evaluate(bundle, { now } = {}) {
   for (const g of GATES) {
     const ev = bundle.gates?.[g.key];
     let out;
-    if (g.flag && flags[g.flag] !== true) {
+    if (g.flag && typeof flags[g.flag] !== "boolean") {
+      out = { status: "error", failures: [`the bundle does not say whether feature flag ${g.flag} is on or off`], source: g.issue };
+    } else if (g.flag && flags[g.flag] === false) {
       out = { status: "not_applicable", reason: `feature flag ${g.flag} is off`, source: g.issue };
     } else if (ev === undefined || ev === null) {
       out = { status: "error", failures: [g.flag ? `flag ${g.flag} is on but no evidence was supplied` : "no evidence supplied"], source: g.issue };
@@ -440,7 +461,7 @@ export function evaluate(bundle, { now } = {}) {
       try {
         const failures = evaluators[g.key](ev, nowMs);
         out = failures.length
-          ? { ...applyWaiver(g.key, failures, bundle.waivers, nowMs), failures, source: g.issue }
+          ? { ...applyWaiver(g.key, bundle.waivers, bundle.waiver_audit, nowMs), failures, source: g.issue }
           : { status: "pass", source: g.issue };
       } catch (err) {
         out = { status: "error", failures: [`evaluator threw: ${err.message}`], source: g.issue };
@@ -476,14 +497,17 @@ export function evaluate(bundle, { now } = {}) {
 // Cost figures are measured locally from repeated runs (runs stated); null
 // means not measured yet, never zero. Tolerances for gates 5–6 stay unset
 // until a baseline exists (#246 calibration rule).
+// `producer` is the script that writes the gate's evidence, or null when none
+// exists yet; `producer_issue` is the issue that owns the evidence. A gate with
+// no producer says so in the artifact, so a missing one is never silent.
 export const ARTIFACT_SCHEMA = "release-gate-artifact/1";
 export const GATE_POLICY = Object.freeze({
-  provenance:           { stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no snapshot producer on main yet" } },
-  no_fabrication:       { stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14" } },
-  top25_reconciliation: { stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no top-25 producer feeds the gate yet (first-cohort suite is synthetic)" } },
-  control_plane:        { stage: "pre-deploy", calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "route inventory from S12 not yet emitted as gate evidence" } },
-  workflows:            { stage: "pre-deploy", calibration: "tolerance unset until baseline", max_evidence_age_h: 72, cost: { median_s: null, runs: 0, note: "browser journey evidence (S05/S11/S14) not yet emitted as gate evidence" } },
-  restore_rehearsal:    { stage: "periodic",   calibration: "frequency unset until baseline", max_evidence_age_h: 2160, cost: { median_s: null, runs: 0, note: "fixture rank-snapshot replay exists (scripts/replay-rank-snapshot.mjs); no model+snapshot restore yet" } },
+  provenance:           { producer: null, producer_issue: "#112", stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no snapshot producer on main yet" } },
+  no_fabrication:       { producer: "scripts/candidate-gates.mjs", producer_issue: "#246", stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14" } },
+  top25_reconciliation: { producer: null, producer_issue: "#111", stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no top-25 producer feeds the gate yet (first-cohort suite is synthetic)" } },
+  control_plane:        { producer: null, producer_issue: "#236", stage: "pre-deploy", calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "route inventory from S12 not yet emitted as gate evidence" } },
+  workflows:            { producer: "test/acceptance/browser-matrix.cjs", producer_issue: "#222", stage: "pre-deploy", calibration: "tolerance unset until baseline", max_evidence_age_h: 72, cost: { median_s: null, runs: 0, note: "browser journey evidence (S05/S11/S14) not yet emitted as gate evidence" } },
+  restore_rehearsal:    { producer: null, producer_issue: "#244", stage: "periodic",   calibration: "frequency unset until baseline", max_evidence_age_h: 2160, cost: { median_s: null, runs: 0, note: "fixture rank-snapshot replay exists (scripts/replay-rank-snapshot.mjs); no model+snapshot restore yet" } },
 });
 
 // `now` is the wall clock that evidence age is measured against; the gates
@@ -499,7 +523,7 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
   else if (bundle?.candidate?.sha !== commit) { blocking.add("candidate"); art.notes.push(`bundle was produced for ${bundle?.candidate?.sha ?? "(no sha)"}, not ${commit}`); }
   for (const g of GATES) {
     const pol = GATE_POLICY[g.key];
-    const out = { ...report.gates[g.key], stage: pol.stage, calibration: pol.calibration, cost: pol.cost, max_evidence_age_h: pol.max_evidence_age_h };
+    const out = { ...report.gates[g.key], producer: pol.producer, producer_issue: pol.producer_issue, stage: pol.stage, calibration: pol.calibration, cost: pol.cost, max_evidence_age_h: pol.max_evidence_age_h };
     if (out.status === "not_applicable" && !nonEmpty(bundle?.flags_source)) {
       out.status = "error"; out.failures = [`${out.reason}, but the bundle does not say where its flags came from (flags_source)`];
     }
@@ -509,6 +533,7 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
       else if (nowMs - at > pol.max_evidence_age_h * 3600e3) { out.status = "error"; out.failures = [`evidence collected ${bundle.gates[g.key].collected_at} is older than ${pol.max_evidence_age_h}h`]; }
     }
     if (out.status === "fail" || out.status === "error") blocking.add(g.key);
+    if (pol.producer === null) art.notes.push(`${g.key}: no evidence producer yet (${pol.producer_issue})`);
     art.gates[g.key] = out;
   }
   if (report.error) art.notes.push(report.error);

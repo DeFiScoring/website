@@ -19,7 +19,7 @@
   var body = $("rr-body");
 
   var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
-  var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days" };
+  function horizon(h) { var m = /^P(\d+)D$/.exec(h || ""); return m ? m[1] + " days" : h ? String(h).replace(/_/g, " ") : "not recorded"; }
   var STATUS = { rated: "rated", partially_assessed: "partially assessed", withheld: "withheld", pending_review: "pending review" };
   var WHY = { override_withholding: "by a reviewer while evidence is checked", subject_tombstoned: "asset merged, migrated or removed",
     class_model_not_ready: "no approved model for this class yet", below_onboarding_threshold: "below the evidence threshold to be rated",
@@ -35,7 +35,7 @@
     var g = ans.snapshot.rating || {};
     return { subject_type: "asset", asset_id: ans.asset.asset_id, snapshot_id: ans.snapshot.snapshot_id, value: g.value, band: g.band,
       status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version || ans.snapshot.model_version,
-      horizon: g.horizon, snapshot_as_of: ans.snapshot.as_of };
+      horizon: g.horizon, snapshot_as_of: ans.snapshot.as_of, critical_condition: ans.snapshot.critical_condition };
   }
 
   function banners(ans) {
@@ -48,6 +48,8 @@
         ". A newer rating was published on " + t(s.as_of) + '. <a href="' + esc(C.href({ asset_id: ans.asset.asset_id, snapshot_id: s.snapshot_id })) +
         '" data-forward>Go to the rating of ' + esc(day(s.as_of)) + "</a></div>");
     }
+    if (!ans.superseded_by && ans.currency_unknown) b.push('<div class="rs-historical" data-banner="unknown"><strong>Not checked.</strong> Whether a newer rating has been published could not be checked. The record below is as published.</div>');
+    if (ans.corrections_unknown) b.push('<div class="rs-historical" data-banner="corrections-unknown"><strong>Not checked.</strong> Corrections to this asset could not be loaded, so none are listed here.</div>');
     if (ans.corrections && ans.corrections.length) {
       b.push('<div class="rs-historical" data-banner="corrected"><strong>Corrected after publication.</strong> The record below is unchanged; ' +
         (ans.corrections.length === 1 ? "the correction is" : ans.corrections.length + " corrections are") + ' listed under <a href="#rr-corr-h">Corrections</a>.</div>');
@@ -63,11 +65,11 @@
           title: "Rating", detail: g.status === "partially_assessed" ? "Partially assessed: no overall rating was published in this snapshot." : "No rating was published in this snapshot.",
           missing: C.text(cite).split("; ")[0].replace(/^.*?: /, ""), rely: "The dated record and its model version below." }) + "</div>";
     var dl = [
-      ["Subject", "Asset · " + esc(ans.asset.name) + " (" + esc(ans.asset.symbol || "") + ")"],
+      ["Subject", "Asset · " + esc(ans.asset.name) + (ans.asset.symbol && ans.asset.symbol !== ans.asset.name ? " (" + esc(ans.asset.symbol) + ")" : "")],
       ["Published in", esc(ans.snapshot.snapshot_id) + " · " + t(ans.snapshot.as_of)],
       ["Rating as of", t(g.as_of)],
       ["Model version", esc(cite.model_version || "not recorded") + ' · <a href="' + esc(C.methodology ? C.methodology(cite) : "/methodology/") + '" data-methodology>Methodology</a>'],
-      ["Horizon", esc(HORIZON[g.horizon] || g.horizon || "not recorded")],
+      ["Horizon", esc(horizon(g.horizon))],
       ["Status", esc(STATUS[g.status] || g.status || "not recorded") + (g.withheld_reason ? " · " + esc(WHY[g.withheld_reason] || String(g.withheld_reason).replace(/_/g, " ")) : "")],
       ["Permalink", '<a href="' + esc(C.href(cite)) + '" data-self>' + esc(C.href(cite)) + "</a>"],
     ];
@@ -88,7 +90,7 @@
 
   function changes(ans) {
     var h = '<section aria-labelledby="rr-cl-h" data-section="changelog"><h2 id="rr-cl-h">Methodology changes behind this rating</h2>';
-    if (!ans.changelog_ok) return h + S.block("unavailable", { title: "Changelog", missing: "The changelog could not be loaded.", rely: "The record above." }) + "</section>";
+    if (!ans.changelog_ok) return h + S.block("unavailable", { title: "Changelog", detail: ans.changelog_unserved, missing: ans.changelog_unserved ? undefined : "The changelog could not be loaded.", rely: "The record above." }) + "</section>";
     if (!ans.changelog.length) return h + S.block("empty", { title: "Changelog", detail: "No changelog entry names this model version or asset." }) +
       '<p><a href="/research/changelog/">Full changelog</a></p></section>';
     return h + '<ul class="rl-list">' + ans.changelog.map(function (e) {
@@ -128,7 +130,8 @@
     var name = ans.asset.name + " rating, " + day(ans.snapshot.as_of);
     $("rr-title").textContent = name;
     $("rr-crumb").textContent = name;
-    document.title = name + " (demo) · DeFi Scoring";
+    $("rr-crumb").parentNode.setAttribute("data-as-of", day(ans.snapshot.as_of)); // the URL names a snapshot, not a date (#536)
+    document.title = name + (ans.demo ? " (demo)" : "") + " · DeFi Scoring";
     $("rr-banners").innerHTML = banners(ans);
     body.innerHTML = record(ans) + corrections(ans) + changes(ans);
     S.announce(view, name + " loaded" + (ans.superseded_by ? "; superseded" : "") + ".");

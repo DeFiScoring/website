@@ -77,7 +77,15 @@
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
 
-  root.DefiThresholdRule = { validate: validate, preview: preview, chip: chip, api: api, SUBJECT: SUBJECT };
+  // Where the breadcrumb goes back to: the portfolio or asset the alert is set
+  // on, not the watchlists (#536). null keeps the page's own parent link.
+  function parentCrumb(type, id) {
+    if (type === "portfolio" && /^prt_[A-Za-z0-9_-]{1,64}$/.test(id)) return { text: "Portfolio exposure", href: "/research/portfolio/?id=" + encodeURIComponent(id) };
+    if (type === "asset" && /^ast_[0-9a-z]{26}$/.test(id)) return { text: "Asset", href: "/research/asset/?id=" + id };
+    return null;
+  }
+
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, chip: chip, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -87,6 +95,8 @@
   var body = doc.getElementById("tr-body"), banners = doc.getElementById("tr-banners");
   var q = new URLSearchParams(root.location.search);
   var subject = { type: SUBJECT[q.get("subject_type")] ? q.get("subject_type") : "", id: q.get("subject_id") || "" };
+  var up = parentCrumb(subject.type, subject.id), upLink = doc.querySelector('[data-crumb="parent"]');
+  if (up && upLink) { upLink.textContent = up.text; upLink.href = up.href; }
   var ctx = { metrics: [], rules: [], channels: [], quota: null, subjectName: subject.id, subjectRating: null };
 
   function say(m) { S.announce(view, m); }

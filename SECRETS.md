@@ -13,7 +13,7 @@ Single source of truth for every credential the project uses, where it lives, an
 
 ## Architecture (why this split)
 
-- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static Jekyll site (`assets.directory: ./_site` in `wrangler.jsonc`).
+- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static site built by `scripts/build-site.mjs --target worker` (`assets.directory: ./_site` in `wrangler.jsonc`).
 - **Static site** is fully prerendered — it never reads `process.env` / `import.meta.env` at runtime. Public values it needs (e.g. `STRIPE_PUBLISHABLE_KEY`) are fetched from Worker endpoints like `/api/billing/config` so they can rotate without a rebuild.
 - **`scripts/refresh-scores.mjs`** is a local-dev helper that hits the deployed Worker. It only needs non-secret config (`WORKER_BASE_URL`, `REQUEST_TIMEOUT`).
 - **GitHub Actions** (added in `.github/workflows/deploy.yml`) needs exactly **one** secret to deploy: `CLOUDFLARE_API_TOKEN`.
@@ -44,7 +44,7 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `SESSION_HMAC_KEY` | `lib/auth.js` cookie signing | 32+ random hex chars | Rotating logs out everyone |
 | `IP_HASH_PEPPER` | rate-limit hashing | 32+ random hex chars | |
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
-| `ADMIN_TOKEN` | `/api/intel/{summary,export}`, `/api/account/retention/run` | 32+ random chars | Bearer auth |
+| `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
 | `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
 | `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | |
@@ -189,7 +189,7 @@ Copy `.env.example` to `.env` and edit. `.env` is gitignored.
 To execute the destination changes documented above:
 
 1. **Set `CLOUDFLARE_API_TOKEN` in GitHub Actions Secrets** so the new workflow can deploy.
-2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (currently a `0x0000…0000` placeholder). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
+2. **Set the nominee's public address** in `wrangler.jsonc` → `vars.ADMIN_BOOTSTRAP_ADDRESS` (it already holds a value; check that it is the intended one). This is the designated owner's own step. The address is nominated only: the owner role comes from completing the bootstrap ceremony (#243). Never repeat the value in issues, PRs, commit messages or logs (`docs/identity-hygiene.md`).
 3. **Deploy once** (manually or via a push) so the new var is live.
 4. **Remove the old secret** so it can't drift:
    ```sh
@@ -208,7 +208,14 @@ See `threat_model.md` § "Rotation runbook" — covers `SESSION_HMAC_KEY`, `STRI
 ## External attestation heartbeat (#573)
 
 `ATTEST_HEARTBEAT_URL` is an optional repository Actions secret containing the
-external monitor's HTTPS completion-ping URL. Only the scheduled attestation's
+external monitor's HTTPS completion-ping URL. Only the hourly attestation's
 final heartbeat step reads it, after required evidence is uploaded. It grants
 no deployment access. Do not log or commit the URL. Service provisioning and
 the missed-ping/recovery exercise are pending; see `docs/release-evidence.md`.
+
+The outside scheduler that starts the hourly attestation holds a **fine-grained
+GitHub token**: this repository only, permission Actions: read and write, 90
+days at most. It is stored at that service and nowhere in GitHub. It can start,
+cancel and re-run this repository's workflows, and it cannot read or change code
+or secrets. A "Deploy to Cloudflare" run it starts would publish `main`'s head.
+Steps, rotation and revocation: `docs/ops/runbook-hourly-attestation.md`.

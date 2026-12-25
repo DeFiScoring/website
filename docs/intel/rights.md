@@ -36,13 +36,14 @@ Ledger events retain the canonical scope at recording time. Rights and revocatio
 
 ## Evaluation (`evaluate(ledger, crosswalk, ref, use, at)`)
 
-1. **Identity.** The ref must resolve to exactly one canonical through the crosswalk. If it is `pending` (ambiguous) or `unknown`, the use is denied. An agent alias evaluates as its canonical, so it cannot escape a denial. A byte-identical copy at another uri is a different item, and it inherits nothing until a reviewer merges it.
+1. **Identity.** The ref must resolve to exactly one canonical through the crosswalk. If it is `pending` (ambiguous) or `unknown`, the use is denied. An agent alias evaluates as its canonical, so it cannot escape a denial. A byte-identical copy at another uri is a different item, and it inherits nothing. A merge does not extend an earlier grant to it either: a steward records a grant on the merged group.
 2. **Requirements.** Every required use must itself be permitted (`requirement_not_met`).
 3. **Own records** across the merged group, at time `at`:
    - The latest record that is effective for each member is used.
    - The order of strictness is revoked > denied > unresolved > granted. A record at the same instant goes to the stricter one, so a grant timed with a revocation does not undo it.
    - An expired grant is `expired`.
    - No record at all is `no_record`.
+   - Every member of the group needs a valid grant recorded for it, or, without records of its own, permitted parents. Otherwise the group is `member_not_covered`. A merge can therefore only tighten rights. A grant recorded on the merged group covers every member it has at that time.
 4. **Parents.** A derived item never exceeds any parent, recursively (`parent_not_permitted`). A child with parents and no records of its own inherits their permission. A child with its own records also needs its own valid grant.
 5. Otherwise, a valid grant permits, and anything else is denied.
 
@@ -65,7 +66,7 @@ Executing the plan (purging indexes, rebuilding retrieval sets, removing trainin
 - its `valid_from` is strictly after the latest revocation of that use on the item's merged group (otherwise `regrant_not_after_revocation`). History before the revocation is never rewritten.
 - it cites a licence reference that was not granted for that use before the revocation (otherwise `licence_ref_revoked`). The revoked licence cannot simply be re-recorded.
 
-Both checks run across the merged group, so going through an alias changes nothing. The re-grant is an ordinary logged record.
+Both checks run across the merged group, so going through an alias changes nothing. A re-grant lifts a revocation for the members it covers, including when the revocation was recorded on another member before a merge. A separate denial on a member still applies, and so does a denial of the group for the side that was not re-granted, also when the two are merged again. The re-grant is an ordinary logged record.
 
 ## Crosswalk splits
 

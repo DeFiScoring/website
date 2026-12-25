@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   EVIDENCE_TAXONOMY_VERSION, EVIDENCE_TYPES, TYPE_NAMES, CALL_SITES, COMMON_REQUIRED, COMMON_OPTIONAL,
-  validateEnvelope, independent, containsCredential, safeLocator,
+  validateEnvelope, independent, containsCredential, containsSecretValue, safeLocator,
 } from "../worker/lib/evidence.js";
 import { fieldPermitted, CHANNELS, PERMIT_REASON, REDISTRIBUTION_CLASSES } from "../worker/lib/licence-class.js";
 import { callSitesInSource, scanCallSites } from "../scripts/outbound-call-sites.mjs";
@@ -194,6 +194,20 @@ const TOKENS = {
 for (const [k, v] of Object.entries(TOKENS)) check(`containsCredential detects a bare ${k}`, containsCredential(v), v);
 check("a secret-named JSON field holding 0x-hex or <redacted> is not a credential",
   !containsCredential(JSON.stringify({ privateKey: "0x" + "ab".repeat(32) })) && !containsCredential(JSON.stringify({ apiKey: "<redacted>" })));
+/* ---------- evidence type beside a served `source` (#194) ---------- */
+{
+  const { evidenceTypeOf, LABELLED_SOURCES, NFT_FLOOR_TYPE } = await import("../worker/lib/evidence-labels.js");
+  const all = Object.entries(LABELLED_SOURCES).flatMap(([k, list]) => list.map((x) => evidenceTypeOf(k, x)));
+  check("every served label is a type of the taxonomy", all.length > 0 && [...all, NFT_FLOOR_TYPE].every((t) => TYPE_NAMES.includes(t)), all);
+  check("an unknown, missing or inherited source name has no type", ["new-vendor", null, undefined, "", "constructor", "identity"].every((x) => evidenceTypeOf("token", x) === null));
+  let threw = false; try { evidenceTypeOf("nope", "alchemy"); } catch { threw = true; }
+  check("an unknown kind is an error, not a null", threw);
+  // A provider tier added without a label would be served as null.
+  const src = (f) => fs.readFileSync(new URL(`../worker/lib/${f}`, import.meta.url), "utf8");
+  const named = (f) => [...new Set([...src(f).matchAll(/^\s*source:\s*'([a-z_]+)'/gm)].map((x) => x[1]))].sort();
+  check("every source name the NFT and token readers write has a label",
+    named("nft.js").length === 3 && named("nft.js").every((x) => evidenceTypeOf("nft", x)) && named("providers.js").length === 3 && named("providers.js").every((x) => evidenceTypeOf("token", x)), [named("nft.js"), named("providers.js")]);
+}
 /* ---------- a path key inside other text (#1352) ---------- */
 {
   const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
@@ -214,6 +228,81 @@ check("a secret-named JSON field holding 0x-hex or <redacted> is not a credentia
   }
   check("containsCredential does not flag a short or already masked /v2/ or /v3/ segment in a text",
     ["/v2/api", "/v3/simple/price", "/v2/<key>", "/v3/<redacted>"].every((p) => !containsCredential(JSON.stringify({ url: `https://node.example.invalid${p}?a=1` }))));
+}
+/* ---------- boundaries found by an independent check (#1352) ---------- */
+{
+  const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join(""), A = "0x" + "1a".repeat(20), H = "https://node.example.invalid";
+  const HOLDS = {
+    "a path key after a double slash": `${H}/v2//${K}`, "a token in a URL fragment": `${H}/cb#access_token=${K}`,
+    "a header kept as a pair": JSON.stringify(["x-api-key", K]), "a key field holding a list": JSON.stringify({ apiKey: [K] }),
+    "a setting as NAME=value": `ALCHEMY_API_KEY=${K}`, "a setting as name: value": `api_key: ${K}`,
+  };
+  for (const [what, t] of Object.entries(HOLDS)) check(`containsCredential detects ${what}, also inside JSON`, containsCredential(t) && containsCredential(JSON.stringify({ m: t })), t);
+  const PROSE = ["The api key is missing.", "api_key: required", "password: see the runbook-for-operators", JSON.stringify(["password", "username"]), `api_key: ${A}`,
+    JSON.stringify(["x-api-key", A]), `${H}/v2//${A}`, `${H}/page#token-list`, JSON.stringify({ apiKey: ["<redacted>"] })];
+  check("prose about keys, field names, addresses and redacted values are not credentials", PROSE.every((t) => !containsCredential(t)), PROSE.filter((t) => containsCredential(t)));
+
+  const known = ["ab+Cd", "9_known=="].join("/");
+  const enc = [known, encodeURIComponent(known), encodeURIComponent(encodeURIComponent(known)), JSON.stringify({ m: known }).replaceAll("/", "\\/"), JSON.stringify(JSON.stringify({ m: known }))];
+  check("containsSecretValue finds a known value as written and encoded", enc.every((t) => containsSecretValue(`x ${t} y`, [known])), enc);
+  check("containsSecretValue ignores short, missing and absent values", !containsSecretValue("abc", ["abc"]) && !containsSecretValue("abc", undefined) && !containsSecretValue("abc", [null, ""]) && !containsSecretValue("other", [known]) && !containsSecretValue(null, [known]));
+
+  const urls = [`/v2/${K}`, `/v2/${K}.json`, `/v2//${K}`, `/v3/%53${K.slice(1)}`, `/nft/v3/${K}/getNFTs`, `/v2/${K}/x/v2/${K}`, `/x?clientSecret=${K}`, `/x?passwd=${K}`, `/x?api_key=${K}`, `/x?accessToken=${K}`];
+  const leaked = urls.filter((u) => safeLocator("GET", H + u).includes(K.slice(1)));
+  check("safeLocator keeps no key in any path or parameter form", leaked.length === 0, leaked);
+  check("safeLocator still tells two addresses, two pages and two files apart",
+    safeLocator("GET", `${H}/v2/${A}?page=1`) === `GET node.example.invalid/v2/${A}?page=1` && safeLocator("GET", `${H}/v2/${A}`) !== safeLocator("GET", `${H}/v2/0x${"2b".repeat(20)}`)
+    && safeLocator("GET", `${H}/x?monkey=1`) === "GET node.example.invalid/x?monkey=1");
+}
+/* ---------- the same credentials under one or more layers of encoding (#1352) ---------- */
+{
+  const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
+  const A = "0x" + "1a".repeat(20);
+  const H = "https://node.example.invalid";
+  const j = (v) => JSON.stringify(v);
+  const each = (t, ch, to) => t.replaceAll(ch, to);
+  const ENC = {
+    "as written": (t) => t,
+    "JSON in JSON": (t) => j({ m: j({ m: t }) }),
+    "JSON in JSON in JSON": (t) => j({ m: j({ m: j({ m: t }) }) }),
+    "nested JSON with escaped slashes": (t) => j({ m: each(j({ m: t }), "/", "\\/") }),
+    "\\u0026 and \\u003d escapes": (t) => each(each(j({ m: t }), "&", "\\u0026"), "=", "\\u003d"),
+    "\\u002F escapes": (t) => each(j({ m: t }), "/", "\\u002F"),
+    "percent-encoding": (t) => `${H}/redirect?to=${encodeURIComponent(t)}`,
+    "double percent-encoding": (t) => `${H}/redirect?to=${encodeURIComponent(encodeURIComponent(t))}`,
+    "HTML entities": (t) => each(each(t, "&", "&amp;"), "/", "&#x2F;"),
+  };
+  const SECRET = {
+    "a path key": `${H}/v2/${K}`,
+    "a path key before a sub-path": `${H}/v3/${K}/getNFTs?owner=${A}`,
+    "a first query parameter": `${H}/api?apikey=${K}`,
+    "a later query parameter": `${H}/api?module=account&apikey=${K}`,
+    "a user:password URL": `https://user:${K}@node.example.invalid/x`,
+    "a secret-named JSON field": j({ api_key: K }),
+    "a secret-named single-quoted field": `{'apiKey': '${K}'}`,
+    "an Authorization field": j({ Authorization: `Basic ${K}` }),
+  };
+  for (const [what, t] of Object.entries(SECRET)) {
+    const missed = Object.entries(ENC).filter(([, f]) => !containsCredential(f(t))).map(([n]) => n);
+    check(`containsCredential detects ${what} under every encoding`, missed.length === 0, missed);
+  }
+  const PLAIN = {
+    "an address after /v2/": `${H}/v2/${A}?a=1&b=2`,
+    "an ordinary URL": `${H}/api?module=account&address=${A}`,
+    "a masked key": `${H}/v2/<key>?x=1`,
+    "an address in a token field": j({ token: A, token_symbol: "USDC" }),
+    "a Windows path and a percentage": "C:\\new\\table is 50%25 full",
+  };
+  for (const [what, t] of Object.entries(PLAIN)) {
+    const flagged = Object.entries(ENC).filter(([, f]) => containsCredential(f(t))).map(([n]) => n);
+    check(`containsCredential does not flag ${what} under any encoding`, flagged.length === 0, flagged);
+  }
+  check("a header after an escaped line break is detected", containsCredential(j({ dump: `GET /x\r\nBearer ${K}` })) && containsCredential(j({ dump: `line\nsk_test_${"a1".repeat(10)}` })));
+  // Bodies can be large. Quadratic matching on 1 MB would take minutes.
+  const t0 = performance.now();
+  for (const unit of ["\\", "%25", "'", "&amp;", "\\u0026", "?a", '"a']) containsCredential(unit.repeat(Math.ceil(1e6 / unit.length)));
+  const ms = performance.now() - t0;
+  check("1 MB of repeated escape characters is scanned in linear time", ms < 10_000, Math.round(ms));
 }
 check("ordinary field names that contain 'key' or 'token' are not flagged",
   !containsCredential(JSON.stringify({ token: "0x" + "fe".repeat(20), token_symbol: "USDC", keyword: "lending", monkey: "abcdefgh" })));

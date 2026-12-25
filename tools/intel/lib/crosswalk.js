@@ -37,7 +37,7 @@ export const REJECTIONS = Object.freeze([
   'invalid_kind', 'invalid_field', 'invalid_digest', 'invalid_time',
   'unknown_candidate', 'already_decided', 'reviewer_is_proposer', 'reviewer_not_authorized',
   'invalid_decision', 'kind_mismatch', 'merge_cycle', 'missing_reason',
-  'merge_not_active', 'already_split', 'reviewer_is_merge_reviewer',
+  'merge_not_active', 'already_split', 'reviewer_is_merge_reviewer', 'distinct_conflict', 'already_merged',
 ]);
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -200,7 +200,11 @@ function openCandidate(store, { kind, a, b, reason, proposed_by, at, alias = nul
   const [x, y] = [a, b].sort();
   const key = { a: x, b: y, reason, kind, alias };
   let id = candidateIdFor(key);
-  while (store.split_merges.has(id)) id = candidateIdFor({ ...key, after: id });
+  // A split merge can be asked again. So can a pinned name that is seen on the losing source
+  // again: without a new candidate the name would be ambiguous with nothing left to decide.
+  const askAgain = (x) => store.split_merges.has(x)
+    || (reason === 'agent_ref_moved' && store.candidates.get(x)?.decision?.decision === 'alias');
+  while (askAgain(id)) id = candidateIdFor({ ...key, after: id });
   if (after_split && store.candidates.get(id)?.status === 'decided') id = candidateIdFor({ ...key, after: after_split });
   if (store.candidates.has(id)) return id; // the same pending question is asked once
   apply(store, { type: 'candidate_opened', candidate_id: id, kind, a: x, b: y, reason, alias, proposed_by, at });
@@ -290,15 +294,31 @@ export function decide(store, { candidate_id, decision, reviewer, reason, at, su
     // Merge the current finals so the merge graph stays a forest: no cycles, no overwritten edges.
     const into = follow(store, survivor)[0]; const from = follow(store, merged)[0];
     if (into === from) return { ok: false, rejection: { code: 'merge_cycle' } };
+    const conflicts = distinctConflicts(store, c, into, from);
+    if (conflicts.length) return { ok: false, rejection: { code: 'distinct_conflict', candidates: conflicts } };
     Object.assign(ev, { survivor, merged: from, into });
   } else if (decision === 'alias') {
     // Without an alias of its own, a candidate can only pin a name that already means one of its two sides.
     if (!c.alias && !(store.aliases.get(alias) || []).some((id) => [c.a, c.b].some((side) => follow(store, side)[0] === follow(store, id)[0]))) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     if (![c.a, c.b].includes(survivor) || !alias || (c.alias && alias !== c.alias) || !store.aliases.has(alias)) return { ok: false, rejection: { code: 'invalid_decision', field: 'alias' } };
     Object.assign(ev, { survivor, alias });
+  } else if (follow(store, c.a)[0] === follow(store, c.b)[0]) {
+    // The two are one item through others. Calling them distinct would change nothing; split first.
+    return { ok: false, rejection: { code: 'already_merged' } };
   }
   apply(store, ev);
   return { ok: true, candidate_id, decision };
+}
+
+/* `distinct` decisions this merge would undo without anyone deciding so. A merge joins whole
+ * groups, so A and B can become one through C. Only a candidate that names the same pair can
+ * overrule the decision about that pair. */
+function distinctConflicts(store, c, into, from) {
+  return [...store.candidates.values()].filter((d) => {
+    if (d.decision?.decision !== 'distinct' || (d.a === c.a && d.b === c.b)) return false;
+    const x = follow(store, d.a)[0]; const y = follow(store, d.b)[0];
+    return (x === into && y === from) || (x === from && y === into);
+  }).map((d) => d.candidate_id).sort();
 }
 
 function splitMerge(store, c, { reviewer, reason, at }) {
@@ -325,7 +345,11 @@ function splitMerge(store, c, { reviewer, reason, at }) {
     }
     if (options.size > 1 || pendingAlias(store, alias).length) pending_aliases.push(alias);
   }
-  return { ok: true, candidate_id, decision: 'split', candidates, recheck: { canonical_ids, aliases, pending_aliases } };
+  // Merges whose own two items are no longer one item: what they joined to the group now rests on
+  // no reviewed link. A reviewer should split these too.
+  const unsupported_merges = [...store.merge_candidates].map(([, id]) => store.candidates.get(id))
+    .filter((m) => m && [m.a, m.b].some((id) => affected.has(id)) && follow(store, m.a)[0] !== follow(store, m.b)[0]).map((m) => m.candidate_id).sort();
+  return { ok: true, candidate_id, decision: 'split', candidates, recheck: { canonical_ids, aliases, pending_aliases, unsupported_merges } };
 }
 
 function pendingAlias(store, alias) {

@@ -27,7 +27,7 @@
 //   d1ReleaseRow(envelope)              -> ei_releases row (INT-019)
 
 import { canonicalJson } from "./crosswalk.js";
-import { admissionRecord, verifyAudit } from "./admission.mjs";
+import { admissionRecord, replay, verifyAudit } from "./admission.mjs";
 
 export const RELEASE_SCHEMA = "intel.release-manifest.v1";
 export const RELEASE_VERSION = 1;
@@ -138,6 +138,9 @@ export async function buildManifest(input, deps = {}) {
   const audit = verifyAudit(input.admission.log);
   if (!audit.ok) return fail("admission-log-invalid", { detail: audit.problems.slice(0, 5) });
 
+  // The state comes from the verified log. The item map beside it is not covered by the hash chain.
+  const admission = replay(input.admission.log);
+
   const uses = Array.isArray(deps.releaseUses) && deps.releaseUses.length ? [...deps.releaseUses] : [...DEFAULT_RELEASE_USES];
   const requireGate = deps.requireReviewerGate !== false;
   const entries = [];
@@ -149,7 +152,7 @@ export async function buildManifest(input, deps = {}) {
     if (!item_id || !MEDIA.test(want.media_type ?? "")) { ex("unknown-item"); continue; }
     if (seen.has(item_id)) { ex("duplicate-item"); continue; }
     seen.add(item_id);
-    const rec = admissionRecord(input.admission, item_id);
+    const rec = admissionRecord(admission, item_id);
     if (!rec) { ex("unknown-item"); continue; }
     if (rec.state !== "admitted") { ex("not-admitted"); continue; }
     const approval = input.admission.log.filter((e) => e.item_id === item_id && e.command === "approve" && e.outcome === "applied").at(-1);
@@ -236,7 +239,8 @@ export async function verifyRelease(envelope, opts = {}) {
     if (!isObj(s) || s.alg !== SIGNATURE_ALG || typeof s.key_id !== "string") return no("malformed-envelope", "signature");
     const k = Object.hasOwn(keys, s.key_id) ? keys[s.key_id] : null;
     if (!k) return no("untrusted-key", s.key_id.slice(0, 64));
-    if (k.revoked_at && Date.parse(k.revoked_at) <= Date.parse(m.created_at)) return no("key-revoked", s.key_id);
+    // Compared with now, not created_at: whoever holds a stolen key chooses created_at.
+    if (k.revoked_at != null && !(Date.parse(k.revoked_at) > now)) return no("key-revoked", s.key_id);
     const sig = unb64u(s.sig);
     let ok = false;
     try { ok = sig !== null && (await crypto.subtle.verify({ name: SIGNATURE_ALG }, k.publicKey, sig, canonicalBytes(m))); } catch { ok = false; }

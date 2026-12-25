@@ -5,6 +5,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { migrationsWithout } from "./lib/migrations-without.mjs";
 import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels, LEGACY_MODELS } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
@@ -13,6 +14,7 @@ import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, publishCohort, getSnapshot } from "../worker/lib/snapshot.js";
 import { reviewChange, runShadow, startCanary, checkGuardrails, canaryObservations, canaryPlan, promote, rollback } from "../worker/lib/model-change.js";
 import { modelPeriods, coverageRows, revisionRecords, recordRevisionKind, versionsWithoutPeriod, historyPayload, historyRouteBody, payloadShapeProblems, REVISION_KINDS, HISTORY_ROUTES } from "../worker/lib/model-history.js";
+import { handleV1 } from "../worker/handlers/v1/index.js";
 import { recordVersionReview, PENDING } from "../worker/lib/model-monitoring.js";
 import { SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 import fs from "node:fs";
@@ -85,7 +87,7 @@ const failed = await publishCohort(db, { cohort_id: COHORT, as_of: T(2, 12), pub
   await recordFeature(db, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
 }
 const REASON_TEXT = "feed_b restated its 1 Dec price for stable-06";
-const rev = await job(asOf0, { revision_of: s0.snapshot_id, revision_reason: REASON_TEXT, published_at: T(2, 18) });
+const rev = await job(asOf0, { revision_of: s0.snapshot_id, revision_reason: REASON_TEXT, published_at: T(2, 18), revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
 
 // v2: band floor change, reviewed, shadowed, canaried, promoted on day 4, rolled back on day 5
 const P2 = { ...PARAMS, bands: PARAMS.bands.map((b) => (b.key === "high" ? { ...b, floor: 55 } : { ...b })) };
@@ -112,7 +114,9 @@ const tables = ["model_versions", "model_transitions", "model_promotions", "risk
 const before = tables.map(count);
 const periods = await modelPeriods(db, { family_id: FAM, class_label: CLASS });
 const coverage = await coverageRows(db, { cohort_id: COHORT, chain: CHAIN });
-const revisions = await revisionRecords(db, { cohort_id: COHORT });
+// The records as they read where 0050 is not applied, so no reason code is stored.
+const without0050 = { prepare: (q) => { if (/risk_snapshot_revision_kinds/.test(q)) throw new Error("no such table: risk_snapshot_revision_kinds"); return db.prepare(q); } };
+const revisions = await revisionRecords(without0050, { cohort_id: COHORT });
 check("the adapter writes nothing", JSON.stringify(tables.map(count)) === JSON.stringify(before));
 
 const shape = periods.map((p) => [p.version, p.status, p.effective_from, p.effective_to]);
@@ -167,19 +171,32 @@ check("the rendering is deterministic", renderHistory({ periods, coverage, revis
 
 // ── #252 residual gaps: revision kinds, report links, canonical payload ─────
 check("REVISION_KINDS are S10's REVISION_REASONS", JSON.stringify(REVISION_KINDS) === JSON.stringify(REVISION_REASONS));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/model-history/proposed-revision-kinds.sql"), "utf8"));
 const hashesBefore = JSON.stringify(db.db.prepare("SELECT snapshot_id, content_hash FROM risk_snapshots ORDER BY snapshot_id").all());
+check("publishing the revision stored its kind and role with it", JSON.stringify(db.db.prepare("SELECT revision_kind, actor_role, recorded_at FROM risk_snapshot_revision_kinds WHERE snapshot_id = ?").get(rev.snapshot_id)) ===
+  JSON.stringify({ revision_kind: "data_correction", actor_role: "data_steward", recorded_at: T(2, 18) }));
+{
+  // Refused before anything is written: no kind, an unknown kind, no role, a rollback naming an active version.
+  const n = count("risk_snapshots"), codes = [];
+  for (const revision of [undefined, { revision_kind: "typo", actor_role: "data_steward" }, { revision_kind: "data_correction" }, { revision_kind: "model_rollback", actor_role: "model_owner", rolled_back_version_id: v1 }]) {
+    try { await job(asOf1, { revision_of: s1.snapshot_id, revision_reason: "x", published_at: T(6), revision }); codes.push(null); } catch (x) { codes.push(x.code); }
+  }
+  check("a revision without a valid reason code is not published", JSON.stringify(codes) === JSON.stringify(["revision_kind_required", "unknown_revision_kind", "actor_role_required", "rollback_needs_a_rolled_back_version"]) && count("risk_snapshots") === n, codes);
+}
+// A revision from before 0050 has no kind: taken away here, behind the append-only guard, then recorded afterwards.
+db.db.exec("DROP TRIGGER risk_snapshot_revision_kinds_no_delete; DELETE FROM risk_snapshot_revision_kinds");
 check("with the table present but no kind recorded, the gap is unchanged (no code guessed)", (await revisionRecords(db, { cohort_id: COHORT })).every((r) => r.reason === null && r.reason_status === "not_recorded"));
 await recordRevisionKind(db, { snapshot_id: rev.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(2, 19) });
 // The rollback, as a revision: the day-4 snapshot (served by v2) republished under the restored v1.
 const ROLLBACK_TEXT = "1.1.0 withdrawn by rollback; 5 Dec republished under 1.0.0";
-const rb = await job(asOf4, { revision_of: s4.snapshot_id, revision_reason: ROLLBACK_TEXT, published_at: T(5, 18) });
-await recordRevisionKind(db, { snapshot_id: rb.snapshot_id, revision_kind: "model_rollback", rolled_back_version_id: v2, actor_role: "model_owner", at: T(5, 19) });
+const rb = await job(asOf4, { revision_of: s4.snapshot_id, revision_reason: ROLLBACK_TEXT, published_at: T(5, 18),
+  revision: { revision_kind: "model_rollback", rolled_back_version_id: v2, actor_role: "model_owner" } });
 {
-  let e1 = null, e2 = null, e3 = null;
+  let e1 = null, e2 = null, e3 = null, e3b = null;
   try { await recordRevisionKind(db, { snapshot_id: s1.snapshot_id, revision_kind: "data_correction", actor_role: "data_steward", at: T(6) }); } catch (x) { e1 = x.code; }
   try { db.db.prepare("INSERT INTO risk_snapshot_revision_kinds VALUES (?, 'data_correction', NULL, 'data_steward', ?)").run(s1.snapshot_id, T(6)); } catch (x) { e2 = x.message; }
   try { db.db.exec("UPDATE risk_snapshot_revision_kinds SET revision_kind = 'source_restatement'"); } catch (x) { e3 = x.message; }
+  try { db.db.exec("INSERT OR REPLACE INTO risk_snapshot_revision_kinds SELECT snapshot_id, 'source_restatement', NULL, actor_role, recorded_at FROM risk_snapshot_revision_kinds"); } catch (x) { e3b = x.message; }
+  check("INSERT OR REPLACE cannot change the recorded kind of a revision", /append-only/.test(String(e3b)), e3b);
   check("a kind is refused on a snapshot that is not a revision (library and schema), and kinds are append-only",
     e1 === "not_a_published_revision" && /only a published revision/.test(String(e2)) && /append-only/.test(String(e3)), [e1, e2, e3]);
   let e4 = null;
@@ -250,6 +267,45 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
   check("the fixture passes the shape check", payloadShapeProblems(fixed).length === 0);
 }
 
+// ── the routes serve the same records, page by page (#252) ────────────────────
+{
+  const env = { HEALTH_DB: db }, at = Date.parse(T(6));
+  const get = async (u, e = env, method = "GET") => {
+    const res = await handleV1(new Request("https://defiscoring.test" + u, { method }), e, { now: () => at });
+    return { status: res.status, cache: res.headers.get("cache-control"), body: await res.json() };
+  };
+  const walk = async (u, key) => {
+    const pages = []; let url = u;
+    while (url && pages.length < 20) { const r = await get(url); pages.push(r.body); url = r.body.links.next; }
+    return { pages, records: pages.toReversed().flatMap((p) => p.data[key]) };
+  };
+  const mh = await get(`/api/v1/models/history?family=${FAM}`);
+  check("GET /api/v1/models/history: the payload's registry periods, without a report link",
+    mh.status === 200 && mh.body.status === "populated" && mh.body.data.recording_started === "2026-12-01" &&
+    JSON.stringify(mh.body.data.model_history) === JSON.stringify(reg.map((p) => ({ ...p, validation_report: null }))), mh.body);
+  check("GET /api/v1/models/history: the rolled-back version keeps its closed period", mh.body.data.model_history.some((p) => p.version_id === v2 && p.status === "rolled_back" && p.effective_to));
+  const all = payload.coverage_history.map((r) => ({ ...r, chain: "*" }));
+  const one = await get(`/api/v1/coverage/history?cohort=${COHORT}`), cw = await walk(`/api/v1/coverage/history?cohort=${COHORT}&limit=1`, "coverage_history");
+  check("GET /api/v1/coverage/history: the payload's rows, and no next page when all fit", JSON.stringify(one.body.data.coverage_history) === JSON.stringify(all) && one.body.links.next === null, one.body);
+  check("coverage pages of one date join to the same rows (the failed date still names the last complete one) and end exactly",
+    cw.pages.length === all.length && JSON.stringify(cw.records) === JSON.stringify(all) && cw.pages.every((p) => p.data.recording_started === "2026-12-01"), cw.pages.length);
+  const nRev = new Set(payload.revisions.map((r) => r.snapshot_id)).size;
+  const rw = await walk(`/api/v1/revisions?cohort=${COHORT}&limit=1`, "revisions"), r1 = await get(`/api/v1/revisions?cohort=${COHORT}`);
+  check("GET /api/v1/revisions: the payload's records, whole and one revision per page",
+    nRev > 1 && rw.pages.length === nRev && JSON.stringify(rw.records) === JSON.stringify(payload.revisions) && JSON.stringify(r1.body.data.revisions) === JSON.stringify(payload.revisions), [nRev, rw.pages.length]);
+  for (const [u, code] of [["/api/v1/models/history", "invalid_parameter"], ["/api/v1/coverage/history?cohort=A%27", "invalid_parameter"],
+    [`/api/v1/coverage/history?cohort=${COHORT}&limit=32`, "invalid_parameter"], [`/api/v1/coverage/history?cohort=${COHORT}&limit=0`, "invalid_parameter"],
+    [`/api/v1/coverage/history?cohort=${COHORT}&before=yesterday`, "invalid_parameter"], [`/api/v1/revisions?cohort=${COHORT}&before=${"0".repeat(64)}`, "invalid_parameter"]]) {
+    const r = await get(u);
+    check(`refused with ${code}: ${u.slice(0, 80)}`, r.status === 400 && r.body.data.error.code === code, r.body);
+  }
+  const none = await get("/api/v1/revisions?cohort=no-such-cohort");
+  check("a cohort with nothing recorded answers none-yet with an empty list", none.status === 200 && none.body.status === "none-yet" && none.body.data.revisions.length === 0 && none.body.data.recording_started === null, none.body);
+  const down = await get(`/api/v1/revisions?cohort=${COHORT}`, {});
+  check("without a database the answer is 503 and not stored, never an empty history", down.status === 503 && down.cache === "no-store" && down.body.data.error.code === "registry_unavailable", down);
+  check("a write method is refused", (await get(`/api/v1/coverage/history?cohort=${COHORT}`, env, "POST")).status === 405);
+}
+
 // ── honest gaps ───────────────────────────────────────────────────────────────
 {
   // Legacy families (outside the gate): a retired legacy version never served, so it has no period.
@@ -265,7 +321,8 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
     legacy.some((l) => l.target === "active") && legacy.some((l) => l.target === "retired") &&
     legacy.every((l) => JSON.stringify(l.periods) === JSON.stringify(l.target === "active" ? [["active", "2026-12-01", null]] : [])), legacy);
   // A gap with no active version is reported, not filled.
-  const gdb = new D1(path.join(root, "migrations"));
+  // Rows from before 0046, which lets only the first legacy version skip change control.
+  const gdb = new D1(migrationsWithout(root, "0046_model_transition_guards.sql"));
   const LP = LEGACY_MODELS[0];
   await registerFamily(gdb, { ...LP.family, family_id: "gap-fam" }, T(0));
   const reg = async (version) => (await registerVersion(gdb, { family_id: "gap-fam", version, class_label: "gap", subject_types: LP.subject_types, params: LP.params, author_role: "maintainer" }, T(0))).version_id;

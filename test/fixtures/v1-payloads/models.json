@@ -1,0 +1,146 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/models"
+  },
+  "handler": "handleV1Models",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"2723a53dfee783909278d8fc1e1412d0\""
+  },
+  "body": {
+    "data": [
+      {
+        "version_id": "protocol-safety@legacy-2026",
+        "family_id": "protocol-safety",
+        "version": "legacy-2026",
+        "class_label": "_protocol",
+        "subject_types": [
+          "protocol"
+        ],
+        "quantity": "risk_severity",
+        "state": "active",
+        "params_hash": "9d96610b88945879b03f6a817c4652b72932f9f3279688a415c1a18c42f06ced",
+        "card_ref": "docs/models/cards/legacy/protocol-safety.md",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "legacy": true,
+        "effective": {
+          "from": "2026-10-03T00:00:00.000Z",
+          "until": null
+        }
+      },
+      {
+        "version_id": "rwa-asset-heuristic@browser-2026",
+        "family_id": "rwa-asset-heuristic",
+        "version": "browser-2026",
+        "class_label": "rwa",
+        "subject_types": [
+          "asset"
+        ],
+        "quantity": "risk_severity",
+        "state": "retired",
+        "params_hash": "03ac98b08b61d7f02bbbfaeba8ccf1555b40d09aeaaa94f1ab7a2109e8a3c725",
+        "card_ref": null,
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "legacy": true,
+        "effective": {
+          "from": null,
+          "until": null
+        }
+      },
+      {
+        "version_id": "wallet-credit@2026.11",
+        "family_id": "wallet-credit",
+        "version": "2026.11",
+        "class_label": "_wallet",
+        "subject_types": [
+          "wallet"
+        ],
+        "quantity": "wallet_creditworthiness",
+        "state": "active",
+        "params_hash": "c38944bfc3347b662b7fbda91893d0bfdb828e412a2976beb02436a0bf07e96e",
+        "card_ref": "docs/models/cards/legacy/wallet-credit.md",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "legacy": true,
+        "effective": {
+          "from": "2026-10-03T00:00:00.000Z",
+          "until": null
+        }
+      },
+      {
+        "version_id": "wallet-health-legacy@legacy",
+        "family_id": "wallet-health-legacy",
+        "version": "legacy",
+        "class_label": "_wallet",
+        "subject_types": [
+          "wallet"
+        ],
+        "quantity": "wallet_creditworthiness",
+        "state": "active",
+        "params_hash": "750783300e767b88177fc81b53b6e94b455337639c623e099cbfe818707bb204",
+        "card_ref": "docs/models/cards/legacy/wallet-health-legacy.md",
+        "created_at": "2026-10-03T00:00:00.000Z",
+        "legacy": true,
+        "effective": {
+          "from": "2026-10-03T00:00:00.000Z",
+          "until": null
+        }
+      }
+    ],
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": "1",
+      "methodology_url": "/methodology/models/",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/models",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": [
+      {
+        "card_ref": "\"null\"|\"string\"",
+        "class_label": "string",
+        "created_at": "string",
+        "effective": {
+          "from": "\"null\"|\"string\"",
+          "until": "null"
+        },
+        "family_id": "string",
+        "legacy": "boolean",
+        "params_hash": "string",
+        "quantity": "string",
+        "state": "string",
+        "subject_types": [
+          "string"
+        ],
+        "version": "string",
+        "version_id": "string"
+      }
+    ],
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "string",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}

@@ -90,7 +90,7 @@ function apiStub(signedIn) {
         : json(401, { success: false, error: "unauthorized" });
     }
     if (u.pathname === "/api/wallets") return json(200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
-    if (u.pathname === "/api/health-score") return json(200, { success: true, score: 640, band: "Fair" });
+    if (u.pathname === "/api/wallet-score" && route.request().method() === "GET" && u.searchParams.get("wallet") === WALLET) return json(200, { success: true, scored: true, status: "partial", score: 640, score_band: "fair" });
     return json(200, { success: false, error: "stubbed" });
   };
 }
@@ -220,6 +220,28 @@ async function caseAutoOpen(browser, base, vp) {
   await ctx.close();
 }
 
+// Public reading pages (#108): the audit directory and an article never greet a
+// first-time visitor with the wallet dialog; the dashboard after them still does,
+// and a visitor part way through the steps still resumes.
+async function casePublicAudits(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  for (const route of ["/audits/", "/audits/aave-v3-openzeppelin/"]) {
+    await page.goto(base + route);
+    await page.waitForFunction(() => !!window.DefiOnboarding);
+    await page.waitForTimeout(400); // auto-open follows DefiAuth.init()
+    check(`${vp.name}: ${route} opens with no wallet dialog on a first visit`, !(await isOpen(page)));
+  }
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  check(`${vp.name}: the dashboard after it still opens the dialog`, await isOpen(page));
+  await ctx.close();
+  const mid = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 1 } });
+  await mid.page.goto(base + "/audits/");
+  await waitOpen(mid.page);
+  check(`${vp.name}: a visitor part way through resumes on /audits/`, await isOpen(mid.page));
+  await mid.ctx.close();
+}
+
 async function caseOpenerRestore(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "skipped", step: 1 } });
   await page.goto(base + "/dashboard/");
@@ -267,6 +289,8 @@ async function caseStepChange(browser, base, vp) {
     const el = document.getElementById(d.getAttribute("aria-labelledby"));
     return el && d.contains(el) ? el.textContent.trim() : null;
   });
+  const shown = await page.locator("#ob-score-area").innerText();
+  check(`${vp.name}: step 2 shows the score from GET /api/wallet-score, its shared band name, and that it is incomplete`, /640/.test(shown) && /\bFair\b/.test(shown) && /this score is incomplete/.test(shown), shown);
   check(`${vp.name}: step 2 is still labelled by its heading`, label && /score/i.test(label), `label=${label}`);
   await ctx.close();
 }
@@ -275,16 +299,29 @@ async function caseStepChange(browser, base, vp) {
 // waiting for the page's later scripts. Those scripts are held back here:
 // controls that need them must wait, and closing the dialog cancels the wait.
 async function caseSlowScripts(browser, base, vp) {
-  const held = async (obState, signedIn) => {
+  const held = async (obState, signedIn, route = "/dashboard/") => {
     const { ctx, page } = await newPage(browser, base, vp, { obState, signedIn });
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     let release; const gate = new Promise((r) => { release = r; });
     await ctx.route("**/assets/js/score-bands.js*", async (route) => { await gate; await route.continue(); });
-    await page.goto(base + "/dashboard/", { waitUntil: "commit" });
+    await page.goto(base + route, { waitUntil: "commit" });
     return { ctx, page, errors, release };
   };
   const loading = (page) => page.evaluate(() => document.querySelector("#ob-signin").getAttribute("aria-busy") === "true");
+
+  // The browser applies a #fragment as loading finishes, after the dialog has
+  // opened, and clears focus when the target cannot take it.
+  let h = await held({ status: "new", step: 1 }, false, "/dashboard/#defi-home-grid");
+  await waitOpen(h.page).catch(() => {});
+  const before = (await focusInfo(h.page)).inside && await h.page.evaluate(() => document.readyState !== "complete");
+  h.release();
+  await h.page.waitForFunction(() => document.readyState === "complete", null, { timeout: 10000 }).catch(() => {});
+  await h.page.waitForTimeout(300);
+  const after = await focusInfo(h.page);
+  check(`${vp.name}: focus stays in the dialog when a #fragment is applied after it opens`, before && after.inside,
+    `before=${before} activeElement=${after.tag}`);
+  await h.ctx.close();
 
   let t = await held({ status: "new", step: 1 }, true);
   await waitOpen(t.page).catch(() => {});
@@ -404,6 +441,7 @@ async function caseDrawer(browser, base, vp) {
     for (const vp of VIEWPORTS) {
       console.log(`\n${vp.name}`);
       await caseAutoOpen(browser, base, vp);
+      await casePublicAudits(browser, base, vp);
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);

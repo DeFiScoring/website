@@ -3,7 +3,8 @@
 // Classifies each movement relative to the effective book membership (#844)
 // and keeps three things apart that pool-level data mixes up:
 //   venue legs              every hop a router touched (pool inputs/outputs)
-//   economic transactions   what the member actually gave and received
+//   economic transactions   what the member actually gave and received, net per
+//                           asset over a split route or a refund
 //   external contributions  money entering or leaving the book from outside
 // Nothing is guessed: a movement whose economic purpose is not established is
 // `unresolved`; anything that does not reconcile is quarantined with its reasons.
@@ -13,8 +14,8 @@
 //   purpose?: deposit|withdrawal|repayment, on_behalf_of?, received_amount?,
 //   traced?: boolean (false = trace coverage missing) }
 
-import { dec, str } from './loan-health.js';
-import { hashOf } from './pi-hash.js';
+import { dec, str, strExact } from './loan-health.js';
+import { hashOf, opaqueRef } from './pi-hash.js';
 
 const normalizedTx = (m) => /^0x[0-9a-f]+$/i.test(m.tx_hash) ? m.tx_hash.toLowerCase() : m.tx_hash;
 const key = (m) => `${m.chain}:${normalizedTx(m)}:${m.event_index}`;
@@ -46,7 +47,17 @@ export function movementProblems(m) {
   return p;
 }
 
-export function reconcile({ members, movements, branch }) {
+/**
+ * What arrived, when a token takes a fee on transfer: { got, lost } in exact
+ * units, or null when it does not reconcile. More received than sent is not a
+ * fee, it is unexplained value.
+ */
+function arrival(m) {
+  const sent = dec(m.amount), got = dec(m.received_amount ?? m.amount);
+  return sent === null || got === null || got < 0n || got > sent ? null : { got, lost: sent - got };
+}
+
+export function reconcile({ members, movements, branch, include_account_attribution = false }) {
   // Membership is matched case-insensitively: a checksummed address is the same wallet.
   const book = new Set([...members].map((a) => String(a).toLowerCase()));
   const inBook = (a) => book.has(String(a).toLowerCase());
@@ -94,7 +105,11 @@ export function reconcile({ members, movements, branch }) {
       if (Array.isArray(m.route_candidates) && m.route_candidates.length > 1) { out.quarantine.push({ ref: k, reason: `ambiguous route: ${m.route_candidates.length} viable routes` }); blockRoute(m); continue; }
       out.legs.push({ ref: k, route_id: m.route_id, from: m.from, to: m.to, asset_id: m.asset_id, amount: m.amount });
       if (!routes.has(m.route_id)) routes.set(m.route_id, []);
-      routes.get(m.route_id).push(m);
+      // The member received what arrived, not what the pool sent.
+      if (m.received_amount != null && inBook(m.to)) {
+        if (!arrival(m)) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); blockRoute(m); }
+        routes.get(m.route_id).push({ ...m, amount: m.received_amount });
+      } else routes.get(m.route_id).push(m);
       continue;
     }
     const f = inBook(m.from), t = inBook(m.to);
@@ -106,21 +121,27 @@ export function reconcile({ members, movements, branch }) {
       continue;
     }
     if (m.on_behalf_of && inBook(m.on_behalf_of) && !f) {
-      // A third party repaid a member's debt: an external contribution to the book, labelled as such.
-      out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'delegated_repayment' });
+      // A third party repaid a member's debt, or supplied for a member: an external contribution of what arrived.
+      const sent = dec(m.amount), got = dec(m.received_amount ?? m.amount);
+      if (got === null || got < 0n || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.received_amount ?? m.amount, kind: m.purpose === 'deposit' ? 'external_deposit' : 'delegated_repayment' });
       continue;
     }
     if (f && t) {
       const recv = m.received_amount ?? m.amount;
-      const sent = dec(m.amount), got = dec(recv);
-      // More received than sent is not a fee: it is unexplained value, quarantined.
-      if (sent === null || got === null || got < 0n || got > sent) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
-      const lost = sent - got;
+      const a = arrival(m);
+      if (!a) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
       out.internal.push({ ref: k, asset_id: m.asset_id, amount: m.amount, received: recv });
-      if (lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: str(lost, 2), kind: 'fee_on_transfer' });
+      if (a.lost > 0n) out.costs.push({ ref: k, asset_id: m.asset_id, amount: strExact(a.lost), kind: 'fee_on_transfer' });
       continue;
     }
-    if (!f && t && m.purpose === 'deposit') { out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.amount, kind: 'external_deposit' }); continue; }
+    if (!f && t && m.purpose === 'deposit') {
+      // The book gained what arrived. A fee taken on the way in was the sender's cost.
+      const a = arrival(m);
+      if (!a) { out.quarantine.push({ ref: k, reason: 'received amount does not reconcile with amount sent' }); continue; }
+      out.contributions.push({ ref: k, asset_id: m.asset_id, amount: m.received_amount ?? m.amount, kind: 'external_deposit', ...(a.lost > 0n ? { sent: m.amount } : {}) });
+      continue;
+    }
     if (f && !t && m.purpose === 'withdrawal') { out.withdrawals.push({ ref: k, asset_id: m.asset_id, amount: m.amount }); continue; }
     out.unresolved.push({ ref: k, direction: f ? 'out' : t ? 'in' : 'none', asset_id: m.asset_id, amount: m.amount, reason: 'economic purpose not established' });
   }
@@ -137,10 +158,32 @@ export function reconcile({ members, movements, branch }) {
     }
     const userIn = legs.filter((l) => inBook(l.from));
     const userOut = legs.filter((l) => inBook(l.to));
-    if (userIn.length !== 1 || userOut.length !== 1) { out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs`, evidence: legs.map(key) }); continue; }
+    // Net per asset over the member's own legs, exact: a split route adds up
+    // and a refund of unspent input comes off what was given. A swap has one
+    // asset out and one in. Anything else is not guessed.
+    const net = new Map();
+    for (const l of userIn) net.set(l.asset_id, (net.get(l.asset_id) ?? 0n) - dec(l.amount));
+    for (const l of userOut) net.set(l.asset_id, (net.get(l.asset_id) ?? 0n) + dec(l.amount));
+    const gave = [...net].filter(([, v]) => v < 0n), received = [...net].filter(([, v]) => v > 0n);
+    if (gave.length !== 1 || received.length !== 1) {
+      out.quarantine.push({ ref: route_id, reason: `route has ${userIn.length} member inputs and ${userOut.length} member outputs, a net ${gave.length} assets given and ${received.length} received`, evidence });
+      continue;
+    }
+    // One leg keeps the digits it was reported with.
+    const side = ([asset_id, v]) => {
+      const own = [...userIn, ...userOut].filter((l) => l.asset_id === asset_id);
+      return { asset_id, amount: own.length === 1 ? own[0].amount : strExact(v < 0n ? -v : v) };
+    };
+    // The one wallet behind a side, or null when several moved that asset: the first is not credited for all.
+    const walletOf = (asset_id) => {
+      const refs = new Set([...userIn.map((l) => [l, l.from]), ...userOut.map((l) => [l, l.to])].filter(([l]) => l.asset_id === asset_id)
+        .map(([l, a]) => opaqueRef('acct', `${l.chain}:${String(a).toLowerCase()}`)));
+      return refs.size === 1 ? [...refs][0] : null;
+    };
     const poolInputs = legs.filter((l) => !inBook(l.to) && l.asset_id).reduce((s, l) => s + (dec(l.amount) ?? 0n), 0n);
     out.economic.push({
-      route_id, kind: 'swap', gave: { asset_id: userIn[0].asset_id, amount: userIn[0].amount }, received: { asset_id: userOut[0].asset_id, amount: userOut[0].amount },
+      route_id, kind: 'swap', gave: side(gave[0]), received: side(received[0]),
+      ...(include_account_attribution ? { accounts: { gave: walletOf(gave[0][0]), received: walletOf(received[0][0]) } } : {}),
       hops: legs.length, pool_leg_inputs_total: str(poolInputs, 2), note: 'pool-leg totals are venue activity, not member volume',
       // Source evidence (#852): every receipt the transaction was derived from, in event order.
       evidence: legs.slice().sort((x, y) => x.event_index - y.event_index).map(key),

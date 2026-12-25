@@ -10,8 +10,11 @@
 #                   saying so; the grouping makes the distinction legible
 #                   before a reader clicks, not only after.
 #   Research        the public asset index. Needs no wallet or account, so it
-#                   comes first. Its item carries `flag: research_entry` and
-#                   renders only when _config.yml sets that flag (#136).
+#                   comes first. Every item carries `flag: research_entry` and
+#                   renders only when _config.yml sets that flag (#136, #536).
+#                   Pages that need a subject (an asset, a portfolio, an
+#                   incident) are not listed: docs/navigation-map.md says how
+#                   each is reached.
 #   Reference       the audit directory.
 #   Account         settings, plan, privacy, and reporting a problem.
 #
@@ -34,6 +37,10 @@ groups:
     default_open: true
     items:
       - { id: assets, label: Asset index, path: /research/, icon: list-ordered, flag: research_entry, match: research }
+      - { id: research-changelog, label: Changelog, path: /research/changelog/, icon: history, flag: research_entry, match: research-changelog }
+      - { id: research-watchlists, label: Asset watchlists, path: /research/watchlists/, icon: eye, flag: research_entry, match: research-watchlists }
+      - { id: research-views, label: Saved views, path: /research/views/, icon: bookmark, flag: research_entry, match: research-views }
+      - { id: research-verify, label: Verify a report, path: /research/review/verify/, icon: badge-check, flag: research_entry, match: research-verify }
 
   - id: scoring
     label: Wallet Scoring
@@ -43,6 +50,7 @@ groups:
       - { id: dashboard, label: Dashboard,        path: /dashboard/,           icon: layout-dashboard, match: home }
       - { id: score,     label: My Score,         path: /dashboard/score/,     icon: trending-up,      match: score }
       - { id: portfolio, label: Portfolio Heatmap,path: /dashboard/portfolio/, icon: grid-2x2,         match: portfolio }
+      - { id: portfolios, label: Portfolios,      path: /dashboard/portfolios/, icon: briefcase,       flag: portfolios_page, match: portfolios }
       - { id: alerts,    label: Alerts,           path: /dashboard/alerts/,    icon: bell,             match: alerts }
       - { id: watchlist, label: Watched Wallets,  path: /dashboard/watchlist/, icon: eye,              match: watchlist }
       - { id: reports,   label: Reports,          path: /dashboard/reports/,   icon: file-text,        flag: pro_reports, match: reports }
@@ -57,6 +65,7 @@ groups:
     icon: shield-alert
     items:
       - { id: risk,      label: Risk Profiler,    path: /dashboard/risk-profiler/, icon: target,         match: risk }
+      - { id: stress-lab, label: Stress lab,      path: /dashboard/stress-lab/, icon: activity,        flag: stress_lab,  match: stress-lab }
       - { id: chatbot,   label: AI Risk Advisor,  path: /dashboard/risk-chatbot/,  icon: brain,          match: chatbot }
       - { id: scanner,   label: Wallet Scanner,   path: /dashboard/scanner/,       icon: scan-line,      match: scanner }
       - { id: approvals, label: Token Approvals,  path: /dashboard/approvals/,     icon: alert-triangle, match: approvals }

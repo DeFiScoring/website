@@ -30,6 +30,8 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
    - `similarity_hint`: a caller suggests a match, for example from an embedding search.
    - `agent_ref_moved`: an agent ref that already names one source now names another.
 
+   A pending question is asked once. If a name pinned by an `alias` decision is later seen on the losing source with something new, a fresh candidate opens, so the name is never ambiguous without a question to answer.
+
    The same question stays deduplicated. New observations after an approved split can open a fresh candidate for the pair.
 4. **Ambiguity resolves to `pending`.** An alias that names two unmerged canonicals, or that has an open `agent_ref_moved` candidate, resolves to `{status: 'pending', candidates, options}`. A caller never receives a guess. Source refs and canonical ids still resolve exactly.
 5. **Decisions need a second person.** `decide()` needs:
@@ -40,8 +42,10 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
    A candidate is decided once, and the decision is append-only.
    - `merge` keeps `survivor`, and the other side resolves to it, with the chain reported.
    - `alias` pins the candidate's agent ref to `survivor`.
-   - `distinct` closes the question and moves nothing.
+   - `distinct` closes the question and moves nothing. It is refused (`already_merged`) while the two are one item through others; split first.
 6. **Merges join finals.** A merge links the current final of one side to the current final of the other. The merge graph therefore stays a forest, with no cycles and no overwritten links, and every id resolves. A merge across kinds is refused (`kind_mismatch`). A merge of two ids that already share a final is refused (`merge_cycle`).
+
+   A merge joins whole groups, so it could make two items one that a reviewer had decided are `distinct`. That is refused (`distinct_conflict`, with the candidate ids of those decisions). Only a candidate that names the same pair can overrule a `distinct` decision.
 7. **State is a replay of the log.** Every change goes through one writer, which appends an event. `replay(log)` rebuilds the identical store, and `snapshot()` gives canonical JSON for comparison and for export.
 
 ## Reviewed split
@@ -49,6 +53,8 @@ The kinds are `resource` (a file, run or artifact), `evidence` (a result, a cove
 Call `decide(store, { candidate_id, decision: 'split', reviewer, reason, at }, { authorize })` with the candidate ID of the original merge. The reviewer must be authorized and independent of both the original proposer and the merge reviewer. The reason must be nonempty and `at` must be a real UTC timestamp at or after the merge. An unmerged candidate or a merge already split is refused.
 
 The `split_recorded` event removes the original live edge. Canonical records, revisions and the original merge review stay in the log. For a nested merge, the two sides resolve to the roots of their separate groups and unrelated edges stay in force. A new merge requires a fresh candidate and a new review.
+
+`recheck.unsupported_merges` lists the merges whose own two items the split took apart. With A~B and B~C merged, splitting A~B leaves C with A, a pairing nobody reviewed; the list names B~C so that a reviewer can split it too.
 
 Agent aliases retain their source identities even when observations temporarily resolve to the same merged group. After a split, an alias observed on one side resolves to that side. An alias with observations on both sides becomes `pending` and gets an alias review candidate. An explicit alias review remains part of the history.
 
@@ -67,7 +73,7 @@ The result carries `recheck: { canonical_ids, aliases, pending_aliases }` for th
 
 ## Rejection codes
 
-`invalid_kind`, `invalid_field`, `invalid_digest`, `invalid_time`, `unknown_candidate`, `already_decided`, `reviewer_is_proposer`, `reviewer_not_authorized`, `invalid_decision`, `kind_mismatch`, `merge_cycle`, `missing_reason`, `merge_not_active`, `already_split`, `reviewer_is_merge_reviewer`. A refused call writes nothing.
+`invalid_kind`, `invalid_field`, `invalid_digest`, `invalid_time`, `unknown_candidate`, `already_decided`, `reviewer_is_proposer`, `reviewer_not_authorized`, `invalid_decision`, `kind_mismatch`, `merge_cycle`, `missing_reason`, `merge_not_active`, `already_split`, `reviewer_is_merge_reviewer`, `distinct_conflict`. A refused call writes nothing.
 
 ## Limitations
 

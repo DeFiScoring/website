@@ -28,16 +28,20 @@
  */
 import { createHash } from "node:crypto";
 import { verifyGeneration, validateNotice } from "./consolidate.mjs";
+import { adaptNotice, noticeExpired } from "./notice-adapter.mjs";
 
 // The INT-064 contract is absent on older standalone stacks. Missing policy permits rehearsals only.
 const qualificationContract = await import("../contracts/qualification.v1.json", { with: { type: "json" } }).catch((error) => {
   if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
   return null;
 });
-const qualificationActive = qualificationContract?.default?.schema === "intel.qualification.v1"
-  && qualificationContract.default.status === "qualified";
+/** INT-064 marks a policy the owner has approved `accepted` (tools/intel/qualify/gates.mjs). */
+export const policyAccepted = (contract) => contract?.schema === "intel.qualification.v1" && contract.status === "accepted";
 
 export const DECISION_SCHEMA = "intel.promotion-decision/1";
+/** Qualification evidence counts only under an accepted contract, and only when it was assessed with that very contract. */
+export const qualifiedUnder = (contract, q) => policyAccepted(contract) && q?.contract_status === "qualified" && q.contract_digest === digestOf(contract);
+const sourcesOf = (e) => [e?.source_digest, ...(Array.isArray(e?.input_digests) ? e.input_digests : [])].filter((d) => typeof d === "string");
 export const LOG_SCHEMA = "intel.promotion-log/1";
 export const CANDIDATE_KINDS = Object.freeze(["experience_generation", "model_adapter"]);
 export const BLOCKERS = Object.freeze([
@@ -81,7 +85,8 @@ export function candidateInfo(c) {
 }
 
 /** Problems with a candidate under a notice. Empty = eligible. */
-export function eligibility(candidate, notice = null) {
+export function eligibility(candidate, suppliedNotice = null) {
+  const notice = adaptNotice(suppliedNotice);
   if (validateNotice(notice).length) return ["notice_invalid"];
   const info = candidateInfo(candidate);
   if (!info.ok) return ["candidate_invalid"];
@@ -108,7 +113,8 @@ const evDigestOk = (e) => plain(e) && DIG.test(e.digest || "") && e.digest === d
  */
 export function decide(input) {
   const x = snapshot(input) || {};
-  const { candidate, baseline, evidence: suppliedEvidence = {}, approval = null, notice = null, now, requester = null } = x;
+  const { candidate, baseline, evidence: suppliedEvidence = {}, approval = null, now, requester = null } = x;
+  const notice = adaptNotice(x.notice ?? null);
   const evidence = plain(suppliedEvidence) ? suppliedEvidence : {};
   const blockers = [];
   const block = (code, detail) => blockers.push(detail === undefined ? { code } : { code, detail });
@@ -116,6 +122,7 @@ export function decide(input) {
   const nowMs = typeof now === "string" && ISO.test(now) ? Date.parse(now) : NaN;
   const noticeOk = validateNotice(notice).length === 0;
   for (const p of eligibility(candidate, notice)) block(p);
+  if (noticeOk && noticeExpired(notice, now)) block("notice_invalid", "expired");
   const info = candidateInfo(candidate);
   const revoked = new Set(noticeOk ? notice?.revoked || [] : []);
   const parts = ["comparison", "qualification", "negative_tests", "regression_fixtures"];
@@ -125,7 +132,7 @@ export function decide(input) {
     if (!evDigestOk(e)) { block("evidence_invalid", k); continue; }
     const listKey = { qualification: "gates", negative_tests: "details", regression_fixtures: "results" }[k];
     if (listKey && !arrOfPlain(e[listKey])) { block("evidence_invalid", k); continue; }
-    if (revoked.has(e.digest)) block("evidence_revoked", k);
+    if ([e.digest, ...sourcesOf(e)].some((d) => revoked.has(d))) block("evidence_revoked", k);
     if (!(typeof e.produced_at === "string" && ISO.test(e.produced_at) && Number.isFinite(nowMs) && Date.parse(e.produced_at) <= nowMs &&
       nowMs - Date.parse(e.produced_at) <= MAX_EVIDENCE_AGE_DAYS * 86400000)) block("evidence_stale", k);
     if (k !== "comparison" && info.ok && e.candidate_digest !== info.digest) block("evidence_for_other_candidate", k);
@@ -176,11 +183,13 @@ export function decide(input) {
     if (!(typeof a.approver === "string" && a.approver.trim()) || !known || others.some((o) => same(o, a.approver))) block("approver_not_independent", known ? undefined : "builder, evaluator or requester unknown");
     if (!(Number.isFinite(nowMs) && ISO.test(a.approved_at || "") && ISO.test(a.expires_at || "") && Date.parse(a.approved_at) <= nowMs && nowMs < Date.parse(a.expires_at))) block("approval_expired");
   }
-  const provisional = !qualificationActive || !evDigestOk(q) || q.contract_status !== "qualified";
+  const provisional = !evDigestOk(q) || !qualifiedUnder(qualificationContract?.default, q);
   if (provisional) block("contract_provisional");
   const hard = blockers.filter((b) => b.code !== "contract_provisional");
   return {
     ...body, decision_digest,
+    // The producer reports behind the evidence and what went into them, so that revoking one later is noticed too.
+    evidence_sources: [...new Set(parts.flatMap((k) => sourcesOf(evidence[k])))],
     decision: hard.length ? "blocked" : "promote",
     effective: !blockers.length, // a provisional contract allows a rehearsal at most
     blockers,
@@ -241,7 +250,8 @@ export function verifyLog(log, anchor = null) {
   return p;
 }
 
-function noticeFor(log, notice, at) {
+function noticeFor(log, suppliedNotice, at) {
+  const notice = adaptNotice(suppliedNotice);
   if (validateNotice(notice).length) return { refusal: "notice_invalid" };
   let priorSequence = 0;
   let requiresCompleteNotice = false;
@@ -259,7 +269,8 @@ function noticeFor(log, notice, at) {
   const sequence = notice?.sequence ?? priorSequence;
   const fields = { notice_sequence: sequence, revoked: [...revoked].sort() };
   const merged = notice || sequence > 0 || revoked.size
-    ? { schema: "intel.revocation-notice.v1", sequence, issued_at: notice?.issued_at ?? at, revoked: fields.revoked }
+    ? { schema: "intel.revocation-notice.v1", sequence, issued_at: notice?.issued_at ?? at, revoked: fields.revoked,
+      ...(notice?.expires_at === undefined ? {} : { expires_at: notice.expires_at }) }
     : null;
   return { notice: merged, fields, advanced: requiresCompleteNotice || sequence > priorSequence || revoked.size > priorCount };
 }
@@ -282,7 +293,7 @@ export function promote(log, input, at, { anchor = null } = {}) {
   if ((cur ? cur.candidate_digest : BASELINE.digest) !== decision.baseline_digest) return { ok: false, refusal: "baseline_not_current", decision };
   return { ok: true, decision, log: append(log, { action: "promote", at, candidate_digest: decision.candidate_digest, label: decision.candidate_label,
     baseline_digest: decision.baseline_digest, decision_digest: decision.decision_digest, effective: decision.effective,
-    evidence_digests: decision.evidence_digests, candidate: x.candidate, ...revocations.fields }) };
+    evidence_digests: decision.evidence_digests, evidence_sources: decision.evidence_sources, candidate: x.candidate, ...revocations.fields }) };
 }
 
 export const BASELINE = Object.freeze({ digest: "baseline:unchanged", label: "baseline (no experience, unchanged base model)" });
@@ -310,10 +321,11 @@ export function current(log) {
 }
 
 /** Is a previously promoted entry still eligible under a notice? */
-export function entryEligible(e, notice) {
+export function entryEligible(e, suppliedNotice) {
+  const notice = adaptNotice(suppliedNotice);
   if (!plain(e?.evidence_digests) || eligibility(e.candidate, notice).length) return false;
   const rev = new Set(notice?.revoked || []);
-  return !Object.values(e.evidence_digests).some((d) => rev.has(d));
+  return ![...Object.values(e.evidence_digests), ...(Array.isArray(e.evidence_sources) ? e.evidence_sources : [])].some((d) => rev.has(d));
 }
 
 /**

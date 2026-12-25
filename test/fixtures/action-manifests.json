@@ -142,26 +142,6 @@
     "artifact-url"
    ],
    "source": "https://raw.githubusercontent.com/actions/upload-artifact/cf430e030ddbb5b0abf93d22962f4752f3646cd9/action.yml"
-  },
-  "ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973": {
-   "version": "v1.349.0",
-   "using": "node24",
-   "inputs": [
-    "bundler",
-    "bundler-cache",
-    "cache-version",
-    "ruby-version",
-    "rubygems",
-    "self-hosted",
-    "token",
-    "windows-toolchain",
-    "working-directory"
-   ],
-   "required": [],
-   "outputs": [
-    "ruby-prefix"
-   ],
-   "source": "https://raw.githubusercontent.com/ruby/setup-ruby/d04e0ade5751d863a3a446549819cebffb0a6973/action.yml"
   }
  }
 }

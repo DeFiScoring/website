@@ -19,7 +19,11 @@
  * r: { subject_type, asset_id, snapshot_id, value|null, band|null, status,
  *      withheld_reason|null, as_of, model_version|null, horizon,
  *      snapshot_as_of (optional, to flag a rating older than its snapshot),
- *      methodology_url (optional) }
+ *      methodology_url (optional),
+ *      critical_condition (optional, #525: { state, codes, text } as the item
+ *      API serves it). A recorded condition is shown outside the <details>,
+ *      whatever the rating's status; absence is quoted with its date in the
+ *      full citation. A record that does not carry the field says nothing. }
  * opts: { name, budgetHours (default 24) }
  *
  * The permalink is /research/rating/?id=…&snapshot=… until #216 settles the
@@ -36,7 +40,7 @@
     input_stale: "a required input is out of date",
     missing_circulating_supply: "circulating supply not published",
   };
-  var HORIZON = { P30D: "30-day horizon", P7D: "7-day horizon", P90D: "90-day horizon" };
+  function horizon(h) { var m = /^P(\d+)D$/.exec(h || ""); return m ? "; " + m[1] + "-day horizon" : ""; }
   // Methodology section per subject type (methodology.md anchors). Asset
   // ratings have no per-version anchor yet; section 7 describes the model.
   var METHOD = { asset: "/methodology/#asset-risk" };
@@ -63,10 +67,22 @@
   // Pre-lineage rows have no model version; say so rather than guess (#220).
   function model(r) { return r.model_version ? "model " + r.model_version : "model version not recorded"; }
 
+  // #525: a condition named on a reviewed override in force for this subject.
+  function condition(r) {
+    var c = r.critical_condition;
+    if (!c) return "";
+    if (c.codes && c.codes.length) {
+      return "critical condition recorded: " + c.codes.map(function (x) { return String(x).replace(/_/g, " "); }).join(", ") +
+        (c.state === "review_overdue" ? " (review overdue)" : "");
+    }
+    return c.state === "none_recorded" && c.text ? String(c.text) : "";
+  }
+  function hasCondition(r) { return !!(r.critical_condition && r.critical_condition.codes && r.critical_condition.codes.length); }
+
   function text(r, opts) {
     return (r.subject_type || "asset") + " rating" + (opts && opts.name ? " of " + opts.name : "") + ": " + outcome(r) +
       "; as of " + day(r.as_of) + (stale(r, opts) ? " (older than its snapshot)" : "") + "; " + model(r) +
-      (HORIZON[r.horizon] ? "; " + HORIZON[r.horizon] : "") + "; " + href(r) + "; methodology " + methodology(r);
+      horizon(r.horizon) + (condition(r) ? "; " + condition(r) : "") + "; " + href(r) + "; methodology " + methodology(r);
   }
 
   function html(r, opts) {
@@ -81,6 +97,8 @@
       (old && S ? " " + S.badge("stale", { text: "Older than snapshot" }) : "") +
       '<span class="defi-sr-only">. Show the full citation' + (opts.name ? " for " + esc(opts.name) : "") + "</span></summary>" +
       '<span class="defi-cite__full">' + esc(text(r, opts).replace(/; \/research\/rating\/.*$/, "")) + "</span></details> " +
+      (hasCondition(r) ? '<strong class="defi-cite__condition" data-critical-condition="' + esc(r.critical_condition.codes.join(" ")) + '">' +
+        esc(condition(r).charAt(0).toUpperCase() + condition(r).slice(1)) + "</strong> " : "") +
       '<a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
       ", " + esc(day(r.as_of)) + "</span></a> · " +
       '<a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +

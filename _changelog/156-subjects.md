@@ -4,12 +4,12 @@
   protocol risk rating is published.
 - **Portfolios** state total value and aggregate risk as two separate figures,
   never combined into one score. The contract now accepts both.
-- These two decisions change contract, schema and tests only. No number the API or the site shows changes.
+- The two decisions above change contract, schema and tests only. No number the API or the site shows changes.
 - `serveLegacyProtocol()` adds `subject { subject_type: "protocol", subject_id: "prt_…" }`
   to a `GET /api/score/{slug}` answer when the slug has a current registry
   mapping. A slug without one, or a failed lookup, leaves the answer unchanged.
-- Not served yet: the route in `worker/index.js` does not pass the slug and the
-  database, so no public answer changes.
+- The `/api/score/{slug}` route now passes the slug and the database, so this is
+  served.
 - **Added:** `subject { subject_type, subject_id }` on each entry of
   `GET /api/v1/corrections` and `GET /api/v1/assets/{id}/corrections`, on the
   per-asset corrections answer itself, and on `GET /api/v1/assets/{id}/evidence`.

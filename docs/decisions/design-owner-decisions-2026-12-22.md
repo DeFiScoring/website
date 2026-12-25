@@ -47,7 +47,8 @@ What is true now:
 - The live pricing page lists PDF report export for Plus and Enterprise only.
 - The same page already has a second version, behind the `pro_reports` switch (off), that gives Pro, Plus and
   Enterprise PDF, CSV and JSON.
-- The rules the server uses (`assets/js/pro/capabilities.js`) already include personal reports in Pro, as #774 asks.
+- The rules the server uses follow the same switch (#1019). While it is off, they match the live page. When it is on,
+  they include personal reports in Pro, as #774 asks.
 - Local research exports are a separate feature. They stay open to every plan under each option.
 
 | Option | Effect | Cost or risk |

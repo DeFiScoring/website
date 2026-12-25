@@ -88,7 +88,7 @@ const MUTANTS = [
   { id: "R03", area: "Applicability", file: PM_FILE, before: '&& basis === "observed") return', after: '&& basis === "historical") return' },
   { id: "R04", area: "Shock", file: PM_FILE, before: "(shocks.lt_bps ?? l.lt_bps)", after: "(l.lt_bps ?? shocks.lt_bps)" },
   { id: "R05", area: "Shock", file: PM_FILE, before: 'if (cmp(cShock, "0") < 0 ||', after: 'if (cmp(cShock, "0") <= 0 ||' },
-  { id: "R06", area: "Bounds", file: PM_FILE, before: "l.lt_bps <= 10_000))", after: "l.lt_bps < 10_000))" },
+  { id: "R06", area: "Bounds", file: PM_FILE, before: "v >= 0 && v <= 10_000", after: "v >= 0 && v < 10_000" },
   { id: "R07", area: "Bounds", file: PM_FILE, before: 'cmp(l.amount, "0") < 0)', after: 'cmp(l.amount, "0") <= 0)' },
   { id: "R08", area: "Protocol rounding", file: PM_FILE, before: "return (value * bps + PERCENT / 2n) / PERCENT;", after: "return (value * bps) / PERCENT;" },
   { id: "R09", area: "Protocol rounding", file: PM_FILE, before: "wBase / cBase;", after: "(wBase + cBase - 1n) / cBase;" },
@@ -96,7 +96,9 @@ const MUTANTS = [
   { id: "R11", area: "Display rounding", file: PM_FILE, before: 'display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 8), "100"), 2)', after: 'display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 5), "100"), 2)' },
   { id: "R12", area: "Liquidation boundary", file: PM_FILE, before: "const c = cmp(weighted_collateral, debt);", after: "const c = cmp(round(weighted_collateral, 8), round(debt, 8));" },
   { id: "R13", area: "Scaling", file: PM_FILE, before: "return { n: n / g, d: d / g };", after: "return { n, d };" },
-  { id: "R14", area: "Scope netting", file: LH_FILE, before: "if (seen.has(p.claim_id)) { dupes.push(p.claim_id); continue; }", after: "if (seen.has(p.claim_id)) { dupes.push(p.claim_id); }" },
+  { id: "R14", area: "Scope netting", file: LH_FILE, before: "      g.repeats++;", after: "      g.repeats++; kept.push({ ...p });" },
+  { id: "R14b", area: "Scope netting", file: LH_FILE, before: "for (const r of g.rows) r.value_usd = null;", after: "" },
+  { id: "R14c", area: "Scope netting", file: LH_FILE, before: "digest !== null && digest === g.digest", after: "digest !== null" },
   // R15 retargeted after #850: the state no longer reads the truncated HF, so the mutant now restores that comparison.
   { id: "R15", area: "Liquidation boundary", file: LH_FILE, before: "state = weighted < debt ? 'breached' : weighted === debt ? 'at_threshold' : 'healthy';", after: "state = h < S ? 'breached' : h === S ? 'at_threshold' : 'healthy';" },
   { id: "R16", area: "Rounding direction", file: LH_FILE, before: "debt += mul(v, S + sh);", after: "debt += mul(v, S + sh) / 10n * 10n;" },
@@ -106,7 +108,7 @@ const MUTANTS = [
   { id: "R20", area: "Decimal rounding", file: DEC_FILE, before: "q += neg ? -1n : 1n;", after: "q += 1n;" },
   { id: "R21", area: "Decimal rounding", file: DEC_FILE, before: "(q % 2n !== 0n)", after: "(q % 2n === 0n)" },
   { id: "R22", area: "Decimal rounding", file: DEC_FILE, before: "if (den < 0n) { num = -num; den = -den; }", after: "/* sign fix removed */" },
-  { id: "R23", area: "Shock", file: LH_FILE, before: "const sh = dec(shock[d.asset_id] ?? '0');", after: "const sh = dec(shock[d.asset_id] ?? '0') / 2n;" },
+  { id: "R23", area: "Shock", file: LH_FILE, before: "const sh = shockOf(d, shock);", after: "const sh = shockOf(d, shock) / 2n;" },
   { id: "R24", area: "Display rounding", file: PM_FILE, before: "const [i, f = \"\"] = round(decimal, places).split(\".\");", after: "const [i, f = \"\"] = round(decimal, places + 1).slice(0, -1).split(\".\");" },
   { id: "R25", area: "Rounding direction", file: LH_FILE, before: "debt += mul(v, S + sh);", after: "debt += mul(v, S + sh) - (sh ? 1n : 0n);" },
   { id: "R26", area: "Rounding direction", file: LH_FILE, before: "const shocked = mul(v, S + sh);", after: "const shocked = v + mul(v, sh);" },
@@ -350,7 +352,7 @@ async function fullSuite() {
     const noCol = pm([leg("c", "collateral", "0"), leg("d", "debt", "1")]);
     check("adversarial: zero collateral → LTV undefined, HF 0, below", noCol.ltv.defined === false && noCol.health_factor.exact === "0/1" && noCol.relation === "below");
     let dust; try { dust = pm([leg("c", "collateral", "100"), leg("d", "debt", "0.000000001")]); } catch (e) { dust = e; }
-    check("adversarial: KNOWN DIVERGENCE DIV-004 — dust debt (< 1e-8 base) makes positionMeasures throw RangeError (recorded, not fixed here)", dust instanceof RangeError, String(dust));
+    check("adversarial: dust debt (< 1e-8 base) keeps the exact HF and has no protocol-rounded one", dust.outcome === "computed" && dust.health_factor.exact === "80000000000/1" && dust.health_factor.protocol_wad === null && dust.health_factor.protocol_reason === "debt_below_base_unit", String(dust));
     const lhDust = scopeHealth([lhPos("c", "a", "collateral", "1", { threshold: "1" }), lhPos("d", "a", "debt", "0.000000000000000001")]).scopes[0];
     check("adversarial: loan-health dust debt (1e-18) is exact: HF 1e18, healthy", lhDust.state === "healthy", lhDust);
     const lh19 = scopeHealth([lhPos("c", "a", "collateral", "1.0000000000000000001"), lhPos("d", "a", "debt", "1")]).scopes[0];

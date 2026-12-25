@@ -72,7 +72,6 @@ const settled = (page, id) => page.waitForFunction((b) => {
   const el = document.getElementById(b);
   return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
 }, id, { timeout: 10000 });
-const live = (page, v) => page.evaluate((x) => (document.querySelector("#" + x + " [data-defi-live]") || {}).textContent || "", v);
 const writes = (st) => st.calls.filter((c) => c.method !== "GET");
 
 async function open(browser, base, vp, url, st, legacy) {
@@ -91,7 +90,7 @@ async function pageStates(browser, base, vp) {
     !!(await page.$('#aw-body a[href="/research/"]')));
   ok(`${vp.name} signed-out: legacy banner says to sign in to import; browser list unchanged; no write`, /Sign in to import/.test(await page.$eval('[data-banner="legacy"]', (b) => b.innerText)) &&
     (await page.evaluate((k) => localStorage.getItem(k), F.legacyLocal.key)) === JSON.stringify(F.legacyLocal.items) && !writes(st).length);
-  ok(`${vp.name} signed-out: announced`, /Sign in/.test(await live(page, "asset-watchlists")));
+  ok(`${vp.name} signed-out: announced`, await H.heard(page, "asset-watchlists", /Sign in/));
   await ctx.close();
 
   // N38: signed in but refused (403): says so, no outage wording, nothing that changes a list.
@@ -126,6 +125,7 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} item tombstoned: kept, successor linked, no alert-rule entry`, row(F.ids.KELOLD).succ === "/research/asset/?id=" + F.full.lists[0].items[3].lifecycle.successor_id && !row(F.ids.KELOLD).rule);
   ok(`${vp.name} loaded: threshold-rule entry point on live items (#227)`, rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.rule));
   ok(`${vp.name} loaded: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  ok(`${vp.name} loaded: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   // One formatter per quantity (#535): the same asset's cap reads the same on
   // the watchlist, the public index and the comparison.
   if (vp.name === VIEWPORTS[0].name) {
@@ -139,7 +139,7 @@ async function pageStates(browser, base, vp) {
       const cell = a && a.querySelector('[data-label="Circulating cap"]');
       return cell ? cell.textContent : (a ? a.textContent : "");
     }, F.ids.AUR));
-    const other = rows.map((r) => r.id).find((id) => id !== F.ids.AUR);
+    const other = F.ids.FLX; // same list: a real-world asset would make the row "Published value" (#171)
     await p2.goto(base + "/research/compare/?ids=" + F.ids.AUR + "," + other);
     await settled(p2, "rc-body");
     const onCompare = money(await p2.evaluate(() => {
@@ -157,7 +157,7 @@ async function pageStates(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => document.querySelectorAll(".aw-list").length === 3);
   ok(`${vp.name} create: POST with the name, list shown, focus back on the name field, announced`, writes(st).some((c) => c.method === "POST" && c.body.name === "Stablecoins") &&
-    (await page.evaluate(() => document.activeElement.id)) === "aw-new" && /done/.test(await live(page, "asset-watchlists")));
+    (await page.evaluate(() => document.activeElement.id)) === "aw-new" && await H.heard(page, "asset-watchlists", /done/));
   ok(`${vp.name} empty list: says so and links to the index`, !!(await page.$('[data-list-id="awl_new_2"] [data-state="empty"] a[href="/research/"]')));
 
   // Rename.

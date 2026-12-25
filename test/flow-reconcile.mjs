@@ -155,5 +155,35 @@ console.log("duplicate conflicts and route lineage");
   const badFlow = (flow) => { try { return F.netPnl({ start: "10", close: "20", contributions: [flow] }); } catch { return null; } };
   check("invalid flow data refuses P&L without throwing or silently netting", badFlow("x")?.ok === false && badFlow("-1")?.ok === false, null);
 }
+
+console.log("split routes, refunds and supplies for a member (#849)");
+{
+  let e = 0;
+  const leg = (from, to, asset_id, amount, o = {}) => mv({ kind: "swap_leg", tx_hash: "0xnet", event_index: e++, route_id: "net", from, to, asset_id, amount, ...o });
+  const one = (movements) => F.reconcile({ members, movements });
+  const split = [leg(W1, P1, "ast_usdc", "60.10"), leg(W1, P2, "ast_usdc", "40.05"), leg(P1, W1, "ast_eth", "0.02"), leg(P2, W1, "ast_eth", "0.013")];
+  const s = one(split);
+  check("a split route is one trade: 100.15 given, 0.033 received", s.economic.length === 1 && s.economic[0].gave.amount === "100.15" && s.economic[0].received.amount === "0.033" && s.quarantine.length === 0, s);
+  check("the split trade cites all four receipts, and its order does not matter", s.economic[0].evidence.length === 4 && one([...split].reverse()).manifest_hash === s.manifest_hash, s.economic);
+  const refund = one([leg(W1, P1, "ast_usdc", "100"), leg(P1, W1, "ast_eth", "0.03"), leg(P1, W1, "ast_usdc", "4.5")]);
+  check("a refund of unspent input comes off what was given: 95.50", refund.economic[0]?.gave.amount === "95.50" && refund.economic[0].received.amount === "0.03", refund);
+  const across = one([leg(W1, P1, "ast_usdc", "100"), leg(P1, P2, "ast_dai", "99"), leg(P2, W2, "ast_eth", "0.03")]);
+  check("paid by one member and received by another is still one trade of the book", across.economic.length === 1 && across.contributions.length === 0 && across.unresolved.length === 0, across);
+  for (const [name, legs] of [
+    ["two assets received", [leg(W1, P1, "ast_usdc", "100"), leg(P1, W1, "ast_eth", "0.03"), leg(P1, W1, "ast_dai", "5")]],
+    ["the output goes to an outsider", [leg(W1, P1, "ast_usdc", "100"), leg(P1, EXT, "ast_eth", "0.03")]],
+    ["the only leg is between two members", [leg(W1, W2, "ast_usdc", "100")]],
+    ["everything given comes back", [leg(W1, P1, "ast_usdc", "100"), leg(P1, W1, "ast_usdc", "100")]],
+  ]) {
+    const r = one(legs);
+    check(`not a trade when ${name}: quarantined with the reason and every receipt`, r.economic.length === 0 && r.quarantine.length === 1 && r.quarantine[0].evidence.length === legs.length && /net \d assets given/.test(r.quarantine[0].reason), r);
+  }
+  const forMember = (o) => one([mv({ from: EXT, to: P1, on_behalf_of: W2, amount: "100", ...o })]);
+  const fee = forMember({ purpose: "repayment", received_amount: "98" });
+  check("a repayment for a member counts what arrived, not what was sent", fee.contributions[0]?.amount === "98" && fee.contributions[0].kind === "delegated_repayment", fee);
+  check("a supply for a member is a deposit, not a repayment", forMember({ purpose: "deposit" }).contributions[0]?.kind === "external_deposit", null);
+  const more = forMember({ purpose: "repayment", received_amount: "101" });
+  check("more arrived than was sent: quarantined", more.contributions.length === 0 && more.quarantine.length === 1, more);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -7,9 +7,9 @@
 //   - default build (_site, flags off): no bar, sidebar has no Reports item.
 //
 // Locally:
-//   bundle exec jekyll build
+//   node scripts/build-site.mjs --target worker --out _site
 //   printf 'pro_shell: true\npro_reports: true\n' > /tmp/pro-flags.yml
-//   bundle exec jekyll build --config _config.yml,/tmp/pro-flags.yml -d /tmp/site-pro
+//   node scripts/build-site.mjs --target worker --config _config.yml,/tmp/pro-flags.yml --out /tmp/site-pro
 //   PRO_SHELL_SITE=/tmp/site-pro node test/pro-shell.cjs
 "use strict";
 const fs = require("node:fs");
@@ -32,7 +32,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     const server = await H.serve();
     const base = `http://127.0.0.1:${server.address().port}`;
     const api = (u, route) => route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" } }) : u.pathname === "/api/auth/me" ? { user: { id: "u1" } } : {}) });
+      body: JSON.stringify(u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } }) : u.pathname === "/api/auth/me" ? { user: { id: "u1" } } : {}) });
     const open = async (url, w, h) => {
       const r = await H.newPage(browser, base, { width: w, height: h, api });
       await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
@@ -69,6 +69,40 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
       ok(`${w}px, 200% text: no document overflow`, (await H.horizontalOverflow(r.page)) <= 0);
       if (w >= 1024) ok("1440: bar hidden, desktop rail in use", !(await r.page.locator(".pro-shell").isVisible()));
+      await r.ctx.close();
+    }
+    // #809: the sample portfolio on the signed-out Overview.
+    for (const [w, h] of [[320, 568], [390, 844], [768, 1024], [1440, 900], [640, 400]]) {
+      const r = await H.newPage(browser, base, { width: w, height: h, api: (u, route) => route.fulfill({ status: 401, contentType: "application/json", body: '{"success":false,"error":"not_authenticated"}' }) });
+      await r.ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));
+      await r.page.goto(base + "/dashboard/");
+      await r.page.waitForSelector("#pp-sample li");
+      const t = await r.page.locator(".pp").innerText();
+      ok(`${w}px signed out: the sample is labelled simulated, with its coverage and date`, /simulated data, not a real wallet/.test(t) && /1 of 3 assessed, as of 2026-12-01/.test(t), t);
+      const items = await r.page.locator("#pp-sample li").allInnerTexts();
+      ok(`${w}px signed out: an unpriced and an uncovered position say why, with no figure and no zero`, items.length === 3 && /Value \$12,500 · Health factor 1\.25 · Loan to value 64%/.test(items[0]) && /No price/.test(items[1]) && /not covered/.test(items[2]) && !/\d/.test(items[1] + items[2]), items);
+      ok(`${w}px signed out: no document overflow, no script error`, (await H.horizontalOverflow(r.page)) <= 0 && !r.errors.length, r.errors);
+      ok(`${w}px signed out: nothing in the sample is cut off`, await r.page.locator(".pp, .pp *").evaluateAll((es) => es.every((e) => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= Math.ceil(e.clientWidth || e.scrollWidth))));
+      const links = r.page.locator(".pp a");
+      await links.first().focus();
+      ok(`${w}px signed out: its links are at least 24px high and show focus`, (await links.evaluateAll((as) => as.every((a) => a.getBoundingClientRect().height >= 24))) && (await links.first().evaluate((a) => getComputedStyle(a).outlineStyle)) !== "none");
+      if (w === 390) {
+        await r.page.keyboard.press("Enter");
+        await r.page.waitForSelector("#pro-library, .pr-empty, #pro-app", { timeout: 10000 }).catch(() => {});
+        ok("390px signed out: the sample's first link opens Reports with the keyboard", /\/dashboard\/reports\/$/.test(r.page.url()), r.page.url());
+        await r.page.goBack();
+        await r.page.waitForSelector("#pp-sample li");
+        ok("390px signed out: Back returns to the sample", /\/dashboard\/$/.test(r.page.url()));
+      }
+      await r.ctx.close();
+    }
+    {
+      const W = "0x" + "ab".repeat(20);
+      const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(u.pathname === "/api/auth/me" ? { success: true, user: { id: 1, primary_wallet: W } } : u.pathname === "/api/wallets" ? { success: true, wallets: [{ wallet_address: W, is_primary: 1 }] } : {}) }) });
+      await r.ctx.addInitScript((a) => { localStorage.setItem("defi.wallet", a); localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); }, W);
+      await r.page.goto(base + "/dashboard/");
+      await r.page.waitForSelector("#defi-home-grid", { state: "visible" });
+      ok("with a wallet: the sample is gone", !(await r.page.locator(".pp").isVisible()));
       await r.ctx.close();
     }
     // #817 plan comparison (flag on)
@@ -116,7 +150,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.page.waitForFunction(() => !/Checking/.test(document.getElementById("tc-rows").textContent));
       const t = await r.page.locator("#tc-rows").innerText();
       ok("trust: no health evidence → every component Unknown, none Operational", !/Operational/.test(t) && (t.match(/Unknown/g) || []).length === 6);
-      ok("trust: current scores paused banner shown when feeds lack evidence", /Current scores are paused/.test(await r.page.locator("#tc-banner").innerText()));
+      const tb = await r.page.locator("#tc-banner").innerText();
+      ok("trust: with no feed evidence the banner says so, and does not claim a pause", /no current health evidence/.test(tb) && !/paused/i.test(tb), tb);
       await r.ctx.route("**/health", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
       await r.page.getByRole("button", { name: "Check again" }).click();
       await r.page.waitForFunction(() => /Operational/.test(document.getElementById("tc-rows").textContent));
@@ -135,7 +170,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
           { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" }],
         chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }] };
       const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" } })
+        body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } })
           : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }
           : u.pathname === "/api/wallets" ? { success: true, wallets: [{ wallet_address: W, is_primary: true }] } : {}) }) });
       await r.ctx.addInitScript((w) => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); localStorage.setItem("defi.wallet", w); } catch (_) {} }, W);

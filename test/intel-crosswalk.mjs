@@ -285,6 +285,73 @@ let sameContent;
     && resolve(s, idA).canonical_id === c.canonical_id && split.recheck.canonical_ids.length === 3);
 }
 
+// ── A merge cannot undo a `distinct` decision through a third item (regression) ─
+{
+  const mk = () => {
+    const s = createStore();
+    const id = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` } })).canonical_id]));
+    const cand = (x, y) => pending(s).find((p) => [p.a, p.b].includes(id[x]) && [p.a, p.b].includes(id[y]))?.candidate_id;
+    const say = (candidate_id, decision, survivor, at) => decide(s, { candidate_id, decision, survivor, reviewer: 'reviewer-1', reason: 'synthetic', at }, allow);
+    return { s, id, cand, say };
+  };
+  const { s, id, cand, say } = mk();
+  const ab = cand('a', 'b');
+  say(ab, 'distinct', null, T(1));
+  check('one side may merge with a third item', say(cand('a', 'c'), 'merge', id.c, T(2)).ok);
+  const before = snapshot(s);
+  const r = say(cand('b', 'c'), 'merge', id.c, T(3));
+  check('the merge that would join two distinct items is refused and names the decision', r.rejection?.code === 'distinct_conflict' && r.rejection.candidates.join() === ab, JSON.stringify(r));
+  check('the refused merge writes nothing, and the two items stay apart', snapshot(s) === before && resolve(s, id.a).canonical_id !== resolve(s, id.b).canonical_id);
+  const hint = ingest(s, obs({ agent_ref: 'b', source: { system: 'git', uri: 'repo://synthetic/b' }, source_revision: 'rev-2', content_digest: dg('b-v2'), similar_to: [id.a], observed_at: T(4) }));
+  const direct = pending(s).find((p) => hint.candidates.includes(p.candidate_id));
+  check('a reviewer can still overrule it on a candidate that names the pair', say(direct.candidate_id, 'merge', id.a, T(5)).ok && resolve(s, id.a).canonical_id === resolve(s, id.b).canonical_id);
+  check('the log with these decisions replays to the same state', snapshot(replay(s.log)) === snapshot(s));
+
+  const two = mk();
+  two.say(two.cand('a', 'b'), 'distinct', null, T(1));
+  two.say(two.cand('b', 'c'), 'merge', two.id.b, T(2));
+  check('the rule holds whichever side merged first and whichever survives', two.say(two.cand('a', 'c'), 'merge', two.id.a, T(3)).rejection?.code === 'distinct_conflict');
+}
+
+// ── What a split leaves behind, and `distinct` for two that are already one ──
+{
+  const s = createStore();
+  const id = Object.fromEntries(['a', 'b', 'c'].map((n) => [n, ingest(s, obs({ agent_ref: n, source: { system: 'git', uri: `repo://synthetic/${n}` } })).canonical_id]));
+  const cand = (x, y) => [...s.candidates.values()].find((p) => [p.a, p.b].includes(id[x]) && [p.a, p.b].includes(id[y])).candidate_id;
+  const say = (candidate_id, decision, survivor, reviewer, at) => decide(s, { candidate_id, decision, survivor, reviewer, reason: 'synthetic', at }, { authorize: () => true });
+  const ab = cand('a', 'b'), bc = cand('b', 'c'), ac = cand('a', 'c');
+  say(ab, 'merge', id.a, 'reviewer-1', T(1)); say(bc, 'merge', id.b, 'reviewer-1', T(2));
+  const before = snapshot(s);
+  check('distinct is refused for two that are one through a third', say(ac, 'distinct', null, 'reviewer-1', T(3)).rejection?.code === 'already_merged' && snapshot(s) === before);
+  const r = say(ab, 'split', null, 'reviewer-2', T(4));
+  check('a split names the merges whose reviewed pair it took apart', r.recheck.unsupported_merges.join() === bc && resolve(s, id.c).canonical_id === id.a, JSON.stringify(r.recheck));
+  const r2 = say(bc, 'split', null, 'reviewer-2', T(5));
+  check('splitting those too leaves every item on its own', r2.ok && r2.recheck.unsupported_merges.length === 0 && ['a', 'b', 'c'].every((n) => resolve(s, id[n]).canonical_id === id[n]));
+  check('now distinct is accepted', say(ac, 'distinct', null, 'reviewer-1', T(6)).ok);
+}
+
+// ── A pinned name seen on the losing source again always has an open question (regression) ─
+{
+  const s = createStore();
+  const name = { agent_id: 'collector-a', agent_ref: 'moving' };
+  const see = (uri, rev, at) => ingest(s, obs({ agent_ref: 'moving', source: { system: 'git', uri }, source_revision: rev, content_digest: dg(uri + rev), observed_at: at }));
+  const one = see('repo://synthetic/one', 'r1', T(1)).canonical_id;
+  const two = see('repo://synthetic/two', 'r1', T(2)).canonical_id;
+  const pin = (survivor, at) => decide(s, { candidate_id: pending(s)[0].candidate_id, decision: 'alias', alias: 'agent:collector-a/moving', survivor, reviewer: 'reviewer-1', reason: 'synthetic', at }, allow);
+  pin(two, T(3));
+  check('the pinned name resolves', resolve(s, name).canonical_id === two);
+  see('repo://synthetic/one', 'r1', T(4));
+  check('an exact replay does not reopen the question', resolve(s, name).canonical_id === two && pending(s).length === 0);
+  see('repo://synthetic/one', 'r2', T(5));
+  const open = resolve(s, name);
+  check('a new revision on the losing source opens one fresh candidate', open.status === 'pending' && open.candidates.length === 1 && pending(s).length === 1, JSON.stringify(open));
+  see('repo://synthetic/one', 'r3', T(6));
+  check('the question is asked once while it is pending', pending(s).length === 1);
+  check('it can be decided, and again after another move', pin(one, T(7)).ok && resolve(s, name).canonical_id === one
+    && see('repo://synthetic/two', 'r2', T(8)).candidates.length === 1 && pin(two, T(9)).ok && resolve(s, name).canonical_id === two);
+  check('the reopened questions replay to the same state', snapshot(replay(s.log)) === snapshot(s));
+}
+
 // ── Order independence of the exact-duplicate rule (regression) ──────────────
 {
   const feed = [obs(), obs({ agent_id: 'collector-b', agent_ref: 'B', observed_at: T(1) }), obs({ source_revision: 'rev-2', content_digest: dg('v2'), observed_at: T(2) })];

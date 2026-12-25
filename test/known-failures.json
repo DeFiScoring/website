@@ -17,38 +17,5 @@
     "#147"
   ],
   "strict_epics": true,
-  "entries": [
-    {
-      "suite": "provider-scenarios",
-      "case": "tokens-merged-map-names-tier",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": false
-      },
-      "cause": "provider-tier-not-recorded",
-      "reviewer": "Risk (provisional; owner to confirm)",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "the merged token price map has no per-entry source, so which tier priced a token is invisible"
-    },
-    {
-      "suite": "provider-scenarios",
-      "case": "natives-merged-map-names-tier",
-      "issue": "#119",
-      "signature": {
-        "kind": "value",
-        "marked": false,
-        "dated": false,
-        "sourced": false
-      },
-      "cause": "provider-tier-not-recorded",
-      "reviewer": "Risk (provisional; owner to confirm)",
-      "added": "2026-12-10",
-      "expires": "2027-03-14",
-      "note": "the merged native price map has no per-entry source"
-    }
-  ]
+  "entries": []
 }

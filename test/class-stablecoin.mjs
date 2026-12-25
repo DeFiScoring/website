@@ -260,6 +260,13 @@ for (const g of PEER_GROUPS) {
   const unsourced = E({ ...fiat, attestations: (fiat.attestations || []).map((a) => { const x = { ...a }; delete x.source; return x; }) });
   check("#189: attestations without a source are not reserve evidence → reserve_evidence insufficient", (fiat.attestations || []).length > 0 &&
     dimOf(unsourced, "reserve_evidence")?.state === "insufficient" && unsourced.features.reserve?.reason === "no_dated_reserve_evidence", dimOf(unsourced, "reserve_evidence"));
+  const one = { date: fiat.attestations[0].date, source: "test-report-a", type: "audit" }, two = { ...one, source: "test-report-b", type: "self_reported" };
+  const orders = [[one, two], [two, one]].map((l) => dimOf(E({ ...fiat, attestations: l }), "reserve_evidence"));
+  check("#189: reports on the same latest date with different types → conflicting with no severity, in either order",
+    orders.every((x) => x?.state === "conflicting" && x.severity === undefined), orders);
+  const agree = [[one, { ...two, type: "audit" }], [{ ...two, type: "audit" }, one]].map((l) => E({ ...fiat, attestations: l }));
+  check("…the same type from two sources is one reading, and input order does not change it",
+    agree.every((x) => dimOf(x, "reserve_evidence").state === "assessed") && JSON.stringify(agree[0]) === JSON.stringify(agree[1]), agree.map((x) => x.features.reserve));
   check("…the sourced fixture is still assessed", dimOf(E(fiat), "reserve_evidence")?.state === "assessed");
   const nofreeze = E({ ...fiat, freeze: undefined });
   check("#189: an absent freeze fact is shown as freeze_controls insufficient (freeze_fact_missing), not omitted",
@@ -306,6 +313,23 @@ for (const g of PEER_GROUPS) {
   const states = [7, 24 * 7 + 1, 24 * 30].map((h) => pegFeatures(pts, opts(h)).state);
   check("#621: prices aged out of the window stay stale (not insufficient_venues) as the clock moves on", states.every((s) => s === "stale"), states);
   check("#621: no prices at all is still insufficient_venues", pegFeatures([], opts(0)).state === "insufficient_venues");
+}
+
+// ── evidence fields (#189): peg window, reserve period and scope, oracle dependencies ──
+{
+  const evalOf = (d) => evaluateStablecoin(d, FIXTURE_PARAMS, { as_of: AS_OF, hybrid_rules: HYBRID_RULES });
+  const fiat = FIXTURES.find((f) => f.id === "fiat_ok").dossier;
+  const w = evalOf(fiat).features.peg.window;
+  check("#189: peg features state the window they cover", w.end === AS_OF && (Date.parse(w.end) - Date.parse(w.start)) / 1000 === FIXTURE_PARAMS.groups.fiat_backed.peg.window_seconds, w);
+  const P0 = { reference_currency: "USD", reference_value: 1, tolerance: 0.005, min_venues: 2, max_venue_spread: 0.02, max_age_seconds: 3600, window: { start: hoursBefore(24), end: AS_OF }, as_of: AS_OF };
+  const old = pegFeatures([{ t: hoursBefore(48), venue: "a", quote: "USD", price: 1 }], P0);
+  check("#189: a stale or empty peg read still states its window", old.state === "stale" && old.window.start === P0.window.start && pegFeatures([], P0).window.end === AS_OF, old);
+  const res = (over) => evalOf({ ...fiat, attestations: fiat.attestations.map((a) => ({ ...a, ...over })) }).features.reserve;
+  const named = res({ period_end: hoursBefore(24 * 30), scope: "holdings" }), unnamed = res({ period_end: undefined, scope: undefined });
+  check("#189: reserve evidence names its reporting period and scope", named.scope === "holdings" && !!named.period_end && named.missing.length === 0, named);
+  check("#189: an unstated period or scope is listed as missing, never assumed", unnamed.period_end === null && unnamed.scope === null && unnamed.missing.join() === "period_end,scope", unnamed);
+  const cr = FIXTURES.find((f) => f.dossier.oracle).dossier, o = evalOf(cr).features.oracle;
+  check("#189: oracle dependencies are shown with source and as-of", JSON.stringify(o.dependencies) === JSON.stringify(cr.oracle.dependencies) && o.source === cr.oracle.source && o.as_of === cr.oracle.as_of, o);
 }
 
 const failed = results.filter((r) => !r.ok);

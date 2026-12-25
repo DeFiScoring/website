@@ -70,8 +70,8 @@ const src = (x, d = -1) => ({ source: "synthetic_source", as_of: daysFrom(d), ..
 const flat = (n, v = 0.002) => Array.from({ length: n }, (_, i) => ({ t: daysFrom(-n + i), discount: v }));
 const operators = (shares) => shares.map((s, i) => ({ id: `op_${i}`, stake: s }));
 export const F = {
-  instant: src({ redemption: "instant" }),
-  queue5: src({ redemption: "queue", queue_days: 5 }),
+  instant: src({ redemption: "instant", eoa_upgrade: false }),
+  queue5: src({ redemption: "queue", queue_days: 5, eoa_upgrade: false }),
   depegOk: src({ series: flat(30, 0.004) }),
   depegStale: src({ series: flat(30, 0.004) }, -20),
   // sustained discount: 12 days above 1% peaking at 6% (exact on this grid)

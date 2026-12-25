@@ -25,6 +25,9 @@ import { DatabaseSync } from "node:sqlite";
 import { D1 } from "./d1.mjs";
 import { createCas, reconcile } from "../tools/intel/lib/cas.mjs";
 import { MemoryR2 } from "../tools/intel/lib/r2-memory.mjs";
+import { linkRegister, rowIdentity, registerDuplicates, rowUri } from "../tools/intel/lib/register-crosswalk.mjs";
+import { createStore, decide, replay as replayCrosswalk, snapshot as crosswalkSnapshot, KINDS } from "../tools/intel/lib/crosswalk.js";
+import { createLedger, evaluate } from "../tools/intel/lib/rights.js";
 import { parseCsv, loadExport, planImport, importSnapshot, canonicalJson, isFormulaLike, secretKind, snapshotId, RegisterError } from "../tools/intel/lib/register.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -401,6 +404,58 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   check("the contract says types and required flags are still assumed", /assumed/i.test(CONTRACT.columns_source) && /ASSUMED/.test(CONTRACT.$comment));
 }
 
+// ── 14. rows to crosswalk identities (#1090) ──────────────────────────────
+{
+  const allow = { authorize: () => true };
+  const link = (store, bundle) => linkRegister(store, { plan: planImport(bundle, CONTRACT), manifest: bundle.manifest, contract: CONTRACT });
+  const v1 = await load("v1"), v2 = await load("v2");
+  const s = createStore();
+  const r1 = link(s, v1);
+  check("link: every imported row gets one identity, counted against the fixture files", r1.ok && r1.linked === 18 && s.canonicals.size === 18 && r1.results.created === 18 && r1.not_linked.length === 0 && r1.duplicates.length === 0, r1);
+  const log = s.log.length;
+  const again = link(s, v1);
+  check("link: the same export again adds nothing", s.log.length === log && again.results.duplicate_replay === 18, again);
+  const el2 = rowIdentity(s, CONTRACT, "Evidence Log", "EL-002"), el3 = rowIdentity(s, CONTRACT, "Evidence Log", "EL-003");
+  const r2 = link(s, v2);
+  check("link: the next export keeps every identity, with one new row and one new revision", r2.results.created === 1 && r2.results.new_revision === 1 && s.canonicals.size === 19
+    && rowIdentity(s, CONTRACT, "Evidence Log", "EL-002").canonical_id === el2.canonical_id && s.canonicals.get(el2.canonical_id).revisions.length === 2, r2);
+  check("link: a row that left the export keeps its identity and history", rowIdentity(s, CONTRACT, "Evidence Log", "EL-003").canonical_id === el3.canonical_id && s.canonicals.get(el3.canonical_id).revisions.length === 1);
+  check("link: a register row has no usage right, whatever its rights column says", evaluate(createLedger(), s, el2.canonical_id, "storage", "2027-01-01T00:00:00Z").reason === "no_record");
+
+  // The same content under another id: a question for a reviewer, never a merge.
+  const copy = (files, from, to) => { const t = new TextDecoder().decode(files.get("evidence-log.csv")).trimEnd().split("\n"); files.set("evidence-log.csv", enc([...t, t.find((l) => l.startsWith(from)).replace(from, to)].join("\n") + "\n")); };
+  const raw = readDir(path.join(FIX, "v1"));
+  const dup = await loadExport(rebundle(raw, (m) => { m.sheets.find((x) => x.file === "evidence-log.csv").rows = 4; }, (f) => copy(f, "EL-001", "EL-009")), CONTRACT);
+  const d = createStore(), rd = link(d, dup);
+  const q = rd.duplicates[0], name = (x) => `${x.sheet}/${x.id}`;
+  check("duplicates: two rows with the same content are listed by sheet and row id, and stay separate", rd.duplicates.length === 1 && q.reason === "same_content_other_source" && [name(q.a), name(q.b)].sort().join() === "Evidence Log/EL-001,Evidence Log/EL-009" && d.merged_into.size === 0, rd.duplicates);
+  const ids = ["EL-001", "EL-009"].map((id) => rowIdentity(d, CONTRACT, "Evidence Log", id).canonical_id);
+  const who = (decision, reviewer, at) => decide(d, { candidate_id: q.candidate_id, decision, survivor: ids[0], reviewer, reason: "synthetic review", at }, allow);
+  check("duplicates: the register cannot approve its own duplicate", who("merge", "master-register", "2027-01-01T00:00:00Z").rejection?.code === "reviewer_is_proposer");
+  const same = () => rowIdentity(d, CONTRACT, "Evidence Log", "EL-009").canonical_id === ids[0];
+  const merged = who("merge", "reviewer-1", "2027-01-01T00:00:00Z").ok && same() && registerDuplicates(d, CONTRACT.register_id).length === 0;
+  const split = who("split", "reviewer-2", "2027-01-02T00:00:00Z").ok && !same();
+  check("duplicates: a reviewer merges them, and a second reviewer can undo a wrong merge", merged && split);
+  check("duplicates: the decisions replay from the log", crosswalkSnapshot(replayCrosswalk(d.log)) === crosswalkSnapshot(d));
+
+  const deviant = await load("deviant"), plan = planImport(deviant, CONTRACT), x = createStore(), rx = link(x, deviant);
+  check("link: only accepted rows are linked; every blocked sheet and rejected id is listed", rx.ok && rx.linked === plan.sheets.reduce((n, sh) => n + (sh.status === "imported" ? sh.accepted.length : 0), 0) && rx.linked === x.canonicals.size
+    && plan.sheets.every((sh) => sh.status === "imported" || rx.not_linked.some((n) => n.sheet === sh.name && n.reason === "sheet-not-imported")) && plan.sheets.filter((sh) => sh.status === "imported").every((sh) => [...sh.rejectedIds].every((id) => rx.not_linked.some((n) => n.sheet === sh.name && n.id === id && n.reason === "row-rejected"))), rx);
+  check("link: a refused snapshot links nothing", (() => { const e = createStore(); const r = linkRegister(e, { plan: { refused: true, sheets: [] }, manifest: v1.manifest, contract: CONTRACT }); return r.reason === "snapshot-refused" && e.log.length === 0; })());
+  check("link: an export of another register is refused", linkRegister(createStore(), { plan: planImport(v1, CONTRACT), manifest: { ...v1.manifest, register_id: "other" }, contract: CONTRACT }).reason === "malformed-input");
+  check("link: ids with separators cannot collide", rowUri("r", "A/B", "c") !== rowUri("r", "A", "B/c"));
+  check("contract: every sheet has a crosswalk kind, and each kind exists", JSON.stringify(Object.keys(CONTRACT.crosswalk.kinds).sort()) === JSON.stringify(Object.keys(CONTRACT.sheets).sort()) && Object.values(CONTRACT.crosswalk.kinds).every((k) => KINDS.includes(k)));
+
+  const huge = { sheets: [{ name: "Evidence Log", status: "imported", rejectedIds: new Set(), accepted: [{ id: "e".repeat(200), line: 2, data: { "Entry ID": "e".repeat(200), Result: "x" } }, { id: "a", line: 3, data: { "Entry ID": "a", Result: " " } }, { id: "b", line: 4, data: { "Entry ID": "b", Result: "" } }] }] };
+  const h = createStore(), rh = linkRegister(h, { plan: huge, manifest: v1.manifest, contract: CONTRACT });
+  check("link: a 200-character id is linked, and rows with only an id are not copies of each other", rh.linked === 3 && rh.duplicates.length === 0, rh);
+}
+
+{
+  const e = await env();
+  const r = await importSnapshot({ db: e.db, cas: e.cas, bundle: await load("v1"), contract: { ...CONTRACT, export: { ...CONTRACT.export, max_rows_per_sheet: 1 } }, now: () => T });
+  check("a sheet over the row limit is reported and none of its rows are imported", (await count(e.db, "ei_register_deviations", "WHERE code = 'row-count-mismatch'")) > 0 && (await count(e.db, "ei_register_rows")) < (await count(db, "ei_register_rows")), r);
+}
 const nfail = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

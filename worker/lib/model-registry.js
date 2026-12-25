@@ -23,7 +23,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { bandTableProblems, aggregationProblems } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -433,11 +433,15 @@ export async function listModelsPublic(db) {
     const o = {};
     for (const k of PUBLIC_FIELDS) o[k] = k === 'subject_types' ? JSON.parse(r[k]) : r[k];
     o.legacy = r.outside_gate === 1;
-    o.effective = { from: r.active_from || null, until: r.active_until || null };
+    o.effective = { from: r.active_from || null, until: r.state === 'active' ? null : r.active_until || null };
     return o;
   });
 }
 
+// The parameter document is public once a version has been active, and for the
+// legacy models. A draft, shadow or canary version shows its state and hash
+// with params null: publishing an unreviewed document cannot be undone, and
+// whether to do it is an open owner decision (docs/models/registry.md).
 export async function getModelPublic(db, version_id) {
   const all = await listModelsPublic(db);
   const m = all.find((x) => x.version_id === version_id);
@@ -446,5 +450,11 @@ export async function getModelPublic(db, version_id) {
   const { results } = await db.prepare(
     'SELECT from_state, to_state, actor_role, reason, at FROM model_transitions WHERE version_id = ? ORDER BY transition_id',
   ).bind(version_id).all();
-  return { ...m, params: JSON.parse(row.params_json), transitions: results };
+  const published = m.legacy || m.effective.from !== null;
+  return { ...m, params: published ? JSON.parse(row.params_json) : null,
+    ...(published ? {} : { params_withheld: 'never_active' }),
+    // The reasons a rating can be withheld for, and the label shown then (#178). Asset severity models only:
+    // the legacy wallet and protocol models withhold under their own rules.
+    ...(m.quantity === 'risk_severity' && !m.legacy ? { abstention_contract: ABSTENTION_CONTRACT } : {}),
+    transitions: results };
 }

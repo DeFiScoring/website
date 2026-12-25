@@ -528,9 +528,10 @@ export async function getUniV3LpCount(chain, env, wallet) {
   if (!r || r === '0x') {
     // null: every provider failed, so the count is unread, not zero (#760).
     // Flagged only where the primary provider is configured; without it a
-    // chain may never be readable, which is a coverage limit, not an outage.
+    // chain may never be readable, which is a coverage limit, not an outage:
+    // lpCountUnread says so, and keeps the empty count from reading as zero.
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
-             ...(!r && canEnumerate ? { lpCountFailed: true } : {}) };
+             ...(r ? {} : canEnumerate ? { lpCountFailed: true } : { lpCountUnread: true }) };
   }
   const count = Number(abiHexWord(r, 0));
 

@@ -19,6 +19,9 @@ import { appendPrice, appendSupply, computeFdv as computeFdvAt } from "../worker
 // writer's clock at R (#587: the stored recorded_at is the writer's clock).
 const computeFdv = (d, o, c) => computeFdvAt(d, o, c ?? { now: o?.recorded_at ?? Date.now() });
 import { mintId } from "../worker/lib/ids.js";
+import { createAsset, addDeployment } from "../worker/lib/registry.js";
+import { NETTING_RULES_VERSION } from "../worker/lib/supply-netting.js";
+import { assertLabel } from "../worker/lib/classification.js";
 import { LIST_STATUS } from "../worker/lib/read-envelope.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -663,6 +666,93 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("?known_at= reproduces history as it was public then", kat.body.data.length === 12 && kat.body.data.find((x) => x.snapshot_at === iso(day(3))).snapshot_id === ids[3]);
   check("history: bad limit and bad cursor are typed 400s",
     (await g(`/api/v1/assets/${P}/capitalization/history?limit=0`)).status === 400 && (await g(`/api/v1/assets/${P}/capitalization/history?cursor=zzz`)).status === 400);
+}
+
+// ── Display fields of a rankings row (#217) ─────────────────────────────────
+{
+  const { buildV1World, NOW: WNOW } = await import("./lib/v1-world.mjs");
+  const { handleV1 } = await import("../worker/handlers/v1/index.js");
+  const w = await buildV1World();
+  let statements = 0;
+  const counted = { prepare(sql) { statements++; return w.db.prepare(sql); }, batch: (x) => w.db.batch(x) };
+  const api = async (url, opts = {}, db = w.db) => (await handleV1(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => WNOW, ...opts })).text();
+  const list = "/api/v1/rankings/fungible?include=all";
+  const before = JSON.parse(await api(list, {}, counted)), used = statements;
+  const row = (b, id) => b.data.find((r) => r.subject.subject_id === id);
+  check("display fields: the registry ticker, and null with a reason for what is not recorded",
+    row(before, w.ranked).ticker === "PL0" && row(before, w.ranked).display_name === null && row(before, w.ranked).null_reasons.display_name === "not-recorded" && !("ticker" in row(before, w.ranked).null_reasons), row(before, w.ranked));
+  check("display fields: every null field has a reason and every reason belongs to a null field",
+    before.data.length > 1 && before.data.every((r) => ["ticker", "display_name", "class", "chains"].every((f) => (r[f] === null) === (f in r.null_reasons))), before.data.map((r) => r.null_reasons));
+  statements = 0; await api(list + "&limit=1", {}, counted);
+  check("display fields: the statement count does not grow with the rows", statements === used, { one: statements, all: used });
+
+  // A ticker recorded after publication: the snapshot-addressed body keeps its bytes; the directory shows the new name.
+  const pinned = list + "&snapshot=" + encodeURIComponent(before.meta.coverage.snapshot.snapshot_id);
+  const bytes = await api(pinned);
+  const cur = w.db.db.prepare("SELECT * FROM registry_names WHERE subject_id = ? AND name_kind = 'ticker'").get(w.ranked);
+  const published = Date.parse(before.meta.coverage.snapshot.published_at), cols = Object.keys(cur);
+  const later = { ...cur, id: typeof cur.id === "number" ? cur.id + 100000 : cur.id + "x", value: "RENAMED", valid_from: Date.parse(before.meta.as_of) - 1000, recorded_at: published + 1000 };
+  w.db.db.prepare(`INSERT INTO registry_names (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(...cols.map((c) => later[c]));
+  check("display fields: a later name does not change an addressed snapshot", (await api(pinned)) === bytes);
+  check("display fields: control, the directory shows the later name", JSON.parse(await api(`/api/v1/assets/${w.ranked}`)).data.ticker === "RENAMED");
+
+  const lic = JSON.parse(await api(list, { withheldFields: ["ticker"] }));
+  check("display fields: a licence-withheld ticker is null with reason licence", lic.data.every((r) => r.ticker === null && r.null_reasons.ticker === "licence"), lic.data[0]);
+  const absent = { prepare(sql) { if (/registry_(names|labels)/.test(sql)) throw new Error("no such table: registry_names"); return w.db.prepare(sql); }, batch: (x) => w.db.batch(x) };
+  const none = JSON.parse(await api(list, {}, absent));
+  check("display fields: without the registry tables the ranking still answers, with reason not-available",
+    none.data.length === before.data.length && none.data.every((r) => r.ticker === null && r.null_reasons.ticker === "not-available" && r.null_reasons.class === "not-available"), none.data?.[0] || none);
+}
+
+/* ---------- row filters: class, backing, chain (#166, #170) ---------- */
+{
+  const { db } = await seeded();
+  const prov = (t, k) => ({ sourceRef: "steward", observedAt: t, recordedAt: t, recordedBy: "steward:fixture", evidenceLocator: `fixture:filters#${k}`, evidenceHash: null });
+  const ev = (k) => ({ reason: "fixture", eventKey: `flt:${k}` });
+  const t0 = T1 - DAY;
+  for (const [k, x] of Object.entries({ A, B, C, D })) await createAsset(db, { id: x, validFrom: t0 }, prov(t0, k), ev(k));
+  const label = (x, l, sub, t, k) => assertLabel(db, { subjectId: x, label: l, subLabel: sub, primary: true, effectiveAt: t }, prov(t, k), ev(k));
+  await label(A, "stablecoin", "fiat_backed", t0, "la"); await label(B, "stablecoin", "crypto_collateralized", t0, "lb");
+  await label(D, "stablecoin", "fiat_backed", t0, "ld"); await label(C, "protocol_token", null, t0, "lc");
+  const dep = (x, chain, k) => addDeployment(db, { id: mintId("deployment"), assetId: x, chainNamespace: "eip155", chainReference: chain, assetNamespace: "erc20", assetReference: "0x" + k.repeat(40), tokenStandard: "erc20", decimals: 18, validFrom: t0 }, prov(t0, `d${k}`), ev(`d${k}`));
+  await dep(A, "1", "1"); await dep(B, "10", "2"); await dep(C, "1", "3");
+  const g = (q) => get(db, `/api/v1/rankings/fungible?${q}`);
+  const ids = (r) => r.body.data.map((x) => x.subject.subject_id).sort().join(), set = (...x) => x.sort().join();
+  const whole = await g(""), fiat = await g("backing=fiat_backed");
+  check("snapshot metadata links the counting rules, and the page states the version in force (#164)", whole.body.meta.coverage.snapshot.counting_rules_url === "/methodology/#counting-once"
+    && fs.readFileSync(path.join(root, "methodology.md"), "utf8").includes(`Rules version ${NETTING_RULES_VERSION}`));
+  check("backing filter: only the fiat-backed stablecoin, with its rank in the whole cohort", ids(fiat) === A && fiat.body.data[0].rank === whole.body.data.find((x) => x.subject.subject_id === A).rank && fiat.body.data[0].rank > 1, fiat.body.data);
+  check("…the filter and its match count are stated; cohort counts are unchanged", fiat.body.meta.coverage.snapshot.filter.matched === 1 && fiat.body.meta.coverage.ranked === whole.body.meta.coverage.ranked && !("filter" in whole.body.meta.coverage.snapshot), fiat.body.meta.coverage);
+  check("…with include=withheld the unranked peer is listed too", ids(await g("backing=fiat_backed&include=withheld")) === set(A, D));
+  check("class filter: every stablecoin whatever its backing", ids(await g("class=stablecoin")) === set(A, B));
+  // The page builds its chain filter from the rows (#217): both must select the same subjects.
+  const every = (await g("include=all")).body.data;
+  const agree = [];
+  for (const chain of [...new Set(every.flatMap((x) => x.chains))]) agree.push([chain, ids(await g("include=all&chain=" + chain)) === set(...every.filter((x) => x.chains.includes(chain)).map((x) => x.subject.subject_id))]);
+  check("each row's chains are the ones ?chain= selects it by", agree.length >= 2 && agree.every((x) => x[1]), agree);
+  check("chain filter, alone and with a class", ids(await g("chain=eip155:1")) === set(A, C) && ids(await g("chain=eip155:1&class=stablecoin")) === A);
+  const none = await g("backing=algorithmic");
+  check("no match is an empty page of a published snapshot, not none-yet", none.status === 200 && none.body.data.length === 0 && none.body.status !== "none-yet", none.body.status);
+  const codes = await Promise.all(["class=nope", "class=constructor", "backing=gold", "backing=fiat_backed&class=receipt", "chain=mainnet"].map(async (q) => (await g(q)).status));
+  check("unknown class, backing or chain form, and backing with another class → 400", codes.every((c) => c === 400), codes);
+  const p1 = await g("class=stablecoin&limit=1"), p2 = await get(db, p1.body.links.next);
+  check("pages keep the filter: each match once", set(ids(p1), ids(p2)) === set(A, B) && p2.body.links.next === null, [p1.body.links, p2.body.links]);
+  // The "does this table exist" check names the table (#157): D1 bills a read of
+  // sqlite_master as a scan of the whole schema.
+  const sql = [], spy = { prepare(q) { sql.push(q); return db.prepare(q); }, batch: (x) => db.batch(x) };
+  const read = [];
+  for (const u of ["/api/v1/rankings/fungible", "/api/v1/rankings/fungible?class=stablecoin", `/api/v1/assets/${A}/capitalization`, `/api/v1/assets/${A}/capitalization/history`]) read.push((await get(spy, u)).status);
+  check("no public ranking read asks sqlite_master", read.every((x) => x === 200) && sql.length > 0 && !sql.some((q) => /sqlite_master|sqlite_schema/i.test(q)), { read, bad: sql.filter((q) => /sqlite_/i.test(q)) });
+  const old = { prepare(q) { if (/\b(coverage_metrics|fdv_observations)\b/.test(q)) throw new Error("D1_ERROR: no such table: x"); return db.prepare(q); } };
+  const down = { prepare(q) { if (/\bfdv_observations\b/.test(q)) throw new Error("D1_ERROR: Network connection lost."); return db.prepare(q); } };
+  check("a table that a migration has not made yet is skipped; an outage is not mistaken for one",
+    (await get(old, "/api/v1/rankings/fungible")).status === 200 && (await get(old, `/api/v1/assets/${A}/capitalization`)).status === 200 && (await get(down, `/api/v1/assets/${A}/capitalization`)).status === 503);
+  // A label recorded after publication, dated back before it.
+  const url = `/api/v1/rankings/fungible?snapshot=${encodeURIComponent(whole.body.meta.coverage.snapshot.snapshot_id)}&class=receipt&include=all`;
+  const before = await get(db, url);
+  await assertLabel(db, { subjectId: E, label: "receipt", subLabel: null, primary: true, effectiveAt: t0 }, prov(T2 + 2 * H, "late"), ev("late"));
+  const after = await get(db, url);
+  check("a label recorded after publication does not change a snapshot-addressed page", before.body.data.length === 0 && before.text === after.text && before.headers.get("etag") === after.headers.get("etag"), after.body.data);
 }
 
 const failed = results.filter((r) => !r.ok);

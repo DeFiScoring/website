@@ -45,7 +45,7 @@ export const REVOCATION_ACTIONS = Object.freeze({
   training: 'exclude_from_training_sets', commercial: 'halt_commercial_use', redistribution: 'halt_redistribution',
 });
 export const REASONS = Object.freeze([
-  'granted', 'no_record', 'explicitly_unresolved', 'denied', 'revoked', 'expired',
+  'granted', 'no_record', 'explicitly_unresolved', 'denied', 'revoked', 'expired', 'member_not_covered',
   'requirement_not_met', 'parent_not_permitted', 'identity_pending', 'identity_unknown', 'derivation_cycle',
   'invalid_use', 'invalid_time',
 ]);
@@ -73,7 +73,7 @@ function identity(xw, ref) {
 }
 
 function recordedScope(xw, ids, at, certain = false) {
-  return xw.split_merges.size ? [...new Set(ids.flatMap((id) => canonicalIdsAt(xw, id, at, { certain })))].sort() : ids;
+  return [...new Set(ids.flatMap((id) => canonicalIdsAt(xw, id, at, { certain })))].sort();
 }
 
 function rightScope(xw, event) {
@@ -238,8 +238,11 @@ export function descendants(ledger, xw, id) {
   return out.sort();
 }
 
-/* The state of one use on one merged group at time t, from its own records only. */
-function ownState(ledger, xw, group, use, t) {
+/* The state of one use on one merged group at time t, from its own records only. `inherited`
+ * lists the members whose permission comes from their parents (evaluate checks the parents).
+ * Every member must be covered: merging an item nobody holds a right for with a granted one
+ * must not make it usable. */
+function ownState(ledger, xw, group, use, t, inherited) {
   const members = new Set(group.canonical_ids);
   const evs = [];
   for (const e of ledger.log) {
@@ -251,15 +254,25 @@ function ownState(ledger, xw, group, use, t) {
   // whose start date is later. Only a grant recorded afterwards (recordRight's rules) can lift it.
   const lastRevoked = Math.max(-1, ...evs.filter((x) => x.kind === 'revoked' && ms(x.at) <= ms(t)).map((x) => x.e.seq));
   const effective = evs.filter((x) => ms(x.at) <= ms(t) && !(x.kind === 'granted' && x.e.seq < lastRevoked));
-  // Per member, the latest effective event at t (ties: stricter wins).
+  const covers = (x, id) => rightScope(xw, x.e).includes(id);
+  // The latest effective event at t (ties: stricter wins) under each name, for each member it covers.
+  // Per member too, because after a split a grant of one side must not hide the denial that still
+  // holds for the other when the two are merged again.
   const latest = new Map();
-  for (const x of effective.sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) latest.set(x.e.subject, x);
-  const now = [...latest.values()];
+  for (const x of effective.sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) for (const id of members) if (covers(x, id)) latest.set(`${x.e.subject}\n${id}`, x);
+  // A revocation holds for each member it covered until a right recorded after it, and taking
+  // effect after it, covers that member. The later right may name the group's survivor instead.
+  const lifted = (rev) => rightScope(xw, rev.e).filter((id) => members.has(id)).every((id) => effective.some((x) =>
+    x.kind !== 'revoked' && x.e.seq > rev.e.seq && ms(x.at) > ms(rev.at) && covers(x, id)));
+  const revoked = effective.filter((x) => x.kind === 'revoked' && !lifted(x));
+  if (revoked.length) return { state: 'denied', reason: 'revoked', records: true, seq: revoked[0].e.seq };
+  const now = [...new Set(latest.values())];
   const strict = (k) => now.filter((x) => x.kind === k);
-  if (strict('revoked').length) return { state: 'denied', reason: 'revoked', records: true, seq: strict('revoked')[0].e.seq };
   if (strict('denied').length) return { state: 'denied', reason: 'denied', records: true, seq: strict('denied')[0].e.seq };
   if (strict('unresolved').length) return { state: 'unresolved', reason: 'explicitly_unresolved', records: true };
   const valid = strict('granted').filter((x) => x.e.valid_until == null || ms(t) < ms(x.e.valid_until));
+  const isCovered = (id) => valid.some((x) => covers(x, id)) || (inherited.has(id) && !evs.some((x) => covers(x, id)));
+  if (valid.length && !group.canonical_ids.every(isCovered)) return { state: 'unresolved', reason: 'member_not_covered', records: true };
   if (valid.length) return { state: 'granted', reason: 'granted', records: true, seq: valid[0].e.seq };
   if (strict('granted').length) return { state: 'unresolved', reason: 'expired', records: true };
   return { state: 'unresolved', reason: 'no_record', records: true }; // only future-dated records
@@ -282,23 +295,28 @@ export function evaluate(ledger, xw, ref, use, at, _path = []) {
     const r = evaluate(ledger, xw, id, q, at, _path);
     if (!r.permitted) return { permitted: false, state: 'denied', reason: 'requirement_not_met', use, canonical_id: id, via: { use: q, reason: r.reason } };
   }
-  const own = ownState(ledger, xw, group, use, at);
-  if (own.state === 'denied') return { permitted: false, state: 'denied', reason: own.reason, use, canonical_id: id };
   // Parents cap the child.
   const parents = new Set();
   let uncertainInheritance = false;
   const members = new Set(group.canonical_ids);
+  const inherited = new Set();
   for (const e of ledger.log) if (e.type === 'derivation_recorded') {
     const scope = derivationScope(xw, e);
     if (!scope.children.some((child) => members.has(child))) continue;
     if (!scope.certainChildren.some((child) => members.has(child))) uncertainInheritance = true;
+    for (const child of scope.certainChildren) inherited.add(child);
     for (const p of scope.parents) parents.add(namesOf(xw, p).canonical_id);
   }
+  const own = ownState(ledger, xw, group, use, at, inherited);
+  if (own.state === 'denied') return { permitted: false, state: 'denied', reason: own.reason, use, canonical_id: id };
   for (const p of [...parents].sort()) {
     const r = evaluate(ledger, xw, p, use, at, [..._path, id]);
     if (!r.permitted) return { permitted: false, state: r.state === 'denied' ? 'denied' : 'unresolved', reason: r.reason === 'derivation_cycle' ? 'derivation_cycle' : 'parent_not_permitted', use, canonical_id: id, via: { parent: p, reason: r.reason } };
   }
   // With parents and no own record, the child inherits the parents' permission; otherwise its own record decides.
+  if (parents.size && !own.records && !uncertainInheritance && !group.canonical_ids.every((m) => inherited.has(m))) {
+    return { permitted: false, state: 'unresolved', reason: 'member_not_covered', use, canonical_id: id };
+  }
   if (parents.size && !own.records && !uncertainInheritance) return { permitted: true, state: 'granted', reason: 'granted', use, canonical_id: id, via: { inherited_from: [...parents].sort() } };
   if (own.state === 'granted') return { permitted: true, state: 'granted', reason: 'granted', use, canonical_id: id };
   return { permitted: false, state: 'unresolved', reason: own.reason, use, canonical_id: id };

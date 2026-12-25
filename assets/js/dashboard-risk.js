@@ -17,12 +17,8 @@
     return map;
   }
 
-  function bandFor(score) {
-    if (score >= 85) return { label: "On target", cls: "defi-alignment--on-target" };
-    if (score >= 65) return { label: "Slight drift", cls: "defi-alignment--slight-drift" };
-    if (score >= 40) return { label: "Drifting", cls: "defi-alignment--drifting" };
-    return { label: "Off target", cls: "defi-alignment--off-target" };
-  }
+  // Label and class come from the alignment table in profiler.js, which the page loads first (#523).
+  function bandFor(score) { return window.DefiProfiler.alignmentRow(score); }
 
   function setStatus(msg, kind) {
     const el = $("risk-source");

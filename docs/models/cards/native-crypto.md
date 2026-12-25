@@ -56,11 +56,13 @@ Each factor group is one dimension, mapped to the #177 common keys. The factor s
 - First-party data is planned (`concentration` is in `first_party_planned`). Until it exists, external data gives `later_first_party`.
 
 **liveness** (#177 `operational_dependencies`). Halt hours, and weighted degraded hours, within the window, clipped to it. With none recorded, the output is the dated statement "No halt or degraded period recorded in the N-day window to <date>." First-party data is planned (`liveness`), so external data lowers confidence. A review older than its maximum age is `stale`.
-- Halts and degraded periods are facts about the network (`network_halt`, `network_degraded`). A gap in our own observation (`observation_gaps`) is `observation_dropout`: it adds no severity, lowers confidence, and is stated in the no-halt sentence ("in the H observed hours (G hours unobserved)"). Overlapping gaps count once. A window with no observation at all is `insufficient` (`liveness_unobserved`), never "no halt recorded".
+- Halts and degraded periods are facts about the network (`network_halt`, `network_degraded`). A gap in our own observation (`observation_gaps`) is `observation_dropout`: it adds no severity, lowers confidence, and is stated in the no-halt sentence ("in the H observed hours (G hours unobserved)"). Overlapping gaps count once. Time both halted and degraded counts as halted only. A window with no observation at all is `insufficient` (`liveness_unobserved`), never "no halt recorded".
 
 **custody** (#177 `governance`). A protocol-level freeze or admin capability. "None" is recorded as observed, with a source and date, never assumed. A capability that has not been observed is `insufficient`.
 
 **market_liquidity** (#177 `liquidity`). Exit cost reported at every ladder size, each with its state; a size beyond depth is `insufficient_depth`. Severity uses the reference size, top-venue concentration and maximum drawdown. An unknown top-venue share adds no severity, so it lowers confidence one step and is named in `notes` as `venue_share_unknown`. It is never read as a spread market. Capitalization is shown and never read: a large capitalization with a thin book is severe on liquidity.
+
+- **Incomplete records:** a reorg, finality failure, halt or observation gap with no readable date, length or kind makes its factor `insufficient`. It is never dropped, because dropping it would read as "none recorded". An operator or client share that cannot be read does the same for concentration.
 
 ## Required and optional inputs
 **Required:** all five factor groups. These outcomes withhold the overall rating:
@@ -122,3 +124,5 @@ Implementation check, not validation: `topShare`, `outageHours` and `unobservedH
 ## Change history
 - 0.1.0-draft (2026-12-10): first slice. Five factor groups, later-first-party confidence, observed custody, ladder liquidity with capitalization never read, cohort status and gate artifacts. Thresholds null. No reviewer sign-off.
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
+- 2026-12-23 (0.1.0-draft, owner decision, #187): time both halted and degraded counts as halted only. Thresholds stay null; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix, #187): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.

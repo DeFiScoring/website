@@ -65,6 +65,34 @@
       "date": "2026-12-22",
       "reason": "merge of main: account deletion erases risk data before the wallet rows; three lines over the 2964 ceiling, no new top-level function",
       "ref": "#1059"
+    },
+    {
+      "lines": 2969,
+      "functions": 61,
+      "date": "2026-12-23",
+      "reason": "/api/score/{slug} passes its slug, the database and the condition reader to the serve-time wrapper: one import and one local, no new top-level function",
+      "ref": "#525"
+    },
+    {
+      "lines": 2489,
+      "functions": 47,
+      "date": "2026-12-23",
+      "reason": "legacy watchlist, community votes, issue reports and anonymous telemetry moved to worker/handlers/; routes, SQL and responses unchanged (test/entry-parity.mjs)",
+      "ref": "#532"
+    },
+    {
+      "lines": 1076,
+      "functions": 9,
+      "date": "2026-12-23",
+      "reason": "wallet profile, on-chain summary, protocol score, exposure, contract review, health score, chatbot, account export and deletion moved to worker/handlers/; the JSON response helper to worker/lib/json-response.js; no route handler is defined in the entry file any more",
+      "ref": "#532"
+    },
+    {
+      "lines": 1099,
+      "functions": 9,
+      "date": "2026-12-24",
+      "reason": "dispatch and schedule lines only, no handler: subject alerts (#227), reviewer incidents (#232), console reads (#244), step-up (#242), staff governance (#239, #243), alert reconciliation (#757) and the revocation ledger (#751). The same entry is in each of those pull requests so they merge in any order",
+      "ref": "#227 #232 #244 #242 #239 #243 #757 #751"
     }
   ]
 }

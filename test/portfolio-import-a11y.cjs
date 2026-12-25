@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Portfolio import preview (/research/portfolio/import/) in a real Chromium at
-// 1280px, 390px and 200% zoom. The proposed preview route answers with the
+// 1280px, 390px and 200% zoom. The preview route (#847) answers with the
 // real validateImport output recorded from PR #426 for the pasted text
 // (test/fixtures/portfolio-import/recorded.json).
 //
 // Flows: nothing pasted (field marked), mixed file → preview (focus on the
 // summary, announced), confirm blocked with links to each decision, choices
-// and merge by keyboard, confirm sends file hash + choices + merge once;
+// and merge by keyboard, confirm sends choices and the merge once, to the run that was previewed;
 // refusals (invalid rows, unsupported chain, unknown columns, too large
 // without any upload), signed-out, service missing, no portfolio chosen.
 // No horizontal overflow; no browser storage.
@@ -39,12 +39,13 @@ function stub(o) {
     st.calls.push({ path: u.pathname, body });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (o.status) return json(o.status, o.body || {});
-    if (u.pathname === `/api/v1/portfolios/${ID}/imports/preview`) {
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports`) {
       const c = Object.values(C).find((x) => x.input === body.text);
       if (!c) return json(400, { ok: false, error: "invalid_format", reason: "unknown" });
-      return json(c.result.ok ? 200 : c.result.http, c.result);
+      return c.result.ok ? json(201, { ok: true, run_id: "pir_1", preview: c.result }) : json(c.result.http, c.result);
     }
-    if (u.pathname === `/api/v1/portfolios/${ID}/imports/confirm`) return json(201, { import_id: "imp_1", positions: [1, 2, 3] });
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1/confirm`) return json(200, { ok: true, run_id: "pir_1", written: ["a", "b", "c"] });
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1`) return json(200, { ok: true });
     return json(404, { error: "stubbed" });
   };
   return st;
@@ -103,8 +104,8 @@ async function run(browser, base, vp) {
   await page.click("[data-confirm]");
   await page.waitForSelector('[data-banner="imported"]');
   const conf = st.calls.find((c) => c.path.endsWith("/confirm"));
-  ok(`${vp.name} confirm: file hash, choice and merge sent once`, st.calls.filter((c) => c.path.endsWith("/confirm")).length === 1 && conf.body.file_sha256 === C.mixed.result.provenance.file_sha256 &&
-    JSON.stringify(conf.body.choices) === '[{"row":3,"asset_id":"ast_stabb1"}]' && JSON.stringify(conf.body.merge) === '["ast_stab1"]', conf && conf.body);
+  ok(`${vp.name} confirm: choice and merge sent once`, st.calls.filter((c) => c.path.endsWith("/confirm")).length === 1 &&
+    JSON.stringify(conf.body) === '{"choices":{"3":"ast_stabb1"},"accept_duplicates":true}', conf && conf.body);
   ok(`${vp.name} imported: focus on the result, link to exposure`, (await page.evaluate(() => document.activeElement.id)) === "pi-done" && !!(await page.$(`#pi-done a[href="/research/portfolio/?id=${ID}"]`)));
   ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
   await ctx.close();
@@ -121,10 +122,26 @@ async function run(browser, base, vp) {
   }
   const s3 = stub();
   ({ ctx, page } = await open(browser, base, vp, s3));
-  await page.evaluate(() => { document.getElementById("pi-paste").value = "quantity\n" + "1\n".repeat(270000); });
+  // Over 512 KB in few lines: many short ones freeze Chromium 161 for a minute.
+  await page.evaluate(() => { document.getElementById("pi-paste").value = "quantity\n" + ("1".repeat(1999) + "\n").repeat(270); });
   await page.click('#pi-form button[type="submit"]');
   await page.waitForSelector('[data-refusal="file_too_large"]');
   ok(`${vp.name} too large: refused before any upload`, !s3.calls.length && /512 KB/.test(await page.textContent("#pi-out")));
+  await ctx.close();
+
+  // A paste over either limit never reaches the box. True when the page stopped it.
+  const s4 = stub();
+  ({ ctx, page } = await open(browser, base, vp, s4));
+  const stopped = (head, line, n) => page.evaluate(([h, l, k]) => {
+    const d = new DataTransfer(); d.setData("text/plain", h + l.repeat(k));
+    document.getElementById("pi-out").innerHTML = "";
+    return !document.getElementById("pi-paste").dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true }));
+  }, [head, line, n]);
+  ok(`${vp.name} paste of 5,000 rows: allowed`, !(await stopped("quantity\n", "1\n", 5000)) && !(await page.$("[data-refusal]")));
+  ok(`${vp.name} paste of 5,001 rows: refused, both limits named`, (await stopped("quantity\n", "1\n", 5001)) && /512 KB or 5000 rows/.test(await page.textContent('[data-refusal="file_too_large"]')));
+  ok(`${vp.name} paste over 512 KB: refused, announced, box still empty, nothing sent`, (await stopped("quantity\n", "1\n", 270000)) && !!(await page.$('[data-refusal="file_too_large"]')) &&
+    (await heard(page, /File too large/)) && (await page.inputValue("#pi-paste")) === "" && !s4.calls.length);
+  ok(`${vp.name} paste of JSON over many lines: allowed, the service counts its rows`, !(await stopped("[\n", "{},\n", 6000)));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));

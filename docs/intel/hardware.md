@@ -73,7 +73,7 @@ All constants are in `POLICY` and in the contract.
 
 | Backend | Rule |
 |---|---|
-| `cpu` | `(min(available − 2 GiB, total − max(4 GiB, 25% of total))) × 0.85`. A cgroup limit below physical memory replaces the total. |
+| `cpu` | `(min(available − 2 GiB, total − max(4 GiB, 25% of total))) × 0.85`. A cgroup limit below physical memory replaces the total. A limit that is present but cannot be read refuses the budget (`memory-limit-unknown`), because the real limit may be lower than the host's memory. |
 | `metal` (darwin/arm64 only) | `min(cpu, 60% of total × 0.85)`. The 60% is the share of unified memory assumed usable by the GPU. |
 | `cuda` (per device) | `min(free VRAM, total − max(1 GiB, 10% of total)) × 0.85` |
 | any | A backend below 1 GiB is not offered. Threads are `max(1, cores − 2)`. |

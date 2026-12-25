@@ -374,8 +374,8 @@
       `<p>Subject: ${f("subject", s.subject.label, s.subject.kind === "demo" ? "demo" : null)} · Currency: ${f("currency", s.currency)}</p>` +
       `<p>Total RWA exposure: ${f("total", totalText(s), h.total_status)} · Unpriced holdings: ${f("unpriced_count", String(h.unpriced_count))}</p>` +
       `<p>Composite: ${f("composite", compositeText(c), c.status)} · ${f("composite_included", includedText(c))}</p>` +
-      `<table><thead><tr><th>Module</th><th>Score</th><th>Status</th><th>Source</th><th>Model</th><th>As of</th></tr></thead><tbody>${rows}</tbody></table>` +
-      (hrows ? `<table><thead><tr><th>Asset</th><th>Issuer</th><th>Contract</th><th>Quantity (base units)</th><th>Value (USD)</th><th>Status</th></tr></thead><tbody>${hrows}</tbody></table>`
+      `<div style="overflow-x:auto" tabindex="0" role="region" aria-label="Modules"><table><thead><tr><th>Module</th><th>Score</th><th>Status</th><th>Source</th><th>Model</th><th>As of</th></tr></thead><tbody>${rows}</tbody></table></div>` +
+      (hrows ? `<div style="overflow-x:auto" tabindex="0" role="region" aria-label="Holdings"><table><thead><tr><th>Asset</th><th>Issuer</th><th>Contract</th><th>Quantity (base units)</th><th>Value (USD)</th><th>Status</th></tr></thead><tbody>${hrows}</tbody></table></div>`
         : `<p>${f("holdings_empty", toPdfModel(s).emptyHoldingsText, h.status)}</p>`) +
       `<p class="rwa-report-generated">Generated ${f("generated_at", s.generated_at)} · ${esc(s.schema_version)}</p></div>`;
   }

@@ -247,7 +247,7 @@ export async function reserve(store, pol, req, ctx = {}) {
 
   if (!pol.providers[provider]) return no(REASONS.UNKNOWN_PROVIDER);
   if ((lane === "ingest" || lane === "backfill") && ctx.transport !== "dataset"
-      && env.ENVIRONMENT && env.ENVIRONMENT !== "production" && env.INGEST_ALLOW_NON_PRODUCTION !== "1") {
+      && ctx.env && env.ENVIRONMENT !== "production" && env.INGEST_ALLOW_NON_PRODUCTION !== "1") {
     return no(REASONS.NON_PRODUCTION);
   }
 
