@@ -72,8 +72,9 @@ const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "chang
 // common languages. Folders and suffixes are read in any letter case; Java-style
 // class names are not, or "Latest.java" would be a test.
 const TEST_PATHS = [
-  /(?:^|\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|testdata|test-d|androidTest|integrationTest)\//i,
-  /^specs?\//i,
+  /(?:^|\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\//i,
+  /^specs?\/|(?:^|\/)features\/(?:support|step_definitions)\//i,
+  /(?:^|\/)(?:tests?|setupTests|(?:jest|vitest)\.setup)\.(?:py|[cm]?[jt]sx?)$/i,
   /[._-](?:test|cy|e2e)\.[cm]?[jt]sx?$|[._]spec\.[cm]?[jt]sx?$|\.test-d\.tsx?$|\.test\.sh$/i,
   /_test\.(?:py|go|rb|exs?)$|_spec\.rb$|(?:^|\/)(?:test_[^/]*|conftest)\.py$|\.feature$/i,
   /[a-z0-9]Tests?\.(?:java|kt|cs|swift|scala|php)$/,
@@ -83,7 +84,7 @@ export const isTestPath = (p) => TEST_PATHS.some((re) => re.test(p));
 // Files that a program, a build or a package manager reads, whatever folder or
 // text-like name they have. A lockfile counts as code too: a dependency change
 // there does change what runs.
-const READ_BY_PROGRAMS = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|sh|sql|css|scss|toml)$|(?:^|\/)(?:package(?:-lock)?\.json|CMakeLists\.txt|robots\.txt|(?:requirements|constraints)[^/]*\.txt)$/i;
+const READ_BY_PROGRAMS = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|sh|sql|css|scss|toml)$|(?:^|\/)(?:package(?:-lock)?\.json|Makefile|requirements\/[^/]+\.txt|CMakeLists\.txt|robots\.txt|(?:requirements|constraints)[^/]*\.txt)$/i;
 // Text and repository housekeeping, which repair nothing by themselves.
 const PROSE_PATHS = [
   /^_changelog\/|^docs\/|\.(?:mdx?|txt|rst|adoc)$/i,

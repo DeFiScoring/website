@@ -80,6 +80,10 @@ const server = http.createServer((req, res) => {
         return send(Buffer.concat([Buffer.from(a), Buffer.from([0xff]), Buffer.from(z)]));
       }
       case "cut-off": res.writeHead(200, { "content-type": "application/json", "content-length": 5000 }); res.write('{"model":'); return setTimeout(() => res.destroy(), 5);
+      // The process itself ends while the client waits.
+      case "dies": res.writeHead(200, { "content-type": "application/json" }); res.write('{"model":'); return setTimeout(() => process.kill(process.pid, "SIGKILL"), 20);
+      // Keeps taking address space until a limit stops it, 64 GiB at the most. The pages are never touched.
+      case "exhausts": { const held = []; for (let i = 0; i < 64; i++) held.push(Buffer.allocUnsafeSlow(2 ** 30)); return send(answer(b)); }
       case "endless": {
         res.writeHead(200, { "content-type": "application/json" });
         let sent = 0, stop = false;

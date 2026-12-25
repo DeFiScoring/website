@@ -106,6 +106,11 @@ try {
   for (const k of ["HTTP_PROXY", "http_proxy", "ALL_PROXY", "NODE_USE_ENV_PROXY", "NO_PROXY", "no_proxy"]) if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];
   proxy.close();
   check("proxy settings in the environment are not used", direct.ok && proxied === 0, [direct, proxied]);
+  // A server killed halfway through an answer: never the half that arrived.
+  const own = await start();
+  const dying = await createRuntime({ providers: [createHttpProvider({ id: "local", endpoint: `http://127.0.0.1:${own}/dies`, models })], authorizeModel: () => true }).generate(base);
+  check("a server killed halfway through its answer gives an error, not the half that arrived", !dying.ok && ["provider-unavailable", "malformed-output", "provider-error"].includes(dying.error?.code) && !dying.result, dying);
+
   children[0].kill(); await sleep(50);
   check("a server that has gone is provider-unavailable", (await code("ok")) === "provider-unavailable");
 
@@ -138,6 +143,19 @@ try {
       const st = await ask("/stats"), dial = await ask(`/dial/${listener.address().port}`);
       check("live: that server runs as nobody, in a network namespace that is not the host's", st.uid === 65534 && /^net:/.test(st.netns) && st.netns !== fs.readlinkSync("/proc/self/ns/net"), st);
       check("live: it cannot reach a listener on the host's loopback", typeof dial.dial === "string" && dial.dial !== "connected", dial);
+      // The same sandbox with a server that takes more address space than it may.
+      const small = await C.prepareHost();
+      try {
+        fs.copyFileSync(SERVER, path.join(small.workspace, "server.mjs"));
+        const greedy = S.run(C.canaryPolicy(small, { filesystem: { output: small.output }, process: { address_space_bytes: 32 * 2 ** 30 } }), [C.nodeReadonly().node, "/work/server.mjs", "/out/rt.sock"], {});
+        const sock2 = path.join(small.output, "rt.sock");
+        for (let i = 0; i < 100 && !fs.existsSync(sock2); i++) await sleep(50);
+        await sleep(50);
+        const took = await new Promise((r) => { const q = http.request({ socketPath: sock2, path: "/exhausts/x", method: "POST" }, (res) => { res.resume(); res.on("end", () => r(res.statusCode)); }); q.on("error", (e) => r(e.code)); q.end(JSON.stringify({ model: MODEL, max_tokens: 1, messages: [{ role: "user", content: "x" }] })); });
+        const over = await greedy;
+        const after = await createRuntime({ providers: [createHttpProvider({ id: "small", endpoint: `unix:${sock2}`, models })], authorizeModel: () => true }).generate(base);
+        check("live: a server that goes over its memory limit ends without an answer, and the next request is provider-unavailable", took !== 200 && over.ok === false && over.status === "completed" && after.error?.code === "provider-unavailable", [took, over.status, over.exit_code, after]);
+      } finally { await small.close(); }
       stop.abort();
       const ended = await boxed;
       const gone = await createRuntime({ providers: [createHttpProvider({ id: "boxed", endpoint: `unix:${inside}`, models })], authorizeModel: () => true }).generate(base);

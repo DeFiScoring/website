@@ -16,3 +16,4 @@
   - Request fields behind a getter are refused, and an approval expiry must be a real UTC time.
 - A local HTTP provider (`tools/intel/runtime/http-provider.mjs`) connects the interface to a server the host already runs, on loopback or a unix socket. It follows no redirect, uses no proxy, and refuses tool calls and oversized or ambiguous answers. Tested against a separate process that holds no model, also inside the sandbox with no network.
 - An answer that also reports an error, a refusal, a stream fragment, half a character or text with no output tokens is refused, and so is a protocol upgrade.
+- Tested: a server killed halfway through an answer, and one that goes over its memory limit in the sandbox. Neither gives an answer.

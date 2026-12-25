@@ -230,11 +230,19 @@ for (const [name, over, code] of reviewCases) {
 
 /* ---------- names of test files ---------- */
 {
-  const tests = ["Test/beta.mjs", "TESTS/a.js", "spec/a.js", "e2e/login.mjs", "cypress/e2e/login.cy.js", "src/a.snap", "worker/a.golden.json", "worker/beta_test.mjs", "src/__mocks__/a.js", "src/__fixtures__/a.json", "lib/testdata/x.json", "pkg/a_test.go", "app/test_models.py", "app/conftest.py", "src/PaymentControllerTests.java"];
+  const tests = ["Test/beta.mjs", "TESTS/a.js", "spec/a.js", "e2e/login.mjs", "cypress/e2e/login.cy.js", "src/a.snap", "worker/a.golden.json", "worker/beta_test.mjs", "src/__mocks__/a.js", "src/__fixtures__/a.json", "lib/testdata/x.json", "pkg/a_test.go", "app/test_models.py", "app/conftest.py", "src/PaymentControllerTests.java", "app/tests.py", "test.js", "jest.setup.ts", "src/setupTests.ts", "internal/mocks/repo.go", "features/support/env.rb"];
   check("test files are recognised in any folder convention and letter case", tests.every(isTestPath), tests.filter((p) => !isTestPath(p)));
-  const code = ["worker/lib/latest.js", "worker/contest/a.js", "tools/intel/code/test-map.mjs", "worker/lib/inspect.js", "worker/attest.js", "src/snapshot.js", "package-lock.json", "src/product-spec.ts", "src/specs/sizes.ts", "src/license.ts", "lib/changelog.js", "src/authors.ts", "app/Latest.java", "requirements.txt", "docs/package.json", "docs/.vitepress/config.ts", "CMakeLists.txt"];
+  const code = ["worker/lib/latest.js", "worker/contest/a.js", "tools/intel/code/test-map.mjs", "worker/lib/inspect.js", "worker/attest.js", "src/snapshot.js", "package-lock.json", "src/product-spec.ts", "src/specs/sizes.ts", "src/license.ts", "lib/changelog.js", "src/authors.ts", "app/Latest.java", "requirements.txt", "docs/package.json", "docs/.vitepress/config.ts", "CMakeLists.txt", "requirements/base.txt", "docs/Makefile", "src/contests.js", "app/setup.ts"];
   check("ordinary code is not taken for a test or a document", code.every((p) => !isTestPath(p) && !isProsePath(p)), code.filter((p) => isTestPath(p) || isProsePath(p)));
   check("a readme in any format and repository settings are not code", ["README.html", ".gitignore", "x/.gitattributes", "LICENSE-MIT", "NEWS", "docs/spec/protocol.md", ".vscode/settings.json"].every(isProsePath));
+}
+
+{
+  // Labelled by somebody who had not seen the rules. The author has seen it since: a floor, not a measurement.
+  const { heldout, measured } = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/intel-path-classes/heldout/cohort-2026-12-25.json"), "utf8"));
+  const kind = (p) => (isTestPath(p) ? "test" : isProsePath(p) ? "prose" : "code");
+  const right = Object.fromEntries(Object.entries(heldout).map(([k, list]) => [k, list.filter((p) => kind(p) === k).length]));
+  check("the independently labelled paths are read no worse than when they were measured", Object.keys(right).length === 3 && Object.entries(right).every(([k, n]) => n >= measured.heldout_passes[k][1]), right);
 }
 
 /* ---------- the change itself ---------- */

@@ -35,8 +35,9 @@
     "all links share one repository and one failure kind"
   ],
   "test_paths": [
-    "/(?:^|\\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|testdata|test-d|androidTest|integrationTest)\\//i",
-    "/^specs?\\//i",
+    "/(?:^|\\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\\//i",
+    "/^specs?\\/|(?:^|\\/)features\\/(?:support|step_definitions)\\//i",
+    "/(?:^|\\/)(?:tests?|setupTests|(?:jest|vitest)\\.setup)\\.(?:py|[cm]?[jt]sx?)$/i",
     "/[._-](?:test|cy|e2e)\\.[cm]?[jt]sx?$|[._]spec\\.[cm]?[jt]sx?$|\\.test-d\\.tsx?$|\\.test\\.sh$/i",
     "/_test\\.(?:py|go|rb|exs?)$|_spec\\.rb$|(?:^|\\/)(?:test_[^/]*|conftest)\\.py$|\\.feature$/i",
     "/[a-z0-9]Tests?\\.(?:java|kt|cs|swift|scala|php)$/",
