@@ -12,7 +12,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import worker from "../worker/index.js";
-import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS, parseDisabledJobs, slotLedger } from "../worker/lib/job-lag.js";
+import { jobLag, allJobLag, JOB_CATALOG, runLogLine, publicDataAsOf, DEFAULT_THRESHOLDS, parseDisabledJobs, slotLedger, slotReport } from "../worker/lib/job-lag.js";
 import { beginRun, finishRun, upsertWorkItem, claimDue, completeItem } from "../worker/lib/jobs.js";
 
 import { publicStatusChecks } from "./lib/public-status-checks.mjs";
@@ -220,6 +220,27 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
     !JSON.stringify(body.review_queue).includes("fixture-private"), body.review_queue);
   check("an empty queue type reports zero counts and no age",
     body.review_queue?.override_expiring?.open === 0 && body.review_queue.override_expiring.oldest_active_age_ms === null);
+  check("#753 with INGEST_ENABLED off, ingest reads disabled with its reason, and that shipped default is not a warning",
+    ing.state === "disabled" && /INGEST_ENABLED/.test(ing.disabled.reason) && ing.slots === null && !body.warnings.some((w) => /^ingest:/.test(w)), { ing, w: body.warnings });
+  check("#753 an enabled job carries its expected slots of the last 24 h", rq.slots && "oldest_due_slot" in rq.slots && rq.slots.window.to === body.checked_at, rq.slots);
+  const fr = Object.fromEntries(body.freshness.map((x) => [x.dataset, x.freshness]));
+  check("#146 a dataset with no stored value reads unknown-age, never fresh", ["wallet_score", "price_observation", "supply_observation"].every((d) => fr[d] === "unknown-age"), fr);
+  await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, computed_at) VALUES (?, 700, ?)").bind(addr(0xabc), Date.now() - 3 * 24 * HOUR).run();
+  const aged = (await (await fetchJ("/api/admin/health", { headers: { cookie } })).json()).freshness.find((x) => x.dataset === "wallet_score");
+  check("#146 a score three days old reads stale with its age", aged.freshness === "stale" && Math.abs(aged.age_ms - 3 * 24 * HOUR) < MIN, aged);
+  const fm = (await (await fetchJ("/api/admin/health", { headers: { cookie } })).json()).feed_monitor;
+  check("#201 the health view says the source monitor is off and names no source while its plan is empty",
+    fm && fm.enabled === false && fm.last_run_at === null && Array.isArray(fm.sources) && fm.sources.length === 0, fm);
+  const px = env.HEALTH_DB.prepare("INSERT INTO price_observations (obs_id, subject_type, subject_id, price, quote_currency, source_id, source_kind, observed_at, ingested_at, clock_skew, status, reason, evidence_locator) VALUES (?,'asset','synthetic-a',?,'USD','synthetic_feed','aggregator',?,?,0,?,?,'evidence://test')");
+  await px.bind("p1", "1.00", Date.now() - 5 * 24 * HOUR, Date.now(), "observed", null).run();
+  await px.bind("p2", null, Date.now() - MIN, Date.now(), "unavailable", "timeout").run();
+  const price = (await (await fetchJ("/api/admin/health", { headers: { cookie } })).json()).freshness.find((x) => x.dataset === "price_observation");
+  check("#146 a recorded outage does not make old prices read fresh, and the row says it is the newest stored value",
+    price.freshness !== "fresh" && Math.abs(price.age_ms - 5 * 24 * HOUR) < MIN && price.basis === "newest_stored", price);
+  const anonBase = await worker.fetch(new Request(ORIGIN + "/api/admin/health?view=baseline", { headers: { origin: ORIGIN } }), env, { waitUntil() {} });
+  const base = await (await fetchJ("/api/admin/health?view=baseline", { headers: { cookie } })).json();
+  check("#148 the one-week baseline is exported to staff only, and an unfilled week is not complete",
+    (anonBase.status === 401 || anonBase.status === 403) && base.baseline.schema === "health-baseline/v1" && base.baseline.complete === false && base.baseline.jobs.ingest.enabled === false, { s: anonBase.status, base });
   await env.HEALTH_DB.exec("DROP TABLE review_queue_items");
   const partial = await fetchJ("/api/admin/health", { headers: { cookie } });
   const partialBody = await partial.json();
@@ -256,6 +277,35 @@ const addr = (i) => "0x" + i.toString(16).padStart(40, "0");
   const all = await allJobLag(fresh(), { now: NOW, disabled: { ingest: { reason: "r" } } });
   check("#753 allJobLag applies the disable map to that job only",
     all.find((j) => j.job === "ingest").state === "disabled" && all.filter((j) => j.state === "disabled").length === 1, all.map((j) => [j.job, j.state]));
+
+  // The served slot report: recording began 3 days ago; rescore missed two slots; the daily job missed yesterday.
+  {
+    const env = fresh(), Q = 15 * MIN, D = 24 * HOUR, cur = Math.floor(NOW / Q) * Q;
+    const put = (job, at, outcome = "ok") => env.HEALTH_DB.prepare(
+      "INSERT INTO job_runs (job, scheduled_at, started_at, lease_expires_at, finished_at, outcome) VALUES (?,?,?,?,?,?)")
+      .bind(job, at, at, at + HOUR, outcome ? at + 1000 : null, outcome).run();
+    check("#753 slotReport: nothing recorded yet → null, not a list of missed runs", (await slotReport(env, { now: NOW })) === null);
+    await put("retention-prune", NOW - 3 * D);
+    for (let t = cur - 96 * Q; t < cur; t += Q) if (t !== cur - 5 * Q && t !== cur - 9 * Q) await put("rescore", t);
+    await put("rescore", cur - 4 * Q);            // a duplicate next to the gap does not fill it
+    await put("rescore", cur, null);              // the current run is still going
+    const rep = await slotReport(env, { now: NOW });
+    check("#753 slotReport: two missed slots stay due, the duplicate fills neither, the running slot is open",
+      rep.rescore.counts.missing === 2 && !rep.rescore.counts.failed && rep.rescore.duplicates === 1 && rep.rescore.oldest_due_slot === cur - 9 * Q && (NOW === cur || rep.rescore.counts.open === 1), rep.rescore);
+    check("#753 slotReport: a daily job that did not run yesterday has a missed slot", rep["retention-prune"].counts.missing === 1, rep["retention-prune"]);
+    const young = fresh();
+    await young.HEALTH_DB.prepare("INSERT INTO job_runs (job, scheduled_at, started_at, lease_expires_at, finished_at, outcome) VALUES ('rescore',?,?,?,?,'ok')").bind(cur - Q, cur - Q, NOW, cur - Q + 1).run();
+    check("#753 slotReport: slots before recording began are not missed", !(await slotReport(young, { now: NOW })).rescore.counts.missing);
+    const idle = fresh();
+    for (let i = 4; i >= 1; i--) await idle.HEALTH_DB.prepare("INSERT INTO job_runs (job, scheduled_at, started_at, lease_expires_at, finished_at, outcome) VALUES ('rescore',?,?,?,?,?)")
+      .bind(cur - i * Q, cur - i * Q, i === 1 ? NOW + HOUR : cur, i === 1 ? null : cur, i === 1 ? null : i === 2 ? "failed" : "skipped").run();
+    const calm = (await slotReport(idle, { now: NOW })).rescore;
+    check("#753 slotReport: a skipped run and a run still inside its lease are not failures; a failed one is",
+      calm.counts.skipped === 2 && calm.counts.running === 1 && calm.counts.failed === 1 && calm.oldest_due_slot === cur - 2 * Q, calm);
+    const none = fresh();
+    for (const t of ["work_items", "job_checkpoints", "job_runs", "jobs"]) await none.HEALTH_DB.prepare(`DROP TABLE IF EXISTS ${t}`).run();
+    check("#753 slotReport: without migration 0016 → null", (await slotReport(none, { now: NOW })) === null);
+  }
 
   // 48 hourly slots: drop slot 10, duplicate slot 20, fail slot 30, then a stale rerun lands in slot 40.
   const from = Date.UTC(2026, 11, 1), to = from + 48 * HOUR;
