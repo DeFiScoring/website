@@ -42,7 +42,7 @@ Indicators are computed at each publication from stored rows only (`risk_snapsho
 
 | Indicator | Definition | Window |
 | --- | --- | --- |
-| `band_distribution_shift` | Total variation distance between the rated band distributions of this snapshot and the previous one. | `previous..current` |
+| `band_distribution_shift` | Total variation distance between the rated band distributions of this snapshot and the previous one. The previous side is the same asset class, under whichever version served it; other classes in the snapshot are left out. | `previous..current` |
 | `band_change_share` | Subjects rated in both snapshots whose band changed ÷ subjects rated in both. | `previous..current` |
 | `abstention_rate:<reason>` | Non-rated items whose first reason is `<reason>` ÷ items. | `current` |
 | `coverage` | Rated items ÷ items. | `current` |

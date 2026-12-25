@@ -221,7 +221,8 @@ async function previousSnapshot(db, s) {
 }
 
 async function itemsOf(db, snapshot_id) {
-  const { results } = await db.prepare('SELECT subject_type, subject_id, state, version_id, evaluation_id, item_json FROM risk_snapshot_items WHERE snapshot_id = ? ORDER BY subject_type, subject_id').bind(snapshot_id).all();
+  const { results } = await db.prepare(`SELECT i.subject_type, i.subject_id, i.state, i.version_id, i.evaluation_id, i.item_json, v.class_label AS version_class
+     FROM risk_snapshot_items i LEFT JOIN model_versions v ON v.version_id = i.version_id WHERE i.snapshot_id = ? ORDER BY i.subject_type, i.subject_id`).bind(snapshot_id).all();
   return results.map((r) => { const it = JSON.parse(r.item_json); return { ...r, key: `${r.subject_type}:${r.subject_id}`, label: it.label, reason: it.reasons?.[0] || null }; });
 }
 
@@ -248,7 +249,8 @@ function ksExact(a, b) {
  * Indicators for one version in one published snapshot, from stored rows only.
  * Values are exact fractions (numerator / denominator) with a 6-decimal string.
  *   - band_distribution_shift: total variation distance between the rated
- *     band distributions of this snapshot and the previous one;
+ *     band distributions of this snapshot and the previous one, for the
+ *     version's own class;
  *   - band_change_share: subjects rated in both whose band changed;
  *   - abstention_rate:<reason>: non-rated items whose first reason is <reason>;
  *   - coverage: rated items / items;
@@ -262,7 +264,10 @@ export async function computeIndicators(db, { snapshot_id, version_id, previous_
   const s = await snapshotRow(db, snapshot_id);
   const prev = previous_snapshot_id ? await snapshotRow(db, previous_snapshot_id) : await previousSnapshot(db, s);
   const cur = (await itemsOf(db, snapshot_id)).filter((i) => i.version_id === version_id);
-  const before = prev ? await itemsOf(db, prev.snapshot_id) : null;
+  // One snapshot can hold several classes, each with its own model. The previous side is this
+  // version's class, under whichever version served it then, so other classes cannot look like a shift.
+  const cls = (await db.prepare('SELECT class_label FROM model_versions WHERE version_id = ?').bind(version_id).first())?.class_label ?? null;
+  const before = prev ? (await itemsOf(db, prev.snapshot_id)).filter((i) => i.version_class === cls) : null;
   const pairWindow = `${prev ? day(prev.as_of) : 'none'}..${day(s.as_of)}`;
   const out = [];
   const push = (indicator, window, r, detail = {}) => out.push({ snapshot_id, version_id, indicator, window, ...r, detail });
