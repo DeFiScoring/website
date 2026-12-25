@@ -39,7 +39,24 @@ export const ASSISTANT_SAMPLE = {
   ],
   "stale": [],
   "old_links": false,
-  "run_id": null
+  "run_id": null,
+  "frozen": {
+   "total": "10000",
+   "rows": [
+    [
+     "s1|ast_11111111111111111111111111",
+     "6000"
+    ],
+    [
+     "s2|ast_22222222222222222222222222>ast_11111111111111111111111111",
+     "2500"
+    ],
+    [
+     "s3|ast_33333333333333333333333333",
+     "1500"
+    ]
+   ]
+  }
  },
  "run": {
   "run_id": "scn_8a4e14bb7c192b24acdc4e8eaad3329e",

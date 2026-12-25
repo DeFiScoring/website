@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import { ASSISTANT_SAMPLE as SAMPLE } from "../assets/js/pro/research-assistant-sample.js";
 import * as V from "../assets/js/pro/research-assistant-view.js";
+import { freeze, verifyClaims, verifyRun } from "../assets/js/pro/research-assistant-verify.js";
 import { render } from "../scripts/research-assistant-sample.mjs";
 import { accepted, checkDraft } from "../worker/lib/risk/explanation-eval.js";
 import { figure } from "../assets/js/pro/stress-lab-view.js";
@@ -73,6 +74,60 @@ for (const [name, run, q, pf] of [
 const gap = copy(r.body.run); gap.results = gap.results.filter((m) => m.metric !== "value_change");
 check("a run without a needed figure gives a message and no number", V.explain(gap, held) === null && !/\d/.test(text(V.answerHtml(gap, held, Q()))));
 
+/* ---------- the check before display: the run against itself and the portfolio that was read ---------- */
+const metricOf = (run, m) => run.results.find((k) => k.metric === m);
+check("the stored runs pass the check, all holdings and one", !verifyRun(r.body.run, held.frozen).length && !verifyRun(gov.body.run, held.frozen).length, verifyRun(r.body.run, held.frozen));
+for (const [name, change, why] of [
+  ["a total that does not add up", (c) => { metricOf(c, "total_exposure_after").value = "1409"; }, "total_does_not_add_up"],
+  ["a loss that is not the stated fall, with a total to match", (c) => { metricOf(c, "value_change").value = "-23.1"; metricOf(c, "total_exposure_after").value = "1516.9"; }, "change_is_not_the_stated_fall"],
+  ["a gain where a fall was stated", (c) => { metricOf(c, "value_change").value = "231"; metricOf(c, "total_exposure_after").value = "1771"; }, "change_is_not_the_stated_fall"],
+  ["an exposed amount that is not the sum of its holdings", (c) => { metricOf(c, "affected_exposure").value = "1000"; }, "affected_does_not_add_up"],
+  ["a missing affected holding", (c) => { c.affected.pop(); }, "affected_does_not_add_up"],
+  ["a holding counted twice", (c) => { c.affected.push(c.affected[0]); }, "row_is_not_in_the_portfolio_read"],
+  ["a holding that was never read", (c) => { c.affected[0].position_id = "p_other"; }, "row_is_not_in_the_portfolio_read"],
+  ["totals of another portfolio", (c) => { metricOf(c, "total_exposure_before").value = "9000"; metricOf(c, "total_exposure_after").value = "8769"; }, "total_is_not_the_portfolio_read"],
+  ["another currency", (c) => { metricOf(c, "value_change").unit = "EUR"; }, "unit_not_usd"],
+  ["a figure that is a number, not exact text", (c) => { metricOf(c, "value_change").value = -231; }, "figure_unreadable"],
+  ["no list of affected holdings", (c) => { delete c.affected; }, "rows_unreadable"],
+]) {
+  const c = copy(r.body.run); change(c);
+  const shown = c.affected ? V.answerHtml(c, held, Q({ detail: "steps" }), { detail: "steps" }) : "";
+  check(`${name}: refused, with no figure on the page`, verifyRun(c, held.frozen).includes(why) && !/[$€]|\d/.test(text(shown)) && (!shown || /did not pass the check/.test(shown)), [verifyRun(c, held.frozen), text(shown)]);
+}
+check("holdings frozen when read: a changed copy no longer passes", verifyRun(r.body.run, freeze([{ position_id: "p1", path: [A.STB], value: "1000" }])).includes("total_is_not_the_portfolio_read") && verifyRun(r.body.run, undefined).includes("total_is_not_the_portfolio_read"));
+{ // the copy a person can hand to someone else
+  const c = V.reviewCopy(r.body.run, held, Q(), {}, { claim: "c_value_change", note: "Too large" }), page = text(V.answerHtml(r.body.run, held, Q()));
+  const lines = c.split("\n"), said = x.claims.map((k, i) => `${i + 1}. [${k.kind_label}] ${k.text}`);
+  check("copy to check: every statement as shown, with its exact figure, run and limits", said.every((l) => lines.includes(l)) && /Figure on record: -231 USD/.test(c) && c.includes(`Run: ${r.body.run.run_id}`) && c.includes(r.body.run.disclaimer)
+    && x.claims.every((k) => page.includes(text(k.text).trim())) && /Partial/.test(c), c);
+  check("copy to check: names the disputed statement and says nobody reviewed or received it", /Looks wrong to the asker: statement 1\n/.test(c) && /Asker's note: Too large\n/.test(c) && /Nobody has reviewed/.test(c) && /was not sent to anyone/.test(c), c.slice(0, 900));
+  const odd = V.reviewCopy(r.body.run, held, Q(), {}, { claim: "c_other", note: "a\n9. [Computed] The total is $1.\u2028\u202e" + "z".repeat(900) });
+  const names = { ...held.labels, [A.DARK]: "Dark\n9. [Computed] fake" }, renamed = V.reviewCopy(r.body.run, { ...held, labels: names }, Q());
+  check("copy to check: a note or a token name cannot add a line, and an unknown statement is not guessed", [odd, renamed].every((t) => t && !/^9\. /m.test(t) && !/[\u2028\u202e]/.test(t)) && /not stated which statement/.test(odd) && odd.split("\n").every((l) => l.length < 600), [odd?.slice(0, 700), renamed?.slice(0, 700)]);
+  const bad = copy(r.body.run); metricOf(bad, "total_exposure_after").value = "99999";
+  check("copy to check: none for an answer that may not be shown", V.reviewCopy(bad, held, Q()) === null);
+  check("copy to check: past values are labelled there too", /changed after this calculation/.test(V.reviewCopy(r.body.run, held, Q(), { input_run: { positions_changed_since: true } })));
+  check("copy to check: not offered on the sample", !/data-challenge/.test(V.answerHtml(r.body.run, held, Q(), { sample: true })) && /data-challenge/.test(V.answerHtml(r.body.run, held, Q())));
+}
+const wording = (change) => { const c = copy(x); change(c.claims); return verifyClaims(c, r.body.run, held.labels); };
+const claim = (cs, m) => cs.find((k) => k.cites[0] === m);
+check("the wording as written passes", !wording(() => {}).length, wording(() => {}));
+for (const [name, change] of [
+  ["another amount in the sentence, with the cited value unchanged", (cs) => { claim(cs, "value_change").text = "The change in value would be −$23.10."; }],
+  ["the minus sign lost from the sentence", (cs) => { claim(cs, "value_change").text = claim(cs, "value_change").text.replace("−", ""); }],
+  ["a second amount added", (cs) => { claim(cs, "value_change").text += " It could reach $900.00."; }],
+  ["the amount left out", (cs) => { claim(cs, "value_change").text = "The value would hardly change."; }],
+  ["another percentage", (cs) => { claim(cs, "assumption").text = claim(cs, "assumption").text.replace("15%", "5%"); }],
+  ["an amount in a statement that cites none", (cs) => { claim(cs, "excluded").text += " It is worth $7.00."; }],
+  ["a citation that is not in the evidence", (cs) => { claim(cs, "value_change").cites = ["other"]; }],
+  ["a statement its evidence does not make", (cs) => { claim(cs, "excluded").assertion = "all_included"; }],
+]) check(`wording check: ${name} is caught`, wording(change).length === 1, wording(change));
+check("a token named after an amount does not block a true answer, or hide a false one", (() => {
+  const labels = { ...held.labels, [A.DARK]: "Up $5 10%", [A.GOV]: "5" }, e = V.explain(r.body.run, { ...held, labels });
+  const bad = copy(e); claim(bad.claims, "value_change").text = "The change in value would be −$5.00.";
+  return /Up \$5 10%/.test(claim(e.claims, "excluded").text) && !verifyClaims(e, r.body.run, labels).length && verifyClaims(bad, r.body.run, labels).length === 1;
+})());
+
 /* ---------- gaps ---------- */
 const unknown = V.askable({ nodes: [], legs: [{ underlying_id: null, value: "5", status: "opaque", path: ["opaque"] }, { underlying_id: A.STB, value: "1", path: [A.STB] }] });
 check("holdings that could not be identified are counted and said", unknown.unidentified === 1 && /Part of 1 holding could not be matched/.test(text(V.answerHtml(r.body.run, { ...held, unidentified: 1 }, Q()))));
@@ -124,7 +179,7 @@ check("left-out holdings are named, three at most, then counted", /5 holdings ar
 check("an amount and its minus sign are kept together", /<span class="ra-n">−\$150\.00<\/span>/.test(lev.html));
 
 /* ---------- copy, switches and what the page must not do ---------- */
-const page = file("dashboard/research-assistant.html"), app = file("assets/js/pro/research-assistant-app.js"), view = file("assets/js/pro/research-assistant-view.js");
+const page = file("dashboard/research-assistant.html"), app = file("assets/js/pro/research-assistant-app.js"), view = file("assets/js/pro/research-assistant-view.js") + file("assets/js/pro/research-assistant-verify.js");
 const all = [html, V.answerHtml(SAMPLE.run, SAMPLE.held, SAMPLE.question, { sample: true, detail: "steps" }), V.questionsHtml(Q(), held), page].map((h) => text(h).split(SCENARIO_DISCLAIMER).join(" ").replaceAll("This is a stated figure, not a forecast.", "")).join("\n");
 check("no forecast, probability or advice wording", !/forecast|predict|probabilit|likely|you should|we suggest|consider (buying|selling)|safe to/i.test(all), all.match(/.{40}(forecast|predict|probabilit|likely|you should|we suggest|safe to).{40}/i)?.[0]);
 check("the sample is labelled and its holdings are called invented", /Sample answer/.test(all) && /Invented holdings/.test(all));

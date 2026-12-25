@@ -5,6 +5,8 @@
 //   SITE_DIR=/tmp/site-ra node test/research-assistant-browser.mjs [--shots <dir>]
 // Emulated widths and scripted accessibility checks, not a phone or a screen reader.
 import fs from "node:fs";
+import os from "node:os";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { world, A, PF, BARE, THEIRS } from "./lib/stress-lab-world.mjs";
@@ -23,7 +25,9 @@ const browser = await chromium.launch({ ...H.chromiumLaunchOptions(), ignoreDefa
 const server = await H.serve();
 const base = `http://127.0.0.1:${server.address().port}`;
 
-for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
+// --width 390 runs one width, so the three can run side by side.
+const only = process.argv.includes("--width") ? Number(process.argv[process.argv.indexOf("--width") + 1]) : null;
+for (const [width, height] of [[1440, 900], [390, 844], [320, 640]].filter(([w]) => !only || w === only)) {
   const open = async (query, w, { auth = {}, fake, hold } = {}) => {
     const calls = [];
     const r = await H.newPage(browser, base, { width, height, deviceScaleFactor: SHOTS ? 2 : 1, api: async (u, route) => {
@@ -87,6 +91,18 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
     c.check(at("a token name is text, not markup"), await page.locator("#ra-root b").count() === 0);
     await audit(page, "answer"); await shot(page, "answer");
     c.check(at("every amount is on one line with its minus sign"), await page.locator(".ra-n").evaluateAll((els) => els.length > 4 && els.every((e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size === 1; })));
+    await page.locator("[data-challenge] summary").focus();
+    await page.keyboard.press("Enter");
+    await page.selectOption("#ra-dispute", "c_value_change"); await page.fill("#ra-note", "Looks too large");
+    await audit(page, "copy to check"); await shot(page, "challenge");
+    const sent = calls.length;
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("[data-act=copy]").press("Enter")]);
+    const saved = fs.readFileSync(await file.path(), "utf8");
+    c.check(at("copy to check: saves the answer with its evidence and the note, and sends nothing"), /^defiscoring-answer-to-check-\d{4}-\d\d-\d\d\.txt$/.test(file.suggestedFilename()) && /−\$308\.00/.test(saved) && /-308 USD/.test(saved) && /Looks wrong to the asker: statement 1\n/.test(saved) && /Looks too large/.test(saved)
+      && calls.length === sent && /Nothing was sent/.test(await page.locator("#ra-copy-status").innerText()), [file.suggestedFilename(), saved.slice(0, 600), calls.slice(sent)]);
+    await page.evaluate(() => { URL.createObjectURL = () => { throw new Error("blocked"); }; });
+    await page.locator("[data-act=copy]").click();
+    c.check(at("copy to check: a blocked download says so and keeps the answer"), /did not start/.test(await page.locator("#ra-copy-status").innerText()) && /−\$308\.00/.test(await out(page)));
     // The page sizes text in px, so every computed size is doubled, not only the root's.
     await page.evaluate(() => { const all = [...document.querySelectorAll("#ra-root *")]; const sizes = all.map((e) => parseFloat(getComputedStyle(e).fontSize)); all.forEach((e, i) => { e.style.fontSize = sizes[i] * 2 + "px"; }); });
     const wide = await page.locator('[data-claim="value_change"] dd').first().evaluate((e) => e.getBoundingClientRect().width);
@@ -136,6 +152,31 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
     c.check(at(`${change}: the portfolio, questions and answer are cleared`), !/\$|Stable One/.test(t) && await page.locator("#ra-form").isHidden() && (change === "expired" ? /Sign in to ask/ : /page was cleared/).test(t), t);
     await ctx.close();
   }
+  for (const change of ["another account signs in, seen by the page", "another account signs in from another tab"]) {
+    const auth = { sid: "ses_a", user: { id: "usr_a", primary_wallet: "0x" + "1".repeat(40) } };
+    const { page, ctx, calls } = await open(P, w, { auth });
+    await allow(page); await ask(page);
+    Object.assign(auth, { sid: "ses_b", user: { id: "usr_b", primary_wallet: "0x" + "2".repeat(40) } });
+    if (/seen/.test(change)) await page.evaluate(() => window.DefiAuth.refresh()); else await ask(page);
+    const t = await page.locator("#ra-root").innerText(), n = calls.length;
+    c.check(at(`${change}: the first person's holdings and answer are gone`), !/\$|Stable One|Dark/.test(t) && await page.locator("#ra-form").isHidden() && await page.locator("#ra-asset").count() === 0, t);
+    await allow(page);
+    c.check(at(`${change}: allowing again does not open the first person's portfolio`), calls.length > n && /not found/i.test(await out(page)) && !/\$|Stable One/.test(await page.locator("#ra-root").innerText()), await out(page));
+    await ctx.close();
+  }
+  if (width <= 720) { // the menu on a phone
+    const { page, ctx } = await open(P, w);
+    await allow(page); await ask(page);
+    const menu = page.locator("[data-defi-sidebar-open]"), link = page.locator('#defi-sidebar a[href="/dashboard/research-assistant/"]');
+    await menu.click();
+    await page.waitForFunction(() => document.getElementById("defi-sidebar").getBoundingClientRect().left >= 0); // it slides in
+    const box = await link.evaluate((e) => { for (let d = e.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { h: r.height, left: r.left, right: r.right }; });
+    // Menu links are 35 px high and mark the current page by colour alone on every dashboard page: a site-wide matter, not checked here.
+    c.check(at("menu: lists this page once, as the active one, inside the screen"), await link.count() === 1 && await link.isVisible() && await link.evaluate((e) => e.classList.contains("is-active")) && box.left >= 0 && box.right <= width, box);
+    await page.keyboard.press("Escape");
+    c.check(at("menu: Escape closes it, returns focus, and keeps the answer"), await menu.getAttribute("aria-expanded") === "false" && await menu.evaluate((e) => e === document.activeElement) && /−\$231\.00/.test(await out(page)));
+    await ctx.close();
+  }
   { // slow answers: loading, stop, a withdrawal while waiting
     let release; const gate = () => new Promise((ok) => { release = ok; });
     const { page, ctx } = await open(P, w, { hold: async (u) => { if (u.pathname.endsWith("/run")) await gate(); } });
@@ -180,6 +221,9 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
     const real = (await w.api("POST", "/api/v1/scenarios/run", JSON.stringify({ template_id: "price_shock", template_version: 1, subject: { type: "portfolio", id: PF }, parameters: { direction: "down", magnitude: "0.1", asset_ids: [A.GOV] } }))).body;
     await say("an answer to another question is refused", P, w, onRun({ status: 200, body: real }), /does not match the question/, true);
     await say("newer portfolio data than was read: refused", P, w, onRun({ status: 200, body: { ...real, input_run: { ...real.input_run, run_id: "lkr_other" } } }), /was updated/, true);
+    const asked = (await w.api("POST", "/api/v1/scenarios/run", JSON.stringify({ template_id: "price_shock", template_version: 1, subject: { type: "portfolio", id: PF }, parameters: { direction: "down", magnitude: "0.15", asset_ids: [A.STB, A.GOV, A.DARK] } }))).body;
+    const wrong = structuredClone(asked); wrong.run.results.find((m) => m.metric === "total_exposure_after").value = "99999";
+    await say("a stored run whose total does not add up: refused", P, w, onRun({ status: 200, body: wrong }), /did not pass the check/, true);
     await say("an unreadable reply: not blamed on the portfolio", P, w, onRun({ status: 200, body: null }), /could not be read[\s\S]*Try again/, true);
     await say("too many assets: asks for one holding", P, w, onRun({ status: 413, body: { error: "payload_too_large" } }), /Choose one holding/, true);
     await say("switched off after permission", P, w, { fake: (u) => (u.pathname.endsWith("/run") || u.pathname.endsWith("/templates")) && { status: 404, body: {} } }, /not available right now/, true);
@@ -212,5 +256,15 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
 }
 await browser.close();
 server.close();
+
+{ // the default build: the flag is off
+  const off = fs.mkdtempSync(path.join(os.tmpdir(), "ra-off-"));
+  const built = spawnSync(process.execPath, ["scripts/build-site.mjs"], { cwd: new URL("..", import.meta.url), env: { ...process.env, SITE_OUT: off, SITE_CONFIG: "_config.yml" }, encoding: "utf8" });
+  const html = (p) => fs.readFileSync(path.join(off, p, "index.html"), "utf8");
+  const page = built.status === 0 ? html("dashboard/research-assistant") : "";
+  c.check("flag off: the page says it is not available, with no form, sample or script", /not available yet/.test(page) && !/ra-root|ra-allow|research-assistant-app/.test(page), built.stderr);
+  c.check("flag off: no page links to it", built.status === 0 && ["dashboard", "dashboard/risk-chatbot", "dashboard/risk-profiler", "dashboard/research-assistant", "research/portfolio"].every((p) => !/href="[^"]*\/dashboard\/research-assistant\//.test(html(p).replace(/<link [^>]*>/g, ""))));
+  fs.rmSync(off, { recursive: true, force: true });
+}
 console.log(`\n${c.passed}/${c.passed + c.failed} passed`);
 process.exit(c.failed ? 1 : 0);

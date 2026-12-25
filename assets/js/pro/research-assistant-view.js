@@ -10,6 +10,7 @@
 // ----------------------------------------------------------------------------
 
 import { esc } from "./export.js";
+import { freeze, verifyClaims, verifyRun } from "./research-assistant-verify.js";
 import { cmp, figure, missingText, POSITION } from "./stress-lab-view.js";
 
 export const FALLS = Object.freeze(["0.15", "0.20", "0.25"]);
@@ -45,6 +46,8 @@ export function askable(lookthrough) {
     stale: legs.filter((l) => l.value != null && l.status === "stale").map(slim),
     old_links: (lookthrough?.flags || []).includes("stale_relationships"),
     run_id: lookthrough?.run?.run_id ?? null,
+    // What a stored run is checked against before any of it is shown.
+    frozen: freeze(legs),
   };
 }
 
@@ -163,24 +166,84 @@ const LIMIT = {
   "liquidations or forced sales triggered by the shock": "Liquidations or forced sales set off by the fall. If you have borrowed against these holdings, the loss could be larger",
 };
 
+export const UNVERIFIED = Object.freeze({ state: "unverified", title: "No answer could be made", detail: "The stored calculation did not pass the check against your portfolio data, so no figure is shown." });
+
+/** What the page and the copy for a person both show, so they cannot differ. */
+function parts(run, x, opts) {
+  const source = [["Holdings as of", when(run.as_of)], ["Run", run.run_id], ["Price snapshot", run.inputs?.snapshot_ids?.join(", ") || "not stated"], ["Asset registry", run.inputs?.registry_version || "not stated"]];
+  return {
+    evidence: (c) => {
+      const p = x.evidence.passages[c.cites[0]];
+      return p.quantity ? [["Figure on record", `${p.quantity.value} ${p.quantity.unit}`], ["Method", p.quantity.method], ...source] : [...p.detail, ...source];
+    },
+    out: opts.input_run?.positions_changed_since === true,
+    by: Object.fromEntries(run.results.map((r) => [r.metric, figure(r.value, r.unit)])),
+    limits: [...run.not_modelled.filter((t) => LIMIT[t]).map((t) => LIMIT[t]), "Interest, fees and trading costs"],
+  };
+}
+
+const CHANGED = "Your holdings changed after this calculation’s inputs were made. Read the figures as past values.";
+const FIXED = "Fixed wording from a stored calculation. No AI wrote this.";
+
+/**
+ * A plain-text copy of one answer for a person to check, or null when the answer may not be shown.
+ * The page saves it on the device; nothing is sent. dispute: { claim, note } names what looks wrong.
+ */
+export function reviewCopy(run, held, q, opts = {}, dispute = {}) {
+  const x = explain(run, held);
+  if (!x || [...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return null;
+  const { evidence, out, limits } = parts(run, x, opts);
+  // A token name or a note is one line of text: it cannot add a line that looks like part of the answer.
+  const line = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
+  const picked = x.claims.findIndex((c) => c.id === dispute.claim);
+  return [
+    "DeFi Scoring research assistant: copy of an answer, for a person to check",
+    "Nobody has reviewed this answer. This file was saved on the asker's device and was not sent to anyone.",
+    "It can be edited after saving. To confirm a figure, look up the run in the account it came from.",
+    "",
+    `Question: ${line(questionText(q, held.labels))}`,
+    `Holdings as of: ${when(run.as_of)}`,
+    FIXED,
+    ...(out ? [CHANGED] : []),
+    ...(x.partial ? ["Partial: some of the portfolio could not be worked out."] : []),
+    "",
+    `Looks wrong to the asker: ${picked < 0 ? "not stated which statement" : `statement ${picked + 1}`}`,
+    `Asker's note: ${line(dispute.note || "").slice(0, NOTE_MAX) || "none"}`,
+    "",
+    ...x.claims.flatMap((c, i) => [`${i + 1}. [${c.kind_label}] ${line(c.text)}`, ...evidence(c).map(([k, val]) => `   ${line(k)}: ${line(val)}`), ""]),
+    "What could make this wrong:",
+    ...limits.map((t) => `- ${t}`),
+    "",
+    line(run.disclaimer),
+    "",
+  ].join("\n");
+}
+export const NOTE_MAX = 500;
+
+/** The form under an answer. Nothing receives a challenge yet, and it says so. */
+const challengeHtml = (claims) => `<details data-challenge><summary class="ra-summary">Something looks wrong?</summary>
+      <p>Save a copy of this answer and give it to someone qualified whom you trust. It holds the question, each statement and its evidence.</p>
+      <p class="pr-muted">Nothing is sent, and DeFi Scoring does not review it. The file shows figures from your portfolio.</p>
+      <label class="pr-label" for="ra-dispute">Which statement?</label>
+      <select class="pr-input" id="ra-dispute"><option value="">I am not sure</option>${claims.map((c, i) => `<option value="${esc(c.id)}">${i + 1}. ${esc(c.text)}</option>`).join("")}</select>
+      <label class="pr-label" for="ra-note">What looks wrong? (optional, saved only in the file)</label>
+      <textarea class="pr-input" id="ra-note" rows="3" maxlength="${NOTE_MAX}"></textarea>
+      <button type="button" class="pr-btn" data-act="copy">Save a copy to check</button>
+      <p class="pr-muted" id="ra-copy-status" role="status"></p></details>`;
+
 /** opts: { detail, sample, input_run, already_stored } */
 export function answerHtml(run, held, q, opts = {}) {
   const x = explain(run, held);
   if (!x) return stateHtml({ state: "error", title: "No answer could be made", detail: "The stored run is missing a figure, so none is shown." });
+  if ([...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return stateHtml(UNVERIFIED);
+  const { evidence, by, out, limits } = parts(run, x, opts);
   const kv = (rows) => `<dl class="pr-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
-  const source = [["Holdings as of", when(run.as_of)], ["Run", run.run_id], ["Price snapshot", run.inputs?.snapshot_ids?.join(", ") || "not stated"], ["Asset registry", run.inputs?.registry_version || "not stated"]];
-  const evidence = (c) => {
-    const p = x.evidence.passages[c.cites[0]];
-    return p.quantity ? [["Figure on record", `${p.quantity.value} ${p.quantity.unit}`], ["Method", p.quantity.method], ...source] : [...p.detail, ...source];
-  };
-  const out = opts.input_run?.positions_changed_since === true;
-  const by = Object.fromEntries(run.results.map((r) => [r.metric, figure(r.value, r.unit)]));
   return `<div data-answer="${x.unknown ? "unknown" : x.none ? "none" : x.partial ? "partial" : "complete"}">
     ${opts.sample ? `<p><span class="pr-sample">Sample answer</span> Invented holdings.</p>` : ""}
     <p class="ra-q">${esc(questionText(q, held.labels))}</p>
-    <p class="pr-muted" data-label>Fixed wording from a stored calculation. No AI wrote this.</p>
+    <p class="pr-muted" data-label>${FIXED}</p>
     <p><strong>Holdings as of:</strong> ${esc(when(run.as_of))}</p>
-    ${out ? `<p class="pr-warn" data-stale>Your holdings changed after this calculation’s inputs were made. Read the figures as past values.</p>` : ""}
+    ${out ? `<p class="pr-warn" data-stale>${CHANGED}</p>` : ""}
     ${x.partial ? `<p class="pr-state pr-state--warn">Partial: some of the portfolio could not be worked out</p>` : ""}
     <ul class="pr-list" data-claims>${x.claims.map((c) => `<li data-claim="${esc(c.cites[0])}"><p class="ra-kind">${esc(c.kind_label)}</p><p class="ra-claim">${amounts(c.text)}</p>
       <details><summary class="ra-summary">Evidence<span class="sr-only"> for: ${esc(c.text)}</span></summary>${kv(evidence(c))}</details></li>`).join("")}</ul>
@@ -190,9 +253,10 @@ export function answerHtml(run, held, q, opts = {}) {
       <li>Apply the ${esc(pct(run.shocks[0].parameters.magnitude.value))} fall ${x.debt ? "to that part. Where there is debt, apply it to all of the collateral and leave the debt as it is" : "to that part"}: ${amounts(by.value_change)}.</li>
       <li>Add the change to the total: ${amounts(by.total_exposure_after)}.</li></ol><p class="pr-muted" data-rounding>Figures are rounded to the cent, so they can differ by a cent. The exact values are under Evidence.</p>` : ""}
     <h3 class="pr-h3">What could make this wrong</h3>
-    <ul class="ra-limits" data-limits>${run.not_modelled.filter((t) => LIMIT[t]).map((t) => `<li>${esc(LIMIT[t])}</li>`).join("")}<li>Interest, fees and trading costs</li></ul>
+    <ul class="ra-limits" data-limits>${limits.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     <p class="pr-warn" data-disclaimer>${esc(run.disclaimer)}</p>
     ${opts.already_stored ? `<p class="pr-muted" data-stored>This was already stored, so it did not use your daily limit.</p>` : ""}
+    ${opts.sample ? "" : challengeHtml(x.claims)}
   </div>`;
 }
 

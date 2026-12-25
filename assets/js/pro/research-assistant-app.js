@@ -8,7 +8,7 @@
 // ----------------------------------------------------------------------------
 
 import { ASSISTANT_SAMPLE as SAMPLE } from "./research-assistant-sample.js";
-import { answerHtml, askable, DEFAULTS, matches, questionsHtml, requestFor, stateHtml } from "./research-assistant-view.js";
+import { answerHtml, askable, DEFAULTS, matches, questionsHtml, requestFor, reviewCopy, stateHtml } from "./research-assistant-view.js";
 import { refusal } from "./stress-lab-view.js";
 import { esc } from "./export.js";
 
@@ -19,7 +19,7 @@ const wanted = new URLSearchParams(location.search).get("portfolio") || "";
 const portfolio = /^prt_[A-Za-z0-9_-]{1,64}$/.test(wanted) ? wanted : null;
 const base = (window.DEFI_API_BASE || "").replace(/\/$/, "");
 const UNREADABLE = -1;
-let held = null, q = { ...DEFAULTS }, request = null;
+let held = null, q = { ...DEFAULTS }, request = null, shown = null; // shown: the answer on the page, for the copy to check
 
 async function api(method, path, body, signal) {
   try {
@@ -31,12 +31,14 @@ async function api(method, path, body, signal) {
 }
 
 function show(html, words, focus = true) {
+  shown = null;
   out.removeAttribute("aria-busy");
   out.innerHTML = html;
   if (focus) $("#ra-answer-h").focus();
   if (words) say(words);
 }
 function loading(text) {
+  shown = null;
   out.setAttribute("aria-busy", "true");
   out.innerHTML = `<div data-state="loading"><p>${esc(text)}</p><p class="pr-muted">No figure is shown while this loads.</p></div>`;
 }
@@ -128,14 +130,18 @@ async function answer(event) {
   if (mine !== request) return;
   running(false);
   if (off) return showOff();
-  if (r.status === 401) clear();
+  // Signed out, or the session now belongs to someone else: what was read is no longer this person's to see.
+  if ([401, 403, 404].includes(r.status)) clear();
   if (r.status !== 200 && r.status !== 201) { const no = failed(r, "Try again"); return show(stateHtml(no), no.title); }
   // The server uses the newest look-through. If that is not the one read here, the gaps listed would be wrong.
   if (r.body.input_run?.run_id && r.body.input_run.run_id !== held.run_id) {
     return show(stateHtml({ state: "changed", title: "Your portfolio data was updated", detail: "No figure is shown, because it would not match what this page read. Withdraw permission, then allow it again to read the new data." }), "Your portfolio data was updated.");
   }
   if (!r.body.input_run?.run_id || !matches(r.body.run, asked, portfolio, held)) return show(stateHtml({ state: "error", title: "No answer could be made", detail: "The calculation returned does not match the question, so no figure is shown." }), "No answer could be made.");
-  show(answerHtml(r.body.run, held, asked, { detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }), "Answer ready.");
+  const opts = { detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }, html = answerHtml(r.body.run, held, asked, opts);
+  const ready = html.includes("data-answer=");
+  show(html, ready ? "Answer ready." : "No answer could be made.");
+  if (ready) shown = [r.body.run, held, asked, opts];
 }
 
 function cancel() {
@@ -149,6 +155,19 @@ function skip() {
   q = { ...DEFAULTS };
   $("#ra-questions").innerHTML = questionsHtml(q, held);
   answer();
+}
+
+/** Saves the answer as a text file on this device. The browser does not tell the page whether it was kept. */
+function copy() {
+  const text = shown && reviewCopy(...shown, { claim: $("#ra-dispute").value, note: $("#ra-note").value }), box = $("#ra-copy-status");
+  if (!text) return;
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `defiscoring-answer-to-check-${shown[0].as_of.slice(0, 10)}.txt` });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    box.textContent = "Download requested. Check your browser downloads to confirm it was saved. Nothing was sent.";
+  } catch { box.textContent = "The download did not start. Nothing was sent. The answer above stays as it is."; }
 }
 
 /* ---------- start ---------- */
@@ -166,7 +185,8 @@ if (!portfolio) {
   stop.addEventListener("click", cancel);
   form.addEventListener("submit", answer);
   out.addEventListener("click", (e) => { // The button is replaced while loading: move focus first, so it is not lost.
-    if (e.target.closest("[data-act=ask]")) { $("#ra-answer-h").focus(); answer(); } });
+    if (e.target.closest("[data-act=ask]")) { $("#ra-answer-h").focus(); answer(); }
+    else if (e.target.closest("[data-act=copy]")) copy(); });
   // Permission ends when the page is left. Clearing here also empties the copy the browser keeps for Back.
   window.addEventListener("pagehide", () => clear());
   let user = null;
