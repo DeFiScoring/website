@@ -23,7 +23,7 @@ The owner gave the direction *narrow* on 2026-12-23. The evidence below supports
 - Node hardware figures are not applicable, because nodes can't be hosted on Cloudflare (D04).
 - Evidence stays synthetic, and nothing is deployed.
 
-A dated answer that says no blocks activation the same way an open question does. A missing, future-dated or repeated record blocks too ([packet](source-activation-packet.md)).
+A dated answer that says no blocks activation the same way an open question does. A missing, future-dated or repeated record blocks too, and so do two records that disagree ([packet](source-activation-packet.md)).
 
 ## What was shown, on synthetic data
 
@@ -35,6 +35,17 @@ A dated answer that says no blocks activation the same way an open question does
 | Can one source prove finality? | [`gateway-method-matrix.json`](gateway-method-matrix.json) | No. One gateway shows only that it agrees with itself |
 
 The rehearsal found one defect, now fixed: after a reorg, the outbox refused the new branch for good and could still apply work queued for the old one.
+
+## Four levels of proof, kept apart
+
+| Level | State on 2026-12-25 | What it would take |
+|---|---|---|
+| Local, synthetic | Shown for the pieces in the table above, and for the liquidation boundary under Aave V3.0 rules (`test/lending-fail-closed.mjs`). eMode, isolation mode, stable debt and the rounding of 3.1 and later are not computed | Fixtures for those cases (#790) |
+| Isolated live test | Not started. Sepolia access is approved, but there is no endpoint or credential | The owner creates both (#787) |
+| Infrastructure ready | Not shown. Recovery, queues and storage ran on local D1, R2 and Queues only | An isolated Cloudflare environment and a measured restore (#80, #788, #789) |
+| Network admitted | None. Ethereum is a candidate and 24 networks are blocked | D05 and D13 answered, then a signed decision |
+
+A result at one level is never evidence for the next.
 
 ## Cost, one test network
 
