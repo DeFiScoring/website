@@ -20,7 +20,7 @@ from html.parser import HTMLParser
 
 ROOT = sys.argv[1]
 problems = []
-count = {"reports": 0, "figures": 0, "blank": 0, "loan_rows": 0, "withheld": 0, "record_fields": 0}
+count = {"reports": 0, "figures": 0, "blank": 0, "loan_rows": 0, "notes": 0, "withheld": 0, "record_fields": 0}
 
 
 class Page(HTMLParser):
@@ -105,7 +105,7 @@ def personal(base):
     if set(by_id) != {p["id"] for p in j["positions"]} or len(subs) != len(j["subtotals"]):
         say("csv", "different rows")
         return out, {}
-    n = {"reports": 1, "withheld": int(withheld), "figures": 0, "blank": 0, "loan_rows": 0}
+    n = {"reports": 1, "withheld": int(withheld), "figures": 0, "blank": 0, "loan_rows": 0, "notes": 0}
     for r, p in [(by_id[p["id"]], p) for p in j["positions"]] + list(zip(subs, j["subtotals"])):
         if p["value"] is None:
             n["blank"] += 1
@@ -122,6 +122,18 @@ def personal(base):
         for where, text in printed.items():
             if flat(p["value"]["display"]) not in text:
                 say(where, "figure not printed", p["value"]["display"])
+    private = 0
+    if [x["text"] for x in j["notes"]] != [r["detail"] for r in rows if r["record_type"] == "note"]:
+        say("csv", "different notes")
+    for x in j["notes"]:
+        n["notes"] += 1
+        private += x["visibility"] != "recipient"
+        for where, text in printed.items():
+            if (flat(x["text"]) in text) != (x["visibility"] == "recipient"):
+                say(where, "private note printed, or a note missing", x["id"])
+    for where, text in printed.items():
+        if private and flat(f"{private} private note") not in text:
+            say(where, "a private note is left out without saying so")
     loans = [r for r in rows if r["record_type"] == "scenario"]
     markets = [m for s in j["scenarios"] for m in s["markets"]]
     if len(loans) != len(markets):

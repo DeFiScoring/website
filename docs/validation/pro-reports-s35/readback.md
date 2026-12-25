@@ -12,6 +12,7 @@ has `scripts/oracle/export_readback.py` read all four formats back. The reader u
 | Figures equal in JSON and CSV, and printed the same in HTML and PDF | 144 | 0 |
 | Missing figures that stay blank | 96 | 0 |
 | Loan rows: loan-to-value, health factor, buffer | 48 | 0 |
+| Notes: same in JSON and CSV; on paper, printed or counted as left out | 18 | 0 |
 | Withheld reports with no figure in any format | 20 | 0 |
 | Fields of one stored server record, in JSON, CSV, HTML and PDF | 20 | 0 |
 

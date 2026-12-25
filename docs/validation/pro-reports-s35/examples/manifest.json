@@ -30,8 +30,8 @@
         },
         "html": {
           "name": "personal_risk_review--complete--owner--usd_units.html",
-          "sha256": "029dfcc4db598b94ab3f091fdf89918c74ae6b6b1189637d32b97927f2dbc234",
-          "bytes": 6844
+          "sha256": "7f9c38abcd5093d9d35eca3f8284bf7385f6e8aa3c5a8293745c8da69e758270",
+          "bytes": 6956
         }
       }
     },
@@ -61,8 +61,8 @@
         },
         "html": {
           "name": "personal_risk_review--exceptions--owner--usd_units.html",
-          "sha256": "18618e707dcfd5c38c193378ac2ec0325a24bace542263bf175ffe6c163c36fa",
-          "bytes": 7537
+          "sha256": "1ba2fdbbbc453b339f91fe6a9cd77dd378833dfae37f8fc4cd7cf90358b357d1",
+          "bytes": 7649
         }
       }
     },
@@ -123,8 +123,8 @@
         },
         "html": {
           "name": "personal_risk_review--historical--owner--usd_units.html",
-          "sha256": "7a1b5fef724d53e53be583f781edc8d05f67d7492a143f28a44a17decbf613c8",
-          "bytes": 7528
+          "sha256": "8a626a392afc6da6d2149d80250f2501c4fda1ba53750b7b5bf03d67e49204b5",
+          "bytes": 7640
         }
       }
     },
