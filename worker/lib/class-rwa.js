@@ -25,6 +25,8 @@
  * not a determination of anyone's legal or regulatory standing.
  */
 
+import { incompleteRecords, listOf, hasDate } from './class-records.js';
+
 export const FACTOR_GROUPS = Object.freeze(['legal_claim', 'issuer_custodian', 'nav_valuation', 'reserve_attestation', 'settlement', 'gates_recourse']);
 export const FACTOR_STATES = Object.freeze(['evidenced', 'evidenced_with_counterevidence', 'undocumented', 'stale']);
 export const SUBJECT_STATES = Object.freeze(['assessable', 'withheld', 'excluded', 'review_pending', 'review_expired', 'unassigned']);
@@ -74,7 +76,7 @@ function usable(e, subject_id, as_of) {
     && e.document_date && !Number.isNaN(ms(e.document_date)) && ms(e.document_date) <= ms(as_of)
     && EVIDENCE_SOURCES.includes(e.source_class);
 }
-const reviewers = (e) => new Set((e.reviewers || []).filter(Boolean));
+const reviewers = (e) => new Set(listOf(e.reviewers).filter(Boolean));
 
 /**
  * Source classes each factor may be read from: the class's source hierarchy
@@ -162,7 +164,7 @@ export function evaluateRwa(d, P, { as_of }) {
   // Redelivery (#621): an identical item delivered twice collapses to one. Two
   // different items under one id cannot both be the record: all copies are ignored.
   const byId = new Map();
-  for (const e of d.evidence || []) {
+  for (const e of listOf(d.evidence)) {
     if (!e || e.id == null) continue;
     if (!byId.has(e.id)) byId.set(e.id, new Map());
     byId.get(e.id).set(stable(e), e);
@@ -179,6 +181,23 @@ export function evaluateRwa(d, P, { as_of }) {
   });
   const window_start = new Date(ms(as_of) - P.window.days * DAY).toISOString();
   const factors = Object.fromEntries(FACTOR_GROUPS.map((f) => [f, factorEvidence(ev, f)]));
+  // Counterevidence that cannot be read (no id, date, reference or source, or two versions under
+  // one id) still contradicts an item. It stays unresolved: dropping it would make the subject look
+  // better than its record. An item dated after the evaluation time is not known yet.
+  const readable = new Set(ev);
+  const counterIds = new Set();
+  for (const e of listOf(d.evidence)) {
+    if (!e?.contradicts || readable.has(e) || (e.subject_id != null && e.subject_id !== d.subject_id)) continue;
+    if (hasDate(e.document_date) && ms(e.document_date) > ms(as_of)) continue;
+    if (usable(e, d.subject_id, as_of) && e.id != null && !ignored_evidence.some((i) => i.id === e.id && i.reason === 'duplicate_id_conflicting_content')) continue;
+    const f = Object.values(factors).find((x) => x.items.some((i) => i.id === e.contradicts));
+    const key = e.id ?? stable(e);
+    if (!f || counterIds.has(key)) continue;
+    counterIds.add(key);
+    f.state = 'evidenced_with_counterevidence';
+    f.unresolved_counter = (f.unresolved_counter || 0) + 1;
+    if (!ignored_evidence.some((i) => i.id === e.id)) ignored_evidence.push({ id: e.id ?? null, factor: e.factor ?? null, source_class: e.source_class ?? null, reason: 'counterevidence_unreadable' });
+  }
   let lower = 0;
   const notes = [];
 
@@ -224,12 +243,13 @@ export function evaluateRwa(d, P, { as_of }) {
     conflict_reason: lf.instrument && lf.instrument !== structure ? 'instrument_differs_from_structure' : null });
 
   // 2. Issuer and custodian: independence between roles.
-  const custodians = d.entities.custodians || [];
+  const custodians = listOf(d.entities.custodians).filter((c) => typeof c === 'string' && c);
+  const custodiansUnreadable = d.entities.custodians != null && (!Array.isArray(d.entities.custodians) || custodians.length !== d.entities.custodians.length);
   const same = custodians.includes(d.entities.issuer);
   if (same) notes.push('independence_flag:issuer_is_custodian');
   // No custodian entity is not independence: the role is unstated, never defaulted.
   dim('issuer_custodian', factors.issuer_custodian, () => (same ? P.issuer_custodian.same_entity_severity : P.issuer_custodian.independent_severity),
-    { independence_flag: same, issuer: d.entities.issuer, custodians: [...custodians], missing_indicators: custodians.length ? [] : ['custodian'] });
+    { independence_flag: same, issuer: d.entities.issuer, custodians: [...custodians], missing_indicators: custodians.length && !custodiansUnreadable ? [] : ['custodian'] });
 
   // 3. NAV valuation age: two limits, and the issuer's own disclosed valuation
   // frequency (plus any disclosed publication lag). A NAV older than the issuer
@@ -268,7 +288,7 @@ export function evaluateRwa(d, P, { as_of }) {
   // Age runs from the end of the period the attestation covers, not from when it was published;
   // scope other than full holdings lowers confidence (S05-035).
   const att = factors.reserve_attestation;
-  let attestation = null;
+  let attestation = null, att_unreadable = null;
   if (att.latest) {
     const f = att.latest.finding || {};
     const period_end = f.period_end && !Number.isNaN(ms(f.period_end)) ? f.period_end : null;
@@ -276,11 +296,13 @@ export function evaluateRwa(d, P, { as_of }) {
     // The type is shown as the document states it, so an attestation is never presented as an audit.
     attestation = { type: f.type ?? null, period_end, published: att.latest.document_date, scope: f.scope || null, age_days: Math.round(age * 100) / 100 };
     if (!period_end) notes.push('attestation_period_unstated');
-    if (age > P.attestation.lapse_days) att.state = 'stale';
+    // As for NAV: a period that ends after the evaluation time gives no age, and never reads as fresh.
+    if (age < 0) { att_unreadable = 'attestation_period_ends_after_evaluation_time'; attestation.age_days = null; notes.push(att_unreadable); }
+    else if (age > P.attestation.lapse_days) att.state = 'stale';
     else if (age > P.attestation.confidence_age_days) { lower++; notes.push('attestation_past_confidence_limit'); }
     if (f.scope !== 'holdings') { lower++; notes.push(f.scope ? 'attestation_scope_partial' : 'attestation_scope_unstated'); }
   }
-  dim('reserve_attestation', att, () => P.attestation.type_severity[att.latest.finding?.type] ?? 100, { attestation });
+  dim('reserve_attestation', att, () => P.attestation.type_severity[att.latest.finding?.type] ?? 100, { attestation, insufficient_reason: att_unreadable });
 
   // 5. Settlement: cycle length and transfer restrictions.
   const terms = (f) => (f.latest ? { document_ref: f.latest.document_ref, document_date: f.latest.document_date, source_class: f.latest.source_class,
@@ -292,14 +314,17 @@ export function evaluateRwa(d, P, { as_of }) {
       ...(typeof sf.restricted === 'boolean' ? [] : ['restricted'])] });
 
   // 6. Gates and recourse: right to gate, gates used in window, holder recourse.
-  const gate_events = (d.gate_events || []).filter((g) => ms(g.t) >= ms(window_start) && ms(g.t) <= ms(as_of));
+  // Gate use is part of the factor: no list, or an event with no time, is not "no gate used".
+  const gatesUnrecorded = incompleteRecords(d.gate_events, (g) => hasDate(g.t)) !== 0;
+  const gate_events = listOf(d.gate_events).filter((g) => g).filter((g) => ms(g.t) >= ms(window_start) && ms(g.t) <= ms(as_of));
   if (gate_events.length) notes.push('gate_used_in_window');
   const gf = factors.gates_recourse.latest?.finding || {};
   dim('gates_recourse', factors.gates_recourse, () =>
     Math.max(gf.gate_right ? P.gates.right_severity : 0, gate_events.length ? P.gates.used_severity : 0, gf.recourse === 'none' ? P.gates.no_recourse_severity : 0),
   { gate_events_in_window: gate_events.length, terms: terms(factors.gates_recourse), missing_indicators: [
     ...(typeof gf.gate_right === 'boolean' ? [] : ['gate_right']),
-    ...(RECOURSE_KINDS.includes(gf.recourse) ? [] : ['recourse'])] });
+    ...(RECOURSE_KINDS.includes(gf.recourse) ? [] : ['recourse']),
+    ...(gatesUnrecorded ? ['gate_events'] : [])] });
 
   const levels = ['Low confidence', 'Medium confidence', 'High confidence'];
   const confidence_level = levels[Math.max(0, 2 - lower)];
