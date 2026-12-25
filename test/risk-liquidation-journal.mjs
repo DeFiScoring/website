@@ -141,7 +141,7 @@ const POOL = { x: "100", y: "9000", fee: "0" };
   const j = applyLiquidation(openJournal(POS, RULE), { id: "e1", repay: "100" }).journal;
   const same = applyLiquidation(j, { id: "e1", repay: "100.0" }), other = applyLiquidation(j, { id: "e1", repay: "200" });
   check("an applied id with another amount is a conflict, not a harmless repeat; neither changes the journal", same.outcome === "duplicate" && other.outcome === "conflicting_event" && same.journal === j && other.journal === j, [same.outcome, other.outcome]);
-  check("an event without an id is refused, so two of them cannot pass as one", refused(() => applyLiquidation(j, { repay: "10" }), "own id"));
+  check("an event without an id is refused, so two of them cannot pass as one", [undefined, "", 7].every((id) => refused(() => applyLiquidation(j, { id, repay: "10" }), "own id")));
   const ask = (...rows) => report(openJournal(POS, RULE), { requested: rows.map(([id, repay]) => ({ id, repay })) }).unsettled_repay;
   const both = [ask(["a", "100"], ["a", "300"], ["b", "50"]), ask(["a", "300"], ["a", "100"], ["b", "50"])];
   check("one id asked for with two amounts is listed and in no total, in either order", both.every((x) => is(x.value, "50") && x.conflicting_ids.join() === "a") && !("conflicting_ids" in ask(["a", "100"], ["a", "100"])), both.map((x) => String(x.value)));
@@ -160,15 +160,15 @@ const POOL = { x: "100", y: "9000", fee: "0" };
     let j = openJournal({ collateral: str(C), debt: str(Dt), price: str(P) }, { version: "v", close_factor: str(t.close), liquidation_threshold: str(t.lt), bonus: str(t.bonus), treasury_share_of_bonus: str(t.share) });
     const done = new Map();
     for (let k = 0; k < 8 && !bad; k++) {
-      const id = "e" + rnd(6), rep = F(1 + rnd(900), 1 + rnd(3)), seized = R.div(R.mul(rep, R.add(one, t.bonus)), P);
+      const id = "e" + rnd(6), again = done.has(id) && rnd(2), rep = again ? done.get(id) : F(1 + rnd(900), 1 + rnd(3)), seized = R.div(R.mul(rep, R.add(one, t.bonus)), P);
       let want;
-      if (done.has(id)) want = done.get(id) === str(rep) ? "duplicate" : "conflicting_event";
+      if (done.has(id)) want = str(done.get(id)) === str(rep) ? "duplicate" : "conflicting_event";
       else {
         const healthy = Dt[0] === 0n || !less(R.mul(R.mul(C, P), t.lt), Dt);
         want = healthy || less(R.mul(Dt, t.close), rep) || less(C, seized) ? "ineligible" : "executed";
       }
       const got = applyLiquidation(j, { id, repay: str(rep) }); seen[want] = (seen[want] ?? 0) + 1; j = got.journal;
-      if (want === "executed") { C = R.sub(C, seized); Dt = R.sub(Dt, rep); taken = R.add(taken, seized); done.set(id, str(rep)); }
+      if (want === "executed") { C = R.sub(C, seized); Dt = R.sub(Dt, rep); taken = R.add(taken, seized); done.set(id, rep); }
       const owed = R.sub(Dt, R.mul(C, P)), rp = report(j);
       if (got.outcome !== want || !is(j.position.collateral, str(C)) || !is(j.position.debt, str(Dt)) || Dt[0] < 0n || str(R.add(C, taken)) !== str(start) || !is(rp.recognized_deficit.value, owed[0] > 0n ? str(owed) : "0")) bad = { run, k, want, got: got.outcome, debt: str(Dt) };
     }
