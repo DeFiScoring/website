@@ -387,6 +387,8 @@ const CONSUMERS = [
   "score-breakdown.js",
   // The shared gauge / coverage / contribution renderers.
   "score-credential.js",
+  // The public score of any address.
+  "score-lookup.js",
 ];
 /* Match SCRIPT TAGS, not prose. This used to substring-search the whole file
  * for "/landing.js", so an HTML comment naming the file — "the TARGET

@@ -9,20 +9,21 @@ sitemap: false
 ---
 
 {%- comment -%}
-  This page reads the wallet from the signed-in session (wallet-picker.js clears
-  it when signed out), so here a score does need the one-message sign-in. The
-  score itself is public: GET /api/wallet-score scores any address with no
-  session and no key, which is what "no account needed to scan" on the home
-  page rests on. Say both, rather than implying a signature is the only way in.
+  Two pages in one. Without a `wallet` parameter this is the reader's own score,
+  for the wallet of the signed-in session (wallet-picker.js clears it when signed
+  out). With one it is the public score of that address, read-only, for anybody
+  (assets/js/score-lookup.js hides the first two blocks and fills the last one).
+  GET /api/wallet-score takes any address with no session and no key, which is
+  what "0 accounts to scan" on the home page rests on.
 {%- endcomment -%}
-<div id="score-empty" class="defi-empty">
-  Sign in with your wallet to compute your score here. Signing in is one signed
-  message — not a transaction, no gas, no email.
-  Scores themselves are public: the <a href="/api/">score API</a> reads any
-  address without signing in.
+<div id="score-empty" class="defi-empty defi-own-score">
+  Sign in with your wallet to see your own score here, or link a wallet to your
+  account. Either way it is one signed message — not a transaction, no gas, no email.
+  Scores themselves are public: check any address below, or use the
+  <a href="/api/">score API</a>.
 </div>
 
-<div id="score-main" style="display:none">
+<div id="score-main" class="defi-own-score" style="display:none">
 
   <!-- ────────────  The credential: score, provenance, pillars  ──────────── -->
   <div class="defi-card defi-cred" style="margin-bottom:18px">
@@ -43,6 +44,7 @@ sitemap: false
         <div class="defi-cred__actions">
           <button type="button" id="score-share-btn" class="defi-btn defi-btn--ghost">Share score card</button>
           <span class="defi-cred__share-note" id="score-share-note"></span>
+          <a class="defi-btn defi-btn--ghost" href="#score-lookup-address">Check another address</a>
         </div>
       </div>
     </div>
@@ -82,6 +84,29 @@ sitemap: false
     </p>
   </div>
 </div>
+
+<!-- A plain GET form, like the one on the home page: it works before the scripts
+     have loaded, and the address ends up in the link. -->
+<form class="defi-card defi-lookup" id="score-lookup" action="/dashboard/score/" method="get">
+  <label class="defi-lookup__label" for="score-lookup-address">Check any wallet address</label>
+  <div class="defi-lookup__row">
+    <input class="defi-input" id="score-lookup-address" name="wallet" type="text" required maxlength="120"
+           autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="0x…"
+           aria-describedby="score-lookup-msg score-lookup-hint">
+    <button type="submit" class="defi-btn defi-btn--primary">Check score</button>
+    <p class="defi-lookup__msg" id="score-lookup-msg" role="alert"></p>
+  </div>
+  <p class="defi-lookup__hint" id="score-lookup-hint">0x addresses only: ENS names are not supported. No wallet or sign-in needed.</p>
+</form>
+<noscript>
+  <p class="defi-empty">Showing a score on this page needs JavaScript. The <a href="/api/">score API</a> returns the same score for any address without it.</p>
+</noscript>
+
+<section class="defi-public" id="score-public" aria-label="Public score" tabindex="-1" hidden>
+  <p class="defi-public__own" id="score-public-back" hidden><a class="defi-btn defi-btn--ghost" href="/dashboard/score/"><span aria-hidden="true">←</span> Back to my score</a></p>
+  <div class="defi-public__body" id="score-public-body"></div>
+  <p class="defi-public__own" id="score-public-signin" hidden><a class="defi-btn defi-btn--ghost" href="/account/?next=%2Fdashboard%2Fscore%2F">Sign in to track your own wallet</a></p>
+</section>
 
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>

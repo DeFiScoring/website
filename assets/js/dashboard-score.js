@@ -390,7 +390,14 @@
 
   /* ---------------- orchestration ---------------- */
 
+  // /dashboard/score/?wallet=0x…: score-lookup.js shows another address's
+  // public score, and nothing here may read or draw the reader's own.
+  function showsAnotherAddress() {
+    return !!(window.DefiScoreLookup && window.DefiScoreLookup.active());
+  }
+
   async function refresh() {
+    if (showsAnotherAddress()) return;
     var wallet = window.DefiState.wallet;
     var empty = el("score-empty");
     var main = el("score-main");
@@ -400,6 +407,8 @@
     setNotice("score-notice", "Computing on-chain score…");
     try {
       var data = await window.DefiAPI.getScore(wallet);
+      // The page moved on to another address while this one was being read.
+      if (showsAnotherAddress() || window.DefiState.wallet !== wallet) return;
       var scored = data.scored !== false && data.score != null;
       var meta = drawGauge(scored ? data.score : null);
       drawCoverage(data.factors, data.coverage, scored);
@@ -462,4 +471,5 @@
   document.addEventListener("DOMContentLoaded", refresh);
   document.addEventListener("defi:wallet-changed", refresh);
   document.addEventListener("defi:scan", refresh);
+  document.addEventListener("defi:score-own", refresh); // score-lookup.js gave the page back
 })();

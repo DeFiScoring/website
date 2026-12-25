@@ -248,13 +248,20 @@
     };
   }
 
+  function requestScore(address, options) {
+    return fetch(API_BASE + "/api/wallet-score?wallet=" + encodeURIComponent(address),
+      { headers: { "Accept": "application/json" }, ...options });
+  }
+
   // #820: a price feed this score needs has stopped, so there is no current
   // score to show. Not zero, not empty and not the wallet's fault.
-  function heldScore(wallet, hold) {
+  function pausedText(hold) {
     const at = new Date(hold.last_verified_at || NaN);
-    const explanation = "Current scores are paused because a price feed has stopped. " +
-      (isNaN(at.getTime()) ? "When it was last verified is not recorded." : "It was last verified " + at.toUTCString() + ".") +
-      " Your score history is unaffected.";
+    return "Current scores are paused because a price feed has stopped. " +
+      (isNaN(at.getTime()) ? "When it was last verified is not recorded." : "It was last verified " + at.toUTCString() + ".");
+  }
+  function heldScore(wallet, hold) {
+    const explanation = pausedText(hold) + " Your score history is unaffected.";
     return {
       wallet, scored: false, unavailable: true, score: null, band: "Paused", reason: "score_paused",
       explanation, preliminary: false, model: null, updated_at: null, factors: [], history: [], notice: explanation,
@@ -275,8 +282,7 @@
       // inventing a number.
       let refusal = null;
       try {
-        const res = await fetch(API_BASE + "/api/wallet-score?wallet=" + encodeURIComponent(wallet),
-          { headers: { "Accept": "application/json" } });
+        const res = await requestScore(wallet);
         if (res.ok) {
           const data = await res.json();
           if (data && data.success) return data.current_score_hold ? heldScore(wallet, data.current_score_hold) : mapWalletScore(wallet, data);
@@ -314,6 +320,40 @@
         factors: [],
         history: [],
         notice: explanation,
+      };
+    },
+
+    // The public score of any address, for a reader who may have no session
+    // (assets/js/score-lookup.js). The same route as getScore(), but every way
+    // of not getting a score keeps its own state, because each one needs its
+    // own next step. Only what that view may show is returned: the engine's
+    // sentences are left out, they quote balances, positions and health
+    // factors. `fresh` skips the copy the browser may keep for two minutes, so
+    // asking again really asks again.
+    async getPublicScore(address, { fresh = false, signal } = {}) {
+      let res, data = null;
+      try {
+        res = await requestScore(address, { cache: fresh ? "reload" : "default", signal });
+        if (res.ok) data = await res.json();
+      } catch (e) {
+        if (signal && signal.aborted) return { state: "aborted" };
+        console.warn("wallet-score call failed:", e.message);
+        return { state: "unavailable" };
+      }
+      if (!data || !data.success) {
+        console.warn("wallet-score HTTP " + res.status);
+        return { state: { 403: "refused", 429: "rate_limited" }[res.status] || "unavailable" };
+      }
+      if (data.current_score_hold) return { state: "paused", explanation: pausedText(data.current_score_hold) };
+      const score = mapWalletScore(address, data);
+      return {
+        state: score.scored && Number.isFinite(score.score) ? "scored" : "unscored",
+        score: score.score,
+        coverage: score.coverage,
+        reason: score.reason,
+        model: score.model,
+        updated_at: data.timestamp || null, // never the time of this visit
+        factors: score.factors.map(({ name, short, value, weight, real, failed }) => ({ name, short, value, weight, real, failed })),
       };
     },
 

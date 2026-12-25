@@ -185,13 +185,16 @@ Date.now = realNow;
 // The page's own scripts, given one answer of the route. `said` is everything
 // the card, the home page and the notice line print about it.
 const js = (f) => fs.readFileSync(new URL("../assets/js/" + f, import.meta.url), "utf8");
-async function page(answer) {
+function scripts(fetch) {
   const box = { console: { warn() {}, log() {}, error() {} }, URL, Date, Math, JSON, Promise, Error, setTimeout, clearTimeout, encodeURIComponent,
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {}, dispatchEvent() {}, CustomEvent: class {},
-    document: { addEventListener() {}, dispatchEvent() {}, getElementById: () => null, querySelectorAll: () => [], readyState: "loading" },
-    fetch: async () => ({ ok: true, status: 200, json: async () => structuredClone(answer) }) };
+    document: { addEventListener() {}, dispatchEvent() {}, getElementById: () => null, querySelectorAll: () => [], readyState: "loading" }, fetch };
   box.window = box;
   for (const f of ["score-bands.js", "score-credential.js", "score-breakdown.js", "defi-onchain.js", "dashboard.js"]) vm.runInNewContext(js(f), box);
+  return box;
+}
+async function page(answer) {
+  const box = scripts(async () => ({ ok: true, status: 200, json: async () => structuredClone(answer) }));
   const data = await box.DefiAPI.getScore(W);
   const [loan, portfolio, liquidity, governance, age] = data.factors.map((f) => ({ ...f,
     state: box.DefiBands.sourceFor(f.real, f.value != null, f.failed).label,
@@ -260,6 +263,38 @@ check("unscored without a reason: no cause is claimed", silentReason.headline ==
 const outage = await page({ ...unscored, reason: "data_unavailable", explanation: "x", pillars: { ...poor, governance: govDown.governance, account_age: { real: false, value: 50, weight: 0.15, rationale: "x" } } });
 check("unscored because nothing answered: every pillar is unread and the headline blames the sources", outage.states === Array(5).fill(UNREAD).join(" | ") &&
   /our sources did not answer/.test(outage.headline) && /0 of 5 pillars read/.test(outage.legend), outage);
+
+// ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
+// The same route through DefiAPI.getPublicScore(): what the public view gets to show, and every
+// way of not getting a score kept apart, because each needs its own next step.
+const publicScore = async (respond, options) => {
+  const asked = [];
+  const box = scripts(async (url, init) => { asked.push({ url, ...init }); return respond(); });
+  return { ...await box.DefiAPI.getPublicScore(W, options), asked };
+};
+const says = (body, status = 200) => () => ({ ok: status === 200, status, json: async () => structuredClone(body) });
+const partial = { ...s3, pillars: govDown, adjustments: [{ name: "aave_safe_lender", delta: 50, reason: "HF > 2.0 (2.41)" }], inputs_failed: [{ input: "governance", chain: null, source: "snapshot" }] };
+const pub = await publicScore(says(partial));
+check("public score: the number, its date and model, and each pillar's value, weight and state, equal to the reader's own page",
+  pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === s3.timestamp &&
+  JSON.stringify(pub.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])) === JSON.stringify(gov.data.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])), pub);
+check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)",
+  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,real,short,value,weight") &&
+  !Object.values(partial.pillars).some((p) => JSON.stringify(pub).includes(p.rationale)) && !/2\.41/.test(JSON.stringify(pub)), pub);
+check("public score: one request to the public route, with no session of its own", pub.asked.length === 1 && pub.asked[0].url === "/api/wallet-score?wallet=" + W && pub.asked[0].credentials === undefined && pub.asked[0].cache === "default", pub.asked);
+check("public score: asking again skips the copy the browser keeps", (await publicScore(says(s3), { fresh: true })).asked[0].cache === "reload");
+check("public score: a missing date stays missing", (await publicScore(says({ ...s3, timestamp: undefined }))).updated_at === null);
+const none = await publicScore(says({ ...unscored, reason: "no_onchain_history", explanation: "x" }));
+check("public score: an address without a score keeps the reason", none.state === "unscored" && none.score === null && none.reason === "no_onchain_history", none);
+const held = await publicScore(says({ ...s3, current_score_hold: { reason: "price_feed_stopped", last_verified_at: "2026-12-20T05:00:00.000Z" } }));
+check("public score: a paused score hands on no number", held.state === "paused" && !("score" in held) && /paused because a price feed has stopped.*20 Dec 2026/.test(held.explanation), held);
+for (const [name, respond, want] of [["429", says({ success: false }, 429), "rate_limited"], ["403", says({ success: false }, 403), "refused"], ["500", says({ success: false }, 500), "unavailable"], ["503", says({ success: false }, 503), "unavailable"],
+  ["200 without a result", says({ success: false }), "unavailable"], ["a body that is not JSON", () => ({ ok: true, status: 200, json: async () => { throw new Error("x"); } }), "unavailable"], ["no connection", () => { throw new Error("x"); }, "unavailable"]]) {
+  const r = await publicScore(respond);
+  check(`public score: ${name} is "${want}" and carries no number`, r.state === want && !("score" in r) && !("factors" in r), r);
+}
+check("public score: a read given up for a newer one is not reported as a failure", (await publicScore(() => { throw new Error("aborted"); }, { signal: { aborted: true } })).state === "aborted");
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
