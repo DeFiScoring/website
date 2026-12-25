@@ -1,6 +1,7 @@
 # Runbook A: apply migration 0053 to production D1, then deploy
 
-> **Refreshed 2026-12-25 for `main` at `37b44f8d` (68 files).** **No release
+> **Refreshed 2026-12-25 for `main` at `bab31889` (69 files), and rehearsed
+> the same day on a local copy with production's schema (see "Rehearsal").** **No release
 > can be deployed until step 6 is done:** since DeFiScoring/website#1519,
 > `deploy.yml` uploads nothing without a reviewed `release/d1-evidence.json`.
 >
@@ -27,32 +28,61 @@ those tables exist, the daily `review-queue` job (`17 3 * * *`) records
 
 `wrangler d1 migrations apply` has no "apply one file" option. It applies
 **every** unrecorded file in `migrations/`, in file-name order. The last
-read of production (2026-12-16, ledger unchanged on 2026-12-25, read-only, DeFiScoring/website#951 and the
-2026-12-16 comment on DeFiScoring/website#82) found:
+read of production (2026-12-25, read-only; unchanged since DeFiScoring/website#951
+and the 2026-12-16 comment on DeFiScoring/website#82) found:
 
 - the ledger (`d1_migrations`) holds `0001`–`0013`, then `0015`;
 - `stripe_events` exists, made by hand; its definition equals
   `0014_stripe_events.sql`, but `0014` is not recorded.
 
-Against `main` at `37b44f8d` (68 files) that leaves **54 files pending**:
-`0014`, `0016`–`0050`, `0053`–`0056`, `0058`–`0067`, `0070`, `0072`, `0074`, `0078`.
+Against `main` at `bab31889` (69 files) that leaves **55 files pending**:
+`0014`, `0016`–`0050`, `0053`–`0056`, `0058`–`0067`, `0069`, `0070`, `0072`, `0074`, `0078`.
 This runbook reconciles `0014` by hand (the owner's 2026-12-16 decision) and
-applies the other 53 in one `migrate:remote`. Recording `0053` by hand without
+applies the other 54 in one `migrate:remote`. Recording `0053` by hand without
 running the earlier files is possible, but it is a second hand-written ledger
 row and it leaves the other files unapplied, so this runbook does not do it.
 
-Every merged migration changes this list. **Merge no pull request with a
-migration between step 1 and the deploy in step 7**; one that lands in
-between makes the evidence `pending`, and the deploy is refused.
+Every merged migration changes this list, so the counts below are for
+`bab31889` only. On a later commit, the list `schema-readiness.mjs` prints in
+step 1 is the one to compare with.
+
+**Two merge freezes:**
+
+- **From step 1 until the deploy in step 7 has finished: no pull request that
+  adds a migration.** One that lands in between makes the evidence `pending`,
+  and the deploy is refused.
+- **From merging the evidence (step 6) until the `upload` job has finished: no
+  pull request at all.** The deploy checks that its commit is still the head of
+  `main`; any later merge supersedes it and nothing is uploaded. Allow about an
+  hour. Most of 2026-12-25's runs on `main` ended this way.
+
+## Rehearsal
+
+Done on 2026-12-25 against a local D1 (wrangler 4.176.0), starting from
+production's ledger and schema and a few made-up rows:
+
+- steps 3 to 6 ran as written; the 54 files applied without an error, in
+  under a minute;
+- readiness went from `drift` (`stripe_events` only) to `ready`, and
+  the deploy gate accepted the evidence;
+- the made-up rows were all still there, and no foreign key was broken. The
+  one table that is dropped and rebuilt, `alert_deliveries` (`0040`), kept its
+  rows; in production it is empty;
+- the Worker in production (`f4eb06da`) answers the same on the new schema
+  (`node test/worker-schema-compat.mjs --old f4eb06da`).
+
+**Not rehearsed:** the same files against a remote D1, which has its own SQL
+parser and limits, and an apply that is cut off part-way
+(DeFiScoring/website#595). Step 0 covers the first.
 
 ## Preconditions
 
 - [ ] `wrangler login` (or an API token in the shell) with D1 edit rights on
       the production account. Not the CI deploy token.
-- [ ] A clean checkout of the `main` commit that will be deployed. Record
-      `git rev-parse HEAD`.
+- [ ] A clean checkout of the `main` commit that will be deployed, after
+      `npm ci`. Record `git rev-parse HEAD`.
 - [ ] `node scripts/release-schema-gate.mjs` (no arguments) prints the same
-      file count as `ls migrations | wc -l` (68 on `37b44f8d`).
+      file count as `ls migrations | wc -l` (69 on `bab31889`).
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
@@ -63,6 +93,34 @@ between makes the evidence `pending`, and the deploy is refused.
       Confirm it is green on the commit you deploy, and do steps 5 to 7
       straight after step 4.
 
+## 0. Recommended: rehearse on a throwaway remote database (owner)
+
+Creates an empty D1 database, applies every file to it, and deletes it.
+Production is not touched. The config is written outside the checkout and names
+only the new database. If `d1 create` offers to edit `wrangler.jsonc`, answer
+**no**.
+
+```bash
+npx wrangler d1 create defi_health_rehearsal
+```
+
+Put the `database_id` it prints in place of `<new id>`:
+
+```bash
+node -e 'require("fs").writeFileSync("../rehearsal.json", JSON.stringify({ name: "rehearsal", compatibility_date: "2026-01-01", d1_databases: [{ binding: "DB", database_name: "defi_health_rehearsal", database_id: process.argv[1], migrations_dir: process.cwd() + "/migrations" }] }))' "<new id>"
+```
+
+```bash
+npx wrangler d1 migrations apply defi_health_rehearsal --remote -c ../rehearsal.json
+```
+
+Expect all 69 files to apply. If one fails, **stop**: it would fail in
+production too. Then remove the database:
+
+```bash
+npx wrangler d1 delete defi_health_rehearsal -c ../rehearsal.json
+```
+
 ## 1. Before: read-only checks (owner)
 
 ```bash
@@ -71,7 +129,7 @@ npx wrangler --version
 npx wrangler d1 migrations list defi_health --remote
 ```
 
-Expect 54 unapplied files, the first being `0014_stripe_events.sql`. If the
+Expect 55 unapplied files, the first being `0014_stripe_events.sql`. If the
 list differs from the one above, **stop**: production changed after
 2026-12-16. Re-take the inventory before going on.
 
@@ -93,7 +151,8 @@ take_dump ../before && node scripts/schema-readiness.mjs --dump ../before-dump.j
 ```
 
 Expect `drift`, one item: `unexpected-table: stripe_events …`. Any other
-drift item: **stop**.
+drift item: **stop**. Its "Pending" list must be the same as the one
+`migrations list` printed.
 
 Keep the dump files outside the repository. They hold no row data, but do not
 commit them.
@@ -130,7 +189,7 @@ ledger row. Then the write:
 npx wrangler d1 execute defi_health --remote --command "INSERT INTO d1_migrations (name) SELECT '0014_stripe_events.sql' WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0014_stripe_events.sql')"
 ```
 
-Check: `npx wrangler d1 migrations list defi_health --remote` now shows 53
+Check: `npx wrangler d1 migrations list defi_health --remote` now shows 54
 files, starting at `0016_job_state.sql`.
 
 ## 4. Apply (owner)
@@ -140,8 +199,8 @@ npm run migrate:remote
 ```
 
 This is `wrangler d1 migrations apply defi_health --remote`. Wrangler lists
-the 53 files and asks for confirmation. Read the list: it must be exactly
-`0016`–`0050`, `0053`–`0056`, `0058`–`0067`, `0070`, `0072`, `0074`, `0078`. Do not pass `--force`.
+the 54 files and asks for confirmation. Read the list: it must be exactly
+`0016`–`0050`, `0053`–`0056`, `0058`–`0067`, `0069`, `0070`, `0072`, `0074`, `0078`. Do not pass `--force`.
 Do not run `migrate:local`: its output looks the same and it changes nothing
 in production.
 
@@ -193,8 +252,11 @@ review it and merge it.
 
 ## 7. Deploy (owner)
 
-Merging the evidence starts the deploy: a normal, verified release of `main`.
-If it does not, use Actions → "Deploy to Cloudflare" → Run workflow → branch
+Merging the evidence starts the deploy: a normal, verified release of `main`,
+with everything merged since the last upload (`f4eb06da`, 2026-12-25 10:05 UTC).
+Keep `main` frozen until `upload` has finished. If the run ends without an
+upload because a later merge superseded it, the later run takes over. If no run
+starts, use Actions → "Deploy to Cloudflare" → Run workflow → branch
 `main`, `verify_only` unchecked.
 
 Checks after the run:
@@ -217,7 +279,7 @@ Post on DeFiScoring/website#235 and DeFiScoring/website#82 (no ids, no row
 data):
 
 - checkout commit and wrangler version;
-- `migrations list` output before (54), after step 3 (53) and after step 4
+- `migrations list` output before (55), after step 3 (54) and after step 4
   (none);
 - the readiness verdict before (`drift`, `stripe_events` only) and after
   (`ready`), and the gate's result for the evidence file;
@@ -233,7 +295,7 @@ data):
 |---|---|
 | Step 1 or 3 shows something unexpected | Stop. Nothing was written (step 3's `INSERT` is guarded by `NOT EXISTS`). |
 | Step 3 written, step 4 not started | Leave it. The `0014` row matches the table that exists; it is the intended state. To undo it anyway: `npx wrangler d1 execute defi_health --remote --command "DELETE FROM d1_migrations WHERE name = '0014_stripe_events.sql'"`. |
-| A migration in step 4 fails | Do not re-run blindly. Capture the error. Restore to the step 2 bookmark: `npx wrangler d1 time-travel restore defi_health --bookmark=<bookmark>`. Restore is in place and drops every write after the bookmark. Then re-run step 1 and confirm the list is back to 54: the bookmark is older than step 3, so redo step 3 as well. |
+| A migration in step 4 fails | Do not re-run blindly. Capture the error. Restore to the step 2 bookmark: `npx wrangler d1 time-travel restore defi_health --bookmark=<bookmark>`. Restore is in place and drops every write after the bookmark. Then re-run step 1 and confirm the list is back to 55: the bookmark is older than step 3, so redo step 3 as well. |
 | Migrations applied, the serving Worker misbehaves | Prefer rolling the Worker forward (steps 6 and 7). If that is not possible, restore D1 to the bookmark as above. Do not roll the Worker back to a version older than the schema it needs. The last `published-verified` record names the rollback target. |
 | Deploy in step 7 fails | D1 stays migrated. Old code on the new schema keeps running. Fix forward, or roll the Worker back to the previous `published-verified` version. Do not roll D1 back only because a deploy failed. |
 

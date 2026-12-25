@@ -1,0 +1,7 @@
+## Unreleased — The database snapshot a deploy needs can be taken again (#126, #550, #82)
+
+- `DUMP_SQL.columns` in `scripts/schema-readiness.mjs` skips D1's internal
+  `_cf_*` tables. D1 refused the query on production, so the evidence that
+  every deploy requires could not be produced.
+- Runbook A lists the files pending now, says when to stop merging, records a
+  local rehearsal, and adds an optional rehearsal on a throwaway database.

@@ -429,6 +429,16 @@ try {
     return [guarded && rows.length === 1 && rows[0].tbl === "t", { guarded, rows }];
   });
 
+  // The same refusal hits pragma_table_info() in the columns query
+  // (production, 2026-12-25): without the guard no evidence can be taken.
+  await attempt("dump: the columns query skips D1's internal _cf_* tables (D1 refuses pragma_table_info on them)", async () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("CREATE TABLE _cf_KV (key TEXT PRIMARY KEY, value BLOB); CREATE TABLE t (id TEXT PRIMARY KEY);");
+    const rows = db.prepare(DUMP_SQL.columns).all();
+    db.close();
+    return [rows.length === 1 && rows[0].tbl === "t", rows];
+  });
+
   await attempt("summary: drift says nothing was changed and names each difference", async () => {
     const md = summaryMarkdown(await run({ apply: upTo("0014"), record: upTo("0009") }));
     return [/schema drift/.test(md) && /Nothing was changed/.test(md) && /unexpected-table/.test(md), md];
