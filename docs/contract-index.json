@@ -597,6 +597,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0084",
+   "file": "0084_endpoint_notices.sql",
+   "status": "main",
+   "owner_issue": 214,
+   "note": "claimed by DFS-20261224-S08V on #200 (issuecomment-8067647961); endpoint_notices: delivery state of operator notices for the automatic guard; additive, nothing in the Worker writes it yet",
+   "sha256": "292ddf68b7db7b7ce824f14ec2f5065b7bb0aaf5c0973a679ccad460714d0f41"
   }
  ],
  "tables": [
@@ -1128,6 +1136,12 @@
    "name": "endpoint_events",
    "owner_issue": 214,
    "migration": "0035",
+   "status": "implemented"
+  },
+  {
+   "name": "endpoint_notices",
+   "owner_issue": 214,
+   "migration": "0084",
    "status": "implemented"
   },
   {
