@@ -37,7 +37,7 @@ export async function savedViewChecks(check, ROOT) {
     const id = String(++snapN).padStart(64, "0");
     db.db.exec("PRAGMA foreign_keys = OFF");
     db.db.prepare(`INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, coverage_json)
-      VALUES (?, ?, ?, ?, 'published', '[]', ?, '{}')`).run(id, cohort, day + "T00:00:00Z", at, id);
+      VALUES (?, ?, ?, ?, 'published', '[]', ?, ?)`).run(id, cohort, day + "T00:00:00Z", at, id, JSON.stringify({ subjects: items.length }));
     const ins = db.db.prepare(`INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash)
       VALUES (?, 'asset', ?, 'ev', 'v', ?, ?, ?, '["e"]', ?)`);
     for (const r of items) ins.run(id, r.asset_id, day, r.rating.status, JSON.stringify({ overall: r.rating.band ? { band: r.rating.band } : null, class_label: r.class ?? null }), id);

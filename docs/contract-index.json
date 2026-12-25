@@ -399,18 +399,18 @@
   {
    "slot": "0046",
    "file": "0046_model_transition_guards.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 176,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/models/proposed-transition-guards.sql here unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/models/proposed-transition-guards.sql, header rewritten, SQL unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)",
+   "sha256": "0f8379c055aa34eb254f074edf7935ad69504f8e4b28712eab60055551bf2b25"
   },
   {
    "slot": "0047",
    "file": "0047_risk_snapshot_integrity.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 179,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql here unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql, header rewritten, SQL unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events",
+   "sha256": "2e8ef32a6b192089390aa320d24a694475948f47dd71fed1ccf5f00f7523ac36"
   },
   {
    "slot": "0048",
@@ -423,18 +423,18 @@
   {
    "slot": "0049",
    "file": "0049_evidence_items.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 184,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/evidence-items/proposed-evidence-items.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/evidence-items/proposed-evidence-items.sql, header rewritten, SQL unchanged",
+   "sha256": "48cd829e81681a7adb73ed653c822f3e0615be49536d82a5244b700fce8f5774"
   },
   {
    "slot": "0050",
    "file": "0050_revision_kinds.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 252,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-history/proposed-revision-kinds.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/model-history/proposed-revision-kinds.sql, header rewritten, SQL unchanged",
+   "sha256": "e0be9879478aa7d70ebec703081e9e23d7ad9f4080fe90954ddbcabe81fdfe62"
   },
   {
    "slot": "0051",
@@ -551,6 +551,14 @@
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   },
   {
+   "slot": "0065",
+   "file": "0065_model_validations.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "claimed by DFS-20261223-S05 on #200, first free after 0064; independent validation records (#527 policy) and the canary-to-active backstop trigger; additive",
+   "sha256": "47e3b20e8b752a1e4c5a7789f7d077bab9d0d01f735ef9b96ecafde2c6edcc21"
+  },
+  {
    "slot": "0066",
    "file": "0066_portfolio_risk_runs.sql",
    "status": "main",
@@ -559,12 +567,28 @@
    "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
   },
   {
+   "slot": "0067",
+   "file": "0067_append_only_replace_guards.sql",
+   "status": "main",
+   "owner_issue": 179,
+   "note": "claimed by DFS-20261223-S05R on #200 (issuecomment-8012415191); 0065, 0066, 0068 and 0069 belong to open pull requests; triggers only: INSERT OR REPLACE can no longer rewrite a stored evidence, model or snapshot row",
+   "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
+  },
+  {
    "slot": "0068",
    "file": "0068_registry_attributions.sql",
    "status": "main",
    "owner_issue": 513,
    "note": "claimed by DFS-20261223-S06 on #200 (issuecomment-7998351184); registry_attributions, registry_attribution_events and registry_entity_roles; public network participants only, no customer wallet; 0065 to 0067 are claimed by S05 and S07; additive",
    "sha256": "2ddb6f97605f6a8ce5fb042ecce668815717b194d9830c7cbcb3d892f63d05fd"
+  },
+  {
+   "slot": "0078",
+   "file": "0078_role_name_guards.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
+   "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   }
  ],
  "tables": [
@@ -1360,19 +1384,19 @@
    "name": "evidence_items",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "evidence_item_reviews",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "risk_snapshot_revision_kinds",
    "owner_issue": 252,
    "migration": "0050",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_deployments",
@@ -1521,6 +1545,12 @@
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
+   "status": "implemented"
+  },
+  {
+   "name": "model_validations",
+   "owner_issue": 185,
+   "migration": "0065",
    "status": "implemented"
   },
   {
@@ -1685,6 +1715,38 @@
    "pr": 934,
    "status": "implemented",
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/peers",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/compare",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/timeline",
+   "method": "GET",
+   "owner_issue": 218,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#218)"
+  },
+  {
+   "route": "/api/v1/methodology/changes",
+   "method": "GET",
+   "owner_issue": 220,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#220)"
   },
   {
    "route": "/api/v1/coverage",
@@ -5685,6 +5747,14 @@
    "pr": 1194,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-entitlement",
+   "test": "test/report-entitlement.mjs",
+   "pr": 1342,
+   "status": "requested",
+   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]
 }

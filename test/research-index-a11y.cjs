@@ -49,7 +49,7 @@ async function loaded(browser, base, vp) {
   const strip = await page.$eval("#rs-strip", (el) => ({ text: el.innerText, visible: el.offsetParent !== null }));
   ok(`${vp.name}: snapshot date, universe, tie policy and both coverage figures above the table`,
     strip.visible && /2026-12-01/.test(strip.text) && /30 assets ranked/.test(strip.text) && /27 of 30 rated/.test(strip.text) &&
-    /96\.2% of cohort capitalization/.test(strip.text) && /shares a rank/.test(strip.text), strip.text);
+    /96\.2% of cohort capitalization/.test(strip.text) && /Ranks are distinct/.test(strip.text), strip.text);
   ok(`${vp.name}: demo label and partial-coverage banner present`,
     !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
@@ -184,21 +184,28 @@ async function states(browser, base, vp) {
   ok(`${vp.name} clear filters restores the rows`, (await rowIds(o.page)).length === 25 && !/q=/.test(o.page.url()));
   await o.ctx.close();
 
-  // Live mode: the page shows the API's order, whatever it is, and a stale
-  // non-demo snapshot gets the stale banner.
+  // Live mode: the page shows the API's order, whatever it is, and a snapshot
+  // the API calls stale gets the stale banner. The real handlers are driven in
+  // test/research-live-a11y.cjs.
   const shuffled = [FIX.rows[3], FIX.rows[0], FIX.rows[29], FIX.rows[1], FIX.rows[2]];
   const apiCalls = [];
-  o = await open(browser, base, vp, "/research/?sort=severity", { live: true, route: { api: (u, route) => {
+  const env = (data, status, coverage) => JSON.stringify({ data, status, links: { self: "/x", next: null }, meta: { as_of: "2026-12-01T00:00:00Z", known_at: "2026-12-01T00:00:00Z",
+    generated_at: "2026-12-01T00:00:00Z", schema_version: "1.0.0-beta", policy_version: null, methodology_url: "/methodology/", license_notice: "", coverage: coverage || null } });
+  const counts = { catalogued: 5, ranked: 5, withheld: 0, excluded: 0, pending: 0 };
+  o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => {
     apiCalls.push(u.pathname + u.search);
-    return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      snapshot: { ...FIX.snapshot, demo: false, id: "snap-live-test", as_of: "2026-12-01T00:00:00Z", freshness_budget_hours: 24, corrections: [] },
-      rows: shuffled, total: 5, unfiltered: 30, page: 1, pages: 1, latest: true, snapshots: ["2026-12-01"],
-      cohorts: [{ id: "fungible", label: "Fungible tokens" }], classes: ["native"] }) });
+    const body = u.pathname === "/api/v1/rankings/fungible"
+      ? env(shuffled.map((r) => ({ subject: { subject_type: "asset", subject_id: r.asset_id }, rank: r.rank, rank_status: r.rank == null ? "withheld" : "ranked", reason: r.rank == null ? "no-price" : null,
+          circulating_market_cap: { value: r.cap_usd, unit: "USD", reason: null }, inputs: { price_observed_at: r.cap_as_of, supply_observed_at: r.cap_as_of } })), "stale",
+        { ...counts, snapshot: { snapshot_id: "snap-live-test", cohort: "fungible", snapshot_at: "2026-12-01T00:00:00Z", published_at: "2026-12-01T00:00:00Z", universe: counts } })
+      : u.pathname === "/api/v1/assets" ? env(shuffled.map((r) => ({ id: r.asset_id, ticker: r.symbol, display_name: r.name, class: r.classes[0] })), "populated")
+      : env([], "populated");
+    return route.fulfill({ contentType: "application/json", body });
   } } });
   await settled(o.page);
-  ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)));
-  ok(`${vp.name} live: sort and cohort are sent to the API`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?") && /sort=severity/.test(c)), apiCalls);
-  ok(`${vp.name} live: an old non-demo snapshot shows the stale banner and no demo label`,
+  ok(`${vp.name} live: renders rows in the API's order, not re-ranked`, JSON.stringify(await rowIds(o.page)) === JSON.stringify(shuffled.map((r) => r.asset_id)), await rowIds(o.page));
+  ok(`${vp.name} live: asks the served route, with no parameter it does not accept`, apiCalls.some((c) => c.startsWith("/api/v1/rankings/fungible?")) && !apiCalls.some((c) => /[?&](sort|page|band|status|class|q)=/.test(c)), apiCalls);
+  ok(`${vp.name} live: a snapshot the API calls stale shows the stale banner and no demo label`,
     !!(await o.page.$('#rs-banners [data-state="stale"]')) && !(await o.page.$('#rs-banners [data-state="demo"]')));
   await o.ctx.close();
 
@@ -392,6 +399,18 @@ async function cohortExport(browser, base, vp) {
   const names = await page.$$eval("#rs-export [data-cohort-export]", (bs) => bs.map((b) => b.textContent.replace(/\s+/g, " ").trim()));
   ok(`${vp.name} cohort export: two named controls once the table is shown`, !(await page.$eval("#rs-export", (e) => e.hidden)) &&
     names.join("|") === "Download CSV of this ranking snapshot|Download JSON of this ranking snapshot", names);
+  // The export code is fetched on the first export, not with the page. If that
+  // fails the reader is told, nothing is downloaded, and the next press works.
+  ok(`${vp.name} cohort export: a page view does not load the export code`, !(await page.evaluate(() => !!window.DefiResearchExport)));
+  await ctx.route("**/research-export.js", (r) => r.abort());
+  let early = false;
+  const onEarly = () => { early = true; };
+  page.on("download", onEarly);
+  await page.click("#rs-export [data-cohort-export='csv']");
+  await page.waitForFunction(() => /export code did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: the export code did not load/.test(await liveText(page)) && !early, await liveText(page));
+  page.off("download", onEarly);
+  await ctx.unroute("**/research-export.js");
   await page.focus("#rs-export [data-cohort-export='csv']");
   const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
   const text = fs.readFileSync(await dl.path(), "utf8");

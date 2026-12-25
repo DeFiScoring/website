@@ -44,10 +44,11 @@ export const valueDigest = (v) => "sha256:" + bytesToHex(sha256(utf8ToBytes(cano
 export function traceInput({ inputId, chainId, routed, checkpoint, readClass = "published", registry = null }) {
   if (!routed || !routed.ok) throw new TraceError("not_served", routed && routed.error ? routed.error.code : null);
   const t = routed.routing && routed.routing.trace;
-  if (!t || !t.block) throw new TraceError("unpinned_read");
+  if (!t || !t.block || !t.block.hash) throw new TraceError("unpinned_read");
   if (readClass === "published") {
     if (!checkpoint) throw new TraceError("no_checkpoint");
     if (t.block.number > checkpoint.number) throw new TraceError("beyond_verified_checkpoint", { block: t.block.number, checkpoint: checkpoint.number });
+    if (t.block.number === checkpoint.number && t.block.hash !== checkpoint.hash) throw new TraceError("checkpoint_hash_mismatch", { block: t.block.number });
   }
   // S08-N17: name the provider behind each endpoint from the registry the read
   // was routed over; without one the provider is null (unknown), never guessed.
@@ -168,7 +169,7 @@ export function ownerAdapterGaps(registry, inUse) {
   const caps = registry.capabilities || [];
   const verified = (epId, cap) => caps.some((c) => c.endpoint_id === epId && c.capability === cap && c.state === "verified");
   return inUse.map(({ chainId, capability }) => {
-    const eps = registry.endpoints.filter((e) => e.chain_id === chainId && !["retired"].includes(e.enrollment_state) && verified(e.id, capability));
+    const eps = registry.endpoints.filter((e) => e.chain_id === chainId && !["retired", "quarantined"].includes(e.enrollment_state) && verified(e.id, capability));
     const ownerEps = eps.filter((e) => owner.has(e.provider_id)).map((e) => e.id);
     return { chain_id: chainId, capability, owner_node_endpoints: ownerEps, third_party_endpoints: eps.filter((e) => !owner.has(e.provider_id)).map((e) => e.id), gap: ownerEps.length === 0 };
   });

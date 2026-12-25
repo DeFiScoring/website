@@ -70,7 +70,7 @@ const focused = (locator) => locator.evaluate((el) => document.activeElement ===
 async function main() {
   const { build } = await import("../../../../scripts/build-site.mjs");
   const { resolveCapabilities } = await import("../../../../assets/js/pro/capabilities.js");
-  const caps = resolveCapabilities({ account: { id: "u_incident_fixture", plan: "pro" } });
+  const caps = resolveCapabilities({ account: { id: "u_incident_fixture", plan: "pro" }, flags: { pro_reports: true } });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "855-incident-"));
   let browser;
   try {
