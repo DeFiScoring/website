@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Portfolio import preview (/research/portfolio/import/) in a real Chromium at
-// 1280px, 390px and 200% zoom. The proposed preview route answers with the
+// 1280px, 390px and 200% zoom. The preview route (#847) answers with the
 // real validateImport output recorded from PR #426 for the pasted text
 // (test/fixtures/portfolio-import/recorded.json).
 //
 // Flows: nothing pasted (field marked), mixed file → preview (focus on the
 // summary, announced), confirm blocked with links to each decision, choices
-// and merge by keyboard, confirm sends file hash + choices + merge once;
+// and merge by keyboard, confirm sends choices and the merge once, to the run that was previewed;
 // refusals (invalid rows, unsupported chain, unknown columns, too large
 // without any upload), signed-out, service missing, no portfolio chosen.
 // No horizontal overflow; no browser storage.
@@ -39,12 +39,13 @@ function stub(o) {
     st.calls.push({ path: u.pathname, body });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (o.status) return json(o.status, o.body || {});
-    if (u.pathname === `/api/v1/portfolios/${ID}/imports/preview`) {
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports`) {
       const c = Object.values(C).find((x) => x.input === body.text);
       if (!c) return json(400, { ok: false, error: "invalid_format", reason: "unknown" });
-      return json(c.result.ok ? 200 : c.result.http, c.result);
+      return c.result.ok ? json(201, { ok: true, run_id: "pir_1", preview: c.result }) : json(c.result.http, c.result);
     }
-    if (u.pathname === `/api/v1/portfolios/${ID}/imports/confirm`) return json(201, { import_id: "imp_1", positions: [1, 2, 3] });
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1/confirm`) return json(200, { ok: true, run_id: "pir_1", written: ["a", "b", "c"] });
+    if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1`) return json(200, { ok: true });
     return json(404, { error: "stubbed" });
   };
   return st;
@@ -103,8 +104,8 @@ async function run(browser, base, vp) {
   await page.click("[data-confirm]");
   await page.waitForSelector('[data-banner="imported"]');
   const conf = st.calls.find((c) => c.path.endsWith("/confirm"));
-  ok(`${vp.name} confirm: file hash, choice and merge sent once`, st.calls.filter((c) => c.path.endsWith("/confirm")).length === 1 && conf.body.file_sha256 === C.mixed.result.provenance.file_sha256 &&
-    JSON.stringify(conf.body.choices) === '[{"row":3,"asset_id":"ast_stabb1"}]' && JSON.stringify(conf.body.merge) === '["ast_stab1"]', conf && conf.body);
+  ok(`${vp.name} confirm: choice and merge sent once`, st.calls.filter((c) => c.path.endsWith("/confirm")).length === 1 &&
+    JSON.stringify(conf.body) === '{"choices":{"3":"ast_stabb1"},"accept_duplicates":true}', conf && conf.body);
   ok(`${vp.name} imported: focus on the result, link to exposure`, (await page.evaluate(() => document.activeElement.id)) === "pi-done" && !!(await page.$(`#pi-done a[href="/research/portfolio/?id=${ID}"]`)));
   ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
   await ctx.close();
