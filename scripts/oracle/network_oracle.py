@@ -40,13 +40,34 @@ def worst(states):
     return min(states, key=WORST_FIRST.index)
 
 
-def factor_state(factor, observations, as_of, max_age_days):
-    usable = [o for o in observations if o.get("factor") == factor["key"] and o.get("source") and o.get("value") is not None
+NO_VALUE = {"unknown", "null", "undefined", "nan", "infinity", "-infinity"}
+
+
+def states_a_value(v, inside=False):
+    """A usable value: nothing in it is missing, blank, below zero or a word for "not known"."""
+    if v is None:
+        return False
+    if isinstance(v, bool):
+        return True
+    if isinstance(v, (int, float)):
+        return 0 <= v < float("inf")
+    if isinstance(v, str):
+        return bool(v.strip()) and v.strip().lower() not in NO_VALUE
+    parts = list(v.values()) if isinstance(v, dict) else v
+    return (inside or bool(parts)) and all(states_a_value(p, True) for p in parts)
+
+
+def factor_state(factor, network, observations, as_of, max_age_days):
+    usable = [o for o in observations if o.get("factor") == factor["key"] and o.get("source") and states_a_value(o.get("value"))
+              and o.get("network", network["chain"]) == network["chain"]
+              and ("values" not in factor or any(equal(o["value"], x) for x in factor["values"]))
               and when(o.get("as_of")) is not None and when(o["as_of"]) <= as_of]
     if not usable:
         return "insufficient"
     said = [o for o in usable if not any(p["source"] == o["source"] and when(p["as_of"]) > when(o["as_of"]) for p in usable)]
     if any(not equal(a["value"], b["value"]) for a in said for b in said):
+        return "conflicting"
+    if factor["key"] == "consensus_mechanism" and said[0]["value"] != network["mechanism"]:
         return "conflicting"
     if as_of - max(when(o["as_of"]) for o in said) > Fraction(max_age_days) * 86400:
         return "stale"
@@ -63,7 +84,7 @@ def profile(matrix, network, observations, as_of, max_age_days):
     applies = {row["key"]: row[network["mechanism"]] == "applies" for row in matrix["matrix"]}
     factors, dimensions, required = {}, {}, set()
     for f in matrix["factors"]:
-        factors[f["key"]] = factor_state(f, observations, when(as_of), max_age_days) if applies[f["key"]] else "not_applicable"
+        factors[f["key"]] = factor_state(f, network, observations, when(as_of), max_age_days) if applies[f["key"]] else "not_applicable"
     for d in matrix["dimensions"]:
         here = [f for f in matrix["factors"] if f["dimension"] == d and applies[f["key"]]]
         must = [f for f in here if f["required"]]
