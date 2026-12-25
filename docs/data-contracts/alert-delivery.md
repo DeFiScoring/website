@@ -32,7 +32,25 @@ subset and the 0040 CHECK values are exactly this list; the test reads both.
 
 Reasons: `quiet_period`, `rate_limited`, `no_verified_channel`,
 `send_error`, `max_attempts`, `outcome_unknown`, `already_delivered`,
-`digest`, `digest_overflow`, `grouped`.
+`digest`, `digest_overflow`, `grouped`, `confirmed_delivered`,
+`confirmed_not_delivered`.
+
+### A send with no known outcome (#757)
+
+A timeout, a lost response or a stopped worker leaves the row in `sending` with
+reason `outcome_unknown`. The message may have arrived, so nothing sends it
+again. The rule's cooldown starts, so later events still fire. For a stopped
+worker this happens on the first scan after the lease (`sending_lease_ms`, 10
+minutes).
+
+`POST /api/admin/alerts/deliveries/{id}/reconcile` with
+`{ "outcome": "delivered" | "not_delivered", "reason": "…" }` records what
+happened. It needs `alerts.replay` and sends nothing. The row becomes `sent` or
+`failed`; `delivered_at` stays empty, because the time is not known. The audit
+row `alert.reconcile` holds who did it, why, and the `event_id` of the original
+event. Refusals: `outcome_already_known`, `still_sending`, `version_conflict`
+(409), `outcome_invalid`, `reason_required` (400). Replay answers 409
+`outcome_unknown` until the outcome is recorded.
 
 Every non-sent outcome is a row with a status and a reason. Nothing is
 silent. `userStatusView(status, reason)` gives the tone, label and

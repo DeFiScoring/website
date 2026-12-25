@@ -104,7 +104,7 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
   - A superseding FDV recorded after publication neither replaces nor hides the value the snapshot was published with.
   - An FDV first recorded after publication stays `null` in that snapshot's read.
   - The later value is returned for a snapshot published at or after its `recorded_at`: a later snapshot time, or a later revision of the same time. An FDV-only correction does not create a revision, because a restatement with identical rows is a `no-op`.
-  - The divergent-definitions block keeps its own cutoff, the snapshot time. Both cutoffs are fixed per snapshot.
+  - The divergent-definitions block lists the supply definitions observed by the snapshot time and known at the same `published_at`, as the ranked rows are. The supply a capitalization was computed from is therefore always among them, also in a restated revision.
 - **A future time is not an address (#587).** An `as_of` or `known_at` after the request clock is read as now, as if it had been left out. What such a request selects moves with the next snapshot or restatement, so it is a current read on the rankings and the capitalization route: `generated_at` is the request time, the cache is 60 s with revalidation, and the FDV has no cutoff. Only a pair in which both times are at or before the request clock is snapshot-addressed.
 - **Licence restrictions and pinned bytes.** A licence restriction (`withheldFields`) is applied when the response is built. It nulls the price, supply, FX, capitalization and FDV values of the capitalization body whichever snapshot is addressed, so applying or lifting one changes the pinned bytes and ETag of that read. Copies cached for the day keep the earlier values until they expire; a restriction that must take effect sooner needs a cache purge. The rankings body depends on it only for the display fields (`ticker`, `display_name`, `class`), in the same way.
 - **Recording time is the writer's clock (#587).** The cutoff compares `recorded_at`, and `computeFdv` and `computeCap` store the writer's clock there, not the caller's value: a `recorded_at` passed in is only checked, and one more than `RECORDED_AT_SKEW_MS` (60 s) from the clock is refused with nothing stored. A row written after a publication therefore cannot pass that publication's cutoff, and the pinned read and its day-cached copies keep their bytes (`test/read-api-v1-caps.mjs`, `test/observations.mjs`). A historical import or a licensed backfill records at the time it runs, with the past date in `effective_at`; it is new knowledge and appears in snapshots published after it, never in one already published. Not covered: a row inserted with SQL directly, outside the helpers. A schema trigger comparing `recorded_at` with the database clock would cover that; it needs a migration slot (#200) and is listed as an optional database guard.
@@ -116,6 +116,7 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 - **Counts.** `meta.coverage` repeats the snapshot's `n_*` counts. `include=all` returns exactly `catalogued` rows. The `wording` says these are catalogued subjects in the cohort, not every asset that exists.
 - **Separate measures.** FDV is `fully_diluted_valuation`; TVL is `protocol_tvl` (`null`, reason `not-applicable`, for an asset). A null FDV has `null_reasons.fully_diluted_valuation`: `not-recorded` when no FDV row is on record by the read's cutoff; `licence` when the row exists but its value is withheld (the row id stays). Neither appears under `circulating_market_cap`.
 - **NFT indicative value (#172).** The `nft` cohort (rankings, collection capitalization and history) serves floor × eligible supply as `indicative_value {value, unit, reason, cap_status, measure: "indicative", label}`, never as `circulating_market_cap`. The label reads "Indicative (floor × eligible supply), not market cap". The snapshot meta's `measure` is `indicative_value`, with the same label. `withheldFields: ["indicative_value"]` withholds it with reason `licence`. This follows the owner decision of 15 Dec 2026.
+- **NFT sales and bids (#172).** An `nft` row and detail also carry `executed_sales {status, reason, observed_at, source_id, window, count, volume, average_to_floor, wash_trading_flag}` and `bid_depth {status, reason, observed_at, source_id, unit, levels[], absorbable_floor_sales, exceeds_eligible_supply}`. They are evidence beside the value and never change it. A missing part has only its first four fields. `opts.withheldFields` may name either one.
 - **Divergent definitions.** The latest supply observation per (definition, source) known at the snapshot time is listed, with `spread_bps` = (largest − smallest) × 10000 / smallest in whole-token units, floored, computed in exact integer arithmetic. The block lists alternatives; it never picks one.
 - **Licence withholding.** `opts.withheldFields` may name `price`, `supply`, `fx`, `circulating_market_cap` or `fully_diluted_valuation`; the value is `null` with reason `licence` and the observation id stays. A row's `inputs.licence` does the same per observation.
 
@@ -190,7 +191,7 @@ Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{no
 Body (`data`), in the shape the browser export reads (`assets/js/research-export.js` `build()`), so the page, the JSON export and the CSV export use one builder:
 - `subject` `{ subject_type: "asset", subject_id }` (#156): the asset, in the shape every `/api/v1` item uses ([subjects.md](subjects.md)). The id is the one the snapshot holds.
 - `asset` `{ subject_type, asset_id, name: null, symbol: null, name_reason: "not-recorded", classes }`. A risk snapshot holds no display name.
-- `snapshot` `{ snapshot_id, cohort_id, as_of, published_at, content_hash, revision_of, item_hash, model_version, model_role, model_card_url, aggregation, rating, dimensions, unattributed_features, evidence, links, critical_condition }`.
+- `snapshot` `{ snapshot_id, cohort_id, as_of, published_at, content_hash, revision_of, item_hash, model_version, model_role, model_card_url, aggregation, rating, dimensions, unattributed_features, evidence, links, critical_condition, overrides }`. `overrides` is the list of override markers the published item carries (#184), empty when there are none.
   - `rating` `{ status (lifecycle word), value (severity or null), band, label, direction, horizon, as_of, confidence, coverage, withheld_reason, reasons }`. No value or band is invented for an item that is not rated.
   - `dimensions[]` `{ key, label, required, state, status (#119 word), reason, severity, band, as_of, weight, contribution, evidence_ids, features[] }`. `weight` is `null` when the model aggregates without weights (`worst_of`); the export labels it `unavailable` with reason `not_weighted: worst_of`.
   - `features[]` `{ key, value, unit, status, feature_status, reason, observed_at (window end), computed_at, age_seconds, source (array), sources, window, definition_version, missingness, observations[] }`. A value whose window end is older than the version's `onboarding.max_input_age_days` is `stale` with reason `older_than_max_input_age`; a measured zero is `observed_zero`; a missing input is `null` with reason `input_<missingness>`. A driver that was not assessed and has no stored feature row lists one `unavailable` input with reason `no_feature_recorded`.
@@ -228,6 +229,28 @@ Reproduce with `node test/read-api-v1.mjs`; it prints a `MEASURE` line. Syntheti
 | 100 assets | ~88.8 KB | 7 (was 502) | ~4–8 ms | ~2.0 KB |
 
 The list loads names, labels, published deployments, lifecycle events and inclusion decisions for the whole as-of set in one statement each (`prefetch` in `assets.js`, `decisionsAt` in `inclusion.js`). It uses the same predicates and order as the per-subject readers. So the statement count no longer grows with the catalogue, and the test checks that every list item equals the per-subject detail projection field for field.
+
+**Rows read** come from D1 itself, in the local Cloudflare runtime. The shim
+cannot report them. Reproduce with `node scripts/measure-read-api.mjs` (about
+15 seconds). Synthetic assets, one published ranking:
+
+| Request | Bytes, 25 | Statements, 25 | Rows read, 25 | Bytes, 100 | Statements, 100 | Rows read, 100 |
+|---|---:|---:|---:|---:|---:|---:|
+| Asset list, whole catalogue | 30301 | 7 | 254 | 119480 | 7 | 1004 |
+| Asset list, 10 per page | 12639 | 7 | 254 | 12662 | 7 | 1004 |
+| Asset search | 13696 | 7 | 254 | 13697 | 7 | 1004 |
+| One asset | 2443 | 14 | 20 | 2443 | 14 | 20 |
+| Ranking, whole cohort | 17790 | 8 | 229 | 65949 | 8 | 904 |
+| Ranking, 10 per page | 8369 | 8 | 229 | 8376 | 8 | 904 |
+| Ranking by snapshot id | 17836 | 8 | 229 | 65995 | 8 | 904 |
+| One capitalization | 1447 | 6 | 19 | 1447 | 6 | 56 |
+| Capitalization history | 738 | 2 | 28 | 738 | 2 | 103 |
+
+The first measurement read 435 rows more for every check that a table exists,
+because it asked `sqlite_master`, which has no index. One asset made that check
+five times and read 2,195 rows; it now reads 20. The checks now name the table
+instead, and `test/read-api-v1.mjs` and `test/read-api-v1-caps.mjs` fail if a public read asks
+`sqlite_master` again.
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 

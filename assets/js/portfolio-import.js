@@ -32,7 +32,7 @@
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   }
-  var MAX_BYTES = 524288;
+  var MAX_BYTES = 524288, MAX_ROWS = 5000; // worker/lib/portfolio-import.js DEFAULT_LIMITS
   var CODE = {
     negative: "quantity is negative",
     not_decimal: "quantity is not a plain decimal (no exponents or separators)",
@@ -134,7 +134,7 @@
     return null;
   }
 
-  root.DefiPortfolioImport = { preview: preview, blockers: blockers, refusal: refusal, addDec: addDec, MAX_BYTES: MAX_BYTES };
+  root.DefiPortfolioImport = { preview: preview, blockers: blockers, refusal: refusal, addDec: addDec, MAX_BYTES: MAX_BYTES, MAX_ROWS: MAX_ROWS };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -208,6 +208,25 @@
     say("Not imported.");
   }
 
+  function tooLarge(text) {
+    if (new Blob([text]).size > MAX_BYTES) return true;
+    // CSV only, one header line. A JSON row may span several lines, so the service counts those.
+    return !/^\s*\[/.test(text) && text.trimEnd().split(/\r\n|\r|\n/).length > MAX_ROWS + 1;
+  }
+  function refuseLarge() {
+    out.innerHTML = refusal({ status: 413, body: { error: "file_too_large", max_bytes: MAX_BYTES, max_rows: MAX_ROWS } });
+    say("File too large. Nothing was imported.");
+  }
+
+  // Refuse before the text reaches the box: some browsers (Chromium 161) freeze for many seconds
+  // laying out tens of thousands of lines in a textarea.
+  form.elements.paste.addEventListener("paste", function (ev) {
+    var add = ev.clipboardData ? ev.clipboardData.getData("text") : "", box = form.elements.paste;
+    if (!add || !tooLarge(box.value.slice(0, box.selectionStart) + add + box.value.slice(box.selectionEnd))) return;
+    ev.preventDefault();
+    refuseLarge();
+  });
+
   form.addEventListener("submit", async function (ev) {
     ev.preventDefault();
     banners.innerHTML = "";
@@ -217,7 +236,7 @@
     var err = doc.getElementById("pi-src-err");
     if (!text.trim()) { err.hidden = false; err.textContent = "Choose a file or paste rows first."; form.elements.paste.setAttribute("aria-invalid", "true"); form.elements.paste.focus(); say("Nothing to check."); return; }
     err.hidden = true; form.elements.paste.removeAttribute("aria-invalid");
-    if (new Blob([text]).size > MAX_BYTES) { out.innerHTML = refusal({ status: 413, body: { error: "file_too_large", max_bytes: MAX_BYTES } }); say("File too large. Nothing was imported."); return; }
+    if (tooLarge(text)) { refuseLarge(); return; }
     out.setAttribute("aria-busy", "true");
     // Checking again replaces the preview on the page, so the old one is closed on the server too.
     if (state.run) { await post("/imports/" + encodeURIComponent(state.run), null, "DELETE"); state.run = null; }

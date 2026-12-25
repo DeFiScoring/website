@@ -1,4 +1,6 @@
-# DeFi Scoring – Jekyll site configuration
+# DeFi Scoring – site configuration, read by the Node build
+# (scripts/build-site.mjs, which reproduces the Jekyll semantics these
+# templates use; Jekyll itself is retired, #79).
 #
 # This site has been stripped down from the original Snowlake theme to keep the
 # codebase focused on the DeFi Scoring app surface (landing page, dashboard,
@@ -100,9 +102,8 @@ portfolios_page: false
 # releases both. Rollback: set false.
 stress_lab: false
 
-# Build settings
-plugins:
-  - jekyll-feed
+# Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
+# scripts/build-site.mjs.
 
 # Active collections. The bulk of DeFi Scoring content is plain pages under
 # `dashboard/` and `audits/`. The `audits` collection is the only custom
@@ -119,7 +120,9 @@ defaults:
   - scope: { path: "dashboard" }
     values: { noindex: true }
 
-# Files / folders Jekyll should ignore during build.
+# Files / folders the build never reads or publishes (scripts/build-site.mjs
+# adds its own PUBLIC_EXCLUDE list and the scripts/publish-manifest.json
+# allowlist on top).
 exclude:
   - README.md
   - SECURITY.md
@@ -158,8 +161,8 @@ exclude:
   - .DS_Store
   - .cache
   - .jekyll-cache
-  # The Cloudflare Pages build (scripts/build-site.mjs) and its sources. Only
-  # needed while Jekyll's _site is kept as the parity baseline.
+  # Build outputs and the Pages router source (bundled into dist/_worker.js,
+  # never copied as a file).
   - dist
   - "test-dist-*"
   - functions-src

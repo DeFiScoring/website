@@ -26,7 +26,9 @@ Band keys and labels are fixed. Boundaries are a parameter of each model version
 
 ## 3. Hysteresis
 
-`hysteresis` (points, ≥ 0) is a model parameter. A subject with a previous band moves to an adjacent band only once its severity is at least `hysteresis` points inside the new band, past the boundary it crossed; otherwise it keeps its previous band. `hysteresis = 0` is plain lookup. Alerts consume this (#116).
+`hysteresis` (points, ≥ 0) is a model parameter. A subject with a previous band moves to an adjacent band only once its severity is at least `hysteresis` points inside the new band, past the boundary it crossed; otherwise it keeps its previous band. `hysteresis = 0` is plain lookup.
+
+The publication job (#179) takes the previous band from the cohort's latest published snapshot before the run's as-of, and only when the same model version rated the subject there. After a withheld day, a first publication, a promotion or a rollback, the band comes from the table alone. The item records the band it was held against (`decision_inputs.prev_band`, shown to readers as `previous_band`), so reconstruction needs no other snapshot. The severity is always published as computed. The stored evaluation keeps the band the table gives, because it depends only on the version and its features. Alerts consume this (#116).
 
 ## 4. Onboarding thresholds
 
@@ -79,7 +81,7 @@ Rules:
 
 ## 7. The absent-score label
 
-One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
+One label everywhere: **Not scored**. It is the label the wallet score already uses (`worker/lib/bands.js` `UNKNOWN_BAND`). `methodology.md` and the browser strings that said "Unscored" now say "Not scored". The RWA panels, the protocol scanner and the Pro score display, which said "Not rated" or "No score", now say it too, and `test/quantity.mjs` fails when a script shows another label. The legacy wallet API value `score_band: "unscored"` is unchanged (#180).
 
 ## 8. Version and history
 

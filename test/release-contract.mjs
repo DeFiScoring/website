@@ -73,10 +73,16 @@ console.log("bundle-level errors");
 ok(evaluate({ ...pass, schema: "release-evidence/0" }).result === "fail", "an unknown bundle schema fails");
 ok(evaluate({ ...pass, evaluated_at: "yesterday" }).result === "fail", "no valid evaluation time fails");
 {
-  const b = clone(pass); b.flags = {};
+  const b = clone(pass); b.flags = Object.fromEntries(Object.keys(pass.flags).map((k) => [k, false]));
   const r = evaluate(b);
   const na = GATES.filter((g) => g.flag).every((g) => r.gates[g.key].status === "not_applicable" && /feature flag .* is off/.test(r.gates[g.key].reason));
   ok(na, "every flagged gate states not_applicable with its flag when the flag is off");
+  for (const [what, v] of [["missing", undefined], ["null", null], ["a word", "off"]]) {
+    const u = clone(pass);
+    for (const k of Object.keys(u.flags)) { if (v === undefined) delete u.flags[k]; else u.flags[k] = v; }
+    const ru = evaluate(u);
+    ok(GATES.filter((g) => g.flag).every((g) => ru.gates[g.key].status === "error" && ru.blocking.includes(g.key)), `a flag that is ${what} is an evaluation error, never "off"`);
+  }
   ok(r.gates.no_fabrication.status === "pass" && r.gates.control_plane.status === "pass", "unflagged gates (no_fabrication, control_plane) are always evaluated");
 }
 
@@ -126,9 +132,10 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   ok(undated.result === "fail" && undated.gates.provenance.status === "error", "undated evidence turns a pass into an evaluation error");
   const stale = candidateArtifact(dated(pass, "2026-12-01T00:00:00.000Z"), { commit: SHA, now: "2026-12-09T12:00:00.000Z" });
   ok(stale.gates.provenance.status === "error" && stale.gates.restore_rehearsal.status === "pass", "evidence past a gate's max age errors; a periodic gate's longer window still holds");
-  const off = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: {}, flags_source: undefined }, { commit: SHA });
+  const OFF = Object.fromEntries(Object.keys(pass.flags).map((k) => [k, false]));
+  const off = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: OFF, flags_source: undefined }, { commit: SHA });
   ok(off.gates.provenance.status === "error" && off.result === "fail", "not_applicable without a declared flags source is an error");
-  const offOk = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: {} }, { commit: SHA });
+  const offOk = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: OFF }, { commit: SHA });
   ok(offOk.gates.provenance.status === "not_applicable" && offOk.result === "pass", "not_applicable with a declared flags source is accepted and stated");
 }
 
