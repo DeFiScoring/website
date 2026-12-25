@@ -8,6 +8,10 @@
  * watchlists, portfolios; #227) instead of wallet rules. Those can be
  * reconciled in the same way but not replayed: their content is dated.
  *
+ * A replay goes only where a live alert may go: to a channel that is still
+ * verified, of a member who is not suspended. An alert still held or queued
+ * is not replayed, because the scan will send it.
+ *
  * "Replay" re-sends the original payload through email or telegram via
  * the existing libs. We never mutate the original delivery row — we
  * append a NEW row with status='sent'|'failed' and a payload that
@@ -24,6 +28,8 @@ import { newId } from "../../lib/auth.js";
 import { send as sendEmail, isConfigured as emailConfigured } from "../../lib/email.js";
 import { send as sendTelegram, isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { send as sendWebhook } from "../../lib/webhook.js";
+import { formatAlertHtml, formatAlertText, formatAlertTelegram, titleFor } from "../../lib/alerts.js";
+import { knownRejection } from "../cron.js";
 import { DEFAULT_POLICY } from "../../lib/alert-delivery.js";
 
 function json(data, status = 200) {
@@ -59,6 +65,7 @@ export function scrubErrorText(text) {
   });
 }
 
+const REPLAYABLE = ["sent", "failed", "suppressed"];
 const LISTED = ["id", "rule_id", "channel_id", "user_id", "fired_at", "status", "reason", "claimed_at", "message_id", "delivered_at", "primary_wallet", "channel_kind"];
 
 export async function handleAdminAlertDeliveries(request, env, url) {
@@ -79,7 +86,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
   const rows = await env.HEALTH_DB.prepare(
     // d.*: a database without migration 0040 has fewer columns. Only LISTED fields are answered, never the alert content.
     `SELECT d.*,
-            u.primary_wallet, c.kind AS channel_kind, c.destination
+            u.primary_wallet, u.suspended_at, c.kind AS channel_kind, c.destination, c.is_verified
      FROM ${subject ? "subject_alert_deliveries" : "alert_deliveries"} d
      LEFT JOIN users u ON u.id = d.user_id
      LEFT JOIN alert_channels c ON c.id = d.channel_id
@@ -92,7 +99,7 @@ export async function handleAdminAlertDeliveries(request, env, url) {
     destination: maskDestination(r.channel_kind, r.destination),
     error_message: scrubErrorText(r.error_message),
     can_reconcile: uncertain(r),
-    can_replay: !subject && r.status !== "sending",
+    can_replay: !subject && REPLAYABLE.includes(r.status) && !!r.is_verified && r.suspended_at == null,
   }));
   return json({ success: true, deliveries, limit, offset });
 }
@@ -151,18 +158,32 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
 
   const orig = await env.HEALTH_DB.prepare(
     `SELECT d.id, d.rule_id, d.channel_id, d.user_id, d.payload_json, d.status,
-            c.kind AS channel_kind, c.destination, c.is_verified, c.secret
+            c.kind AS channel_kind, c.destination, c.is_verified, c.secret,
+            u.suspended_at, r.kind AS rule_kind, r.wallet_address
      FROM alert_deliveries d
      LEFT JOIN alert_channels c ON c.id = d.channel_id
+     LEFT JOIN users u ON u.id = d.user_id
+     LEFT JOIN alert_rules r ON r.id = d.rule_id
      WHERE d.id = ?`
   ).bind(deliveryId).first();
   if (!orig) return json({ success: false, error: "delivery_not_found" }, 404);
   // It may have arrived: sending again could deliver it twice (#757).
   if (orig.status === "sending") return json({ success: false, error: "outcome_unknown" }, 409);
   if (!orig.channel_kind) return json({ success: false, error: "channel_no_longer_exists" }, 400);
+  // Held or queued: the scan sends it, so a replay would make two.
+  if (!REPLAYABLE.includes(orig.status)) return json({ success: false, error: "not_finished" }, 409);
+  if (!orig.is_verified) return json({ success: false, error: "channel_not_verified" }, 409);
+  if (orig.suspended_at != null) return json({ success: false, error: "user_suspended" }, 409);
 
   let payload;
-  try { payload = JSON.parse(orig.payload_json || "{}"); } catch { payload = {}; }
+  try { payload = JSON.parse(orig.payload_json || "{}") || {}; } catch { payload = {}; }
+  // A stored alert keeps its figures, not its words: write those again.
+  let words = payload.text || payload.html ? payload : null;
+  if (!words && payload.snapshot && orig.wallet_address) {
+    const rule = { id: orig.rule_id, kind: payload.kind || orig.rule_kind, wallet_address: orig.wallet_address };
+    words = { subject: titleFor(rule.kind), html: formatAlertHtml(rule, payload), text: formatAlertText(rule, payload), telegram: formatAlertTelegram(rule, payload) };
+  }
+  if (!words && orig.channel_kind !== "webhook") return json({ success: false, error: "no_stored_content" }, 409);
 
   // Re-sending is an external effect: record the intent first (#236). If the
   // audit store cannot take it, nothing is sent.
@@ -178,23 +199,25 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
     throw e;
   }
 
-  let status = "failed", errorMsg = null;
+  let status = "failed", errorMsg = null, unknown = false;
+  // The email and Telegram senders return a refusal, they do not throw it.
+  const settle = (res) => { if (!res?.ok) { unknown = !knownRejection(res || {}); throw new Error("send_failed"); } };
   try {
     if (orig.channel_kind === "email") {
       if (!emailConfigured(env)) throw new Error("email_not_configured");
-      await sendEmail(env, {
+      settle(await sendEmail(env, {
         to:      orig.destination,
-        subject: payload.subject || "[DeFiScoring] Replay",
-        html:    payload.html || payload.text || "(no body)",
-        text:    payload.text || "(no body)",
-      });
+        subject: `[DeFi Scoring] Sent again: ${words.subject || "alert"}`,
+        html:    words.html || words.text,
+        text:    words.text || words.html,
+      }));
       status = "sent";
     } else if (orig.channel_kind === "telegram") {
       if (!telegramConfigured(env)) throw new Error("telegram_not_configured");
-      await sendTelegram(env, {
+      settle(await sendTelegram(env, {
         chatId: orig.destination,
-        text:   payload.telegram || payload.text || "(no body)",
-      });
+        text:   words.telegram || words.text,
+      }));
       status = "sent";
     } else if (orig.channel_kind === "webhook") {
       // Signed and SSRF-checked by lib/webhook.js exactly as a live delivery
@@ -206,13 +229,15 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
         deliveryId: orig.id,
         payload: { ...payload, event: "alert.replayed", replayed_from: orig.id },
       });
-      if (!res.ok) throw new Error(res.error || "webhook_failed");
+      settle(res);
       status = "sent";
     } else {
       throw new Error("unsupported_channel_kind:" + orig.channel_kind);
     }
-  } catch {
-    errorMsg = "delivery_failed";
+  } catch (e) {
+    // A connection that broke after the request left: it may have arrived.
+    if (!/^(send_failed|[a-z]+_not_configured|unsupported_channel_kind)/.test(String(e?.message))) unknown = true;
+    errorMsg = unknown ? "outcome_unknown" : "delivery_failed";
   }
 
   // Append a new delivery row tagged as a replay.
@@ -231,8 +256,8 @@ export async function handleAdminAlertReplay(request, env, deliveryId) {
   // The new delivery row and the completion row commit together.
   const insertDelivery = env.HEALTH_DB.prepare(
     `INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at,
-        status, payload_json, error_message, delivered_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        status, payload_json, error_message, delivered_at${unknown ? ", reason" : ""})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?${unknown ? ", 'outcome_unknown'" : ""})`
   ).bind(newRow.id, newRow.rule_id, newRow.channel_id, newRow.user_id,
          newRow.fired_at, newRow.status, newRow.payload_json,
          newRow.error_message, newRow.delivered_at);

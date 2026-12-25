@@ -202,10 +202,12 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
   const bypass = SEVERITY[prefs.bypass_severity] ?? Infinity;
   const queued = [];
 
-  const sentLastHour = (channelId) => [...byId.values()].filter((r) =>
+  // The ceiling is on messages, not alerts: a digest of 30 alerts is one
+  // message, and so are the alerts on one subject planned together below.
+  const sentLastHour = (channelId) => new Set([...byId.values()].filter((r) =>
     r.channel_id === channelId && (r.status === STATUS.SENT || r.status === STATUS.SENDING) &&
-    r.delivered_at != null && now - r.delivered_at < 3600_000).length;
-  const rateUsed = new Map();
+    r.delivered_at != null && now - r.delivered_at < 3600_000).map((r) => r.message_id ?? r.id)).size;
+  const planned = new Map(); // channel id → subjects with a message in this plan
 
   for (const ev of [...events].sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id))) {
     // A subject rule names its own channels (#227); without a list, all of them.
@@ -229,12 +231,12 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
         put({ ...row(ev, ch, id, STATUS.DEFERRED, REASON.QUIET_PERIOD, now), until: q.until, timezone: q.timezone, tz_fallback: q.tz_fallback });
         continue;
       }
-      const used = sentLastHour(ch.id) + (rateUsed.get(ch.id) || 0);
-      if (used >= policy.rate_ceiling_per_hour) {
+      const subjects = planned.get(ch.id) || new Set();
+      if (!subjects.has(ev.subject) && sentLastHour(ch.id) + subjects.size >= policy.rate_ceiling_per_hour) {
         put(row(ev, ch, id, STATUS.SUPPRESSED, REASON.RATE_LIMITED, now));
         continue;
       }
-      rateUsed.set(ch.id, (rateUsed.get(ch.id) || 0) + 1);
+      planned.set(ch.id, subjects.add(ev.subject));
       const r = row(ev, ch, id, STATUS.QUEUED, null, now);
       put(r);
       queued.push({ row: r, ev, ch });

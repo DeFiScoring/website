@@ -90,10 +90,13 @@ export async function evaluateRule(db, store, rule, source, now) {
         }
       }
     }
+    // A figure put back or restated is not a market move: say so (#235).
+    const moved = events.some((e) => e.type === EVENT.CLEARED || e.type === EVENT.BREACHED);
+    const how = moved && !correction ? await source.publishedAs(item) : null;
     const members = rule.subject_type === "asset_watchlist" && Array.isArray(got.state) ? { usable: got.items.length, total: got.state.length } : null;
     const stored = events.map((e) => ({
       ...e,
-      content: { ...notificationContent(rule, e, item), ...(correction ? { correction } : {}), ...(members ? { members } : {}),
+      content: { ...notificationContent(rule, e, item), ...(correction ? { correction } : {}), ...(how || {}), ...(members ? { members } : {}),
         ...(item && rule.subject_type === "asset_watchlist" ? { subject_label: item.subject.id } : {}) },
       ...(rule.notify_coverage_loss === false && (e.type === EVENT.COVERAGE_LOST || e.type === EVENT.COVERAGE_RESTORED) ? { notify: false } : {}),
     }));

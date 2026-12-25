@@ -253,6 +253,40 @@ function wellFormed(r, action, outcome) {
   stripeFails = false;
   check("Stripe failure: subscription row not changed by the failed cancel",
     (await first("SELECT status FROM subscriptions WHERE user_id = ?", target.id)).status === "active", null);
+  {
+    // A replay goes only where a live alert may go.
+    const replay = (id = "d_fx") => call(`/api/admin/alerts/deliveries/${id}/replay`, { ...A, method: "POST", body: {} });
+    const offered = async () => (await call("/api/admin/alerts/deliveries", A)).json.deliveries.find((d) => d.id === "d_fx").can_replay;
+    const x = external.length;
+    await q("UPDATE users SET suspended_at = 1 WHERE id = ?", target.id).run();
+    const susp = await replay(), o1 = await offered();
+    await q("UPDATE users SET suspended_at = NULL WHERE id = ?", target.id).run();
+    await q("UPDATE alert_channels SET is_verified = 0 WHERE id = 'c_fx'").run();
+    const unv = await replay(), o2 = await offered();
+    await q("UPDATE alert_channels SET is_verified = 1 WHERE id = 'c_fx'").run();
+    await q("UPDATE alert_deliveries SET status = 'deferred' WHERE id = 'd_fx'").run();
+    const held = await replay(), o3 = await offered();
+    await q("UPDATE alert_deliveries SET status = 'failed' WHERE id = 'd_fx'").run();
+    check("replay is refused for a suspended member, an unverified channel and an alert still held", susp.json.error === "user_suspended" && unv.json.error === "channel_not_verified" &&
+      held.json.error === "not_finished" && [susp, unv, held].every((r) => r.status === 409) && external.length === x, [susp.json, unv.json, held.json]);
+    check("…and the list does not offer it", !o1 && !o2 && !o3 && (await offered()), [o1, o2, o3]);
+    // What the scan stores: figures, no words. And a refusal by Telegram is not a delivery.
+    await q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fig', 'r_fx', 'c_fx', ?, 1, 'failed', '{\"kind\":\"health_factor\",\"reason\":\"x\",\"snapshot\":{\"hf\":1.23}}')", target.id).run();
+    const real = globalThis.fetch, texts = [];
+    let answer = () => new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+    globalThis.fetch = async (u, i) => { if (!/telegram/.test(String(u))) return real(u, i); texts.push(String(i?.body)); return answer(); };
+    const good = await replay("d_fig");
+    answer = () => new Response(JSON.stringify({ ok: false, description: "chat not found" }), { status: 400 });
+    const bad = await replay("d_fig");
+    answer = () => { throw new Error("socket closed"); };
+    const lost = await replay("d_fig");
+    globalThis.fetch = real;
+    const stored = (r) => first("SELECT status, reason, delivered_at FROM alert_deliveries WHERE id = ?", r.json.delivery_id);
+    check("replay writes the alert again from its stored figures", good.json.success === true && /1\.23/.test(texts[0]) && !/no body/.test(texts[0]), [good.json, texts[0]]);
+    check("replay: a refusal is recorded as failed, a lost answer as unknown", bad.json.success === false && (await stored(bad)).status === "failed" && (await stored(bad)).delivered_at == null &&
+      lost.json.success === false && (await stored(lost)).reason === "outcome_unknown", [bad.json, lost.json]);
+    await q("DELETE FROM alert_deliveries WHERE rule_id = 'r_fx' AND id <> 'd_fx'").run();
+  }
   await expectRows("POST alert replay (routine, external)", () => call("/api/admin/alerts/deliveries/d_fx/replay", { ...A, method: "POST", body: {} }),
     { status: 200, action: "alert.replay", outcomes: ["intent", "succeeded"] });
   // #757: a send whose outcome nobody knows is reconciled by a person, never sent again blindly.

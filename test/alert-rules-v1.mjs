@@ -189,6 +189,15 @@ const base = { subject_type: "asset", subject_id: "ast_test_1", metric: "rating.
   check("service: the subject cannot be changed by update", moved.body.rule.subject_id === "ast_test_1");
   const bad = await svc.update(U1, a.body.rule.id, { clear: 65 }, 4);
   check("service: an invalid update is refused and changes nothing", bad.status === 422 && bad.body.fields.clear === "unsafe_side");
+  {
+    const kept = CH.splice(CH.findIndex((c) => c.id === "ch_email"), 1);
+    const paused = await svc.update(U1, a.body.rule.id, { status: "paused" }, 4);
+    const other = await svc.update(U1, a.body.rule.id, { channels: ["ch_nobody"] }, 5);
+    const shape = await svc.update(U1, a.body.rule.id, { channels: { a: 1 } }, 5);
+    CH.push(...kept);
+    check("service: a rule naming a channel removed since can still be paused, and drops it", paused.status === 200 && paused.body.rule.channels.length === 0, paused.body);
+    check("service: a channel the user never had, or channels that are not a list, are refused", other.status === 422 && shape.status === 422 && shape.body.fields.channels === "invalid", [other.body, shape.body]);
+  }
   const dr = await svc.dryRun(U1, cov);
   check("service: dry run without history is labelled and unavailable", dr.status === 200 && dr.body.replay === true && dr.body.available === false);
   const del = await svc.remove(U1, a.body.rule.id);

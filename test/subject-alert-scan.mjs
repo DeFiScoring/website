@@ -235,6 +235,16 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
   await repointCurrent(w.db, COHORT, a, { reason: "rollback", actor_role: "model_owner", at: T(1, 14) });
   await w.scan(at(1, 15));
   check("a rolled-back pointer is followed: the rule clears on the snapshot that is current", events(w).at(-1).type === "cleared" && events(w).at(-1).body.content.snapshot_id === a);
+  check("…and the message says that an earlier figure was put back", /put back/.test(w.outbox.at(-1).text) && events(w).at(-1).body.content.published_as === "rolled_back", w.outbox.at(-1).text);
+}
+{
+  const w = await world();
+  const a = await w.publish(0, { [X]: 0.95 });
+  await w.rule();
+  await w.scan(at(0));
+  await w.publish(0, { [X]: 0.6 }, { revision_of: a, revision_reason: "feed restated", published_at: T(0, 15) });
+  await w.scan(at(0, 16));
+  check("a first breach caused by a restatement says so, with the reason", /replaces one published earlier/.test(w.outbox.at(-1).text) && /feed restated/.test(w.outbox.at(-1).text), w.outbox.at(-1).text);
 }
 
 /* ---------- grouping, quiet hours, preferences ---------- */

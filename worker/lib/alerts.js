@@ -237,10 +237,18 @@ export function formatAlertText(rule, evaluation) {
 export function formatAlertTelegram(rule, evaluation) {
   const wallet = rule.wallet_address;
   const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
+  // Telegram refuses more than 4,096 characters, and many approvals at once
+  // is exactly the alert that must arrive.
+  let details = JSON.stringify(evaluation.snapshot, null, 2) || "";
+  const added = evaluation.snapshot?.new;
+  if (escapeHtml(details).length > 3500 && Array.isArray(added)) {
+    details = JSON.stringify({ new_approvals: added.length, first: added.slice(0, 8).map((a) => ({ chain: a.chain, token: a.token, spender: a.spender, unlimited: a.unlimited })) }, null, 2);
+  }
+  if (escapeHtml(details).length > 3500) details = details.slice(0, 1500) + "\n… more on your alerts page";
   return [
     `<b>${escapeHtml(titleFor(rule.kind))}</b>`,
     `Wallet <code>${escapeHtml(short)}</code> triggered an alert.`,
-    `<pre>${escapeHtml(JSON.stringify(evaluation.snapshot, null, 2))}</pre>`,
+    `<pre>${escapeHtml(details)}</pre>`,
     `<a href="https://defiscoring.com/dashboard/?wallet=${wallet}">Open dashboard</a>`,
   ].join("\n");
 }

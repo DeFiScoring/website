@@ -21,7 +21,7 @@ const subjectName = (c) => (c.subject_type === "asset_watchlist" ? "your watchli
 
 const HEAD = {
   breached: (c) => `${c.metric_label} is ${c.comparator} your limit for ${subjectName(c)}`,
-  cleared: (c) => `${c.metric_label} is back inside your limit for ${subjectName(c)}`,
+  cleared: (c) => (c.value == null ? `${c.metric_label} no longer has a value for ${subjectName(c)}` : `${c.metric_label} is back inside your limit for ${subjectName(c)}`),
   coverage_lost: (c) => `We cannot check ${c.metric_label} for ${subjectName(c)}`,
   coverage_restored: (c) => `We can check ${c.metric_label} for ${subjectName(c)} again`,
   corrected: (c) => `Correction: ${c.metric_label} for ${subjectName(c)}`,
@@ -35,11 +35,14 @@ export function eventLines(item) {
     out.push(`No usable value since ${day(p.since ?? p.at)} (${String(p.reason || p.status || "no data").replace(/_/g, " ")}). Your rule cannot fire until data returns.`);
     out.push(p.state === "breached" ? "The last value we saw was past your limit." : "This does not mean that nothing changed.");
   } else {
+    if (p.type === "cleared" && c.value == null) out.push("The published figure no longer applies, so your limit is not crossed. This does not mean that the risk is gone.");
     out.push(`Value: ${val(c.value, c.unit)}. Your limit: ${c.comparator} ${val(c.trigger, c.unit)}.`);
   }
   if (p.type === "corrected") out.push(`An earlier alert gave ${val(p.previous_value, c.unit)}. The published figure was revised.`);
   if (c.correction && p.type !== "corrected") out.push("The published figure behind an earlier alert was revised.");
   if (c.correction?.reason) out.push(`Reason given: ${c.correction.reason}`);
+  if (c.published_as === "rolled_back") out.push("An earlier published figure was put back in place of a later one. This change may not be a market move.");
+  if (c.published_as === "restated") out.push(`This figure replaces one published earlier. This change may not be a market move.${c.revision_reason ? ` Reason given: ${c.revision_reason}` : ""}`);
   if (c.members && c.members.usable < c.members.total) out.push(`Based on ${c.members.usable} of ${c.members.total} assets. The others had no usable value.`);
   if (c.coincides_with_model_change) out.push("The model version changed at the same time, so part of this change may come from the method.");
   if (c.as_of) out.push(`Data as of ${day(c.as_of)}${c.model_version ? `, model ${c.model_version}` : ""}.`);

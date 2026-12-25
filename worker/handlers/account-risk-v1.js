@@ -90,6 +90,9 @@ function ifMatch(request) {
   return /^\d+$/.test(v) ? Number(v) : NaN;
 }
 
+// A malformed % escape names no asset. It must not throw before the session check.
+const decoded = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
+
 /** Which route of this module a path is, or null. Exported for the dispatch test. */
 export function matchAccountRiskRoute(pathname) {
   const p = pathname.replace(/\/+$/, "");
@@ -98,7 +101,7 @@ export function matchAccountRiskRoute(pathname) {
   let m = /^\/api\/v1\/watchlists\/assets\/(awl_[0-9a-z]{26})$/.exec(p);
   if (m) return { route: "awl_list", list_id: m[1] };
   m = /^\/api\/v1\/watchlists\/assets\/(awl_[0-9a-z]{26})\/items\/([^/]{1,64})$/.exec(p);
-  if (m) return { route: "awl_item", list_id: m[1], asset_id: decodeURIComponent(m[2]) };
+  if (m) return { route: "awl_item", list_id: m[1], asset_id: decoded(m[2]) };
   if (p.startsWith(AWL + "/")) return { route: "awl_not_found" };
   if (p === ALERTS + "/metrics") return { route: "metrics" };
   if (p === ALERTS + "/rules") return { route: "rules" };
@@ -351,7 +354,7 @@ async function preferences(request, env, auth, opts) {
   if (Number.isNaN(expected)) return json({ error: "invalid_if_match" }, 400);
   const r = await readBody(request);
   if (r.error) return r.error;
-  const v = validatePreferences(r.body, { channels: await userChannels(db, user.id) });
+  const v = validatePreferences(r.body, { channels: await userChannels(db, user.id), stored: (await store.get(user.id)).prefs });
   if (!v.ok) return json(v, v.status);
   const w = await store.put(user.id, v.prefs, expected);
   if (!w.ok) return json(w, w.status);

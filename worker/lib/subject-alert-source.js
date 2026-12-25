@@ -59,6 +59,18 @@ export class PublishedSubjects {
   }
 
   /**
+   * How the item's figure came to be current, when not by a scheduled
+   * publication: "rolled_back" (it was current before and was put back) or
+   * "restated" (it replaces an earlier figure). Otherwise null.
+   */
+  async publishedAs(item) {
+    if (!item?.snapshot_id) return null;
+    const p = await this.db.prepare("SELECT COUNT(*) AS n FROM risk_snapshot_pointer_events WHERE snapshot_id = ?").bind(item.snapshot_id).first();
+    if (p?.n > 1) return { published_as: "rolled_back" };
+    return item.revision_of ? { published_as: "restated", revises: item.revision_of, revision_reason: item.revision_reason } : null;
+  }
+
+  /**
    * { item, reason? } per id: the newest current snapshot that holds the asset.
    * One lookup per snapshot however long the list is, and each asset once per run.
    */

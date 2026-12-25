@@ -12,6 +12,7 @@ import { eip191Digest } from "../worker/lib/auth.js";
 import { validateWebhookUrl, signPayload } from "../worker/lib/webhook.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
 import worker from "../worker/index.js";
+import { evaluateRule, formatAlertTelegram } from "../worker/lib/alerts.js";
 
 const ORIGIN = "https://defiscoring.com";
 const HOOK = "https://hooks.example.com/defiscoring";
@@ -597,6 +598,14 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
       const r = await call11("PUT", at, body);
       check(`edit refused: ${label}`, r.status === 400 && r.json.error === error, r);
     }
+    for (const [kind, params, field] of [["health_factor", { threshold: "1.5x" }, "threshold"], ["health_factor", { threshold: null }, "threshold"],
+      ["health_factor", { threshold: 1.5, direction: "up" }, "direction"], ["liquidation_risk", { threshold: 0 }, "threshold"], ["score_change", { delta: "x" }, "delta"]]) {
+      const r = await call11("POST", "/api/alerts/rules", { wallet_address: w, kind, params, channels: ["email"] });
+      check(`refused: a ${kind} rule that could never fire (${JSON.stringify(params)})`, r.status === 400 && r.json.error === "invalid_params" && r.json.field === field, r);
+    }
+    const grants = Array.from({ length: 60 }, (_, i) => ({ chain: "ethereum", token: "0x" + String(i).padStart(40, "1"), spender: "0x" + String(i).padStart(40, "2"), unlimited: true, risk: "high", blockNumber: i }));
+    const many = formatAlertTelegram({ kind: "approval_change", wallet_address: w }, evaluateRule({ kind: "approval_change", params: {} }, { approvals: grants }));
+    check("60 approvals at once still fit in one Telegram message, with the number", many.length <= 4096 && /60/.test(many) && many.endsWith("</a>"), many.length);
     check("a refused edit changes nothing", JSON.stringify(await row()) === before);
     const good = await call11("PUT", at, { params: { ...price, threshold: 0.97 }, channels: ["email", "telegram"], is_active: false });
     check("a valid edit is stored", good.status === 200 && JSON.parse((await row()).params_json).threshold === 0.97 && (await row()).is_active === 0, good);
