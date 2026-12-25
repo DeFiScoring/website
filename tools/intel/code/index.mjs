@@ -92,13 +92,14 @@ function extractFile(snapshot, path, extractor) {
 
 const extractorId = (e) => ({ name: e.name, version: e.version });
 
-function finish(commit, extractor, files) {
+function finish(snapshot, extractor, files) {
   const edges = [];
   for (const p of Object.keys(files).sort()) for (const i of files[p].imports) if (i.resolved) edges.push([p, i.resolved]);
   const uniq = [...new Map(edges.map((e) => [e.join("\0"), e])).values()].sort((a, b) => byCodeUnit(a[0], b[0]) || byCodeUnit(a[1], b[1]));
   const sorted = pathMap();
   for (const p of Object.keys(files).sort()) sorted[p] = files[p];
-  return { schema: SCHEMA, commit, extractor: extractorId(extractor), files: sorted, edges: uniq };
+  // The exclusion policy the paths were chosen under; null for a snapshot without one.
+  return { schema: SCHEMA, commit: snapshot.commit, policy_sha256: snapshot.policy_sha256 ?? null, extractor: extractorId(extractor), files: sorted, edges: uniq };
 }
 
 function resolveAll(files, paths) {
@@ -111,7 +112,7 @@ export function build(snapshot, { extractor = referenceExtractor } = {}) {
   const files = pathMap();
   for (const p of snapshot.paths()) if (!isHeldoutPath(p)) files[p] = extractFile(snapshot, p, extractor);
   resolveAll(files, Object.keys(files));
-  return finish(snapshot.commit, extractor, files);
+  return finish(snapshot, extractor, files);
 }
 
 const clone = (f) => ({ ...f, imports: f.imports.map((i) => ({ ...i })) });
@@ -153,7 +154,7 @@ export function update(prev, snapshot, { extractor = referenceExtractor, base = 
   if (flipped.size) for (const p of unchanged) if (files[p].imports.some((i) => candidates(p, i.specifier).some((c) => flipped.has(c)))) reresolve.add(p);
   resolveAll(files, [...reresolve]);
 
-  const idx = finish(snapshot.commit, extractor, files);
+  const idx = finish(snapshot, extractor, files);
   const seeds = [...added, ...changed, ...deleted];
   const affected = dependents([...prev.edges, ...idx.edges], seeds);
   return { ...idx, parent: prev.commit, delta: { added, changed, deleted, reresolved: [...reresolve].sort(), affected, full_rebuild: false } };
@@ -197,10 +198,12 @@ export function validateIndex(x) {
   const errs = [];
   if (!x || x.schema !== SCHEMA) errs.push("schema");
   if (typeof x?.commit !== "string" || !x.commit) errs.push("commit");
+  if (x?.policy_sha256 !== null && !/^[0-9a-f]{64}$/.test(x?.policy_sha256 ?? "")) errs.push("policy");
   if (!x?.extractor?.name || !x?.extractor?.version) errs.push("extractor");
   if (!x?.files || typeof x.files !== "object") errs.push("files");
   else for (const [p, f] of Object.entries(x.files)) {
     if (!/^[0-9a-f]{40}$/.test(f.blob)) errs.push("blob:" + p);
+    if (isHeldoutPath(p)) errs.push("heldout:" + p); // also in an index stored before the path was reserved
     for (const c of f.chunks || []) if (sha256(c.text) !== c.digest || c.start_line < 1 || c.end_line < c.start_line) errs.push("chunk:" + p);
     for (const i of f.imports || []) if (i.resolved !== null && !own(x.files, i.resolved)) errs.push("dangling:" + p);
   }

@@ -10,3 +10,4 @@
   publisher, needs a hosted service).
 - Internal tooling only; nothing is deployed or published.
 - A fixture must show that the parent of the fixing commit still failed. A failure that was already gone, or commits in the wrong order, no longer count as a reproduced repair.
+- A fixing commit that changes only tests or documents is not a fix (`fix_changes_no_subject_code`).

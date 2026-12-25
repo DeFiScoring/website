@@ -18,7 +18,7 @@
   },
   "extractor": { "reference": "ref-js-regex", "version": "2", "status": "stand-in; the command uses INT-032 structuralExtractor" },
   "document": {
-    "fields": ["schema", "commit", "extractor", "files", "edges"],
+    "fields": ["schema", "commit", "policy_sha256", "extractor", "files", "edges"],
     "file": ["blob", "language", "symbols", "imports", "chunks"],
     "import": ["specifier", "line", "kind", "resolved"],
     "chunk": ["id", "start_line", "end_line", "digest", "symbol", "text"],
@@ -31,6 +31,6 @@
     "publish_order": ["object", "revision pointer", "CURRENT"],
     "write": "temporary file in the same directory, then rename"
   },
-  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision"],
-  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/", "tools/intel/replay/data/", "answer-key.* files"]
+  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision", "index_policy_outdated"],
+  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/", "tools/intel/replay/data/", "answer-key.* files", "scripts/validation/build-explanation-corpus.mjs"]
 }

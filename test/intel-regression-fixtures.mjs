@@ -4,13 +4,14 @@
  * scratch directories, with test/lib/net-guard.mjs preloaded in each probe.
  *   node --import ./test/lib/net-guard.mjs test/intel-regression-fixtures.mjs
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   FIXTURE_SCHEMA, REPRODUCIBILITY, PENDING_REASONS, EXPECTED_SOURCES, VERDICTS,
-  validateFixture, fixtureId, verdictFor, canonicalJson,
+  validateFixture, fixtureId, verdictFor, canonicalJson, sha256Hex,
 } from "../tools/intel/regression/fixture.mjs";
 import { replayFixture, loadFixtures, materialise, runProbe, resolveCommit } from "../tools/intel/regression/replay.mjs";
 
@@ -81,7 +82,7 @@ const TP = (n) => path.join(root, "test/fixtures/intel-regression/probes", n);
 {
   const f = bySlug["freshness-stale-after-inclusive"];
   const good = { ok: true, output: f.expected.output }, bad = { ok: true, output: [{ wrong: true }] };
-  const chain = { order: "after", parent: bad };
+  const chain = { order: "after", parent: bad, fix_changes_subject: true };
   const v = (obs, g = f) => verdictFor(g, { ...chain, ...obs }).verdict;
   const why = (obs) => { const r = verdictFor(f, { failing: bad, fixing: good, head: good, ...chain, ...obs }); return `${r.verdict}:${r.reason}`; };
   check("the parent of the fixing revision already passes: it fixed nothing", why({ parent: good }) === "fix_not_verified:already_fixed_before_fixing_revision");
@@ -127,6 +128,25 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
 }
 
 /* ---------- adversarial ---------- */
+{
+  // The fixing commit only loosens the test file that the probe compares with.
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "rf-test-only-"));
+  const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  const put = (p, text) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), text); };
+  const probe = 'export default async ({ load }) => ({ ok: (await load("worker/a.js")).f() === (await load("test/a.mjs")).expected });\n', at = "tools/intel/regression/probes/p.mjs";
+  g("init", "-q"); put("package.json", '{"type":"module"}'); put("worker/a.js", "export const f = () => 1;\n"); put("test/a.mjs", "export const expected = 2;\n"); put(at, probe);
+  g("add", "-A"); g("commit", "-qm", "failing"); const failing = g("rev-parse", "HEAD");
+  put("test/a.mjs", "export const expected = 1;\n"); g("commit", "-qam", "test only"); const testOnly = g("rev-parse", "HEAD");
+  const made = (fixing) => { const x = clone(bySlug["freshness-stale-after-inclusive"]);
+    Object.assign(x, { slug: "test-only", input: null, revisions: { failing, fixing, failing_basis: "x" }, subject: { paths: ["worker/a.js", "test/a.mjs"], tree_paths: ["worker/a.js", "test/a.mjs"], probe: at, probe_sha256: sha256Hex(probe) } });
+    x.expected.output = { ok: true }; return reid(x); };
+  const loose = replayFixture(made(testOnly), { repo, scratch });
+  check("a fixing commit that only changes a test is not a fix", loose.verdict === VERDICTS.INVALID && loose.reason === "fix_changes_no_subject_code", loose);
+  g("reset", "-q", "--hard", failing); put("worker/a.js", "export const f = () => 2;\n"); g("commit", "-qam", "real fix");
+  const real = replayFixture(made(g("rev-parse", "HEAD")), { repo, scratch });
+  check("control: the same fixture with a change to the subject is reproduced", real.verdict === VERDICTS.REPRODUCED, real);
+  fs.rmSync(repo, { recursive: true, force: true });
+}
 {
   const later = clone(bySlug["alert-state-threshold-shadowed"]);
   later.revisions.fixing = resolveCommit("HEAD");

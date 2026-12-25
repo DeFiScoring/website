@@ -34,7 +34,7 @@
     "changed files belong to the linked pull request (repository, number, head commit)",
     "all links share one repository and one failure kind"
   ],
-  "test_paths": "/(?:^|\\/)(?:test|tests|__tests__|__snapshots__|fixtures)\\/|\\.(?:test|spec)\\.[cm]?[jt]sx?$/",
+  "test_paths": "/(?:^|\\/)(?:tests?|specs?|e2e|cypress|playwright|__tests__|__mocks__|__snapshots__|fixtures|testdata)\\/|[._-](?:test|spec|cy|e2e)\\.[cm]?[jt]sx?$|\\.snap$|\\.golden(?:\\.[^/]+)?$/i",
   "refusal_codes": [
     "ledger_invalid",
     "link_unknown",

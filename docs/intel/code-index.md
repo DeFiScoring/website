@@ -63,7 +63,7 @@ openStore(dir).publish(next);  // dir must be outside the clone
   - absolute paths, and paths with an empty, `.` or `..` segment;
   - characters outside `A-Z a-z 0-9 _ . @ + - / space`;
   - `node_modules/`, `.git/`;
-  - any `heldout/`, `held-out/` or `eval-answers/` directory the built-in `tools/intel/bench/` fixture directory, the INT-042 replay data in `tools/intel/replay/data/`, and any file named `answer-key.*`. [Held-out dataset policy](./heldout-datasets.md)
+  - any `heldout/`, `held-out/` or `eval-answers/` directory the built-in `tools/intel/bench/` fixture directory, the INT-042 replay data in `tools/intel/replay/data/`, and any file named `answer-key.*`, and `scripts/validation/build-explanation-corpus.mjs`, which writes such a key. [Held-out dataset policy](./heldout-datasets.md)
 - **Git snapshots** also skip:
   - symlinks and submodules;
   - files over `maxBytes` (512 KiB by default);
@@ -153,6 +153,7 @@ The test injects a failure at the `CURRENT` rename and watches readers during a 
 | `object_digest_mismatch` | A stored object's content no longer hashes to its name (tampering or corruption) |
 | `revision_commit_mismatch`, `current_commit_mismatch` | A pointer names an object that belongs to another commit |
 | `cannot_drop_current` | `drop` on the published revision |
+| `index_policy_outdated` | `symbol` on an index made under another exclusion policy. Run `index` again; `index` and `map` rebuild by themselves |
 | `store_inside_repository` | The CLI was pointed at a store inside the clone it indexes |
 | `bad_revision` | A revision argument that starts with `-` or does not name a commit |
 

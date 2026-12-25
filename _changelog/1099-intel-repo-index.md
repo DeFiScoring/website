@@ -14,3 +14,4 @@
   content for a pinned one: every git read switches object replacement off.
 - Held-out evaluation paths are excluded in any letter case (policy version 3: manifests must be rebuilt).
 - More files that hold credentials are left out of the index, in any letter case and also inside longer names. A byte-order mark no longer changes what a file is read as (policy version 4: manifests must be rebuilt).
+- The script that writes the explanation answer key, and any exact copy of a held-out file, are left out of the index (policy version 5: manifests must be rebuilt).

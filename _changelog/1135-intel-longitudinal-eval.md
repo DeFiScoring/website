@@ -9,3 +9,4 @@
 - Cohorts that repeat the same content, a run compared with itself, and a candidate measured before its baseline are rejected. Impossible dates are rejected too.
 - The command-line tools refuse input files that repeat a JSON key.
 - A comparison warns when more than a tenth of the held-out tasks were removed or changed, and promotion refuses it.
+- A task that passed before and now errors counts as broken, and an improvement must hold with every lost pass counted against it (`passes_lost`).

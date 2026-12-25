@@ -155,7 +155,10 @@ export const RAY = 10n ** 27n;
 // maxRoundingLossBps: a deposit is refused when rounding its shares down loses
 // the depositor more than this fraction of the deposit (share-inflation
 // defence: a donated balance makes each share huge, so floor() costs a lot).
-export function newPool({ minShares = 1000n, maxRoundingLossBps = 10 } = {}) {
+// A misspelt option would leave the default in force without a word.
+const onlyOptions = (rest) => { for (const k of Object.keys(rest)) fail("invalid_event", `unknown option ${k}`); };
+export function newPool({ minShares = 1000n, maxRoundingLossBps = 10, ...rest } = {}) {
+  onlyOptions(rest);
   if (!Number.isInteger(maxRoundingLossBps) || maxRoundingLossBps < 0 || maxRoundingLossBps > 10000) fail("invalid_event", "maxRoundingLossBps must be an integer in [0, 10000]");
   return { cash: 0n, borrows: 0n, reserves: 0n, shares: 0n, rate: RAY, unowned: 0n, minShares: parseRaw(minShares), maxRoundingLossBps: BigInt(maxRoundingLossBps), owners: map(), log: [] };
 }
@@ -314,6 +317,8 @@ export function bridgeReplay({ ds, dd }, messages) {
   let escrow = 0n, supply = 0n, dust = 0n;
   for (const [i, m] of messages.entries()) {
     const where = `messages[${i}] (${m.type} ${m.id})`;
+    // 7 and "7" are different keys, and a missing id is one key for all of them.
+    if (typeof m.id !== "string" || !m.id) fail("invalid_event", `${where}: the id must be a non-empty string`);
     if (m.type === "lock") {
       if (locks.has(m.id)) fail("duplicate_message", where);
       const amt = parseRaw(m.amount, where);
@@ -414,7 +419,8 @@ function backingSet(tokens, issuers) {
 
 // Checker A (look-through): convert every non-backing holding to its base
 // token (floor per holding) and sum. naive also adds the backing.
-export function aggregateExposure(tokens, holdings, { issuers = {} } = {}) {
+export function aggregateExposure(tokens, holdings, { issuers = {}, ...rest } = {}) {
+  onlyOptions(rest);
   const naive = map(), netted = map(), overlaps = [];
   const add = (m, k, v) => { m[k] = (m[k] ?? 0n) + v; };
   const backing = backingSet(tokens, issuers);

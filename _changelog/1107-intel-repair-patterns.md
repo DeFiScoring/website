@@ -11,3 +11,4 @@
 - Fixture-only, offline; nothing runs in CI yet. Status: provisional until INT-001 (#1069) is accepted.
 - A test change with only a document or changelog note beside it is refused as a test-only repair.
 - A "repair" that changes no code (only documents, comments beside tests, or test helpers) is refused as `no_code_change`.
+- More test files are recognised (`e2e/`, `spec/`, `*.snap`, `*_test.*` and others, in any letter case), so changing only those is not a repair.

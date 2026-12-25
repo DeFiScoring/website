@@ -155,6 +155,18 @@ check("observations: passes of the beta 'rejects' assertion recorded at C3 and C
 }
 
 /* ---------- every confirmation rule refuses on its own ---------- */
+{
+  // A recurrence that a refused confirmation showed the ledger cannot be left out of the next one.
+  const recur = observe([...GOOD, main("3104", C4, [beta()])]), { ledger: l, id } = underTest();
+  const first = l.confirm({ at: at(), actor: "lead-d", hypothesis: id, evidence: evidence(recur) });
+  const second = l.confirm({ at: at(), actor: "lead-d", hypothesis: id, evidence: evidence() });
+  check("a recurrence refused once cannot be dropped from the next request", first.codes?.join() === "recurred_after_repair" && !second.ok && second.codes.includes("recurrence_omitted"), [first, second]);
+  check("the ledger replays with that refusal", RootCauseLedger.verify(l.entries()).ok);
+  const { ledger: m, id: mid } = underTest();
+  m.confirm({ at: at(), actor: "lead-d", hypothesis: mid, evidence: evidence(observe([...GOOD, pr("3105", C4, [beta()])])) });
+  const after = m.confirm({ at: at(), actor: "lead-d", hypothesis: mid, evidence: evidence() });
+  check("a failure on an untrusted run does not block later confirmations", after.ok, after);
+}
 const cases = [
   ["repair not merged", () => { const r = REPAIR(); r.merged = false; r.merge_commit = null; return evidence(obs, r); }, ["repair_not_merged"]],
   ["closed unmerged, still carrying a test-merge commit", () => evidence(obs, { ...REPAIR(), merged: false }), ["repair_not_merged"]],
@@ -165,9 +177,10 @@ const cases = [
   ["approval on an earlier head", () => evidence(obs, { ...REPAIR(), reviews: [{ reviewer: "rev-b", state: "APPROVED", commit_id: OLD_HEAD, submitted_at: T(2) }] }), ["repair_review_stale"]],
   ["another reviewer's latest review requests changes", () => evidence(obs, { ...REPAIR(), reviews: [...REPAIR().reviews, { reviewer: "rev-g", state: "CHANGES_REQUESTED", commit_id: HEAD, submitted_at: T(3) }] }), ["repair_changes_requested"]],
   ["approval later dismissed", () => evidence(obs, { ...REPAIR(), reviews: [...REPAIR().reviews, { reviewer: "rev-b", state: "DISMISSED", commit_id: HEAD, submitted_at: T(4) }] }), ["repair_unreviewed"]],
-  ["passing-only claim: no failure before the fix", () => evidence(observe([PASS_C3, PASS_C4, FAIL_C1.replace(/x/g, "x")]), REPAIR(), [C1, C2, C3, C4].slice(1)), ["reproduction_missing"]],
+  ["passing-only claim: no failure before the fix", () => evidence(observe([PASS_C3, PASS_C4, FAIL_C1.replace(/x/g, "x")]), REPAIR(), [C1, C2, C3, C4].slice(1)), ["reproduction_missing", "occurrence_outside_history"]],
   ["reproduced only on an untrusted PR run", () => evidence(observe([FAIL_PR, pr("3101", C1, [beta()]), PASS_C3, PASS_C4])), ["reproduction_untrusted_only"]],
-  ["failure seen only off the history", () => evidence(observe([main("3102", OFF, [beta()]), PASS_C3, PASS_C4])), ["reproduction_missing"]],
+  ["failure seen only off the history", () => evidence(observe([main("3102", OFF, [beta()]), PASS_C3, PASS_C4])), ["reproduction_missing", "occurrence_outside_history"]],
+  ["a trusted failure on a commit newer than the history given", () => evidence(observe([...GOOD, main("3103", C5, [beta()])])), ["occurrence_outside_history"]],
   ["no pass after the fix", () => evidence(observe([FAIL_C1, FAIL_C2])), ["verification_missing"]],
   ["post-fix pass only on an untrusted PR run", () => evidence(observe([FAIL_C1, pr("3103", C3, [betaPass()])])), ["verification_missing"]],
   ["post-fix pass before the merge commit only", () => evidence(observe([FAIL_C1, main("3104", C2, [betaPass()])])), ["verification_missing"]],

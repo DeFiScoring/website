@@ -14,7 +14,7 @@ import {
 } from "../tools/intel/code/repo-index.mjs";
 import { makeScope, gitChangedPaths, gitSnapshot } from "../tools/intel/code/snapshot.mjs";
 import { build, update, digest, digest as codeDigest, findSymbol, validateIndex, canonical, sha256 } from "../tools/intel/code/index.mjs";
-import { HELDOUT_PATHS } from "../tools/intel/lib/heldout-policy.js";
+import { HELDOUT_PATHS, isHeldoutPath } from "../tools/intel/lib/heldout-policy.js";
 import { DETECTORS } from "../tools/intel/lib/redaction.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -229,7 +229,7 @@ let B;
     const c = commit(r2, "x"), pinned = pinnedSnapshot(r2, c), plain = gitSnapshot(r2, c);
     check("content: a token joined to a name is seen", pinned.excluded().map((x) => `${x.path}=${x.rule}`).join() === "a.js=content:aws_access_key_id,b.js=content:github_token", pinned.excluded());
     const i1 = build(pinned), i2 = build({ ...plain, paths: () => ["bom.js"] });
-    check("a byte order mark: both snapshots read the same text, and the first symbol is found", pinned.read("bom.js") === plain.read("bom.js") && codeDigest(i1) === codeDigest(i2) && findSymbol(i1, "alpha").length === 1);
+    check("a byte order mark: both snapshots read the same text, and the first symbol is found", pinned.read("bom.js") === plain.read("bom.js") && codeDigest({ ...i1, policy_sha256: null }) === codeDigest({ ...i2, policy_sha256: null }) && i1.policy_sha256 !== i2.policy_sha256 && findSymbol(i1, "alpha").length === 1);
   }
   // A reviewed waiver is pinned to one blob: it admits that exact file and nothing after a change.
   const blob = g(repo, "rev-parse", `${A}:docs/howto.md`);
@@ -274,6 +274,21 @@ let B;
   check("this repository: the replay's held-out cases and fixing commits are not indexed", !snap.paths().some((p) => p.startsWith("tools/intel/replay/data/")) && snap.paths().includes("tools/intel/replay/retrieve.mjs"));
   check("this repository: .npmrc is excluded as a secret file, tracked files only", m.excluded.some((x) => x.path === ".npmrc" && x.rule === "secret-file") && m.files.every((f) => tracked.has(f.path)));
   check("this repository: this test file itself is indexed (it holds no credential-shaped text)", m.files.some((f) => f.path === "test/intel-repo-index.mjs") || !g(root, "ls-files", "test/intel-repo-index.mjs"));
+}
+
+{
+  // Generators and copies of held-out material.
+  const snap = pinnedSnapshot(root, "HEAD");
+  check("this repository: the script that writes the explanation answer key is not indexed", listCommit(root, snap.commit).some((e) => e.path === "scripts/validation/build-explanation-corpus.mjs") && !snap.paths().includes("scripts/validation/build-explanation-corpus.mjs"));
+  const repo = path.join(tmp, "copies"); fs.mkdirSync(path.join(repo, "eval/heldout"), { recursive: true }); fs.mkdirSync(path.join(repo, "docs"));
+  g(repo, "init", "-q");
+  const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), t); };
+  w("eval/heldout/answers.json", '{"a":"COPY-CANARY"}'); w("docs/copy.json", '{"a":"COPY-CANARY"}'); w("Tools/Intel/Bench/a.json", "{}\n"); w("eval/heldout/empty", ""); w("src/empty.js", ""); w("src/a.js", "export const a = 1;\n");
+  g(repo, "add", "-A"); g(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "x");
+  const s = pinnedSnapshot(repo, "HEAD");
+  check("an exact copy of a held-out file is excluded with it", s.excluded().some((x) => x.path === "docs/copy.json" && x.rule === "restricted-heldout") && s.paths().join() === "src/a.js,src/empty.js", [s.paths(), s.excluded()]);
+  check("a manifest with copies excluded still verifies", verifyManifest(repo, s.manifest()).ok);
+  check("held-out folders are recognised in any letter case", ["Tools/Intel/Bench/a.json", "tools/intel/Replay/data/x.json", "EVAL/HELDOUT/a"].every(isHeldoutPath));
 }
 
 // ---------------- contract and docs ----------------

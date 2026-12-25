@@ -15,3 +15,4 @@ Added `ecl12mReceipt`, a decimal 12-month ECL receipt with units, single named r
 
 Corrections: overflowing results are refused instead of returned as `Infinity` or `NaN`; `normCdf` is 0 or 1 far in the tails instead of `NaN`; historical ES can no longer fall one rounding step below VaR; holes in arrays are refused; and a caller can no longer mark a pending method as qualified.
 - Variance is exact to rounding for values that differ by only a few steps, and historical ES works for any alpha.
+- `stddev` of extremely small values no longer comes out as zero.

@@ -2,7 +2,7 @@
   "$comment": "Exclusion policy for commit-pinned repository indexing (INT-031, #1099). Applied by tools/intel/code/repo-index.mjs to every tracked entry of one commit, in the order below; the first rule that matches names the exclusion. Path patterns are JavaScript regular expressions over the repository-relative, '/'-separated path. Adding or loosening a rule is a reviewed change: the policy digest is part of every manifest, so a manifest made under another policy never verifies against this one. Checked by test/intel-repo-index.mjs.",
   "schema": "intel.repo-index-policy.v1",
   "id": "repo-index-policy",
-  "version": "4",
+  "version": "5",
   "status": "provisional",
   "issue": 1099,
   "max_bytes": 524288,
@@ -36,6 +36,7 @@
       "(^|/)(heldout|held-out|heldout-eval|eval-answers)/",
       "^tools/intel/bench/",
       "^tools/intel/replay/data/",
+      "^scripts/validation/build-explanation-corpus\\.mjs$",
       "(^|/)answer-keys?\\.[^\\/]+$"
     ], "source": "evaluation material kept out of retrieval and training: the same patterns as HELDOUT_PATHS in tools/intel/lib/heldout-policy.js (INT-062); a test keeps the two equal" },
     { "rule": "vcs-or-dependency", "class": "generated", "patterns": [

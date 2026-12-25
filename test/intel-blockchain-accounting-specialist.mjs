@@ -248,10 +248,19 @@ check('production-style labels and unsupported operations are refused', () => {
 
 // The scoring inputs keep expected values separate from each accounting request.
 const metadata = { dataset_id: 'blockchain-accounting-specialist-synthetic', version: '1', synthetic: true, ...HELDOUT_FLAGS };
+// Inputs of their own: the fixtures and the checks above state the results for theirs.
+const scoredLedger = structuredClone(ledger);
+const plus = (amount) => String(BigInt(amount) + 2141592n); // a larger first mint, and the balances that follow from it
+for (const o of scoredLedger.observations) if (o.event.type === 'mint' && o.event.token === 'TKB') o.event.amount = plus(o.event.amount);
+scoredLedger.observed_snapshot.supply.TKB = plus(scoredLedger.observed_snapshot.supply.TKB);
+scoredLedger.observed_snapshot.balances.TKB.carol = plus(scoredLedger.observed_snapshot.balances.TKB.carol);
+const moved = 271828n; // more bridged supply, with its backing
+const scoredBridge = { ...bridge, snapshot: { ...bridge.snapshot, destSupply: String(BigInt(bridge.snapshot.destSupply) + moved), escrow: String(BigInt(bridge.snapshot.escrow) + moved * 10n ** 12n) } };
+const scoredExposure = { ...exposure, holdings: holdings.map((h) => (h.holder === 'alice' && h.token === 'USDX' ? { ...h, raw: '1618033988' } : h)) };
 const cases = [
-  { task_id: 'ledger', operation: ledgerOp, args: ledger, prompt: 'Report the final supply of TKB.', pick: (r) => r.reconstructed.supply.TKB },
-  { task_id: 'bridge', operation: bridgeOp, args: bridge, prompt: 'Report destination supply counted twice in source units.', pick: (r) => r.supply.doubleCounted },
-  { task_id: 'exposure', operation: exposureOp, args: exposure, prompt: 'Report netted exposure of USDX in base units.', pick: (r) => r.exposure.netted.USDX },
+  { task_id: 'ledger', operation: ledgerOp, args: scoredLedger, prompt: 'Report the final supply of TKB.', pick: (r) => r.reconstructed.supply.TKB },
+  { task_id: 'bridge', operation: bridgeOp, args: scoredBridge, prompt: 'Report destination supply counted twice in source units.', pick: (r) => r.supply.doubleCounted },
+  { task_id: 'exposure', operation: exposureOp, args: scoredExposure, prompt: 'Report netted exposure of USDX in base units.', pick: (r) => r.exposure.netted.USDX },
   { task_id: 'unfinalized', operation: ledgerOp, args: { ...ledger, chain: { ...chain, as_of: 'm9' } }, prompt: 'Can the reported ledger cut be used?' },
 ];
 const scoring = loadDataset({

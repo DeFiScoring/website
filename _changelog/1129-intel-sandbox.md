@@ -17,3 +17,4 @@
 - The canaries were run by hand against a real Docker daemon for the first time: 36 of 38 pass, so Docker stays refused by default. Three defects it exposed are fixed: masks for missing files, a failed start counted as completed, and containers left running after a timeout.
 - A file the caller's own parent left open can no longer be read or written from inside the sandbox.
 - A command that could not be started is reported as `setup-failed`, not as a completed run, and a run ends at its deadline also when its caller was killed.
+- The command is checked inside the sandbox before it runs, so a missing or unusable program is `command-not-started`. Credential files in subfolders are hidden too.

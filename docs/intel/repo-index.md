@@ -65,7 +65,7 @@ The first matching rule names the exclusion.
 | `unsafe-path` | Absolute paths, empty, `.` or `..` segments, characters outside the safe set (a newline, for example) |
 | `symlink`, `submodule`, `not-regular` | Anything that is not a regular tracked file |
 | `secret-file` | In any letter case: `.env*`, `*.env`, `env.production` and the like, `.dev.vars*`, `.npmrc`, `.netrc`, `.pypirc`, `.git-credentials`, `.vault-token`, files in `.aws/`, `.ssh/`, `.kube/` and `.gnupg/`, `.docker/config.json`, keys and certificates, SSH keys, Terraform state and variables, `*credentials*`, `*secret*` and `*service-account*` data files, and backups of these |
-| `restricted-heldout` | Held-out evaluation material. The patterns equal `HELDOUT_PATHS` (INT-062, #1130), and a test keeps them equal |
+| `restricted-heldout` | Held-out evaluation material. The patterns equal `HELDOUT_PATHS` (INT-062, #1130), and a test keeps them equal. They include the script that writes the explanation answer key. A file that is an exact copy of a held-out file in the same commit is excluded with it |
 | `vcs-or-dependency` | `node_modules/`, `.git/` |
 | `generated` | Build output, lockfiles, minified files, source maps, generated CSS and generated fixtures |
 | `vendored` | Third-party bundles and fonts, whose rights are not qualified for intelligence use (INT-023, #1091) |

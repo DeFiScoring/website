@@ -146,6 +146,7 @@
     "reproduction_untrusted_only",
     "verification_missing",
     "recurred_after_repair",
+    "occurrence_outside_history",
     "confirmer_not_independent",
     "history_rewritten",
     "recurrence_missing",

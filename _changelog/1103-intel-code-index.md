@@ -6,3 +6,4 @@
 - Held-out evaluation directories are never indexed. The symbol extractor is a stand-in until INT-032 (#1100). Status: provisional; nothing is deployed or wired into CI.
 - Corrected cases where an incremental update differed from a clean rebuild, or the same commit gave two digests: files named `constructor` or `__proto__`, a machine locale that sorts differently, and an uncommitted `.gitattributes`. The stand-in extractor is now version 2, so stored indexes rebuild once.
 - The command lists commits under the INT-031 exclusion policy and parses with the INT-032 parser. A file that gains a credential-shaped string leaves the index.
+- A stored index records the exclusion policy it was made under. One made under another policy is built again and never served (`index_policy_outdated`), and one that holds a held-out file is refused.

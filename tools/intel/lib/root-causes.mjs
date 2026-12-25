@@ -68,7 +68,7 @@ export const REFUSAL_CODES = Object.freeze([
   "repair_not_merged", "repair_merge_not_in_history", "repair_repository_mismatch",
   "repair_unreviewed", "repair_self_approved", "repair_review_stale", "repair_changes_requested",
   "reproduction_missing", "reproduction_untrusted_only",
-  "verification_missing", "recurred_after_repair",
+  "verification_missing", "recurred_after_repair", "occurrence_outside_history",
   "confirmer_not_independent",
   "history_rewritten", "recurrence_missing", "recurrence_omitted", "review_after_confirmation",
 ]);
@@ -247,6 +247,8 @@ export function checkConfirmation(hypothesis, bundle, confirmer) {
     else if (!before.some((o) => o.source_trust === TRUSTED)) add("reproduction_untrusted_only");
     if (!afterPass.length) add("verification_missing");
     if (afterFail.length) add("recurred_after_repair");
+    // Before or after the repair? Unknown, so it cannot be passed over.
+    if (b.occurrences.some((o) => o.source_trust === TRUSTED && at(o.commit) < 0)) add("occurrence_outside_history");
   }
   // Independence.
   if (same(confirmer, hypothesis.proposer) || same(confirmer, r.author)) add("confirmer_not_independent");
@@ -438,6 +440,14 @@ export class RootCauseLedger {
     this.log.push(entry);
     if (codes.length) {
       if (h) { h.refusals++; h.entries.push(entry.seq); }
+      // A confirmation refused only for a recurrence still told the ledger about
+      // it: the next request may not leave it out. Untrusted runs do not count,
+      // or anybody could block a confirmation.
+      if (h && type === "confirm" && entry.body.codes.every((c) => c === "recurred_after_repair" || c === "recurrence_omitted")) {
+        const { history, occurrences, repair } = body.evidence, merge = history.indexOf(repair.merge_commit);
+        const seen = occurrences.filter((o) => o.source_trust === TRUSTED && history.indexOf(o.commit) >= merge);
+        if (seen.length) this.recurrences.push({ fingerprint: h.fingerprint, history: structuredClone(history), occurrences: structuredClone(seen) });
+      }
       return { ok: false, logged: true, codes: entry.body.codes, entry: structuredClone(entry) };
     }
     if (type === "propose") {

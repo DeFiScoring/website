@@ -1,9 +1,11 @@
 // Common exclusion for material reserved for evaluation (INT-062).
 export const HELDOUT_PATHS = Object.freeze([
   /(^|\/)(heldout|held-out|heldout-eval|eval-answers)\//i,
-  /^tools\/intel\/bench\//,
+  /^tools\/intel\/bench\//i,
   // INT-042 replay: held-out tasks, their fixing commits and the answer key.
-  /^tools\/intel\/replay\/data\//,
+  /^tools\/intel\/replay\/data\//i,
+  // Running this one writes the explanation answer key, held-out cases included.
+  /^scripts\/validation\/build-explanation-corpus\.mjs$/i,
   // Scorer files by name, wherever they are kept.
   /(^|\/)answer-keys?\.[^\/]+$/i,
 ]);

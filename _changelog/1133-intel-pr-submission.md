@@ -7,3 +7,4 @@
 - The approval signature (now `intel.pr-approval.v2`) also covers the title and body. The verification record must come from the real sandbox and name the submitter and base commit. Titles cannot mention people or switch CI off. The names of the verifier and approver are compared ignoring case.
 - The list of files a pull request may not touch ignores letter case. `.GitHub/workflows` is the same folder as `.github/workflows` on macOS and Windows.
 - A file put in place of a protected folder, a mention of a team, and a branch name that leaves `intel/` again are refused. The request is copied before it is checked, so what was approved is what is sent.
+- The author of the test suite is checked for independence as well, under other spellings of the name too.

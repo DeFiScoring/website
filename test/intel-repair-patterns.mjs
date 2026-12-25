@@ -16,8 +16,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  deriveCandidate, verifyCandidate, admissionSubmission, isTestPath, describe, REFUSAL_CODES, DATA_CLASS,
-} from "../tools/intel/lib/repair-patterns.mjs";
+  deriveCandidate, verifyCandidate, admissionSubmission, isTestPath, describe, REFUSAL_CODES, DATA_CLASS, isProsePath } from "../tools/intel/lib/repair-patterns.mjs";
 import { RootCauseLedger, Observations, buildEvidence } from "../tools/intel/lib/root-causes.mjs";
 import { artifact, jsonl, beta, alphaPass, REPO, C1, C2, C3 } from "./fixtures/intel-failure-fingerprint/build.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -227,6 +226,15 @@ for (const [name, over, code] of reviewCases) {
   const recurred = stubbed((ev) => { ev.occurrences.push({ ...ev.occurrences[0], occurrence: "fal_" + "e".repeat(24), commit: C5 }); });
   check("white box: … recurrence after the fix → link_unverified", !recurred.ok && recurred.codes.join() === "link_unverified", recurred);
   check("white box: the real loader is restored", RootCauseLedger.load === realLoad && deriveCandidate(request(S, ["beta"])).ok);
+}
+
+/* ---------- names of test files ---------- */
+{
+  const tests = ["Test/beta.mjs", "TESTS/a.js", "spec/a.js", "e2e/login.mjs", "cypress/e2e/login.cy.js", "src/a.snap", "worker/a.golden.json", "worker/beta_test.mjs", "worker/beta-spec.js", "src/__mocks__/a.js", "lib/testdata/x.json"];
+  check("test files are recognised in any folder convention and letter case", tests.every(isTestPath), tests.filter((p) => !isTestPath(p)));
+  const code = ["worker/lib/latest.js", "worker/contest/a.js", "tools/intel/code/test-map.mjs", "worker/lib/inspect.js", "worker/attest.js", "src/snapshot.js", "package-lock.json"];
+  check("ordinary code is not taken for a test or a document", code.every((p) => !isTestPath(p) && !isProsePath(p)), code.filter((p) => isTestPath(p) || isProsePath(p)));
+  check("a readme in any format and repository settings are not code", ["README.html", ".gitignore", "x/.gitattributes"].every(isProsePath));
 }
 
 /* ---------- the change itself ---------- */

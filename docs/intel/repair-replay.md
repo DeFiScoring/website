@@ -249,7 +249,7 @@ node --no-warnings --import ./test/lib/net-guard.mjs test/intel-repair-replay.mj
   not show that the earlier repair would have helped. Recency gets credit for active files.
 - **Some frozen repairs change only comments.** At least 7 of the 321 (`case-0003`, `0047`, `0048`, `0066`,
   `0098`, `0190`, `0311`) touch code files but change no code; 55 could not be checked in a clone with
-  limited history. `repair-patterns` refuses such a change today. Taking them out would change frozen data
+  limited history. `repair-patterns` does not notice such a change either: it sees line counts, not text. Taking them out would change frozen data
   and the published figures, so it waits for the next freeze, which the owner decides.
 - **Queries are issue titles.** They are written before the fix, but some name the module (see the
   disclosure).

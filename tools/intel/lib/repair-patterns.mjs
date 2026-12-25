@@ -68,11 +68,13 @@ const REPO = /^[A-Za-z0-9_.-]{1,100}\/[A-Za-z0-9_.-]{1,100}$/;
 const PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9_@+.\/-]{1,300}$/;
 const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "changed"];
 // Test files, by this repository's layout (test/, *.test.*, *.spec.*, fixtures).
-const TEST_PATH = /(?:^|\/)(?:test|tests|__tests__|__snapshots__|fixtures)\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
+// Test code and what it compares against, in any letter case: folders, and names
+// such as a.test.js, a_test.mjs, login.cy.js, a.snap and a.golden.json.
+const TEST_PATH = /(?:^|\/)(?:tests?|specs?|e2e|cypress|playwright|__tests__|__mocks__|__snapshots__|fixtures|testdata)\/|[._-](?:test|spec|cy|e2e)\.[cm]?[jt]sx?$|\.snap$|\.golden(?:\.[^/]+)?$/i;
 export const isTestPath = (p) => TEST_PATH.test(p);
 // Text that ships with a change but repairs nothing by itself. A lockfile is
 // not listed: a dependency change there does change what runs.
-const PROSE_PATH = /^_changelog\/|^docs\/|\.(?:md|mdx|txt|rst)$|(?:^|\/)(?:readme|licen[cs]e|notice|changelog|authors|contributing)$/i;
+const PROSE_PATH = /^_changelog\/|^docs\/|\.(?:md|mdx|txt|rst)$|(?:^|\/)(?:readme|licen[cs]e|notice|changelog|authors|contributing)(?:\.[a-z]+)?$|(?:^|\/)\.(?:gitignore|gitattributes|editorconfig|prettierignore|eslintignore)$/i;
 export const isProsePath = (p) => !isTestPath(p) && PROSE_PATH.test(p);
 const isCodeFile = (f) => !isTestPath(f.path) && !isProsePath(f.path);
 const codeFiles = (files) => files.filter(isCodeFile).map((f) => f.path);

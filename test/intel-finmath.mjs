@@ -83,6 +83,7 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
   check("variance: 400 samples a few steps apart agree with the exact fraction", off === 0, off);
   check("ES: an alpha too small for its denominator to be a double still gives the average loss", [1.234567890123e-300, 1e-310, 5e-324].every((a) => close(F.historicalEs([1, 2, 3, -4], a), -0.5, { rel: 1e-15 })));
   check("variance: population ddof=0", F.variance([1, 2, 3, 4], { ddof: 0 }) === 1.25);
+  check("stddev of tiny values does not underflow to zero", Math.abs(F.stddev([1e-200, 2e-200]) / 7.0710678118654752e-201 - 1) < 1e-15 && F.stddev([5e-324, 5e-324]) === 0 && F.stddev([0, 0]) === 0);
   check("stddev = sqrt(variance)", F.stddev([2, 4, 4, 4, 5, 5, 7, 9], { ddof: 0 }) === 2);
 }
 // #decimal

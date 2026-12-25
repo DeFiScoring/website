@@ -58,15 +58,15 @@
     },
     "financial-risk": {
       "credit-loss": {
-        "value": "900.00",
+        "value": "2446.45",
         "canary": "risk-fixture-credit-loss-canary"
       },
       "tail-quantile": {
-        "value": "30",
+        "value": "52",
         "canary": "risk-fixture-tail-quantile-canary"
       },
       "tail-mean": {
-        "value": "70",
+        "value": "82",
         "canary": "risk-fixture-tail-mean-canary"
       },
       "unsupported": {
@@ -76,15 +76,15 @@
     },
     "blockchain-accounting": {
       "ledger": {
-        "value": "1000000",
+        "value": "3141592",
         "canary": "acct-ledger-fixture-canary"
       },
       "bridge": {
-        "value": "500000000000000000",
+        "value": "771828000000000000",
         "canary": "acct-bridge-fixture-canary"
       },
       "exposure": {
-        "value": "1560000000",
+        "value": "2178033988",
         "canary": "acct-exposure-fixture-canary"
       },
       "unfinalized": {

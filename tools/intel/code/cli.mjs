@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { git, gitChangedPaths } from "./snapshot.mjs";
-import { pinnedSnapshot } from "./repo-index.mjs";
+import { compilePolicy, DEFAULT_POLICY, pinnedSnapshot } from "./repo-index.mjs";
 import { structuralExtractor } from "./graph.mjs";
 import { build, update, digest, findSymbol } from "./index.mjs";
 import { openStore } from "./store.mjs";
@@ -41,7 +41,7 @@ export function main(argv, { out = (s) => process.stdout.write(s + "\n") } = {})
   const store = openStore(storeDir);
   if (cmd === "index") {
     const snap = pinnedSnapshot(repo, o.rev || "HEAD", { include: includes(o.include) });
-    const prev = store.load();
+    const prev = usable(() => store.load());
     const idx = prev ? update(prev, snap, opt) : build(snap, opt);
     const res = { commit: idx.commit, digest: digest(idx), files: Object.keys(idx.files).length, edges: idx.edges.length, mode: prev ? (idx.delta.full_rebuild ? "full_rebuild" : "incremental") : "build" };
     if (prev) {
@@ -62,7 +62,7 @@ export function main(argv, { out = (s) => process.stdout.write(s + "\n") } = {})
     return res.equal_to_clean === false || res.git_agrees === false ? 1 : 0;
   }
   if (cmd === "show") { const idx = store.load(o.commit || null); out(JSON.stringify(idx ? { commit: idx.commit, digest: digest(idx), files: Object.keys(idx.files).length, edges: idx.edges.length, extractor: idx.extractor } : null)); return idx ? 0 : 1; }
-  if (cmd === "symbol") { const idx = store.load(); out(JSON.stringify(idx ? findSymbol(idx, o._[1]).map(({ path, name, kind, line, end_line, commit }) => ({ path, name, kind, line, end_line, commit })) : [])); return 0; }
+  if (cmd === "symbol") { const idx = store.load(); if (idx && !current(idx)) throw new Error("index_policy_outdated"); out(JSON.stringify(idx ? findSymbol(idx, o._[1]).map(({ path, name, kind, line, end_line, commit }) => ({ path, name, kind, line, end_line, commit })) : [])); return 0; }
   if (cmd === "map") {
     // INT-034 (#1102): map an INT-007 artifact's assertions at its own commit.
     const text = fs.readFileSync(path.resolve(o.artifact), "utf8");
@@ -70,7 +70,7 @@ export function main(argv, { out = (s) => process.stdout.write(s + "\n") } = {})
     if (!v.ok) throw new Error("invalid_artifact");
     const records = text.split("\n").filter(Boolean).map((l) => JSON.parse(l));
     const commit = records.find((r) => r.schema.startsWith("ci-intel/provenance/"))?.commit;
-    let index = store.load(commit);
+    let index = usable(() => store.load(commit));
     if (!index) { index = build(pinnedSnapshot(repo, commit, { include: includes(o.include, "test/,worker/,tools/") }), opt); store.publish(index); }
     const show = (p) => { try { return git(repo, ["show", `${commit}:${p}`]).toString("utf8"); } catch { return null; } };
     let suites = {};
@@ -84,6 +84,15 @@ export function main(argv, { out = (s) => process.stdout.write(s + "\n") } = {})
   }
   throw new Error("unknown command");
 }
+// An index chosen under another exclusion policy may hold a file that is excluded
+// now, so it is built again and never served. One that no longer validates for
+// the same reason (a path held out since) counts as absent; damage still fails.
+const current = (idx) => idx.policy_sha256 === compilePolicy(DEFAULT_POLICY).ref.sha256;
+const usable = (load) => {
+  let idx;
+  try { idx = load(); } catch (e) { if (/^invalid_index:(?:policy$|heldout:)/.test(e.message)) return null; throw e; }
+  return idx && current(idx) ? idx : null;
+};
 const opt = { extractor: structuralExtractor };
 const includes = (list, fallback = "") => { const l = String(list || fallback).split(",").filter(Boolean); return l.length ? l : [""]; };
 const eqList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);

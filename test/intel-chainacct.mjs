@@ -390,6 +390,14 @@ for (const f of ["ledger.json", "pool.json", "finality.json", "bridge.json", "ex
   check("fixtures: only synthetic chain ids and no 0x addresses", !/0x[0-9a-fA-F]{40}/.test(fixtures) && [...fixtures.matchAll(/"chain":\s*"([^"]+)"/g)].every((m) => m[1].startsWith("synthetic:")));
 }
 
+{
+  const pair = [7, "7"].flatMap((id) => [{ type: "lock", id, amount: "1000000000000000000" }, { type: "mint", id }]);
+  for (const [name, msgs] of [["ids 7 and \"7\"", pair], ["no id", [{ type: "lock", ID: "a", amount: "1000000000000" }]], ["an empty id", [{ type: "lock", id: "", amount: "1000000000000" }]]]) {
+    check(`bridge: ${name} refused`, codeOf(() => C.bridgeReplay({ ds: 18, dd: 6 }, msgs)) === "invalid_event");
+  }
+  check("a misspelt option is refused, not ignored", codeOf(() => C.newPool({ minShare: 1 })) === "invalid_event" && codeOf(() => C.aggregateExposure({ U: { decimals: 6, kind: "base" } }, [], { issuer: {} })) === "invalid_event");
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

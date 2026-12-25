@@ -203,6 +203,8 @@ export function verdictFor(f, obs) {
   if (obs.order !== "after") return { verdict: VERDICTS.INVALID, reason: obs.order === "not_after" ? "fixing_not_after_failing" : "revision_order_unknown" };
   if (!obs.parent || obs.parent.error_kind === "revision_unavailable") return { verdict: VERDICTS.INVALID, reason: "fixing_parent_unavailable" };
   if (same(obs.parent)) return { verdict: VERDICTS.FIX_NOT_VERIFIED, reason: "already_fixed_before_fixing_revision" };
+  // A fixing revision that only changes tests moved the expectation, not the defect.
+  if (obs.fix_changes_subject !== true) return { verdict: VERDICTS.INVALID, reason: "fix_changes_no_subject_code" };
   if (obs.head && !same(obs.head)) return { verdict: VERDICTS.REGRESSED_AT_HEAD, reason: "head_differs_from_expected" };
   return { verdict: VERDICTS.REPRODUCED, reason: "fails_before_fix_passes_after" };
 }

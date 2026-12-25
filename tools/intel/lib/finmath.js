@@ -107,7 +107,13 @@ export function variance(xs, { ddof = 1 } = {}) {
   return Math.max(0, sum(d.map((x) => x * x)) - (e / v.length) * e) / (v.length - ddof);
 }
 
-export function stddev(xs, opts) { return Math.sqrt(variance(xs, opts)); }
+// Squares of values below about 1e-154 underflow to zero, so tiny samples are
+// scaled by a power of two first. That is exact and cancels in the root.
+const TINY = 1e-100, UP = 2 ** 600;
+export function stddev(xs, opts) {
+  const v = nums(xs, "xs");
+  return v.every((x) => Math.abs(x) < TINY) ? Math.sqrt(variance(v.map((x) => x * UP), opts)) / UP : Math.sqrt(variance(v, opts));
+}
 
 export function safeDivide(a, b) {
   num(a, "a"); num(b, "b");

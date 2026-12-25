@@ -24,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateFixture, verdictFor, VERDICTS, sha256Hex } from "./fixture.mjs";
 import { GIT_ENV } from "../code/snapshot.mjs";
+import { isProsePath, isTestPath } from "../lib/repair-patterns.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "../../..");
@@ -46,6 +47,13 @@ export function revisionOrder(failing, fixing, repo = REPO_ROOT) {
   const r = git(["merge-base", "--is-ancestor", failing, fixing], { repo });
   if (r.status === 0) return "after";
   return r.status === 1 && git(["rev-parse", "--is-shallow-repository"], { repo }).stdout.trim() === "false" ? "not_after" : null;
+}
+
+/** True when the fixing revision itself changes a subject file that is not a test; null when git cannot tell. */
+export function changesSubject(fixture, repo = REPO_ROOT) {
+  const { fixing } = fixture.revisions;
+  const r = git(["diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", fixing + "^1", fixing, "--", ...fixture.subject.paths], { repo });
+  return r.status === 0 ? r.stdout.split("\0").some((p) => p && !isTestPath(p) && !isProsePath(p)) : null;
 }
 
 /** Materialise a revision's tree paths into a fresh directory. */
@@ -71,7 +79,7 @@ export function materialise(rev, treePaths, { repo = REPO_ROOT, scratch = os.tmp
  * or by subject code cannot forge an observation. */
 export function runProbe(probeAbs, dir, input, { timeoutMs = 30000, repo = REPO_ROOT } = {}) {
   const nonce = randomBytes(16).toString("hex");
-  const reads = [dir, probeAbs, PROBE_HOST, NET_GUARD, path.join(repo, "worker/lib/evidence.js")]; // net-guard imports evidence.js
+  const reads = [dir, probeAbs, PROBE_HOST, NET_GUARD, path.join(REPO_ROOT, "worker/lib/evidence.js")]; // net-guard imports evidence.js
   const nm = path.join(repo, "node_modules");
   if (fs.existsSync(nm)) reads.push(nm, fs.realpathSync(nm));
   const r = spawnSync(process.execPath, ["--no-warnings", "--permission", ...reads.map((x) => "--allow-fs-read=" + x),
@@ -122,6 +130,7 @@ export function replayFixture(fixture, { head = "HEAD", repo = REPO_ROOT, scratc
         obs.fixing = observe(fixture, fixture.revisions.fixing, opts);
         if (fixture.revisions.fixing) {
           obs.order = revisionOrder(fixture.revisions.failing, fixture.revisions.fixing, repo);
+          obs.fix_changes_subject = changesSubject(fixture, opts.repo);
           obs.parent = observe(fixture, fixture.revisions.fixing + "^1", opts);
         }
         obs.head = head ? observe(fixture, head, opts) : null;

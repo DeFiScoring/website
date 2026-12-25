@@ -10,3 +10,4 @@
 - The site and the production Worker are unchanged.
 - Corrections: interest on a loan that outlives the last share, a deposit after a total loss and a fractional reserve factor no longer crash with an unnamed error. Results past uint256 and one block hash with two contents are refused. Observations above the requested tag are now reported as `pending` instead of disappearing.
 - Interest or donations that arrive while a pool has no depositor stay owned by nobody. Before, the next write-off or accrual gave them to a later depositor and could raise the share rate. `accrue` now requires a reserve factor.
+- Bridge messages need a text ID, so `7` and `"7"` can no longer pass as two messages. An unknown option is refused instead of ignored.

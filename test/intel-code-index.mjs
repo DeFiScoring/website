@@ -292,6 +292,20 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   check("settings: refs/replace does not substitute another commit's content", digest(build(gitSnapshot(repo, c0))) === want);
 }
 
+{
+  // An index stored under an older exclusion policy.
+  const old = build(memorySnapshot("0".repeat(39) + "1", { "src/a.js": "export const a = 1;\n" })), dir = path.join(tmp, "oldpolicy");
+  const heldout = structuredClone(old); heldout.files["test/heldout/k.mjs"] = structuredClone(heldout.files["src/a.js"]);
+  check("policy: an index that holds a held-out file is refused", validateIndex(heldout).includes("heldout:test/heldout/k.mjs") && throws(() => openStore(dir).publish(heldout), "invalid_index"));
+  openStore(dir).publish(old); // no policy recorded
+  const lines = [], run = (...a) => cli([...a, "--store", dir], { out: (x) => lines.push(JSON.parse(x)) });
+  check("policy: symbols of an index made under another policy are not served", throws(() => run("symbol", "a"), "index_policy_outdated"));
+  const src = path.join(tmp, "policyrepo"); fs.mkdirSync(src); const g = (...a) => execFileSync("git", ["-C", src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] });
+  g("init", "-q"); fs.writeFileSync(path.join(src, "b.js"), "export const b = 1;\n"); g("add", "-A"); g("commit", "-qm", "x");
+  run("index", "--repo", src);
+  check("policy: indexing again starts from scratch and serves the new index", lines.at(-1).mode === "build" && run("symbol", "b") === 0 && lines.at(-1).length === 1, lines);
+}
+
 // ---------------- documentation ----------------
 {
   const doc = fs.readFileSync(path.join(root, "docs/intel/code-index.md"), "utf8");

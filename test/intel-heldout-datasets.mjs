@@ -296,6 +296,21 @@ check('no checked-in code outside a heldout folder holds scorer answers', () => 
   const allowed = ['test/intel-heldout-datasets.mjs', 'test/intel-bench.mjs'];
   assert.deepEqual(files.filter((file) => !isHeldoutPath(file) && !allowed.includes(file) && inline.test(readFileSync(join(root, file), 'utf8'))), []);
 });
+check('no indexed file states a numeric answer of the scored specialist cases', () => {
+  const root = new URL('..', import.meta.url).pathname;
+  const { answers } = JSON.parse(readFileSync(join(root, 'test/fixtures/intel-specialists/heldout/answers.json'), 'utf8'));
+  // Shorter numbers say nothing by themselves.
+  const numbers = Object.values(answers).flatMap((cases) => Object.values(cases).map(({ value }) => value)).filter((value) => /^[\d.]{5,}$/.test(value));
+  assert(numbers.length >= 4, numbers.join());
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.mjs', '*.js', '*.json', '*.md'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const found = [];
+  for (const file of files) {
+    if (isHeldoutPath(file)) continue;
+    let text; try { text = readFileSync(join(root, file), 'utf8'); } catch { continue; } // deleted but not staged
+    for (const n of numbers) if (text.includes(n) && new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?![\\d.])`).test(text)) found.push(`${file}:${n}`);
+  }
+  assert.deepEqual(found, []);
+});
 check('no checked-in document marked may_index:false sits where the index would take it', () => {
   const root = new URL('..', import.meta.url).pathname;
   const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.json'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
