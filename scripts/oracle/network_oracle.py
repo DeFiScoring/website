@@ -40,7 +40,8 @@ def worst(states):
     return min(states, key=WORST_FIRST.index)
 
 
-NO_VALUE = {"unknown", "null", "undefined", "nan", "infinity", "-infinity"}
+NO_VALUE = {"unknown", "null", "undefined", "nan", "infinity", "-infinity", "n/a", "na", "not available", "not known", "not stated",
+            "not disclosed", "undisclosed", "unavailable", "tbd", "pending", "-", "--", "\u2013", "\u2014", "?"}
 
 
 def states_a_value(v, inside=False):
@@ -54,7 +55,7 @@ def states_a_value(v, inside=False):
     if isinstance(v, str):
         return bool(v.strip()) and v.strip().lower() not in NO_VALUE
     parts = list(v.values()) if isinstance(v, dict) else v
-    return (inside or bool(parts)) and all(states_a_value(p, True) for p in parts)
+    return (bool(parts) or (inside and isinstance(v, list))) and all(states_a_value(p, True) for p in parts)
 
 
 def factor_state(factor, network, observations, as_of, max_age_days):

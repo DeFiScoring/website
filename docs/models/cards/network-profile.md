@@ -100,7 +100,7 @@ The frame has five dimensions: `consensus_security`, `decentralisation_control`,
 
 **Optional:** client diversity, reorganisation history and the economic factors. They enrich a dimension but never withhold the profile.
 
-**Missing input.** A missing factor is `insufficient`. It never takes a favourable or middle value. An observation that states no value (empty, `unknown`, not a number, below zero, or outside the factor's closed list) or that names another network counts as missing, with the reason. A stated consensus mechanism that differs from the network's classification is `conflicting`.
+**Missing input.** A missing factor is `insufficient`. It never takes a favourable or middle value. An observation that states no value (empty, `unknown`, `n/a`, a dash, not a number, below zero, or outside the factor's closed list) or that names another network counts as missing, with the reason. A stated consensus mechanism that differs from the network's classification is `conflicting`.
 
 ## Intended use
 - To show the network under a deployment as dated, sourced facts.

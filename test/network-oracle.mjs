@@ -62,7 +62,7 @@ add("unclassified", [base({ mechanism: "dag" })]);
 add("no-age-budget", [child(), base()], { max_age_days: null });
 add("proof-of-work", [base({ mechanism: "pow", observations: full(1, "pow") })]);
 // What does not state a value (#514): each alone, inside an object, and beside a good reading.
-const UNSTATED = { empty: "", blank: "  ", unknown: "Unknown", nan: NaN, infinite: Infinity, "nan-text": "NaN", "empty-object": {}, "empty-list": [], negative: -5, "null-inside": { seconds: null }, "unknown-inside": { type: "deterministic", seconds: "unknown" }, "negative-inside": [1, -1] };
+const UNSTATED = { empty: "", blank: "  ", unknown: "Unknown", nan: NaN, infinite: Infinity, "nan-text": "NaN", "empty-object": {}, "empty-list": [], negative: -5, "null-inside": { seconds: null }, "unknown-inside": { type: "deterministic", seconds: "unknown" }, "negative-inside": [1, -1], "not-applicable": "N/A", "not-disclosed": " Not disclosed ", dash: "-", "long-dash": "\u2014", "question-mark": "?", "empty-object-inside": { type: "deterministic", detail: {} } };
 for (const [k, v] of Object.entries(UNSTATED)) {
   add(`unstated-${k}`, up(ob("upgrade_control", v)));
   add(`unstated-${k}-beside-stated`, up(ob("upgrade_control", v), ob("upgrade_control", 1, "doc-b")));

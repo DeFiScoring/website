@@ -10,7 +10,7 @@ The oracle takes the factor list, the applicability and the required flags from 
 
 **Usable observation.** It has a source, a readable date not after `as_of`, and a stated value. If it names a network, that is this network. If the matrix lists `values` for the factor, the value is one of them.
 
-**Stated value.** Not null, not blank, not the text `unknown`, `null`, `undefined`, `nan`, `infinity` or `-infinity` in any case, not below zero, not infinite, and not an empty object or list. Every part of an object or list follows the same rule, except that an inner object or list may be empty.
+**Stated value.** Not null, not blank, not the text `unknown`, `null`, `undefined`, `nan`, `infinity`, `-infinity`, `n/a`, `na`, `not available`, `not known`, `not stated`, `not disclosed`, `undisclosed`, `unavailable`, `tbd`, `pending`, `?` or a lone dash (`-`, `--`, `–`, `—`) in any case, not below zero, not infinite, and not an empty object or list. Every part of an object or list follows the same rule, except that an inner list may be empty.
 
 **What a source says.** All its usable observations at its own latest date. An older observation of the same source is replaced.
 

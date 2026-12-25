@@ -148,7 +148,7 @@ for (const c of CATEGORY_NAMES) {
   // What an observation must state before it is evidence (#505).
   const one = (key, over, category = "lending") => evalCat(category, { ...healthy[category], [key]: { observations: [{ ...o("1200000"), ...over }] } }).factors[key];
   const refused = { null: [{ value: null }, "value_not_usable"], undefined: [{ value: undefined }, "value_not_usable"], NaN: [{ value: NaN }, "value_not_usable"], empty: [{ value: "" }, "value_not_usable"],
-    unknown: [{ value: "unknown" }, "value_not_usable"], "empty object": [{ value: {} }, "value_not_usable"], "null inside": [{ value: { amount: null } }, "value_not_usable"],
+    unknown: [{ value: "unknown" }, "value_not_usable"], "n/a": [{ value: "n/a" }, "value_not_usable"], unavailable: [{ value: "Unavailable" }, "value_not_usable"], dash: [{ value: { amount: "-" } }, "value_not_usable"], "empty object": [{ value: {} }, "value_not_usable"], "null inside": [{ value: { amount: null } }, "value_not_usable"],
     "no state": [{ value_state: undefined }, "value_state_invalid"], "unknown state": [{ value_state: "maybe" }, "value_state_invalid"], "none with an amount": [{ value_state: "none" }, "value_state_contradicts_value"],
     "no source": [{ source_ref: undefined }, "source_ref_missing"], "blank source": [{ source_ref: " " }, "source_ref_missing"],
     "unlisted source class": [{ source_class: "blog" }, "source_class_not_accepted"], "class this factor does not accept": [{ source_class: "curated_research" }, "source_class_not_accepted"] };
