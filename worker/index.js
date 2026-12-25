@@ -120,6 +120,7 @@ import { requireSession } from "./lib/auth.js";
 // the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/*. The
 // shared-secret POST /api/account/retention/run is retired (docs/admin-audit.md):
 // use the audited POST /api/admin/retention/run.
+import { handleAdminStepUpChallenge, handleAdminStepUpVerify, handleAdminStepUpCancel } from "./handlers/admin/step-up.js";
 import { handleAdminUsersList, handleAdminUserDetail, handleAdminUserPatch } from "./handlers/admin/users.js";
 import { handleAdminSubsList, handleAdminSubCancel, handleAdminSubRefund, handleAdminSubPatch } from "./handlers/admin/subscriptions.js";
 import { handleAdminAlertDeliveries, handleAdminAlertReplay, handleAdminAlertReconcile } from "./handlers/admin/alerts.js";
@@ -127,6 +128,7 @@ import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } fro
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+import { handleAdminConsoleRead } from "./handlers/admin/console-read.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { handleReportsV2 } from "./handlers/reports-v2.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
@@ -943,6 +945,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/admin/health" && request.method === "GET") {
       return handleAdminHealth(request, env);
     }
+    // Step-up for sensitive actions (#242). Answers step_up_unavailable until
+    // the owner sets STEP_UP_FRESHNESS_MS.
+    if (request.method === "POST" && url.pathname === "/api/admin/step-up/challenge") return handleAdminStepUpChallenge(request, env);
+    if (request.method === "POST" && url.pathname === "/api/admin/step-up/verify") return handleAdminStepUpVerify(request, env);
+    if (request.method === "POST" && url.pathname === "/api/admin/step-up/cancel") return handleAdminStepUpCancel(request, env);
     if (url.pathname === "/api/admin/users" && request.method === "GET") {
       return handleAdminUsersList(request, env, url);
     }
@@ -991,6 +998,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Both manual and scheduled paths use the same retention helper.
       return handleAdminRetentionRun(request, env, runRetentionPrune);
+    }
+    // Nodes, models, universe and incident history: read-only, off by default (#244, #241).
+    if (url.pathname.startsWith("/api/admin/")) {
+      const read = await handleAdminConsoleRead(request, env, url);
+      if (read) return read;
     }
 
     if (request.method === "POST" && (url.pathname === "/" || url.pathname === "/profile" || url.pathname === "/api/profile")) {

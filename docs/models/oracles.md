@@ -67,7 +67,7 @@ The oracle compares addresses exactly, which is the policy when no chain is stat
 | Function | Definition | Unit | Abstains when |
 |---|---|---|---|
 | `reserveEvidence` | Latest sourced attestation dated at or before as-of. Unsourced attestations do not establish reserve evidence. Age = as-of − date. `stale` if age > abstention limit; confidence lowered if age > confidence limit. Several attestations on the latest date that differ in type, period or scope, when not stale: `conflicting`. | days | Limits unset (`parameters_unset`); no dated, sourced attestation; same-date conflict |
-| `collateralFeature` | Over points in [start, end]: minimum ratio, whether any ratio is below the threshold (strictly), and the time of the first breach. | ratio | Threshold unset; no point in the window |
+| `collateralFeature` | Over points in [start, end]: minimum ratio, whether any ratio is below the threshold (strictly), and the time of the first breach. | ratio | Threshold unset; no point in the window; a row without a readable time or a positive ratio |
 
 #### `pegFeatures`
 

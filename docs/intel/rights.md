@@ -66,7 +66,7 @@ Executing the plan (purging indexes, rebuilding retrieval sets, removing trainin
 - its `valid_from` is strictly after the latest revocation of that use on the item's merged group (otherwise `regrant_not_after_revocation`). History before the revocation is never rewritten.
 - it cites a licence reference that was not granted for that use before the revocation (otherwise `licence_ref_revoked`). The revoked licence cannot simply be re-recorded.
 
-Both checks run across the merged group, so going through an alias changes nothing. A re-grant lifts a revocation for the members it covers, including when the revocation was recorded on another member before a merge. A separate denial on a member still applies. The re-grant is an ordinary logged record.
+Both checks run across the merged group, so going through an alias changes nothing. A re-grant lifts a revocation for the members it covers, including when the revocation was recorded on another member before a merge. A separate denial on a member still applies, and so does a denial of the group for the side that was not re-granted, also when the two are merged again. The re-grant is an ordinary logged record.
 
 ## Crosswalk splits
 

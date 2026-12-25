@@ -23,7 +23,7 @@ The ordering of sources and the disagreement rule for published values stay with
 
 `buildReturnSeries(spec, observations)` is pure.
 
-- **Grid.** One point per interval from `window_start` to `window_end`. An observation belongs to `[t, t + interval)`. Per interval, the primary source's latest observation from the owning subject is the candidate.
+- **Grid.** One point per interval from `window_start` to `window_end`. An observation belongs to `[t, t + interval)`. Per interval, the primary source's latest observation from the owning subject is the candidate. If two of them share the latest time and differ in value, the point is `excluded` with `conflicting_value`; the order they were listed in never decides. Another source with such a conflict is left out of the cross-source check.
 - **Point states:**
   - `used`: a usable print;
   - `adjusted`: a usable print with `applied_ratio` and `edge_ids`;
@@ -33,6 +33,7 @@ The ordering of sources and the disagreement rule for published values stay with
 - **Lifecycle.** The series is expressed in the last successor (`expressed_in`). The ratio is the edge's: units of `to` per unit of `from`, multiplied along the chain. A price per old unit is divided by it.
   - A `migrated_to` edge with no ratio keeps units (1:1).
   - A `redenominated_to` edge must state its ratio. If the ratio is missing, non-numeric or not positive, every point before the edge is `excluded` with `lifecycle_break`. It is never taken as 1:1, which would book the redenomination as a market loss. (Added 2026-12-16, residual verification.)
+  - The same applies to an edge with no readable `effective_at`, an edge dated before the one that leads to it, and two edges from one subject that disagree. The same edge listed twice applies once.
 - **Returns.** Log returns are computed only between **adjacent** intervals that are both usable. A gap or an excluded point is never bridged, and no value is carried forward.
 - **Series states:** `sufficient` when usable points reach `min_points`. Otherwise `insufficient`, with `insufficient_reason` (`min_points_unset` while the limit is `null`, or `usable_<n>_of_<min>`).
 - **Flag states**, per series:

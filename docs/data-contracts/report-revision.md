@@ -41,13 +41,30 @@ One frozen object drives the preview, print, CSV, JSON, review and issuance. Not
 
 Values are decimal strings. A JavaScript number is refused, and only division rounds (half-even). Coverage is always a **count** ("1 of 3 assessed"), never a share of value.
 
+### Refused inputs (#871)
+
+`buildRevision` returns `{ ok: false, error, field }` and builds nothing when an input would produce a wrong figure:
+
+| Input | Error |
+|---|---|
+| a repeated position id or evidence id | `duplicate_position_id`, `duplicate_evidence_id` |
+| a time that is not ISO 8601 UTC, or evidence without one | `invalid_time`, `evidence_undated` |
+| an evidence status outside `current`, `stale`, `retracted` | `invalid_evidence_status` |
+| a scenario id that is missing, repeated or `baseline` | `invalid_scenario_id`, `duplicate_scenario_id` |
+| a shock that is not a decimal, or is below −1 | `scenario_shock_not_decimal`, `scenario_shock_below_total_loss` |
+| a scenario limited to a wallet the report does not hold | `scenario_unknown_account` |
+| negative collateral or debt | `negative_lending_value` |
+| a collateral liquidation threshold outside 0 to 1 | `liquidation_threshold_out_of_range` |
+
+These checks do not change the digest of an accepted input.
+
 ### States
 
 | State | When |
 |---|---|
-| `withheld` | retracted evidence, unknown FX for a non-USD currency, or a position observed after the cutoff. No figures are printed. |
+| `withheld` | retracted evidence, an FX rate that is unknown or not above zero for a non-USD currency, or a position or evidence item observed after the cutoff (compared as instants). No figures are printed. |
 | `historical` | `mode: historical` (dated; stale evidence allowed) |
-| `exceptions_only` | any missing, excluded or unsupported row, stale evidence in current mode, a missing required input, or an empty book |
+| `exceptions_only` | any missing, excluded or unsupported row, stale evidence in current mode, a missing required input, an assessed row naming evidence the revision does not hold (`evidence_missing`), or an empty book |
 | `complete` | none of the above |
 
 ### Lending metrics
@@ -78,19 +95,21 @@ These fields are optional. They are added to the digest only when present, so re
   - `lendingMetrics` groups by `account_id|market`, so two accounts are never netted into one health factor.
   - A scenario with `accounts: [...]` shocks only those accounts.
   - `content.account_subtotals` lists, per account: `holdings_value_assessed`, `debt_value_assessed`, `coverage` and `position_ids`.
+  - `wallet_scope` records opaque account refs, safe aliases and included, excluded and unread counts for the selected membership snapshot. A verified empty wallet counts as included. An unread wallet remains a coverage gap. The scoped report records consolidated assessed holdings and known debt, each calculated from the assessed rows.
 - **Sources.** `content.sources` holds `membership_version`, `snapshot_hash`, `view_hash`, `job_id`, `cutoff`, `policy_revision`, `view_status` and `missing_partitions`. It describes one sealed `portfolio-view/1`.
   - Any field missing gives `source_basis_incomplete`.
   - `comparePeriods` attributes a change of `membership_version` or `snapshot_hash` to `membership_revision` and suppresses the trend (`membership_changed`).
 - **Flows.** `content.flows.economic` records what the member gave and received, per transaction: `{id, kind, gave, received, hops}`.
   - `venue_detail.pool_leg_inputs_total` is labelled "venue activity, not member volume" and is never a total of the member's trades.
   - `counts`, `unresolved`, `quarantine`, `manifest_hash` and `branch` come from `worker/lib/flow-reconcile.js`.
+  - When reconciliation supplies account attribution, the revision records the giving and receiving scope refs. Outputs display the approved aliases. An attribution outside the scoped membership is refused.
 - **Commentary.** Commentary is not part of the revision. The preview includes it only when all of these hold:
   - the owner left it on;
   - it is `authorized`;
   - it is bound to this `revision_digest`;
-  - it has text, `evidence_ids` and a `method`.
+  - it has text, an acceptance receipt, a method and evidence IDs still available on the frozen revision.
 
-  Otherwise the reason is given in `commentary_omitted`: `turned_off`, `different_revision`, `not_authorized` or `incomplete`. Spend and grant fields are dropped. Removing the commentary leaves `computedFacts` unchanged.
+`commentary_omitted` records `turned_off`, `different_revision`, `not_authorized`, `incomplete` or `evidence_unavailable`. Spend and grant fields are dropped. Toggling commentary rebuilds the preview from the already frozen revision. The Reports page checks the current account-bound capability before including or exporting commentary. Owner-only notes are excluded from print. [#871 browser and PDF evidence](../design/issue-713/multi-wallet-reports/README.md)
 
 The bridge `worker/lib/pro/portfolio-report.js` (`reportInputFromPortfolio`, `portfolio-report/1`) builds these inputs from a sealed view and refuses mixed bases. Its refusals are listed in `docs/handoffs/2026-12-16/pro-acceptance.md`.
 
@@ -158,6 +177,13 @@ Additive fields are minor changes. A renamed or removed field, or a change to th
 - `choose_historical_or_refresh`: stale evidence in current mode
 - `fx_unknown`: the currency switch is refused
 
+Rules for the figures:
+
+- An amount is converted and scaled exactly, then rounded once. Totals are summed from the frozen rows before conversion, so they reconcile in every currency.
+- A group with rows but nothing assessed has no value. It is never shown as zero. An account's debt is zero only when every row of that account was read.
+- When `value` is restricted, every total, loan figure and attached value is withheld too. When `quantity` is restricted, flow amounts and costs are withheld.
+- Two wallets with the same alias are shown as `Main` and `Main 2`. A row without a wallet, in a report that has wallets, reads `No wallet recorded`.
+
 The library's Exceptions-only template passes `output_mode: "exceptions_only"` to the preview. This narrows the presentation of a complete book; it never changes financial facts or the frozen digest. Historical and withheld revision states take precedence. A historical Exceptions-only selection states both limitations. All three file formats and the preview use the same label and existing section-scope rules.
 
 Preview as recipient removes owner-only notes and `restricted_fields` **before** rendering, and records `redactions[]`. The four mandatory disclosures are locked. Notes are `commentary`; every other section is `computed`.
@@ -166,9 +192,9 @@ Preview as recipient removes owner-only notes and `restricted_fields` **before**
 
 | Format | Shape |
 |---|---|
-| JSON | the preview's figures, exclusions, coverage, model, methods, digest and disclosures |
-| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest`. Record types are `meta` (including `left_out_by_layout` when the layout leaves data out), `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
-| Print | a self-contained HTML document with `@page` A4 or Letter, repeating table headers and no remote fonts, images, scripts or styles. Disclosures sit in a footer that is never clipped. |
+| JSON | `value` is always a full amount in `currency`, so `unit` is `"1"`. `display_unit` is the unit the layout shows and scales only the `display` text. The file holds the preview's figures, exclusions, coverage, model, methods, digest and disclosures |
+| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest, account`. `account` is the wallet alias; it was added at the end, and files sealed before it still verify. `value` is a full amount, so `unit` is always `1`; a `display_unit` row names the layout's unit when it differs. Record types are `meta` (including `left_out_by_layout` when the layout leaves data out, one `qualification:<code>` row per reason, and `redactions`), `flow_count`, `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
+| Print | Positions name their wallet when the report has wallets. A self-contained HTML document with `@page` A4 or Letter, repeating table headers and no remote fonts, images, scripts or styles. Disclosures sit in a footer that is never clipped. |
 | Filename | `defiscoring-<kind>-<cutoff day>-<digest 12 hex>.<ext>`, with no book, address or name |
 | Section scope (S35) | Every format carries only what the layout shows. Holdings, subtotals, account subtotals and flows need `exposure`. Baseline loans need `loans`, and stress rows need `scenarios`. Exclusions need `coverage`, and notes and the accepted explanation need `notes`. Data the layout leaves out is named in JSON `left_out_by_layout`, in a CSV `meta` row `left_out_by_layout` and in a print line under the header (`data-left-out`). Identity (revision id, digest, sources, disclosures) is in every file. `test/pro-export-parity.mjs` checks this across all 80 template × state × audience × currency cases. |
 | Seal (#870) | JSON ends with `integrity: { schema: "export-integrity/1", content_digest }`, a SHA-256 over the canonical JSON of everything else. CSV ends with one `integrity` row whose `detail` is `rows=<n>;sha256=<hex>` over every line above it. `verifyExport(text)` returns `ok`, or `modified` or `truncated`, offline and with no key. |

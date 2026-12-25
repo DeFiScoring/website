@@ -39,7 +39,8 @@ const authorize = (actor, action) => (roles[actor.role] || []).includes(action);
 const P = { role: "processor", id: "processor-1" }, RV = { role: "reviewer", id: "reviewer-1" }, RV2 = { role: "reviewer", id: "reviewer-2" }, REL = { role: "release", id: "release-1" };
 let clock = Date.parse("2026-12-19T10:00:00Z");
 const at = () => new Date((clock += 1000)).toISOString();
-const evidence = (synthetic = false) => ({ kind: "evaluation-run", digest: "a".repeat(64), suite: "int-054-fixture", measured_at: "2026-12-19T09:00:00Z", synthetic });
+let runs = 0; // each evaluation run has its own digest
+const evidence = (synthetic = false) => ({ kind: "evaluation-run", digest: (++runs).toString(16).padStart(64, "0"), suite: "int-054-fixture", measured_at: "2026-12-19T09:00:00Z", synthetic });
 const apply = (reg, ev) => G.applyEvent(reg, { at: at(), ...ev }, { authorize });
 const register = (reg, e, by = P) => apply(reg, { action: "register", model_id: e.model_id, version: e.version, by, entry: e });
 function qualifyAll(reg, e, { synthetic = false, owner_decision } = {}) {
@@ -68,7 +69,7 @@ for (const [k, v] of Object.entries({ statuses: G.STATUSES, actions: G.ACTIONS, 
   const banned = ["fetch(", "http", "node:", "child_process", "XMLHttpRequest", "WebSocket", "import(", "require("];
   check("no downloads: module has no network, process or file-system code", banned.every((b) => !code.includes(b)), banned.filter((b) => code.includes(b)));
   const imports = [...code.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
-  check("no downloads: imports only the runtime and hardware modules", JSON.stringify(imports) === '["./runtime.mjs","./hardware.mjs"]', imports);
+  check("no downloads: imports only the runtime, hardware and time modules", JSON.stringify(imports) === '["../lib/utc-time.mjs","./runtime.mjs","./hardware.mjs"]', imports);
 }
 
 // ---------------------------------------------------------------- entry validation
@@ -117,7 +118,14 @@ for (const [name, e] of Object.entries(E)) {
   check("qualify-rights: Apache-2.0 qualifies on review", apply(reg, { action: "qualify-rights", model_id: e.model_id, version: 1, by: RV }).status === "rights-qualified");
   check("qualify: evidence without a digest is refused", apply(reg, { action: "qualify", model_id: e.model_id, version: 1, by: RV, evidence: { kind: "evaluation-run", suite: "x", measured_at: "2026-12-19T09:00:00Z", synthetic: false } }).code === "invalid-evidence");
   check("qualify: evidence that is not an evaluation run is refused", apply(reg, { action: "qualify", model_id: e.model_id, version: 1, by: RV, evidence: { ...evidence(), kind: "vendor-claim" } }).code === "invalid-evidence");
+  check("qualify: evidence measured after the event is refused", apply(reg, { action: "qualify", model_id: e.model_id, version: 1, by: RV, evidence: { ...evidence(), measured_at: "2027-01-01T00:00:00Z" } }).code === "invalid-evidence");
   check("qualify: with measured evidence → qualified", apply(reg, { action: "qualify", model_id: e.model_id, version: 1, by: RV2, evidence: evidence() }).status === "qualified");
+  {
+    const r = G.createRegistry(), one = evidence(), a = E["apache-coder-v1"], b = E["mit-small"];
+    for (const x of [a, b]) { register(r, x); apply(r, { action: "qualify-rights", model_id: x.model_id, version: x.version, by: RV }); }
+    const qualify = (x, ev) => apply(r, { action: "qualify", model_id: x.model_id, version: x.version, by: RV, evidence: ev });
+    check("qualify: one run qualifies one model version, not a second", qualify(a, one).ok && qualify(b, one).code === "invalid-evidence" && qualify(b, evidence()).ok);
+  }
   check("status(): qualified", G.status(reg, e.model_id, 1) === "qualified" && G.status(reg, e.model_id, 9) === null);
 
   const reg2 = G.createRegistry();
@@ -137,6 +145,7 @@ for (const [name, e] of Object.entries(E)) {
   check("events: model id must match the entry", apply(reg3, { action: "register", model_id: "fixture/other", version: 1, by: P, entry: e }).code === "invalid-event");
   check("events: time going backwards is refused", G.applyEvent(reg, { action: "suspend", model_id: e.model_id, version: 1, by: RV, at: "2020-01-01T00:00:00Z" }, { authorize }).code === "time-not-monotonic");
   check("events: a non-ISO time is refused", G.applyEvent(reg, { action: "suspend", model_id: e.model_id, version: 1, by: RV, at: "yesterday" }, { authorize }).code === "invalid-event");
+  check("events: an impossible date is refused", G.applyEvent(reg, { action: "suspend", model_id: e.model_id, version: 1, by: RV, at: "2099-02-30T00:00:00Z" }, { authorize }).code === "invalid-event");
   const getter = { action: "register", model_id: "fixture/mit-small", version: 1, by: P, at: at() };
   Object.defineProperty(getter, "entry", { get: () => E["mit-small"], enumerable: true });
   check("events: a getter is refused", G.applyEvent(reg3, getter, { authorize }).code === "invalid-event");

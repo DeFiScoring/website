@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Analysis Studio · DeFi Scoring research prototype</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="studio.css">
+  <style>
+    :root { color-scheme: dark; }
+    body { min-height: 100vh; margin: 0; background: var(--tok-bg); color: var(--tok-text); font: 1rem/1.5 var(--tok-font-sans); }
+    .studio-head { border-block-end: 1px solid var(--tok-hairline); }
+    .studio-head-inner { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; max-width: 76rem; margin: auto; padding: .65rem clamp(1rem, 2.8vw, 2rem); }
+    .studio-brand { display: flex; align-items: center; gap: .6rem; margin-right: auto; font-weight: 650; }
+    .studio-brand b { display: grid; place-items: center; width: 1.55rem; height: 1.55rem; background: var(--tok-accent); color: var(--tok-bg); border-radius: .35rem; }
+    .studio-note { color: var(--tok-text-dim); margin: 0; font-size: .8125rem; }
+    .studio-controls { max-width: 76rem; box-sizing: border-box; margin: 0 auto 1.5rem; padding: 0 clamp(1rem, 2.8vw, 2rem); color: var(--tok-text-dim); }
+    .studio-controls summary { width: fit-content; align-content: center; min-height: 44px; cursor: pointer; }
+    .studio-controls form { display: flex; flex-wrap: wrap; gap: .75rem; }
+    .studio-controls label { display: grid; gap: .3rem; }
+    .studio-controls select, .studio-controls button { color: var(--tok-text); background: var(--tok-bg-2); border: 1px solid var(--tok-text-muted); min-height: 44px; max-width: 100%; border-radius: .5rem; padding: .4rem .55rem; font: inherit; }
+    .studio-controls :is(summary, button, select):focus-visible, .studio-skip:focus-visible { outline: 3px solid var(--tok-accent); outline-offset: 3px; }
+    .studio-skip { position: absolute; top: .35rem; left: .35rem; z-index: 2; padding: .5rem; color: var(--tok-bg); background: var(--tok-accent); transform: translateY(-130%); }
+    .studio-skip:focus { transform: none; }
+  </style>
+</head>
+<body>
+  <a class="studio-skip" href="#main">Skip to analysis</a>
+  <header class="studio-head"><div class="studio-head-inner"><span class="studio-brand"><b aria-hidden="true">D</b>DeFi Scoring</span><span class="studio-note">Research prototype · simulated data</span></div></header>
+  <main id="main" tabindex="-1"><div id="studio"></div><p class="as-sr-only" role="status" aria-live="polite" id="studio-status"></p></main>
+  <details class="studio-controls"><summary>Fixture controls</summary>
+    <form method="get" action="index.html">
+      <label>Entry<select name="entry"><option value="book">Book</option><option value="position">Position</option><option value="event">Event</option><option value="flow">Flow</option><option value="report">Report draft</option></select></label>
+      <label>Role<select name="role"><option value="member">Member</option><option value="viewer">Viewer</option></select></label>
+      <label>Recovery case<select name="case"><option value="ready">Ready</option><option value="expired_quote">Expired quote</option><option value="denied_source">Denied source</option><option value="interrupted">Interrupted run</option><option value="stale_revision">Stale revision</option><option value="rejected">Rejected narrative</option><option value="unavailable">Hosted service unavailable</option><option value="no_allowance">No hosted allowance</option></select></label>
+      <button type="submit">Open fixture</button>
+    </form>
+  </details>
+  <script type="module" src="studio.js"></script>
+</body>
+</html>

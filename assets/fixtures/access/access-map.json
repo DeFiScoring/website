@@ -415,6 +415,20 @@
    ]
   },
   {
+   "id": "api.ratings",
+   "kind": "api",
+   "route": "GET /api/v1/ratings",
+   "issue": "#217",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
    "id": "api.peers",
    "kind": "api",
    "route": "GET /api/v1/assets/{id}/peers",

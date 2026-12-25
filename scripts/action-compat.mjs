@@ -41,6 +41,8 @@ export const MANIFESTS = "test/fixtures/action-manifests.json";
 export const UNITS = {
   "actions/checkout": { unit: "checkout", probes: ["install", "runtime"] },
   "actions/setup-node": { unit: "setup-node", probes: ["install", "runtime", "cache"] },
+  // ruby/setup-ruby: no workflow uses it since Jekyll was retired (#79); kept so a
+  // reintroduction still gets the install, runtime and cache evidence.
   "ruby/setup-ruby": { unit: "setup-ruby", probes: ["install", "runtime", "cache"] },
   "actions/upload-artifact": { unit: "artifact", probes: ["runtime", "artifact"] },
   "actions/download-artifact": { unit: "artifact", probes: ["runtime", "artifact"] },
@@ -52,9 +54,9 @@ export const probesOf = (unit) => [...new Set(Object.values(UNITS).filter((u) =>
 // What each probe means for a major-update PR. The offline part runs in npm
 // test; the run part is read from that PR's own workflow runs.
 export const PROBES = {
-  install: "Install: `npm ci` from a clean checkout passes in Tests (Install dependencies) and the site build's `bundle install` passes, on the update PR's own run.",
+  install: "Install: `npm ci` from a clean checkout passes in Tests (Install dependencies) and the site build (`node scripts/build-site.mjs`) passes, on the update PR's own run.",
   runtime: "Runtime: the recorded runs.using is node24 (test/action-compat.mjs), and the update PR's job logs carry no \"Node.js 20 is deprecated\" warning.",
-  cache: "Cache: one run of the update PR with the npm and Bundler caches missed (no cache on that branch yet, or the cache key changed) passes, and the next run restores the cache.",
+  cache: "Cache: one run of the update PR with the npm cache missed (no cache on that branch yet, or the cache key changed) passes, and the next run restores the cache.",
   artifact: "Artifact round-trip: the Pages build, parity and verify jobs download the exact artifact the build job uploaded; offline: test/pages-pipeline.mjs (a changed byte stops pre-upload) and test/release-record.mjs (deploy.yml downloads by artifact-ids with digest-mismatch: error).",
 };
 

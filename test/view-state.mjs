@@ -37,8 +37,12 @@ check("index: schema order, defaults removed, values trimmed", c.string === "as_
 check("index: equal() treats reordered and defaulted filters as one view", V.equal("index", { band: "low", sort: "rank" }, { cohort: "fungible", band: "low" }), null);
 const t = V.canonical("index", { page: "3", compare: "ast_x", view: "vw_1", band: "low" });
 check("index: transient keys (page, compare tray, view) vanish silently", t.string === "band=low" && t.dropped.length === 0, t);
-const d = V.canonical("index", { band: "purple", chain: "ethereum", as_of: "yesterday", q: "x".repeat(81) });
-check("index: unknown and invalid keys dropped and listed", plain(d.dropped).map((x) => x.key + ":" + x.reason).sort().join(" ") === "as_of:invalid band:invalid chain:unknown q:invalid" && d.string === "", d.dropped);
+const d = V.canonical("index", { band: "purple", chain: "ethereum", network: "eip155:1", as_of: "yesterday", q: "x".repeat(81) });
+check("index: unknown and invalid keys dropped and listed", plain(d.dropped).map((x) => x.key + ":" + x.reason).sort().join(" ") === "as_of:invalid band:invalid chain:invalid network:unknown q:invalid" && d.string === "", d.dropped);
+check("index: a chain filter and every cohort the index offers can be saved (#217, #171)", ["fungible", "nft", "rwa", "rwa-distributed", "rwa-represented"].every((cohort) => {
+  const s = V.canonical("index", { cohort, chain: "eip155:1", class: "liquid-staking" });
+  return s.dropped.length === 0 && s.params.chain === "eip155:1" && (cohort === "fungible" || s.params.cohort === cohort);
+}));
 
 // Compare: order kept, duplicates and bad ids dropped, at most four.
 const [a1, a2, a3] = F.ids;
@@ -57,7 +61,7 @@ for (const [k, p] of [["index", base], ["compare", { ids: [a1, a2].join(","), as
 // Migration and open().
 const old = F.views.find((v) => v.id === "vw_old"), o = V.open("index", old);
 check("migration v1→v2: rating_band→band, severity_desc→-severity, notes for each", o.href === "/research/?band=elevated&sort=-severity" && o.notes.length === 2, o);
-check("migration: unknown 'chain' dropped and listed", o.dropped.length === 1 && o.dropped[0].key === "chain", o.dropped);
+check("migration: unknown 'network' dropped and listed", o.dropped.length === 1 && o.dropped[0].key === "network" && o.dropped[0].reason === "unknown", o.dropped);
 const pinned = V.open("index", F.views.find((v) => v.id === "vw_pinned"));
 check("open: pinned view carries its as_of", pinned.href === "/research/?as_of=2026-11-24&band=moderate", pinned.href);
 check("open: live view never carries an as_of", V.open("index", { params: { band: "low", as_of: "2026-11-24" }, pin_mode: "live", params_schema_version: 2 }).href === "/research/?band=low", null);
