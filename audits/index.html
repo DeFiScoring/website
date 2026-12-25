@@ -11,6 +11,26 @@ sitemap: false
 {% assign audits = site.audits | sort: "date" | reverse %}
 {% assign protocols_grouped = audits | group_by: "protocol" %}
 
+{%- comment -%}
+  Name, then the live score. The score keeps its pill and its citation together
+  and moves under the name when the row is too short for both. The badge script
+  indents the citation; here the gap does that, and a citation on its own line
+  starts level with the pill.
+{%- endcomment %}
+<style>
+  .defi-audit-group__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    margin-bottom: 10px;
+  }
+  .defi-audit-group__head h3 { flex: 1 1 9rem; min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .defi-audit-group__score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+  .defi-audit-group__score .defi-risk-badge__cite { margin-left: 0; }
+</style>
+
 <div class="defi-card" style="margin-bottom:18px">
   <div class="defi-card__title">Why this matters</div>
   <p style="margin:6px 0 0;color:var(--defi-text-dim);line-height:1.6">

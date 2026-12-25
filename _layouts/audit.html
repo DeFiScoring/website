@@ -3,6 +3,25 @@ layout: dashboard
 dashboard_section: audits
 ---
 
+{%- comment -%}
+  The labels are whole questions and a report URL has no spaces, so both columns
+  may shrink and a URL may break anywhere.
+{%- endcomment %}
+<style>
+  .defi-audit__facts {
+    display: grid;
+    grid-template-columns: minmax(0, max(14rem, 30%)) minmax(0, 1fr);
+    gap: 4px 14px;
+    margin: 0 0 8px;
+  }
+  .defi-audit__facts dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 560px) {
+    .defi-audit__facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .defi-audit__facts dt { font-weight: 600; margin-top: 10px; }
+    .defi-audit__facts dt:first-of-type { margin-top: 0; }
+  }
+</style>
+
 <article class="defi-card defi-audit">
   <header style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:14px;align-items:flex-start;margin-bottom:18px">
     <div>

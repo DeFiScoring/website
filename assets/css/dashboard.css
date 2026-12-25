@@ -19,9 +19,8 @@
 
 * { box-sizing: border-box; }
 
-/* Keeps whatever the browser scrolls to (a control reached with the keyboard, a
-   section link) clear of the sticky top bar. _layouts/dashboard.html measures
-   the bar; 124px stands in until it has. */
+/* Keeps what the browser scrolls to (a focused control, a section link) clear of
+   the sticky bar. _layouts/dashboard.html measures it; 124px until it has. */
 html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 
 .defi-body {
@@ -210,9 +209,9 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 .defi-topbar__title h1 { margin: 0; font-size: 20px; font-weight: 600; }
 .defi-topbar__title p { margin: 4px 0 0; color: var(--defi-text-dim); font-size: 13px; }
-/* When less than this is left for the title, the account controls move under
-   it. Squeezed beside them it became a column of single words, and the sticky
-   bar covered most of a small laptop screen. */
+/* With less room than this for the title, the account controls move under it.
+   Squeezed beside them it became a column of words and the sticky bar covered
+   most of a small laptop screen. */
 .defi-topbar__title { min-width: 0; flex: 1 1 270px; }
 .defi-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; line-height: 1; color: var(--defi-text-dim); }
 .defi-breadcrumb__section { color: #00f5ff; }
@@ -594,8 +593,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-topbar__title { flex-basis: auto; }
 }
 
-/* A window too short for a bar that stays, such as a phone held sideways: the
-   bar would cover half of it. */
+/* On a phone held sideways a bar that stays would cover half the window. */
 @media (max-height: 560px) { .defi-topbar { position: static; } }
 /* Nothing sticks here, nor on a phone held upright (the 720px block below). */
 @media (max-width: 720px), (max-height: 560px) { html { scroll-padding-top: 12px; } }
@@ -668,7 +666,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   }
 
   /* Topbar: title on its own row, then the account controls in as few rows as
-     they need, then the two main actions. */
+     they need. */
   .defi-topbar {
     padding: 14px 16px;
     gap: 12px;
@@ -682,8 +680,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-topbar__actions { width: 100%; gap: 8px; }
   .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
   .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
-  /* Takes the rest of its row. The menu hangs from the right edge, so the menu
-     then stays on the screen whatever wraps before it. */
+  /* Takes the rest of its row, so that its menu, which hangs from the right
+     edge, stays on the screen. */
   .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
   .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__gas {
@@ -974,40 +972,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 @media (max-width: 700px) {
   .defi-provenance__meta { white-space: normal; }
 }
-
-/* ---- Audit pages ----------------------------------------------------------
-   _layouts/audit.html (one report) and audits/index.html (the directory). */
-
-/* The labels are whole questions and a report URL has no spaces, so both
-   columns may shrink and a URL may break anywhere. */
-.defi-audit__facts {
-  display: grid;
-  grid-template-columns: minmax(0, max(14rem, 30%)) minmax(0, 1fr);
-  gap: 4px 14px;
-  margin: 0 0 8px;
-}
-.defi-audit__facts dd { margin: 0; overflow-wrap: anywhere; }
-@media (max-width: 560px) {
-  .defi-audit__facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-  .defi-audit__facts dt { font-weight: 600; margin-top: 10px; }
-  .defi-audit__facts dt:first-of-type { margin-top: 0; }
-}
-
-/* Name, then the live score. The score keeps its pill and its citation
-   together and moves under the name when the row is too short for both. */
-.defi-audit-group__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  margin-bottom: 10px;
-}
-.defi-audit-group__head h3 { flex: 1 1 9rem; min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
-.defi-audit-group__score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
-/* The badge script indents the citation; here the gap does that, and a
-   citation on its own line starts level with the pill. */
-.defi-audit-group__score .defi-risk-badge__cite { margin-left: 0; }
 
 /* ---- API key panel (dashboard/settings) ----------------------------------- */
 
