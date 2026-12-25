@@ -5761,6 +5761,7 @@
    "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   },
   {
+   "file": "test/run.mjs",
    "entry": "pro-storage",
    "test": "test/pro-storage.mjs",
    "pr": 1467,
