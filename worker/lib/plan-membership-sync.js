@@ -16,25 +16,44 @@
 
 import { D1MembershipStore } from "./membership-store-d1.js";
 import { D1SharedObservationStore } from "./shared-observation-store-d1.js";
+import { accountWallets } from "./wallet-capacity.js";
 
 export const portfolioApiOn = (env) => env?.PORTFOLIO_API_ENABLED === "true";
+
+const ATTEMPTS = 5;
 
 /**
  * Apply the current plan to every portfolio of one account. Returns the
  * applyPlanCapacity result. While an account over its plan has not chosen
  * which linked wallets to keep (`selection_required`), the membership is left
  * as it was and none of its linked wallets are observed.
+ *
+ * Two requests can do this at once, for example an edit and a downgrade. The
+ * plan and the wallet list are therefore read again at the end, and the work
+ * repeats when they moved: the last one to finish leaves the state of the
+ * current plan, not of the plan it started with.
+ *
+ * When the plan cannot be applied, reads that no longer belong still stop and
+ * no new one starts.
  */
 export async function applyPlanToPortfolios(db, userId, { selection = null, clock = Date.now } = {}) {
   const membership = new D1MembershipStore(db, { clock });
-  let r = await membership.applyPlanCapacity(userId, { selection });
-  if (r.error === "stale_version") r = await membership.applyPlanCapacity(userId, { selection });
-  if (!r.ok && r.error !== "selection_required") return r;
-  const { results } = await db.prepare(
-    `SELECT p.id, EXISTS (SELECT 1 FROM shared_observation_subscriptions s WHERE s.portfolio_id = p.id AND s.alerting = 1) AS alerting
-       FROM portfolios p WHERE p.user_id = ? ORDER BY p.id`).bind(userId).all();
   const shared = new D1SharedObservationStore(db, membership, { clock });
-  for (const p of results) await shared.syncBook(userId, p.id, { alerting: p.alerting === 1, hold: r.ok ? null : "linked" });
+  const rights = async () => JSON.stringify(await accountWallets(db, userId));
+  let r;
+  for (let i = 0; i < ATTEMPTS; i++) {
+    const before = await rights();
+    r = await membership.applyPlanCapacity(userId, { selection });
+    if (r.error === "stale_version" && i < ATTEMPTS - 1) continue;
+    const applied = r.ok || r.error === "selection_required";
+    const { results } = await db.prepare("SELECT id FROM portfolios WHERE user_id = ? ORDER BY id").bind(userId).all();
+    let settled = true;
+    for (const p of results) {
+      const s = await shared.syncBook(userId, p.id, { hold: r.error === "selection_required" ? "linked" : null, add: applied });
+      if (!s.ok && s.error !== "not_found") settled = false;   // not_found: deleted meanwhile
+    }
+    if (!applied || (settled && (await rights()) === before)) break;
+  }
   return r;
 }
 
@@ -50,5 +69,15 @@ export async function syncPlanMembership(env, userId) {
     if (!r.ok && r.error !== "selection_required") console.error("plan membership sync refused:", r.error);
   } catch (e) {
     console.error("plan membership sync failed:", e?.name || "Error");
+  }
+}
+
+/** After an alert rule of the account was written: the same guards, and it never undoes that write. */
+export async function syncAlertLanes(env, userId) {
+  if (!portfolioApiOn(env) || !env.HEALTH_DB || !userId) return;
+  try {
+    await new D1SharedObservationStore(env.HEALTH_DB, new D1MembershipStore(env.HEALTH_DB)).refreshAlertLanes(userId);
+  } catch (e) {
+    console.error("alert lane sync failed:", e?.name || "Error");
   }
 }
