@@ -71,9 +71,22 @@ production's ledger and schema and a few made-up rows:
 - the Worker in production (`f4eb06da`) answers the same on the new schema
   (`node test/worker-schema-compat.mjs --old f4eb06da`).
 
-**Not rehearsed:** the same files against a remote D1, which has its own SQL
-parser and limits, and an apply that is cut off part-way
-(DeFiScoring/website#595). Step 0 covers the first.
+A second, separate rehearsal the same day covered what can go wrong during
+step 4, again on a local D1:
+
+- **cut off part-way:** the apply was killed four times, after 24, 37, 40 and
+  67 recorded files. Each time the database was intact, readiness was
+  `pending`, and running step 4 again finished to `ready`;
+- **a file that fails:** with a broken `0040`, nothing of that file stayed. A
+  Stripe event, a plan change, a revoked API key and a marketing opt-out
+  written before the second attempt were all kept;
+- **the Worker in production on a half-migrated database:** after each of the
+  54 files, the 25 tables production already has only gain columns that are
+  empty or have a default. None is removed or changes type.
+
+**Not rehearsed:** the same files, or a cut-off, against a remote D1, which has
+its own SQL parser and limits (DeFiScoring/website#595). Step 0 covers the
+files.
 
 ## Preconditions
 
