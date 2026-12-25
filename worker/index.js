@@ -375,9 +375,9 @@ export default {
 
     if (event.cron === "17 3 * * *") {
       track("retention-prune", () => runRetentionPrune(env));
+      if (subjectAlertsEnabled(env)) track("subject-alert-prune", () => pruneSubjectAlerts(env));
       // Same tick: sanctions overlay and review-queue producers, each independent (a failure skips no other).
       track("review-queue", () => runReviewQueueProducers(env));
-      if (subjectAlertsEnabled(env)) track("subject-alert-prune", () => pruneSubjectAlerts(env));
       track("sanctions-refresh", () =>
         refreshSanctionsList(env).then((r) => {
           if (!r.ok && !r.skipped) console.warn("[sanctions] refresh failed:", JSON.stringify(r));
