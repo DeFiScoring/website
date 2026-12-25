@@ -245,6 +245,47 @@ async function history(browser, base, vp) {
   await o.ctx.close();
 }
 
+// An answer that arrives after the reader has moved on. Its figures belong to
+// another address, so they must not replace what the present address shows.
+async function late(browser, base, vp) {
+  const { handleV1 } = await import("../worker/handlers/v1/index.js");
+  // `hold(u, n)` says which request to keep back (n: how many of that path came before).
+  async function visit(url, hold) {
+    let release, held = 0; const gate = new Promise((r) => { release = r; }), seen = {};
+    const over = async (u) => {
+      const n = seen[u.pathname] = (seen[u.pathname] || 0) + 1;
+      if (hold(u, n)) { held++; await gate; }
+      const r = await handleV1(new Request("https://defiscoring.test" + u.pathname + u.search), { HEALTH_DB: past.db }, { now: () => past.now });
+      return { status: r.status, body: await r.text() };
+    };
+    const o = await open(browser, base, vp, url, { over });
+    return { o, page: o.page, finish: async () => {
+      await o.page.waitForFunction(() => /loading/i.test(document.querySelector('[data-state="loading"]')?.dataset.state || ""), null, { timeout: 8000 });
+      await o.page.goBack(); await settled(o.page);
+      const before = await text(o.page);
+      release(); await o.page.waitForTimeout(700); await settled(o.page);
+      const after = await text(o.page); await o.ctx.close();
+      return { held, before, after };
+    } };
+  }
+  const id = past.ids.model, day = new Date(past.now - 5 * 864e5).toISOString().slice(0, 10), same = (r) => r.held > 0 && r.after === r.before;
+  let v = await visit(`/research/asset/?id=${id}`, (u) => u.searchParams.has("as_of"));
+  await v.page.evaluate((u) => { history.pushState(null, "", u); dispatchEvent(new PopStateEvent("popstate")); }, `/research/asset/?id=${id}&as_of=${day}`); // what Forward does
+  let r = await v.finish();
+  ok(`${vp.name} asset: Back during a slow dated read keeps the current snapshot on the page`, same(r) && !/Historical snapshot/.test(r.after), { held: r.held, after: r.after.slice(0, 300) });
+
+  const two = `${id},${past.ids.input}`;
+  v = await visit(`/research/compare/?ids=${two}`, (u) => u.pathname.endsWith("/compare") && !u.searchParams.get("ids").includes(","));
+  await v.page.click(`#rc-table [data-remove="${past.ids.input}"]`);
+  r = await v.finish();
+  ok(`${vp.name} compare: Back during a slow read keeps both assets`, same(r) && /2 assets side by side/.test(r.after), { held: r.held, after: r.after.slice(0, 300) });
+
+  v = await visit("/research/changelog/", (u, n) => u.pathname.endsWith("/methodology/changes") && n === 2);
+  await v.page.selectOption("#rl-type", "policy");
+  r = await v.finish();
+  ok(`${vp.name} changelog: Back during a slow read keeps all changes`, same(r) && !/No policy change/.test(r.after), { held: r.held, after: r.after.slice(0, 300) });
+}
+
 // The methodology changelog and the rating record that links to it (#220).
 async function changes(browser, base, vp) {
   const { handleV1 } = await import("../worker/handlers/v1/index.js");
@@ -258,7 +299,7 @@ async function changes(browser, base, vp) {
   ok(`${vp.name} changelog: lists the recorded model changes, newest first, with the change note`, (await page.$$("[data-entry]")).length === 3 && /withdrawn/.test(await page.innerText("[data-entry]")) && /Redemption becomes required/.test(await text(page)) && /No change note was recorded/.test(await text(page)));
   await page.focus("#rl-type");
   await page.selectOption("#rl-type", "policy");
-  await page.waitForFunction(() => !document.querySelector("[data-entry]"), null, { timeout: 8000 }).catch(() => {});
+  await page.waitForSelector('#rl-body a[href="/research/changelog/"]', { timeout: 8000 }).catch(() => {}); // not "no entries": that is true while it loads
   ok(`${vp.name} changelog: a type with no record says so and offers all changes`, /No policy change has been recorded/.test(await text(page)) && /type=policy/.test(page.url()) && Boolean(await page.$('#rl-body a[href="/research/changelog/"]')));
   await o.ctx.close();
   o = await open(browser, base, vp, `/research/rating/?id=${past.ids.model}&snapshot=${past.snapshots[7]}`, { over: over() });
@@ -322,7 +363,7 @@ async function compare(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await late(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); }
     }));
   } finally {
     await browser.close();
