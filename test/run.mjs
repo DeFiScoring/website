@@ -292,6 +292,7 @@ const SUITES = [
   ["read-api-v1", "public directory read projection /api/v1 over a synthetic registry (#157)"],
   ["v1-dispatch", "/api/v1 dispatcher: one owning handler per route, typed 404s, public reads, submissions fail closed (#157, #158, #166, #167)"],
   ["v1-evidence", "signed-out published-snapshot evidence and JSON/CSV export parity (#222)"],
+  ["workerd-ingest-recovery", "overlapping, interrupted and restarted ingestion on local D1 and R2 (#144)"],
   ["v1-payloads", "pinned /api/v1 example payloads for every route in V1_ROUTES (#157, #158, #166, #167)"],
   ["registry-record", "registry record panel renders recorded Read API v1 responses: null never 0, withheld labelled, FDV apart (#157, #166)"],
   ["research-compare", "peer comparison: each comparability rule pinned to a fixture case (#219)"],
