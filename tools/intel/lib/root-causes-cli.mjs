@@ -12,6 +12,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { RootCauseLedger, describe } from "./root-causes.mjs";
+import { parseUnambiguous } from "./unambiguous-json.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const [cmd, file] = process.argv.slice(2);
@@ -21,7 +22,7 @@ if (cmd === "--write-contract") {
 }
 if (cmd !== "verify" || !file) { process.stderr.write("usage: root-causes-cli.mjs verify <ledger.json> | --write-contract\n"); process.exit(2); }
 let entries;
-try { entries = JSON.parse(fs.readFileSync(file, "utf8")); } catch { process.stdout.write(JSON.stringify({ ok: false, errors: [{ seq: 0, code: "unreadable" }], hypotheses: [] }) + "\n"); process.exit(1); }
+try { entries = parseUnambiguous(fs.readFileSync(file, "utf8")); } catch { process.stdout.write(JSON.stringify({ ok: false, errors: [{ seq: 0, code: "unreadable" }], hypotheses: [] }) + "\n"); process.exit(1); }
 const r = RootCauseLedger.load(entries);
 process.stdout.write(JSON.stringify({ ok: r.ok, errors: r.errors, hypotheses: r.ok ? r.ledger.hypotheses() : [] }, null, 2) + "\n");
 process.exitCode = r.ok ? 0 : 1;

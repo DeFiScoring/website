@@ -21,7 +21,7 @@
 import { createView } from './as-of-view.mjs';
 import { sha256 } from './walk-forward.mjs';
 
-export const TAIL_RISK_VERSION = '0.1.0';
+export const TAIL_RISK_VERSION = '0.2.0';
 export const STATES = Object.freeze(['assessed', 'insufficient_history', 'fallback_prior', 'fit_failed', 'stale_input', 'withheld']);
 export const METHODS = Object.freeze(['realized_vol', 'ewma', 'garch11', 'gjr_garch_t', 'historical', 'fhs_ewma', 'fhs_garch11', 'fhs_gjr_t', 'pot_gpd']);
 
@@ -36,6 +36,8 @@ export const REFERENCE_PARAMS = Object.freeze({
   pot_threshold: 0.95,
   max_gap_days: 3,
   stale_after_days: 3,
+  // A daily series: no two prices closer than `min` days, and a median spacing of at most `max_median`.
+  interval_days: { min: 0.5, max_median: 1.5 },
   peg: { band: 0.02, share: 0.95 },
   backtest_min_obs: 250,
 });
@@ -112,14 +114,43 @@ const lgamma = (x) => { // Lanczos
   return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
 };
 
-/** Empirical quantile, deterministic: the ceil(p·n)-th order statistic. */
-export function quantile(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))]; }
-/** Historical VaR and ES of losses at `level`: VaR is the order statistic, ES the mean of losses ≥ VaR. */
+/** Empirical quantile, deterministic: the ceil(p·n)-th order statistic. The 1e-9 keeps 0.07 × 100 at rank 7, not 8. */
+export function quantile(sorted, p) { return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length - 1e-9) - 1))]; }
+/** Upper tail of Student's t with `df` degrees of freedom. */
+export function studentSf(t, df) {
+  const half = 0.5 * incBeta(df / 2, 0.5, df / (df + t * t));
+  return t >= 0 ? half : 1 - half;
+}
+function incBeta(a, b, x) { // regularized incomplete beta, Lentz continued fraction
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  if (x > (a + 1) / (a + b + 2)) return 1 - incBeta(b, a, 1 - x);
+  const tiny = 1e-300, keep = (v) => (Math.abs(v) < tiny ? tiny : v);
+  let c = 1, d = 1 / keep(1 - (a + b) * x / (a + 1)), h = d;
+  for (let m = 1; m <= 500; m++) {
+    const even = m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m));
+    d = 1 / keep(1 + even * d); c = keep(1 + even / c); h *= d * c;
+    const odd = -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1));
+    d = 1 / keep(1 + odd * d); c = keep(1 + odd / c);
+    const step = d * c; h *= step;
+    if (Math.abs(step - 1) < 1e-15) break;
+  }
+  return Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x)) * h / a;
+}
+
+/**
+ * Historical VaR and ES of losses at `level`. VaR is the ⌈αn⌉-th order
+ * statistic. ES is the mean of the worst (1 − α) share of the sample, which
+ * takes only a part of the observation at the VaR (Acerbi and Tasche 2002).
+ * Averaging every loss ≥ VaR instead understates ES when losses tie there,
+ * as they do for a price that often does not move.
+ */
 export function varEs(losses, level) {
-  const s = losses.slice().sort((a, b) => a - b);
+  const s = losses.slice().sort((a, b) => a - b), n = s.length;
   const v = quantile(s, level);
-  const tail = s.filter((x) => x >= v);
-  return { var: v, es: mean(tail), tail_n: tail.length };
+  let over = 0;
+  for (let i = n - 1; i >= 0 && s[i] > v; i--) over += s[i] - v;
+  return { var: v, es: v + over / (n * (1 - level)), tail_n: s.filter((x) => x >= v).length };
 }
 
 // ── volatility models ─────────────────────────────────────────────────────────
@@ -206,6 +237,8 @@ export function fitGjrT(r) {
 
 /** Filtered historical simulation: standardized residuals scaled by the next-period sigma. */
 export function fhs(r, sigmas, next, level) {
+  // A filter with no variance at some date cannot standardize that return.
+  if (!(next > 0) || sigmas.some((x) => !(x > 0))) return null;
   const z = r.map((x, i) => -x / sigmas[i]);
   const ve = varEs(z, level);
   return { var: ve.var * next, es: ve.es * next };
@@ -239,18 +272,25 @@ export function fitGpd(losses, q) {
   return { ok: true, u, n_exceed: nu, n: losses.length, xi, beta, se_xi, se_beta, ci95_xi: [xi - 1.96 * se_xi, xi + 1.96 * se_xi] };
 }
 
+/** VaR and ES from the fitted tail. Below the threshold the fit says nothing, so a level inside it has no figure. */
 export function gpdVarEs(g, level) {
   const p = (g.n / g.n_exceed) * (1 - level);
+  if (p > 1 + 1e-9) return { var: null, es: null, reason: 'level_below_threshold' };
   const v = Math.abs(g.xi) < 1e-9 ? g.u - g.beta * Math.log(p) : g.u + (g.beta / g.xi) * (p ** -g.xi - 1);
-  if (g.xi >= 1) return { var: v, es: null };
+  if (g.xi >= 1) return { var: v, es: null, reason: 'es_undefined_for_this_tail' };
   return { var: v, es: (v + g.beta - g.xi * g.u) / (1 - g.xi) };
 }
 
-/** ξ across thresholds; `stable` when every estimate lies in the chosen threshold's 95% interval. */
+/**
+ * ξ across thresholds. `stable` is true when every threshold was fitted and
+ * every estimate lies in the chosen threshold's 95% interval, false when one
+ * lies outside it, and null when a failed fit leaves the question open.
+ */
 export function thresholdStability(losses, qs, chosen) {
   const rows = qs.map((q) => { const g = fitGpd(losses, q); return g.ok ? { q, xi: g.xi, se_xi: g.se_xi, n_exceed: g.n_exceed } : { q, failed: g.reason }; });
   const c = fitGpd(losses, chosen);
-  const stable = c.ok && rows.every((r) => r.failed || (r.xi >= c.ci95_xi[0] && r.xi <= c.ci95_xi[1]));
+  const outside = c.ok && rows.some((r) => !r.failed && (r.xi < c.ci95_xi[0] || r.xi > c.ci95_xi[1]));
+  const stable = outside ? false : !c.ok || rows.some((r) => r.failed) ? null : true;
   return { rows, chosen, stable };
 }
 
@@ -260,6 +300,7 @@ export function thresholdStability(losses, qs, chosen) {
 export function returnsAt(view, subject_id, { dataset = 'price', source = null, params = REFERENCE_PARAMS, class_hint = null } = {}) {
   const pts = view.series(subject_id, dataset, { source });
   const D = ms(view.decision_time);
+  if (!source && new Set(pts.map((p) => p.source)).size > 1) return { state: 'withheld', n: pts.length, reason: 'source_not_chosen' };
   const usable = pts.filter((p) => p.status !== 'missing' && Number.isFinite(p.value) && p.value > 0);
   if (!usable.length) return { state: 'insufficient_history', n: 0, reason: 'no_observations' };
   const last = usable[usable.length - 1];
@@ -267,9 +308,10 @@ export function returnsAt(view, subject_id, { dataset = 'price', source = null, 
     return { state: 'stale_input', n: usable.length, last_observed_at: last.observed_at, reason: 'last_price_older_than_budget' };
   }
   const win = usable.filter((p) => ms(p.observed_at) > D - (params.window_days + 1) * DAY);
-  const r = [], gaps = [];
+  const r = [], gaps = [], spacing = [];
   for (let i = 1; i < win.length; i++) {
     const dt = (ms(win[i].observed_at) - ms(win[i - 1].observed_at)) / DAY;
+    spacing.push(dt);
     if (dt > params.max_gap_days) gaps.push({ from: win[i - 1].observed_at, to: win[i].observed_at, days: dt });
     r.push(Math.log(win[i].value / win[i - 1].value));
   }
@@ -277,10 +319,16 @@ export function returnsAt(view, subject_id, { dataset = 'price', source = null, 
     (win.length > 20 && win.filter((p) => Math.abs(p.value - 1) <= params.peg.band).length / win.length >= params.peg.share);
   if (pegged) return { state: 'withheld', n: r.length, reason: 'pegged_asset_routed_to_189' };
   if (gaps.length) return { state: 'withheld', n: r.length, reason: 'gap_in_series', gaps };
+  // The horizon is one day, so the returns must be daily. Hourly prices would understate it, sparse ones overstate it.
+  const limits = params.interval_days ?? REFERENCE_PARAMS.interval_days;
+  const mid = quantile(spacing.slice().sort((a, b) => a - b), 0.5);
+  if (spacing.some((d) => d < limits.min) || mid > limits.max_median) return { state: 'withheld', n: r.length, reason: 'series_not_daily' };
+  if (r.length && r.every((x) => x === 0)) return { state: 'withheld', n: r.length, reason: 'price_never_changed' };
   return {
     state: 'ok', returns: r, n: r.length,
     data_range: { from: win[0].observed_at, to: last.observed_at },
     window_days: params.window_days,
+    multi_day_returns: spacing.filter((d) => d > limits.max_median).length,
   };
 }
 
@@ -297,10 +345,17 @@ export function assertLabelled(fig) {
 }
 
 function figure(method, level, v, es, ctx, extra = {}) {
+  if (!Number.isFinite(v) || !Number.isFinite(es)) throw new RangeError(`${method}: a loss figure must be a finite number`);
   return assertLabelled({
     method, level, horizon_days: ctx.horizon_days, window_days: ctx.window_days, data_range: ctx.data_range,
     n_obs: ctx.n, var: v, es, units: 'fractional log-return loss', basis: 'historical estimate over the stated window', ...extra,
   });
+}
+
+function fhsResult(method, r, filter, levels, ctx) {
+  const fs = levels.map((lv) => ({ lv, f: fhs(r, filter.sigmas, filter.next, lv) }));
+  if (fs.some((x) => !x.f)) return { state: 'fit_failed', reason: 'filter_has_no_variance' };
+  return { state: 'assessed', figures: fs.map(({ lv, f }) => figure(method, lv, f.var, f.es, ctx)) };
 }
 
 /**
@@ -311,7 +366,7 @@ function figure(method, level, v, es, ctx, extra = {}) {
 export function tailRiskAt(entries, { subject_id, as_of, dataset = 'price', source = null, class_hint = null, params = REFERENCE_PARAMS, methods = METHODS, peer_prior = null }) {
   const view = createView(entries, as_of);
   const s = returnsAt(view, subject_id, { dataset, source, params, class_hint });
-  const out = { subject_id, as_of, version: TAIL_RISK_VERSION, horizon_days: params.horizon_days, series: { state: s.state, n: s.n, reason: s.reason || null, gaps: s.gaps || null }, methods: {} };
+  const out = { subject_id, as_of, version: TAIL_RISK_VERSION, horizon_days: params.horizon_days, series: { state: s.state, n: s.n, reason: s.reason || null, gaps: s.gaps || null, multi_day_returns: s.multi_day_returns ?? null }, methods: {} };
   if (s.state !== 'ok') {
     for (const m of methods) out.methods[m] = { state: s.state, reason: s.reason, n_obs: s.n };
     return out;
@@ -352,31 +407,34 @@ export function tailRiskAt(entries, { subject_id, as_of, dataset = 'price', sour
       const e = fits.ewma;
       out.methods[m] = m === 'ewma'
         ? { state: 'assessed', lambda: e.lambda, sigma_next: e.next, figures: params.levels.map((lv) => { const z = normInv(lv); return figure('ewma:normal', lv, e.next * z, e.next * normPdf(z) / (1 - lv), ctx); }) }
-        : { state: 'assessed', figures: params.levels.map((lv) => { const f = fhs(r, e.sigmas, e.next, lv); return figure('fhs_ewma', lv, f.var, f.es, ctx); }) };
+        : fhsResult('fhs_ewma', r, e, params.levels, ctx);
     } else if (m === 'garch11' || m === 'fhs_garch11') {
       fits.garch ||= fitGarch11(r);
       const g = fits.garch;
       if (!g.ok) { out.methods[m] = { state: 'fit_failed', reason: g.reason }; continue; }
       out.methods[m] = m === 'garch11'
         ? { state: 'assessed', params: g.params, sigma_next: g.next, iterations: g.iters }
-        : { state: 'assessed', figures: params.levels.map((lv) => { const f = fhs(r, g.sigmas, g.next, lv); return figure('fhs_garch11', lv, f.var, f.es, ctx); }) };
+        : fhsResult('fhs_garch11', r, g, params.levels, ctx);
     } else if (m === 'gjr_garch_t' || m === 'fhs_gjr_t') {
       fits.gjr ||= fitGjrT(r);
       const g = fits.gjr;
       if (!g.ok) { out.methods[m] = { state: 'fit_failed', reason: g.reason }; continue; }
       out.methods[m] = m === 'gjr_garch_t'
         ? { state: 'assessed', params: g.params, sigma_next: g.next, iterations: g.iters }
-        : { state: 'assessed', figures: params.levels.map((lv) => { const f = fhs(r, g.sigmas, g.next, lv); return figure('fhs_gjr_t', lv, f.var, f.es, ctx); }) };
+        : fhsResult('fhs_gjr_t', r, g, params.levels, ctx);
     } else if (m === 'historical') {
       out.methods[m] = { state: 'assessed', figures: params.levels.map((lv) => { const f = varEs(losses, lv); return figure('historical', lv, f.var, f.es, ctx, { tail_n: f.tail_n }); }) };
     } else if (m === 'pot_gpd') {
       const g = fitGpd(losses, params.pot_threshold);
       if (!g.ok) { out.methods[m] = { state: 'fit_failed', reason: g.reason }; continue; }
       const stab = thresholdStability(losses, params.pot_threshold_quantiles, params.pot_threshold);
+      const tails = params.levels.map((lv) => ({ level: lv, ...gpdVarEs(g, lv) }));
+      const refused = tails.filter((f) => f.es == null).map(({ level, reason }) => ({ level, reason }));
       out.methods[m] = {
-        state: 'assessed', gpd: { u: g.u, xi: g.xi, beta: g.beta, se_xi: g.se_xi, se_beta: g.se_beta, ci95_xi: g.ci95_xi, n_exceed: g.n_exceed },
+        ...(refused.length === tails.length ? { state: 'withheld', reason: 'no_level_has_a_figure' } : { state: 'assessed' }), gpd: { u: g.u, xi: g.xi, beta: g.beta, se_xi: g.se_xi, se_beta: g.se_beta, ci95_xi: g.ci95_xi, n_exceed: g.n_exceed },
         threshold_stability: stab,
-        figures: params.levels.map((lv) => { const f = gpdVarEs(g, lv); return f.es == null ? null : figure('pot_gpd', lv, f.var, f.es, ctx); }).filter(Boolean),
+        figures: tails.filter((f) => f.es != null).map((f) => figure('pot_gpd', f.level, f.var, f.es, ctx)),
+        ...(refused.length ? { levels_without_figure: refused } : {}),
       };
     }
   }
@@ -407,12 +465,14 @@ export function christoffersen(hits, level) {
   const lrCc = uc.lr + Math.max(0, lrInd);
   return { lr_ind: lrInd, p_ind: chi2Sf(Math.max(0, lrInd), 1), lr_cc: lrCc, p_cc: chi2Sf(Math.max(0, lrCc), 2), transitions: { n00, n01, n10, n11 } };
 }
-/** McNeil–Frey (2000) exceedance-residual test for ES: on exceedance days (loss − ES)/σ has mean 0; one-sided t. */
+/** McNeil–Frey (2000) exceedance-residual test for ES: on exceedance days (loss − ES)/σ has mean 0; one-sided t-test with n − 1 degrees of freedom. */
 export function mcneilFrey(rows) {
-  const e = rows.filter((x) => x.loss > x.var).map((x) => (x.loss - x.es) / x.sigma);
+  const e = rows.filter((x) => x.loss > x.var && x.sigma > 0).map((x) => (x.loss - x.es) / x.sigma);
   if (e.length < 2) return { n: e.length, t: null, p_value: null, note: 'too_few_exceedances' };
-  const t = mean(e) / (std(e) / Math.sqrt(e.length));
-  return { n: e.length, mean_residual: mean(e), t, p_value: 0.5 * erfc(t / Math.SQRT2) };
+  const sd = std(e);
+  if (!(sd > 1e-12 * Math.max(...e.map(Math.abs)))) return { n: e.length, mean_residual: mean(e), t: null, p_value: null, note: 'residuals_do_not_vary' };
+  const t = mean(e) / (sd / Math.sqrt(e.length));
+  return { n: e.length, mean_residual: mean(e), t, p_value: studentSf(t, e.length - 1) };
 }
 /** Wilson 95% interval for an exceedance rate. */
 export function wilson(x, n) {
@@ -424,27 +484,31 @@ export function wilson(x, n) {
 /**
  * Rolling one-step exceedance backtest over decision dates, each computed from
  * a fresh as-of view (no look-ahead). The realized next-period loss is read
- * from a view at the following date only to score the past decision. Cells
- * below `backtest_min_obs` report counts only.
+ * from a view at the following date only to score the past decision, and only
+ * when it covers the figure's own horizon: a loss over a week says nothing
+ * about a one-day figure. Cells below `backtest_min_obs` report counts only.
  */
-export function exceedanceBacktest(entries, { subject_id, decision_times, method, level, params = REFERENCE_PARAMS, dataset = 'price' }) {
+export function exceedanceBacktest(entries, { subject_id, decision_times, method, level, params = REFERENCE_PARAMS, dataset = 'price', source = null }) {
   const rows = [];
-  let abstained = 0;
+  let abstained = 0, wrongHorizon = 0;
+  const limits = params.interval_days ?? REFERENCE_PARAMS.interval_days;
   for (let i = 0; i < decision_times.length - 1; i++) {
-    const out = tailRiskAt(entries, { subject_id, as_of: decision_times[i], dataset, params, methods: [method, 'ewma'] });
+    const out = tailRiskAt(entries, { subject_id, as_of: decision_times[i], dataset, source, params, methods: [method, 'ewma'] });
     const m = out.methods[method];
     const fig = m?.state === 'assessed' ? (m.figures || []).find((f) => f.level === level) : null;
     if (!fig) { abstained++; continue; }
     const nextView = createView(entries, decision_times[i + 1]);
-    const pts = nextView.series(subject_id, dataset).filter((p) => ms(p.observed_at) <= ms(decision_times[i + 1]));
+    const pts = nextView.series(subject_id, dataset, { source }).filter((p) => p.status !== 'missing' && Number.isFinite(p.value) && p.value > 0 && ms(p.observed_at) <= ms(decision_times[i + 1]));
     const a = pts.filter((p) => ms(p.observed_at) <= ms(decision_times[i])).at(-1), b = pts.at(-1);
     if (!a || !b || a === b) { abstained++; continue; }
+    const days = (ms(b.observed_at) - ms(a.observed_at)) / DAY;
+    if (days < limits.min * params.horizon_days || days > limits.max_median * params.horizon_days) { abstained++; wrongHorizon++; continue; }
     const loss = -Math.log(b.value / a.value);
-    const sigma = out.methods.ewma?.sigma_next || 1;
+    const sigma = out.methods.ewma?.sigma_next > 0 ? out.methods.ewma.sigma_next : null; // no scale: left out of the ES test
     rows.push({ t: decision_times[i], loss, var: fig.var, es: fig.es, sigma, hit: loss > fig.var });
   }
   const hits = rows.map((r) => r.hit);
-  const base = { subject_id, method, level, horizon_days: params.horizon_days, n: rows.length, abstained, exceedances: hits.filter(Boolean).length, expected: rows.length * (1 - level) };
+  const base = { subject_id, method, level, horizon_days: params.horizon_days, n: rows.length, abstained, abstained_wrong_horizon: wrongHorizon, exceedances: hits.filter(Boolean).length, expected: rows.length * (1 - level) };
   if (rows.length < params.backtest_min_obs) return { ...base, state: 'insufficient', note: 'counts only: below the minimum backtest length' };
   return { ...base, state: 'assessed', rate_ci95: wilson(base.exceedances, rows.length), kupiec: kupiec(hits, level), christoffersen: christoffersen(hits, level), es_backtest: { name: 'mcneil_frey_2000', ...mcneilFrey(rows) } };
 }

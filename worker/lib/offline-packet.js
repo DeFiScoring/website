@@ -14,7 +14,7 @@
 // ----------------------------------------------------------------------------
 
 import { hashOf } from './pi-hash.js';
-import { scopeKey } from './loan-health.js';
+import { scopeKey, uniqueClaims } from './loan-health.js';
 import { MAX_AUTHORITY_AGE_MS } from './ratings-v2.js';
 
 export const PACKET_SCHEMA = 'ds-offline-packet/2';
@@ -28,12 +28,9 @@ const FORBIDDEN = /token|secret|password|api[_-]?key|bearer|session|cookie/i;
 export function buildPacket({ book, rev, positions, valuation, returnPeriods, latest_revision, latest_checked_at, now }, policy, prefs = {}) {
   if (policy?.export !== 'allowed') return { ok: false, code: 'export_denied_by_policy' };
   const includeAddresses = prefs.include_addresses === true && policy.addresses === 'allowed';
-  const seen = new Set();
   const loanInputs = [];
-  for (const position of positions) {
-    // Match the portfolio calculation's first observation per claim.
-    if (seen.has(position.claim_id)) continue;
-    seen.add(position.claim_id);
+  // The same rows the portfolio calculation counts.
+  for (const position of uniqueClaims(positions).positions) {
     loanInputs.push({ scope: scopeKey(position), side: position.side, asset: position.asset_id,
       value_usd: position.value_usd, ...(position.threshold != null ? { threshold: position.threshold } : {}) });
   }

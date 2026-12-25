@@ -47,6 +47,11 @@ function memoryHeadroom(hardware, policy) {
   return Math.max(0, hardware.memory_mb_available - reserve);
 }
 
+const TASK_FIELDS = Object.freeze(['task_id', 'kind', 'risk', 'context_tokens', 'max_output_tokens', 'timeout_ms']);
+
+// setTimeout fires at once above this.
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 /** Validate a task; returns null or a field name. */
 export function validateTask(t) {
   if (!t || typeof t !== 'object') return 'task';
@@ -55,7 +60,7 @@ export function validateTask(t) {
   if (!RISKS.includes(t.risk)) return 'risk';
   if (!isInt(t.context_tokens)) return 'context_tokens';
   if (!isInt(t.max_output_tokens, 1)) return 'max_output_tokens';
-  if (t.timeout_ms != null && !isInt(t.timeout_ms, 1)) return 'timeout_ms';
+  if (t.timeout_ms != null && (!isInt(t.timeout_ms, 1) || t.timeout_ms > MAX_TIMER_MS)) return 'timeout_ms';
   return null;
 }
 
@@ -85,6 +90,7 @@ export function route(task, { registry, hardware, policy = {} } = {}) {
     if (!m || typeof m.model_id !== 'string') reason = 'malformed_entry';
     else if (m.licence_qualified !== true) reason = 'licence_not_qualified';
     else if (m.revoked === true) reason = 'model_revoked';
+    else if (typeof m.digest !== 'string' || !m.digest) reason = 'revision_not_pinned';
     else if (!capabilityFor(m, task.kind)) reason = 'unsupported_task';
     else if (!RISKS.includes(m.risk_ceiling) || rank(task.risk) > rank(m.risk_ceiling)) reason = 'risk_exceeds_ceiling';
     else if (!isInt(m.max_context_tokens, 1) || task.context_tokens + task.max_output_tokens > m.max_context_tokens) reason = 'context_too_large';
@@ -95,7 +101,7 @@ export function route(task, { registry, hardware, policy = {} } = {}) {
   if (!eligible.length) {
     // Report the furthest check any model reached; a registry with no licence-qualified,
     // unrevoked model at all is `no_qualified_model`.
-    const stage = { malformed_entry: 0, licence_not_qualified: 0, model_revoked: 0, unsupported_task: 1, risk_exceeds_ceiling: 2, context_too_large: 3, insufficient_memory: 4 };
+    const stage = { malformed_entry: 0, licence_not_qualified: 0, model_revoked: 0, revision_not_pinned: 0, unsupported_task: 1, risk_exceeds_ceiling: 2, context_too_large: 3, insufficient_memory: 4 };
     const furthest = considered.reduce((best, c) => (stage[c.reason] > (stage[best] ?? -1) ? c.reason : best), null);
     const code = !furthest || stage[furthest] === 0 ? 'no_qualified_model' : furthest;
     return { ok: false, code, considered };
@@ -104,12 +110,15 @@ export function route(task, { registry, hardware, policy = {} } = {}) {
   const m = eligible[0];
   const cap = capabilityFor(m, task.kind);
   return {
-    ok: true, model_id: m.model_id, model_digest: m.digest ?? null, memory_mb: m.memory_mb,
+    ok: true, model_id: m.model_id, model_digest: m.digest, memory_mb: m.memory_mb,
     evidence_ref: cap.evidence_ref, human_review: task.risk === 'high', considered,
   };
 }
 
 /* ───────────────────────── scheduler ───────────────────────── */
+
+// No tokenizer packs more: the same bound as runtime.mjs LIMITS.max_output_bytes_per_token.
+const MAX_BYTES_PER_TOKEN = 16;
 
 const DEFAULT_LIMITS = Object.freeze({ max_concurrent: 2, max_queue: 8, per_model_concurrency: 1, memory_budget_mb: null, default_timeout_ms: 30_000, max_prompt_bytes: 256 * 1024, queue_timeout_ms: 60_000 });
 
@@ -119,7 +128,7 @@ const DEFAULT_LIMITS = Object.freeze({ max_concurrent: 2, max_queue: 8, per_mode
  */
 export function createScheduler({ registry, hardware, runtime, limits = {}, policy = {}, now = () => Date.now() } = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits };
-  for (const k of ['max_concurrent', 'per_model_concurrency', 'default_timeout_ms', 'max_prompt_bytes', 'queue_timeout_ms']) if (!isInt(L[k], 1)) throw new Error(`invalid limit ${k}`);
+  for (const k of ['max_concurrent', 'per_model_concurrency', 'default_timeout_ms', 'max_prompt_bytes', 'queue_timeout_ms']) if (!isInt(L[k], 1) || (/timeout/.test(k) && L[k] > MAX_TIMER_MS)) throw new Error(`invalid limit ${k}`);
   if (!isInt(L.max_queue)) throw new Error('invalid limit max_queue');
   if (L.memory_budget_mb != null && !isInt(L.memory_budget_mb)) throw new Error('invalid limit memory_budget_mb');
   const memoryBudget = () => Math.min(L.memory_budget_mb ?? Infinity, memoryHeadroom(hardware, policy) ?? 0);
@@ -207,12 +216,13 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     job.timer = setTimeout(() => stop(job, 'timeout'), timeoutMs);
     let p;
     try {
-      p = Promise.resolve(runtime.generate({ model_id: job.route.model_id, prompt: job.prompt, max_tokens: job.task.max_output_tokens, signal: ctl.signal }));
+      p = Promise.resolve(runtime.generate({ model_id: job.route.model_id, model_digest: job.route.model_digest, prompt: job.prompt, max_tokens: job.task.max_output_tokens, signal: ctl.signal }));
     } catch (e) { p = Promise.reject(e); }
     p.then((out) => {
       if (job.done) return release();
       if (!out || typeof out.text !== 'string' || !isInt(out.tokens_in) || !isInt(out.tokens_out)) { finish(job, { outcome: 'runtime_error', code: 'malformed_runtime_output' }); }
-      else if (out.tokens_out > job.task.max_output_tokens) { finish(job, { outcome: 'output_limit_exceeded', code: 'output_limit_exceeded', tokens_out: out.tokens_out }); }
+      // The token count is the adapter's own claim; the size of the text is not.
+      else if (out.tokens_out > job.task.max_output_tokens || new TextEncoder().encode(out.text).length > job.task.max_output_tokens * MAX_BYTES_PER_TOKEN) { finish(job, { outcome: 'output_limit_exceeded', code: 'output_limit_exceeded', tokens_out: out.tokens_out }); }
       else finish(job, { outcome: 'completed', text: out.text, tokens_in: out.tokens_in, tokens_out: out.tokens_out, human_review: job.route.human_review, evidence_ref: job.route.evidence_ref });
       release();
     }, (err) => {
@@ -222,13 +232,20 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     });
   };
 
-  function submit(task, { prompt = '', signal } = {}) {
+  function submit(input, { prompt = '', signal } = {}) {
     stats.submitted++;
+    // A copy: a caller that edits its task later must not raise its limits or
+    // change the id its slot is held under.
+    let task = input;
+    if (input && typeof input === 'object') {
+      try { task = Object.freeze(Object.fromEntries(TASK_FIELDS.map((k) => [k, input[k]]))); } catch { task = null; }
+    }
     return new Promise((resolve) => {
       const job = { task, prompt, signal, resolve, enqueued: now(), done: false };
       if (halted) return finish(job, { outcome: 'halted', code: 'halted' });
       if (typeof prompt !== 'string' || new TextEncoder().encode(prompt).length > L.max_prompt_bytes) return finish(job, { outcome: 'refused', code: 'prompt_too_large' });
       if (signal?.aborted) return finish(job, { outcome: 'cancelled', code: 'cancelled_before_start' });
+      if (isInt(task?.context_tokens) && new TextEncoder().encode(prompt).length > task.context_tokens * MAX_BYTES_PER_TOKEN) return finish(job, { outcome: 'refused', code: 'prompt_exceeds_context_tokens' });
       const r = route(task, { registry, hardware, policy });
       if (!r.ok) return finish(job, { outcome: 'refused', code: r.code, detail: r.detail ?? null });
       if (r.memory_mb > memoryBudget()) return finish(job, { outcome: 'refused', code: 'insufficient_memory' });
