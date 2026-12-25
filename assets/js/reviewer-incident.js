@@ -14,6 +14,8 @@
  *          { current_version } | 409 invalid_transition | 422 code_required |
  *          reason_required | invalid_follow_up_at
  *   POST /api/v1/review/incidents/{id}/attribution/replay → { matches, stored, replayed }
+ *   GET  /api/v1/review/incidents/{id}/reports        → { reports[], can_make }
+ *   POST /api/v1/review/incidents/{id}/reports        If-Match: <version>  { request_key } → { report, incident }
  *   GET  /api/v1/review/history?ref=incident:{id}     → { entries[], chain }
  *
  * Rules kept: the attribution parts are shown with their sum and the page
@@ -52,7 +54,7 @@
     invalid_transition: "refused: not allowed from that status",
     invalid_follow_up_at: "refused: follow-up date not valid"
   };
-  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened", create: "Opened", event_added: "Event added", assign: "Assignment changed", replay_attribution: "Attribution replayed" };
+  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened", create: "Opened", event_added: "Event added", assign: "Assignment changed", replay_attribution: "Attribution replayed", attach_report: "Report attached" };
   var EVENT_LABEL = { rating_changed: "Rating changed band", coverage_lost: "Rating lost: data is missing", coverage_restored: "Rating is back", override_expired: "Override expired" };
   var NO_RATING = { coverage: "This incident says that data went missing. It does not say that the rating changed.", override: "This incident says that an override expired. It does not say that the rating changed." };
 
@@ -136,6 +138,23 @@
     }).join("") + "</dl>";
   }
 
+  /* ---------- reports ---------- */
+  var REPORT_STATUS = { hash_mismatch: "Does not match its record. Do not rely on it.", deleted: "Deleted by the person who made it.", missing: "Not found." };
+  var CANNOT = { reports_off: "Reports are not switched on.", retention_not_set: "Reports cannot be saved yet: how long to keep them is not decided.", no_snapshots: "This incident has no published ratings to report on." };
+  var FAILED = { attribution_not_reproduced: "the attribution shown here could not be reproduced, so no report was made", input_missing: "a record it needs is gone", report_limit_reached: "you have too many reports; delete one first", stale_version: "someone else changed this incident first; load it again" };
+  function reports(r, apiBase) {
+    if (!r) return '<p data-reports="unavailable">Reports could not be loaded.</p>';
+    var list = r.reports || [];
+    var h = !list.length ? '<p data-reports="none">No report has been made from this incident.</p>' : '<ul data-reports="list">' + list.map(function (x) {
+      var url = (apiBase || "") + "/api/v1/reports/" + encodeURIComponent(x.report_id) + "/download?format=";
+      return '<li data-report="' + esc(x.report_id) + '" data-report-status="' + esc(x.status) + '">' + esc(when(x.attached_at)) + ", by " + (x.yours ? "you" : esc(x.attached_by)) + ". " +
+        (x.status !== "verified" ? esc(REPORT_STATUS[x.status] || x.status) : "Checked against its record." + (x.yours ? " Download: " + ["html", "pdf", "csv", "json"].map(function (f) {
+          return '<a class="ri-dl" href="' + esc(url + f) + '" download>' + f.toUpperCase() + "</a>"; }).join(" ") : "")) + "</li>";
+    }).join("") + "</ul>";
+    return h + (r.can_make === "yes" ? '<p><button type="button" class="pf-act" data-make-report>Make a report</button> <span class="ri-note">Records the incident as it stands now. Only you can download it.</span></p>'
+      : '<p class="ri-note" data-cannot="' + esc(r.can_make) + '">' + esc(CANNOT[r.can_make] || "No report can be made now.") + "</p>");
+  }
+
   /* ---------- history ---------- */
   function history(hst) {
     if (!hst) return '<p data-history="unavailable">History could not be loaded.</p>';
@@ -143,7 +162,7 @@
       var e = x.entry || {};
       var what = e.refused
         ? '<span class="ri-refused">' + esc((e.action || "action") + " " + (REFUSED[e.refused] || "refused: " + e.refused)) + "</span>"
-        : esc(ACTION_LABEL[e.action] || e.action) + (e.before && e.after ? ": " + esc(STATUS_LABEL[e.before.status] || e.before.status) + " → " + esc(STATUS_LABEL[e.after.status] || e.after.status) : "") +
+        : esc(ACTION_LABEL[e.action] || e.action) + (e.before && e.after && e.before.status !== e.after.status ? ": " + esc(STATUS_LABEL[e.before.status] || e.before.status) + " → " + esc(STATUS_LABEL[e.after.status] || e.after.status) : "") +
           (e.code ? ", " + esc(CODE_LABEL[e.code] || e.code) : "") + (e.reason ? " — “" + esc(e.reason) + "”" : "");
       return '<li data-seq="' + esc(x.seq) + '"' + (e.refused ? ' data-refused="' + esc(e.refused) + '"' : "") + "><span class=\"ri-when\">" + esc(when(e.at)) + "</span> " +
         esc(e.actor || "unknown") + (e.role ? " (" + esc(e.role) + ")" : "") + ": " + what + "</li>";
@@ -206,7 +225,7 @@
       ("assignee" in inc && inc.status !== "dispositioned" ? '<p><button type="button" class="pf-act" data-assign="' + (inc.assignee ? "release" : "take") + '">' + (inc.assignee ? "Clear the assignment" : "Assign to me") + "</button></p>" : "");
   }
 
-  root.DefiReviewerIncident = { attribution: attribution, events: events, evidence: evidence, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
+  root.DefiReviewerIncident = { attribution: attribution, events: events, evidence: evidence, reports: reports, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -216,7 +235,7 @@
   var body = doc.getElementById("ri-body"), banners = doc.getElementById("ri-banners");
   var id = (new URLSearchParams(root.location.search).get("id") || "").match(/^inc_[A-Za-z0-9]{1,64}$/);
   id = id ? id[0] : "";
-  var state = { inc: null, hist: null, replay: null };
+  var state = { inc: null, hist: null, replay: null, reports: null, reportKey: null };
   function say(m) { S.announce(view, m); }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/review"; }
   async function call(method, path, bodyObj, headers) {
@@ -240,6 +259,7 @@
       (inc.attribution || !NO_RATING[inc.kind] ? '<p><button type="button" class="pf-act" data-replay-btn>Replay the attribution</button></p>' : "") + '<div id="ri-replay" aria-live="off">' + replayText(state.replay) + "</div></section>" +
       ("evidence_diff" in inc ? '<section aria-labelledby="ri-ev-h" data-section="evidence"><h2 id="ri-ev-h">Evidence before and after</h2>' + evidence(inc.evidence_diff) + "</section>" : "") +
       '<section aria-labelledby="ri-act-h" data-section="action"><h2 id="ri-act-h">Your decision</h2>' + form(inc, v, errs) + "</section>" +
+      '<section aria-labelledby="ri-rep-h" data-section="reports"><h2 id="ri-rep-h">Reports</h2>' + reports(state.reports, (root.DEFI_API_BASE || "").replace(/\/$/, "")) + '<div id="ri-rep-msg"></div></section>' +
       '<section aria-labelledby="ri-hist-h" data-section="history"><h2 id="ri-hist-h">History</h2>' + history(state.hist) + "</section>";
     wire();
   }
@@ -252,6 +272,8 @@
     if (as) as.addEventListener("click", function () { send({ type: "assign", assignee: as.getAttribute("data-assign") === "take" ? "me" : null }, as); });
     var rb = body.querySelector("[data-replay-btn]");
     if (rb) rb.addEventListener("click", replay);
+    var mk = body.querySelector("[data-make-report]");
+    if (mk) mk.addEventListener("click", makeReport);
   }
 
   async function replay() {
@@ -264,6 +286,34 @@
     state.replay = r.body;
     out.innerHTML = replayText(r.body);
     say(r.body.matches ? "Replay matches the stored attribution." : "Replay differs from the stored attribution.");
+  }
+
+  // One key per report wanted: after a lost answer the same click cannot make a second one.
+  async function makeReport() {
+    var b = body.querySelector("[data-make-report]"), f = doc.getElementById("ri-form"), kept = f ? read(f) : {};
+    if (b.getAttribute("aria-busy")) return;
+    b.setAttribute("aria-busy", "true");
+    say("Making the report.");
+    state.reportKey = state.reportKey || "inc-" + root.crypto.randomUUID();
+    var r = await call("POST", "/incidents/" + encodeURIComponent(id) + "/reports", { request_key: state.reportKey }, { "if-match": String(state.inc.version) });
+    b.removeAttribute("aria-busy");
+    if (r.ok && r.body.incident) {
+      state.inc = r.body.incident; state.reportKey = null;
+      await Promise.all([loadHistory(), loadReports()]);
+      draw(kept, {});
+      var h = doc.getElementById("ri-rep-h"); h.tabIndex = -1; h.focus();
+      say("Report made and attached to this incident.");
+      return;
+    }
+    if (r.body.error === "deleted") state.reportKey = null;
+    doc.getElementById("ri-rep-msg").innerHTML = '<p class="ri-error" data-report-failed>' + (r.status === 0 ? "No answer: it is not known whether the report was made. Try again; it will not be made twice."
+      : "No report was attached: " + esc(FAILED[r.body.error] || CANNOT[r.body.error] || r.body.error || r.status) + ".") + "</p>";
+    say(r.status === 0 ? "No answer. Try again." : "No report was attached.");
+    b.focus();
+  }
+  async function loadReports() {
+    var r = await call("GET", "/incidents/" + encodeURIComponent(id) + "/reports");
+    state.reports = r.ok ? r.body : null;
   }
 
   async function send(v, focusBack) {
@@ -347,7 +397,7 @@
       return;
     }
     state.inc = r.body.incident;
-    await loadHistory();
+    await Promise.all([loadHistory(), loadReports()]);
     draw(keep || {}, {});
     done();
     say("Incident " + (STATUS_LABEL[state.inc.status] || state.inc.status) + ". Rating change " + signed((state.inc.attribution || {}).total_delta) + ".");

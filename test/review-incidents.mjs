@@ -5,6 +5,8 @@ import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
 import worker from "../worker/index.js";
+import { handleV1 } from "../worker/handlers/v1/index.js";
+import { SECTIONS } from "../worker/lib/account-export.js";
 import { publishedCohort, T, COHORT } from "./lib/published-cohort.mjs";
 import { PARAMS } from "./fixtures/snapshot-cohort-25.mjs";
 import { signSessionToken } from "../worker/lib/auth.js";
@@ -356,6 +358,105 @@ const untouched = async (w) => (await w.all()).every((i) => i.version === 1 && i
   r = await everywhere(w, "ana");
   check("before the migration: 503, not an empty queue", r.every((x) => x.status === 503), r.map((x) => x.status));
 }
+/* ---------- a report made from an incident (#232, #234) ---------- */
+{
+  const w = await world([A, B]);
+  w.account("ana", ["analyst"]); w.account("ben", ["analyst"]); w.account("cat", ["analyst"], { scope: JSON.stringify({ subject_id: [B] }) }); w.account("mia");
+  await w.publish(1); await w.scan(1);
+  const bad = await w.publish(2, { [A]: { share: "0.75" } }); await w.scan(2);
+  // Reviewers act now, and the world's own evaluators stand in for the registered ones.
+  const call = async (who, method, p, opts) => { const r = await handleV1(w.request(who, method, p, opts), w.env, { evaluators: w.evaluators }), text = await r.text(); let j = null; try { j = JSON.parse(text); } catch { /* a file */ } return { status: r.status, body: j, text }; };
+  const [inc] = await w.of(A), P = `/api/v1/review/incidents/${inc.id}/reports`, KEY1 = "report-key-0001";
+  const make = (who, version, body = { request_key: KEY1 }) => call(who, "POST", P, { version, body });
+  const count = () => w.sql("SELECT COUNT(*) AS n FROM report_records")[0].n;
+  const version = async () => (await w.store.getIncident(inc.id)).version;
+
+  let r = [await make("ana", 1), (await call("ana", "GET", P)).body.can_make];
+  check("reports switched off: 503, and the page is told why", r[0].status === 503 && r[0].body.error === "reports_off" && r[1] === "reports_off" && count() === 0, r);
+  w.env.REPORT_RECORDS_ENABLED = "true";
+  r = [await make("ana", 1), (await call("ana", "GET", P)).body.can_make];
+  check("no retention set: nothing is saved", r[0].status === 503 && r[0].body.error === "retention_not_set" && r[1] === "retention_not_set" && count() === 0, r);
+  w.env.REPORT_RETENTION_DAYS = "30";
+
+  r = [await make("mia", 1), await make(null, 1), await make("cat", 1), await call("mia", "GET", P), await call("cat", "GET", P), await call(null, "GET", P)];
+  check("a member, a signed-out caller and a reviewer of another subject: refused, nothing made", r.map((x) => x.status).join() === "403,401,403,403,404,401" && count() === 0 && await version() === 1, r);
+  check("the reviewer's refusal is on record", (await w.log(inc.id)).at(-1).entry.refused === "out_of_scope", (await w.log(inc.id)).at(-1));
+  r = [await make("ana", undefined), await make("ana", 1, {}), await make("ana", 1, { request_key: KEY1, rating: 5 }), await make("ana", 9)];
+  check("no version, no key, a figure from the page, a stale version: refused by name", r.map((x) => `${x.status} ${x.body.error}`).join() === "428 if_match_required,400 invalid_request,400 unknown_field,409 stale_version" && count() === 0, r);
+
+  await w.act("ana", inc.id, 1, { type: "disposition", code: "data_error", reason: "indexer count is wrong" });
+  r = await make("ana", 2);
+  const id = r.body.report?.id, made = r;
+  check("made: attached, one version further, one hash on both sides", r.status === 201 && r.body.incident.version === 3 && r.body.incident.status === "dispositioned" && r.body.incident.reports[0].report_id === id && r.body.incident.reports[0].content_hash === r.body.report.content_hash, r);
+  check("the stored incident has the link, and the record says who attached it", (await w.store.getIncident(inc.id)).reports[0].report_id === id && (({ action, actor, report_id }) => action === "attach_report" && actor === "ana" && report_id === id)((await w.log(inc.id)).at(-1).entry) && (await w.store.verifyChain()).ok);
+  r = await make("ana", 2);
+  check("the same request again: the same report, not a second one", r.status === 200 && r.body.report.id === id && r.body.report.content_hash === made.body.report.content_hash && count() === 1 && await version() === 3, r);
+
+  const file = JSON.parse((await call("ana", "GET", `/api/v1/reports/${id}/download?format=json`)).text), snap = file.snapshot;
+  check("the file has the ratings, the causes and the decision", snap.before.rating === inc.attribution.before.rating && snap.after.rating === inc.attribution.after.rating && snap.attribution.input_delta === 65 && snap.evidence_diff.changed.length === 1
+    && snap.decisions[0].code === "data_error" && snap.decisions[0].reason === "indexer count is wrong" && snap.incident.status === "dispositioned", snap);
+  check("and cites the incident and both snapshots", file.report.citations.includes("incident_id:" + inc.id) && snap.events[0].after_snapshot_id === bad && file.report.citations.filter((c) => c.startsWith("snapshot_ids:")).length === 2, file.report);
+  check("it names no person", !/\bana\b|\bben\b/.test(JSON.stringify(file)));
+  const listed = (await call("ana", "GET", "/api/v1/reports?incident=" + inc.id)).body;
+  check("export history lists it with the incident id", listed.matched === 1 && listed.reports[0].id === id && listed.reports[0].incident_id === inc.id, listed);
+
+  const verify = () => call("ana", "POST", `/api/v1/reports/${id}/verify`, { body: {} });
+  r = await verify();
+  check("rebuilt from its inputs: identical, in every format", r.status === 200 && r.body.matches && r.body.regenerated_hash === made.body.report.content_hash && Object.values(r.body.formats).length === 4 && Object.values(r.body.formats).every((f) => f.matches), r);
+  // The incident moves on: a decision, and a correction that joins it.
+  await w.act("ben", inc.id, 3, { type: "reopen", reason: "a correction is coming" });
+  await w.publish(2, { [A]: { share: "0.45" } }, { revision_of: bad, revision_reason: "count restored", published_at: T(2, 12.25) });
+  const j = await scanReviewIncidents(w.env, { now: Date.now() + 1000, evaluators: w.evaluators }), moved = await w.store.getIncident(inc.id);
+  check("the incident has since been reopened and corrected", j.joined === 1 && moved.status === "reopened" && moved.events.length === 2 && moved.attribution.total_delta !== 65, [j, moved]);
+  r = await verify();
+  check("the report still rebuilds identically: it says how things stood then", r.status === 200 && r.body.matches && r.body.regenerated_hash === made.body.report.content_hash, r);
+  r = await make("ben", moved.version, { request_key: "report-key-0002" });
+  const second = JSON.parse((await call("ben", "GET", `/api/v1/reports/${r.body.report?.id}/download?format=json`)).text).snapshot;
+  check("a new report shows the correction and why", r.status === 201 && second.events.at(-1).published_as === "restated" && second.events.at(-1).revision_reason === "count restored" && second.attribution.total_delta === moved.attribution.total_delta && second.incident.status === "reopened", [r, second]);
+
+  r = await call("ana", "GET", P);
+  check("the page's list: each checked, and which are the caller's own", r.body.reports.map((x) => `${x.status} ${x.yours}`).join() === "verified true,verified false" && r.body.can_make === "yes", r);
+  r = [await call("ana", "GET", `/api/v1/reports/${r.body.reports[1].report_id}/download?format=json`), await call("ana", "POST", "/api/v1/reports", { body: { request_key: "report-key-0003", type: "incident", subject: { type: "asset", id: A } } })];
+  check("another reviewer's file is not found; the members' route makes no incident report", r[0].status === 404 && r[1].status === 422 && r[1].body.error === "unsupported_type", r);
+
+  // Two requests at once with the same version: one report is attached, the other request says so.
+  const v = await version(), two = await Promise.all(["report-key-0004", "report-key-0005"].map((k) => make("ana", v, { request_key: k })));
+  check("two at once: one attached, the other told", two.map((x) => x.status).sort().join() === "201,409" && await version() === v + 1, two);
+  const lost = two.findIndex((x) => x.status === 409);
+  r = await make("ana", v + 1, { request_key: ["report-key-0004", "report-key-0005"][lost] });
+  check("sent again with the new version: attached", r.status < 300 && await version() === v + 2 && (await w.store.getIncident(inc.id)).reports.some((x) => x.report_id === r.body.report.id), r);
+
+  // The snapshot it cites is damaged: named, never replaced.
+  const row = w.sql("SELECT item_json FROM risk_snapshot_items WHERE snapshot_id = ? AND subject_id = ?", bad, A)[0].item_json;
+  w.db.db.exec("DROP TRIGGER IF EXISTS risk_snapshot_items_no_update");
+  const triggers = w.sql("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'risk_snapshot_items'");
+  for (const t of triggers) w.db.db.exec(`DROP TRIGGER ${t.name}`);
+  w.db.db.prepare("UPDATE risk_snapshot_items SET item_json = ? WHERE snapshot_id = ? AND subject_id = ?").run(row.replace("75", "70"), bad, A);
+  r = [await verify(), await make("ana", await version(), { request_key: "report-key-0006" })];
+  check("a cited snapshot that fails its hashes: not rebuilt, and no new report", r[0].status === 409 && r[0].body.error === "inputs_not_retained" && r[1].status === 409 && r[1].body.error === "input_missing", r);
+  w.db.db.prepare("UPDATE risk_snapshot_items SET item_json = ? WHERE snapshot_id = ? AND subject_id = ?").run(row, bad, A);
+  const keep = w.evaluators; w.evaluators = {};
+  r = await make("ana", await version(), { request_key: "report-key-0007" });
+  check("a model that no longer runs: no report that contradicts the page", r.status === 409 && r.body.error === "attribution_not_reproduced", r);
+  w.evaluators = keep;
+
+  const ex = (await SECTIONS.stored_reports.read(w.db, "ana")).find((x) => x.id === id);
+  check("account export lists the report without the internal record", ex.type === "incident" && ex.snapshot === null && ex.content_hash === made.body.report.content_hash, ex);
+  w.db.db.exec("UPDATE role_assignments SET status = 'revoked' WHERE principal_id = 'ana'");
+  r = [await call("ana", "GET", "/api/v1/reports"), await call("ana", "GET", `/api/v1/reports/${id}`), await call("ana", "GET", `/api/v1/reports/${id}/download?format=pdf`), await verify(), await call("ana", "GET", P)];
+  check("a reviewer who lost the role can no longer list, open, download or rebuild it", r[0].body.matched === 0 && r.slice(1).map((x) => x.status).join() === "404,404,404,403", r);
+  r = [await call("ana", "DELETE", `/api/v1/reports/${id}`), (await call("ben", "GET", P)).body.reports[0]];
+  check("deleting it stays possible, and the incident says so", r[0].status === 200 && r[1].status === "deleted", r);
+}
+{
+  const w = await world([A]); w.account("ana", ["analyst"]);
+  Object.assign(w.env, { REPORT_RECORDS_ENABLED: "true", REPORT_RETENTION_DAYS: "30" });
+  await raise(w.store, w.evaluators, { id: "override:o1:expired", type: "override_expired", subject: A, subject_type: "asset", at: after(1), severity: "info", override_id: "o1" }, after(1));
+  const [i] = await w.all(), P = `/api/v1/review/incidents/${i.id}/reports`;
+  const r = [await w.call("ana", "GET", P), await w.call("ana", "POST", P, { version: 1, body: { request_key: "report-key-0001" } })];
+  check("an expired override cites no published rating: no report, and it says why", r[0].body.can_make === "no_snapshots" && r[1].status === 422 && r[1].body.error === "no_snapshots", r);
+}
+
 {
   const readers = [];
   (function walk(d) { for (const f of fs.readdirSync(path.join(root, d), { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/review_incident/.test(fs.readFileSync(path.join(root, p), "utf8"))) readers.push(p); } })("worker");

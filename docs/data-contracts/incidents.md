@@ -4,7 +4,7 @@ Module: `worker/lib/incidents.js` (pure). Tests: `test/incidents.mjs`.
 Contract version `1.0.0`.
 
 Tables: migration 0073. Sources, routes and pages: the last three sections, off
-by default. Attaching a report needs the report store of #234 and has no route.
+by default. A report made from an incident is stored by #234; see "Reports".
 
 ## Grouping
 
@@ -156,6 +156,8 @@ Disposition codes (provisional; #225 owns the list): `market_movement`,
 | `GET /api/v1/review/incidents/{id}` | With events, evidence difference and history |
 | `POST /api/v1/review/incidents/{id}/actions` | `acknowledge`, `disposition`, `reopen` or `assign`, with `If-Match` |
 | `POST /api/v1/review/incidents/{id}/attribution/replay` | Recorded in the history |
+| `GET /api/v1/review/incidents/{id}/reports` | `{ reports[], can_make }`. Each report is checked against its record on every read |
+| `POST /api/v1/review/incidents/{id}/reports` | `{ request_key }`, with `If-Match`. Makes a report and attaches it |
 | `GET /api/v1/review/history?ref=incident:{id}` | Entries and chain status |
 
 **Who.** A reviewer is an account that may use `disposition.record`: today the
@@ -172,8 +174,32 @@ its entry commit together. The entry has the real role in place of `reviewer`.
 **Pages:** `/admin/review-incidents/` (list) and `/research/review/incident/`.
 Test: `test/review-incidents-a11y.cjs`.
 
+## Reports
+
+`worker/lib/incident-report.js`, schema `incident-report/1`. A report is a stored
+`incident` record (`report-record.md`), kept in `report_records` (migration 0072).
+
+- **It says how the incident stood at its own `created_at`:** the ratings before and
+  after, attribution, evidence difference, events and decisions. It is read from the
+  events, the history and the published snapshots, which cannot change. A later event
+  or decision therefore leaves it as it was, and rebuilding gives the same bytes.
+- **The link** is the `attach_report` entry in the incident's history. The report names
+  the incident in its hashed inputs. There is no table for it.
+- **It names no person.** Decisions have the role; the history has who.
+- **Refused:** `reports_off`, `retention_not_set` (503), `no_snapshots` (422, for example
+  an expired override), `input_missing` (409, a cited snapshot is gone or fails its
+  hashes), `attribution_not_reproduced` (409, the model no longer gives what the page
+  shows), `stale_version` (409).
+- **Sent again** with the same `request_key`: the same report, attached if it was not yet.
+- **Who:** the reviewer who made it can list, download, rebuild and delete it at
+  `/api/v1/reports`, as long as they are a reviewer for that subject. After that it is
+  a 404, and the account export lists it without its content. Other reviewers see that
+  it exists. A deleted or expired report is shown as `deleted`.
+
 ## To turn it on (owner)
 
 Migrations 0053 and 0073 applied, `AUTHZ_MODE` set to `roles`, and
 `REVIEW_INCIDENTS_ENABLED` set to `"true"`. The daily scan and the routes start
 together. To stop, unset the variable. The records stay.
+
+Reports also need migration 0072, `REPORT_RECORDS_ENABLED` and `REPORT_RETENTION_DAYS`.
