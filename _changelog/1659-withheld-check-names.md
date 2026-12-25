@@ -1,4 +1,4 @@
-## Unreleased — CI records without check names that look like credentials (#1083, #1077)
+## Unreleased — CI records without check names that look like credentials (#1659, #1083)
 
 - Internal: the test runner withholds a check name, reason or message that looks
   like a credential or customer data before it writes a CI record. The record
