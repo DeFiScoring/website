@@ -16,17 +16,20 @@ nothing into `main`, deployed nothing, changed no setting and closed no issue.
 | #1654 (new) | `c9b0287f` | An unknown `AUTHZ_MODE` refuses everything; an unknown class in `STEP_UP_ENFORCE` enforces every class; `scripts/security-config.mjs` checks the five settings offline |
 | #1664 (new) | `32282fec` | Every private `/api/v1` route against every caller who may not use it, and with storage down. It found one defect, fixed there |
 | #1665 (new) | `d55fdea9` | The author of a model change may not review or promote it, compared by person. Migration 0088 |
+| #1680 (new) | `5b130c74` | Every role on every client-report route. It found one defect, fixed there: a plan or consent that could not be read paused a recurring draft for good |
 
 `main` gained #1542 and #1529. #1592 and #1600 are both inside #1480; #1600 has
 no commit of its own left and can be closed.
 
 **Merge order.** Without a migration, in any order: #1612, #1618, #1625, #1638,
-#1654, #1664. After the hold: #1476, #1480, #1576, #1581, #1509, #1665.
+#1654, #1664,
+#1680. After the hold: #1476, #1480, #1576, #1581, #1509, #1665.
 
 **One conflict needs care.** #1654 and #1581 both change `authorize()` in
 `worker/lib/permissions.js`. Keep #1581's version, and in its `decide()` replace
 the line that falls back to `legacy` with #1654's refusal
-(`authz_mode_invalid`). `security-config` fails if that is lost. The other
+(`authz_mode_invalid`). `security-config` fails if that is lost. #1680 and #1652
+meet in `reports-v2.js`; #1680's description says how to join them. The other
 conflicts are the ones S02N lists: keep both sides.
 
 ## Tests
@@ -39,6 +42,8 @@ All of these branches merged together on `aa109725`, in a local container:
 - Suites the runner does not name yet: `security-config` 60/60, `model-people`
   22/22, `member-route-matrix` 416/416, `subject-alert-scan` 145/145,
   `identity-link` 125/125, `review-incidents` 124/124.
+- #1680 came after that run and is not in the combined tree. On its own branch:
+  `client-book-matrix` 331/331, `client-books` 53/53, `reports-v2-route` 64/64.
 - Headless Chromium: `s38-ui-fixes` 161/161, `alert-inbox-a11y` 48/48,
   `review-incidents-a11y` 72/72, `reviewer-incident-a11y` 81/81,
   `admin-step-up-a11y` 42/42, `admin-identity-a11y` 56/56, `account-login-ui`
@@ -57,7 +62,7 @@ the live site, a real restore, and any real recipient of an alert.
 | Staff routes | `admin-authz` | Every principal × every routed endpoint, role lost during the request, last owner |
 | Private `/api/v1` routes | `member-route-matrix` (#1664) | No, forged, expired or ended session; suspended; another member; the owner; storage down |
 | Older account routes | `security-authz-routes`, `security-authz-sharing` | Signed out, another member, cross-tenant sharing |
-| Client reports, `/api/v2/reports` | `client-books` | Owner, analyst, reviewer, client, stranger; not yet as a full matrix |
+| Client reports, `/api/v2/reports` | `client-book-matrix` (#1680) | Every role, access that ran out, removed, stranger, suspended, no session; storage down |
 | Confirmation reuse | `step-up` | Used twice, another action, another target, expired, suspended |
 
 **No sensitive action rests on the page alone.** Staff routes check the
@@ -111,7 +116,6 @@ an owner decision, or evidence from people or devices. What moved:
 
 ## Next
 
-1. `test/run.mjs` lines for `security-config`, `model-people` and `member-route-matrix` (Session 01 or 03).
+1. `test/run.mjs` lines for `security-config`, `model-people`, `member-route-matrix` and `client-book-matrix` (Session 01 or 03).
 2. After #1438 merges, call `decide()` from `worker/lib/purpose-policy.js` in the read, report, partner and assistant handlers (#745).
-3. The same matrix for `/api/v2/reports`.
-4. When a route first records a model review, pass the signed-in account's reference to `reviewChange` and `requestPromotion`.
+3. When a route first records a model review, pass the signed-in account's reference to `reviewChange` and `requestPromotion`.
