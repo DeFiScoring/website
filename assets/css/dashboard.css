@@ -961,6 +961,24 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-provenance__meta { white-space: normal; }
 }
 
+/* ---- Audit pages ----------------------------------------------------------
+   _layouts/audit.html (one report) and audits/index.html (the directory). */
+
+/* The labels are whole questions and a report URL has no spaces, so both
+   columns may shrink and a URL may break anywhere. */
+.defi-audit__facts {
+  display: grid;
+  grid-template-columns: minmax(0, max(14rem, 30%)) minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 0 0 8px;
+}
+.defi-audit__facts dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .defi-audit__facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .defi-audit__facts dt { font-weight: 600; margin-top: 10px; }
+  .defi-audit__facts dt:first-of-type { margin-top: 0; }
+}
+
 /* ---- API key panel (dashboard/settings) ----------------------------------- */
 
 .ds-keys {
