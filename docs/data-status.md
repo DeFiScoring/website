@@ -223,7 +223,8 @@ Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`
 ## A stored score that cannot be read
 
 The badge, the share card and the share page do not compute anything: they
-read the latest stored wallet row. That read has four outcomes, and they are
+read the latest stored wallet row. (A badge or shared card leads on to the
+public score page, which asks `GET /api/wallet-score` for a current one.) That read has four outcomes, and they are
 kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 
 | read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |

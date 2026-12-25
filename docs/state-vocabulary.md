@@ -107,6 +107,24 @@ for it, and they never share a word (`SOURCES` in `assets/js/score-bands.js`):
 
 When a page does not know whether the read worked, the second one applies.
 
+### The public score of any address
+
+`/dashboard/score/?wallet=0x…` (`assets/js/score-lookup.js`) shows a stranger's
+score to a reader who may have no account, so it says less than the reader's own
+page. A pillar has its value, weight and state, and a pillar that is a reading
+says "Read from live data." instead of the engine's sentence, which quotes
+balances, positions and health factors. When there is no score to show:
+
+| What happened | What the page says | Try again |
+|---|---|---|
+| no transaction, balance, position or vote found | no score yet, no on-chain activity was found | no |
+| no source answered | score unavailable, not a zero | yes |
+| more than 30 reads a minute from one network, or 10 for one address | too many checks, try again in a minute | yes |
+| the service failed or could not be reached | could not be read just now; says nothing about the wallet | yes |
+| a price feed has stopped | current scores are paused, and since when | no |
+| the address is refused | we cannot show a score for this address | no |
+| not an address | next to the field, and nothing is requested | |
+
 ## API
 
 ```js

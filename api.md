@@ -26,7 +26,8 @@ Every request shown in a `http` block on this page, and the response beneath it,
 ## 2. Authentication
 
 **No key is required to read a score.** `GET /api/wallet-score` is public and
-stays that way, under a shared per-IP rate limit.
+stays that way, under a shared per-IP rate limit. To look at one address in a
+browser instead, use the [public score page](/dashboard/score/?wallet=).
 
 A key changes *which budget you spend*, not what you can reach. Present one and
 your requests are metered against your plan's own daily quota instead of the

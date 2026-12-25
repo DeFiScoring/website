@@ -76,7 +76,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/rwa-asset-score/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/rwa-chatbot/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/scanner/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
-| `/dashboard/score/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
+| `/dashboard/score/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring; for any address (`?wallet=0x…`, no sign-in): home page, wallet dialog, badge, shared card, subject search |
 | `/dashboard/settings/` | dashboard | not in the access map | account | sidebar, Account |
 | `/dashboard/states-gallery/` | none | not in the access map | none | none: design review page, noindex |
 | `/dashboard/stress-lab/` | dashboard | not in the access map | portfolio | sidebar, Risk Tools (hidden until `stress_lab`) |
