@@ -56,6 +56,10 @@ async function world() {
   for (const c of cols) if (c.nn && c.d === null && !(c.name in rule)) rule[c.name] = c.type === "TEXT" ? "{}" : 1;
   run(`INSERT INTO subject_alert_rules (${Object.keys(rule).join()}) VALUES (${Object.keys(rule).map(() => "?").join()})`, ...Object.values(rule));
   run("INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, " + needed(db, "portfolio_lookthrough_runs").cols + ") VALUES ('ltr_a', ?, " + needed(db, "portfolio_lookthrough_runs").marks + ")", ID.portfolio, ...needed(db, "portfolio_lookthrough_runs").values);
+  ids.event = "sae_a";
+  if (db.db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'subject_alert_events'").get()) {
+    run("INSERT INTO subject_alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'fired', ?, ?, ?)", ids.event, ids.rule, NOW - DAY, JSON.stringify({ id: ids.event, type: "fired", at: NOW - DAY, note: SECRET }), NOW - DAY);
+  }
   ids.scenario = "scn_" + "a".repeat(32);
   run("INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at) VALUES (?, 'usr_a', ?, 'ltr_a', '1', ?, 1)", ids.scenario, ID.portfolio, JSON.stringify({ note: SECRET }));
   const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name).filter((t) => t !== "sessions");
@@ -91,6 +95,8 @@ const ROWS = {
   [`DELETE ${L}/{list_id}/items/{asset_id}`]: { p: { list_id: "list", asset_id: "asset" }, own: [200, 204, 404] },
   "GET /api/v1/alerts/metrics": { q: "?subject_type=asset" }, [`GET ${R}`]: {}, [`POST ${R}`]: { body: RULE, own: [201, 400, 503], refuses: true }, [`POST ${R}/dry-run`]: { body: RULE, own: [200, 400, 422, 503] },
   [`PUT ${R}/{id}`]: { p: { id: "rule" }, body: { status: "paused" }, h: { "if-match": "1" }, own: [200, 400] }, [`DELETE ${R}/{id}`]: { p: { id: "rule" }, h: { "if-match": "1" } },
+  // The next two arrive with migrations 0071 and 0075 (#1476); `later` rows are used once their route is declared.
+  "GET /api/v1/alerts/events": { later: true }, "POST /api/v1/alerts/events/{id}/acknowledge": { later: true, p: { id: "event" }, body: {} },
   "GET /api/v1/alerts/preferences": {}, "PUT /api/v1/alerts/preferences": { body: { timezone: "UTC" }, h: { "if-match": "0" }, own: [200, 400] },
   [`GET ${V}`]: {}, [`POST ${V}`]: { body: { kind: "watchlist", name: "New", params: {}, pin_mode: "live" } },
   [`PATCH ${V}/{id}`]: { p: { id: "view" }, body: { name: "Mine now" } }, [`DELETE ${V}/{id}`]: { p: { id: "view" } }, [`GET ${V}/{id}/changes`]: { p: { id: "view" }, own: [200, 409, 422, 503] },
@@ -100,8 +106,9 @@ const ROWS = {
   [`POST ${X}/{id}/verify`]: { p: { id: "report" }, body: {}, own: [200, 409, 422, 503] },
 };
 const declared = [...ACCOUNT_RISK_ROUTES, ...SAVED_VIEW_ROUTES, ...PORTFOLIO_RISK_ROUTES, ...PORTFOLIO_ROUTES, ...REPORT_RECORD_ROUTES].map((r) => `${r.method} ${r.path}`);
-check("every declared private route has a row, and every row a route", declared.every((r) => ROWS[r]) && Object.keys(ROWS).every((r) => declared.includes(r)),
-  [declared.filter((r) => !ROWS[r]), Object.keys(ROWS).filter((r) => !declared.includes(r))]);
+check("every declared private route has a row, and every row a route", declared.every((r) => ROWS[r]) && Object.keys(ROWS).every((r) => declared.includes(r) || ROWS[r].later),
+  [declared.filter((r) => !ROWS[r]), Object.keys(ROWS).filter((r) => !declared.includes(r) && !ROWS[r].later)]);
+for (const r of Object.keys(ROWS)) if (!declared.includes(r)) delete ROWS[r];
 check("only routes meant for everyone are left out of the refusals", Object.entries(ROWS).filter(([, r]) => r.public).map(([k]) => k).join() === "GET /api/v1/scenarios/templates,GET /api/v1/reports/verify");
 
 const at = (route, row, ids) => {
@@ -112,7 +119,7 @@ const at = (route, row, ids) => {
 const w = await world(), start = w.digest();
 const nobody = { "no cookie": undefined, "a forged cookie": signSessionToken("ses_a", "another-key"), "an expired session": signSessionToken("ses_old", KEY), "a session that was signed out": signSessionToken("ses_gone", KEY), "a suspended account": signSessionToken("ses_s", KEY) };
 const b = signSessionToken("ses_b", KEY);
-const never = { ...w.ids, portfolio: rid("prt", "z"), report: rid("rpt", "z"), run: "run_z", list: w.ids.list.slice(0, -4) + "zzzz", view: rid("vw", "z"), rule: rid("sar", "z"), scenario: "scn_" + "f".repeat(32) };
+const never = { ...w.ids, portfolio: rid("prt", "z"), report: rid("rpt", "z"), run: "run_z", list: w.ids.list.slice(0, -4) + "zzzz", view: rid("vw", "z"), rule: rid("sar", "z"), event: "sae_z", scenario: "scn_" + "f".repeat(32) };
 let cells = 0;
 for (const [route, row] of Object.entries(ROWS)) {
   if (row.public) continue;
