@@ -176,6 +176,39 @@ const POOL = { x: "100", y: "9000", fee: "0" };
   check(`800 random histories give the reference's outcome, balances and deficit (${Object.entries(seen).map(([k, n]) => `${n} ${k}`).join(", ")})`, !bad && ["executed", "ineligible", "duplicate", "conflicting_event"].every((k) => seen[k] > 50), bad ?? seen);
 }
 
+{
+  // Overlapping requests on one debt.
+  const bad = (fn, name) => { try { fn(); return false; } catch (e) { return e instanceof RangeError && e.message.includes(name); } };
+  const rule = { version: "v", close_factor: "0.5", liquidation_threshold: "0.8", bonus: "0.05", treasury_share_of_bonus: "0" };
+  const ask = (C, ...xs) => report(openJournal({ collateral: C, debt: "100", price: "1" }, rule), { requested: xs.map((repay, i) => ({ id: "r" + i, repay })) }).unsettled_repay;
+  const three = ask("110", "50", "50", "50"), fits = ask("110", "20", "30"), over = ask("110", "20", "31"), thin = ask("63", "50", "20");
+  check("three requests of 50 on a debt of 100 are never 150: the figure is withheld, with bounds", three.value === null && three.withheld === "competing_requests" && is(three.requested, "150") && is(three.at_least, "50") && is(three.at_most, "100"), three);
+  check("requests that fit in one repayment still add up; one unit more and they compete", is(fits.value, "50") && !("at_most" in fits) && over.value === null && is(over.at_least, "31") && is(over.at_most, "51"), [fits, over]);
+  check("too little collateral lowers the upper bound: 63 / 1.05 = 60", is(thin.at_most, "60") && is(thin.at_least, "50"), thin);
+  const pool = (p, o = {}) => () => evaluateSale({ pool: { x: "100", y: "100", ...p }, amount: "10", repay: "1", ...o });
+  check("a pool that cannot exist is refused, and the ends of the fee range hold", [{ x: "0" }, { x: "-5" }, { y: "-1" }, { y: "0" }].every((p) => bad(pool(p), "reserve")) && [{ fee: "2" }, { fee: "1" }, { fee: "-1" }].every((p) => bad(pool(p), "fee")) && pool({ fee: "0" })().executed === true);
+  check("so is a sale of a negative amount or repayment", bad(pool({}, { amount: "-10" }), "amount") && bad(pool({}, { repay: "-50" }), "repay"));
+  const j = openJournal({ collateral: "110", debt: "100", price: "1" }, rule), sale = { executed: true, amount: "52.5", proceeds: Q.of("60") };
+  check("a journaled sale cannot carry a negative cost or proceeds", bad(() => applyLiquidation(j, { id: "a", repay: "50" }, { sale: { ...sale, gas: "-5" } }), "gas") && bad(() => applyLiquidation(j, { id: "a", repay: "50" }, { sale: { ...sale, swap_fee: "-1" } }), "swap_fee") && bad(() => applyLiquidation(j, { id: "a", repay: "50" }, { sale: { ...sale, proceeds: Q.of("-60") } }), "proceeds"));
+
+  // Every order of the requests, executed for real, stays inside the bounds.
+  let seed = 226, wrong = null, competing = 0, reached = 0; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const orders = (xs) => (xs.length < 2 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])));
+  for (let run = 0; run < 600 && !wrong; run++) {
+    const r = { version: "v", close_factor: `${1 + rnd(10)}/10`, liquidation_threshold: `${50 + rnd(50)}/100`, bonus: `${rnd(20)}/100`, treasury_share_of_bonus: "0" };
+    const start = openJournal({ collateral: String(20 + rnd(100)), debt: String(20 + rnd(100)), price: "1" }, r);
+    const events = Array.from({ length: 2 + rnd(3) }, (_, i) => ({ id: "e" + i, repay: String(1 + rnd(60)) }));
+    const u = report(start, { requested: events }).unsettled_repay;
+    // An order counts the events that could have run first; the figure is about those.
+    const can = events.filter((e) => applyLiquidation(start, e).outcome === "executed");
+    if (!can.length) { if (!is(u.value, "0")) wrong = { run, u }; continue; }
+    const done = orders(can).map((o) => o.reduce((s, e) => { const x = applyLiquidation(s.j, e); return x.outcome === "executed" ? { j: x.journal, sum: s.sum.add(e.repay) } : s; }, { j: start, sum: Q.of(0) }).sum);
+    const best = done.reduce((a, x) => a.max(x));
+    if (u.value === null) { competing++; if (best.cmp(u.at_most) === 0) reached++; if (best.cmp(u.at_least) < 0 || best.cmp(u.at_most) > 0 || u.at_most.cmp(start.position.debt) > 0) wrong = { run, best: String(best), u }; }
+    else if (best.cmp(u.value) > 0) wrong = { run, best: String(best), u };
+  }
+  check(`over random books, what the best order repays lies inside the bounds (${competing} competing, ${reached} reach the top)`, !wrong && competing > 100 && reached > 0, wrong);
+}
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -20,4 +20,6 @@ A threshold crossing is not an execution; this kernel keeps the steps apart.
 - `openJournal` refuses terms no market can have, by name: a close factor or liquidation threshold outside 0 to 1, a negative bonus, a treasury share outside 0 to 1, or a negative position. Before, a close factor above 1 could take the debt below zero.
 - An applied event id with another amount gives `conflicting_event`. Before, it read as a harmless `duplicate`. An event without an id is refused.
 - `report` lists an id requested with two amounts in `unsettled_repay.conflicting_ids` and counts neither. Before, the last one listed counted.
+- Requests that together exceed `eligible_repay` compete for the same debt and collateral. `unsettled_repay` is then withheld (`competing_requests`), with `requested` and the bounds `at_least` (the largest single request) and `at_most` (never more than the debt, or than the collateral can cover). Before, three requests of 50 against a debt of 100 were reported as 150.
+- A pool with a reserve of zero or less, or a fee outside 0 to 1, is refused. So are a negative sale amount, repayment, proceeds or venue fee. Before, a negative reserve or fee could make a sale look profitable.
 - A negative gas cost is refused. At a price of zero an event is `ineligible` with `price_zero`.

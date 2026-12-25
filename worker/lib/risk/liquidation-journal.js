@@ -88,9 +88,9 @@ export function openJournal(position, rule) {
   checkTerms(position, rule);
   return { version: LIQUIDATION_JOURNAL_VERSION, rule: { ...rule }, position: norm(position), applied: [], entries: [], settlements: [] };
 }
+const within = (name, v, ok) => { if (!ok(q(v))) throw new RangeError(`${name} is out of range`); };
 /** Terms no market can have are refused by name: a close factor above 1 would repay more than is owed. */
 function checkTerms(position, rule) {
-  const within = (name, v, ok) => { if (!ok(q(v))) throw new RangeError(`${name} is out of range`); };
   for (const k of ["collateral", "debt", "price"]) within(k, position[k], (x) => x.cmp(0) >= 0);
   if (!rule?.version) return; // reported as rule_version_missing; none of its terms is used
   for (const k of ["close_factor", "liquidation_threshold"]) within(k, rule[k], (x) => x.cmp(0) > 0 && x.cmp(1) <= 0);
@@ -151,6 +151,7 @@ export function applyLiquidation(journal, event, { sale } = {}) {
   // event's, and proceeds = repay + gas + liquidator profit, exactly (#762).
   let settlement = null;
   if (sale) {
+    for (const k of ["proceeds", "gas", "swap_fee"]) within(`sale ${k}`, sale[k] ?? 0, (v) => v.cmp(0) >= 0);
     const amount = q(sale.amount), repay = q(sale.repay ?? event.repay), gas = q(sale.gas ?? "0");
     const profit = sale.proceeds.sub(repay).sub(gas);
     const mismatch = amount.cmp(s.liquidator) !== 0 ? "sale_amount_not_seized_amount" : repay.cmp(s.repay) !== 0 ? "sale_repay_not_event_repay" : null;
@@ -185,9 +186,12 @@ export function applyLiquidation(journal, event, { sale } = {}) {
 
 /* ---------- toy venue (fixture only) ---------- */
 
-/** Constant-product pool { x (collateral), y (debt units), fee } — not an admitted deployment. */
+/** Constant-product pool { x (collateral), y (debt units), fee } — not an admitted deployment. Reserves above zero, a fee below 1. */
 export function swapExactIn(pool, amountIn) {
   const a = q(amountIn), fee = q(pool.fee ?? 0);
+  within("pool reserve", pool.x, (v) => v.cmp(0) > 0); within("pool reserve", pool.y, (v) => v.cmp(0) > 0);
+  within("pool fee", fee, (v) => v.cmp(0) >= 0 && v.cmp(1) < 0);
+  within("amount", a, (v) => v.cmp(0) >= 0);
   const inAfterFee = a.mul(q(1).sub(fee));
   const out = q(pool.y).mul(inAfterFee).div(q(pool.x).add(inAfterFee));
   return { out, pool: { ...pool, x: q(pool.x).add(a), y: q(pool.y).sub(out), fee: pool.fee ?? "0" } };
@@ -200,7 +204,7 @@ export function swapExactIn(pool, amountIn) {
  */
 export function evaluateSale({ pool, amount, repay, gas = "0", policy = "positive_profit" }) {
   if (!pool || pool.x == null || pool.y == null) return { executed: false, feasible: null, reason: "depth_missing", pool };
-  if (q(gas).cmp(0) < 0) throw new RangeError("gas is out of range");
+  within("gas", gas, (v) => v.cmp(0) >= 0); within("repay", repay, (v) => v.cmp(0) >= 0);
   const s = swapExactIn(pool, amount);
   const profit = s.out.sub(repay).sub(gas);
   const feasible = policy === "positive_profit" ? profit.cmp(0) > 0 : s.out.cmp(repay) >= 0;
@@ -219,7 +223,9 @@ export function evaluateSale({ pool, amount, repay, gas = "0", policy = "positiv
  *   eligible_repay    the largest single repayment eligibility() accepts now: close factor × debt,
  *                     or less when the collateral cannot cover the seizure; 0 unless HF < 1
  *   executed_repay    sum of executed repayments in the journal
- *   unsettled_repay   requested repayments that are eligible now and were not executed, each id once
+ *   unsettled_repay   requested repayments that are eligible now and were not executed, each id once. Requests that
+ *                     together exceed the largest single repayment compete for one debt and one collateral, and an
+ *                     earlier one can end the next one's eligibility: then only bounds are given (competing_requests)
  *   live_debt         debt still owed
  *   recognized_deficit max(0, live debt − collateral value): only a loss the journal can prove
  *   verified_coverage collateral value / live debt, from the journal's own price
@@ -236,16 +242,20 @@ export function report(journal, { requested = [], depth_available = true } = {})
   const first = new Map(), conflicting = new Set();
   for (const r of requested) { if (!first.has(r.id)) first.set(r.id, r); else if (q(first.get(r.id).repay).cmp(r.repay) !== 0) conflicting.add(r.id); }
   const waiting = [...first.values()].filter((r) => !journal.applied.includes(r.id) && !conflicting.has(r.id));
-  const unsettled = !rv ? q(0) : waiting.filter((r) => eligibility(pos, journal.rule, r.repay).eligible).reduce((a, r) => a.add(r.repay), q(0));
+  const open = !rv ? [] : waiting.filter((r) => eligibility(pos, journal.rule, r.repay).eligible).map((r) => q(r.repay));
+  const asked = open.reduce((a, x) => a.add(x), q(0));
   const mostSeizable = rv ? collValue.div(q(1).add(journal.rule.bonus)) : q(0);
+  const largest = rv && hf && hf.cmp(1) < 0 ? pos.debt.mul(journal.rule.close_factor).min(mostSeizable) : q(0);
+  const unsettled = asked.cmp(largest) <= 0 ? { value: asked }
+    : { ...withheld("competing_requests"), requested: asked, at_least: open.reduce((a, x) => a.max(x), q(0)), at_most: asked.min(pos.debt).min(mostSeizable) };
   return {
     version: LIQUIDATION_JOURNAL_VERSION,
     rule_version: rv ?? null,
     input_hash: inputHash(journal),
-    eligible_repay: !rv ? withheld("rule_version_missing") : hf && hf.cmp(1) < 0 ? { value: pos.debt.mul(journal.rule.close_factor).min(mostSeizable) } : { value: q(0) },
+    eligible_repay: !rv ? withheld("rule_version_missing") : { value: largest },
     feasible: depth_available ? { value: true } : withheld("depth_missing"),
     executed_repay: { value: executed },
-    unsettled_repay: !rv ? withheld("rule_version_missing") : { value: unsettled, ...(conflicting.size ? { conflicting_ids: [...conflicting].sort() } : {}) },
+    unsettled_repay: !rv ? withheld("rule_version_missing") : { ...unsettled, ...(conflicting.size ? { conflicting_ids: [...conflicting].sort() } : {}) },
     live_debt: { value: pos.debt },
     recognized_deficit: { value: pos.debt.sub(collValue).max(0) },
     verified_coverage: pos.debt.isZero() ? withheld("no_debt") : { value: collValue.div(pos.debt) },
