@@ -15,6 +15,7 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { cmp, isDecimal, mul } from './decimal.js';
 
 export const MODEL_MONITORING_VERSION = '1';
 
@@ -232,14 +233,14 @@ function labelCounts(items) {
   return c;
 }
 
-/** Kolmogorov–Smirnov two-sample statistic, exact: max |c1·n2 − c2·n1| / (n1·n2). Parameter-free. */
+/** Kolmogorov–Smirnov two-sample statistic of decimal strings, exact: max |c1·n2 − c2·n1| / (n1·n2). Parameter-free. */
 function ksExact(a, b) {
-  const xs = [...new Set([...a, ...b])].sort((x, y) => x - y);
-  const sa = [...a].sort((x, y) => x - y), sb = [...b].sort((x, y) => x - y);
+  const xs = [...a, ...b].sort(cmp);
+  const sa = [...a].sort(cmp), sb = [...b].sort(cmp);
   let i = 0, j = 0, best = 0;
   for (const x of xs) {
-    while (i < sa.length && sa[i] <= x) i++;
-    while (j < sb.length && sb[j] <= x) j++;
+    while (i < sa.length && cmp(sa[i], x) <= 0) i++;
+    while (j < sb.length && cmp(sb[j], x) <= 0) j++;
     best = Math.max(best, Math.abs(i * sb.length - j * sa.length));
   }
   return ratio(best, sa.length * sb.length);
@@ -258,6 +259,8 @@ function ksExact(a, b) {
  *     evaluations whose status is stale or conflicting;
  *   - feature_shift:<key>: KS statistic between the feature's values in the
  *     reference window recorded at promotion and those linked to this snapshot.
+ *     The reference is what was known when the window closed: a later correction
+ *     does not change it.
  * The window string names what was compared.
  */
 export async function computeIndicators(db, { snapshot_id, version_id, previous_snapshot_id = null, reference_window = null, feature_keys = [] }) {
@@ -317,7 +320,7 @@ export async function computeIndicators(db, { snapshot_id, version_id, previous_
   // feature distribution shift against the reference window recorded at promotion
   for (const key of feature_keys) {
     const window = reference_window ? `${day(reference_window.from)}..${day(reference_window.to)}|${nowWindow}` : `none|${nowWindow}`;
-    const current = linked.filter((f) => f.feature_key === key && f.value_text != null).map((f) => Number(f.value_text));
+    const current = linked.filter((f) => f.feature_key === key && f.value_text != null).map((f) => f.value_text);
     let reference = [];
     if (reference_window) {
       const subjects = cur.map((i) => [i.subject_type, i.subject_id]);
@@ -325,24 +328,20 @@ export async function computeIndicators(db, { snapshot_id, version_id, previous_
         const { results } = await db.prepare(
           `SELECT value_text FROM features WHERE subject_type = ? AND subject_id = ? AND feature_key = ? AND value_text IS NOT NULL
              AND computed_at >= ? AND computed_at <= ?
-             AND feature_id NOT IN (SELECT supersedes_id FROM features WHERE supersedes_id IS NOT NULL) ORDER BY computed_at`,
-        ).bind(t, id, key, reference_window.from, reference_window.to).all();
-        reference.push(...results.map((r) => Number(r.value_text)));
+             AND feature_id NOT IN (SELECT supersedes_id FROM features WHERE supersedes_id IS NOT NULL AND computed_at <= ?) ORDER BY computed_at`,
+        ).bind(t, id, key, reference_window.from, reference_window.to, reference_window.to).all();
+        reference.push(...results.map((r) => r.value_text));
       }
     }
-    const r = reference.length && current.length ? ksExact(reference, current) : ratio(0, 0);
-    push(`feature_shift:${key}`, window, r, { reference_n: reference.length, current_n: current.length, ...(reference_window ? {} : { reason: 'no_reference_window' }) });
+    const comparable = [...reference, ...current].every(isDecimal);
+    const r = comparable && reference.length && current.length ? ksExact(reference, current) : ratio(0, 0);
+    push(`feature_shift:${key}`, window, r, { reference_n: reference.length, current_n: current.length, ...(!reference_window ? { reason: 'no_reference_window' } : comparable ? {} : { reason: 'value_not_decimal' }) });
   }
   return out;
 }
 
-/** Parse an exact decimal string to a fraction. */
-function decimalFraction(s) {
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(String(s));
-  if (!m) return null;
-  const frac = m[2] || '';
-  return { num: Number(m[1] + frac), den: 10 ** frac.length };
-}
+/** A limit as an exact decimal string of zero or more, or null. */
+const limitText = (l) => { const s = String(l); return isDecimal(s) && !s.startsWith('-') ? s : null; };
 
 /**
  * Status of each indicator against its limit. limits: { <indicator>: PENDING | { max | min, source } }.
@@ -357,10 +356,9 @@ export function evaluateIndicators(indicators, limits = {}) {
     if (ind.value === null) status = 'insufficient_history';
     else if (!lim || (lim.value === null && lim.pending) || problems.length) status = 'limit_not_set';
     else {
-      const bound = decimalFraction(lim.max ?? lim.min);
-      const over = ind.numerator * bound.den > bound.num * ind.denominator;
-      const under = ind.numerator * bound.den < bound.num * ind.denominator;
-      status = (lim.max != null ? over : under) ? 'breached' : 'within_limits';
+      // value against limit without rounding: numerator against limit × denominator
+      const side = cmp(String(ind.numerator), mul(limitText(lim.max ?? lim.min), String(ind.denominator)));
+      status = (lim.max != null ? side > 0 : side < 0) ? 'breached' : 'within_limits';
     }
     const limit_text = status === 'limit_not_set' || !lim || lim.value === null ? null : (lim.max != null ? `max ${lim.max}` : `min ${lim.min}`);
     return { ...ind, status, status_text: INDICATOR_STATUS[status], limit_text, limit_source: limit_text ? lim.source : null, limit_problems: problems };
@@ -371,7 +369,7 @@ function measuredLimitProblems(l) {
   if (l.value === null && l.pending === PENDING.pending) return [];
   const p = [];
   if ((l.max == null) === (l.min == null)) p.push('limit_needs_exactly_one_of_max_min');
-  else if (!decimalFraction(l.max ?? l.min)) p.push('limit_not_a_decimal');
+  else if (!limitText(l.max ?? l.min)) p.push('limit_not_a_decimal');
   if (typeof l.source !== 'string' || !l.source.trim()) p.push('limit_without_source');
   return p;
 }

@@ -47,7 +47,7 @@ Indicators are computed at each publication from stored rows only (`risk_snapsho
 | `abstention_rate:<reason>` | Non-rated items whose first reason is `<reason>` ÷ items. | `current` |
 | `coverage` | Rated items ÷ items. | `current` |
 | `stale_or_conflicting_input_share` | Features linked to the snapshot's evaluations with status `stale` or `conflicting` ÷ linked features. | `current` |
-| `feature_shift:<key>` | Two-sample Kolmogorov–Smirnov statistic between the feature's values in the reference window and those linked to this snapshot. It takes no parameters. | `from..to|current` |
+| `feature_shift:<key>` | Two-sample Kolmogorov–Smirnov statistic between the feature's values in the reference window and those linked to this snapshot. It takes no parameters. The reference is what was known when the window closed: a later correction does not change it. | `from..to|current` |
 
 ### States
 
@@ -62,7 +62,7 @@ There is no "pass" state.
 
 ### Limits
 
-Every limit is to be set after baseline measurement. A limit is `{ max | min, source }`, and the owner records it after measurement. The values in `test/model-monitoring.mjs` are fixture values only, labelled as such.
+Every limit is to be set after baseline measurement. A limit is `{ max | min, source }`, and the owner records it after measurement. A value is compared with its limit exactly, without rounding; a value equal to the limit is within it. The values in `test/model-monitoring.mjs` are fixture values only, labelled as such.
 
 ### Breach behaviour
 
