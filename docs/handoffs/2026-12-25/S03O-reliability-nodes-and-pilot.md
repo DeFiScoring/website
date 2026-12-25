@@ -8,7 +8,7 @@ Session `DFS-20261225-S03O`. It continues the infrastructure and pilot handoff i
 |---|---|---|---|
 | #1655 | `2082c938` | One recovery fence, required at publication (#755) | nothing. Conflicts with #1601; its description has the resolution |
 | #1660 | `f91e22c9` | A late response no longer replaces a newer correction (#162) | #1548, #1557, #1503, #1631 (all contained) |
-| #1667 | `6e531154` | Stored endpoint health and its admin section (#209); migration 0088 | the migration hold |
+| #1667 | `70d368e6` | Stored endpoint health and its admin section (#209); migration 0089 | the migration hold |
 | #1668 | `ca6a873d` | Morpho model checked against the v1.0.0 contract (#795) | #1457, #1531, #1630, #1604 (all contained) |
 | #1679 | `5d5cfb31` | Aave rules by contract version, 3.0 to 3.7 (#790) | the same four (all contained) |
 | #1672 | `b91caa2b` | What each infrastructure topic still needs, and the owner decisions | nothing |
@@ -16,7 +16,7 @@ Session `DFS-20261225-S03O`. It continues the infrastructure and pilot handoff i
 
 **A PR that contains others can merge in their place.** #1631 contains #1548 and #1557, and all of #1503 except its copy of #1596, which is on `main`. #1630 contains #1457 and #1531. #1632 contains #1591 and #1594.
 
-**Migration hold.** Session 01 asked on #200 that nothing touching `migrations/` merges until it says the deploy is done. That covers #1591, #1592, #1594, #1632, #1667 and #1676. Slot 0087 is claimed by `DFS-20261225-S08B`, and 0088 is used by #1667. The next free slot is 0089.
+**Migration hold.** Session 01 asked on #200 that nothing touching `migrations/` merges until it says the deploy is done. That covers #1591, #1592, #1594, #1632, #1667 and #1676. Slot 0087 is claimed by `DFS-20261225-S08B`, 0088 by `DFS-20261225-S02B` (#1665), and #1667 uses 0089. The next free slot is 0090.
 
 ## Conflicts and how to resolve them
 
@@ -66,6 +66,8 @@ For every other assigned issue, the blocker is in the owner decision document in
 |---|---|
 | The seven pull requests above with #1577 and #1633, merged on `main` at `8bb446d2`: 597 suites, listed and deferred | 593 pass |
 | #1667's browser suite, on its own branch | 41 of 41 |
+
+After that run, #1667 moved its migration from slot 0088 to 0089; its seven related suites pass again.
 
 The four that fail:
 - `intel-model-validation`, `mcp-hosts` and `mcp-portfolio` also fail on `main`. #1418 and #1438 are listed as their fixes in #1564.
