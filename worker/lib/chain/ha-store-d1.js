@@ -12,7 +12,8 @@
  *   await co.startDrain("a1", { reason: "os-update" });
  *   await durable.commit(store);                      // one atomic batch per action
  *
- * Nothing in the Worker constructs this store yet.
+ * Nothing in the Worker constructs this store yet. Times are unix seconds, as in
+ * the controller; a `clock` given to either must use the same unit.
  *
  * Commit semantics
  *   - Only what is committed survives. A controller restarted from D1 never
@@ -52,7 +53,7 @@ function randomId() {
 
 const drainSig = (d) => (d ? [d.state, d.reason, d.requested, d.forced ? 1 : 0].join("|") : null);
 
-export function createD1HaStore(db, chainId, { clock = () => Date.now(), newId = randomId } = {}) {
+export function createD1HaStore(db, chainId, { clock = () => Math.floor(Date.now() / 1000), newId = randomId } = {}) {
   if (!db || typeof db.prepare !== "function") throw new HaStoreError("db_required");
   if (typeof chainId !== "string" || !chainId) throw new HaStoreError("chain_id_required");
   let version = 0;
@@ -102,6 +103,7 @@ export function createD1HaStore(db, chainId, { clock = () => Date.now(), newId =
       if (fields.length) throw new HaStoreError("unknown_field", { fields });
       for (const [id, d] of Object.entries(drains)) {
         if (!DRAIN_STATES.includes(d?.state)) throw new HaStoreError("invalid_drain", { instance: id, state: d?.state });
+        if (typeof d.reason !== "string" || !d.reason || !Number.isSafeInteger(d.requested)) throw new HaStoreError("invalid_drain", { instance: id, fields: ["reason", "requested"] });
       }
       const now = clock();
       const commitId = newId();

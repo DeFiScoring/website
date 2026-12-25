@@ -102,6 +102,9 @@ export const SEED_STAGES = [
   // Evidence, model, ranking and coverage tables (0019-0045), so 0067's guards
   // are created over existing rows (#251).
   { after: 45, file: "populated-0045.sql" },
+  // Replica controller state (0083), so 0086's guards are created over
+  // existing rows (#259).
+  { after: 83, file: "populated-0083.sql" },
 ];
 
 // Reviewed transformations (#594): the only value changes a post-baseline

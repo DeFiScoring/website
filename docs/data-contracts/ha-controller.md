@@ -111,6 +111,11 @@ await durable.commit(store);            // one atomic batch per action
 - **Database guards:** the epoch and the session sequence never decrease, and
   the row cannot be deleted or replaced to reset them; a cancelled or complete
   drain only reopens as `draining`; history cannot be updated, deleted or replaced.
+  Migration 0086 adds that a route keeps its chain id, and that a drain cannot be
+  removed or renamed.
+- **A drain needs a reason** (`drain_reason_required`), and its spares are checked
+  again after the network reads, so drains asked for together cannot take the last one.
+- **Times** are unix seconds in the controller and in the store.
 - **Refused before writing:** an unknown store key (`unknown_key`) or field
   (`unknown_field`), an invalid drain state (`invalid_drain`), and a store that
   lost a drain record (`drain_removed`).

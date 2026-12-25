@@ -122,7 +122,10 @@ read-only and offline. It fails (exit 1) when:
   them name the same environment;
 - a reconcile is `blocked` (for example a retired credential still active);
 - a desired migration level has no file in `migrations/`;
-- a file is unreadable JSON or has neither suffix.
+- a file is unreadable JSON, is not an object (`null` included), writes one key
+  twice, or has neither suffix;
+- a credential, target or binding is listed twice, in either manifest;
+- the directory has no desired manifest.
 
 `drifted` and `awaiting_binding` are reported and do not fail, because an
 unbound environment is the normal state until the owner provisions it.

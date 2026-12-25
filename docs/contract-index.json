@@ -621,6 +621,14 @@
    "owner_issue": 214,
    "note": "claimed by DFS-20261224-S08V on #200 (issuecomment-8067647961); endpoint_notices: delivery state of operator notices for the automatic guard; additive, nothing in the Worker writes it yet",
    "sha256": "292ddf68b7db7b7ce824f14ec2f5065b7bb0aaf5c0973a679ccad460714d0f41"
+  },
+  {
+   "slot": "0086",
+   "file": "0086_ha_controller_guards.sql",
+   "status": "main",
+   "owner_issue": 259,
+   "note": "claimed by DFS-20261225-S03 on #200; triggers only, needs 0083: a route keeps its chain id, and a drain cannot be removed, renamed or given another ending",
+   "sha256": "12f83fecdf07d227a6830ec33c4f59fbd85ad2ed1e7a83666552474104ad6698"
   }
  ],
  "tables": [

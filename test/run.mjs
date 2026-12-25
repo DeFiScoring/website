@@ -199,6 +199,7 @@ const SUITES = [
   ["node-ha", "offline HA replay timelines for external node connectors against the reference oracle (#259)"],
   ["failover-rehearsal", "offline failover rehearsal on simulated nodes: disconnect mid-run, managed fallback with lineage, console stale marker, audited failback; #359 steps reported not run (#244)"],
   ["ha-controller", "live HA controller through the HA timelines, step by step against the executable specification (#259)"],
+  ["node-controller-guards", "node controller: drains, notices, manifests, dispatch gate; own D1, and local workerd (#259, #214, #257)", ["--workerd"]],
   ["node-manifest", "node control-plane manifest preflight and drift on sanitized fixtures (#257)"],
   ["control-plane-observe", "effective control-plane configuration observed from a Worker env and fed to the #337 validator (#257)"],
   ["node-restore-credentials", "credential revocation survives a non-production restore (#257, #210)"],

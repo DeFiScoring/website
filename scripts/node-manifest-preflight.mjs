@@ -39,6 +39,21 @@ export function migrationSlots(dir) {
   try { return fs.readdirSync(dir).map((f) => /^(\d{4})_.*\.sql$/.exec(f)?.[1]).filter(Boolean).sort(); } catch { return []; }
 }
 
+/** Whether an object in this JSON text names one key twice: the parser would keep the last and hide the first. */
+export function hasDuplicateKey(text) {
+  const open = [];
+  for (const [tok, , colon] of text.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|[{}[\]]/g)) {
+    if (tok === "{" || tok === "[") open.push(new Set());
+    else if (tok === "}" || tok === "]") open.pop();
+    else if (colon) {
+      const key = JSON.parse(tok.slice(0, tok.length - colon.length)), keys = open.at(-1);
+      if (keys?.has(key)) return true;
+      keys?.add(key);
+    }
+  }
+  return false;
+}
+
 /**
  * preflightDirs(dirs, { migrationsDir, strict }) → { ok, strict, manifests: [...], failures: [...] }
  * Pure apart from reading the files it is given.
@@ -52,7 +67,16 @@ export function preflightDirs(dirs, { migrationsDir = path.join(root, "migration
   for (const dir of dirs) {
     let files;
     try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort(); } catch { fail(dir, "directory_unreadable"); continue; }
-    const read = (f) => { try { return JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")); } catch { fail(path.join(dir, f), "invalid_json"); return null; } };
+    // A manifest is an object. Anything else, `null` included, fails: skipped, it would read as "nothing to check".
+    const read = (f) => {
+      const file = path.join(dir, f);
+      let m, text;
+      try { text = fs.readFileSync(file, "utf8"); m = JSON.parse(text); } catch { fail(file, "invalid_json"); return null; }
+      if (!m || typeof m !== "object" || Array.isArray(m)) { fail(file, "not_an_object"); return null; }
+      if (hasDuplicateKey(text)) { fail(file, "duplicate_json_key"); return null; }
+      return m;
+    };
+    if (!files.some((x) => x.endsWith(".desired.json"))) fail(dir, "no_desired_manifest");
     const desired = new Map();
     for (const f of files.filter((x) => x.endsWith(".desired.json"))) {
       const file = path.join(dir, f);

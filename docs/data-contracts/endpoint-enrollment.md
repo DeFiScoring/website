@@ -79,7 +79,10 @@ test reproduces that case.
 | No sender is configured | Unchanged; nothing is written | It waits |
 
 - A notice is claimed before it is sent, so overlapping runs send it once. `sent` and `failed` are final in the database.
-- `unresolvedNotices(db)` lists every quarantine whose notice is not confirmed as sent, with the reason.
+- Each notice is claimed at the moment it is sent. A run stops claiming after half a lease (`sending_lease_ms`), and a
+  send with no answer by then is `outcome_unknown`. So a slow sender cannot make another run write off notices that
+  were never tried.
+- `unresolvedNotices(db)` lists the quarantines whose notice is not confirmed as sent, newest first, with the reason.
 - The message holds registry ids, the cause, the former state and share, and the time. It holds no locator, and
   the sender's error text is not stored.
 - Not wired: no route or cron calls it. The recipient and the channel are an owner decision (#214).
