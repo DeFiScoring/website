@@ -1,4 +1,7 @@
 name: Attest production release
+# The title is how a run started by the outside scheduler is told from a manual
+# one in the run list (#573): HOURLY_TITLE in scripts/release-evidence.mjs.
+run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.hourly && 'Hourly attestation (outside scheduler)' || 'Attest production release' }}
 
 # Which commit is production serving? Checked on a schedule and on demand,
 # independent of any deploy run (#133), so a publish from outside this
@@ -33,7 +36,16 @@ name: Attest production release
 on:
   schedule:
     - cron: '23 * * * *'   # hourly, off the top of the hour
+  # GitHub starts only a few of the hourly runs above, so an outside scheduler
+  # starts one every hour with `hourly: true` (#573, owner decision 2026-12-24;
+  # docs/ops/runbook-hourly-attestation.md). Such a run counts as an hourly run
+  # and sends the completion ping. A manual run leaves the box unticked.
   workflow_dispatch:
+    inputs:
+      hourly:
+        description: "For the outside scheduler only: count this as the hourly run"
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["Deploy to Cloudflare"]
     types: [completed]
@@ -206,7 +218,7 @@ jobs:
       # Attest reports a mismatch, but only after evidence is written/uploaded.
       # The external service observes missed runs independently of GitHub.
       - name: External attestation heartbeat
-        if: ${{ !cancelled() && github.event_name == 'schedule' && steps.evidence-files.outcome == 'success' && steps.evidence-upload.outcome == 'success' }}
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main')) && steps.evidence-files.outcome == 'success' && steps.evidence-upload.outcome == 'success' }}
         env:
           ATTEST_HEARTBEAT_URL: ${{ secrets.ATTEST_HEARTBEAT_URL }}
         run: node scripts/attest-heartbeat.mjs

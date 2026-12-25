@@ -18,7 +18,7 @@ for R2.
 
 - **INT-019 (#1087) and INT-021 (#1089), the D1 schema.** Landed through
   #1143. The library takes the table list as an **argument**: each entry gives
-  `{ name, primary_key, references? }`. The rehearsal declares all 14 tables of
+  `{ name, primary_key, references? }`. The rehearsal declares all 30 tables of
   `tools/intel/infra/migrations/` and applies those migrations by default.
   `--schema-dir DIR` or the `INTEL_D1_MIGRATIONS_DIR` variable selects another
   directory, and the report's `schema` says which files ran.
@@ -30,7 +30,13 @@ for R2.
 - **INT-020 (#1088), the content-addressed R2 layout.** Landed through #1143.
   The snapshot works for any key and any number of buckets. The rehearsal uses:
   - three logical buckets: `quarantine`, `evidence` and `releases`;
-  - keys of the form `sha256/<digest>`.
+  - keys of the form `sha256/<digest>`, and `quarantine/sha256/<digest>` for a
+    batch stored through INT-016.
+
+  Each object's `customMetadata` and `httpMetadata` are saved and restored. A
+  quarantine read verifies that metadata, so manifest version 1, which dropped
+  it, restored quarantine objects that could not be read. The rehearsal reads
+  every restored batch back through the quarantine library.
 
   The same bytes can sit in two buckets.
 - **INT-001 (#1069), the architecture.** Session 01 has it. Identities and
@@ -49,7 +55,7 @@ for R2.
 bundle with these files:
 
 ```
-manifest.json                 canonical JSON, intel-backup-manifest/1, self-hashed
+manifest.json                 canonical JSON, intel-backup-manifest/2, self-hashed
 d1/<table>.jsonl              one canonical JSON row per line, sorted by primary key
 r2/objects/<sha256>           the bytes of every object, named by digest
 ```

@@ -37,9 +37,11 @@ const qualificationContract = await import("../contracts/qualification.v1.json",
 });
 /** INT-064 marks a policy the owner has approved `accepted` (tools/intel/qualify/gates.mjs). */
 export const policyAccepted = (contract) => contract?.schema === "intel.qualification.v1" && contract.status === "accepted";
-const qualificationActive = policyAccepted(qualificationContract?.default);
 
 export const DECISION_SCHEMA = "intel.promotion-decision/1";
+/** Qualification evidence counts only under an accepted contract, and only when it was assessed with that very contract. */
+export const qualifiedUnder = (contract, q) => policyAccepted(contract) && q?.contract_status === "qualified" && q.contract_digest === digestOf(contract);
+const sourcesOf = (e) => [e?.source_digest, ...(Array.isArray(e?.input_digests) ? e.input_digests : [])].filter((d) => typeof d === "string");
 export const LOG_SCHEMA = "intel.promotion-log/1";
 export const CANDIDATE_KINDS = Object.freeze(["experience_generation", "model_adapter"]);
 export const BLOCKERS = Object.freeze([
@@ -130,7 +132,7 @@ export function decide(input) {
     if (!evDigestOk(e)) { block("evidence_invalid", k); continue; }
     const listKey = { qualification: "gates", negative_tests: "details", regression_fixtures: "results" }[k];
     if (listKey && !arrOfPlain(e[listKey])) { block("evidence_invalid", k); continue; }
-    if (revoked.has(e.digest) || revoked.has(e.source_digest)) block("evidence_revoked", k);
+    if ([e.digest, ...sourcesOf(e)].some((d) => revoked.has(d))) block("evidence_revoked", k);
     if (!(typeof e.produced_at === "string" && ISO.test(e.produced_at) && Number.isFinite(nowMs) && Date.parse(e.produced_at) <= nowMs &&
       nowMs - Date.parse(e.produced_at) <= MAX_EVIDENCE_AGE_DAYS * 86400000)) block("evidence_stale", k);
     if (k !== "comparison" && info.ok && e.candidate_digest !== info.digest) block("evidence_for_other_candidate", k);
@@ -181,13 +183,13 @@ export function decide(input) {
     if (!(typeof a.approver === "string" && a.approver.trim()) || !known || others.some((o) => same(o, a.approver))) block("approver_not_independent", known ? undefined : "builder, evaluator or requester unknown");
     if (!(Number.isFinite(nowMs) && ISO.test(a.approved_at || "") && ISO.test(a.expires_at || "") && Date.parse(a.approved_at) <= nowMs && nowMs < Date.parse(a.expires_at))) block("approval_expired");
   }
-  const provisional = !qualificationActive || !evDigestOk(q) || q.contract_status !== "qualified";
+  const provisional = !evDigestOk(q) || !qualifiedUnder(qualificationContract?.default, q);
   if (provisional) block("contract_provisional");
   const hard = blockers.filter((b) => b.code !== "contract_provisional");
   return {
     ...body, decision_digest,
-    // The producer reports behind the evidence, so that revoking one of them later is noticed too.
-    evidence_sources: parts.map((k) => evidence[k]?.source_digest).filter((d) => typeof d === "string"),
+    // The producer reports behind the evidence and what went into them, so that revoking one later is noticed too.
+    evidence_sources: [...new Set(parts.flatMap((k) => sourcesOf(evidence[k])))],
     decision: hard.length ? "blocked" : "promote",
     effective: !blockers.length, // a provisional contract allows a rehearsal at most
     blockers,

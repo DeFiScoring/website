@@ -66,9 +66,17 @@ export function configProblems(config) {
 }
 
 const BUILT = new WeakSet();
-const num = (v) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
+// Decimal text only: "0x10" and "Infinity" are not observations.
+const num = (v) => (typeof v === "number" ? v : typeof v === "string" && /^\s*[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\s*$/i.test(v) ? Number(v) : NaN);
+// One spelling per decimal, so a feed that repeats 1.0 as 1.00 is still repeating.
+const spelling = (v) => { const m = /^\s*\+?0*(\d+)(?:\.(\d*?)0*)?\s*$/.exec(String(v)); return m ? m[1] + (m[2] ? "." + m[2] : "") : String(num(v)); };
+// ln(b / a): the quotient of extreme prices can leave the number range although its logarithm does not.
+const logReturn = (a, b) => { const r = b / a; return Number.isFinite(r) && r > 0 ? Math.log(r) : Math.log(b) - Math.log(a); };
 const iso = (ms) => new Date(ms).toISOString();
-const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; if (s.length % 2) return s[m]; const sum = s[m - 1] + s[m]; return Number.isFinite(sum) ? sum / 2 : s[m - 1] / 2 + s[m] / 2; };
+// Compared with a limit to 10 decimals, as the peg model does: 1.1 - 1.0 is 0.10000000000000009 in
+// binary floats, which would put a price exactly at a limit of 0.1 beyond it.
+const above = (x, limit) => Number(x.toFixed(10)) > limit;
 
 /**
  * Build a return series.
@@ -87,7 +95,7 @@ export function buildReturnSeries(spec, observations) {
   const cfg = spec.config ?? RETURN_SERIES_CONFIG;
   const problems = configProblems(cfg);
   if (problems.length) return { version: RETURN_SERIES_VERSION, state: "refused", reasons: problems };
-  const L = cfg.limits;
+  const L = cfg.limits ?? {};
   const start = Date.parse(spec.window_start), end = Date.parse(spec.window_end), step = spec.interval_seconds * 1000;
   if (!Number.isFinite(start) || !Number.isFinite(end) || !(step > 0) || end < start) {
     return { version: RETURN_SERIES_VERSION, state: "refused", reasons: ["bad_window"] };
@@ -124,7 +132,7 @@ export function buildReturnSeries(spec, observations) {
     const wrongOwner = primaries.filter((o) => o.subject_id !== owner.subject);
     const own = primaries.filter((o) => o.subject_id === owner.subject).sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at));
     if (Array.isArray(edges) && primaries.length) flagUse[FLAGS.LIFECYCLE_BREAK].checked++;
-    const cand = own[own.length - 1];
+    const { cand, conflict } = latestPrint(own);
     const extra = { excluded_observations: wrongOwner.map((o) => ({ observation_id: o.observation_id ?? null, subject_id: o.subject_id, reason: FLAGS.LIFECYCLE_BREAK })) };
     if (!cand) {
       points.push({ t: iso(t), state: "gap", flags: [FLAGS.VENUE_OUTAGE_GAP], value: null, observation_id: null, ...extra });
@@ -148,10 +156,10 @@ export function buildReturnSeries(spec, observations) {
 
     if (L.repeated_stale_max_repeats !== null && L.repeated_stale_max_repeats !== undefined) {
       flagUse[FLAGS.REPEATED_STALE].checked++;
-      repeats = prevValue !== null && cand.value_text === prevValue ? repeats + 1 : 0;
+      repeats = prevValue !== null && spelling(cand.value_text) === prevValue ? repeats + 1 : 0;
       if (repeats > L.repeated_stale_max_repeats) flags.push(FLAGS.REPEATED_STALE);
     }
-    prevValue = cand.value_text;
+    prevValue = spelling(cand.value_text);
     if (L.thin_liquidity_min_volume != null && Number.isFinite(vol)) {
       flagUse[FLAGS.THIN_LIQUIDITY].checked++;
       if (vol < L.thin_liquidity_min_volume) flags.push(FLAGS.THIN_LIQUIDITY);
@@ -162,23 +170,26 @@ export function buildReturnSeries(spec, observations) {
     const volumeFlags = [];
     if (L.inflated_volume_max_turnover != null && Number.isFinite(vol) && Number.isFinite(depth) && depth > 0) {
       flagUse[FLAGS.INFLATED_VOLUME].checked++;
-      if (vol / depth > L.inflated_volume_max_turnover) volumeFlags.push(FLAGS.INFLATED_VOLUME);
+      if (above(vol / depth, L.inflated_volume_max_turnover)) volumeFlags.push(FLAGS.INFLATED_VOLUME);
     } else if (L.inflated_volume_max_turnover != null && hasVolumeAny && hasDepthAny) {
       flagUse[FLAGS.INFLATED_VOLUME].unchecked++; unchecked.push(FLAGS.INFLATED_VOLUME);
     }
     for (const f of volumeFlags) volumeFlagCounts[f] = (volumeFlagCounts[f] || 0) + 1;
     if (L.cross_source_max_deviation != null && L.cross_source_min_agreeing != null) {
-      const others = latestPerSource(inSlot.filter((o) => o.source_id !== spec.primary_source && o.subject_id === owner.subject)).map((o) => num(o.value_text)).filter(Number.isFinite);
+      const others = latestPerSource(inSlot.filter((o) => o.source_id !== spec.primary_source && o.subject_id === owner.subject)).map((o) => num(o.value_text)).filter((x) => Number.isFinite(x) && x > 0);
       if (others.length >= L.cross_source_min_agreeing && others.length > 0) {
         const med = median(others);
-        const agree = others.filter((x) => Math.abs(x - med) / Math.abs(med || 1) <= L.cross_source_max_deviation).length;
+        const agree = others.filter((x) => !above(Math.abs(x - med) / med, L.cross_source_max_deviation)).length;
         if (agree >= L.cross_source_min_agreeing) {
           flagUse[FLAGS.CROSS_SOURCE_OUTLIER].checked++;
-          if (Math.abs(raw - med) / Math.abs(med || 1) > L.cross_source_max_deviation) flags.push(FLAGS.CROSS_SOURCE_OUTLIER);
+          if (above(Math.abs(raw - med) / med, L.cross_source_max_deviation)) flags.push(FLAGS.CROSS_SOURCE_OUTLIER);
         }
       }
     }
-    if (!Number.isFinite(raw) || raw <= 0) flags.push("unusable_value");
+    // The adjusted value too: a ratio can push a price out of the number range.
+    if (!Number.isFinite(raw) || raw <= 0 || (owner.ratio_valid && !(Number.isFinite(value) && value > 0))) flags.push("unusable_value");
+    // Two values for one time: neither is chosen by the order they arrived in.
+    if (conflict) flags.push("conflicting_value");
     const state = flags.length ? "excluded" : ratio === 1 ? "used" : "adjusted";
     points.push({
       t: iso(t), state, flags, volume_flags: volumeFlags, ...(unchecked.length ? { unchecked } : {}),
@@ -194,7 +205,7 @@ export function buildReturnSeries(spec, observations) {
   const returns = [];
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1], b = points[i];
-    if (usable(a) && usable(b)) returns.push({ from: a.t, to: b.t, log_return: Math.log(b.value / a.value) });
+    if (usable(a) && usable(b)) returns.push({ from: a.t, to: b.t, log_return: logReturn(a.value, b.value) });
   }
 
   const counts = { expected: points.length, used: 0, adjusted: 0, excluded: 0, gap: 0 };
@@ -240,10 +251,19 @@ export function buildReturnSeries(spec, observations) {
 
 function usable(p) { return p.state === "used" || p.state === "adjusted"; }
 
+/** The latest print, and whether another print of the same time has a different value. Independent of input order. */
+function latestPrint(obs) {
+  if (!obs.length) return { cand: null, conflict: false };
+  const last = obs.reduce((m, o) => Math.max(m, Date.parse(o.observed_at)), -Infinity);
+  const tied = obs.filter((o) => Date.parse(o.observed_at) === last).sort((a, b) => (String(a.observation_id ?? "") < String(b.observation_id ?? "") ? -1 : 1));
+  return { cand: tied[0], conflict: tied.some((o) => !Object.is(num(o.value_text), num(tied[0].value_text))) };
+}
+
+// A source that gives two values for its latest time agrees with nobody: it is left out.
 function latestPerSource(obs) {
   const m = new Map();
-  for (const o of obs) { const prev = m.get(o.source_id); if (!prev || Date.parse(o.observed_at) > Date.parse(prev.observed_at)) m.set(o.source_id, o); }
-  return [...m.values()];
+  for (const o of obs) m.set(o.source_id, [...(m.get(o.source_id) ?? []), o]);
+  return [...m.values()].map(latestPrint).filter((x) => !x.conflict).map((x) => x.cand);
 }
 
 function gapRuns(points) {
@@ -260,22 +280,34 @@ function gapRuns(points) {
 // [{ subject, from_ms, edge_id, ratio_to_target, ratio_text, edge_ids }] from
 // the requested subject forward through its successors. Each entry owns the
 // intervals from its edge's effective time until the next edge's.
+// A migration without a ratio keeps units (1:1). A redenomination must state its ratio.
+const edgeRatio = (e) => e.ratio ?? (e.kind === "migrated_to" ? "1" : null);
+
 function subjectChain(subject, edges) {
   const chain = [{ subject, from_ms: -Infinity, edge_id: null }];
   const seen = new Set([subject]);
   for (;;) {
     const cur = chain[chain.length - 1].subject;
-    const next = edges.filter((e) => e.from === cur).sort((a, b) => Date.parse(a.effective_at) - Date.parse(b.effective_at))[0];
+    // Ordered by what the edges say, never by how they were listed.
+    const out = edges.filter((e) => e.from === cur)
+      .map((e) => ({ ...e, at: Date.parse(e.effective_at), units: edgeRatio(e) }))
+      .sort((a, b) => (a.to < b.to ? -1 : a.to > b.to ? 1 : 0) || (Number.isNaN(a.at) ? -1 : Number.isNaN(b.at) ? 1 : a.at - b.at) || (String(a.units) < String(b.units) ? -1 : 1));
+    const next = out[0];
     if (!next || seen.has(next.to)) break;
     seen.add(next.to);
-    // A migration without a ratio keeps units (1:1). A redenomination must state its ratio.
-    const edge_ratio = next.ratio ?? (next.kind === "migrated_to" ? "1" : null);
-    chain.push({ subject: next.to, from_ms: Date.parse(next.effective_at), edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio });
+    const edge_ratio = next.units;
+    // An edge with no readable date, one dated before the edge that leads to it, or a second edge that
+    // disagrees cannot place the boundary: the points before it are excluded, like a missing ratio.
+    // Two successors leave no boundary at all: nothing says which one owns the later intervals.
+    const from_ms = out.every((e) => e.to === next.to) ? next.at : NaN;
+    const sound = Number.isFinite(from_ms) && from_ms >= chain[chain.length - 1].from_ms
+      && out.every((e) => Object.is(num(e.units), num(next.units)) && e.at === from_ms);
+    chain.push({ subject: next.to, from_ms, sound, edge_id: next.id ?? `${next.kind}:${next.from}->${next.to}`, edge_ratio });
   }
   // ratio_to_target: product of the ratios of every later edge.
   for (let i = 0; i < chain.length; i++) {
     const later = chain.slice(i + 1);
-    chain[i].ratio_valid = later.every((c) => { const r = num(c.edge_ratio); return Number.isFinite(r) && r > 0; });
+    chain[i].ratio_valid = later.every((c) => { const r = num(c.edge_ratio); return c.sound && Number.isFinite(r) && r > 0; });
     chain[i].ratio_to_target = chain[i].ratio_valid ? later.reduce((r, c) => r * num(c.edge_ratio), 1) : null;
     chain[i].ratio_text = later.map((c) => c.edge_ratio ?? "missing").join("×") || "1";
     chain[i].edge_ids = later.map((c) => c.edge_id);
@@ -320,7 +352,8 @@ export function seriesVolatility(series, { periods_per_year }) {
   const lineage = seriesLineage(series);
   const r = series.returns.map((x) => x.log_return);
   if (series.state !== "sufficient") return { state: "insufficient", reason: series.insufficient_reason, lineage };
-  if (r.length < 2 || !Number.isFinite(periods_per_year)) return { state: "insufficient", reason: "need_two_adjacent_returns", lineage };
+  if (!Number.isFinite(periods_per_year) || periods_per_year <= 0) return { state: "insufficient", reason: "periods_per_year_invalid", lineage };
+  if (r.length < 2) return { state: "insufficient", reason: "need_two_adjacent_returns", lineage };
   const mean = r.reduce((s, x) => s + x, 0) / r.length;
   const variance = r.reduce((s, x) => s + (x - mean) ** 2, 0) / (r.length - 1);
   return { state: "assessed", realized_volatility: Math.sqrt(variance) * Math.sqrt(periods_per_year), returns: r.length, lineage };

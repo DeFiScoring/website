@@ -272,6 +272,8 @@ Where a wallet's history spans a model change, the trend chart marks the boundar
 
 **Version history.** `2026.11` — Morpho Blue joined the loan-reliability pillar. Morpho has no account-level health factor because it has no account-level position: its markets are isolated, so one is derived per market from collateral, oracle price and LLTV on the same definition Aave publishes, and the riskiest sets the band. A wallet borrowing only on Morpho was previously unscorable on this pillar. `2026.10` — liquidity provision moved from counting live Uniswap V3 positions to valuing them in USD. A wallet holding twenty dust positions previously outscored one holding a single seven-figure position; that is now reversed. `2026.09` — account age became multichain (the oldest first-transaction across all Tier 1 chains, where it previously read Ethereum alone), and liquidity provision began counting only live Uniswap V3 positions rather than position NFTs held. Both changes can move a wallet's score without any on-chain action by the wallet, which is precisely what a version boundary exists to mark. `2026.08` — the first versioned model: five pillars as documented on this page.
 
+The dates each version was in use, and the coverage and corrections of published ratings, are on the [model and coverage history](/methodology/history/) page. Validation results are on the [model validation](/methodology/validation/) page.
+
 ---
 
 ## 2. Wallet Score Limitations
@@ -419,7 +421,7 @@ Each rating also states its own **model confidence** (low, medium or high) and i
 
 ### 7.1 Ranking and ties {#ranking}
 
-Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
+Assets are ranked within one cohort. Fungible tokens are ranked by circulating capitalization. Real-world assets have their own list, ordered by value at the issuer's net asset value, and NFT collections have theirs, ordered by an indicative value (floor price × eligible supply). Neither of those is a market capitalization. A stablecoin that also represents a real-world asset is ranked once, with the fungible tokens. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
 
 Every ranked asset has its own rank. Assets with equal capitalization are ordered by asset ID, ascending, so four assets of which two are equal are ranked 1, 2, 3, 4. The order between equal assets says nothing about size. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
 

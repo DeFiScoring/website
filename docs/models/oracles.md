@@ -34,6 +34,10 @@ Each function gets:
 
 `ORACLE_SEED` and `ORACLE_RANDOM_PER_FN` change the random cases for a wider sweep.
 
+### Return series (#512)
+
+`scripts/oracle/market_quality_oracle.py` is the reference for `worker/lib/return-series.js`, written from [`market-quality.md`](../data-contracts/market-quality.md). `test/market-quality-oracle.mjs` compares every point, flag, return, volatility and drawdown, and runs each case a second time with its inputs in reverse order. The reference works each point out from the full list of observations, takes logarithms with 50-digit decimals, and measures drawdown over every pair of points. `ORACLE_SEED` and `ORACLE_RANDOM` change the random cases.
+
 ## Tolerance policy
 
 | Output | Rule |
@@ -53,12 +57,12 @@ Times are ISO-8601 UTC. A window `(from, to]` excludes `from` and includes `to`;
 
 | Function | Definition | Unit | Abstains when |
 |---|---|---|---|
-| `exitCostOrderBook` | Sell `notional/mid` base units into bids from the best price down. Cost = (1 − proceeds ÷ notional) × 10⁴ at each ladder step. If the units exceed total depth, `insufficient_depth` with filled fraction = depth ÷ wanted. | bps of notional | Ladder has fewer than 3 steps or is not strictly increasing; mid ≤ 0; no bids |
+| `exitCostOrderBook` | Sell `notional/mid` base units into bids from the best price down. Cost = (1 − proceeds ÷ notional) × 10⁴ at each ladder step. If the units exceed total depth, `insufficient_depth` with filled fraction = depth ÷ wanted. An excess below 10⁻¹² of the size is rounding, whatever the token's price. | bps of notional | Ladder has fewer than 3 steps or is not strictly increasing; mid ≤ 0; no bids; best bid above the mid; a cost outside the number range |
 | `exitCostConstantProduct` | Pool mid = R_q / R_b. Sell dx = notional ÷ mid with fee f: out = R_q − k / (R_b + dx(1 − f)), k = R_b·R_q. Cost = (1 − out ÷ notional) × 10⁴. | bps | Ladder as above; reserves ≤ 0; f ∉ [0, 1) |
-| `realizedVolatility` | Sample standard deviation (n − 1) of log returns × √(periods per year). | annualised fraction | Fewer than 3 prices; any price ≤ 0 |
+| `realizedVolatility` | Sample standard deviation (n − 1) of log returns × √(periods per year). | annualised fraction | Fewer than 3 prices; any price ≤ 0; periods per year ≤ 0 |
 | `maxDrawdown` | max over i ≤ j of (P_i − P_j) / P_i, with P_i the highest price at or before j. Ties go to the earliest trough, then the earliest highest peak. | fraction | Fewer than 2 prices; any price ≤ 0 |
-| `maxPegDeviation` | max \|P / reference − 1\| | fraction | No prices; reference ≤ 0 |
-| `topNShare` | Exclude listed addresses (each needs a reason from the closed list). Collapse identical rows for one holder. Share = sum of the top n ÷ sum of all kept. | fraction | An exclusion without a reason; two different amounts for one holder; fewer than n holders |
+| `maxPegDeviation` | max \|P / reference − 1\| | fraction | No prices; reference ≤ 0; any price missing or negative (zero is a price) |
+| `topNShare` | Exclude listed addresses (each needs a reason from the closed list). Collapse identical rows for one holder. Share = sum of the top n ÷ sum of all kept. | fraction | An exclusion without a reason; two different amounts for one holder; a missing or negative amount for a holder that is not excluded; fewer than n holders |
 
 The oracle compares addresses exactly, which is the policy when no chain is stated. The chain-specific spelling rules are covered by `test/common-dimensions.mjs`.
 
@@ -67,7 +71,7 @@ The oracle compares addresses exactly, which is the policy when no chain is stat
 | Function | Definition | Unit | Abstains when |
 |---|---|---|---|
 | `reserveEvidence` | Latest sourced attestation dated at or before as-of. Unsourced attestations do not establish reserve evidence. Age = as-of − date. `stale` if age > abstention limit; confidence lowered if age > confidence limit. Several attestations on the latest date that differ in type, period or scope, when not stale: `conflicting`. | days | Limits unset (`parameters_unset`); no dated, sourced attestation; same-date conflict |
-| `collateralFeature` | Over points in [start, end]: minimum ratio, whether any ratio is below the threshold (strictly), and the time of the first breach. | ratio | Threshold unset; no point in the window |
+| `collateralFeature` | Over points in [start, end]: minimum ratio, whether any ratio is below the threshold (strictly), and the time of the first breach. | ratio | Threshold unset; no point in the window; a row without a readable time or a positive ratio |
 
 #### `pegFeatures`
 

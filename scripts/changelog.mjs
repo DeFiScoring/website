@@ -13,8 +13,8 @@
 //   line 1   ## Unreleased — <title> (#N[, more refs])   N = the file's number
 //   line 2+  the body (bullets, paragraphs); no other `#` or `##` heading
 // One note per number. The `_` prefix keeps the directory out of both static
-// builds (scripts/build-site.mjs ignored(); Jekyll skips `_` names that are
-// not collections); test/changelog.mjs asserts it.
+// build targets (scripts/build-site.mjs ignored() skips `_` names);
+// test/changelog.mjs asserts it.
 //
 //   node scripts/changelog.mjs --check [--base <ref>] [--expect <N>]... [--require-current] [--json]
 //       validate the notes and CHANGELOG.md; exit 1 on a problem.

@@ -71,14 +71,18 @@ export class D1SharedObservationStore {
    * Rebuild one book's subscriptions from its current membership.
    * `alerting`: whether the book has a current risk-alert rule; it puts the
    * book's jobs in the reserved risk_alert lane.
+   * `hold`: a member source whose accounts are left out for now, used while an
+   * account over its plan has not chosen which linked wallets to keep.
    */
-  async syncBook(userId, portfolioId, { alerting = false } = {}) {
+  async syncBook(userId, portfolioId, { alerting = false, hold = null } = {}) {
     const m = await this.membership.members(userId, portfolioId);
     if (!m.ok) return m;
     const now = this.clock();
     const wanted = new Map();
     for (const e of m.members) {
-      if (e.flags?.monitor === false) continue;
+      // An imported account comes from a file and is outside the plan's wallet
+      // count (#1024), so it is never read from a chain.
+      if (e.flags?.monitor === false || e.source === "imported" || e.source === hold) continue;
       const acct = splitAccount(e.account_id);
       if (!acct) continue;
       const job = jobFor({ source: this.source, chain: acct.network, address: acct.address, filter: this.filter });
@@ -208,7 +212,7 @@ export class D1SharedObservationStore {
     const job = await this.job(o.job_id);
     const { results: subs } = await this.db.prepare(
       `SELECT portfolio_id, user_id FROM shared_observation_subscriptions WHERE job_id = ? ORDER BY portfolio_id`).bind(o.job_id).all();
-    const observation = { job_id: o.job_id, kind: o.kind, value: JSON.parse(o.value_json), at: o.observed_at, height: o.height };
+    const observation = { job_id: o.job_id, kind: o.kind, value: JSON.parse(o.value_json), at: o.observed_at, height: o.height, partial: o.partial === 1 };
     const now = this.clock();
     const stmts = [];
     const outcomes = [];
@@ -240,10 +244,10 @@ export class D1SharedObservationStore {
   /** One book's projections, newest first; another user's book returns nothing. */
   async projectionsFor(userId, portfolioId) {
     const { results } = await this.db.prepare(
-      `SELECT p.obs_id, o.kind, o.observed_at, p.membership_version, p.outcome, p.dropped_reason, p.alerts_json, p.ai_run_json, p.ai_skipped, p.projected_at
+      `SELECT p.obs_id, o.kind, o.observed_at, o.partial, p.membership_version, p.outcome, p.dropped_reason, p.alerts_json, p.ai_run_json, p.ai_skipped, p.projected_at
          FROM shared_observation_projections p JOIN shared_observations o ON o.obs_id = p.obs_id
         WHERE p.user_id = ? AND p.portfolio_id = ? ORDER BY p.projected_at DESC, p.obs_id`).bind(userId, portfolioId).all();
-    return results.map(({ alerts_json, ai_run_json, ...r }) => ({ ...r, alerts: JSON.parse(alerts_json), ai_run: ai_run_json ? JSON.parse(ai_run_json) : null }));
+    return results.map(({ alerts_json, ai_run_json, partial, ...r }) => ({ ...r, partial: partial === 1, alerts: JSON.parse(alerts_json), ai_run: ai_run_json ? JSON.parse(ai_run_json) : null }));
   }
 
   /* ---------- watchdog ---------- */

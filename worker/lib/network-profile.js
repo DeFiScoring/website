@@ -161,7 +161,8 @@ function evaluateNetworkProfile(network, { as_of = null, params = DRAFT_PARAMS }
   const factors = {};
   for (const x of FACTORS) {
     if (APPLICABILITY[network.mechanism][x.key] === 'not_applicable') { factors[x.key] = { state: 'not_applicable', reason: `not_applicable_to_${network.mechanism}`, value: null }; continue; }
-    if (x.key === 'parent_settlement') continue; // filled by inheritSettlement
+    // Filled by inheritSettlement. Until the parent has been read, its state is unknown.
+    if (x.key === 'parent_settlement') { factors[x.key] = { state: 'insufficient', value: null, reason: 'parent_not_read', parent: network.parent }; continue; }
     factors[x.key] = resolveFact(network.facts?.[x.key], { as_of, max_age_days: params?.staleness?.max_age_days ?? null, later_first_party: x.availability === 'later-first-party' });
   }
   const dimensions = {};
@@ -210,8 +211,9 @@ function networkDependency(network_id, profiles, { max_depth = MAX_SETTLEMENT_DE
     child = p; id = p.mechanism === 'settles_to_parent' ? p.parent : null;
   }
   const s = weakest(states.map((x) => (x === 'not_applicable' ? 'insufficient' : x)));
-  return { state: s, chain, settlement_states: states,
-    single_sequencer: chain.some((n) => profiles[n]?.flags?.single_sequencer === true) };
+  // One known single sequencer decides it. Otherwise a link whose operators are unknown leaves it unknown, never false.
+  const flags = chain.map((n) => profiles[n]?.flags?.single_sequencer);
+  return { state: s, chain, settlement_states: states, single_sequencer: flags.includes(true) ? true : flags.includes(null) ? null : false };
 }
 
 return { NETWORK_PROFILE_VERSION, NETWORK_MECHANISMS, FRAME, SETTLEMENT_DIMENSION, FACTOR_STATES, PROFILE_STATES, STATE_WEAKNESS, MAX_SETTLEMENT_DEPTH, FACTORS, APPLICABILITY, DRAFT_PARAMS, unsetThresholds, overallRating, resolveFact, singleSequencerFlag, evaluateNetworkProfile, inheritSettlement, networkDependency, canon, latestPerSource };

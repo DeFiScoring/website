@@ -12,7 +12,8 @@
     "asset-2026.11-demo"
    ],
    "cohorts": [
-    "fungible"
+    "fungible",
+    "rwa"
    ],
    "transition_id": null,
    "asset_ids": [],
@@ -27,7 +28,7 @@
    "effect": "Tidewater Credit's custody input is stale in the 2026-12-01 snapshot.",
    "model_versions": [],
    "cohorts": [
-    "fungible"
+    "rwa"
    ],
    "transition_id": null,
    "asset_ids": [
@@ -49,7 +50,8 @@
     "asset-2026.12-demo"
    ],
    "cohorts": [
-    "fungible"
+    "fungible",
+    "rwa"
    ],
    "transition_id": "tr-demo-2026-12",
    "asset_ids": [],

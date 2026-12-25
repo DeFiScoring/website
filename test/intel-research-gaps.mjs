@@ -119,6 +119,29 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const withAdmitted = { ...INPUT, knowledge: [...KNOWLEDGE, K("k-c-2", ["caching"])] };
   check("citations: a stated absence that is false against the inputs is caught", checkCitations(OUT.result, withAdmitted).problems.some((p) => p.problem === "absence_false"));
   const r2 = discover(withAdmitted);
+  const claimedAbsence = clone(r2.result);
+  const priorAbsence = clone(byKey["missing_evidence:caching"]);
+  priorAbsence.evidence[0].digest = r2.result.inputs.knowledge;
+  priorAbsence.evidence[0].admitted_found = 1;
+  priorAbsence.evidence[0].unadmitted_found = 2;
+  claimedAbsence.gaps.push(priorAbsence);
+  check("citations: a nonzero admitted count cannot support a missing-evidence gap", !checkCitations(claimedAbsence, withAdmitted).ok);
+  const looseThreshold = clone(OUT.result);
+  looseThreshold.gaps.find((g) => g.kind === "unmeasured_skill").evidence[0].min_n = 100;
+  check("citations: an absence uses the report's declared minimum", !checkCitations(looseThreshold, INPUT).ok);
+  const inventedRevision = clone(OUT.result);
+  inventedRevision.gaps.find((g) => g.evidence[0].id === "k-parse-1").evidence[0].current_revision = "r99";
+  check("citations: a resolver's current revision is verified", !checkCitations(inventedRevision, INPUT).ok);
+  check("citations: source claims require the input resolver", !checkCitations(OUT.result, { ...INPUT, resolveSource: null }).ok);
+  const wrongSkill = clone(OUT.result);
+  wrongSkill.gaps.find((g) => g.kind === "regressed_skill").skill = "docs";
+  check("citations: a report citation belongs to the gap skill", !checkCitations(wrongSkill, INPUT).ok);
+  const noEvidence = clone(OUT.result);
+  noEvidence.gaps[0].evidence = [];
+  check("citations: a gap must cite evidence", !checkCitations(noEvidence, INPUT).ok);
+  const highBound = clone(OUT.result);
+  highBound.gaps.find((g) => g.kind === "failing_skill").evidence[0].target = 0.01;
+  check("citations: a failing skill must cite the declared threshold", !checkCitations(highBound, INPUT).ok);
   check("an admitted item for caching removes its missing-evidence gap (and nothing else changes)",
     r2.ok && !r2.result.gaps.some((g) => g.kind === "missing_evidence") && r2.result.gaps.length === 7, r2.result?.gaps.map(sig));
   check("summaries quote only cited numbers", G.every((g) => (g.summary.match(/\d+\/\d+/g) || []).every((q) => { const [k, n] = q.split("/").map(Number); return g.evidence.some((e) => e.k === k && e.n === n); })));
@@ -133,7 +156,7 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const TD = tasks("do", 30, { skill: "docs" });
   const C2 = cohort("skills", 2, [...Object.values(T).flat(), ...TD]);
   const good = [...ids("pa", 1, 28), ...ids("qu", 1, 28), ...ids("ca", 1, 28), ...ids("pl", 1, 28), ...ids("do", 1, 29)];
-  const b2 = run("c-v1", C2, { version: "v1", outcome: passing(good) });
+  const b2 = run("c-v1", C2, { version: "v1", outcome: passing(good), started_at: "2026-12-01T00:00:00Z" });
   const c2 = run("c-v2", C2, { version: "v2", outcome: passing(good), started_at: "2026-12-18T00:00:00Z" });
   const clean = compare(b2, c2, { cohorts: new Map([[C2.digest, C2]]) }).report;
   const kn = ["parsing", "queries", "caching", "docs", "planning"].map((s) => K(`ok-${s}`, [s], { source: src(`repo://${s}.md`), revision: "r1" }));
@@ -148,7 +171,7 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const TP = tasks("up", 30, { skill: "parsing" }), TDOC = tasks("ud", 10, { skill: "docs" });
   const C3 = cohort("uncertain", 1, [...TP, ...TDOC]);
   const pass22 = passing(ids("up", 1, 22));
-  const u1 = run("u-v1", C3, { version: "v1", outcome: pass22 }), u2 = run("u-v2", C3, { version: "v2", outcome: pass22, started_at: "2026-12-18T00:00:00Z" });
+  const u1 = run("u-v1", C3, { version: "v1", outcome: pass22, started_at: "2026-12-01T00:00:00Z" }), u2 = run("u-v2", C3, { version: "v2", outcome: pass22, started_at: "2026-12-18T00:00:00Z" });
   const rep = compare(u1, u2, { cohorts: new Map([[C3.digest, C3]]) }).report;
   const r = discover({ registry: REG, reports: [rep], knowledge: [], now: NOW }).result;
   const pc = rep.by_skill.skills.parsing.candidate;
@@ -174,6 +197,22 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const stale = compare(older, base, { cohorts: COH }).report;
   const both = discover({ ...INPUT, reports: [REPORT, stale] }).result;
   check("only the latest report per subject is used", both.inputs.reports.join() === REPORT.digest && both.gaps.length === 8);
+  const precise = run("g-v3", C1, { version: "v3", outcome: passing(V1), started_at: "2026-12-17T00:00:00.500Z" });
+  const newest = compare(cand, precise, { cohorts: COH }).report;
+  const mixed = discover({ ...INPUT, reports: [newest, REPORT] }).result;
+  check("the latest report is selected by UTC instant with mixed timestamp precision", mixed.inputs.reports.join() === newest.digest);
+}
+
+/* ---------- times that are not real UTC instants, or lie in the future ---------- */
+{
+  const at = (verified_at) => discover({ ...INPUT, knowledge: [K("k-when", ["docs"], { verified_at })] }).result;
+  const refused = (v) => { const r = at(v); return r.warnings.some((w) => w.code === "knowledge_rejected") && r.gaps.some((g) => g.kind === "missing_evidence" && g.skill === "docs"); };
+  check("knowledge verified in the future does not count as current evidence", refused("2099-01-01T00:00:00Z"));
+  check("knowledge with an impossible verification date does not count", refused("2026-02-30T00:00:00Z") && refused("2026-13-01T00:00:00Z"));
+  check("knowledge verified at the assessment instant still counts", !refused(NOW));
+  check("an impossible assessment time is refused, not read as nothing being stale", ["2026-99-20T00:00:00Z", "2026-02-30T00:00:00Z"].every((now) => discover({ ...INPUT, now }).code === "malformed"));
+  const early = discover({ ...INPUT, now: "2026-12-16T00:00:00Z" }).result;
+  check("a report measured after the assessment time is rejected with a warning", early.inputs.reports.length === 0 && early.warnings.some((w) => w.code === "report_rejected"));
 }
 
 /* ---------- determinism ---------- */
@@ -181,9 +220,26 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   const a = discover(INPUT).result, b = discover({ ...INPUT, knowledge: [...KNOWLEDGE].reverse() }).result;
   check("deterministic: knowledge order does not change the result digest", a.digest === b.digest);
   check("deterministic: digest covers the content", a.digest === OUT.result.digest && /^[0-9a-f]{64}$/.test(a.digest));
+  const staleItems = Array.from({ length: 5 }, (_, i) => K(`k-stale-${i}`, ["parsing"], { verified_at: null }));
+  const tied = discover({ ...INPUT, knowledge: staleItems }).result.gaps.filter((g) => g.kind === "stale_knowledge").map((g) => g.id);
+  check("deterministic: gaps with equal kind, skill and subject sort by ID", tied.length === 5 && tied.join() === [...tied].sort().join());
   const later = discover({ ...INPUT, now: "2027-06-01T00:00:00Z" }).result;
   check("time is an input: later, more items are stale", later.gaps.filter((g) => g.kind === "stale_knowledge").length > 3);
   check("every gap kind is documented", G.every((g) => Object.hasOwn(KINDS, g.kind)));
+}
+
+/* Skill identifiers are slugs and may contain literal dots. */
+{
+  const skill = "parser.syntax";
+  const registry = sealRegistry({ skills: [{ skill, risk: "high", prerequisites: [] }] });
+  const batch = cohort("dotted", 1, tasks("dt", 30, { skill }));
+  const report = compare(run("d-v1", batch), run("d-v2", batch, { version: "v2", outcome: () => "fail" }), {
+    cohorts: new Map([[batch.digest, batch]]),
+  }).report;
+  const input = { registry, reports: [report], knowledge: [K("k-dot", [skill])], now: NOW };
+  const result = discover(input).result;
+  check("citations: report paths preserve literal dots in skill IDs",
+    result.gaps.length === 2 && checkCitations(result, input).ok);
 }
 
 /* ---------- contract and CLI ---------- */
