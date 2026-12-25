@@ -34,7 +34,7 @@ One build per push, one artifact (`dist`, digest `D`), two uploads of it:
 
 | # | Job | Secret | What it does | Stops when |
 |---|---|---|---|---|
-| 1 | `build`, `parity` | none | build `dist/`, record `D` and the Actions artifact id | tests, build or parity fail |
+| 1 | `build` | none | build `dist/`, record `D` and the Actions artifact id | tests or build fail |
 | 2 | `current` | none (job token) | main's head is still this revision (#582) | head moved: `superseded`, nothing uploaded; unreadable: fails closed |
 | 3 | `rc` | `pages-production` | re-check the downloaded tree is `D` and stamped with the revision; `pages-promote.mjs branch` names `rc-<first 12 hex>`; upload to that **preview** branch; output the record and `D` | tree or marker differ, branch is not this revision's `rc-…`, token missing, Wrangler fails |
 | 4 | `verify-rc` | none | `pages-deploy-meta.mjs` checks the record (preview, `rc-<sha12>` of this revision, this commit, an immutable `https://<8 hex>.defiscoring-web.pages.dev` URL); `verify-pages.mjs --api unbound` on that immutable URL; then `pages-promote.mjs verified` hands over revision, branch, digest, deployment id and evidence `<branch>/<deployment id>` | any check fails: nothing is handed over |
@@ -65,7 +65,7 @@ End states (full table in `docs/release-guards.md` §1):
 |---|---|---|
 | `published-verified` | candidate verified, promoted, production verified | yes |
 | `candidate-failed` (red) | `rc` failed, or `verify-rc` failed or was cancelled | **no** |
-| `not-published` (red) | build/parity failed, head unreadable, or a pre-upload check in `production` failed (the promote check included) | no |
+| `not-published` (red) | build failed, head unreadable, or a pre-upload check in `production` failed (the promote check included) | no |
 | `superseded` (green) | main moved before `rc`, or while `production` waited | no |
 | `outcome-uncertain`, `published-unverified` (red) | as before | maybe / yes |
 
@@ -213,31 +213,23 @@ choice. Consequences for this change and the S02 patch:
   checks. They stay as workflow-internal aggregates: each states one end
   state for its own workflow, and `test/workflow-guards.mjs` keeps checking
   that they need every other job. Nobody adds them to branch protection.
-- **The Pages checks must feed `CI verdict`.** On #698's head,
-  `.github/ci-verdict.json` lists `pages.yml` under `uncovered`, because Build
-  site and Parity run in the same workflow as the credentialed jobs. The
+- **The Pages checks must feed `CI verdict`.** `.github/ci-verdict.json`
+  lists `pages.yml` under `uncovered`, because it also holds the credentialed
+  jobs. The
   promote lane does not change that: `rc`, `verify-rc`, `production` and
   `verify-production` run on push to main only, after merge, so they are
   never part of a PR or merge-queue verdict. What the verdict needs is the
   credential-free part, and the S02R patch keeps it separable:
-  `test/pages-workflow.mjs` asserts that `build` and `parity` hold no secret,
-  name no environment and need nothing but each other.
-- **Requirement for S03 / #698** (the wiring is in `ci.yml` and
-  `.github/ci-verdict.json`, outside this branch):
-  1. Move the `build` and `parity` jobs of `pages.yml` into a reusable
-     workflow (`on: workflow_call`, outputs `revision`, `head_sha`,
-     `merged_onto`, `digest`, `artifact_id`), and call it from `pages.yml`
-     in their place, so the preview and promote jobs keep their
-     `needs.build.outputs.*`. The file does not exist until that change
-     adds it.
-  2. In `ci.yml`, add a `pages` job that calls the same reusable workflow
-     with no `secrets:`, and add `pages` to `verdict.needs`.
-  3. In `.github/ci-verdict.json`, add a `pages` prerequisite
-     (`workflow: pages-checks.yml`, `required_on: [pull_request,
-     merge_group]`) and remove the `pages.yml` entry from `uncovered`.
-  4. Re-target `test/workflow-guards.mjs` "aggregate" rules and
-     `test/pages-workflow.mjs` job lookups to the split files in the same
-     change.
+  `test/pages-workflow.mjs` asserts that `build` holds no secret, names no
+  environment and needs nothing.
+- **Done on 2026-12-23 (#572), without a reusable workflow.** The browser job
+  of `tests.yml` already builds the Worker's `_site/`, so it now also runs the
+  Pages build, the publish list and `scripts/parity.mjs`, which compares the
+  two (until #79 `_site/` was Jekyll's output). `tests.yml` is a
+  prerequisite of `CI verdict`, so a pull request that breaks the Pages build
+  or the comparison cannot merge. `test/workflow-guards.mjs` fails if the step is
+  removed or soft-failed. `pages.yml` keeps its own `build` job,
+  because the preview and promote jobs use its artifact.
   Making `pages.yml` itself callable is not recommended: it holds the
   `pages-preview` and `pages-production` secrets, a called run of a labelled
   PR would request the `pages-preview` environment and wait for its
@@ -249,7 +241,7 @@ require the single status check **`CI verdict`**; do not require "Tests
 result" or "Pages result". Restrict the `production` and `pages-production`
 environments to `main`. Record the settings page state (names and dates
 only) on #78. Until S03 lands the `pages` prerequisite above, a Pages build
-or parity failure does not block a merge; the owner may require it only
+failure does not block a merge; the owner may require it only
 through `CI verdict` once it is wired. Branch protection is not readable
 from this session (`protected: false` on 2026-12-15 by the public API; the
 environments API was refused).

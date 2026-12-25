@@ -331,12 +331,18 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
     const fs = require("node:fs"), path = require("node:path");
     const dir = path.join(__dirname, "..", "prototype", "713");
     const todo = fs.readdirSync(dir).filter((d) => /^pass\d$/.test(d)).flatMap((d) => fs.readdirSync(path.join(dir, d)).filter((f) => f.endsWith(".html")).map((f) => `${d}/${f}`));
-    const total = todo.length, renamed = []; let clicked = 0;
+    const total = todo.length, renamed = [], unnamed = []; let clicked = 0, named = 0;
     await Promise.all(Array.from({ length: 4 }, async () => {
       const x = await H.newPage(browser, base, D1440);
       for (let f; (f = todo.shift());) {
         await x.page.goto(`${base}/prototype/713/${f}`, { waitUntil: "load" });
         await x.page.waitForSelector("#dc-root > *");
+        await x.page.setViewportSize({ width: 390, height: 844 });
+        await x.page.waitForTimeout(60); // the page's resize handler
+        const areas = await x.page.evaluate(() => [...document.querySelectorAll("#dc-root *")].filter((el) => { const c = getComputedStyle(el); return !/^(textarea|select|input|main)$/.test(el.localName) && ((/auto|scroll/.test(c.overflowX) && el.scrollWidth > el.clientWidth + 1) || (/auto|scroll/.test(c.overflowY) && el.scrollHeight > el.clientHeight + 1)); })
+          .map((el) => (el.getAttribute("aria-label") || el.hasAttribute("aria-labelledby")) && (el.getAttribute("role") || /^(article|nav|section)$/.test(el.localName)) && el.getAttribute("tabindex") === "0"));
+        named += areas.filter(Boolean).length; if (areas.some((v) => !v)) unnamed.push(f);
+        await x.page.setViewportSize(D1440);
         const got = await x.page.evaluate(async () => {
           const all = () => [...document.querySelectorAll("#dc-root [aria-pressed]")], bad = [];
           const name = (el) => { const c = el.cloneNode(true); c.querySelectorAll('[aria-hidden="true"]').forEach((h) => h.remove()); return (el.getAttribute("aria-label") || c.textContent).replace(/\s+/g, " ").trim(); };
@@ -356,6 +362,7 @@ const P390 = { id: "390", width: 390, height: 844 }, P320 = { id: "320", width: 
       await x.ctx.close();
     }));
     ok("every board: a button with aria-pressed keeps its name when it is pressed", total > 120 && clicked > 700 && !renamed.length, { total, clicked, renamed });
+    ok("every board at 390 px: an area that scrolls is a tab stop with a role and a name", named > 90 && !unnamed.length, { named, unnamed });
   }
 
   await browser.close();

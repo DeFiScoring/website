@@ -26,9 +26,9 @@ The minimum observation counts are reference values for the synthetic fixtures. 
 | `ewma` | σ²_{t+1} = λσ²_t + (1−λ)r²_t, with λ = 0.94 (reference) and seed = mean r² over the first 30 returns. The normal VaR/ES uses σ_{T+1}. | 30 | Short history → `insufficient_history` |
 | `garch11` | h_{t+1} = ω + αr²_t + βh_t, fitted by Gaussian quasi-maximum likelihood. Parameters are transformed so that ω > 0, α, β ≥ 0 and α + β < 1. The fit is deterministic Nelder–Mead from a fixed start. | 500 | Non-convergence or a non-finite likelihood → `fit_failed`, with no number |
 | `gjr_garch_t` | h_{t+1} = ω + (α + γ·1[r_t<0])r²_t + βh_t, with standardized Student-t innovations (ν > 2.05). Persistence is α + γ/2 + β < 1. | 750 | Same as GARCH(1,1) → `fit_failed` |
-| `historical` | VaR is the ⌈αn⌉-th order statistic of the losses. ES is the mean of losses at or above VaR. | 250 | Short history → `insufficient_history`, or the labelled fallback (below) |
-| `fhs_ewma`, `fhs_garch11`, `fhs_gjr_t` | Filtered historical simulation. Standardized residuals z_t = L_t / σ_t give VaR = σ_{T+1}·q_α(z) and ES = σ_{T+1}·mean(z ≥ q_α). | Same as the filter: 250, 500 or 750 | The filter's own failure |
-| `pot_gpd` | Peaks over threshold. A GPD is fitted by MLE to the exceedances over the 95% loss quantile u. VaR = u + (β/ξ)[((n/N_u)(1−α))^(−ξ) − 1] and ES = (VaR + β − ξu)/(1−ξ). The fit reports asymptotic standard errors and a 95% interval for ξ, and checks ξ for stability at the 90, 92.5, 95, 96 and 97% thresholds. | 1000 | Fewer than 30 exceedances, non-convergence or ξ ≤ −0.5 → `fit_failed`. For ξ ≥ 1, ES is undefined and only VaR would remain, so no figure is emitted. |
+| `historical` | VaR is the ⌈αn⌉-th order statistic of the losses. ES is the mean of the worst (1−α) share of the losses, counting only part of the loss at the VaR (Acerbi and Tasche 2002). It is exact when losses tie. | 250 | Short history → `insufficient_history`, or the labelled fallback (below) |
+| `fhs_ewma`, `fhs_garch11`, `fhs_gjr_t` | Filtered historical simulation. Standardized residuals z_t = L_t / σ_t give VaR = σ_{T+1}·q_α(z) and ES = σ_{T+1}·ES_α(z), with ES as for `historical`. | Same as the filter: 250, 500 or 750 | The filter's own failure. A filter with no variance on some day → `fit_failed` (`filter_has_no_variance`) |
+| `pot_gpd` | Peaks over threshold. A GPD is fitted by MLE to the exceedances over the 95% loss quantile u. VaR = u + (β/ξ)[((n/N_u)(1−α))^(−ξ) − 1] and ES = (VaR + β − ξu)/(1−ξ). The fit reports asymptotic standard errors and a 95% interval for ξ, and checks ξ for stability at the 90, 92.5, 95, 96 and 97% thresholds. When a threshold cannot be fitted, `stable` is null, not true. | 1000 | Fewer than 30 exceedances, non-convergence or ξ ≤ −0.5 → `fit_failed`. A level below the threshold (`level_below_threshold`), or ξ ≥ 1, where ES is undefined (`es_undefined_for_this_tail`), gives no figure. `levels_without_figure` lists both. With no figure at any level the state is `withheld`. |
 
 ## States and abstention
 
@@ -47,16 +47,19 @@ The rules are:
   - The fallback lowers confidence, never severity. Each figure is at least both the prior and the asset's own estimate.
   - GARCH-family methods never fall back.
 - **Gap.** A gap longer than 3 days inside the window gives `withheld` with reason `gap_in_series`, and the gap is listed. Returns across a gap are not daily returns.
+- **Daily prices only.** The horizon is one day, so the prices must be daily. Two prices less than 12 hours apart, or a typical spacing above 36 hours, give `withheld` with reason `series_not_daily`. A single step of two or three days is allowed and counted in `multi_day_returns`.
+- **One source.** Prices from several sources are never joined. Without a named source the result is `withheld` with reason `source_not_chosen`.
+- **No movement.** A price that never changed in the window gives `withheld` with reason `price_never_changed`, not a loss of 0.
 - **Stale input.** A last price older than 3 days at the decision time gives `stale_input`.
 - **Pegged.** A series within ±2% of 1 for at least 95% of the window, or a subject with the class hint `stablecoin`, gives `withheld` with reason `pegged_asset_routed_to_189`. Pegged assets belong to #189.
 
 ## Exceedance backtests
 
-`exceedanceBacktest` scores one-step decisions. Each decision uses its own as-of view. The realized loss is read from the next decision's view and is used only to score the earlier decision. The backtest reports:
+`exceedanceBacktest` scores one-step decisions. Each decision uses its own as-of view. The realized loss is read from the next decision's view and is used only to score the earlier decision. It must cover the figure's own horizon: a decision whose realized loss spans a week is not scored, and `abstained_wrong_horizon` counts it. The backtest reports:
 
 - **Kupiec**: unconditional coverage, as a likelihood ratio and p-value with 1 degree of freedom.
 - **Christoffersen**: independence and conditional coverage, with 1 and 2 degrees of freedom.
-- **McNeil–Frey (2000)**: the named ES backtest. On exceedance days the standardized residual (L − ES)/σ should have mean 0. A one-sided t-test is used.
+- **McNeil–Frey (2000)**: the named ES backtest. On exceedance days the standardized residual (L − ES)/σ should have mean 0. A one-sided t-test with n − 1 degrees of freedom is used. Days with no σ are left out, and residuals that do not vary give no test result.
 - **Exceedance rate**: with a Wilson 95% interval.
 
 A cell with fewer than `backtest_min_obs` decisions (250 in the reference; production value pending) is `insufficient` and shows counts only.
@@ -86,6 +89,8 @@ This demonstrates the software only. It is not evidence about any method on real
 | Gap | 5 missing days | `withheld: gap_in_series` |
 | Pegged | Price ≈ 1 | `withheld: pegged_asset_routed_to_189` |
 
+A separate calculation, [`scripts/oracle/tail_risk_oracle.py`](../../scripts/oracle/tail_risk_oracle.py), covers 60 samples with exact fractions, and the t and Pareto figures by numerical integration. The test compares the module with its frozen results.
+
 The test also checks:
 - determinism (identical inputs, or the same inputs in reversed order, give the same result hash);
 - a restatement ingested after the decision time is invisible;
@@ -106,7 +111,7 @@ The reproducible record is `docs/models/tail-risk-compute.json`, written by `nod
 - heap still retained by the result;
 - process peak RSS, runtime and venue.
 
-`test/validation-tail-risk.mjs` refuses a record with a missing row, no venue, or no exposed GC. On 2026-12-17 (Node 22, linux-x64, CI-class container) every row was under 25 ms, and peak RSS was about 82 MB. These figures are evidence of scale, not service objectives; rerun the script on the machine that matters.
+`test/validation-tail-risk.mjs` refuses a record with a missing row, no venue, or no exposed GC. On 2026-12-24 (Node 22, linux-x64, CI-class container) every median was under 25 ms, the slowest single run took 42 ms, and peak RSS was about 82 MB. These figures are evidence of scale, not service objectives; rerun the script on the machine that matters.
 
 Every fit runs as offline tooling on a contributor machine or in CI. It would also fit inside a Cloudflare-hosted job's limits at this size, but that is unmeasured on Workers and not claimed. No row for #202 is needed for these candidates.
 

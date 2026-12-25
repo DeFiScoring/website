@@ -130,4 +130,32 @@ export async function walletCapacityChecks(check) {
     const cancelled = await w.store.applyPlanCapacity("usr_a", { selection: [W(2)] });
     check("capacity: a cancelled plan falls to the Free limits", cancelled.ok && (await w.monitored(p)).join() === "2" && cancelled.watched.active.length === 5, cancelled.linked);
   }
+
+  /* ---------- after a selection: the kept wallet elsewhere, and the owner's own edits ---------- */
+  {
+    const w = await world("plus", { linked: 3 });
+    const p = await w.book("One"), q = await w.book("Two");
+    for (const i of [1, 2, 3]) await w.put(p, i);
+    w.plan("free");
+    check("capacity: before a choice is made, a monitored wallet cannot spread to another book", refusedAs(await w.put(q, 1), "limit_reached", 402));
+    await w.store.applyPlanCapacity("usr_a", { selection: [W(1)] });
+    const kept = await w.put(q, 1), base = await w.put(p, 1, "linked", { chain: 8453 }), paused = await w.put(q, 2);
+    check("capacity: the wallet kept after a downgrade joins another book and another chain", kept.ok && base.ok, { kept, base });
+    check("capacity: a paused one still cannot be monitored in another book", refusedAs(paused, "limit_reached", 402, "wallets.linked") && (await w.monitored(q)).join() === "1", paused);
+    // The owner leaves wallet 2 out of the totals and says nothing about monitoring; wallet 3 they switch off themselves.
+    const edit = async (n, flags) => w.store.applyChange("usr_a", p, { op: "correct", chain: 1, address: W(n), source: "linked", flags, effective_at: now, known_at: now, actor: "usr_a" }, { expected_version: await w.version(p) });
+    const e2 = await edit(2, { include: false, monitor: false }), e3 = await edit(3, { include: true, monitor: false });
+    w.plan("plus");
+    const up = await w.store.applyPlanCapacity("usr_a");
+    const now2 = (await w.store.loadBook("usr_a", p)).book.events.filter((e) => e.account_id.endsWith(W(2).slice(2))).pop();
+    check("capacity: an upgrade resumes a plan pause the owner's other edit passed over, and keeps that edit",
+      e2.ok && up.resumed.length === 1 && now2.flags.monitor === true && now2.flags.include === false, { up, now2 });
+    check("capacity: a wallet the owner switched off stays off", e3.ok && !(await w.monitored(p)).includes(3), await w.monitored(p));
+  }
+  {
+    const w = await world("free", { linked: 3 });   // over the plan before any portfolio exists
+    const p = await w.book("One");
+    const first = await w.put(p, 2), second = await w.put(p, 3);
+    check("capacity: over the plan with nothing monitored yet, one wallet can join and the next cannot", first.ok && refusedAs(second, "limit_reached", 402), { first, second });
+  }
 }

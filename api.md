@@ -833,7 +833,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. `scope=crosswalk` gives instead, per provider and chain, how many registered deployments are mapped. |
 | `GET /api/v1/models` | Every registered model version: family, version, class, quantity, state, parameter hash, card and effective dates. |
-| `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. |
+| `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. An asset severity model also lists the reasons a rating can be withheld for, in `abstention_contract`. |
 | `GET /api/v1/models/{id}/transitions` | The state history alone. Roles and reasons, no names. |
 | `GET /api/v1/models/changelog` | Promoted versions of one `family`, newest first. |
 | `GET /api/v1/models/history` | For one `family`: the periods in which each version was active. |
@@ -1071,6 +1071,7 @@ GET /api/v1/registry/changes?limit=1
     {
       "seq": 1,
       "op": "create-asset",
+      "subject": { "subject_type": "asset", "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6" },
       "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
       "reason": "list A",
       "effective_at": "2023-11-14T22:13:20.000Z",
@@ -1266,6 +1267,8 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "source_verdict": "agreed",
     "divergent_definitions": { "alternatives": 1, "spread_bps": null },
     "representations_netted": [],
+    "netting_status": null,
+    "netting_reason": null,
     "fully_diluted_valuation": null,
     "protocol_tvl": null,
     "null_reasons": { "protocol_tvl": "not-applicable", "fully_diluted_valuation": "not-recorded", "fx": "not-applicable" }
@@ -1539,6 +1542,166 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
     }
   },
   "status": "error"
+}
+```
+
+### Ratings
+
+The published rating of every asset, one row each, in identifier order. `value` is risk severity from 0 to 100, and higher means more risk. A row without a figure has a `withheld_reason`. An asset without a row was never rated. Page with `limit` and `cursor`; add `as_of` for a past date.
+
+```http
+GET /api/v1/ratings
+```
+
+```json
+// 200
+{
+  "data": [],
+  "meta": {
+    "coverage": { "scope": "published-ratings", "assets": 0, "rated": 0, "snapshots": [] }
+  },
+  "status": "none-yet",
+  "links": { "self": "/api/v1/ratings", "next": null }
+}
+```
+
+### Peers and comparison
+
+The peer group of an asset is its recorded class and sub-class. `peers` lists the assets of the published ranking in the same group, `others` the rest. An asset without a recorded class has no peer group, and `reason` says so.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/peers
+```
+
+```json
+// 200
+{
+  "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+    "status": "no_peer_group",
+    "reason": "no class is recorded",
+    "peer_group": null,
+    "peers": [],
+    "members_not_ranked": 0,
+    "others": [
+      {
+        "asset_id": "ast_3cy62fav4addjp93b11y6vt57v",
+        "symbol": "PL2",
+        "rank": 2,
+        "peer_group_id": null,
+        "rating_summary": { "status": "not_published", "value": null, "band": null }
+      }
+    ],
+    "ratings_status": "read"
+  },
+  "status": "populated"
+}
+```
+
+A comparison takes two to four asset identifiers in `ids`. Read `comparability.comparable` before you compare the values: it is true only if all four checks pass, and a check that cannot be made has failed. The answer never names a better asset.
+
+```http
+GET /api/v1/compare?ids=ast_5nq739atpdgetmqt0shkh58pwb,ast_3cy62fav4addjp93b11y6vt57v
+```
+
+```json
+// 200
+{
+  "data": {
+    "subjects": [
+      {
+        "status": "ok",
+        "asset_id": "ast_5nq739atpdgetmqt0shkh58pwb",
+        "symbol": "PL0",
+        "peer_group": null,
+        "peer_group_reason": "no class is recorded",
+        "rank": 1,
+        "rank_status": "ranked",
+        "cap_usd": "10500000.000000",
+        "rating": { "status": "not_published", "value": null, "band": null, "as_of": null },
+        "model_version": null,
+        "dimensions": []
+      }
+    ],
+    "trimmed": [],
+    "max": 4,
+    "comparability": {
+      "comparable": false,
+      "as_of_spread_hours": null,
+      "max_spread_hours": 24,
+      "checks": [
+        { "key": "subject_type", "ok": true, "label": "Same subject type", "detail": "All are assets." },
+        { "key": "peer_group", "ok": false, "label": "Same peer group", "detail": "Not true peers: PL0 has no peer group (no class is recorded); PL2 has no peer group (no class is recorded)." }
+      ]
+    }
+  },
+  "status": "partial"
+}
+```
+
+### Asset timeline
+
+The dated history of one asset, newest first: ratings, band and model changes, days left out of the ratings, corrections and registry events. Filter with `types`, `from` and `to`; follow `links.next` for more. `attribution` says whether the model, the inputs or missing data moved a rating, and is `null` when that was not recorded. The history names bands and gives no scores.
+
+```http
+GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/timeline
+```
+
+```json
+// 200
+{
+  "data": {
+    "subject": { "subject_type": "asset", "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb" },
+    "events": [
+      {
+        "id": "registry:18",
+        "type": "identifier_event",
+        "occurred_at": "2026-10-03T00:00:00.000Z",
+        "recorded_at": "2026-10-03T00:00:01.000Z",
+        "snapshot_id": null,
+        "model_version": null,
+        "summary": "Name or ticker changed.",
+        "attribution": null,
+        "evidence_ids": [],
+        "status": "recorded"
+      }
+    ],
+    "coverage": { "from": null, "to": null, "gaps": [] }
+  },
+  "status": "populated"
+}
+```
+
+### Methodology changes
+
+What changed in how ratings are made, newest first: model versions put into use or withdrawn, and reissued ratings. Filter with `type`, `model` and `since`. Every entry comes from a stored record; `types_recorded` names the types that have one. A type without records answers an empty list.
+
+```http
+GET /api/v1/methodology/changes?model=wallet-credit
+```
+
+```json
+// 200
+{
+  "data": {
+    "entries": [
+      {
+        "id": "cl-model-1",
+        "at": "2026-10-03T00:00:00.000Z",
+        "date": "2026-10-03",
+        "type": "model",
+        "title": "wallet-credit@2026.11 put into use",
+        "summary": "No change note was recorded for this version.",
+        "effect": null,
+        "model_versions": ["wallet-credit@2026.11"],
+        "asset_ids": [],
+        "snapshot_id": null,
+        "url": "/research/changelog/#cl-model-1"
+      }
+    ],
+    "types_recorded": ["model", "correction"]
+  },
+  "status": "populated"
 }
 ```
 

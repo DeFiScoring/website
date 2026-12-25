@@ -31,9 +31,10 @@ In order, and refusing the whole release on the first failure:
 1. Replays the admission log. State never comes from a caller's item map.
 2. Verifies the INT-027 release: signature, window, generation chain, live admission and object bytes. A key revoked by publish time is refused, whatever `created_at` says.
 3. Validates the current revocation notice. It refuses a revoked generation, and a notice issued before the release, because clients refuse that pair. Issue a notice with every release.
-4. Parses each candidate, derives its record, and validates it with the client's own validator.
-5. Runs the INT-030 candidate check, including evidence, injection, secrets, separation of duties and revocation. Every flag needs an acknowledgement from the item's own reviewer.
-6. Builds the channel manifest, validates it with the client's own validator, and signs it.
+4. Asks the INT-023 rights check again for every item, now and for the release's uses. A right withdrawn since the build refuses the release.
+5. Parses each candidate, derives its record, and validates it with the client's own validator.
+6. Runs the INT-030 candidate check, including evidence, injection, secrets, separation of duties and revocation. Every flag needs an acknowledgement from the item's own reviewer.
+7. Builds the channel manifest, validates it with the client's own validator, and signs it.
 
 It returns `files`, a map of channel path to bytes, for `writeChannel()`.
 
@@ -55,7 +56,7 @@ The `compatibility` section of the contract is the single mapping between the tw
 
 If the publisher stops part-way, clients keep the previous release. The same call again finishes the job. Of two publishers, one gets `conflict`.
 
-Each write returns a **floor**: the release and notice now in force. Record it outside the bucket and pass it to the next write, so that a bucket that was emptied or rolled back is noticed. `repair: true`, with the floor, writes over a damaged pointer.
+Each write returns a **floor**: the release and notice now in force. Record it outside the bucket and pass it to the next write, so that a bucket that was emptied or rolled back is noticed. `repair: true`, with the floor, writes over a damaged pointer. When the damaged pointer is the notice, pass the recorded notice as `floorNotice` too, so keep its signed bytes with the floor. The new notice must then carry every revocation of the recorded one.
 
 | Reason | Meaning |
 | --- | --- |
@@ -69,6 +70,7 @@ Each write returns a **floor**: the release and notice now in force. Record it o
 | `generation-rollback` | The generation is not newer than the one in force |
 | `previous-mismatch` | The release does not link to the one in force |
 | `succession-refused` | The notice is older than the one in force, forks from it or drops a revocation |
+| `floor-notice-needed` | A repair without the recorded notice, so a dropped revocation could not be seen |
 | `conflict` | Another publisher changed a pointer after the check |
 | `read-back-mismatch` | The bucket did not return what was written |
 
