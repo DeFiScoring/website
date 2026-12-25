@@ -292,36 +292,36 @@
       "1280px/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
-        "total_bytes": 401408,
+        "style_bytes": 91136,
+        "total_bytes": 425984,
         "cls": 0.1
       },
       "1280px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
-        "total_bytes": 401408,
+        "style_bytes": 91136,
+        "total_bytes": 425984,
         "cls": 0.1
       },
       "390px/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
-        "total_bytes": 401408,
+        "style_bytes": 91136,
+        "total_bytes": 425984,
         "cls": 0.18
       },
       "390px/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
-        "total_bytes": 401408,
+        "style_bytes": 91136,
+        "total_bytes": 425984,
         "cls": 0.18
       },
       "390px-slow4g-cpu4x/complete": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
-        "total_bytes": 401408,
+        "style_bytes": 91136,
+        "total_bytes": 425984,
         "cls": 0.1,
         "fcp_ms": 2300,
         "lcp_ms": 3900,
@@ -331,8 +331,8 @@
       "390px-slow4g-cpu4x/unavailable": {
         "requests": 37,
         "script_bytes": 275456,
-        "style_bytes": 84992,
-        "total_bytes": 401408,
+        "style_bytes": 91136,
+        "total_bytes": 425984,
         "cls": 0.1,
         "fcp_ms": 2300,
         "lcp_ms": 3900,
@@ -382,6 +382,12 @@
       "date": "2026-12-22",
       "cells": "dashboard-home: lcp_ms at 390px-slow4g-cpu4x, complete and unavailable",
       "reason": "#537: step 1 of the onboarding dialog, a new visitor's largest paint, opens when onboarding.js runs instead of at DOMContentLoaded. Measured 3,056-3,104 ms over three runs per state: lowered to max x 1.25, rounded up to 100 ms (3,104 -> 3,900).",
+      "ref": "#537"
+    },
+    {
+      "date": "2026-12-25",
+      "cells": "dashboard-home: style_bytes and total_bytes, all profiles and states",
+      "reason": "Every dashboard page now loads assets/js/toast.js (2,147 bytes), the one message box that replaces a page's own copies, and dashboard.css and wallet-picker.css carry its look, the rules that turn wide tables into cards and the alert rules' switch (4,364 bytes). Measured 86,673 style bytes and 404,897 (complete) and 404,925 (unavailable) total bytes over two runs; before, 82,309, 398,488 and 398,516. Script bytes (270,970) and requests (37) stay within their budgets. Same rule: max x 1.05, rounded up to a whole KiB.",
       "ref": "#537"
     }
   ]
