@@ -35,8 +35,12 @@ import { q, qAdd, qSub, qMul, qDiv, qCmp, qSum } from "../tools/intel/finance/in
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CORE = process.argv.includes("--core");
 const NO_MUTANTS = process.argv.includes("--no-mutants");
+/** Set by the mutant runner: only this area counts for the mutant, so only it runs. */
+const ONLY_AREA = process.argv.includes("--core") ? process.env.INTEL_ONLY_AREA || null : null;
+const inArea = (area) => !ONLY_AREA || area === ONLY_AREA;
 const results = [];
 function check(name, cond, detail) {
+  if (ONLY_AREA && !name.startsWith(`${ONLY_AREA}: `)) return;
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail, (_, v) => (typeof v === "bigint" ? v.toString() : v))?.slice(0, 900)));
 }
@@ -58,6 +62,7 @@ const BENCH = "tools/intel/finance/stress-benchmarks.v1.json";
 const bench = readJson(BENCH);
 const FAM_AREA = { contagion: "Contagion", liquidity: "Liquidity", solvency: "Solvency" };
 const prop = (area, name, args) => {
+  if (!inArea(area)) return null;
   const r = checkProperty({ name, seed, runs: RUNS, ...args });
   check(`${area}: ${name}`, r.ok, r.failure === "counterexample" ? { reproduce: reproduce(), counterexample: r.counterexample } : { failure: r.failure, passed: r.passed, discard_ratio: r.discard_ratio, reasons: r.discard_reasons });
   info(`${name}: ${r.passed} passed (${r.examples_checked} examples), ${r.discarded} discarded (${(r.discard_ratio * 100).toFixed(1)}%), seed ${seed}`);
@@ -80,6 +85,7 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
     /zero-liabilities/.test(edgeIds) && /everyone/.test(edgeIds) && /nobody/.test(edgeIds) && /exactly-at-threshold|at-level-boundary/.test(edgeIds));
   for (const c of bench.hand_cases) {
     const area = FAM_AREA[c.family];
+    if (!inArea(area)) continue;
     const probs = S.validateScenario(c);
     check(`${area}: hand ${c.id} is a valid synthetic scenario with hand provenance`, probs.length === 0 && c.seed === null && c.provenance.derivation === "hand", probs);
     const r = safe(() => S.checkScenario(c));
@@ -89,6 +95,7 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
   check("Benchmarks: seeded cases regenerate from the recorded seed", Array.isArray(regen) && regen.length === bench.generated_cases.length, regen.error ?? regen.length);
   for (const [i, c] of bench.generated_cases.entries()) {
     const area = FAM_AREA[c.family];
+    if (!inArea(area)) continue;
     const probs = S.validateScenario(c);
     check(`${area}: generated ${c.id} is valid, oracle-derived and hash-pinned`, probs.length === 0 && c.provenance.derivation === "oracle" && Number.isInteger(c.seed), probs);
     const g = Array.isArray(regen) ? regen[i] : null;
@@ -926,7 +933,7 @@ async function fullSuite() {
       report = await M.runMutants({
         root, mutants: MUT,
         copy: ["package.json", "tools/intel/finance", "validation/lib", "scripts/validation/stress-propagation.mjs", "worker/lib", "test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs"],
-        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs", "--core"], env: { DEFI_NET_GUARD: "enforce" }, timeoutMs: 120_000 },
+        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs", "--core"], env: { DEFI_NET_GUARD: "enforce" }, areaEnv: "INTEL_ONLY_AREA", timeoutMs: 120_000 },
       });
     } catch (e) { report = { setup_error: e.message, results: [] }; }
     for (const line of M.formatResults(report).split("\n")) info(`mutants: ${line}`);

@@ -156,7 +156,9 @@ starts with `"<area>: "`. `exitCodeFor` returns 0 (all detected), 1 (a survivor)
 or 2 (setup error: text not found once, the unchanged copy fails, the suite
 stopped without a FAIL line). Every file under the copied paths in the real
 checkout is hashed before and after (`snapshot`); any write, creation or removal
-there fails the run.
+there fails the run. With `command.areaEnv`, a mutant's child is told its area, so
+that the suite runs only the checks that can count for it; the unchanged copy
+always runs in full.
 
 ## Provenance
 

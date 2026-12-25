@@ -75,7 +75,10 @@ const diffSnapshots = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b
  *   root     the checkout
  *   copy     paths (relative to root) the suite needs; directories are copied recursively
  *   mutants  [{ id, area, file, before, after }]
- *   command  { args: [...], env?: {...}, timeoutMs? }: run as `node <args>` in the copy
+ *   command  { args: [...], env?: {...}, timeoutMs?, areaEnv? }: run as `node <args>` in the copy.
+ *            areaEnv names a variable that is set to the mutant's area, so that the suite
+ *            can leave out the areas that cannot count for it. The unchanged copy always
+ *            runs without it, in full.
  *   linkNodeModules  link root/node_modules into the copy (default true)
  *   tmpdir   where to create the temporary directory (default os.tmpdir())
  *   jobs     mutants run at a time (default: the CPUs available, at most 4)
@@ -88,6 +91,7 @@ export function runMutants({ root, copy, mutants, command, linkNodeModules = tru
   const problems = validateMutants(mutants);
   if (!Array.isArray(copy) || !copy.length) problems.push("copy must list the files the suite needs");
   if (!Array.isArray(command?.args) || !command.args.length) problems.push("command.args required");
+  if (command?.areaEnv !== undefined && !/^[A-Z][A-Z0-9_]*$/.test(command.areaEnv)) problems.push("command.areaEnv must be a variable name");
   if (!Number.isInteger(jobs) || jobs < 1) problems.push("jobs must be a positive integer");
   if (problems.length) throw new TypeError(`runMutants: ${problems.join("; ")}`);
   return runAll({ root, copy, mutants, command, linkNodeModules, tmpdir, jobs });
@@ -98,10 +102,10 @@ async function runAll({ root, copy, mutants, command, linkNodeModules, tmpdir, j
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir), "intel-mutants-"));
   const watched = [...new Set([...copy, ...mutants.map((m) => m.file)])];
   const before = snapshot(base, watched);
-  const run = (cwd) => new Promise((resolve) => {
+  const run = (cwd, area = null) => new Promise((resolve) => {
     const t0 = Date.now();
     let out = "", err = "";
-    const p = spawn(process.execPath, command.args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(command.env || {}) } });
+    const p = spawn(process.execPath, command.args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(command.env || {}), ...(command.areaEnv && area ? { [command.areaEnv]: area } : {}) } });
     const timer = setTimeout(() => p.kill("SIGKILL"), command.timeoutMs ?? 120_000);
     p.stdout.setEncoding("utf8").on("data", (d) => { out += d; });
     p.stderr.setEncoding("utf8").on("data", (d) => { err += d; });
@@ -131,7 +135,7 @@ async function runAll({ root, copy, mutants, command, linkNodeModules, tmpdir, j
     const line = src.slice(0, src.indexOf(m.before)).split("\n").length;
     fs.writeFileSync(file, src.replace(m.before, () => m.after));
     let r;
-    try { r = await run(dir); } finally { fs.writeFileSync(file, src); }
+    try { r = await run(dir, m.area); } finally { fs.writeFileSync(file, src); }
     const witnesses = r.fails.filter((n) => n.startsWith(m.area + ": "));
     const elsewhere = r.fails.filter((n) => !n.startsWith(m.area + ": "));
     const outcome = witnesses.length ? "detected" : r.code !== 0 && r.fails.length === 0 ? "setup-error" : "survived";

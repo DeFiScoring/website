@@ -11,3 +11,4 @@
 - The suite is a deferred entry in `test/manifest.json`. No workflow, runner or required check changes.
 - Mutants run up to four at a time, each in its own copy; the check no longer nears its 60-second limit.
 - A property run with no cases, or with an unknown invariant id, is refused instead of reported as passed.
+- A mutant now runs only the checks of its own area, the only ones that can count for it. The unchanged code still runs every case. The suite takes about 5 seconds instead of 16, and each mutant is caught by the same checks as before.

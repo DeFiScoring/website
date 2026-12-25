@@ -26,8 +26,11 @@ import { INVARIANTS, DIVERGENCES, defaultReference, propertyFor, examplesFor, va
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PROPS_ONLY = process.argv.includes("--properties-only");
 const NO_MUTANTS = process.argv.includes("--no-mutants");
+/** Set by the mutant runner: only this area counts for the mutant, so only it runs. */
+const ONLY_AREA = PROPS_ONLY ? process.env.INTEL_ONLY_AREA || null : null;
 const results = [];
 function check(name, cond, detail) {
+  if (ONLY_AREA && !name.startsWith(`${ONLY_AREA}: `)) return;
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)?.slice(0, 900)));
 }
@@ -139,6 +142,7 @@ const MUTANTS = [
 // ================================================================ properties
 const reports = [];
 for (const spec of INVARIANTS) {
+  if (ONLY_AREA && spec.area !== ONLY_AREA) continue;
   const args = propertyFor(spec, { sut, reference: defaultReference, seed, runs: RUNS, examples: examplesFor(spec, syntheticFixtures) });
   const r = checkProperty(args);
   reports.push({ spec, r });
@@ -336,6 +340,10 @@ async function fullSuite() {
       const both = await run(pair, {}, { jobs: 3 }), one = await run(pair, {}, { jobs: 1 });
       const view = (r) => JSON.stringify(r.results.map(({ ms, ...x }) => x));
       check("runner: mutants run together give the same results, in order, as one at a time", view(both) === view(one) && both.results.every((r) => r.outcome === "detected" && r.elsewhere.length === 0), both);
+      // areaEnv: the child is told the mutant's area; the unchanged copy is not, so it always runs in full.
+      fs.writeFileSync(path.join(fake, "area.mjs"), 'import { f } from "./src/m.js"; const a = process.env.ONLY ?? "all"; if (f(1) !== 2) console.log(`FAIL  A: f in ${a}`); else if (a !== "all") console.log("FAIL  A: the unchanged copy was limited"); process.exit(f(1) !== 2 || a !== "all" ? 1 : 0);');
+      const scoped = await M.runMutants({ root: fake, copy: ["src", "area.mjs"], mutants: [{ id: "S", area: "A", file: "src/m.js", before: "x + 1", after: "x + 2" }], command: { args: ["area.mjs"], areaEnv: "ONLY" } });
+      check("runner: areaEnv gives a mutant's child its area, and the unchanged copy none", scoped.setup_error === null && scoped.results[0].witnesses.join() === "A: f in A", scoped);
       const slow = await M.runMutants({ root: fake, copy: ["src", "suite.mjs"], mutants: pair.slice(0, 1), command: { args: ["-e", "setInterval(() => {}, 1000)"], timeoutMs: 300 } });
       check("runner: a suite that never ends is stopped and is a setup error", /does not pass on the unchanged copy/.test(slow.setup_error ?? ""), slow);
       check("runner: jobs must be a positive integer", [0, 1.5, "2"].every((jobs) => { try { run(pair, {}, { jobs }); return false; } catch { return true; } }));
@@ -434,7 +442,7 @@ async function fullSuite() {
       report = await M.runMutants({
         root, mutants: MUTANTS,
         copy: ["package.json", "worker/lib", "test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "tools/intel/finance", "tools/intel/contracts/financial-invariants.v1.json"],
-        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "--properties-only"], env: { DEFI_NET_GUARD: "enforce" }, timeoutMs: 60_000 },
+        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-financial-invariants.mjs", "--properties-only"], env: { DEFI_NET_GUARD: "enforce" }, areaEnv: "INTEL_ONLY_AREA", timeoutMs: 60_000 },
       });
     } catch (e) { report = { setup_error: e.message, results: [] }; }
     for (const line of M.formatResults(report).split("\n")) info(`mutants: ${line}`);
