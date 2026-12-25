@@ -159,6 +159,20 @@ check("#851 two model runs on this revision's basis are comparable; a run on the
   incompatibilities(runA, { ...runA, metric: "exposure" }).length === 0 &&
   incompatibilities(runA, { ...runA, snapshot_hash: REV3.sources.snapshot_hash, membership_version: REV3.sources.membership_version }).includes("membership_version differs"));
 {
+  // #871: a swap paid from two wallets together names neither of them for the whole amount.
+  const second = { ...FX.movements[0], event_index: 4, from: FX.accounts.B, amount: "50" };
+  const run = (movements) => reconcile({ members, movements, branch: { id: "main", head_hash: "0xh1" }, include_account_attribution: true });
+  const shared = run([...FX.movements, second]);
+  const rv = buildRevision(bridge({ flows: { basis, result: shared } }).input).revision;
+  const m = previewModel(rv, defaultLayout(rv.sections), { audience: "owner" });
+  check("#871 a swap paid by two wallets adds both up and credits neither, in every format",
+    rv.flows.economic[0].gave.amount === "250" && rv.flows.economic[0].accounts.gave === null && verifyRevision(rv).ok
+    && JSON.parse(toJSON(m)).flows.economic[0].accounts.gave === "More than one wallet" && JSON.parse(toJSON(m)).flows.economic[0].accounts.received === "Main wallet"
+    && toCSV(m).includes("gave_from=More than one wallet;received_by=Main wallet") && toPrintHTML(m).includes("More than one wallet"), rv.flows.economic[0]);
+  const again = run([...FX.movements, { ...second, from: FX.accounts.A }]);
+  check("#871 a swap split over two transfers from one wallet still names that wallet", again.economic[0].gave.amount === "250.00" && again.economic[0].accounts.gave !== null && again.economic[0].accounts.gave === again.economic[0].accounts.received);
+}
+{
   // Check 24 (#852): links from a transaction to its source receipts, and fees, survive into the revision and a local export.
   const feeMv = { chain: "eip155:1", tx_hash: "0xswap", event_index: 9, kind: "fee", from: FX.accounts.A, to: "0x00000000000000000000000000000000000000f1", asset_id: "ast_eth", amount: "0.002" };
   const fr = reconcile({ members, movements: [...FX.movements, feeMv], branch: { id: "main", head_hash: "0xh1" } });

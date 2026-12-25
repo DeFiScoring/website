@@ -78,15 +78,15 @@ export const peggedModel = {
 };
 
 export const REGIMES = {
-  version: "regimes-0.1", frozen: true, labels: ["calm", "stress"],
-  classify(view, members) {
+  version: "regimes-0.1", frozen: true, labels: ["calm", "stress"], params: { deviation: 0.01, share: 0.2 },
+  classify(view, members, params) {
     const stables = members.filter((s) => classOf(s) === "stablecoin");
     let off = 0;
     for (const s of stables) {
       const pts = view.series(s, "price_usd", { since: new Date(Date.parse(view.decision_time) - DAY * 1000).toISOString() });
-      if (pts.length && Math.abs(1 - pts[pts.length - 1].value) > 0.01) off++;
+      if (pts.length && Math.abs(1 - pts[pts.length - 1].value) > params.deviation) off++;
     }
-    return stables.length && off / stables.length >= 0.2 ? "stress" : "calm";
+    return stables.length && off / stables.length >= params.share ? "stress" : "calm";
   },
 };
 

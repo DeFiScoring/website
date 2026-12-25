@@ -13,6 +13,7 @@ Module `worker/lib/risk/cash-allocator.js` (`cash-allocator/2`); test `test/risk
 - Allocation is lexicographic by priority: an incremental max-flow over exact rationals. Sink flows never decrease, so earlier bills keep their coverage, and source capacities prevent double spending. `exhaustiveCoverage()` is the brute-force reference.
 - Unknown amounts give `shortfall_range {low, high}`. Status is `covered_settled`, `covered_conditional`, `short` or `unresolved_bound`.
 - Fees reduce the usable amount. An ineligible recipient is excluded with `recipient_ineligible`.
+- An input that cannot be read is never taken as good. A source with an unreadable date (`invalid_date`), a negative or unreadable amount, fee or range (`invalid_amount`), or another `currency` (`other_currency`) pays nothing and is listed in `excluded_sources`. A bill with no readable due date or amount, or two bills with one id, makes `allocate()` throw: leaving the bill out would hide what is owed.
 - `localInstant(date, "HH:MM", tz)` builds DST-safe settlement cutoffs.
 - `freezeDecision()` makes an immutable per-bill record. `measureOutcomes()` counts false coverage, late settlement and unresolved outcomes separately at maturity.
 

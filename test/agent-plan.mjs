@@ -21,8 +21,8 @@ check("liquidation at −15% runs with zero model calls", d.ok && d.plan.max_cal
 check("deterministic plan has no price", d.plan.max_list_nano === "0" && d.plan.rate_revision === null, null);
 check("deterministic mode refuses a smuggled specialist", A.compilePlan(req({ mode: "deterministic", questions: ["liquidation_shock"], specialists: ["portfolio"] })).code === "invalid_plan", null);
 const positions = [
-  { claim_id: "collateral-01", account_id: "account-01", protocol: "fixture-lender", side: "collateral", asset_id: "COL", value_usd: "1000", threshold: "0.8" },
-  { claim_id: "debt-01", account_id: "account-01", protocol: "fixture-lender", side: "debt", asset_id: "USD", value_usd: "700" },
+  { claim_id: "collateral-01", account_id: "account-01", protocol: "fixture-lender", scope: "account", side: "collateral", asset_id: "COL", value_usd: "1000", threshold: "0.8" },
+  { claim_id: "debt-01", account_id: "account-01", protocol: "fixture-lender", scope: "account", side: "debt", asset_id: "USD", value_usd: "700" },
 ];
 const deterministic = portfolioLoans(positions, { shock: { COL: "-0.15" } });
 const zero = await runPlan(emptyRunStore(), { plan: d.plan, current_view: { ...view, consent_version: 3 }, deterministic });

@@ -111,7 +111,7 @@ try {
 {
   const yml = fs.readFileSync(path.join(ROOT, ".github/workflows/tests.yml"), "utf8");
   const jobs = yml.split(/^  (?=[a-z-]+:\n)/m);
-  for (const id of ["worker-tests", "jekyll-build"]) {
+  for (const id of ["worker-tests", "site-build"]) {
     const j = jobs.find((x) => x.startsWith(id + ":")) || "";
     const step = /- name: Revision under test\n[\s\S]*?(?=\n      - |\n$)/.exec(j)?.[0] || "";
     check(`tests.yml ${id}: its job summary names the tested revision, the base and the head (#596)`,

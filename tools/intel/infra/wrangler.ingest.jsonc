@@ -1,0 +1,58 @@
+// Wrangler configuration of the intelligence ingest Worker (T17, #1070).
+//
+// The only intel Worker meant to be reached from outside, so it holds the
+// least: the quarantine bucket and the queue's producer. No database, no
+// evidence bucket, no queue consumer: INT-003 refuses them here even if the
+// inventory listed them. Everything said about names, account and
+// environments in wrangler.jsonc beside this file holds here too.
+//
+// Not deployable: the deploy contract (deploy.v1.json) names only
+// wrangler.jsonc, and the gate refuses any other config. Deploying this one
+// needs a route, which is an owner decision (docs/intel/owner-readiness.md).
+{
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "intel-ingest",
+  "main": "../worker/ingest.js",
+  "compatibility_date": "2025-04-01",
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_do_not_populate_process_env"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "triggers": { "crons": [] },
+  "vars": {
+    "INTEL_ENVIRONMENT": "intel-production",
+    // Off: the owner turns ingest on (docs/intel/owner-readiness.md).
+    "INTEL_INGEST_ENABLED": "0",
+    // INT-006 kill switch (limits.v1.json): ships stopped.
+    "INTEL_INGEST_STATE": "stopped"
+  },
+  "r2_buckets": [
+    { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine" }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "INTEL_PROCESSING", "queue": "intel-work-queue" }
+    ]
+  },
+  "observability": { "enabled": false },
+  "env": {
+    "intel-staging": {
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": {
+        "INTEL_ENVIRONMENT": "intel-staging",
+        "INTEL_INGEST_ENABLED": "0",
+        "INTEL_INGEST_STATE": "stopped"
+      },
+      "r2_buckets": [
+        { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine-staging" }
+      ],
+      "queues": {
+        "producers": [
+          { "binding": "INTEL_PROCESSING", "queue": "intel-work-queue-staging" }
+        ]
+      }
+    }
+  }
+}

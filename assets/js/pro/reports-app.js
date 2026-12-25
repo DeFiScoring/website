@@ -108,7 +108,9 @@ function freeze() {
     state.revision = null;
     state.model = null;
     renderPreview();
-    say(`Cannot freeze this report: ${r.error}`);
+    const why = `This report cannot be built: ${r.error.replace(/_/g, " ")}${r.field ? ` (${r.field})` : ""}. Nothing was changed.`;
+    $("#pro-preview").innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" id="pr-freeze-error">${esc(why)}</p>`;
+    say(why);
     return false;
   }
   state.revision = r.revision;

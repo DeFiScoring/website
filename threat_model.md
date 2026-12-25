@@ -6,7 +6,7 @@ DeFiScoring (`defiscoring.com`) is a two-tier system that produces an on-chain
 credit score (300–850), portfolio risk heatmaps, AI risk profiles, and live
 alerts for any Ethereum / EVM wallet.
 
-- **Frontend**: a Jekyll static site served from Replit (dev) and Cloudflare
+- **Frontend**: a static site (built by scripts/build-site.mjs; formerly Jekyll) served from Replit (dev) and Cloudflare
   Pages (prod). All UI is plain JS — no SPA framework. Sensitive state lives
   in HTTP-only cookies; nothing security-critical is held in `localStorage`.
 - **Backend**: a single Cloudflare Worker (`worker/index.js`) bound to D1

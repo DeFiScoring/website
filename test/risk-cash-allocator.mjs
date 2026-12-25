@@ -107,6 +107,24 @@ const case2 = (over = {}) => ({
   const m2 = measureOutcomes(f, { payroll: { status: "paid", paid_at: D(1, 20), due_at: D(1, 17) }, debt: { status: "short", due_at: D(3, 17) } });
   check("late settlement is its own count; a predicted shortfall that was short is correct", m2.late_settlement.join() === "payroll" && m2.correct.join() === "debt" && m2.false_coverage.length === 0);
 }
+// Inputs that cannot be read (#783): never counted as money, never dropped from what is owed.
+{
+  const bills = (o = {}) => [{ id: "payroll", category: "payroll", amount: "100", due_at: D(1, 17), ...o }];
+  const one = (s, b = bills()) => allocate({ currency: "USD", sources: [{ id: "s", kind: "cash", amount: "100", ...s }], bills: b });
+  const refused = (s, reason) => { const r = one(s); return bill(r, "payroll").shortfall === "100" && bill(r, "payroll").status === "short" && r.excluded_sources.length === 1 && r.excluded_sources[0].reason === reason; };
+  check("a receipt whose bank credit date reads 'pending' is not settled cash", refused({ kind: "receipt", bank_credit_at: "pending" }, "invalid_date"));
+  check("a source with an unreadable date pays nothing", refused({ available_at: "next week" }, "invalid_date"));
+  check("a negative fee, a negative amount and a reversed range pay nothing",
+    refused({ amount: "50", fee: "-50" }, "invalid_amount") && refused({ amount: "-5" }, "invalid_amount") && refused({ amount: { low: "100", high: "0" } }, "invalid_amount") && refused({ amount: "a lot" }, "invalid_amount"));
+  check("a source stated in another currency pays nothing; the same currency still pays", refused({ currency: "JPY" }, "other_currency") && bill(one({ currency: "USD" }), "payroll").shortfall === "0");
+  const both = allocate({ currency: "USD", sources: [{ id: "s", kind: "cash", amount: "100" }, { id: "s", kind: "cash", amount: "x" }], bills: bills() });
+  check("a second, readable listing of the same source does not rescue it", bill(both, "payroll").shortfall === "100" && both.excluded_sources.length === 1, both.excluded_sources);
+  const throws = (b) => { try { one({}, b); return null; } catch (e) { return e.message; } };
+  check("a bill with no due date, an unreadable one or an unreadable amount refuses the calendar and names the bill",
+    [{ due_at: undefined }, { due_at: "soon" }, { cutoff_at: "soon" }, { amount: "-5" }, { amount: null }].every((o) => /^bill payroll: /.test(throws(bills(o)))));
+  check("two bills with one id refuse the calendar", /own id/.test(throws([...bills(), ...bills()])));
+  check("a known range and an unknown amount are still allowed", bill(one({ amount: { low: "0", high: "100" } }), "payroll").status === "unresolved_bound" && one({ amount: null }).excluded_sources.length === 0);
+}
 // Shared resources and repeated ids (#766): never counted twice, never order-dependent.
 {
   const debt = (amount) => [{ id: "debt", category: "debt", amount, due_at: D(3, 17) }];
