@@ -186,6 +186,21 @@ lendingAdversarialChecks({ check, fx });
     r.manifest.exclusions.map((e) => e.reason).sort().join() === "look_ahead,opened_outside_window,other_deployment,rights_not_permitted,source_not_preregistered");
   check("#794 historical and restated label choices are both kept; c17 differs (disputed then repaid)", o.c17.label_historical === "disputed" && o.c17.label_restated === "repaid" && r.manifest.restated_differs.includes("c17"));
   check("#794 reviewer disagreement is recorded in the manifest", r.manifest.reviewer_disagreements.length === 1 && r.manifest.reviewer_disagreements[0].id === "c17");
+  // A missing time is unknown, not early, not late and not harmless.
+  for (const t of [undefined, null, "", NaN]) {
+    const s = clone(doc.slice), lost = s.positions.find((p) => p.id === "c02"), open = s.positions.find((p) => p.id === "c04");
+    for (const e of lost.events) if (e.kind === "liquidation") e.t = t;
+    open.opened_at = t;
+    const x = CS.runStudy(sealed, s), c02 = x.rows.find((v) => v.id === "c02");
+    check(`#794 a liquidation with time ${JSON.stringify(t) ?? t} is not dropped: the outcome is unresolved, and the loss stays possible`, c02.outcome === "unresolved" && c02.reason === "event_time_unknown" && x.masked_loss.loss_positions.lower === 1 && x.friction.missing_outcomes.some((v) => v.id === "c02"), c02);
+    check(`#794 a position with opening time ${JSON.stringify(t) ?? t} is excluded with a reason, not counted as covered`, !x.rows.some((v) => v.id === "c04") && x.manifest.exclusions.some((v) => v.id === "c04" && v.reason === "opening_time_unknown"), x.manifest.exclusions);
+  }
+  {
+    const at = (...events) => CS.classify({ opened_at: 0, observed_until: 1e9, events }, { cutoff: 1e9, label_maturity_days: 1 });
+    const seen = { kind: "liquidation", t: 10, residual_debt: "0" };
+    check("#794 a dated liquidation stays a liquidation beside an undated event", at(seen, { kind: "top_up" }).residual_debt === "0" && at(seen, { kind: "top_up" }).outcome === "liquidated");
+    check("#794 beside an undated liquidation, what is still owed is unknown, not zero", at(seen, { kind: "liquidation", residual_debt: "5" }).outcome === "liquidated" && at(seen, { kind: "liquidation", residual_debt: "5" }).residual_debt === null);
+  }
   const second = CS.reproduce(CS.preregister(clone(doc.prereg)), clone(doc.slice), r.manifest);
   check("#794 a second reader reproduces counts, exclusions, timestamp bounds, partitions and digest", second.reproduced, second.diffs);
   const tampered = clone(doc.slice); tampered.positions.find((p) => p.id === "c04").events[0].t += 1;

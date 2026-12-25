@@ -67,9 +67,20 @@ function residualAfter(liqs) {
   return left.size === 1 ? [...left][0] : null;
 }
 
+/** A time in seconds. Anything else is unknown: null would compare as 0, and undefined as neither early nor late. */
+const isTime = (t) => typeof t === "number" && Number.isFinite(t);
+
 /** One position's outcome from the events visible at the cutoff. */
 export function classify(pos, { cutoff, label_maturity_days }) {
   const ev = (pos.events ?? []).filter((e) => e.t <= cutoff && (e.available_at ?? e.t) <= cutoff).sort((a, b) => a.t - b.t);
+  // An event without a time cannot be placed before or after the cutoff. It is
+  // not dropped: that would hide a liquidation. Only a dated one is certain.
+  const undated = (pos.events ?? []).filter((e) => !isTime(e.t));
+  if (undated.length) {
+    const seen = ev.find((e) => e.kind === "liquidation" && isTime(e.t));
+    if (!seen) return { outcome: "unresolved", reason: "event_time_unknown" };
+    if (undated.some((e) => e.kind === "liquidation")) return { outcome: "liquidated", at: seen.t, residual_debt: null };
+  }
   const has = (k) => ev.find((e) => e.kind === k);
   const liqs = ev.filter((e) => e.kind === "liquidation");
   if (liqs.length) return { outcome: "liquidated", at: liqs[0].t, residual_debt: residualAfter(liqs) };
@@ -113,6 +124,7 @@ export function runStudy({ prereg, prereg_digest }, slice, { expected_digest } =
     if (taken.has(pos.id)) { exclusions.push({ id: pos.id, reason: "duplicate_position" }); continue; }
     taken.add(pos.id);
     if (pos.deployment !== prereg.deployment) { exclusions.push({ id: pos.id, reason: "other_deployment" }); continue; }
+    if (!isTime(pos.opened_at)) { exclusions.push({ id: pos.id, reason: "opening_time_unknown" }); continue; }
     if (pos.opened_at < windowFrom || pos.opened_at > cutoff) { exclusions.push({ id: pos.id, reason: "opened_outside_window" }); continue; }
     if (!allowed_data.includes(pos.source)) { exclusions.push({ id: pos.id, reason: "source_not_preregistered" }); continue; }
     if (pos.rights !== "permitted") { exclusions.push({ id: pos.id, reason: "rights_not_permitted" }); continue; }
