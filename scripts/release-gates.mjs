@@ -232,7 +232,10 @@ const evaluators = {
       const unreadable = ["timeout", "error", "malformed"].includes(c.condition);
       if (st === undefined && !unreadable) f.push(`${w}: the output has no status`);
       if (st !== undefined && !USABLE.includes(st) && o.score != null && !unreadable && c.condition !== "empty") f.push(`${w}: score ${o.score} beside ${st}`);
-      if (isFuture(o.as_of, nowMs)) f.push(`${w}: as_of ${o.as_of} is after the evaluation`);
+      // A suite with its own pinned clock states it per case; without one the bundle's clock applies.
+      const at = c.evaluated_at === undefined ? nowMs : isoMs(c.evaluated_at);
+      if (at === null) f.push(`${w}: the evaluation time ${JSON.stringify(c.evaluated_at)} cannot be read`);
+      else if (isFuture(o.as_of, at)) f.push(`${w}: as_of ${o.as_of} is after the evaluation`);
       if (o.status !== undefined) for (const p of valueObjectProblems(o, w)) f.push(p);
     }
     return f;
@@ -531,7 +534,7 @@ export function evaluate(bundle, { now } = {}) {
 export const ARTIFACT_SCHEMA = "release-gate-artifact/1";
 export const GATE_POLICY = Object.freeze({
   provenance:           { producer: null, producer_issue: "#112", stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no snapshot producer on main yet" } },
-  no_fabrication:       { producer: "scripts/candidate-gates.mjs", producer_issue: "#246", stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14" } },
+  no_fabrication:       { producer: "scripts/candidate-gates.mjs", producer_issue: "#246", stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14; test/causal-outage.mjs adds about 1 s" } },
   top25_reconciliation: { producer: null, producer_issue: "#111", stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no top-25 producer feeds the gate yet (first-cohort suite is synthetic)" } },
   control_plane:        { producer: null, producer_issue: "#236", stage: "pre-deploy", calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "route inventory from S12 not yet emitted as gate evidence" } },
   workflows:            { producer: "test/acceptance/browser-matrix.cjs", producer_issue: "#222", stage: "pre-deploy", calibration: "tolerance unset until baseline", max_evidence_age_h: 72, cost: { median_s: null, runs: 0, note: "browser journey evidence (S05/S11/S14) not yet emitted as gate evidence" } },
@@ -575,7 +578,8 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
     // evaluate() read the waiver at the bundle's own time; it must still hold now.
     if (out.status === "waived" && !(isoMs(out.waiver.expires_at) > nowMs)) { out.status = "error"; out.failures = [...(out.failures || []), `the waiver expired at ${out.waiver.expires_at}`]; }
     if (g.key === "no_fabrication" && out.status === "pass") {
-      const gaps = outageGaps(bundle.gates.no_fabrication);
+      const ahead = bundle.gates.no_fabrication.cases.filter((c) => c.evaluated_at !== undefined && isoMs(c.evaluated_at) > nowMs + SKEW_MS);
+      const gaps = [...outageGaps(bundle.gates.no_fabrication), ...ahead.map((c) => `${c.path}/${c.condition}: evaluated at ${c.evaluated_at}, after the evaluation`)];
       if (gaps.length) { out.status = "error"; out.failures = gaps; }
       else if (bundle.gates.no_fabrication.not_covered?.length) out.not_covered = bundle.gates.no_fabrication.not_covered;
     }

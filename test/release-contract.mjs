@@ -170,6 +170,33 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   fewer.gates.no_fabrication.not_covered = [{ path: "nft", reason: "not shipped" }, { condition: "error", reason: "same handler as timeout" }, { condition: "empty", reason: "not shipped" }];
   const named = candidateArtifact(fewer, { commit: SHA });
   ok(named.gates.no_fabrication.status === "pass" && named.gates.no_fabrication.not_covered.length === 3, "named with a reason, it passes and the report shows it");
+  // Outage evidence from a suite with its own pinned clock (scripts/outage-evidence.mjs).
+  {
+    const { addOutageSuite, runOutageSuite } = await import("../scripts/outage-evidence.mjs");
+    const clockAt = (at, as_of) => {
+      const b = dated(clone(pass), "2026-12-09T11:00:00.000Z");
+      b.gates.no_fabrication.cases.push({ path: "asset", condition: "stale", evaluated_at: at, output: { status: "stale", value: 1, as_of, source: "x", reason: "older" } });
+      return candidateArtifact(b, { commit: SHA, now: "2026-12-10T00:00:00.000Z" }).gates.no_fabrication;
+    };
+    const later = clockAt("2026-12-09T20:00:00.000Z", "2026-12-09T19:00:00.000Z");
+    ok(later.status === "pass", "an outage case is judged at the clock its suite states", JSON.stringify(later.failures));
+    ok(clockAt("2026-12-09T20:00:00.000Z", "2026-12-09T21:00:00.000Z").status === "fail", "an answer dated after its own suite's clock fails");
+    ok(clockAt("2026-12-11T00:00:00.000Z", "2026-12-09T19:00:00.000Z").status === "error", "a suite clock after the evaluation is refused, so it cannot excuse a future date");
+    ok(clockAt("soon", "2026-12-09T19:00:00.000Z").status === "fail" && clockAt(null, "2026-12-09T19:00:00.000Z").status === "fail", "a suite clock that cannot be read fails");
+    const one = { evaluated_at: "2026-12-09T20:00:00.000Z", gates: { no_fabrication: { cases: [{ path: "asset", condition: "error", output: {} }] } } };
+    const add = (r) => { const b = { gates: {} }; const p = addOutageSuite(b, r); return [p.status, b.gates.no_fabrication?.cases.length ?? 0].join(); };
+    ok(add({ exit: 0, bundle: one }) === "ran,1", "a passing outage suite adds its cases");
+    ok([{ exit: 1, bundle: one }, { exit: null, signal: "SIGTERM", bundle: one }, { exit: 0, bundle: null }, { exit: 0, bundle: { ...one, evaluated_at: undefined } }, { exit: 0, bundle: { ...one, gates: { no_fabrication: { cases: [] } } } }]
+      .every((r) => add(r) === "error,0"), "a suite that failed, was stopped, wrote nothing or states no clock adds no case");
+    const real = runOutageSuite(root);
+    const b = dated(clone(pass), "2026-12-09T11:00:00.000Z");
+    b.gates.no_fabrication.cases = [];
+    const rec = addOutageSuite(b, real);
+    const g = candidateArtifact(b, { commit: SHA, now: "2099-01-01T00:00:00.000Z" }).gates.no_fabrication;
+    ok(rec.status === "ran" && rec.cases >= 20 && !(g.failures || []).some((f) => /no outage case|unknown|produced|after the evaluation/.test(f)),
+      "the real outage suite tries every condition and path, and its answers pass the gate", JSON.stringify([rec, g.failures]));
+    ok(runOutageSuite(root, { suite: "test/no-such-suite.mjs" }).exit !== 0, "an outage suite that does not exist is not a pass");
+  }
   const other = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: "1234567" });
   ok(other.result === "fail" && other.blocking.includes("candidate"), "evidence produced for another commit blocks");
   const none = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), {});
