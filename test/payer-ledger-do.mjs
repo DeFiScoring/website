@@ -23,7 +23,7 @@ const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision:
 const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-workflow", "payer-auth", "payer-none"].map((payer) => [payer, authority]));
 const reviewRules = { enabled: true, book_version: "book-4", billing_evidence_ok: true, rate_revision: "synthetic-2026-12-15", data_categories: ["positions", "flows"] };
 const recurringAuthority = (rules = reviewRules, members = ["m1", "m2"]) => ({ ...authority, memberships: { b1: { version: 1, members, recurring_review: rules } } });
-for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-stopped", "payer-review-optout"]) authorities[payer] = recurringAuthority();
+for (const payer of ["payer-scheduled", "payer-review-price", "payer-review-revoked", "payer-review-stopped", "payer-review-optout", "payer-review-waiting"]) authorities[payer] = recurringAuthority();
 const reviewTerms = (payer_id, changes = {}) => ({ payer_id, consent_id: "weekly", version: 1, book_id: "b1", book_version: "book-4",
   models: ["@cf/openai/gpt-oss-20b"], data_categories: ["positions"], rate_revision: reviewRules.rate_revision,
   max_per_run_nano: "22950000", period_ceiling_nano: "50000000", weekday: "mon", local_time: "08:00", timezone: "Europe/Zurich", end_date: "2027-03-31", ...changes });
@@ -205,8 +205,16 @@ try {
   await send("set_hosted_authority", hosted({ hosted_opt_in: false, version: 2 }), "payer-review-optout");
   const claimedAfter = await out("claim_attempt", { task: "source" });
   const nextWeek = await review("payer-review-optout", "tick", secondWeek);
-  check("turning hosted AI off stops the next model call of a weekly review and the next week's hold", claimedFirst.ok && claimedAfter.code === "entitlement_lost"
-    && nextWeek.result?.action === "ai_skipped" && nextWeek.result.reason === "separate_opt_in_required" && nextWeek.result.alerts === "continued", { claimedFirst, claimedAfter, nextWeek });
+  const optConfirm = await confirm("payer-review-optout", reviewTerms("payer-review-optout", { version: 2 }), { now: secondWeek });
+  check("turning hosted AI off stops the next model call, pauses the weekly review (#861) and blocks a new confirmation", claimedFirst.ok && claimedAfter.ok === false && claimedAfter.code === "plan_downgraded"
+    && nextWeek.status === "paused" && nextWeek.runs.length === 1 && optConfirm.code === "plan_downgraded", { claimedFirst, claimedAfter, nextWeek, optConfirm });
+  // The hold of a review that has not started yet is given back.
+  await confirm("payer-review-waiting");
+  const notStarted = await review("payer-review-waiting", "tick", firstWeek);
+  await send("set_hosted_authority", hosted({ hosted_opt_in: false, version: 2 }), "payer-review-waiting");
+  const paused = await review("payer-review-waiting", "tick", secondWeek);
+  const optState = await call("state", {}, "payer-review-waiting");
+  check("an opt-out releases the hold of a review still waiting to run", notStarted.result?.action === "reserved" && paused.status === "paused" && optState.committed.$n === "0" && optState.reconcile.ok, { notStarted, paused, optState });
   console.log(`  – burst wall time ${Date.now() - t0} ms in local workerd`);
 
   console.log("persistence across a runtime restart");
