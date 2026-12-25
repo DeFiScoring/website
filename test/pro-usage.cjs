@@ -241,9 +241,10 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
     }
 
     const sizes = [[320, 568], [360, 800], [375, 812], [390, 844], [430, 932], [768, 1024], [1440, 900]];
-    const over = [];
+    const over = [], rows = [];
     for (const [w, h] of sizes) {
       const { page: P, ctx } = await open("", w, h);
+      rows.push(await P.locator("#pu-rights tbody tr").first().evaluate((r) => { const cell = r.querySelector("td[data-label]"); return `${getComputedStyle(r).display}, ${getComputedStyle(cell, "::before").content === JSON.stringify(cell.dataset.label) ? "named" : "plain"} values`; }));
       await P.locator("#pu-quote-lines").evaluate((t) => t.closest("details").open = true);
       const o = await H.horizontalOverflow(P);
       if (o > 0) over.push(`${w}: ${o}px`);
@@ -269,6 +270,7 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
       await ctx.close();
     }
     c.check("no horizontal document scroll at 320, 360, 375, 390, 430, 768, 1440 or at 320 with 200% text", over.length === 0, over);
+    c.check("a table row is a card with named values on a phone, and a table row from 768 up", rows.every((r, i) => r === (sizes[i][0] <= 640 ? "block, named values" : "table-row, plain values")), rows);
 
     // ── accessibility basics by script ──
     {

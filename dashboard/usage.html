@@ -45,13 +45,8 @@ noindex: true
   .pu-wallets input:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   @media(max-width:720px){.pu-plan-scroll{scroll-margin-top:12px}}
   /* Phone reflow: tables become labelled cards, no horizontal document scroll. */
-  @media (max-width:640px){
-    .pu-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-    .pu-cards,.pu-cards caption,.pu-cards tbody,.pu-cards tr,.pu-cards td,.pu-cards th{display:block;width:100%;box-sizing:border-box}
-    .pu-cards tr{border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:8px;margin:0 0 10px}
-    .pu-cards td,.pu-cards th{border:0;padding:3px 0}
-    .pu-cards td[data-label]:not(:empty)::before{content:attr(data-label);display:block;font-size:12px;color:#a9b4c6}
-  }
+  /* The rules are .defi-cards in assets/css/dashboard.css; the colours are this page's. */
+  .defi-cards{--cards-line:rgba(255,255,255,.1);--cards-label:#a9b4c6}
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
 <div class="pw" id="pu-root" data-report-preview="{{ site.pro_reports }}">
@@ -91,7 +86,7 @@ noindex: true
     </div>
     <details id="pu-rights-details">
       <summary class="pu-summary">View plan rights and counters</summary>
-      <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rights"><caption class="sr-only">What each action uses</caption>
+      <div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-rights"><caption class="sr-only">What each action uses</caption>
         <thead><tr><th scope="col">Action</th><th scope="col">Uses</th><th scope="col">Detail</th></tr></thead><tbody></tbody></table></div>
     </details>
     <h3 class="pr-h3" id="pu-ext-h">Assistants you bring</h3>
@@ -125,7 +120,7 @@ noindex: true
     <dl class="pr-kv" id="pu-quote-sum"></dl>
     <details>
       <summary class="pr-btn">Show models, rates and tokens</summary>
-      <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-quote-lines"><caption class="sr-only">Quote by task</caption>
+      <div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-quote-lines"><caption class="sr-only">Quote by task</caption>
         <thead><tr><th scope="col">Task</th><th scope="col">Model</th><th scope="col">Rates</th><th scope="col">Estimated tokens</th><th scope="col">Maximum tokens</th><th scope="col">Estimate</th><th scope="col">Maximum</th></tr></thead><tbody></tbody></table></div>
     </details>
     <p class="pr-warn" id="pu-quote-warn" hidden></p>
@@ -147,7 +142,7 @@ noindex: true
   <section class="pr-card pu-plan-scroll" aria-labelledby="pu-rcpt-h" id="pu-rcpt" hidden>
     <h3 class="pr-h3" id="pu-rcpt-h" tabindex="-1">Receipt for this run</h3>
     <dl class="pr-kv" id="pu-rcpt-sum"></dl>
-    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rcpt-lines"><caption class="sr-only">Charges by part of the run</caption>
+    <div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-rcpt-lines"><caption class="sr-only">Charges by part of the run</caption>
       <thead><tr><th scope="col">Part</th><th scope="col">Input tokens</th><th scope="col">Output tokens</th><th scope="col">Billed</th><th scope="col">Note</th></tr></thead><tbody></tbody></table></div>
   </section>
 
@@ -182,13 +177,13 @@ noindex: true
       <dl class="pr-kv" id="pu-rec-preview"></dl>
     </details>
     <div class="pr-actions" id="pu-rec-actions"></div>
-    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-rec-hist"><caption class="sr-only">This month's scheduled reviews</caption>
+    <div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-rec-hist"><caption class="sr-only">This month's scheduled reviews</caption>
       <thead><tr><th scope="col">Week</th><th scope="col">AI section</th><th scope="col">Amount</th><th scope="col">Draft</th></tr></thead><tbody></tbody></table></div>
   </section>
 
   <section class="pr-card" aria-labelledby="pu-st-h">
     <h3 class="pr-h3" id="pu-st-h">How amounts are shown</h3>
-    <div class="pr-table-wrap"><table class="pr-table pu-cards" id="pu-states"><caption class="sr-only">How each amount state is shown and totalled</caption>
+    <div class="pr-table-wrap"><table class="pr-table defi-cards" id="pu-states"><caption class="sr-only">How each amount state is shown and totalled</caption>
       <thead><tr><th scope="col">State</th><th scope="col">Shown as</th><th scope="col">In totals</th></tr></thead><tbody></tbody></table></div>
   </section>
 </div>
