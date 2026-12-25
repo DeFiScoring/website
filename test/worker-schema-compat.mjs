@@ -22,9 +22,12 @@
 //       for listed routes, which must still answer below 500
 //
 //   node test/worker-schema-compat.mjs [--old <rev>]...
-// Default steps: the commit before the newest migration file was added (the
+// Default steps: the commit before the newest migration file arrived (the
 // immediately previous schema), and the commit before 0040/0041 (the last
-// step that added tables a route reads). Needs git history. No network.
+// step that added tables a route reads). Both are read along the first-parent
+// history: a commit inside a merged branch, such as one from before its
+// migration was renamed, is a schema no database ever had. Needs git history.
+// No network.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,11 +46,11 @@ globalThis.fetch = async () => { throw new Error("network disabled in test"); };
 const ARCHIVE = [".", ":(exclude)assets/images", ":(exclude)assets/type", ":(exclude)assets/media", ":(exclude)assets/revolution", ":(exclude)prototype", ":(exclude)test"];
 const migrationsAt = (rev) => git("ls-tree", "--name-only", `${rev}:migrations`).split("\n").filter((f) => MIGRATION.test(f)).sort();
 
-// The previous schema states: the parent of the commit that added the newest
-// migration file, and the parent of the commit that added 0040/0041.
+// The previous schema states: the first parent of the commit that brought in the
+// newest migration file, and of the one that brought in 0040/0041.
 function defaultSteps() {
   const newest = currentMigrations().pop();
-  const added = (f) => git("log", "-1", "--format=%H", "--diff-filter=A", "--", `migrations/${f}`).trim();
+  const added = (f) => git("log", "-1", "--format=%H", "--first-parent", "-m", "--no-renames", "--diff-filter=A", "--", `migrations/${f}`).trim();
   const portfolios = currentMigrations().find((f) => f.startsWith("0041_"));
   return [...new Set([`${added(newest)}^`, `${added(portfolios)}^`])];
 }
