@@ -242,6 +242,50 @@ const totals = (r) => r.body.meta.coverage;
   check("so does one that was removed since", (await w.call("GET", `/portfolios/${pf}/lookthrough`)).body.data.run.positions_changed_since === true);
 }
 
+/* ---------- one snapshot version, one run ---------- */
+{
+  const w = world({ linked: ["a1"] });
+  const pf = await w.create(); await w.join(pf, "a1", "linked", 0); w.file(pf, "pos_g", GOV, "2"); w.file(pf, "pos_x", GOV, "3", { chain: "base" });
+  clock += MIN;
+  const job = await w.snap(pf), at = Date.parse(job.cutoff), LT = `/portfolios/${pf}/lookthrough`;
+  const reads = (q) => [wallet(acct("a1"), at, [{ asset_id: STB, quantity: q }]), ...[STB, GOV].flatMap((x) => [market(x, at, "1"), token(x, at)])];
+  const first = await w.seal(job.job_id, reads("100")), served = await w.call("GET", LT);
+  clock += MIN; w.file(pf, "pos_after", STB, "50", { chain: "base" }); w.run("DELETE FROM portfolio_positions WHERE position_id = 'pos_x'");
+  const late = await recordViewRun(w.db, job.job_id, { graph, clock: () => clock }), after = await w.call("GET", LT);
+  check("recorded again after the portfolio changed, a snapshot keeps the run it had", late.ok && late.already_stored && late.run_id === first.run_id && w.n("portfolio_lookthrough_runs") === 1 && eq(after.body.data.legs, served.body.data.legs), [late, w.n("portfolio_lookthrough_runs")]);
+  const other = async (cutoff) => { const g = await graph(cutoff); return { ...g, registry_version: "later" }; };
+  const reg = await recordViewRun(w.db, job.job_id, { graph: other, clock: () => clock });
+  check("nor does a newer version of the relationships replace it", reg.already_stored && reg.run_id === first.run_id && w.n("portfolio_lookthrough_runs") === 1, reg);
+
+  const bare = await recordViewRun(w.db, job.job_id, { graph: async () => null });
+  check("a stored run is found again without the registry", bare.ok && bare.run_id === first.run_id, bare);
+  // Two callers record one version from two states of the registry.
+  clock += MIN;
+  const job1 = await w.snap(pf), at1 = Date.parse(job1.cutoff);
+  await w.seal(job1.job_id, reads("7").map((r) => ({ ...r, observed_at: at1 })), { graph: async () => null });
+  let inner; const had = w.n("portfolio_lookthrough_runs"), legs = () => w.all("SELECT run_id, COUNT(*) AS n FROM portfolio_exposures GROUP BY run_id").length;
+  const outer = await recordViewRun(w.db, job1.job_id, { clock: () => clock + 5, graph: async (c) => {
+    inner = await recordViewRun(w.db, job1.job_id, { graph, clock: () => clock }); return other(c); } });
+  check("two callers that saw different relationships end with one run, and both name it", inner.ok && !inner.already_stored && outer.ok && outer.already_stored && outer.run_id === inner.run_id
+    && w.n("portfolio_lookthrough_runs") === had + 1 && legs() === had + 1, [inner, outer]);
+
+  // The caller of version 1 stops before its run is stored; a correction is sealed and stored; then the first caller goes on.
+  clock += MIN;
+  const job2 = await w.snap(pf), at2 = Date.parse(job2.cutoff), reads2 = (q) => reads(q).map((r) => ({ ...r, observed_at: at2 }));
+  const v1 = await w.seal(job2.job_id, reads2("900"), { graph: async () => null });
+  clock += MIN; const v2 = await w.seal(job2.job_id, reads2("9"), { correction: true });
+  clock += MIN; const resumed = await recordViewRun(w.db, job2.job_id, { graph, view_hash: v1.sealed.view_hash, clock: () => clock });
+  const now = await w.call("GET", LT);
+  check("a replaced version recorded late does not come back as the newest figures", now.body.data.run.snapshot.view_hash === v2.view_hash && !resumed.ok && resumed.error === "view_superseded", [resumed, now.body.data.run]);
+  // The same, with the correction landing between the check and the write.
+  clock += MIN;
+  const job3 = await w.snap(pf), at3 = Date.parse(job3.cutoff), reads3 = (q) => reads(q).map((r) => ({ ...r, observed_at: at3 }));
+  const a = await w.seal(job3.job_id, reads3("900"), { graph: async () => null });
+  let b; const runs = w.n("portfolio_lookthrough_runs");
+  const raced = await recordViewRun(w.db, job3.job_id, { view_hash: a.sealed.view_hash, clock: () => clock + 5, graph: async (c) => { b = await w.seal(job3.job_id, reads3("9"), { correction: true }); return graph(c); } });
+  check("nor when the correction arrives during the call", b.ok && raced.error === "view_superseded" && w.n("portfolio_lookthrough_runs") === runs + 1 && (await w.call("GET", LT)).body.data.run.snapshot.view_hash === b.view_hash, [raced, b]);
+}
+
 /* ---------- risk changes and alerts ---------- */
 {
   const w = world({ linked: ["a1"], watched: [] });

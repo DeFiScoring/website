@@ -9,8 +9,11 @@
  *
  * Internal: no route calls these. The run names the snapshot's hash as its
  * price snapshot, so a run leads back to the exact membership, wallet reads and
- * prices it came from. Repeating a call writes nothing, so a caller that
- * stopped between the two steps repeats the call.
+ * prices it came from. A version has one run, the first one stored: repeating
+ * the call returns it, whatever has changed in the portfolio or the registry
+ * since. A caller that stopped between the two steps repeats the call. A
+ * version that was corrected before its run was stored gets none, so withdrawn
+ * figures never become the newest ones.
  *
  * Rules. Nothing is left out without a mark, and unknown is never zero:
  *   - A wallet that was not read is one unavailable row. A wallet that was read
@@ -105,7 +108,7 @@ const fail = (error, http, extra = {}) => ({ ok: false, error, http, ...extra })
  * relationships a wrapped token would read as its own underlying, so no graph
  * means no run (saveLookthroughRun refuses it). view_hash names an earlier version; the newest is used without
  * it. Returns { ok, run_id, lookthrough_id, already_stored, view_hash,
- * view_status, covered }.
+ * view_status, covered }; covered is null when the run was already stored.
  */
 export async function recordViewRun(db, jobId, { graph, view_hash = null, clock = Date.now, max_price_age_ms } = {}) {
   const row = await db.prepare(`SELECT j.user_id, j.portfolio_id, v.view_json FROM portfolio_view_jobs j JOIN portfolio_views v ON v.job_id = j.job_id
@@ -113,13 +116,20 @@ export async function recordViewRun(db, jobId, { graph, view_hash = null, clock 
   if (!row) return fail("not_found", 404);
   const view = JSON.parse(row.view_json);
   if (view.status === "rejected") return fail("view_rejected", 409, { branch_problems: view.branch_problems });
+  const stored = async () => {
+    const r = await db.prepare("SELECT id, lookthrough_id FROM portfolio_lookthrough_runs WHERE portfolio_id = ? AND price_snapshot_id = ? ORDER BY created_at, rowid LIMIT 1").bind(row.portfolio_id, view.view_hash).first();
+    return r && { ok: true, run_id: r.id, lookthrough_id: r.lookthrough_id, already_stored: true, view_hash: view.view_hash, view_status: view.status, covered: null };
+  };
+  const had = await stored();
+  if (had) return had;
   const g = typeof graph === "function" ? await graph(view.cutoff) : null;
   const { results: recorded } = await db.prepare(
     `SELECT position_id, source_id, holder_ref, chain, asset_id, quantity, read, created_at FROM portfolio_positions WHERE portfolio_id = ? ORDER BY position_id`)
     .bind(row.portfolio_id).all();
   const { rows, covered } = viewRows(view, recorded, { max_price_age_ms });
   const saved = await new D1PortfolioStore(db, { clock }).saveLookthroughRun(row.user_id, row.portfolio_id,
-    { rows, graph: g, price_snapshot_id: view.view_hash, currency: "USD", as_of: new Date(view.cutoff).toISOString() });
+    { rows, graph: g, price_snapshot_id: view.view_hash, currency: "USD", as_of: new Date(view.cutoff).toISOString(), only_newest_view: true });
+  if (saved.error === "not_newest_view") return (await stored()) ?? fail("view_superseded", 409);
   if (!saved.ok) return saved;
   return { ok: true, run_id: saved.run_id, lookthrough_id: saved.lookthrough_id, already_stored: saved.already_stored, view_hash: view.view_hash, view_status: view.status, covered };
 }
