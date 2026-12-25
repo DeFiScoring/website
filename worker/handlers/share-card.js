@@ -228,7 +228,7 @@ export async function handleShareCard(request, env, walletPath) {
 
 /**
  * The page a shared link actually points at. Social crawlers read its meta
- * tags; a human following the link gets sent to the dashboard for that wallet.
+ * tags; a human following the link gets sent to that wallet's public score.
  */
 export async function handleSharePage(request, env, wallet) {
   const addr = String(wallet || "").toLowerCase();
@@ -242,7 +242,7 @@ export async function handleSharePage(request, env, wallet) {
 
   const origin = new URL(request.url).origin;
   const cardUrl = `${origin}/card/${addr}.svg`;
-  const dashUrl = `${origin}/dashboard/?wallet=${addr}`;
+  const dashUrl = `${origin}/dashboard/score/?wallet=${addr}`;
 
   const title = has
     ? `DeFi credit score ${row.score} · ${band} — ${shortAddr(addr)}`

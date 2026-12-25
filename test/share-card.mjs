@@ -194,10 +194,13 @@ check("the title carries the score", /742/.test(page), null);
 check("the DESCRIPTION also carries the coverage caveat",
   /40% live on-chain data/.test(page),
   "some clients show the description and not the image");
-check("a human is sent on to the dashboard",
-  page.includes(`/dashboard/?wallet=${WALLET}`), null);
-check("the canonical URL is the dashboard, not the share shim",
-  /rel="canonical" href="[^"]*\/dashboard\//.test(page), null);
+// The dashboard home ignores the parameter: it shows the reader's own wallet, or
+// a sign-in prompt. The score page shows this address to anybody.
+const scorePage = `https?://[^"]*/dashboard/score/\\?wallet=${WALLET}"`;
+check("a human is sent on to the public score of this address, at once and by the link",
+  new RegExp(`http-equiv="refresh" content="0; url=${scorePage}`).test(page) && new RegExp(`<a href="${scorePage}`).test(page), null);
+check("the canonical URL is that page, not the share shim",
+  new RegExp(`rel="canonical" href="${scorePage}`).test(page), null);
 
 r = await get("/share/nope");
 check("a malformed share URL 404s", r.status === 404, r.status);
