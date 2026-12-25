@@ -8,7 +8,7 @@
 // ----------------------------------------------------------------------------
 
 import { ASSISTANT_SAMPLE as SAMPLE } from "./research-assistant-sample.js";
-import { answerHtml, askable, DEFAULTS, matches, questionsHtml, requestFor, reviewCopy, stateHtml } from "./research-assistant-view.js";
+import { answerHtml, askable, DEFAULTS, explain, matches, questionsHtml, requestFor, reviewCopy, reviewsHtml, stateHtml } from "./research-assistant-view.js";
 import { refusal } from "./stress-lab-view.js";
 import { esc } from "./export.js";
 
@@ -138,10 +138,49 @@ async function answer(event) {
     return show(stateHtml({ state: "changed", title: "Your portfolio data was updated", detail: "No figure is shown, because it would not match what this page read. Withdraw permission, then allow it again to read the new data." }), "Your portfolio data was updated.");
   }
   if (!r.body.input_run?.run_id || !matches(r.body.run, asked, portfolio, held)) return show(stateHtml({ state: "error", title: "No answer could be made", detail: "The calculation returned does not match the question, so no figure is shown." }), "No answer could be made.");
-  const opts = { detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }, html = answerHtml(r.body.run, held, asked, opts);
+  // A decision by a person counts before anything is shown. A 404 means reviews are not offered.
+  running(true);
+  const seen = await reviews(r.body.run.run_id, mine.signal);
+  if (mine !== request) return;
+  running(false);
+  if ([401, 403].includes(seen.status)) { clear(); const no = failed(seen); return show(stateHtml(no), no.title); }
+  if (seen.status !== 200 && seen.status !== 404) return show(stateHtml({ state: "error", title: "No answer could be made", detail: "The page could not check whether a reviewer has withdrawn this answer, so no figure is shown.", retry: "Try again" }), "No answer could be made.");
+  const opts = { reviews: seen.list, detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }, html = answerHtml(r.body.run, held, asked, opts);
   const ready = html.includes("data-answer=");
   show(html, ready ? "Answer ready." : "No answer could be made.");
   if (ready) shown = [r.body.run, held, asked, opts];
+}
+
+/* ---------- a check by a person ---------- */
+
+/** The member's requests for one run. list is null when reviews are not offered. */
+async function reviews(run, signal) {
+  const r = await api("GET", `/answer-challenges?run=${encodeURIComponent(run)}`, null, signal);
+  return { ...r, list: r.status === 200 ? r.body.challenges : null };
+}
+
+const SEND = { 409: "This request changed meanwhile, or the answer no longer passes its check. Ask the question again.", 429: "You have reached the limit of open requests. Take one back, or try again tomorrow." };
+
+/** Sends or takes back one request, then shows the list again. Nothing is sent without the box ticked. */
+async function review(act, id) {
+  const now = shown, box = $("#ra-send-status"), signal = request?.signal;
+  if (!now) return;
+  if (act === "send" && !$("#ra-share").checked) { box.textContent = "Tick the box to agree first. Nothing was sent."; return $("#ra-share").focus(); }
+  const [run, holdings, , opts] = now;
+  const r = act === "send" ? await api("POST", "/answer-challenges", { run_id: run.run_id, statement_id: $("#ra-dispute").value || null, note: $("#ra-note").value, share: true }, signal)
+    : await api("POST", `/answer-challenges/${encodeURIComponent(id)}/withdraw`, {}, signal);
+  if (shown !== now) return;
+  if (r.status === 401) { clear(); const no = failed(r); return show(stateHtml(no), no.title); }
+  const list = [200, 201].includes(r.status) ? await reviews(run.run_id, signal) : null;
+  if (shown !== now) return;
+  const words = !list ? (SEND[r.status] || (act === "send" ? "It could not be confirmed that this was sent. Try again; the same request is not sent twice." : "It could not be taken back. Try again."))
+    : act !== "send" ? "Taken back. The copy sent for review was erased." : r.body.already_sent ? "You had already sent this. Its state is above." : "Sent. The result will be shown with this answer when you ask the same question again.";
+  if (list?.list) { opts.reviews = list.list; $("#ra-reviews").innerHTML = reviewsHtml(list.list, explain(run, holdings).claims); }
+  if (list && act === "send") $("#ra-share").checked = false;
+  const open = $("[data-challenge]");
+  if (!open.open) open.open = true;
+  box.textContent = words;
+  if (act !== "send") $("#ra-dispute").focus(); // the pressed button is gone
 }
 
 function cancel() {
@@ -186,7 +225,9 @@ if (!portfolio) {
   form.addEventListener("submit", answer);
   out.addEventListener("click", (e) => { // The button is replaced while loading: move focus first, so it is not lost.
     if (e.target.closest("[data-act=ask]")) { $("#ra-answer-h").focus(); answer(); }
-    else if (e.target.closest("[data-act=copy]")) copy(); });
+    else if (e.target.closest("[data-act=copy]")) copy();
+    else if (e.target.closest("[data-act=send]")) review("send");
+    else if (e.target.closest("[data-act=take-back]")) review("take-back", e.target.closest("[data-act=take-back]").dataset.id); });
   // Permission ends when the page is left. Clearing here also empties the copy the browser keeps for Back.
   window.addEventListener("pagehide", () => clear());
   let user = null;

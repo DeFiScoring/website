@@ -10,12 +10,14 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { world, A, PF, BARE, THEIRS } from "./lib/stress-lab-world.mjs";
+import { ON, reviewWorld } from "./lib/answer-review-world.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
 const axe = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
 H.requireBuilt("dashboard/research-assistant/index.html");
+H.requireBuilt("admin/answer-reviews/index.html");
 const SHOTS = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -32,7 +34,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]].filter(([w])
     const calls = [];
     const r = await H.newPage(browser, base, { width, height, deviceScaleFactor: SHOTS ? 2 : 1, api: async (u, route) => {
       if (/^\/api\/auth\/(me|logout)$/.test(u.pathname) && auth.user) return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ success: true, user: auth.user }) });
-      if (!/^\/api\/v1\/(portfolios|scenarios)/.test(u.pathname)) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+      if (!/^\/api\/v1\/(portfolios|scenarios|answer-challenges)/.test(u.pathname)) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
       const req = route.request();
       calls.push(`${req.method()} ${u.pathname}`);
       const a = fake?.(u, req) || await w.api(req.method(), u.pathname + u.search, req.postData(), auth);
@@ -231,6 +233,75 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]].filter(([w])
     const full = await world();
     full.useQuota(1e6);
     await say("daily limit reached", P, full, {}, /Daily limit reached/, true);
+  }
+  { // a check by a person, from the member's page to the reviewer's and back
+    const v = await reviewWorld();
+    const member = { sid: "ses_a", env: ON }, S = "/api/admin/answer-reviews", reviewsBox = "#ra-reviews";
+    const { page, ctx, errors, calls } = await open(P, v, { auth: member });
+    await allow(page); await ask(page);
+    await page.locator("[data-challenge] summary").focus(); await page.keyboard.press("Enter");
+    await page.selectOption("#ra-dispute", "c_value_change"); await page.fill("#ra-note", "Looks too large");
+    const n = calls.length;
+    await page.locator("[data-act=send]").press("Enter");
+    c.check(at("send for a check: nothing leaves without the box ticked, and focus goes to it"), calls.length === n && /Tick the box/.test(await page.locator("#ra-send-status").innerText()) && await focus(page) === "ra-share");
+    await page.keyboard.press("Space");
+    await page.locator("[data-act=send]").press("Enter");
+    await page.waitForSelector(`${reviewsBox} [data-review=received]`);
+    c.check(at("send for a check: sent once, listed as waiting"), /Sent\./.test(await page.locator("#ra-send-status").innerText()) && /Statement 1/.test(await page.locator(reviewsBox).innerText()) && calls.filter((x) => x === "POST /api/v1/answer-challenges").length === 1, calls);
+    await audit(page, "sent for a check"); await shot(page, "sent");
+    await page.locator("[data-act=take-back]").press("Enter");
+    await page.waitForSelector(`${reviewsBox} [data-review=withdrawn]`);
+    c.check(at("taken back: it says the copy was erased, and focus stays in the form"), /erased/.test(await page.locator("#ra-send-status").innerText()) && await focus(page) === "ra-dispute" && !v.get("SELECT 1 AS x FROM answer_challenges WHERE content_json IS NOT NULL"));
+    await page.check("#ra-share"); await page.selectOption("#ra-dispute", "c_value_change"); await page.locator("[data-act=send]").click();
+    await page.waitForSelector(`${reviewsBox} [data-review=received]`);
+
+    let who = "plain";
+    const s = await H.newPage(browser, base, { width, height, deviceScaleFactor: SHOTS ? 2 : 1, api: async (u, route) => {
+      const q = route.request(), r = await v.staff(who, q.method(), u.pathname + u.search, q.postDataJSON());
+      return route.fulfill({ status: r.status, contentType: "application/json", body: JSON.stringify(r.body) });
+    } });
+    const staff = s.page, text = () => staff.locator("#ar-root").innerText();
+    const visit = async (name) => { who = name; await staff.goto(base + "/admin/answer-reviews/"); await staff.waitForFunction(() => !/Loading/.test(document.getElementById("ar-root").textContent)); };
+    const check = async (name) => {
+      await staff.addScriptTag({ content: axe });
+      const bad = (await staff.evaluate(() => window.axe.run("main", { runOnly: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] }))).violations;
+      const small = await staff.locator("main button:visible, main select:visible, main summary:visible, main textarea:visible").evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44).length);
+      c.check(at(`${name}: no accessibility violation, no sideways scroll, controls at least 44 px`), !bad.length && (await H.horizontalOverflow(staff)) <= 0 && !small, [bad.map((x) => [x.id, x.nodes[0].target]), small]);
+    };
+    await visit("plain");
+    c.check(at("staff page: an ordinary member is told there is nothing here"), /Not found/.test(await text()) && !/ach_/.test(await text()), await text());
+    await visit("reviewer");
+    c.check(at("staff queue: one waiting, with no figure or holding"), /Nobody has taken it/.test(await text()) && !/\$|Stable One|231/.test(await text()), await text());
+    await check("staff queue");
+    await staff.locator("[data-act=take]").focus(); await staff.keyboard.press("Enter");
+    await staff.waitForSelector("#ar-form");
+    c.check(at("taken by keyboard: the answer opens with its evidence, focus on its question"), /−\$231\.00/.test(await text()) && /-231 USD/.test(await text()) && /statement 1/.test(await staff.locator("[data-doubt]").innerText()) && await staff.evaluate(() => document.activeElement.id) === "ar-item", await text());
+    await check("staff review"); if (SHOTS) await staff.screenshot({ path: path.join(SHOTS, `staff-review-${width}.png`), fullPage: true });
+    await staff.selectOption("#ar-outcome", "not_supported");
+    await staff.fill("#ar-explanation", "The change should be −$999.00.");
+    await staff.locator("#ar-form button").click();
+    await staff.waitForFunction(() => /not in the answer/.test(document.getElementById("ar-status").textContent));
+    c.check(at("staff: a number that is not in the answer is refused by field, and the text is kept"), await staff.evaluate(() => document.activeElement.id) === "ar-explanation" && /999/.test(await staff.inputValue("#ar-explanation")));
+    await staff.fill("#ar-explanation", "The holdings on record are incomplete.");
+    await staff.locator("#ar-form button").click();
+    await staff.waitForFunction(() => /decision was recorded/.test(document.getElementById("ar-status").textContent));
+    c.check(at("staff: after the decision the answer is gone from the page"), !/\$|231/.test(await text()) && /Nothing is waiting/.test(await text()), await text());
+    c.check(at("staff: nothing kept in the browser, no page error"), await staff.evaluate(() => localStorage.length + sessionStorage.length) === 0 && !s.errors.length, s.errors);
+    await s.ctx.close();
+
+    await ask(page);
+    c.check(at("the member asks again: the answer is withheld with the reviewer's reason and no figure"), /Withheld after a check by a person/.test(await out(page)) && /incomplete/.test(await out(page)) && !/\$/.test(await out(page)) && !errors.length, await out(page));
+    await audit(page, "withheld"); await shot(page, "withheld");
+    await page.locator('input[name="fall"][value="0.20"]').check(); await ask(page);
+    c.check(at("another question is not affected"), /−\$308\.00/.test(await out(page)), await out(page));
+    await ctx.close();
+  }
+  { // the review service fails: an answer that may have been withdrawn is not shown
+    const v = await reviewWorld();
+    const { page, ctx } = await open(P, v, { auth: { sid: "ses_a", env: ON }, fake: (u) => u.pathname.endsWith("/answer-challenges") && { status: 503, body: {} } });
+    await allow(page); await ask(page);
+    c.check(at("reviews cannot be read: no figure, and a way to try again"), /could not check whether a reviewer/.test(await out(page)) && !/\$/.test(await out(page)) && await page.locator("[data-act=ask]").isVisible(), await out(page));
+    await ctx.close();
   }
   { // out-of-date holdings
     w.addHolding();

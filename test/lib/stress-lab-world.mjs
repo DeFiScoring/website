@@ -43,12 +43,12 @@ export async function world({ saved = true } = {}) {
   if (saved) for (const r of [await save("usr_a", PF, (p) => VALUE[p.position_id]), await save("usr_f", FREE, () => "5")]) if (!r.ok) throw new Error(JSON.stringify(r));
 
   /** The API as the page sees it. sid null is signed out; env {} is the flag off. */
-  async function api(method, path, body, { sid = "ses_a", env = { PORTFOLIO_RISK_API_ENABLED: "true" } } = {}) {
+  async function api(method, path, body, { sid = "ses_a", env = { PORTFOLIO_RISK_API_ENABLED: "true" }, now } = {}) {
     const res = await handleV1(new Request("https://defiscoring.test" + path, { method, body: body ?? undefined, headers: sid ? { cookie: "ds_session=" + signSessionToken(sid, KEY) } : {} }),
-      { HEALTH_DB: db, SESSION_HMAC_KEY: KEY, ...env }, {});
+      { HEALTH_DB: db, SESSION_HMAC_KEY: KEY, ...env }, now ? { now } : {});
     return { status: res.status, body: JSON.parse(await res.text()) };
   }
-  return { api, FREE, runs: () => db.db.prepare("SELECT COUNT(*) AS n FROM scenario_runs").get().n,
+  return { api, db, FREE, runs: () => db.db.prepare("SELECT COUNT(*) AS n FROM scenario_runs").get().n,
     addHolding: () => hold(PF, "p9", A.GOV, "1"),
     useQuota: (n) => sql("INSERT OR REPLACE INTO tier_quotas (user_id, quota_key, used, window_start, window_end) VALUES ('usr_a', 'simulator.runs.day', ?, ?, ?)", n, now, now + DAY) };
 }

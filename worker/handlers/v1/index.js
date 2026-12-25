@@ -59,6 +59,7 @@ import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-v1.js';
 import { handlePortfolioV1, PORTFOLIO_ROUTES } from '../portfolio-v1.js';
 import { handleReportRecords, REPORT_RECORD_ROUTES } from '../report-records.js';
+import { ANSWER_CHALLENGE_ROUTES, handleAnswerChallenges } from '../answer-challenges.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 import { publicStatusEnabled } from '../../lib/public-status.js';
 
@@ -107,8 +108,9 @@ export const V1_ROUTES = Object.freeze([
 // PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED. Portfolios (#847)
 // are in PORTFOLIO_ROUTES, behind PORTFOLIO_API_ENABLED.
 // Stored reports (#234) are in REPORT_RECORD_ROUTES, behind REPORT_RECORDS_ENABLED.
+// Challenged assistant answers (#806) are in ANSWER_CHALLENGE_ROUTES, behind ANSWER_REVIEW_ENABLED.
 // The public status read (#820) is in STATUS_ROUTES, behind PUBLIC_STATUS_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES, REPORT_RECORD_ROUTES, STATUS_ROUTES };
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES, REPORT_RECORD_ROUTES, ANSWER_CHALLENGE_ROUTES, STATUS_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -130,6 +132,7 @@ const ORDER = [
   ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
   ['handlePortfolioV1', (request, env, opts) => (env?.PORTFOLIO_API_ENABLED === 'true' ? handlePortfolioV1(request, env, opts) : null)],
   ['handleReportRecords', (request, env, opts) => (env?.REPORT_RECORDS_ENABLED === 'true' ? handleReportRecords(request, env, opts) : null)],
+  ['handleAnswerChallenges', (request, env, opts) => (env?.ANSWER_REVIEW_ENABLED === 'true' ? handleAnswerChallenges(request, env, opts) : null)],
 ];
 
 // The typed v1 refusal for a read over its limit. Never cached: the next

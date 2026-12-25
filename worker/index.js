@@ -130,6 +130,7 @@ import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
 import { handleAdminGovernance } from "./handlers/admin/governance.js";
 import { handleAdminConsoleRead } from "./handlers/admin/console-read.js";
+import { handleAdminAnswerReviews } from "./handlers/admin/answer-reviews.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { handleReportsV2 } from "./handlers/reports-v2.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
@@ -1004,6 +1005,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/admin/retention/run" && request.method === "POST") {
       // Both manual and scheduled paths use the same retention helper.
       return handleAdminRetentionRun(request, env, runRetentionPrune);
+    }
+    // Review of challenged research-assistant answers (#806): off by default.
+    if (url.pathname.startsWith("/api/admin/answer-reviews")) {
+      const res = await handleAdminAnswerReviews(request, env, url);
+      if (res) return res;
     }
     // Nodes, models, universe and incident history: read-only, off by default (#244, #241).
     if (url.pathname.startsWith("/api/admin/")) {

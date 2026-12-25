@@ -42,6 +42,7 @@ import { handleAdminCredentialAdd } from "../worker/handlers/admin/credentials.j
 import { GOVERNANCE_ROUTES } from "../worker/handlers/admin/governance.js";
 import { handleAdminNodeRegister, handleAdminNodeTransition } from "../worker/handlers/admin/nodes.js";
 import { planBackfill } from "../worker/lib/backfill.js";
+import { sha256Hex } from "../worker/lib/audit.js";
 import worker from "../worker/index.js";
 
 const results = [];
@@ -54,6 +55,7 @@ const ORIGIN = "https://defiscoring.com";
 
 // Every routed admin endpoint: handler (as imported in worker/index.js),
 // method, a path builder over fixture ids, a body, and the action.
+const CHALLENGE = "ach_" + "0".repeat(26);
 const ROUTES = [
   { handler: "handleAdminHealth",           method: "GET",    path: () => "/api/admin/health",                                  action: "health.read" },
   { handler: "handleAdminUsersList",        method: "GET",    path: () => "/api/admin/users",                                   action: "users.read" },
@@ -68,6 +70,8 @@ const ROUTES = [
   { handler: "handleAdminAlertDeliveries",  method: "GET",    path: () => "/api/admin/alerts/deliveries",                       action: "alerts.read" },
   { handler: "handleAdminAlertReplay",      method: "POST",   path: () => "/api/admin/alerts/deliveries/d_fx/replay",           action: "alerts.replay", body: {} },
   { handler: "handleAdminAlertReconcile",   method: "POST",   path: () => "/api/admin/alerts/deliveries/d_fx_open/reconcile",   action: "alerts.replay", body: { outcome: "not_delivered", reason: "authz fixture" } },
+  // The queue, one item and the decision (#806): every role in test/answer-review.mjs.
+  { handler: "handleAdminAnswerReviews",    method: "POST",   path: () => `/api/admin/answer-reviews/${CHALLENGE}/take`,        action: "disposition.record", body: { version: 1 } },
   { handler: "handleAdminLeadsList",        method: "GET",    path: () => "/api/admin/leads",                                   action: "leads.read" },
   { handler: "handleAdminLeadPatch",        method: "PATCH",  path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.opt_out", body: { optOut: true } },
   { handler: "handleAdminLeadDelete",       method: "DELETE", path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.delete", body: { reason: "authz fixture" } },
@@ -94,7 +98,7 @@ const unrouted = [...tabled].filter((h) => !routed.has(h));
 // ---- harness -----------------------------------------------------------------
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
-  ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles",
+  ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles", ANSWER_REVIEW_ENABLED: "true",
   // The step-up freshness window is an owner decision (#242) with no default; a fixture value
   // here. One cell per stepped-up action below runs with it unset (step_up_unavailable).
   STEP_UP_FRESHNESS_MS: "300000",
@@ -154,6 +158,10 @@ const assign = (p, role, extra = {}) => db.prepare(
   await db.prepare("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json) VALUES ('d_fx_open', 'r_fx', 'c_fx', ?, 1000, 'sending', '{}')").bind(customer.id).run();
   // A planned backfill: the one principal allowed backfill.run starts it.
   await planBackfill(env, { id: "bf_fx", source_id: "fixture-prices", adapter: "fixture", partitions: ["a"], pages_hint: 1, pages_per_invocation: 1 });
+  // A challenged answer the one principal allowed disposition.record takes for review.
+  await db.prepare("INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES ('prt_fx', ?, 'fixture', 'USD', ?, ?)").bind(customer.id, now, now).run();
+  await db.prepare("INSERT INTO answer_challenges (id, user_id, portfolio_id, scenario_run_id, lookthrough_run_id, wording_version, consent_version, content_json, content_hash, created_at) VALUES (?, ?, 'prt_fx', 'scn_fx', 'lkr_fx', 'w', 'c', '{}', ?, ?)").bind(CHALLENGE, customer.id, "sha256:" + sha256Hex("{}"), now).run();
+  await db.prepare("INSERT INTO answer_challenge_events (challenge_id, seq, state, actor_kind, actor_id, at) VALUES (?, 1, 'received', 'asker', ?, ?)").bind(CHALLENGE, customer.id, now).run();
   let leadN = 0;
   const f = {
     customer: customer.id,

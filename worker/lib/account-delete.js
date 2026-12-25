@@ -43,6 +43,14 @@ const RISK_RUN_DELETES = [
   ["portfolio_lookthrough_runs", `DELETE FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios}`],
 ];
 
+// Challenged assistant answers (migration 0087, #806). The history goes after
+// its challenge, which its delete trigger requires. The second statement also
+// finds nothing left where foreign keys are on.
+const ANSWER_CHALLENGE_DELETES = [
+  ["answer_challenges", "DELETE FROM answer_challenges WHERE user_id = ?"],
+  ["answer_challenge_events", "DELETE FROM answer_challenge_events WHERE challenge_id NOT IN (SELECT id FROM answer_challenges) AND ?1 IS NOT NULL"],
+];
+
 // Stored reports (migration 0072, #234). The history follows its report row.
 const REPORT_RECORD_DELETES = [
   ["report_records", "DELETE FROM report_records WHERE owner_user_id = ?"],
@@ -85,14 +93,14 @@ async function eraseIssuedFiles(db, r2, userId) {
 }
 
 /**
- * Delete migration 0060, 0064, 0066, 0069, 0070 and 0072 data atomically before the route revokes
+ * Delete migration 0060, 0064, 0066, 0069, 0070, 0072 and 0087 data atomically before the route revokes
  * the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
  */
 export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, ANSWER_CHALLENGE_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -136,6 +144,7 @@ export const USER_SCOPED = [
   ["portfolio_membership_removals", "DELETE FROM portfolio_membership_removals WHERE user_id = ?"],
   ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
   ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
+  ...ANSWER_CHALLENGE_DELETES,
   ...RISK_RUN_DELETES,
   ...PORTFOLIO_VIEW_DELETES,
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],

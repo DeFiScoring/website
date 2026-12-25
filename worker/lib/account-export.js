@@ -159,6 +159,15 @@ export const SECTIONS = {
       ];
     },
   },
+  // Assistant answers sent for review (#806, migration 0087). A reviewer's id is not the member's data.
+  answer_reviews: {
+    tables: ["answer_challenges", "answer_challenge_events"],
+    read: async (db, u) => {
+      const events = await all(db, "SELECT challenge_id, seq, state, outcome, statement_id, explanation, corrected_text, at FROM answer_challenge_events WHERE challenge_id IN (SELECT id FROM answer_challenges WHERE user_id = ?) ORDER BY challenge_id, seq", u);
+      return (await all(db, "SELECT id, portfolio_id, scenario_run_id, lookthrough_run_id, wording_version, model_revision, statement_id, consent_version, content_json, content_hash, created_at FROM answer_challenges WHERE user_id = ? ORDER BY created_at, id", u))
+        .map(({ content_json, ...r }) => ({ ...r, content: parse(content_json), history: events.filter((e) => e.challenge_id === r.id).map(({ challenge_id, ...e }) => e) }));
+    },
+  },
   // Stored reports (#234, migration 0072): each report as made, and what was done with it.
   stored_reports: {
     tables: ["report_records", "report_record_events"],

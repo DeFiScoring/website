@@ -1,0 +1,40 @@
+---
+layout: null
+permalink: /admin/answer-reviews/
+sitemap: false
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Answer reviews · Admin · DeFi Scoring</title>
+  <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+  <style>
+    .ar{display:grid;gap:16px;max-width:900px;overflow-wrap:anywhere}
+    .ar li{margin:0 0 16px}.ar dl{display:grid;gap:2px;margin:6px 0}.ar dt{font-weight:700}.ar dd{margin:0 0 6px}
+    .ar button,.ar select,.ar textarea{font:inherit;min-height:44px;padding:8px 14px;color:inherit;background:#14181f;border:1px solid #8a93a0;border-radius:8px;max-width:100%;box-sizing:border-box}
+    .ar textarea,.ar select{width:100%}.ar button{cursor:pointer}.ar label{display:block;margin:12px 0 4px;font-weight:700}
+    .ar .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+    .ar summary{min-height:44px;padding:10px 0;box-sizing:border-box;cursor:pointer}
+    .ar :focus-visible,#ar-status:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  </style>
+</head>
+<body class="ds-admin">
+  <a class="ds-admin__skip" href="#ar-root">Skip to content</a>
+  <header class="ds-admin__topbar">
+    <div class="ds-admin__brand">
+      <span class="ds-admin__brand-mark">DS</span>
+      <h1 class="ds-admin__brand-text">Admin · Answer reviews</h1>
+    </div>
+    <nav class="ds-admin__tabs" aria-label="Console"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a></nav>
+  </header>
+  <main class="ds-admin__main" tabindex="-1">
+    <p id="ar-status" role="status" tabindex="-1"></p>
+    <div class="ar" id="ar-root"><p>Loading…</p></div>
+  </main>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+  <script type="module" src="{{ '/assets/js/admin-answer-reviews.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+</body>
+</html>
