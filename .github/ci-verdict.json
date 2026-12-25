@@ -30,7 +30,7 @@
   "uncovered": [
     {
       "workflow": "pages.yml",
-      "reason": "Its credential-free checks (npm test, the Pages build, the publish list and the comparison with the Worker build) also run in tests.yml, inside the verdict. What stays uncovered is the preview upload and its verification: they need the pages-preview environment, and most pull requests have no preview.",
+      "reason": "Its credential-free checks (the Pages build, the publish list and the comparison with the Worker build; npm test only for a preview or main) also run in tests.yml, inside the verdict. What stays uncovered is the preview upload and its verification: they need the pages-preview environment, and most pull requests have no preview.",
       "issue": "#572"
     },
     {
