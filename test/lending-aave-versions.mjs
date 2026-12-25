@@ -190,6 +190,7 @@ const RATE = String(10n ** 26n), stable = (m) => event(m, 8, { type: "stable_bor
 for (const v of ["3.0", "3.1", "3.2"]) withheldCase(`${v} writes no debt off`, "deficit_not_in_version", v, (m) => event(m, 9, { type: "deficit", reserve: "DBT", amount: "5" }));
 for (const v of VERSIONS.filter((x) => CONTRACT_VERSIONS[x].deficit)) {
   withheldCase(`${v}: a write-off that no liquidation completes`, "deficit_mismatch", v, (m) => event(m, 9, { type: "deficit", reserve: "DBT", amount: "5" }));
+  withheldCase(`${v}: a write-off whose liquidation paid another amount than the rest`, "deficit_mismatch", v, (m) => { event(m, 9, { type: "deficit", reserve: "DBT", amount: "5" }); event(m, 10, { type: "liquidation", borrower: "borrower", liquidator: "liquidator", collateral_reserve: "COL", debt_reserve: "DBT", collateral_seized: "9", debt_to_cover: "7", receive_a_token: false }); });
   withheldCase(`${v}: a write-off above the debt`, "deficit_mismatch", v, (m) => event(m, 9, { type: "deficit", reserve: "DBT", amount: "1000000000000000001" }));
 }
 for (const v of ["3.1", "3.2", "3.3"]) withheldCase(`${v}: a reserve must say its virtual accounting`, "virtual_accounting_unstated", v, (m) => { delete m.reserves.DBT.virtual_accounting; });

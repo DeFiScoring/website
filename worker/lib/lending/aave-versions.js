@@ -10,8 +10,8 @@ import { RAY, rayMul, rayDiv, wadDiv, percentMul, big } from "./fixed.js";
 
 const HALF = Object.freeze({ rounding: "half_up", hf: "average" });
 const DIRECTIONAL = Object.freeze({ rounding: "directional", hf: "sum" });
-const CLOSE_BY_RESERVE = Object.freeze({ close: "reserve_half", needed: "half_up", split: "half_up", no_collateral_left: null });
-const CLOSE_BY_VALUE = Object.freeze({ close: "value_floor", needed: "half_up", split: "half_up", no_collateral_left: "base" });
+const CLOSE_BY_RESERVE = Object.freeze({ close: "reserve_half", needed: "half_up", split: "half_up" });
+const CLOSE_BY_VALUE = Object.freeze({ close: "value_floor", needed: "half_up", split: "half_up" });
 
 /**
  * emode              "category": one category per reserve, optional price source
@@ -28,7 +28,7 @@ export const CONTRACT_VERSIONS = Object.freeze(Object.fromEntries(Object.entries
   "3.4": { source: "aave-dao/aave-v3-origin@v3.4.0", ...HALF, emode: "bitmap", isolation: true, deficit: true, liquidation: CLOSE_BY_VALUE },
   "3.5": { source: "aave-dao/aave-v3-origin@v3.5.0", ...DIRECTIONAL, emode: "bitmap", isolation: true, deficit: true, liquidation: { ...CLOSE_BY_VALUE, needed: "up" } },
   "3.6": { source: "aave-dao/aave-v3-origin@v3.6.0", ...DIRECTIONAL, emode: "bitmap", emode_ltvzero: true, zero_lt_counts: true, isolation: true, deficit: true, liquidation: { ...CLOSE_BY_VALUE, needed: "up" } },
-  "3.7": { source: "aave-dao/aave-v3-origin@v3.7.0", ...DIRECTIONAL, emode: "bitmap", emode_ltvzero: true, emode_isolated: true, zero_lt_counts: true, deficit: true, liquidation: { close: "value_floor", needed: "up", split: "against_liquidator", no_collateral_left: "scaled" } },
+  "3.7": { source: "aave-dao/aave-v3-origin@v3.7.0", ...DIRECTIONAL, emode: "bitmap", emode_ltvzero: true, emode_isolated: true, zero_lt_counts: true, deficit: true, liquidation: { close: "value_floor", needed: "up", split: "against_liquidator" } },
 }).map(([k, v]) => [k, Object.freeze({ version: k, stable_debt: false, isolation: false, virtual_flag: false, deficit: false, emode_ltvzero: false, emode_isolated: false, zero_lt_counts: false, ...v, liquidation: Object.freeze({ ...v.liquidation }) })])));
 
 /** The rules of the version the manifest names, or null. */

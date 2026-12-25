@@ -105,12 +105,8 @@ export function liquidationBounds(sealed, run, { rules, account, debt_reserve: d
     if (big(left.debt_left_base) < MIN_LEFTOVER_BASE || big(left.collateral_left_base) < MIN_LEFTOVER_BASE) return no("must_not_leave_dust", { ...limits, debt_to_cover: cover.toString(), ...left });
   }
   // From 3.3, when nothing is left to seize, the pool writes the rest of the debt off.
-  let spent = false;
-  if (L.no_collateral_left === "base") spent = cBase(seized) === big(agg.collateral_base);
-  else if (L.no_collateral_left === "scaled") {
-    const li = big(run.indices[cr].liquidity_index), all = big(pos[cr].scaled_supply), out = S.withdraw(seized - fee, li) + S.transfer(fee, li);
-    spent = cBase(S.supplied(out > all ? all : out, li)) === big(agg.collateral_base);
-  }
+  // The leftover rule above already refused every other call that leaves debt with so little collateral.
+  const spent = V.deficit && seized === held && cBase(held) === big(agg.collateral_base);
   const rest = debt - repaid;
   return {
     ...base, eligible: true, ...limits,

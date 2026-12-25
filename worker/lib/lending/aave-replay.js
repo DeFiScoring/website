@@ -118,7 +118,7 @@ function refusedVersion(m, manifest_digest, reasons) {
   const body = {
     manifest_digest, chain_id: m.chain_id, market: m.market, cutoff: m.cutoff, implementation: m.implementation?.id, contract_version: null, status: "withheld",
     reasons, balances: {}, reconciliation: [], reconciliation_coverage: { balances: 0, compared: 0, uncompared: [] },
-    aggregates: { reserves: hold(Object.keys(m.reserves)), accounts: hold(Object.keys(m.start_state.accounts ?? {})) }, isolation: {}, emode: {}, indices: {}, rules: {}, freshness: { limits: {}, reserves: {} },
+    aggregates: { reserves: hold(Object.keys(m.reserves)), accounts: hold(Object.keys(m.start_state.accounts ?? {})) }, isolation: {}, emode: {}, rules: {}, freshness: { limits: {}, reserves: {} },
   };
   return { ...body, run_digest: digest(body) };
 }
@@ -513,8 +513,7 @@ export function replay(sealed) {
   const body = {
     manifest_digest, chain_id: m.chain_id, market: m.market, cutoff: m.cutoff, implementation: impl.id, contract_version: V.version,
     status: global ? "withheld" : reasons.length ? "partial" : "complete",
-    reasons, balances, reconciliation, reconciliation_coverage, aggregates, isolation, emode,
-    indices: Object.fromEntries(Object.entries(idx).map(([r, i]) => [r, { liquidity_index: i.li.toString(), variable_borrow_index: i.vbi.toString() }])), rules, freshness,
+    reasons, balances, reconciliation, reconciliation_coverage, aggregates, isolation, emode, rules, freshness,
   };
   return { ...body, run_digest: digest(body) };
 }
