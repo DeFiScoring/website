@@ -578,8 +578,11 @@ jobs:
       - name: Browser revision matches the lockfile
         run: node scripts/browser-revision.mjs chromium
 
-      - name: "Account pages against the built site (#256)"
-        run: node test/acceptance/account-pages.mjs
+      # These pages are served from the Pages build; its own directory (#572).
+      - name: "Account pages against the Pages build (#256)"
+        run: |
+          node scripts/build-site.mjs --target pages --out "$RUNNER_TEMP/pages-dist"
+          PAGES_DIST="$RUNNER_TEMP/pages-dist" node test/acceptance/account-pages.mjs
 
       - name: "Admin console, read-only sections (browser, #200)"
         run: node test/admin-console-read-a11y.cjs
