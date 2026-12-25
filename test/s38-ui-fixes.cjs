@@ -221,8 +221,9 @@ function contrastOf(sel) {
   for (const [width, height] of [[1440, 900], [320, 568]]) {
     const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, width, height });
     const name = (n) => `message box@${width}: ${n}`;
+    await page.emulateMedia({ reducedMotion: "reduce" }); // no fade to wait for
     await page.clock.install();
-    const say = async (text, kind) => { await page.evaluate(([t, k]) => window.DefiToast(t, k), [text, kind]); await page.waitForTimeout(350); };
+    const say = (text, kind) => page.evaluate(([t, k]) => window.DefiToast(t, k), [text, kind]);
     const box = () => page.evaluate(() => {
       const e = document.querySelector(".defi-toast"), r = e.getBoundingClientRect(), bar = document.querySelector(".defi-topbar").getBoundingClientRect();
       const button = e.querySelector("button"), text = (role) => e.querySelector(`[role=${role}]`).textContent;
@@ -239,7 +240,6 @@ function contrastOf(sel) {
     await page.clock.runFor(4500);
     ok(name("a short message is still there after 4.5 seconds"), (await box()).shown);
     await page.clock.runFor(2000);
-    await page.waitForTimeout(350);
     b = await box();
     ok(name("then it goes, and its text with it"), !b.shown && b.status === "", b);
 
@@ -252,7 +252,6 @@ function contrastOf(sel) {
     ok(name("it stays while the pointer is on it"), (await box()).shown);
     await page.mouse.move(2, 2);
     await page.clock.runFor(60000);
-    await page.waitForTimeout(350);
     ok(name("and goes after the pointer has left"), !(await box()).shown);
 
     await page.focus("#defi-wallet-picker-toggle, .defi-wallet-picker button, .defi-topbar button");
@@ -262,12 +261,10 @@ function contrastOf(sel) {
     await page.clock.runFor(60000);
     ok(name("it stays while it has focus"), (await box()).shown);
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(350);
     b = await box();
     ok(name("dismissing by keyboard hides it and gives focus back"), !b.shown && b.focus === from, b);
     await say("Not saved.", "warn");
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(350);
     ok(name("Escape hides it"), !(await box()).shown);
     ok(name("no page errors"), errors.length === 0, errors);
     await ctx.close();
@@ -275,6 +272,8 @@ function contrastOf(sel) {
 
   // Alerts: channels and rules, with the Worker's answers and plan limits.
   const [W1, W2] = ["1", "2"].map((c) => "0x" + c.repeat(40));
+  // Reads again until the answer is the expected one, for two seconds at most.
+  const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
   const HF = "Rule active: health factor below 1.3 for 0x1111\u20261111";
   const someRules = () => [
     { id: "r1", wallet_address: W1, kind: "health_factor", params: { threshold: 1.3, direction: "below" }, channels: ["email", "webhook"], is_active: true, last_value: { hf: 1.62 }, last_fired_at: 1765000000000, updated_at: 1765000000000 },
@@ -301,7 +300,8 @@ function contrastOf(sel) {
     } });
     s.page.on("dialog", (d) => { said.push(d.message()); d.accept(); });
     const message = () => s.page.evaluate(() => { const t = document.querySelector(".defi-toast"); return { status: t.querySelector("[role=status]").textContent, alert: t.querySelector("[role=alert]").textContent }; });
-    return { ...s, sent, said, message };
+    const announced = async (role, text) => (await until(message, (m) => m[role] === text))[role] === text;
+    return { ...s, sent, said, message, announced };
   };
 
   // On a desktop a table, on a phone a card for each row, in both cases with
@@ -342,8 +342,7 @@ function contrastOf(sel) {
     ok("alerts: each switch says which rule it is for, and its state in a word", await hf.isChecked() && !(await drop.isChecked()) && await word(hf) === "On" && await word(drop) === "Off");
     await hf.focus();
     await page.keyboard.press("Space");
-    await page.waitForTimeout(400);
-    let m = await message();
+    let m = await until(message, (v) => v.status);
     ok("alerts: Space turns the rule off, and that is announced", !(await hf.isChecked()) && await word(hf) === "Off" && JSON.stringify(sent) === '[["PUT","/api/alerts/rules/r1",{"is_active":false}]]' && m.status === "Rule turned off: health factor below 1.3 for 0x1111\u20261111." && m.alert === "", { sent, m });
     ok("alerts: the switch keeps focus", await hf.evaluate((e) => e === document.activeElement));
 
@@ -354,35 +353,29 @@ function contrastOf(sel) {
     await page.waitForTimeout(200);
     ok("alerts: a second press waits for the answer to the first", sent.length === 2 && await hf.isChecked(), sent);
     go([500, { success: false, error: "internal_error" }]);
-    await page.waitForTimeout(400);
-    m = await message();
+    m = await until(message, (v) => v.alert);
     ok("alerts: not saved: the switch goes back and says so in plain words", !(await hf.isChecked()) && await word(hf) === "Off" && m.alert === "The rule was not turned on because of a problem on our side. Try again in a few minutes." && m.status === "", m);
     reply = "drop";
     await page.keyboard.press("Space");
-    await page.waitForTimeout(400);
-    m = await message();
+    m = await until(message, (v) => /^No answer/.test(v.alert));
     ok("alerts: no answer: does not claim to know whether it was saved", !(await hf.isChecked()) && /^No answer from DeFi Scoring, so we can't tell whether the rule was turned on\./.test(m.alert), m);
     reply = [403, { success: false, error: "wallet_not_linked_to_user" }];
     await drop.click();
-    await page.waitForTimeout(400);
-    m = await message();
+    m = await until(message, (v) => /linked/.test(v.alert));
     ok("alerts: a rule for a wallet that is no longer linked stays off, and says why", !(await drop.isChecked()) && /still off, because 0x2222\u20262222 is no longer linked/.test(m.alert), m);
     await ctx.close();
   }
 
   // Removing: the question names the item, and focus goes to the next one.
   {
-    const { ctx, page, said, sent, message } = await alertsPage();
+    const { ctx, page, said, sent, announced } = await alertsPage();
     const focus = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id);
     await page.getByRole("button", { name: /^Remove rule: health factor below 1\.3/ }).press("Enter");
-    await page.waitForTimeout(600);
-    ok("alerts: removing a rule names it, says it is done and moves focus to the next one", /Health factor below 1\.3 for 0x1111\u20261111/.test(said[0]) && (await message()).status === "Rule removed: health factor below 1.3 for 0x1111\u20261111." && /^Remove rule: score drop/.test(await focus()), { said, focus: await focus() });
+    ok("alerts: removing a rule names it, says it is done and moves focus to the next one", await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.") && /Health factor below 1\.3 for 0x1111\u20261111/.test(said[0]) && /^Remove rule: score drop/.test(await focus()), { said, focus: await focus() });
     await page.getByRole("button", { name: /^Remove rule:/ }).press("Enter");
-    await page.waitForTimeout(600);
-    ok("alerts: after the last rule, focus is on + Add rule", await focus() === "rule-new-btn" && await page.isVisible("#rules-empty"), await focus());
+    ok("alerts: after the last rule, focus is on + Add rule", await announced("status", "Rule removed: score drop of 30 points or more for 0x2222\u20262222.") && await focus() === "rule-new-btn" && await page.isVisible("#rules-empty"), await focus());
     await page.getByRole("button", { name: "Remove member@example.test" }).press("Enter");
-    await page.waitForTimeout(600);
-    ok("alerts: removing a channel names it", /^Remove member@example\.test\?/.test(said[2]) && (await message()).status === "Email channel removed." && sent.length === 3, { said, sent });
+    ok("alerts: removing a channel names it", await announced("status", "Email channel removed.") && /^Remove member@example\.test\?/.test(said[2]) && sent.length === 3, { said, sent });
     await ctx.close();
   }
 
@@ -394,7 +387,7 @@ function contrastOf(sel) {
   }
   for (const [tier, limits, more] of [["pro", { rules: 10, channels: 2 }, ", or choose a larger plan."], ["plus", { rules: 100, channels: 10 }, "."]]) {
     const over = (error, limit) => [402, { success: false, error, current: limit, limit, current_tier: tier, upgrade_url: "/pricing/" }];
-    const { ctx, page, message } = await alertsPage({ tier, answer: (m, p, body) => (m !== "POST" ? null
+    const { ctx, page, message, announced } = await alertsPage({ tier, answer: (m, p, body) => (m !== "POST" ? null
       : p.endsWith("/rules") ? over("alert_limit_reached", limits.rules)
       : body.kind === "webhook" && tier === "pro" ? [402, { success: false, error: "upgrade_required", current_tier: tier, required_tier: "plus", upgrade_url: "/pricing/" }]
       : over("channel_limit_reached", limits.channels)) });
@@ -402,31 +395,28 @@ function contrastOf(sel) {
     await page.click("#channel-new-btn");
     await page.fill("#channel-destination", "second@example.test");
     await page.click("#channel-form button[type=submit]");
-    await page.waitForTimeout(400);
-    ok(`alerts, ${Plan}: a channel too many says what the plan includes and keeps the address`, (await message()).alert === full(limits.channels, "delivery channels") && await page.inputValue("#channel-destination") === "second@example.test", await message());
+    ok(`alerts, ${Plan}: a channel too many says what the plan includes and keeps the address`, await announced("alert", full(limits.channels, "delivery channels")) && await page.inputValue("#channel-destination") === "second@example.test", await message());
     if (tier === "pro") {
       await page.selectOption("#channel-kind", "webhook");
       await page.fill("#channel-destination", "https://hooks.example.test/defiscoring");
       await page.click("#channel-form button[type=submit]");
-      await page.waitForTimeout(400);
-      ok("alerts, Pro: a webhook says which plan has it", (await message()).alert === "Webhook channels are part of the Plus plan. You are on Pro, so nothing was added.", await message());
+      ok("alerts, Pro: a webhook says which plan has it", await announced("alert", "Webhook channels are part of the Plus plan. You are on Pro, so nothing was added."), await message());
     }
     await page.click("#rule-new-btn");
     await page.waitForSelector("#rule-channels input:checked");
     await page.fill("#rule-threshold", "1.4");
     await page.click("#rule-form button[type=submit]");
-    await page.waitForTimeout(400);
-    ok(`alerts, ${Plan}: a rule too many says what the plan includes and keeps the form`, (await message()).alert === full(limits.rules, "alert rules") && await page.inputValue("#rule-threshold") === "1.4", await message());
+    ok(`alerts, ${Plan}: a rule too many says what the plan includes and keeps the form`, await announced("alert", full(limits.rules, "alert rules")) && await page.inputValue("#rule-threshold") === "1.4", await message());
     await ctx.close();
   }
   {
     // A new channel is pending: nothing sends a verification message.
-    const { ctx, page, message } = await alertsPage({ channels: [] });
+    const { ctx, page, message, announced } = await alertsPage({ channels: [] });
     await page.click("#channel-new-btn");
     await page.fill("#channel-destination", "second@example.test");
     await page.click("#channel-form button[type=submit]");
-    await page.waitForTimeout(500);
-    ok("alerts: a channel that was added is called pending, and no e-mail is promised", (await message()).status === "Email channel added. It is pending: no alerts are sent to it until it is verified." && await page.getByRole("cell", { name: /Pending/ }).count() === 1, await message());
+    ok("alerts: a channel that was added is called pending, and no e-mail is promised", await announced("status", "Email channel added. It is pending: no alerts are sent to it until it is verified.") &&
+      await until(() => page.getByRole("cell", { name: /Pending/ }).count(), (n) => n === 1) === 1, await message());
     await ctx.close();
   }
 
