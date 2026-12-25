@@ -1,4 +1,5 @@
 import { assembleContext } from './context.js';
+import { parseUnambiguous } from './unambiguous-json.js';
 import {
   CONTRACT_VERSION, FinMathError, ecl12mReceipt, historicalVar, historicalEs, requireQualified,
 } from './finmath.js';
@@ -18,6 +19,17 @@ const FIELDS = {
 };
 
 const refuse = (code) => ({ version: SPECIALIST_VERSION, status: 'refused', code });
+
+// A cited number that binary64 cannot hold (an integer past 2^53, a value that
+// becomes 0 or infinite) would be replaced without a word, so it is refused.
+function requireKeptNumbers(text) {
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*/g)) {
+    if (token[0] === '"') continue;
+    const value = Number(token);
+    if (!Number.isFinite(value) || (value === 0 && /[1-9]/.test(token.split(/e/i)[0]))
+      || (Number.isInteger(value) && !Number.isSafeInteger(value))) throw new RangeError('number_not_representable');
+  }
+}
 
 /** Execute one bounded operation on structured inputs from a cited release record. */
 export function runFinancialRisk(input) {
@@ -51,7 +63,7 @@ export function runFinancialRisk(input) {
   if (!citation || citation.truncated) return refuse('evidence_unavailable');
 
   let payload;
-  try { payload = JSON.parse(snapshot.text); } catch { return refuse('invalid_inputs'); }
+  try { payload = parseUnambiguous(snapshot.text); requireKeptNumbers(snapshot.text); } catch { return refuse('invalid_inputs'); }
   const args = payload?.inputs;
   if (payload?.schema !== INPUT_VERSION || payload.operation !== operation || !args || typeof args !== 'object'
     || Array.isArray(args) || Object.keys(args).some((key) => !FIELDS[operation].includes(key))) return refuse('invalid_inputs');

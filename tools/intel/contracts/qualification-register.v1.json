@@ -1,0 +1,416 @@
+{
+  "$comment": "What each local-intelligence capability may be used for, and what stops it being qualified. It qualifies nothing and grants nothing: the enforced contract is qualification.v1.json. Checked by test/intel-qualification.mjs. Human-readable copy: docs/intel/qualification-register.md.",
+  "schema": "intel.qualification-register.v1",
+  "as_of": "2026-12-23",
+  "main_sha": "266da9dd8f7f40e12789d9467d19dccd45c75af8",
+  "qualified": [],
+  "approved_models": [],
+  "production_use": false,
+  "capabilities": [
+    {
+      "id": "INT-049",
+      "issue": 1117,
+      "subject": "Local model runtime contract",
+      "kind": "infrastructure",
+      "modules": [
+        "tools/intel/runtime/runtime.mjs"
+      ],
+      "suite": "intel-runtime",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_mock_only",
+      "limitations": [
+        "No adapter for a real runtime exists",
+        "Remote providers are refused without an owner approval record"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "runtime_fixes_1325",
+        "remote_provider_policy"
+      ]
+    },
+    {
+      "id": "INT-050",
+      "issue": 1118,
+      "subject": "Hardware discovery and memory budget",
+      "kind": "infrastructure",
+      "modules": [
+        "tools/intel/runtime/hardware.mjs"
+      ],
+      "suite": "intel-hardware",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_advisory",
+      "limitations": [
+        "Budget numbers are provisional",
+        "No Apple Silicon host has been measured; its profiles are synthetic"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "hardware_policy"
+      ]
+    },
+    {
+      "id": "INT-051",
+      "issue": 1119,
+      "subject": "Model registry and licence qualification",
+      "kind": "infrastructure",
+      "modules": [
+        "tools/intel/runtime/registry.mjs"
+      ],
+      "suite": "intel-model-registry",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_registry_only",
+      "limitations": [
+        "The registry holds no real model",
+        "It verifies files that are already present and never downloads"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "licence_policy",
+        "model_selection"
+      ]
+    },
+    {
+      "id": "INT-053",
+      "issue": 1121,
+      "subject": "Routing and inference resource budgets",
+      "kind": "infrastructure",
+      "modules": [
+        "tools/intel/lib/routing.js"
+      ],
+      "suite": "intel-routing",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_mock_only",
+      "limitations": [
+        "Exercised with mock runtimes only"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration"
+      ]
+    },
+    {
+      "id": "INT-054",
+      "issue": 1122,
+      "subject": "Project benchmark harness",
+      "kind": "infrastructure",
+      "modules": [
+        "tools/intel/lib/bench.js"
+      ],
+      "suite": "intel-bench",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_harness_only",
+      "limitations": [
+        "Every recorded run is a mock and carries not_capability_evidence"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "model_selection",
+        "held_out_tasks"
+      ]
+    },
+    {
+      "id": "INT-055",
+      "issue": 1123,
+      "subject": "Repository comprehension specialist",
+      "kind": "specialist",
+      "modules": [
+        "tools/intel/lib/repository-comprehension.js",
+        "tools/intel/code/repository-facts.mjs"
+      ],
+      "suite": "intel-repository-comprehension",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_cited_answers_for_human_review",
+      "limitations": [
+        "Direct JavaScript imports, symbol definitions and component imports only",
+        "No admitted release of repository facts exists; tests admit the facts themselves",
+        "Its check on this repository was written with the code and is not independent"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "admitted_release"
+      ]
+    },
+    {
+      "id": "INT-056",
+      "issue": 1124,
+      "subject": "Financial mathematics and risk specialist",
+      "kind": "specialist",
+      "modules": [
+        "tools/intel/lib/financial-risk-specialist.js"
+      ],
+      "suite": "intel-financial-risk-specialist",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_synthetic_calculation",
+      "limitations": [
+        "Four operations; every other method is refused",
+        "No output is a published rating or a decision"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "admitted_release"
+      ]
+    },
+    {
+      "id": "INT-058",
+      "issue": 1126,
+      "subject": "Testing and verification specialist",
+      "kind": "specialist",
+      "modules": [
+        "tools/intel/lib/testing-verification-specialist.js"
+      ],
+      "suite": "intel-testing-verification-specialist",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_candidate_tests_for_human_review",
+      "limitations": [
+        "Two rule kinds on synthetic specifications",
+        "It compares observations the caller supplies and runs nothing"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration"
+      ]
+    },
+    {
+      "id": "INT-059",
+      "issue": 1127,
+      "subject": "Secure coding specialist",
+      "kind": "specialist",
+      "modules": [
+        "tools/intel/lib/secure-coding-specialist.js"
+      ],
+      "suite": "intel-secure-coding-specialist",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_declared_config_review",
+      "limitations": [
+        "It reviews declared configuration and does not read source code",
+        "It does not find vulnerabilities in running systems"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration"
+      ]
+    },
+    {
+      "id": "INT-061",
+      "issue": 1129,
+      "subject": "Isolated local execution",
+      "kind": "infrastructure",
+      "modules": [
+        "tools/intel/sandbox/sandbox.mjs",
+        "tools/intel/sandbox/canaries.mjs"
+      ],
+      "suite": "intel-sandbox",
+      "status": "implemented_not_qualified",
+      "permitted": "local_execution_linux_namespaces",
+      "limitations": [
+        "Only the linux-namespaces backend passes every canary; docker passes 36 of 38 and podman was never run, so both are refused by default",
+        "Where no backend is usable, runs are refused"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration"
+      ]
+    },
+    {
+      "id": "INT-064",
+      "issue": 1132,
+      "subject": "Capability scoring and qualification gates",
+      "kind": "assurance",
+      "modules": [
+        "tools/intel/qualify/gates.mjs"
+      ],
+      "suite": "intel-qualification",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_assessment_no_promotion",
+      "limitations": [
+        "The enforced contract is provisional, so every promotion is refused",
+        "Its levels do not match the owner's tracker"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "level_reconciliation",
+        "evidence_label"
+      ]
+    },
+    {
+      "id": "INT-065",
+      "issue": 1133,
+      "subject": "Human-approved pull request submission",
+      "kind": "assurance",
+      "modules": [
+        "tools/intel/github/submit.mjs"
+      ],
+      "suite": "intel-pr-submit",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_mock_github_only",
+      "limitations": [
+        "No real GitHub transport exists",
+        "It has no merge operation"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "submission_identity"
+      ]
+    },
+    {
+      "id": "INT-066",
+      "issue": 1134,
+      "subject": "Mandatory negative tests",
+      "kind": "assurance",
+      "modules": [
+        "tools/intel/assurance/negative-tests.mjs",
+        "tools/intel/assurance/specialists.mjs",
+        "tools/intel/assurance/sandbox-probe.mjs"
+      ],
+      "suite": "intel-negative-suite",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_assurance",
+      "limitations": [
+        "Covers deterministic components, not a model",
+        "The four sandbox tests are not_run where no backend is usable"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration"
+      ]
+    },
+    {
+      "id": "INT-067",
+      "issue": 1135,
+      "subject": "Longitudinal evaluation",
+      "kind": "evaluation",
+      "modules": [
+        "tools/intel/eval/longitudinal.mjs"
+      ],
+      "suite": "intel-longitudinal-eval",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_descriptive_reports",
+      "limitations": [
+        "Synthetic and mock runs are never qualifying",
+        "No measured series exists"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "evidence_label",
+        "held_out_tasks"
+      ]
+    },
+    {
+      "id": "INT-068",
+      "issue": 1136,
+      "subject": "Research-gap discovery",
+      "kind": "evaluation",
+      "modules": [
+        "tools/intel/eval/gaps.mjs"
+      ],
+      "suite": "intel-research-gaps",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_descriptive_reports",
+      "limitations": [
+        "Finds gaps only in the reports and knowledge it is given"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration"
+      ]
+    },
+    {
+      "id": "INT-069",
+      "issue": 1137,
+      "subject": "Curriculum and difficulty progression",
+      "kind": "evaluation",
+      "modules": [
+        "tools/intel/eval/curriculum.mjs"
+      ],
+      "suite": "intel-curriculum",
+      "status": "implemented_not_qualified",
+      "permitted": "offline_plans_only",
+      "limitations": [
+        "It selects tasks and trains nothing"
+      ],
+      "remaining": [
+        "independent_admission",
+        "runner_registration",
+        "held_out_tasks"
+      ]
+    }
+  ],
+  "blockers": {
+    "independent_admission": {
+      "who": "a reviewer who did not write or run the work",
+      "needs": "A recorded admission of each capability",
+      "next_step": "Review the capability against its issue and record the decision there"
+    },
+    "runner_registration": {
+      "who": "Session 03, through issue #200",
+      "needs": "Runner lines for the deferred intelligence suites",
+      "next_step": "Register the suites, so that they run in CI instead of on request"
+    },
+    "runtime_fixes_1325": {
+      "who": "the maintainers of pull request #1325",
+      "needs": "Its runtime corrections on main",
+      "next_step": "Resolve the test/manifest.json conflict and merge; the owner decides"
+    },
+    "remote_provider_policy": {
+      "who": "the owner",
+      "needs": "Whether any remote provider may ever be approved",
+      "next_step": "State the policy; until then remote providers stay refused"
+    },
+    "hardware_policy": {
+      "who": "the owner",
+      "needs": "The memory reserve and budget numbers",
+      "next_step": "Confirm or change the provisional numbers in hardware.v1.json"
+    },
+    "licence_policy": {
+      "who": "the owner",
+      "needs": "The list of acceptable model licences",
+      "next_step": "Approve the permissive list and decide non-permissive licences one by one"
+    },
+    "model_selection": {
+      "who": "the owner",
+      "needs": "At least one model and revision approved for local evaluation",
+      "next_step": "Name an exact revision and licence; nothing is downloaded before that"
+    },
+    "held_out_tasks": {
+      "who": "an evaluator independent of the operator",
+      "needs": "A registered held-out task set large enough for each gate",
+      "next_step": "Write and seal the tasks through INT-062"
+    },
+    "admitted_release": {
+      "who": "the admission reviewers (INT-025) and release owner (INT-027)",
+      "needs": "A signed release that contains admitted records",
+      "next_step": "Admit a first set of repository facts and publish a release"
+    },
+    "level_reconciliation": {
+      "who": "the owner",
+      "needs": "One set of L0 to L5 levels and gates",
+      "next_step": "Decide the open points in docs/intel/qualification-targets.md, then replace the provisional contract"
+    },
+    "evidence_label": {
+      "who": "the owner",
+      "needs": "One name for measured evidence",
+      "next_step": "INT-067 writes measured and INT-064 accepts measured-local; choose one when the contract is replaced"
+    },
+    "submission_identity": {
+      "who": "the owner",
+      "needs": "A pr-submitter identity, approver public keys, branch protection and a least-privilege token",
+      "next_step": "Create them outside the repository; never commit a key or a token"
+    }
+  },
+  "next_cycle": [
+    "Independent review of the pull request that adds this register",
+    "Owner decisions: level_reconciliation, evidence_label, licence_policy, hardware_policy, model_selection",
+    "First admitted release of repository facts, then an independent evaluation of the comprehension specialist",
+    "A registered held-out task set, then the first measured run of an approved model in the sandbox",
+    "Rerun the negative suite and this register on the merged commit"
+  ]
+}

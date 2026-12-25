@@ -5,7 +5,9 @@
 // each leaf claim once, at the owner's share along each path; a wrapper that
 // two strategies share contributes its finite capacity once, not per path.
 // Cycles and inaccessible legs are unresolved value, shown explicitly, and
-// stop any conclusion that depends on them. Pending receipts are never cash
+// stop any conclusion that depends on them. So are amounts that were not read
+// (no units, no supply, no legs) and leg kinds this trace does not know: what
+// is missing is never zero, and never cash. Pending receipts are never cash
 // available now.
 //
 //   lookThroughClaims(holdings, wrappers)  → { nav, by_asset[], unresolved[], shared_capacity[], rows[] }
@@ -27,8 +29,12 @@ export function lookThroughClaims(holdings, wrappers, assets = {}) {
   const unresolved = [];
   const sharedCap = new Map();
 
+  const known = (v) => typeof v === "string" && /^\d+(\.\d+)?$/.test(v);
+
   function walk(node, share, path, holdingId) {
+    const stop = (reason, at = [...path, node]) => unresolved.push({ holding: holdingId, path: at, reason, units: known(share) ? share : null });
     if (path.includes(node)) { unresolved.push({ holding: holdingId, path: [...path, node], reason: "cycle", share }); return; }
+    if (!known(share)) return void stop("no_units");
     const w = wrappers[node];
     if (!w) {
       const a = assets[node];
@@ -41,8 +47,13 @@ export function lookThroughClaims(holdings, wrappers, assets = {}) {
       if (!sharedCap.has(k)) sharedCap.set(k, { wrapper: k, ...w.capacity, paths: new Set() });
       sharedCap.get(k).paths.add(holdingId);
     }
+    if (!known(w.total_units) || dec.isZero(w.total_units)) return void stop("no_supply");
+    if (dec.cmp(share, w.total_units) > 0) return void stop("units_exceed_supply");
+    if (!w.legs?.length) return void stop("no_legs");
     for (const leg of w.legs) {
-      const legShare = dec.div(dec.mul(share, leg.units), w.total_units, 18);
+      if (!known(leg.units) && !(leg.status && leg.status !== "accessible")) { stop("no_units", [...path, node, leg.to]); continue; }
+      if (leg.kind && !CLAIM_KINDS.includes(leg.kind)) { stop("unknown_kind", [...path, node, leg.to]); continue; }
+      const legShare = known(leg.units) ? dec.div(dec.mul(share, leg.units), w.total_units, 18) : null;
       if (leg.status && leg.status !== "accessible") { unresolved.push({ holding: holdingId, path: [...path, node, leg.to], reason: leg.reason || leg.status, units: legShare }); continue; }
       if (leg.kind && leg.kind !== "principal") {
         const price = leg.price ?? assets[leg.to]?.price;

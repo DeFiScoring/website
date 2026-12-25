@@ -102,7 +102,7 @@
     return `
       <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="${esc(g.status)}" data-reason="${esc(g.reason)}">
         <div class="defi-card__title">${esc(title)}</div>
-        <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : "Not rated"}</div>
+        <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : "Not scored"}</div>
         ${g.issuer ? `<div style="margin-top:10px;font-size:13px">Issuer: <strong>${esc(g.issuer)}</strong></div>` : ""}
         <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc(STATE_TEXT[g.reason] || g.reason)}</div>
         ${missing}${chooser}

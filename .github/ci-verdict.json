@@ -12,7 +12,7 @@
       "workflow": "tests.yml",
       "required_on": ["pull_request", "merge_group"],
       "skip_allowed_on": {},
-      "note": "Worker integration suite; site build, deploy dry-run and browser checks."
+      "note": "Worker integration suite; site build, deploy dry-run, Pages build and its comparison with the Worker build, and browser checks."
     },
     {
       "id": "security",
@@ -30,7 +30,7 @@
   "uncovered": [
     {
       "workflow": "pages.yml",
-      "reason": "Build site and Parity run here together with the credentialed preview jobs. Covering them needs build and parity split into a reusable workflow that both pages.yml and ci.yml call.",
+      "reason": "Its credential-free checks (npm test, the Pages build, the publish list and the comparison with the Worker build) also run in tests.yml, inside the verdict. What stays uncovered is the preview upload and its verification: they need the pages-preview environment, and most pull requests have no preview.",
       "issue": "#572"
     },
     {

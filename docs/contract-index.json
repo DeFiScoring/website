@@ -4217,7 +4217,8 @@
    "file": "worker/index.js",
    "entry": "POST /api/admin/step-up/{challenge,verify,cancel}",
    "pr": 340,
-   "status": "requested"
+   "status": "main",
+   "note": "carried by the console step-up pull request (#242)"
   },
   {
    "file": "worker/index.js",

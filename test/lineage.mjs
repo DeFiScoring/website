@@ -107,6 +107,21 @@ async function setup() {
   })());
   check("(b) schema refuses a value on an insufficient feature", await rejects(() =>
     recordFeature(db, { ...feature, status: "insufficient" }, []), /feature_value_status_mismatch/));
+  // A value with nothing behind it (#175): no input at all, or only inputs that are themselves missing.
+  const missingOnly = await recordObservation(db, base({ source_id: "feed_z", value_text: null, status: "unavailable", observed_at: "2026-12-01T00:00:00Z" }));
+  const zero = { ...feature, value_text: "0", status: "observed", missingness: [], disagreement: null, computed_at: "2026-12-01T00:30:00Z" };
+  const rows = async () => (await db.prepare("SELECT COUNT(*) n FROM features").first("n"));
+  const nBefore = await rows();
+  for (const status of ["observed", "stale", "partial"]) {
+    check(`(b) a ${status} value with no input observation is refused`, await rejects(() => recordFeature(db, { ...zero, status }, []), /feature_value_without_input/));
+    check(`(b) a ${status} value whose only input is missing is refused, zero included`, await rejects(() => recordFeature(db, { ...zero, status }, [missingOnly.observation_id]), /feature_value_without_input/));
+  }
+  check("(b) …and no feature row was written by any refusal", (await rows()) === nBefore);
+  check("(b) a feature that says its input is missing is still stored, without a value", /^[0-9a-f]{64}$/.test(await recordFeature(db, { ...zero, value_text: null, status: "insufficient" }, [missingOnly.observation_id])));
+  const raw = (value, status) => db.prepare(`INSERT INTO features (feature_id, subject_type, subject_id, feature_key, definition_version, value_text, unit, status, window_start, window_end, sampling_json, computed_at, age_seconds, missingness_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind("e".repeat(64), "asset", "x", "k", "1", value, "USD", status, "t", "t", "{}", "t", 0, "[]").run();
+  for (const status of ["insufficient", "conflicting"]) check(`(b) the schema itself refuses a value on a feature marked ${status} (raw insert)`, await rejects(() => raw("50", status), /CHECK constraint/));
+  check("(b) the schema itself refuses an observed feature with no value (raw insert)", await rejects(() => raw(null, "observed"), /CHECK constraint/));
   check("decimals must be exact strings, not floats", await rejects(() =>
     recordObservation(db, base({ source_id: "feed_e", value_text: 1.5, status: "observed", observed_at: "2026-12-01T00:00:00Z" })), /value_not_decimal_string/) &&
     await rejects(() => recordObservation(db, base({ source_id: "feed_e", value_text: "1e3", status: "observed", observed_at: "2026-12-01T00:00:00Z" })), /value_not_decimal_string/));
@@ -149,7 +164,9 @@ async function setup() {
   const f = { ...S, feature_key: "vol_6h", definition_version: "1", value_text: "0.012", unit: "ratio", status: "partial",
     window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-01T06:00:00Z", sampling: s, computed_at: "2026-12-01T06:10:00Z", age_seconds: 600,
     missingness: [{ metric_key: "price_usd@02:00", status: "unavailable" }, { metric_key: "price_usd@03:00", status: "unavailable" }], disagreement: null };
-  const fid = await recordFeature(db, f, []);
+  const ids = [];
+  for (const h of ["00", "01", "04", "05", "06"]) ids.push((await recordObservation(db, base({ source_id: "feed_a", value_text: "1.0001", status: "observed", observed_at: `2026-12-01T${h}:00:00Z`, ingested_at: `2026-12-01T${h}:05:00Z` }))).observation_id);
+  const fid = await recordFeature(db, f, ids);
   check("(e) stored sampling round-trips", JSON.parse((await db.prepare("SELECT sampling_json FROM features WHERE feature_id = ?").bind(fid).first()).sampling_json).gaps.length === 1);
 }
 
