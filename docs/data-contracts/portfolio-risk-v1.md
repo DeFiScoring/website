@@ -104,6 +104,11 @@ Permission lasts until it is withdrawn or the page is left. It is not stored.
 Challenge and human review are not offered, because nothing stores or receives
 them yet. AI-written drafts wait for the owner's provider decision on #806.
 
+"Something looks wrong?" saves a plain-text copy of the answer on the device
+(`reviewCopy()`), with each statement, its evidence, the disputed statement and
+an optional note. It passes the same two checks as the page, and nothing is
+sent: no route receives a challenge yet, and no reviewer is named (#806).
+
 Tests: `test/research-assistant-page.mjs` and `test/research-assistant-browser.mjs`.
 
 ## Before this can be switched on

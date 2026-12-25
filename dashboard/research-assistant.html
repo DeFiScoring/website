@@ -28,6 +28,7 @@ noindex: true
   .ra-n{display:inline-block;max-width:100%}
   #ra-root .pr-kv{grid-template-columns:minmax(0,1fr);gap:0}#ra-root .pr-kv dd{margin-bottom:8px}
   @media (min-width:1024px){#ra-root .pr-kv{grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px}#ra-root .pr-kv dd{margin:0}}
+  textarea.pr-input{resize:vertical}
   .ra-limits{padding-left:20px;margin:8px 0}.ra-limits li{margin:4px 0}
   .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
   #ra-answer-h,#ra-form-h,#ra-status{scroll-margin-top:140px}
@@ -38,7 +39,7 @@ noindex: true
     <section class="pr-card" aria-labelledby="ra-about-h">
       <h2 class="pr-h" id="ra-about-h">What this does</h2>
       <p>It explains what a price fall you choose would change in one portfolio. Each statement shows its evidence. It does not recommend projects or trades, or say whether anything is suitable for you.</p>
-      <p class="pr-muted">Answers use fixed wording. No AI service is used, and your portfolio is not sent to one. Review by a person is not available here yet.</p>
+      <p class="pr-muted">Answers use fixed wording. No AI service is used, and your portfolio is not sent to one. DeFi Scoring does not review answers yet; you can save a copy for someone you trust to check.</p>
       <p class="pr-muted" id="ra-subject"></p>
       <p id="ra-status" tabindex="-1"></p>
       <div id="ra-consent">

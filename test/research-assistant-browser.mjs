@@ -91,6 +91,18 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]].filter(([w])
     c.check(at("a token name is text, not markup"), await page.locator("#ra-root b").count() === 0);
     await audit(page, "answer"); await shot(page, "answer");
     c.check(at("every amount is on one line with its minus sign"), await page.locator(".ra-n").evaluateAll((els) => els.length > 4 && els.every((e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((x) => Math.round(x.top))).size === 1; })));
+    await page.locator("[data-challenge] summary").focus();
+    await page.keyboard.press("Enter");
+    await page.selectOption("#ra-dispute", "c_value_change"); await page.fill("#ra-note", "Looks too large");
+    await audit(page, "copy to check"); await shot(page, "challenge");
+    const sent = calls.length;
+    const [file] = await Promise.all([page.waitForEvent("download"), page.locator("[data-act=copy]").press("Enter")]);
+    const saved = fs.readFileSync(await file.path(), "utf8");
+    c.check(at("copy to check: saves the answer with its evidence and the note, and sends nothing"), /^defiscoring-answer-to-check-\d{4}-\d\d-\d\d\.txt$/.test(file.suggestedFilename()) && /−\$308\.00/.test(saved) && /-308 USD/.test(saved) && /Looks wrong to the asker: statement 1\n/.test(saved) && /Looks too large/.test(saved)
+      && calls.length === sent && /Nothing was sent/.test(await page.locator("#ra-copy-status").innerText()), [file.suggestedFilename(), saved.slice(0, 600), calls.slice(sent)]);
+    await page.evaluate(() => { URL.createObjectURL = () => { throw new Error("blocked"); }; });
+    await page.locator("[data-act=copy]").click();
+    c.check(at("copy to check: a blocked download says so and keeps the answer"), /did not start/.test(await page.locator("#ra-copy-status").innerText()) && /−\$308\.00/.test(await out(page)));
     // The page sizes text in px, so every computed size is doubled, not only the root's.
     await page.evaluate(() => { const all = [...document.querySelectorAll("#ra-root *")]; const sizes = all.map((e) => parseFloat(getComputedStyle(e).fontSize)); all.forEach((e, i) => { e.style.fontSize = sizes[i] * 2 + "px"; }); });
     const wide = await page.locator('[data-claim="value_change"] dd').first().evaluate((e) => e.getBoundingClientRect().width);

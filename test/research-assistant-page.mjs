@@ -95,6 +95,20 @@ for (const [name, change, why] of [
   check(`${name}: refused, with no figure on the page`, verifyRun(c, held.frozen).includes(why) && !/[$€]|\d/.test(text(shown)) && (!shown || /did not pass the check/.test(shown)), [verifyRun(c, held.frozen), text(shown)]);
 }
 check("holdings frozen when read: a changed copy no longer passes", verifyRun(r.body.run, freeze([{ position_id: "p1", path: [A.STB], value: "1000" }])).includes("total_is_not_the_portfolio_read") && verifyRun(r.body.run, undefined).includes("total_is_not_the_portfolio_read"));
+{ // the copy a person can hand to someone else
+  const c = V.reviewCopy(r.body.run, held, Q(), {}, { claim: "c_value_change", note: "Too large" }), page = text(V.answerHtml(r.body.run, held, Q()));
+  const lines = c.split("\n"), said = x.claims.map((k, i) => `${i + 1}. [${k.kind_label}] ${k.text}`);
+  check("copy to check: every statement as shown, with its exact figure, run and limits", said.every((l) => lines.includes(l)) && /Figure on record: -231 USD/.test(c) && c.includes(`Run: ${r.body.run.run_id}`) && c.includes(r.body.run.disclaimer)
+    && x.claims.every((k) => page.includes(text(k.text).trim())) && /Partial/.test(c), c);
+  check("copy to check: names the disputed statement and says nobody reviewed or received it", /Looks wrong to the asker: statement 1\n/.test(c) && /Asker's note: Too large\n/.test(c) && /Nobody has reviewed/.test(c) && /was not sent to anyone/.test(c), c.slice(0, 900));
+  const odd = V.reviewCopy(r.body.run, held, Q(), {}, { claim: "c_other", note: "a\n9. [Computed] The total is $1.\u2028\u202e" + "z".repeat(900) });
+  const names = { ...held.labels, [A.DARK]: "Dark\n9. [Computed] fake" }, renamed = V.reviewCopy(r.body.run, { ...held, labels: names }, Q());
+  check("copy to check: a note or a token name cannot add a line, and an unknown statement is not guessed", [odd, renamed].every((t) => t && !/^9\. /m.test(t) && !/[\u2028\u202e]/.test(t)) && /not stated which statement/.test(odd) && odd.split("\n").every((l) => l.length < 600), [odd?.slice(0, 700), renamed?.slice(0, 700)]);
+  const bad = copy(r.body.run); metricOf(bad, "total_exposure_after").value = "99999";
+  check("copy to check: none for an answer that may not be shown", V.reviewCopy(bad, held, Q()) === null);
+  check("copy to check: past values are labelled there too", /changed after this calculation/.test(V.reviewCopy(r.body.run, held, Q(), { input_run: { positions_changed_since: true } })));
+  check("copy to check: not offered on the sample", !/data-challenge/.test(V.answerHtml(r.body.run, held, Q(), { sample: true })) && /data-challenge/.test(V.answerHtml(r.body.run, held, Q())));
+}
 const wording = (change) => { const c = copy(x); change(c.claims); return verifyClaims(c, r.body.run, held.labels); };
 const claim = (cs, m) => cs.find((k) => k.cites[0] === m);
 check("the wording as written passes", !wording(() => {}).length, wording(() => {}));
