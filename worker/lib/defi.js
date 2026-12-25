@@ -302,6 +302,9 @@ export async function getCompoundV3Positions(chain, env, wallet) {
       marketAddr:  m.address,
       deployed:    true,
       hasPosition: supplyRaw > 0n || borrowRaw > 0n,
+      // A balance that could not be read counts as 0 above. The alert scan
+      // must not take that for "no position".
+      ...(supplyHex && supplyHex !== '0x' && borrowHex && borrowHex !== '0x' ? {} : { readFailed: true }),
       // Token quantities are always reported; USD values only when the base
       // token's price was observed from the market's own feed.
       supplyAmount: supply,

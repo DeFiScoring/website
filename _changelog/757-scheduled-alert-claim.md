@@ -44,3 +44,13 @@
 - Staff can record whether an unconfirmed alert arrived, with a reason, on the
   admin page. It can no longer be sent again blindly, and "Recent triggers"
   says that delivery was not confirmed.
+- The wallet alert scan no longer loses these alerts. If one chain could not be
+  read, its positions were hidden for up to six hours; it is now read again on
+  the next tick, and a healthy figure from the other chains is not taken for
+  the whole. When a tick could not afford every live read, the same wallets
+  went unread each time; the next tick now starts with them, and the job
+  reports how many it could not read. A limit crossed, or an approval given,
+  during a rule's cooldown is sent when the cooldown ends. Two rules on one
+  wallet, also of different members, each report the same new approval. An
+  event that reached only one of two channels no longer blocks the next event
+  on that channel.
