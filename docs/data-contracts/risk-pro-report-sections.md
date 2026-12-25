@@ -7,7 +7,8 @@ Module `worker/lib/risk/pro-report-sections.js` (`pro-report-section/1`); tests 
   - 401 with no session;
   - 404 for a cross-tenant report (the same as a missing one);
   - 402 `upgrade_required` for free users (preview only) and 402 `entitlement_expired` for an expired entitlement;
-  - 409 `stale_evidence` with the stale IDs, when evidence is older than 24 h by default.
+  - 409 `stale_evidence` with the stale IDs, when evidence is older than 24 h by default, dated after now, or has no readable date;
+  - 503 `clock_unavailable` when the time of the check cannot be read. An unreadable expiry date counts as expired.
   - `freePreview` states the value and never grants export.
 - `treasurySection(allocation, ctx)` writes one row per bill: amount, covered, shortfall and its range, status, UTC and local cutoff, settlement zone, sources, policy version and scenario label. The section also carries evidence IDs and exclusions. `settled_display` is true only for `covered_settled`, so an unresolved receipt is never shown as settled. A scenario section is marked `is_scenario`.
 - `performanceSection(parts)` writes opening, flows, closing, `investor_pnl` (money denominator) and `strategy_return_twr` (time-weighted). It also records LP outstanding, withheld reasons, suspended rankings, benchmark and FX versions, and a no-guarantee disclaimer.

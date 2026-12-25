@@ -82,7 +82,7 @@ export async function getRecommendations(env, {
       category: p.category,
       score: Math.round(finalScore),
       tvlUsd: tvl,
-      audits: p.defillama?.audits || 0,
+      audits: p.defillama?.audits ?? null, // unknown is not 0 audits
       url: p.defillama?.url || null,
       logo: p.defillama?.logo || null,
       rationale: buildRationale(p, scoreBand, profile, tvl, currentPct > maxPct),

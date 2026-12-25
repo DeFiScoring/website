@@ -30,7 +30,7 @@ node test/workerd-runtime.mjs --self-test         # the detectors and the report
 node test/workerd-runtime.mjs --only R --fault R  # throws inside a group, to see the crash report (exit 1)
 ```
 ```bash
-bundle exec jekyll build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~15 s
+npm run build && node test/workerd-flow.cjs   # keyboard flow, desktop + 390 px, ~15 s
 node test/workerd-flow.cjs --now 2027-01-02T23:59:59Z    # seed and check the export for another "now" (UTC instant)
 node test/workerd-flow-util.mjs                          # the flow's dates and the export cutoff, offline (in npm test)
 ```

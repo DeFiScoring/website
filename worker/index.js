@@ -121,6 +121,7 @@ import { requireSession } from "./lib/auth.js";
 // the legacy bearer-token ADMIN_TOKEN flow used by /api/intel/*. The
 // shared-secret POST /api/account/retention/run is retired (docs/admin-audit.md):
 // use the audited POST /api/admin/retention/run.
+import { handleAdminStepUpChallenge, handleAdminStepUpVerify, handleAdminStepUpCancel } from "./handlers/admin/step-up.js";
 import { handleAdminUsersList, handleAdminUserDetail, handleAdminUserPatch } from "./handlers/admin/users.js";
 import { handleAdminSubsList, handleAdminSubCancel, handleAdminSubRefund, handleAdminSubPatch } from "./handlers/admin/subscriptions.js";
 import { handleAdminAlertDeliveries, handleAdminAlertReplay, handleAdminAlertReconcile } from "./handlers/admin/alerts.js";
@@ -945,6 +946,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/api/admin/health" && request.method === "GET") {
       return handleAdminHealth(request, env);
     }
+    // Step-up for sensitive actions (#242). Answers step_up_unavailable until
+    // the owner sets STEP_UP_FRESHNESS_MS.
+    if (request.method === "POST" && url.pathname === "/api/admin/step-up/challenge") return handleAdminStepUpChallenge(request, env);
+    if (request.method === "POST" && url.pathname === "/api/admin/step-up/verify") return handleAdminStepUpVerify(request, env);
+    if (request.method === "POST" && url.pathname === "/api/admin/step-up/cancel") return handleAdminStepUpCancel(request, env);
     if (url.pathname === "/api/admin/users" && request.method === "GET") {
       return handleAdminUsersList(request, env, url);
     }

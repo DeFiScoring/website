@@ -428,6 +428,16 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   }
   r = trees({}, { "_worker.js": "export default {}", "release.json": "{}" });
   check("parity accepts _worker.js (only_pages) and release.json on the new side only", r.ok && r.addedOk.join() === "_worker.js,release.json", brief(r));
+  // Both targets of the Node build write a stamp (#79): its own time may
+  // differ, the commit it names may not.
+  const stamp = (sha, at) => JSON.stringify({ sha, built_at: at }) + "\n";
+  const c1 = "a".repeat(40), c2 = "b".repeat(40), t1 = "2026-12-24T10:00:00.000Z", t2 = "2026-12-24T10:00:03.500Z";
+  r = trees({ "release.json": stamp(c1, t1) }, { "release.json": stamp(c1, t2) });
+  check("parity ignores built_at alone in release.json", r.ok, brief(r));
+  r = trees({ "release.json": stamp(c1, t1) }, { "release.json": stamp(c2, t1) });
+  check("parity flags two builds stamped with different commits", !r.ok, brief(r));
+  r = trees({ "release.json": stamp(c1, t1) }, { "release.json": JSON.stringify({ sha: c1 }) + "\n" });
+  check("parity flags a stamp that lost built_at", !r.ok, brief(r));
   r = trees({}, { "docs/x.md": "internal" });
   check("parity fails on an internal file only the new tree holds", !r.ok && r.onlyNew.join() === "docs/x.md", r.onlyNew);
   r = trees({ "index.html": "" });

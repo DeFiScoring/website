@@ -24,7 +24,6 @@ export const EXPLANATION_EVAL_VERSION = "explanation-eval/1";
 export const CLAIM_FIELDS = Object.freeze(["value", "sign", "unit", "denominator", "identity", "horizon", "method", "timestamp"]);
 export const COST_PARTS = Object.freeze(["preparation", "retrieval", "retry", "human_check", "correction"]);
 
-const canon = (v) => JSON.stringify(v, Object.keys(v ?? {}).sort());
 const hash = (v) => "sha256:" + createHash("sha256").update(JSON.stringify(v)).digest("hex");
 
 /** Freeze held-out variants before any tuning; later tuning must present the same hash. */
@@ -193,7 +192,6 @@ export function compareArms(baseline, candidate, { min_cost_reduction }) {
   return (b - c) / b >= min_cost_reduction ? { decision: "useful_improvement", reduction: (b - c) / b } : { decision: "no_useful_improvement", reduction: (b - c) / b };
 }
 
-export { canon as _canon };
 
 /** Join a corpus case with its answer-key entry (kept in separate files). */
 export function joinCase(c, key) {

@@ -88,17 +88,26 @@ check("plan: docs (no prerequisites, unmeasured) is open", row(P, "docs").state 
 check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.plan.selection.length === 8 && P.plan.selection.every((x) => x.difficulty === 1));
 {
   const fixedQ = { ...MS, queries: { ...MS.queries, status: "mastered" } };
-  const p2 = plan({ ...BASE, mastery: fixedQ });
+  const contradicted = plan({ ...BASE, mastery: fixedQ });
+  check("progression: a mastery label cannot override failing held-out counts", row(contradicted, "planning").state === "blocked");
+  const stronger = masteryFrom(reportFor([...PASS, ...ids("qu", 11, 30)]), LEARNER).mastery;
+  const p2 = plan({ ...BASE, mastery: stronger });
   check("progression: once queries is mastered, planning opens", row(p2, "planning").state === "open" && row(p2, "planning").tasks.length > 0);
-  const unm = { ...MS, queries: { ...MS.queries, status: "unmeasured" } };
+  const { queries: ignored, ...unm } = MS;
   check("progression: an unmeasured prerequisite also blocks (prerequisite_unmeasured)", row(plan({ ...BASE, mastery: unm }), "planning").blocked_by[0].reason === "prerequisite_unmeasured");
-  const noParse = { ...MS, parsing: { ...MS.parsing, status: "failed" } };
+  const noParse = masteryFrom(reportFor(PASS.filter((task) => !task.startsWith("pa-"))), LEARNER).mastery;
   const p3 = plan({ ...BASE, mastery: noParse });
   check("progression: a failed root blocks its unmastered dependents, transitively (planning via parsing and queries)",
     row(p3, "queries").state === "blocked" && row(p3, "planning").state === "blocked" && row(p3, "planning").blocked_by.map((b) => `${b.skill}:${b.reason}`).join() === "parsing:prerequisite_failed,queries:prerequisite_failed", row(p3, "planning"));
   check("progression: a skill already mastered on held-out stays mastered (measured), and is not a blocker", row(p3, "caching").state === "mastered");
   check("progression: …and only the root and independent skills get tasks", p3.plan.selection.every((x) => ["parsing", "docs"].includes(x.skill)));
   check("progression: mastery absent from the map counts as unmeasured", row(plan({ ...BASE, mastery: {} }), "queries").blocked_by[0].reason === "prerequisite_unmeasured");
+  const strict = plan({ ...BASE, mastery: stronger, min_n: 31 });
+  check("progression: the planner applies its own minimum to derived counts",
+    row(strict, "planning").state === "blocked" && row(strict, "planning").blocked_by.every((p) => p.reason === "prerequisite_unmeasured"));
+  const higherTarget = plan({ ...BASE, mastery: stronger, mastery_target: 0.95 });
+  check("progression: the planner applies its own Wilson lower-bound target",
+    higherTarget.plan.options.mastery === 0.95 && row(higherTarget, "planning").blocked_by.some((p) => p.reason === "prerequisite_failed"));
 }
 
 /* ---------- adaptive difficulty ---------- */
@@ -127,7 +136,7 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   const U = { parsing: tasks("up", 30, { skill: "parsing" }), docs: tasks("ud", 10, { skill: "docs" }) };
   const CU = cohort("cur-u", 1, Object.values(U).flat());
   const pass = passing([...ids("up", 1, 26), ...ids("ud", 1, 10)]);
-  const rep = compare(run("u-v1", CU, { version: "v1", outcome: () => "fail" }), run("u-v2", CU, { version: "v2", outcome: pass, started_at: "2026-12-18T00:00:00Z" }), { cohorts: new Map([[CU.digest, CU]]) }).report;
+  const rep = compare(run("u-v1", CU, { version: "v1", outcome: () => "fail", started_at: "2026-12-01T00:00:00Z" }), run("u-v2", CU, { version: "v2", outcome: pass, started_at: "2026-12-18T00:00:00Z" }), { cohorts: new Map([[CU.digest, CU]]) }).report;
   const m = masteryFrom(rep, LEARNER).mastery;
   check("mastery: 26/30 (0.87 point estimate, lower bound < 0.8) is failed, not mastered", m.parsing.status === "failed" && m.parsing.k === 26 && m.parsing.ci[0] < 0.8, m.parsing);
   check("mastery: 10/10 on only 10 tasks (< min_n 20) is unmeasured", m.docs.status === "unmeasured" && m.docs.n === 10, m.docs);
@@ -141,12 +150,19 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   check("leakage: the plan carries no held-out digest or task id", all.every((p) => ![...heldDigests].some((d) => JSON.stringify(p.plan).includes(d)) && !/"(pa|qu|ca|pl)-\d{3}"/.test(JSON.stringify(p.plan))));
   const overlap = [...TRAINING, { task: "t-sneaky", digest: HELDOUT[0].digest, skill: "parsing", difficulty: 1, answer: "copied" }];
   check("leakage: a training task that is a held-out task → heldout_overlap", plan({ ...BASE, training: overlap }).code === "heldout_overlap");
+  const invalidTrainingDigest = [...TRAINING, { ...overlap.at(-1), digest: [HELDOUT[0].digest] }];
+  check("leakage: training digests must be strings", plan({ ...BASE, training: invalidTrainingDigest }).code === "training_malformed");
+  const invalidHeldoutDigest = HELDOUT.map((h, i) => i === 0 ? { ...h, digest: [h.digest] } : h);
+  check("leakage: held-out digests must be strings", plan({ ...BASE, heldout: invalidHeldoutDigest }).code === "heldout_malformed");
   const exposed = [...HELDOUT.slice(1), { ...HELDOUT[0], answer: "42" }];
   check("leakage: a held-out entry carrying an answer → heldout_answer_exposed", plan({ ...BASE, heldout: exposed }).code === "heldout_answer_exposed");
   const prompt = [...HELDOUT.slice(1), { ...HELDOUT[0], prompt: "…" }];
   check("leakage: a held-out entry carrying a prompt → heldout_answer_exposed", plan({ ...BASE, heldout: prompt }).code === "heldout_answer_exposed");
   const selfEval = reportFor(PASS, { cand: { evaluator: "ops-a", operator: "ops-z" } });
   check("leakage: a report evaluated by the learner's operator gives no mastery → evaluator_not_independent", masteryFrom(selfEval, LEARNER).code === "evaluator_not_independent");
+  const baselineSelfEval = reportFor(PASS, { base: { evaluator: "OPS-A", operator: "ops-z" } });
+  check("leakage: the baseline evaluator also must be independent of the learner's operator",
+    masteryFrom(baselineSelfEval, LEARNER).code === "evaluator_not_independent");
   check("leakage: …nor by the learner itself", masteryFrom(REPORT, { ...LEARNER, operator: "eval-b" }).code === "evaluator_not_independent");
   const syn = reportFor(PASS, { cand: { source_kind: "synthetic" } });
   check("mastery: a non-qualifying (synthetic) report → report_not_qualifying", masteryFrom(syn, LEARNER).code === "report_not_qualifying");
@@ -155,6 +171,10 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   check("mastery: a tampered report (queries inflated to 30/30) → report_rejected", masteryFrom(t, LEARNER).code === "report_rejected");
   const histHeld = [{ task: "pa-001", outcome: "pass" }];
   check("history: an attempt on a non-training task (a held-out id) → history_unknown_task", plan({ ...BASE, history: histHeld }).code === "history_unknown_task");
+  check("leakage: mastery counts require enough entries in that skill's digest inventory",
+    plan({ ...BASE, heldout: HELDOUT.filter((h) => h.skill !== "queries") }).code === "mastery_malformed");
+  check("leakage: a digest cannot count towards two different held-out skills",
+    plan({ ...BASE, heldout: [...HELDOUT, { ...HELDOUT[0], skill: "docs" }] }).code === "heldout_malformed");
 }
 
 /* ---------- gap-driven ordering (INT-068) ---------- */
@@ -173,6 +193,11 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
 {
   const a = plan(BASE).plan, b = plan({ ...BASE, training: [...TRAINING].reverse() }).plan;
   check("deterministic: training order does not change the plan", a.digest === b.digest);
+  const item = TRAINING.find((t) => t.skill === "docs" && t.difficulty === 1);
+  const aliases = [item, { ...item, task: "t-docs-alias" }];
+  const left = plan({ ...BASE, training: aliases, k: 1 }).plan;
+  const right = plan({ ...BASE, training: [...aliases].reverse(), k: 1 }).plan;
+  check("deterministic: training aliases with the same digest use task IDs to break ties", left.digest === right.digest);
   const picks = ["s1", "s2", "s3", "s4", "s5"].map((seed) => plan({ ...BASE, seed, per_skill: 2 }).plan.selection.map((x) => x.task).join());
   check("deterministic: different seeds pick different tasks within a level", new Set(picks).size > 1, picks);
   check("selection: k caps the total (k = 3 → 3 tasks; k = 6 → 4 + 2)", plan({ ...BASE, k: 3 }).plan.selection.length === 3 && plan({ ...BASE, k: 6 }).plan.selection.map((x) => x.skill).join() === "docs,docs,docs,docs,queries,queries");
@@ -188,6 +213,11 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   check("refused: difficulty out of range", code({ training: [...TRAINING, { task: "t-x", digest: digestOf("x"), skill: "docs", difficulty: 9 }] }) === "training_malformed");
   check("refused: duplicate training task", code({ training: [...TRAINING, TRAINING[0]] }) === "training_malformed");
   check("refused: unknown mastery status", code({ mastery: { parsing: { status: "great" } } }) === "mastery_malformed");
+  check("refused: a bare mastery label has no held-out counts", code({ mastery: { parsing: { status: "mastered" } } }) === "mastery_malformed");
+  check("refused: zero difficulty window, out-of-range level, and reversed thresholds",
+    [{ window: 0 }, { max_level: 6 }, { up: 0.4, down: 0.8 }].every((options) => code(options) === "malformed"));
+  check("refused: nonpositive held-out minimum in both entry points",
+    code({ min_n: 0 }) === "malformed" && masteryFrom(REPORT, LEARNER, { min_n: 0 }).code === "malformed");
   check("refused: bad history outcome", code({ history: [{ task: TRAINING[0].task, outcome: "maybe" }] }) === "history_malformed");
   check("refused: invalid registry", code({ registry: { ...REG, digest: "0" } }) === "registry_invalid");
   check("refused: malformed learner", code({ learner: { id: "coder" } }) === "learner_malformed");
@@ -208,6 +238,16 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   fs.writeFileSync(g, JSON.stringify({ registry: REG, training: TRAINING, heldout: HELDOUT, report: REPORT, learner: { ...LEARNER, operator: "eval-b" } }));
   const b = spawnSync(process.execPath, [path.join(root, "tools/intel/eval/curriculum-cli.mjs"), "plan", g], { encoding: "utf8" });
   check("cli: a self-evaluated report exits 1", b.status === 1 && JSON.parse(b.stdout).code === "evaluator_not_independent");
+  fs.writeFileSync(f, JSON.stringify({ registry: REG, training: TRAINING, heldout: HELDOUT, report: REPORT, learner: LEARNER, min_n: 31 }));
+  const strict = spawnSync(process.execPath, [path.join(root, "tools/intel/eval/curriculum-cli.mjs"), "plan", f], { encoding: "utf8" });
+  const result = JSON.parse(strict.stdout);
+  check("cli: custom mastery options apply to prerequisite blocking", strict.status === 0
+    && row(result, "queries").blocked_by[0]?.reason === "prerequisite_unmeasured");
+  fs.writeFileSync(f, JSON.stringify({ registry: REG, training: TRAINING, heldout: HELDOUT, report: REPORT, learner: LEARNER, mastery_target: 0.95 }));
+  const high = spawnSync(process.execPath, [path.join(root, "tools/intel/eval/curriculum-cli.mjs"), "plan", f], { encoding: "utf8" });
+  const highResult = JSON.parse(high.stdout);
+  check("cli: a custom Wilson lower-bound target applies to prerequisite blocking", high.status === 0
+    && highResult.plan.options.mastery === 0.95 && row(highResult, "queries").blocked_by[0]?.reason === "prerequisite_failed");
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

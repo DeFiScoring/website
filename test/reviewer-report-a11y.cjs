@@ -118,6 +118,8 @@ async function report(browser, base, vp) {
 
 async function verify(browser, base, vp) {
   let { ctx, page, errors } = await open(browser, base, vp, stub(), "/research/review/verify/");
+  const small = await page.evaluate(() => [...document.querySelectorAll("#rv-id, #rv-hash, form button.pf-act")].map((e) => e.getBoundingClientRect()).filter((b) => b.height < 24 || b.width < 24).length);
+  ok(`${vp.name} verify: both fields and the button are at least 24px high`, small === 0 && (await page.locator("form button.pf-act").count()) === 1, small);
   await page.focus("#rv-id");
   await page.keyboard.type("rpt_x");
   await page.keyboard.press("Enter");

@@ -52,7 +52,8 @@ commit. The test fails while a record has no matching pin.
 
 ## One major update per PR
 
-The units are `checkout`, `setup-node`, `setup-ruby`, `artifact` (upload- and
+The units are `checkout`, `setup-node`, `setup-ruby` (no workflow uses it
+since Jekyll was retired, #79), `artifact` (upload- and
 download-artifact together, because one reads what the other writes) and
 `dependency-review`. Any other action is a unit of its own. Minor and patch
 updates are grouped by Dependabot. Majors are never grouped
@@ -71,11 +72,11 @@ it prints the evidence the PR must show:
 | `dependency-review` | | yes | | |
 
 - **install**: on the update PR's own run, `npm ci` passes from a clean
-  checkout in Tests (Install dependencies), and the site build's
-  `bundle install` passes.
+  checkout in Tests (Install dependencies), and the site build
+  (`node scripts/build-site.mjs`) passes.
 - **runtime**: the recorded `runs.using` is `node24`, and the update PR's job
   logs have no "Node.js 20 is deprecated" warning.
-- **cache**: one run of the update PR passes with the npm and Bundler caches
+- **cache**: one run of the update PR passes with the npm cache
   missed, and the next run restores the cache. A first push of a new branch
   has no cache, or you can change the cache key.
 - **artifact**: the Pages build, parity and verify jobs download the exact
@@ -104,8 +105,8 @@ Each pending major is its own PR, on current main:
 | `artifact` | upload-artifact v4.6.2 (node20) | v7.0.2 (node24) | pages.yml (it pairs with download-artifact v8.0.2) | all inputs fit |
 | `dependency-review` | v4.9.0 (node20) | v5.0.1 (node24) | security-quality.yml | all inputs fit |
 
-`setup-node` (v7.2.0), `setup-ruby` (v1.349.0) and `download-artifact` (v8.0.2)
-are on their latest major. The preview checks only the offline part. Each PR
+`setup-node` (v7.2.0) and `download-artifact` (v8.0.2) are on their latest
+major (`setup-ruby` left the workflows with Jekyll, #79). The preview checks only the offline part. Each PR
 must still show the run evidence above. After all three PRs merge,
 `PENDING_MAJORS` is empty and job logs should have no Node 20 deprecation
 warning.
