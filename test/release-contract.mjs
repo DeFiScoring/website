@@ -179,6 +179,15 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   const stale = candidateArtifact(dated(pass, "2026-12-01T00:00:00.000Z"), { commit: SHA, now: "2026-12-09T12:00:00.000Z" });
   ok(stale.gates.provenance.status === "error" && stale.gates.restore_rehearsal.status === "pass", "evidence past a gate's max age errors; a periodic gate's longer window still holds");
   const OFF = Object.fromEntries(Object.keys(pass.flags).map((k) => [k, false]));
+  for (const now of ["soon", "", 0]) {
+    const unclear = candidateArtifact(dated(pass, "2026-12-01T00:00:00.000Z"), { commit: SHA, now });
+    ok(unclear.result === "fail" && unclear.blocking.includes("clock"), `a clock that reads ${JSON.stringify(now)} blocks, whatever the evidence says`, unclear.blocking);
+  }
+  const waiverCase = clone(pass);
+  for (const [keys, value] of failing.find((c) => c.name.startsWith("waiver: named role")).set) setPath(waiverCase, keys, value);
+  const waivedAt = (now) => candidateArtifact(dated(waiverCase, "2026-12-15T23:00:00.000Z"), { commit: SHA, now });
+  ok(waivedAt("2026-12-15T23:59:59.000Z").gates.control_plane.status === "waived" && waivedAt("2026-12-16T00:00:00.000Z").gates.control_plane.status === "error" && waivedAt("2026-12-16T00:00:00.000Z").blocking.includes("control_plane"),
+    "a waiver that was valid when the bundle was written blocks once it has expired");
   const off = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: OFF, flags_source: undefined }, { commit: SHA });
   ok(off.gates.provenance.status === "error" && off.result === "fail", "not_applicable without a declared flags source is an error");
   const offOk = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: OFF }, { commit: SHA });

@@ -556,6 +556,8 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
   const blocking = new Set(report.blocking);
   const art = { schema: ARTIFACT_SCHEMA, candidate_commit: commit ?? null, evaluated_at: Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null, fixture_clock: report.evaluated_at,
     flags_source: bundle?.flags_source ?? null, gates: {}, contracts: report.contracts, notes: [] };
+  // Without a clock no age and no expiry can be checked, and a comparison that cannot be made is not a pass.
+  if (!Number.isFinite(nowMs)) { blocking.add("clock"); art.notes.push(`the evaluation time ${JSON.stringify(now ?? report.evaluated_at)} cannot be read`); }
   if (!/^[0-9a-f]{7,40}$/.test(commit || "")) { blocking.add("candidate"); art.notes.push("no candidate commit given (--candidate <sha>)"); }
   else if (bundle?.candidate?.sha !== commit) { blocking.add("candidate"); art.notes.push(`bundle was produced for ${bundle?.candidate?.sha ?? "(no sha)"}, not ${commit}`); }
   for (const g of GATES) {
@@ -570,6 +572,8 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
       else if (at > nowMs + SKEW_MS) { out.status = "error"; out.failures = [`evidence is dated ${bundle.gates[g.key].collected_at}, after the evaluation`]; }
       else if (nowMs - at > pol.max_evidence_age_h * 3600e3) { out.status = "error"; out.failures = [`evidence collected ${bundle.gates[g.key].collected_at} is older than ${pol.max_evidence_age_h}h`]; }
     }
+    // evaluate() read the waiver at the bundle's own time; it must still hold now.
+    if (out.status === "waived" && !(isoMs(out.waiver.expires_at) > nowMs)) { out.status = "error"; out.failures = [...(out.failures || []), `the waiver expired at ${out.waiver.expires_at}`]; }
     if (g.key === "no_fabrication" && out.status === "pass") {
       const gaps = outageGaps(bundle.gates.no_fabrication);
       if (gaps.length) { out.status = "error"; out.failures = gaps; }
