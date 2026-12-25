@@ -3,6 +3,7 @@
  * scenario routes (#230, #231).
  *
  *   GET  /api/v1/portfolios/{id}/lookthrough?as_of=&depth=
+ *   GET  /api/v1/portfolios/{id}/lookthrough/runs?limit=&after=
  *   GET  /api/v1/portfolios/{id}/concentration?by=&as_of=&depth=
  *   GET  /api/v1/scenarios/templates          public: parameters, bounds, what is not modelled
  *   POST /api/v1/scenarios/run                paid plans; counts against simulator.runs.day
@@ -25,10 +26,11 @@ import { parseLookthroughQuery, lookthroughEnvelope, lookthroughError } from "..
 import { listTemplates, runScenario, SCENARIO_DISCLAIMER, TEMPLATES } from "../lib/scenarios.js";
 import { listShockTemplates, runComposite, runShockScenario, SHOCK_TEMPLATES } from "../lib/scenario-shocks.js";
 import { REDEMPTION_RUN_TEMPLATE } from "../lib/reserve-ladder.js";
-import { parseAsOf, respond } from "../lib/read-envelope.js";
+import { envelope, parseAsOf, respond } from "../lib/read-envelope.js";
 
 export const PORTFOLIO_RISK_ROUTES = Object.freeze([
   { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough", issue: 230 },
+  { method: "GET", path: "/api/v1/portfolios/{id}/lookthrough/runs", issue: 233 },
   { method: "GET", path: "/api/v1/portfolios/{id}/concentration", issue: 230 },
   { method: "GET", path: "/api/v1/scenarios/templates", issue: 231 },
   { method: "POST", path: "/api/v1/scenarios/run", issue: 231 },
@@ -65,7 +67,7 @@ export function templateCatalog() {
 
 export async function handlePortfolioRiskV1(request, env, opts = {}) {
   const url = new URL(request.url), method = request.method;
-  const read = /^\/api\/v1\/portfolios\/([^/]+)\/(lookthrough|concentration)\/?$/.exec(url.pathname);
+  const read = /^\/api\/v1\/portfolios\/([^/]+)\/(lookthrough\/runs|lookthrough|concentration)\/?$/.exec(url.pathname);
   const scenario = /^\/api\/v1\/scenarios\/(?:(templates)|(run)|runs\/([^/]+))\/?$/.exec(url.pathname);
   if (!read && !scenario) return null;
 
@@ -81,6 +83,7 @@ export async function handlePortfolioRiskV1(request, env, opts = {}) {
   const now = (opts.now || Date.now)();
   const store = new D1PortfolioStore(env.HEALTH_DB, { clock: () => now });
 
+  if (read?.[2] === "lookthrough/runs") return listRuns(url, store, user, read[1], now);
   if (read) return readRun(request, url, store, user, read[1], read[2], now);
   if (scenario[2]) return postScenario(request, env, store, user, now);
   if (!/^scn_[0-9a-f]{32}$/.test(scenario[3])) return refuse("not_found", 404);
@@ -119,6 +122,20 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   body.data.run = { run_id: run.run_id, as_of: run.as_of, currency: run.currency, positions_changed_since: changed };
   if (changed && body.status === "populated") body.status = "stale";
   return send(body);
+}
+
+/** The stored runs, newest date first, so a caller can name one with ?run=. No figure is listed. */
+async function listRuns(url, store, user, portfolio_id, now) {
+  const self = url.pathname + url.search;
+  const send = (body, httpStatus = 200) => respond(body, { httpStatus, noStore: true });
+  const bad = (field) => send(lookthroughError("invalid_parameter", { now, self, field }), 400);
+  const limit = url.searchParams.get("limit") ?? "50", after = url.searchParams.get("after");
+  if (!/^[1-9][0-9]{0,2}$/.test(limit) || Number(limit) > 100) return bad("limit");
+  const found = await store.listLookthroughRuns(user, portfolio_id, { limit: Number(limit), after });
+  if (!found.ok) return found.error === "not_found" ? send(lookthroughError("not_found", { now, self }), 404) : bad("after");
+  const { runs, more } = found;
+  const next = more ? `${url.pathname}?limit=${limit}&after=${runs.at(-1).run_id}` : null;
+  return send(envelope({ data: { portfolio_id, runs }, status: runs.length || after !== null ? "populated" : "empty", asOf: now, knownAt: now, now, self, next }));
 }
 
 /* ---------- scenarios ---------- */
