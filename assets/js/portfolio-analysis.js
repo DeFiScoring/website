@@ -31,7 +31,6 @@
 (function (root) {
   "use strict";
 
-  var MINUS = "−";
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -39,40 +38,10 @@
   }
   function day(iso) { return iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "unknown"; }
 
-  /* ---------- decimal strings ---------- */
-  var DEC = /^-?\d+(\.\d+)?$/;
-  // Move the decimal point k places to the right (k ≥ 0).
-  function shift(str, k) {
-    var neg = str[0] === "-", s = neg ? str.slice(1) : str;
-    var p = s.split("."), i = p[0], f = p[1] || "";
-    while (f.length < k) f += "0";
-    var out = (i + f.slice(0, k)).replace(/^0+(?=\d)/, "") + (f.length > k ? "." + f.slice(k) : "");
-    return (neg ? "-" : "") + out;
-  }
-  // Round half away from zero to dp places; thousands separators; true minus.
-  function round(str, dp) {
-    if (!DEC.test(String(str))) return null;
-    str = String(str);
-    var neg = str[0] === "-", s = neg ? str.slice(1) : str;
-    var p = s.split("."), i = p[0], f = (p[1] || "") + new Array(dp + 2).join("0");
-    var n = BigInt(i + f.slice(0, dp)) + (Number(f[dp]) >= 5 ? BigInt(1) : BigInt(0));
-    var t = n.toString();
-    while (t.length < dp + 1) t = "0" + t;
-    var ip = t.slice(0, t.length - dp), fp = t.slice(t.length - dp);
-    ip = ip.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    return (neg && n !== BigInt(0) ? MINUS : "") + ip + (dp ? "." + fp : "");
-  }
-  function money(str, ccy) {
-    var r = round(str, 2);
-    if (r == null) return "no value";
-    var neg = r[0] === MINUS;
-    var body = neg ? r.slice(1) : r;
-    return (neg ? MINUS : "") + (ccy === "USD" || !ccy ? "$" + body : body + " " + ccy);
-  }
-  function pct(share) {
-    if (!DEC.test(String(share))) return "no value";
-    return round(shift(String(share), 2), 1) + "%";
-  }
+  /* ---------- figures: the shared formatter, DefiTable.fmt (#535) ---------- */
+  function round(v, dp) { return root.DefiTable.round(v, dp); }
+  function money(v, ccy) { return root.DefiTable.fmt(v, "money", ccy) || "no value"; }
+  function pct(share) { return root.DefiTable.fmt(share, "percent") || "no value"; }
   function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
 
   /* ---------- vocabulary ---------- */
@@ -361,7 +330,7 @@
     return ev.replace(/[._]/g, " ") + (who ? " for " + who : "");
   }
 
-  root.DefiPortfolio = { round: round, money: money, pct: pct, shift: shift, statusView: statusView, routeText: routeText,
+  root.DefiPortfolio = { round: round, money: money, pct: pct, statusView: statusView, routeText: routeText,
     render: render, historical: historical, lookthroughNotes: lookthroughNotes, isEmpty: isEmpty, missingText: missingText, labelsOf: labelsOf, STATUS: STATUS };
 
   /* ---------------- page ---------------- */
