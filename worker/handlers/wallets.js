@@ -13,6 +13,7 @@
 import { requireSession, verifySiwe, siweDomainsFor } from "../lib/auth.js";
 import { RECENT_FACTOR_MS, RECENT_FACTOR_SESSION_SQL } from "../lib/identity-session.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
+import { syncPlanMembership } from "../lib/plan-membership-sync.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -200,5 +201,6 @@ export async function handleWalletUnlink(request, env, walletAddress) {
     if (!row.recent) return recentSignInRequired();
     if (row.linked) return json({ success: false, error: "last_signin_method" }, 409);
   }
+  await syncPlanMembership(env, user);
   return json({ success: true, removed: removed.meta.changes, deactivated_alert_rules: rules.meta.changes });
 }
