@@ -100,13 +100,14 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
                 <button type="button" onClick="{{ silence }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Advance clock to 12:10:00 with no new reading</button>
                 <button type="button" onClick="{{ retract }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer">Simulate a replaced block</button>
               </div>
+              <p role="status" style="margin: 0">{{ replayMsg }}</p>
             </section>
           </sc-if>
 
           <sc-if value="{{ showInc }}" hint-placeholder-val="{{ true }}">
             <section aria-labelledby="c-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
               <h2 id="c-h" tabindex="-1" style="margin: 0; font-size: 18px; font-weight: 700">INC-7 · P-01 stressed HF review</h2>
-              <p style="margin: 0">Stressed HF 1.0625 at −15% is below the 1.10 rule. Severity Review.</p>
+              <p style="margin: 0">Stressed HF 1.0625 at −15% is below the 1.10 rule. It uses EX-104, observed at 12:00:00 UTC and stale since 12:02:00 UTC, so it is dated, not current. Severity Review.</p>
               <dl style="margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px">
                 <dt style="font-size: 14px; color: #A3A3B2">Observed (block time)</dt><dd style="margin: 0; text-align: right">12:00:00 UTC</dd>
                 <dt style="font-size: 14px; color: #A3A3B2">Evaluated</dt><dd style="margin: 0; text-align: right">12:05:00 UTC</dd>
@@ -125,7 +126,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px">
                 <sc-for list="{{ timeline }}" as="e" hint-placeholder-count="4"><li><span style="font-weight: 600">{{ e.t }}</span> · {{ e.x }}</li></sc-for>
               </ol>
-              <sc-if value="{{ retracted }}" hint-placeholder-val="{{ false }}"><a href="P06{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Follow the replacement: EX-104</a></sc-if>
+              <a href="P06{{ sfx }}.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; color: #00F5FF; text-decoration: underline; text-underline-offset: 3px">Follow the replacement: EX-104</a>
               <div style="position: sticky; bottom: 0; background: #0F0F14; padding-top: 8px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
                 <button id="ack" type="button" onClick="{{ ack }}" disabled="{{ acked }}" style="min-height: 44px; padding: 0 16px; font: inherit; font-size: 16px; font-weight: 600; color: #0A0A0A; background: #00F5FF; border: 1px solid #00F5FF; border-radius: 6px; cursor: pointer; min-height: 48px">{{ ackLabel }}</button>
                 <button id="reassign" type="button" onClick="{{ startReassign }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; min-height: 48px">Reassign</button>
@@ -147,7 +148,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { tab: 'inbox', rtype: 'stressed', thr: '1.10', sev: 'review', ruleOwner: 'Analyst 2', quiet: true, testMsg: '', acked: false, owner: 'Analyst 2', newOwner: 'Analyst 3', reassigning: false, deliveries: 1, silent: false, retracted: false, log: [] }); }
+  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { tab: 'inbox', rtype: 'stressed', thr: '1.10', sev: 'review', ruleOwner: 'Analyst 2', quiet: true, testMsg: '', acked: false, owner: 'Analyst 2', newOwner: 'Analyst 3', reassigning: false, deliveries: 1, silent: false, replayed: 0, log: [] }); }
 
   baseVals(active, over, extra) {
     const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
@@ -200,13 +201,13 @@ class Component extends DCLogic {
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
     const tabs = [['rules', 'Rules'], ['inbox', 'Inbox'], ['incident', 'INC-7']].map(([k, l]) => Object.assign(mk(s.tab === k), { label: l, pick: () => this.setState({ tab: k }) }));
     const add = (t, x) => s.log.concat([{ t, x }]);
-    const base = [{ t: '12:00:00', x: 'Block 24,000,000 observed (EX-103, provisional)' }, { t: '12:05:00', x: 'Rule evaluated: stressed HF 1.0625 < 1.10 → INC-7 opened' }, { t: '12:05:04', x: 'Notification sent to Analyst 2 (simulated)' }];
+    const base = [{ t: '12:00:00', x: 'Block 24,000,000 observed (EX-103, provisional)' }, { t: '12:00:40', x: 'EX-103 retracted: block replaced. EX-104 covers the same block and gives the same result.' }, { t: '12:05:00', x: 'Rule evaluated on EX-104: stressed HF 1.0625 < 1.10 → INC-7 opened' }, { t: '12:05:04', x: 'Notification sent to Analyst 2 (simulated)' }];
     const thr = parseFloat(s.thr);
     const ackT = s.acked ? s.log.filter((e) => e.x.indexOf('Acknowledged') === 0)[0] : null;
     const inbox = [{ sym: '▼', title: 'INC-7 · P-01 review', kind: 'Rule breach', line: 'Stressed HF 1.0625 < 1.10 at −15%', meta: s.deliveries + (s.deliveries === 1 ? ' delivery' : ' deliveries') + ' · ' + (s.acked ? 'acknowledged' : 'not acknowledged') + ' · ' + s.owner, bd: '#6B5A0A', open: () => this.setState({ tab: 'incident' }, () => this.focusId('c-h')) }];
     if (s.silent || b.sc === 'stale') inbox.push({ sym: '⏱', title: 'Monitoring interrupted · P-01', kind: 'Interruption', line: 'No reading since 12:00:18 UTC. The last value (1.25) was healthy.', meta: 'Opened 12:10:00 UTC · not a rule breach', bd: '#3A3A46', open: () => {} });
     inbox.push({ sym: '✕', title: 'Monitoring gap · P-02', kind: 'Interruption', line: 'Price missing since 11:58:00 UTC. Rules cannot evaluate P-02.', meta: 'Opened 11:58:30 UTC', bd: '#3A3A46', open: () => {} });
-    if (s.retracted) inbox.push({ sym: '↻', title: 'EX-103 retracted', kind: 'Retraction', line: 'Provisional event withdrawn: block replaced. Replacement EX-104 gives the same result.', meta: '12:03:10 UTC · INC-7 stays open', bd: '#5B3B80', open: () => this.setState({ tab: 'incident' }) });
+    inbox.push({ sym: '↻', title: 'EX-103 retracted', kind: 'Retraction', line: 'Provisional event withdrawn: block replaced. Replacement EX-104 gives the same result.', meta: '12:00:40 UTC · before INC-7 opened on EX-104', bd: '#5B3B80', open: () => this.setState({ tab: 'incident' }, () => this.focusId('c-h')) });
     const typeNote = { observed: 'Observed HF 1.25 is above ' + (isFinite(thr) ? thr.toFixed(2) : '—') + '. No review would open.', oracle: 'Oracle age over 120 s: P-02 (no price since 11:58:00 UTC) would open a monitoring gap.', liquidity: 'No liquidity input in this fixture. The rule would show as unable to evaluate, not as clear.', coverage: 'P-02 (missing price) and P-03 (unsupported network) would be listed.' };
     return Object.assign(b, {
       tabs, showRules: b.wide || s.tab === 'rules', showInbox: b.wide || s.tab === 'inbox', showInc: b.wide || s.tab === 'incident',
@@ -219,8 +220,8 @@ class Component extends DCLogic {
       testMsg: s.testMsg, inbox,
       dupe: () => this.setState({ deliveries: s.deliveries + 1, log: add('12:05:' + String(30 + s.deliveries).padStart(2, '0'), 'Duplicate delivery merged into INC-7. No new incident.') }),
       silence: () => { if (!s.silent) this.setState({ silent: true, log: add('12:10:00', 'No reading since 12:00:18 UTC → Monitoring interrupted (separate from INC-7)') }); },
-      retract: () => { if (!s.retracted) this.setState({ retracted: true, log: add('12:03:10', 'EX-103 retracted: block replaced. Replacement EX-104 confirms stressed HF 1.0625. INC-7 now cites EX-104.') }); },
-      retracted: s.retracted,
+      retract: () => this.setState({ replayed: s.replayed + 1 }),
+      replayMsg: s.replayed ? 'EX-103 retraction notice delivered again (repeat ' + s.replayed + '). It is already in the inbox, so nothing was added.' : '',
       ackText: ackT ? ackT.t + ' · ' + s.owner : 'Not yet', owner: s.owner, deliveries: s.deliveries, acked: s.acked, ackLabel: s.acked ? 'Acknowledged' : 'Acknowledge',
       escalation: s.acked ? 'Escalation stopped: acknowledged.' : 'If not acknowledged, escalates to Reviewer 1 at 12:20:04 UTC (simulated).',
       ack: () => this.setState({ acked: true, log: add('12:11:30', 'Acknowledged by ' + s.owner) }, () => this.focusId('reassign')),

@@ -13,7 +13,7 @@
   var S = root.DefiStatus, A = root.DefiAccess, VS = root.DefiViewState;
   if (!view || !S || !A || !VS) return;
   var body = doc.getElementById("sv-body");
-  var KIND = { index: "Asset index", compare: "Comparison", watchlist: "Asset watchlist", portfolio_exposure: "Portfolio exposure", concentration: "Concentration", incident_queue: "Incident queue" };
+  var KIND = { index: "Asset index", compare: "Comparison", watchlist: "Asset watchlist", portfolio: "Portfolio", portfolio_exposure: "Portfolio exposure", concentration: "Concentration", incident_queue: "Incident queue" };
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function say(m) { S.announce(view, m); }
   async function api(method, path, b) {
@@ -156,7 +156,10 @@
       write(msg, "Set default", "PATCH", "/" + encodeURIComponent(id), { is_default: true }, '[data-view-id="' + id + '"] [data-default]');
     } else if (t.hasAttribute("data-duplicate")) {
       var v = state.views.find(function (x) { return x.id === t.getAttribute("data-duplicate"); });
-      write(msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: v.params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: v.pinned_as_of || null }, "caption");
+      // A portfolio is pinned by its stored run; the run has its own date.
+      var pin = v.pin_mode === "pinned" && VS.SCHEMAS[v.kind] && VS.SCHEMAS[v.kind].pin, params = Object.assign({}, v.params);
+      if (pin) params[pin.key] = v[pin.stored];
+      write(msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: pin ? null : v.pinned_as_of || null }, "caption");
     } else if (t.hasAttribute("data-delete-view")) {
       if (t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the view."); return; }
       write(msg, "Delete", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-view")), null, "caption");

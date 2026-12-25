@@ -42,6 +42,7 @@
 // it (#80). Set INGEST_ALLOW_NON_PRODUCTION=1 only for an isolated database.
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { ADAPTERS } from "../lib/ingest-adapters.js";
+import { contractSink } from "../lib/ingest-contract-sink.js";
 import { runBackfillTick } from "../lib/backfill.js";
 import { admitCall, settleCall, opId } from "../lib/workload-isolation.js";
 
@@ -98,7 +99,8 @@ function decodeState(cp) {
 // trigger, budget, checkpoints, retry and order; a sink owns only the write.
 // Contract: async write(env, { source, partition, observations, runId, now, page })
 // (page = { cursor, next_cursor, as_of }: the page's identity)
-// → { written: number } and must be idempotent (a replayed page writes 0).
+// → { written: number, dead_letters?: number } and must be idempotent (a
+// replayed page writes 0). A page with dead letters is partial (#197).
 // It throws only on a storage failure; the scheduler then leaves the
 // checkpoint where it was so the page is read again. A source names its sink
 // in INGEST_SOURCES ("sink": "<id>"); the default is the staging table.
@@ -110,6 +112,8 @@ export const SINKS = {
       return { written: await writeObservations(env, source, partition, observations, runId, now) };
     },
   },
+  // #197: envelopes through applyBatch() into the append-only observations table.
+  contract: contractSink,
 };
 
 export async function writeObservations(env, sourceId, partition, observations, runId, now) {
@@ -228,14 +232,16 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        let n, spent;
+        let n, spent, dead;
         try {
-          ({ written: n, metrics: spent } = await w.sink.write(env, {
+          ({ written: n, metrics: spent, dead_letters: dead = 0 } = await w.sink.write(env, {
             source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
             // Page identity: stable across a re-read of the same page, so a sink
             // can key an idempotent attempt to it (#197).
             page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
           }));
+          // A block read now under a new hash replaces the one stored at that height (#197).
+          if (w.sink.reconcile) await w.sink.reconcile(env, { source: w.source, observations: page.observations || [], block: page.block, runId, now });
         } catch (e) {
           // Storage failed after a good page: the source is not at fault, so no
           // backoff; the checkpoint stays put and the page is read again.
@@ -245,7 +251,9 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         }
         written += n; r.written += n;
         for (const k of Object.keys(cost)) if (Number.isFinite(spent?.[k])) cost[k] = (cost[k] || 0) + spent[k];
-        const pagePartial = page.status === "partial" || (st.cycle_partial && st.cursor);
+        if (dead) r.dead_letters = (r.dead_letters || 0) + dead;
+        const partialReason = page.status === "partial" ? page.reason ?? "partial" : dead ? "dead_letters" : null;
+        const pagePartial = partialReason !== null || (st.cycle_partial && st.cursor);
         // Rows the source returned this cycle (received, not newly written:
         // a replayed page writes nothing but is still not empty).
         const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
@@ -257,7 +265,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           const asOf = page.asOf ?? now;
           next = {
             cursor: null, state: pagePartial ? "partial" : empty ? "verified_empty" : "fresh",
-            error: pagePartial ? (page.status === "partial" ? page.reason : st.cycle_error ?? null) : null,
+            error: pagePartial ? partialReason ?? st.cycle_error ?? null : null,
             last_complete_as_of: pagePartial ? st.last_complete_as_of ?? null : asOf,
             last_partial_as_of: pagePartial ? asOf : null,
             cycle_partial: false, cycle_rows: 0, cycle_error: null,
@@ -267,7 +275,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         } else {
           next = {
             ...st, cursor: page.nextCursor, cycle_partial: !!pagePartial, cycle_rows: cycleRows,
-            cycle_error: page.status === "partial" ? page.reason : st.cursor ? st.cycle_error ?? null : null,
+            cycle_error: partialReason !== null ? partialReason : st.cursor ? st.cycle_error ?? null : null,
             error: null, attempts: 0, next_attempt_at: null,
           };
           if (st.state === "never_ingested" || st.state === "unavailable" || st.state === "exhausted") {

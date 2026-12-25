@@ -19,7 +19,7 @@ import { PLAN_FIXTURES, ADMISSION } from "../assets/js/pro/screen-samples.js";
 import { planStateOf, EVALUATED_FIELDS } from "../assets/js/pro/capabilities.js";
 import { can } from "../assets/js/pro/capabilities.js";
 import { sourceCatalog, requestControl, incidentClosure, CONTROLS_LIVE } from "../assets/js/pro/admin-console.js";
-import { publicStatus, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
+import { publicStatus, correctionsView, scoreDisplay, correctionLink, recoveryFor, RECOVERY_STATES } from "../assets/js/pro/trust.js";
 import { previewModel, defaultLayout } from "../assets/js/pro/composer.js";
 
 const results = [];
@@ -265,6 +265,7 @@ check("#817 report creation and personal PDF/CSV/JSON are explicit Pro benefits"
 check("#817 restricted features shown as separate permissions; full Enterprise label", row("sign").cells.enterprise === "separate" && cmp.plans.find((p) => p.id === "enterprise").label === "Enterprise");
 check("#817 local exports remain available on every plan", ["free", "pro", "plus", "enterprise"].every((p) => row("rwa_local_export").cells[p] === "included"));
 for (const [label, ctx] of [["Free", { account: { id: "u", plan: "free" } }], ["solo Pro", { account: { id: "u", plan: "pro" } }], ["Plus", { account: { id: "u", plan: "plus" } }], ["restricted enterprise", { account: { id: "u", plan: "enterprise" }, sources: [{ id: "s", permits: ["client"] }] }]]) {
+  ctx.flags = { pro_reports: true };
   const plan = ctx.account.plan;
   const tableSays = row("create").cells[plan] === "included";
   const btn = reportButton(ctx).enabled;
@@ -295,13 +296,13 @@ check("#817 no paid operation starts from a disabled capability", reportButton({
   const trial = billingState({ plan: "pro", status: "trialing", trial_ends_at: "2026-12-12T12:00:00Z" }, { now: NOW });
   check("#817 expiring trial warns with days left; unknown end date is said", trial.state === "trial" && trial.days_left === 2 && /ends in 2 days/.test(trial.message) && /unknown/.test(billingState({ plan: "pro", status: "trialing" }, { now: NOW }).message));
   check("#817 seats: ok, full, over and unknown", seatState({ total: 5, used: 3 }).available === 2 && seatState({ total: 5, used: 5 }).state === "full" && seatState({ total: 5, used: 7 }).state === "over" && /Nobody is removed automatically/.test(seatState({ total: 5, used: 7 }).message) && seatState({ total: "5", used: 1 }).state === "unknown" && seatState(null).state === "not_applicable");
-  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, seats: { total: 5, used: 9 } }, "create").ok === true);
+  check("#817 seats never decide personal reports (the resolver does not read them)", !EVALUATED_FIELDS.some((f) => /seat/i.test(f)) && can({ account: { id: "u", plan: "plus" }, flags: { pro_reports: true }, seats: { total: 5, used: 9 } }, "create").ok === true);
   check("#817 AI usage not offered on Pro, separate note that reports use no AI", aiUsage(null).state === "not_offered" && /built without AI/.test(aiUsage(null).note));
   check("#817 AI usage within allowance: remaining and no extra charge", (() => { const a = aiUsage({ included: 200, used: 57 }); return a.state === "available" && a.remaining === 143 && a.cost === "none"; })());
   check("#817 AI usage beyond allowance with no unit price: cost unknown, never zero", (() => { const a = aiUsage({ included: 200, used: 230 }); return a.state === "exhausted" && a.extra === 30 && a.cost === "unknown"; })());
   check("#817 AI usage beyond allowance with a unit price: exact integer cost", aiUsage({ included: 200, used: 230, unit_cost_nano: 2_000_000 }).cost.nano_usd === 60_000_000);
   check("#817 unreadable AI usage pauses the assistant only", (() => { const a = aiUsage({ included: 200 }); return a.state === "unknown" && /reports are unaffected/.test(a.message); })());
-  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, ai: { included: 200, used: 999 } }).enabled === true);
+  check("#817 AI exhausted does not disable report creation", reportButton({ account: { id: "u", plan: "plus", plan_status: "active" }, flags: { pro_reports: true }, ai: { included: 200, used: 999 } }).enabled === true);
   check("#817 two-plan comparison at any pair equals the full table's cells", ["free", "pro", "plus", "enterprise"].every((a) => ["free", "pro", "plus", "enterprise"].every((b) => { const t = comparisonRows([a, b]); return t.plans.length === 2 && t.rows.every((r) => r.cells[a] === row(r.action).cells[a] && r.cells[b] === row(r.action).cells[b]); })));
   // Every screen fixture: the button and the server agree, and billing never contradicts the capability plan state.
   const mismatches = [];
@@ -500,7 +501,19 @@ check("#820 healthy site, stopped feed → interruption with last verified time"
 const sd = scoreDisplay({ value: 72, as_of: "2026-12-10T10:00:00Z" }, ps);
 check("#820 current scores suppressed on cards, charts, badges and embeds", !sd.show_value && sd.surfaces.join() === "card,chart,badge,embed");
 check("#820 missing health evidence is unknown, never operational", ps.components.find((c) => c.component === "issued_reports").state === "unknown" && publicStatus({}, { now: NOW }).components.every((c) => c.state === "unknown"));
-check("#820 corrected public result links its replacement and states the limitation", /replacement|research/.test(correctionLink({ replaced_by: "asset-1@v2", corrected_at: NOW }).replacement) && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+check("#820 corrected public result links its replacement and states the limitation", correctionLink({ replaced_by: "asset-1", corrected_at: NOW }).replacement === "/research/asset/?id=asset-1" && correctionLink({ asset_id: "asset-1", replaced_by: "snap 2" }).replacement === "/research/rating/?id=asset-1&snapshot=snap%202" && /not updated automatically/.test(correctionLink({ replaced_by: "x" }).limitation));
+const none = publicStatus({ site: ok }, { now: NOW }), slow = publicStatus({ price_feeds: { ...ok, state: "degraded" }, scoring: ok }, { now: NOW });
+check("#820 no evidence is not called a pause: the banner says it cannot tell, and scores stay suppressed", none.cause === "unknown" && none.suppress_current_scores && !/paused/i.test(none.banner) && !/paused/i.test(scoreDisplay({ value: 72 }, none).text) && !scoreDisplay({ value: 72 }, none).show_value);
+check("#820 a degraded feed is not called a pause either", slow.cause === "degraded" && !/paused/i.test(slow.banner) && /Last verified 2026-12-10T11:55:00Z/.test(slow.banner));
+check("#820 all evidence current: no banner", publicStatus({ price_feeds: ok, scoring: ok }, { now: NOW }).banner === null);
+{
+  const entry = { state: "accepted", field: "display_name", subject: { subject_id: "ast_x" }, recorded_at: NOW, reason_category: "applied-as-requested", reporter_kind: "self-declared-issuer", links: { before: "/api/v1/b", after: "/api/v1/a" } };
+  const v = correctionsView({ ok: true, data: [entry], meta: { coverage: { accepted: 2, rejected: 1 } } });
+  check("#820 corrections log: a decision in words, with the record before and after", v.state === "list" && v.rows[0].decision === "Corrected" && v.rows[0].field === "Display name" && v.rows[0].reason === "applied as requested" && v.rows[0].before === "/api/v1/b");
+  check("#820 corrections log: a shortened list says how many there are", v.text === "The 1 most recent of 3 decisions.", v.text);
+  check("#820 corrections log: the reporter is not described", !/issuer|reporter/.test(JSON.stringify(v)));
+  check("#820 corrections log: unreadable is never 'no corrections'", [null, { ok: false, error: { kind: "network" } }, { ok: true, data: {} }].every((a) => correctionsView(a).state === "unavailable") && correctionsView({ ok: true, data: [] }).state === "empty");
+}
 check("#820 public status never reveals a private scope", !JSON.stringify(ps).match(/book|wallet|0x[0-9a-f]{6}/i));
 check("#820 reusable recovery states with safe return", ["403", "404", "offline", "stale", "rate_limited", "unsupported", "unavailable", "superseded"].every((c) => RECOVERY_STATES[c]) && recoveryFor(404, { returnTo: "https://evil.test" }).return_to === "/dashboard/" && recoveryFor("weird").code === "unknown");
 
