@@ -20,7 +20,7 @@
     { "name": "Attestation fixtures", "reason": "attest.yml's pull_request trigger is path-filtered, so it is missing on most pull requests" },
     { "name": "build", "reason": "ambiguous: deploy.yml and GitHub's own Pages workflow both produce a check named build" }
   ],
-  "strict_up_to_date": { "value": null, "decision": "owner", "alternative": "merge_queue" },
+  "strict_up_to_date": { "value": false, "decision": "owner", "decided_on": "2026-12-23", "replaces": "2026-12-16: required", "alternative": "merge_queue" },
   "merge_queue": {
     "enabled": false,
     "decision": "owner",

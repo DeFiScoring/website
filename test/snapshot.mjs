@@ -10,10 +10,11 @@ import { registerFamily, registerVersion, transition, paramsHash, canonicalJson 
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature, lineageChain, resolvedWeightsFor, recordEvaluation } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
-import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage } from "../worker/lib/snapshot.js";
+import { runPublicationJob, publishCohort, currentSnapshot, getSnapshot, getItem, reconstruct, repointCurrent, verifySnapshot, evaluationStatus, evaluationCoverage, previousBand } from "../worker/lib/snapshot.js";
 import { REASON_CODES } from "../worker/lib/asset-bands.js";
+import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
-import { SNAPSHOT_EVALUATORS } from "../worker/lib/risk-cohort.js";
+import { SNAPSHOT_EVALUATORS, evidenceExport, recomputeFromExport } from "../worker/lib/risk-cohort.js";
 import { COHORT, SUBJECTS, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -263,16 +264,34 @@ check("handler: the reconstruct body carries item_hash, content_hash, recomputed
 // No response carrying an overall rating lacks snapshot id and as-of.
 const responses = [];
 for (const p of [`/api/v1/snapshots/latest?cohort=${COHORT}`, `/api/v1/snapshots/${b.snapshot_id}`, `/api/v1/snapshots/${a.snapshot_id}`]) responses.push(await (await get(p)).json());
+// Items and their reconstructions, rated and withheld, from the current and the revised snapshot.
+for (const [snap, i] of [[a, 0], [b, 0], [b, 3], [d, 5]]) for (const tail of ["", "/reconstruct"]) {
+  responses.push(await (await get(`/api/v1/snapshots/${snap.snapshot_id}/items/asset/${encodeURIComponent(SUBJECTS[i].subject_id)}${tail}`)).json());
+}
+check("a reconstruction names the as-of of the item it rebuilds, beside the snapshot id", responses.slice(3).every((x) => (x.as_of ?? x.item?.as_of) && (x.snapshot_id ?? x.item?.snapshot_id)), responses.slice(3).map((x) => [x.as_of, x.snapshot_id]));
+// Every other public GET route, for a rated asset. A route added later is walked without a change here.
+const gets = V1_ROUTES.filter((r) => r.method === "GET"), walked = [];
+for (const { path: p } of gets) {
+  const u = p.startsWith("/api/v1/snapshots/") ? p.replace("{id}", b.snapshot_id).replace("{subject_type}", "asset").replace("{subject_id}", encodeURIComponent(SUBJECTS[0].subject_id))
+    : p.replace("{id}", encodeURIComponent(SUBJECTS[0].subject_id)).replace("{cohort}", COHORT);
+  let body = null;
+  try { body = await (await handleV1(new Request("https://defiscoring.com" + u), { HEALTH_DB: db, DB: db }, { now: () => Date.parse(T(3, 13)) })).json(); } catch { /* a route that cannot answer serves no rating */ }
+  if (body) { walked.push(p); responses.push(body); }
+}
 const orphan = [];
+let ratings = 0;
 const walk = (n, ctx) => {
   if (Array.isArray(n)) return n.forEach((x) => walk(x, ctx));
   if (!n || typeof n !== "object") return;
   const here = { snapshot_id: n.snapshot_id || ctx.snapshot_id, as_of: n.as_of || ctx.as_of };
+  if (n.rating && n.rating.value != null) { ratings++; if (!here.snapshot_id || !(n.rating.as_of || here.as_of)) orphan.push(n.rating); }
+  if (n.overall) ratings++;
   if (n.overall && (!here.snapshot_id || !here.as_of)) orphan.push(n);
   for (const v of Object.values(n)) walk(v, here);
 };
 responses.forEach((x) => walk(x, {}));
-check("no response returns a rating without snapshot id and as-of", orphan.length === 0, orphan[0]);
+check(`no response returns a rating without snapshot id and as-of (${gets.length} public GET routes, ${ratings} ratings seen)`, orphan.length === 0 && ratings > 75 &&
+  walked.some((p) => /evidence/.test(p)), { orphan: orphan[0], ratings, walked, not: gets.map((g) => g.path).filter((p) => !walked.includes(p)) });
 
 // ── payload tags (read time, outside the hashed item) ───────────────────────
 {
@@ -587,6 +606,89 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
   const tsnap = await getSnapshot(db, t.snapshot_id);
   check("…no item is rated and no evaluation was recorded under the tampered parameters", count("model_evaluations") === before &&
     (tsnap?.items || []).length === SUBJECTS.length && tsnap.items.every((i) => i.state === "withheld"), { evals: count("model_evaluations") - before, states: (tsnap?.items || []).map((i) => i.state).slice(0, 3) });
+}
+
+// ── #250/#178: hysteresis in the publication path ───────────────────────────
+// Severity alternates one point either side of the High floor (60). The model test family proves
+// the rule on a toy model; this proves the job hands decide() the previously published band.
+{
+  const H = 5, X = [{ subject_type: "asset", subject_id: "asset:synthetic/edge-01" }], EDGE = "synthetic-edge";
+  async function world(h) {
+    const w = new D1(path.join(root, "migrations"));
+    await registerFamily(w, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+    const mv = await registerVersion(w, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
+      params: { ...PARAMS, hysteresis: h }, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+    for (const a of ARTIFACTS) await recordArtifact(w, mv.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+    for (const st of ["shadow", "canary", "active"]) await transition(w, mv.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(w) });
+    await recordGateEvent(w, "stablecoin", "passed", { version_id: mv.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+    return w;
+  }
+  async function publish(w, day, share, extra = {}) {
+    const at = T(day, 11), S = X[0];
+    for (const [src, val] of [["feed_a", "1.0000"], ["feed_b", "1.0000"]]) await recordObservation(w, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed",
+      evidence: syntheticEvidence("market_feed"), value_text: val, status: "observed", observed_at: at, ingested_at: at });
+    await recordObservation(w, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
+      value_text: share, status: share == null ? "unavailable" : "observed", observed_at: at, ingested_at: at });
+    for (const [metric, feature_key, sources, min_sources] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2], ["top10_share", "top10_share", ["indexer_a"], 1]]) {
+      const obs = (await observationsAsOf(w, { ...S, metric_key: metric }, T(day, 12))).filter((o) => o.observed_at === at);
+      const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key, definition_version: "1", unit: metric === "price_usd" ? "USD" : "ratio",
+        window_start: at, window_end: at, computed_at: at, required_sources: sources, min_sources, tolerance: 0.01 }, obs);
+      await recordFeature(w, feature, input_observation_ids);
+    }
+    return republish(w, day, extra);
+  }
+  async function republish(w, day, extra = {}) {
+    const p = await runPublicationJob(w, { cohort_id: EDGE, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: X, as_of: T(day, 12), published_at: T(day, 12), evaluators: EVAL, contextFor, ...extra });
+    const inputs = JSON.parse(w.db.prepare("SELECT item_json FROM risk_snapshot_items WHERE snapshot_id = ?").get(p.snapshot_id).item_json).decision_inputs;
+    return { p, inputs, item: (await getSnapshot(w, p.snapshot_id)).items[0] };
+  }
+  const run = async (w, shares) => { const out = []; for (let d = 0; d < shares.length; d++) out.push(await publish(w, d, shares[d])); return out; };
+  const bands = (r) => r.map((x) => x.item.overall?.band ?? x.item.state);
+
+  const w = await world(H);
+  // high, held at 59 and at the last held point (55), released at 54, held in elevated up to 64, back to high at 65.
+  const r = await run(w, ["0.61", "0.59", "0.61", "0.55", "0.54", "0.60", "0.64", "0.65"]);
+  check("#250 publication: a value moving inside the hysteresis width keeps its published band; one point past the width moves it, both ways",
+    JSON.stringify(bands(r)) === JSON.stringify(["high", "high", "high", "high", "elevated", "elevated", "elevated", "high"]), bands(r));
+  check("…the severity is published as computed, never adjusted to the band", JSON.stringify(r.map((x) => x.item.overall.severity)) === JSON.stringify([61, 59, 61, 55, 54, 60, 64, 65]));
+  check("…the item records the band it was held against, and the first item records none", !("prev_band" in r[0].inputs) && r[1].inputs.prev_band === "high" &&
+    r[5].inputs.prev_band === "elevated", r.map((x) => x.inputs.prev_band));
+  check("…a reader of the item sees the same previous band, and no key when none applied", r[1].item.previous_band === "high" && !("previous_band" in r[0].item) &&
+    (await getItem(w, r[1].p.snapshot_id, "asset", X[0].subject_id)).item.previous_band === "high");
+  check("…a held band carries no change attribution", r[1].item.attribution == null && r[4].item.attribution?.kind === "input_change", r.map((x) => x.item.attribution?.kind));
+  const recon = [], exported = [];
+  for (const x of r) {
+    recon.push(await reconstruct(w, x.p.snapshot_id, "asset", X[0].subject_id, EVAL));
+    exported.push(recomputeFromExport(await evidenceExport(w, x.p.snapshot_id, "asset", X[0].subject_id), evaluator));
+  }
+  check("…every item reconstructs with an equal value and hash, from the store and from the export alone", recon.every((x) => x.equal && x.hash_equal) && exported.every((x) => x.equal), recon.map((x) => [x.equal, x.hash_equal]));
+  const evalBand = JSON.parse(w.db.prepare("SELECT output_json FROM model_evaluations WHERE as_of = ?").get(T(1, 12)).output_json).overall;
+  check("…the stored evaluation keeps the band the table gives (59 is Elevated)", evalBand.band === "elevated" && evalBand.severity === 59, evalBand);
+  const again = await republish(w, 1);
+  check("…re-running an earlier day after later ones returns the same snapshot", again.p.snapshot_id === r[1].p.snapshot_id && again.p.created === false, again.p);
+
+  // A revised day 0 changes the band day 1 was held against. Re-running day 1 must not collide with its stored evaluation.
+  {
+    const S = X[0], at = T(0, 11);
+    const old = w.db.prepare("SELECT feature_id FROM features WHERE feature_key = 'top10_share' AND computed_at = ?").get(at);
+    await recordObservation(w, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text: "0.41", status: "observed", observed_at: at, ingested_at: T(0, 12) });
+    const obs = (await observationsAsOf(w, { ...S, metric_key: "top10_share" }, T(0, 12))).filter((o) => o.observed_at === at);
+    const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "top10_share", definition_version: "1", unit: "ratio", window_start: at, window_end: at, computed_at: T(0, 12), required_sources: ["indexer_a"], min_sources: 1, tolerance: 0.01 }, obs);
+    await recordFeature(w, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
+    const rev0 = await republish(w, 0, { revision_of: r[0].p.snapshot_id, revision_reason: "indexer_a restated the day-0 share" });
+    const rev1 = await republish(w, 1, { revision_of: r[1].p.snapshot_id, revision_reason: "day 0 was revised" });
+    check("…after day 0 is revised to Elevated, a revised day 1 is held against the revision; the original day 1 still reads High",
+      rev0.item.overall.band === "elevated" && rev1.p.state === "published" && rev1.item.overall.band === "elevated" && rev1.inputs.prev_band === "elevated" &&
+      (await getSnapshot(w, r[1].p.snapshot_id)).items[0].overall.band === "high", [rev0.item.overall, rev1.item.overall]);
+  }
+
+  const gap = await run(await world(H), ["0.61", null, "0.59"]);
+  check("#250 publication: after a withheld day the band is not carried over", gap[1].item.state !== "rated" && gap[2].item.overall.band === "elevated" && !("prev_band" in gap[2].inputs), bands(gap));
+  const zero = await run(await world(0), ["0.61", "0.59", "0.61"]);
+  check("#250 publication: with hysteresis 0 the band follows the table and the stored inputs gain no key", JSON.stringify(bands(zero)) === JSON.stringify(["high", "elevated", "high"]) &&
+    zero.every((x) => !("prev_band" in x.inputs)), bands(zero));
+  const item = { version_id: "v1", item: { state: "rated", overall: { band: "high" } } };
+  check("#250: another version's band is never held (a rollback or promotion starts from its own table)", previousBand(item, "v2", { hysteresis: 5 }) === null && previousBand(item, "v1", { hysteresis: 5 }) === "high");
 }
 
 const failed = results.filter((x) => !x.ok).length;

@@ -24,6 +24,7 @@ Mandatory keys: `evidence_type`, `source_id`, `licence_id`, `observed_at`, `inge
 - `status` is a #119 data-status word (`STATUS_VERSION` 1).
 - `locator` is the request identity **without credentials**, built by `safeLocator(method, url)`. It masks path keys, drops secret query parameters and sorts the rest. A path segment after `/v2/` or `/v3/` is masked as `<key>` unless it is an address (`0x` and 40 hex digits). An address is a subject, so two wallets keep two identities.
 - `containsCredential` refuses the same path keys anywhere in a text, whatever character follows them: inside JSON (also with `\/` slashes), before a query string or in a sentence (#1352). It has the same address exception. It also checks up to four decoded layers of the text (JSON escapes such as `\u0026`, nested JSON, percent-encoding and HTML entities), so an encoded credential is refused as well.
+- It also refuses a key after a double slash, in a URL fragment, in a header pair or a list, or in a `NAME=value` setting. An unquoted number in a key field is not detected. `containsSecretValue(text, secrets)` finds values the caller already knows, through the same decoded layers.
 - `containsCredential` also refuses JWTs, Stripe and GitHub token shapes, and a JSON field whose **name ends in** a secret word (`api_key`, `apikey`, `access_token`, `client_secret`, `secret_key`, `private_key`, `password`, `passwd`) and whose value is not `0x`-hex or `<redacted>`. The match is on the field name, not on a substring of the value: `password_hint` or `token_symbol` is not a secret field.
 - `raw_ref` points to the immutable raw object (#196). It is `null` until that store exists, which gives a warning.
 - `licence_id` comes from the source register (#195). The value `"unregistered"` is allowed until the register exists, with a warning.
@@ -65,7 +66,8 @@ Every outbound call site in `worker/`, as `file#function`: a `fetch()` call, a c
 | `worker/lib/ingest-adapters.js#fetchObservations` | market_feed | `spot_price` |  |
 | `worker/lib/ingest-market-sink.js#fetchTransport` | market_feed | per #162 dataset: price → `spot_price`; supply:* → `supply` | injected `fetchImpl`; no market source is registered by default (#195) |
 | `worker/lib/chain/egress.js#rpcCall` | chain_state | read-only JSON-RPC method (#210): eth_getBalance → `account_balance`; eth_call, eth_getCode, eth_getStorageAt → `contract_call`; eth_getTransactionCount → `tx_count`; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → `block_tip`; eth_getLogs → `event_log` | injected `fetchImpl`; chain RPC to a registry endpoint |
-| `worker/lib/protocols.js#fetchDefillamaTvl` | protocol_aggregate | `tvl` |  |
+| `worker/lib/protocols.js#fetchTvl` | protocol_aggregate | `tvl` |  |
+| `worker/lib/protocols.js#loadMetadata` | protocol_aggregate | `protocol_metadata` |  |
 | `worker/lib/score.js#pillarGovernance` | chain_index | `offchain_governance` |  |
 | `worker/lib/sanctions.js#refreshSanctionsList` | issuer_disclosure | `sanctions_list` |  |
 | `worker/lib/etherscan-legacy.js#etherscanCall` | chain_state | as providers.js#etherscanCall |  |
@@ -93,3 +95,18 @@ Today no call site produces an envelope. Read paths still record only a provider
   Fingerprint: a1ab2882bd05d6be42b027e10c4b4c8a723bdec388c171eb666f99a0fa8a7cd8
 
 The fingerprint is the SHA-256 of `JSON.stringify({ EVIDENCE_TYPES, COMMON_REQUIRED, COMMON_OPTIONAL })` as exported by `worker/lib/evidence.js`. `test/evidence-types.mjs` recomputes it and fails if the entry for the current `EVIDENCE_TAXONOMY_VERSION` does not carry it, so a taxonomy change must come with a version bump or, at least, a deliberate fingerprint update in this changelog.
+
+## In public responses
+
+`evidence_type` stands beside `source` in these responses. The `source` strings
+are unchanged. `worker/lib/evidence-labels.js` holds the mapping, applied when
+the response is built, so an older cache entry gets it too.
+
+| Response | Where | Types |
+|---|---|---|
+| `/api/portfolio`, `/api/onchain-snapshot` | each token or position (the amount) | `chain_index` from Alchemy and Moralis; `chain_state` for native balances and `balanceOf` reads |
+| the same, and `/api/defi` | `fx` | `market_feed`; `null` for US dollars, which need no rate |
+| `/api/nfts` | each chain and collection | `chain_index` for who holds what; `floor_evidence_type` is `marketplace` when a floor is known |
+
+A source without an entry gets `null`, never a guess. The protocol score
+response does not carry the field yet.

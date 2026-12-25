@@ -28,6 +28,7 @@
  * a priced one is `price_status: "priced"`, as on /api/portfolio.
  */
 
+import { evidenceTypeOf } from "../lib/evidence-labels.js";
 import { CHAINS } from "../lib/chains.js";
 import { getNativeBalance, getTransactionCount, getLatestBlockNumber } from "../lib/providers.js";
 import { priceMultipleNatives } from "../lib/prices.js";
@@ -104,7 +105,7 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
   const fiat = fxProbe.status === STATUS.OBSERVED ? requestedFiat : "USD";
   const rate = fiat === "USD" ? 1 : fxProbe.rate;
   const fx = { status: fxProbe.status, requested_fiat: requestedFiat, rate: fxProbe.rate,
-    as_of: fxProbe.as_of, source: fxProbe.source, ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
+    as_of: fxProbe.as_of, source: fxProbe.source, evidence_type: evidenceTypeOf("fx", fxProbe.source), ...(fxProbe.reason ? { reason: fxProbe.reason } : {}) };
 
   const positions = [];
   for (let i = 0; i < chains.length; i++) {
@@ -127,6 +128,7 @@ export async function handleOnchainSnapshot(request, env, corsHeaders = {}) {
       price: priced ? usd * rate : null,
       value: priced ? s.nativeAmount * usd * rate : null,
       source: "rpc",
+      evidence_type: evidenceTypeOf("token", "rpc"),
     });
   }
 

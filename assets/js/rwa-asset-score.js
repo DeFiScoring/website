@@ -365,13 +365,13 @@
   function headlineHtml(primary, scored) {
     if (!primary) {
       return `
-        <div style="font-size:40px;font-weight:800;line-height:1;color:var(--defi-text-dim);margin-top:18px" data-status="insufficient">Not rated</div>
+        <div style="font-size:40px;font-weight:800;line-height:1;color:var(--defi-text-dim);margin-top:18px" data-status="insufficient">Not scored</div>
         <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim)" data-issuer="unassigned">No asset selected and no issuer assigned. Connect a wallet holding a tracked RWA token, or see the table below for assets with evidence on file.</div>`;
     }
     const who = `<div style="margin-top:10px;font-size:13px">${esc(primary.name)}${primary.issuer ? " · " + esc(primary.issuer) : ""}</div>`;
     if (scored.status !== "observed") {
       return `
-        <div style="font-size:40px;font-weight:800;line-height:1;color:var(--defi-text-dim);margin-top:18px" data-status="${esc(scored.status)}">Not rated</div>
+        <div style="font-size:40px;font-weight:800;line-height:1;color:var(--defi-text-dim);margin-top:18px" data-status="${esc(scored.status)}">Not scored</div>
         ${who}
         <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);text-align:left">Score withheld — missing or unusable evidence:
           <ul style="margin:6px 0 0 16px;padding:0" data-missing>${scored.missing.map((m) => `<li>${esc(m.label)}: ${esc(REASON_TEXT[m.reason] || m.reason)}</li>`).join("")}</ul>
@@ -481,7 +481,7 @@
               const s = rowRating(p, evidence, now);
               const cell = s.status === "observed"
                 ? `<span style="color:${gradeColor(s.score)};font-weight:700">${s.score} · ${s.grade}</span>`
-                : `<span style="color:var(--defi-text-dim)" data-status="${esc(s.status)}">${s.status === "partial" ? "partial evidence" : "not rated"}</span>`;
+                : `<span style="color:var(--defi-text-dim)" data-status="${esc(s.status)}">${s.status === "partial" ? "partial evidence" : "not scored"}</span>`;
               return `
                 <tr data-row="${esc(p.slug || p.name)}">
                   <td style="${td};font-weight:600">${esc(p.name)}</td>
