@@ -81,7 +81,8 @@
   function bytes(s) { return Uint8Array.from(root.atob(s.replace(/-/g, "+").replace(/_/g, "/")), function (c) { return c.charCodeAt(0); }); }
   function text(buf) { return root.btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
   function call(path, data) { return o.api(BASE + path, data ? { method: "POST", body: JSON.stringify(data), stay: true } : { stay: true }); }
-  function tell(message) { var s = doc.getElementById("identity-status"); if (s) s.textContent = message; }
+  var said = 0;
+  function tell(message) { said++; var s = doc.getElementById("identity-status"); if (s) s.textContent = message; }
 
   /** One action at a time; the outcome is always said. */
   var busy = false;
@@ -202,7 +203,7 @@
 
   // ---- drawing ----
   async function draw(message) {
-    var at = ++run, box = doc.getElementById("identity-body");
+    var at = ++run, heard = said, box = doc.getElementById("identity-body");
     var parts, links = null, refused = "";
     try {
       var me = await call("");
@@ -220,8 +221,10 @@
       parts = [];
     }
     if (at !== run) return;                                                 // a later drawing has started
+    var kept = box.contains(doc.activeElement) ? doc.activeElement.id : "";  // a keyboard user stays on the same button
     box.replaceChildren.apply(box, parts);
-    tell(message || "");
+    if (kept && doc.getElementById(kept)) doc.getElementById(kept).focus();
+    if (message || said === heard) tell(message || "");                      // an action answered meanwhile: keep its words
     if (message && parts.length) doc.getElementById("identity-status").focus();
   }
 

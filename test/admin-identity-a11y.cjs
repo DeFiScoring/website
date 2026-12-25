@@ -130,7 +130,21 @@ async function world(extra = {}) {
       await a.page.click("#admin-modal header [data-close]"); await press(a.page, '[data-tab="identity"]');
       await a.cdp.send("WebAuthn.setUserVerified", { authenticatorId: a.authenticatorId, isUserVerified: false });
       await press(a.page, "#identity-use");
-      ok(n("the device did not check the person: refused, and said"), await says(a.page, /cancelled or ran out of time|did not check/) && !w.get("SELECT 1 AS x FROM passkey_sessions"));
+      ok(n("the device did not check the person: refused, and said"), await says(a.page, /cancelled or ran out of time|did not check/) && !w.get("SELECT 1 AS x FROM passkey_sessions"), await a.page.textContent("#identity-status"));
+      {
+        // The section is loading again, slowly, while the person uses the passkey.
+        let free; const held = new Promise((r) => { free = r; }), slow = async (route) => { await held; await route.fallback(); }, match = (u) => u.pathname === "/api/admin/identity";
+        await a.page.route(match, slow);
+        await a.page.click("#identity-refresh"); await press(a.page, "#identity-use");
+        const spoke = await says(a.page, /cancelled or ran out of time|did not check/), done = a.page.waitForResponse((r) => match(new URL(r.url())));
+        free(); await done; await a.page.waitForTimeout(300);
+        ok(n("a slow load that ends later does not erase what the passkey step said"), spoke && await says(a.page, /cancelled or ran out of time|did not check/));
+        await a.page.unroute(match, slow);
+        await a.page.focus("#identity-use");
+        await a.page.evaluate(() => { document.getElementById("identity-refresh").click(); window.__old = document.getElementById("identity-use"); });
+        await a.page.waitForFunction(() => !window.__old.isConnected);
+        ok(n("after a refresh the keyboard is still on the same button"), await a.page.evaluate(() => document.activeElement?.id) === "identity-use");
+      }
       await a.cdp.send("WebAuthn.setUserVerified", { authenticatorId: a.authenticatorId, isUserVerified: true });
       await press(a.page, "#identity-use");
       ok(n("passkey used: accepted for this session"), await says(a.page, /accepted for this session/) && !!w.get("SELECT 1 AS x FROM passkey_sessions"), await status(a.page));
