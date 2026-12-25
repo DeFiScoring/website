@@ -1,10 +1,10 @@
 // Node controller: what a second reading of #1591 and #1594 found (#259, #214, #257).
 //
-//   node --import ./test/lib/net-guard.mjs test/node-controller-guards.mjs [--workerd]
+//   node --import ./test/lib/net-guard.mjs test/node-controller-guards.mjs [--no-workerd]
 //
 // Drains, operator notices, node manifests, the dispatch gate and migration
-// 0086. Offline and synthetic; no message leaves the process. --workerd repeats
-// the database part on D1 in local workerd.
+// 0086. Offline and synthetic; no message leaves the process. The database part
+// runs on D1 in local workerd as well, unless --no-workerd is given.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -194,7 +194,7 @@ const desired = () => fx("staging.desired.json"), effective = () => fx("staging.
   for (const [name, [edit, reason]] of Object.entries(cases)) { const g = gate(edit); check(`no dispatch when ${name}`, !g.allowed && g.reasons.includes(reason), g); }
 }
 
-if (process.argv.includes("--workerd")) {
+if (!process.argv.includes("--no-workerd")) {
   const { Miniflare, convertV4MiniflareOptions } = await import("miniflare");
   const { applyMigrations, migrationFiles } = await import("../scripts/workerd-harness.mjs");
   const mf = new Miniflare(convertV4MiniflareOptions({
