@@ -222,6 +222,20 @@ console.log("an exception");
   check("a revision cannot be inserted as already accepted, or accepted by its own author, in the database either", /is_fixed/.test(born) && /CHECK/.test(own) && snap() === before, { born, own });
 }
 
+console.log("while a proposal waits, and limits that start in the past");
+{
+  const { db, book_id } = await setup();
+  const propose = (more, now = NOW) => P.proposeRevision(db, { book_id, actor: "u-owner", policy: { ...POLICY, ...more }, now });
+  await propose({ owner: "u-analyst" });
+  await B.removeMember(db, { book_id, user_id: "u-analyst", now: NOW });
+  const left = await accept(db, book_id, 1, book(81));
+  check("a policy whose owner lost access while it waited is not put in force", left.reason === "policy_owner_has_no_access" && rows(db, "pro_policy_revisions")[0].accepted_at === null, left);
+  await propose({ effective_from: day(-30) }); await accept(db, book_id, 2, book(81), "u-reviewer", NOW);
+  const old = await review(db, book_id, book(81));   // the portfolio is from the day before the acceptance
+  const today = await P.reviewPolicy(db, { book_id, policy_id: POLICY.id, actor: "u-owner", positions: book(81), at: NOW, now: day(1) });
+  check("a limit accepted after the portfolio's date says so; one accepted by then does not", old.accepted_after_cutoff === true && old.accepted_at === NOW && today.accepted_after_cutoff === false, [old, today]);
+}
+
 console.log("one book never reads another, and holdings are not stored");
 {
   const { db, book_id } = await setup();
