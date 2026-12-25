@@ -1,4 +1,4 @@
-## Unreleased — A slow ingestion run cannot undo a correction (#162, #114)
+## Unreleased — A slow ingestion run cannot undo a correction (#1631, #162)
 
 - If two ingestion runs overlapped, the slower one could write an older price or
   supply over a correction the faster one had already stored.

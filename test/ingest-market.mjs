@@ -236,6 +236,7 @@ for (const [kind, o] of Object.entries(kinds)) {
   await go(at(ts0, "2.5"), T + 4000);
   const rows = all(d, "SELECT obs_id, price, supersedes FROM price_observations WHERE observed_at = ? ORDER BY ingested_at", T);
   check("a restated value is a new row naming the one it supersedes", rows.length === 2 && rows[1].supersedes === rows[0].obs_id && rows[1].price === "2.5", rows);
+  check("…and latest reads the restatement", (await latestPrice(d, s[0], { asOf: T + 5000 })).price === "2.5");
 
   // While one response is under way, another run stores a correction.
   const overtaken = await go(async () => { await go(at(ts0, "2.75"), T + 5000); return at(ts0, "2.5")(); }, T + 5000);
@@ -243,8 +244,7 @@ for (const [kind, o] of Object.entries(kinds)) {
   const now = async () => (await latestPrice(d, s[0], { asOf: T + 6000 })).price;
   check("a response overtaken by a correction writes nothing, and the subject is not completed", overtaken.outcome === "failed" && overtaken.partitions[0].lastFailure === "overtaken"
     && one(d, "SELECT COUNT(*) n FROM price_observations WHERE price = '2.5'").n === 1, overtaken.partitions);
-  check("…one that agrees with it is only a repeat", same.outcome === "ok" && await now() === "2.8", same.partitions);
-  check("…and latest reads the restatement", (await latestPrice(d, s[0], { asOf: T + 5000 })).price === "2.5");
+  check("…one that agrees with it is only a repeat", same.partitions[0].lastFailure === "checkpoint-conflict" && one(d, "SELECT COUNT(*) n FROM price_observations WHERE price = '2.8'").n === 1 && await now() === "2.8", same.partitions);
   check("…while the original is still readable as of before", (await latestPrice(d, s[0], { asOf: T + 1500 })).price === "2");
 
   await go(at(null, "3"), T + 6000);
