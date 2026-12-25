@@ -575,6 +575,22 @@
    "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
   },
   {
+   "slot": "0070",
+   "file": "0070_pro_reports.sql",
+   "status": "main",
+   "owner_issue": 779,
+   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8012650511); client books, reviews, consents, issued copies, recipient access, corrections and schedules (#779 to #782), promoted from the proposed schema with triggers that keep issued copies fixed and withdrawn access closed; additive, written only behind PRO_REPORT_FLAGS, all off",
+   "sha256": "4873f7686bf3c135e0ad447cb060e73c0f1bc179a17c66e1cb37e62fc88e9654"
+  },
+  {
+   "slot": "0072",
+   "file": "0072_report_records.sql",
+   "status": "main",
+   "owner_issue": 234,
+   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8013282353); report_records and report_record_events: stored reports with their inputs, hash and history; triggers keep a stored report fixed; additive, written only when REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS are set, both unset",
+   "sha256": "083adca97f5919bc8e8a7783a00014c605606c094a66d8305e2ea6b02d24b18d"
+  },
+  {
    "slot": "0074",
    "file": "0074_escrow_observations.sql",
    "status": "main",
@@ -1542,9 +1558,105 @@
    "status": "implemented"
   },
   {
+   "name": "report_records",
+   "owner_issue": 234,
+   "migration": "0072",
+   "status": "implemented"
+  },
+  {
+   "name": "report_record_events",
+   "owner_issue": 234,
+   "migration": "0072",
+   "status": "implemented"
+  },
+  {
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_books",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_mandates",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_reviews",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_review_events",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_consent_receipts",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_issue_jobs",
+   "owner_issue": 780,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_issued",
+   "owner_issue": 780,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_access_grants",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_access_receipts",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_revocation_log",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_corrections",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_notices",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_schedules",
+   "owner_issue": 782,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_schedule_periods",
+   "owner_issue": 782,
+   "migration": "0070",
    "status": "implemented"
   },
   {
@@ -1987,6 +2099,55 @@
    "owner_issue": 233,
    "status": "planned",
    "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports",
+   "method": "POST",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/verify",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "public; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}",
+   "method": "DELETE",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}/download",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}/verify",
+   "method": "POST",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
   },
   {
    "route": "/api/v1/portfolios/{id}/lookthrough",
@@ -5722,11 +5883,27 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "pro-storage",
+   "test": "test/pro-storage.mjs",
+   "pr": 1467,
+   "status": "requested",
+   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-release-e2e",
    "test": "test/intel-release-e2e.mjs",
    "pr": 1326,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-records-route",
+   "test": "test/report-records-route.mjs",
+   "pr": 1482,
+   "status": "requested",
+   "note": "needs node:sqlite; stored reports through the /api/v1 dispatcher (#234)"
   },
   {
    "file": "test/run.mjs",

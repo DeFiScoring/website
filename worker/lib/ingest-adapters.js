@@ -28,17 +28,7 @@
 // holds only the fixture adapter, which reads a synthetic paged endpoint
 // that tests serve through a stubbed fetch.
 
-// Request identity without credentials. This is the fixture's subset of
-// safeLocator() in worker/lib/evidence.js (#194, PR #305): it sorts the
-// query and drops secret-named parameters. Switch to safeLocator() once
-// that module is on main.
-function safeLocator(method, url) {
-  const u = new URL(url);
-  const q = [...u.searchParams.entries()]
-    .filter(([k]) => !/(^|[_-])(api[-_]?key|apikey|key|access[-_]?token|token|secret|password|auth|signature|sig)$/i.test(k))
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `${method.toUpperCase()} ${u.host}${u.pathname}${q.length ? "?" + q.map(([k, v]) => `${k}=${v}`).join("&") : ""}`;
-}
+import { safeLocator } from "./evidence.js";
 
 export const FIXTURE_BASE = "https://ingest-fixture.invalid/v1/observations";
 

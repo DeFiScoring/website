@@ -422,7 +422,9 @@
         <td>${escapeHtml(d.destination || "—")}</td>
         <td>${pill(d.status, d.status)}</td>
         <td style="color:var(--ds-muted);font-size:12px">${escapeHtml(d.error_message || "")}</td>
-        <td><button class="ds-admin__btn" data-act="replay">Replay</button></td>
+        <td>${d.can_reconcile
+          ? `<button class="ds-admin__btn" data-act="delivered">It arrived</button> <button class="ds-admin__btn" data-act="not_delivered">It did not arrive</button>`
+          : d.status === "sending" ? "" : `<button class="ds-admin__btn" data-act="replay">Replay</button>`}</td>
       </tr>
     `).join("");
     tbody.addEventListener("click", onAlertRowClick, { once: true });
@@ -430,10 +432,23 @@
 
   async function onAlertRowClick(e) {
     $("#alerts-table tbody").addEventListener("click", onAlertRowClick, { once: true });
-    const btn = e.target.closest("[data-act='replay']");
+    const btn = e.target.closest("[data-act]");
     if (!btn) return;
     const tr = e.target.closest("tr[data-id]");
     if (!tr) return;
+    if (btn.dataset.act !== "replay") {
+      // Nobody knows whether this one arrived: record it, send nothing (#757).
+      const reason = askReason(btn.dataset.act === "delivered" ? "Record that this alert arrived" : "Record that this alert did not arrive");
+      if (!reason) return;
+      btn.disabled = true;
+      try {
+        await api(`/api/admin/alerts/deliveries/${encodeURIComponent(tr.dataset.id)}/reconcile`,
+          { method: "POST", body: JSON.stringify({ outcome: btn.dataset.act, reason }) });
+        toast("Outcome recorded");
+        loadAlerts();
+      } catch (err) { toast(err.message, true); btn.disabled = false; }
+      return;
+    }
     if (!confirm("Re-send this delivery now?")) return;
     btn.disabled = true; btn.textContent = "Sending…";
     try {
