@@ -19,7 +19,7 @@
 // Pro report never depends on this module.
 // Contract: docs/data-contracts/risk-diligence-annex.md.
 // ----------------------------------------------------------------------------
-import { canonicalJson } from "../../../assets/js/pro/canon.js";
+import { canonicalJson, digestOf } from "../../../assets/js/pro/canon.js";
 
 export const ANNEX_VERSION = "diligence-annex/1";
 export const ASSET_KINDS = Object.freeze({
@@ -185,10 +185,12 @@ export function externalUse(gates = {}) {
  * the annex. An annex that would overwrite a core field, is dated after the
  * report's cutoff, or covers a subject outside the report's scope is withheld
  * with a reason instead of appended.
+ *
+ * `core_digest` covers every nested value, whatever the key order. A core that
+ * holds a number JSON cannot carry (NaN, Infinity) is refused with a TypeError.
  */
-const digest = (v) => JSON.stringify(v, Object.keys(v ?? {}).sort());
 export function buildReport(core, { annex = null, entitled = false } = {}) {
-  const base = { ...core, core_digest: digest(core) };
+  const base = { ...core, core_digest: digestOf(core) };
   if (!annex || !entitled) return { ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: annex ? "not_entitled" : "absent" };
   const withheld = (reason) => ({ ...base, appendix: "appendix" in core ? core.appendix : null, annex_status: "withheld", annex_reason: reason });
   if ("appendix" in core) return withheld("core_field_conflict");

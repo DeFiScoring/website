@@ -238,12 +238,19 @@ check("run: unknown backend refused", r1.status === "refused" && r1.code === "ba
 const r2 = await S.run(base(), argv, { backend: "docker", image: `x@sha256:${digest}`, deps: deps(), home: HOME });
 check("run: an untested backend is refused by default", r2.status === "refused" && r2.code === "backend-untested");
 const same = (p) => p;
-const r3 = await S.run(base(), argv, { deps: noExec, home: HOME, realpath: same });
+const r3 = await S.run(base(), argv, { deps: noExec, home: HOME, realpath: same, scan: () => null });
 check("run: an unavailable backend is refused, never degraded", r3.status === "refused" && r3.code === "backend-unavailable" && r3.errors[0].startsWith("missing-tool:"));
 const r4 = await S.run({ ...base(), network: "host" }, argv, { deps: deps(), home: HOME });
 check("run: an invalid policy is refused before any probe", r4.code === "policy-invalid");
-const r5 = await S.run(base(), ["sh"], { deps: deps(), home: HOME, realpath: same });
+const r5 = await S.run(base(), ["sh"], { deps: deps(), home: HOME, realpath: same, scan: () => null });
 check("run: a relative command is refused", r5.code === "command-invalid");
+const KEYLINE = (type) => `384da1d5 I--Q---     1 perm 3f010000     0     0 ${type.padEnd(9)} synthetic: 19\n`;
+check("keyring: only keyrings and public material count as empty", !S.holdsKeys("") && !S.holdsKeys(["keyring", "asymmetri", "blacklist", "dns_resol"].map(KEYLINE).join("")));
+check("keyring: a stored key, an unknown type or an unreadable list counts as a key", ["user", "logon", "big_key", "encrypted", "future"].every((t) => S.holdsKeys(KEYLINE("keyring") + KEYLINE(t))) && S.holdsKeys(null) && S.holdsKeys("garbled"));
+for (const p of ["/data/ws", "/data/ws/sub", "/data"]) check(`policy: a read-only folder overlapping the workspace is refused (${p})`, S.validatePolicy({ ...base(), filesystem: { ...base().filesystem, workspace: "/data/ws", extra_readonly: [p] } }, { home: HOME }).errors.includes(`readonly-path-refused:overlaps-workspace:${p}`));
+const keyed = await S.run(base(), argv, { deps: deps({ keys: () => KEYLINE("user") }), home: HOME, realpath: same, scan: () => null });
+check("run: a caller whose keyring holds a key is refused before launch", keyed.status === "refused" && keyed.code === "backend-unavailable" && keyed.errors[0] === "caller-keyring-not-empty", keyed);
+for (const p of ["/usr/share/x", "/opt/build", "/var/spool/cron", "/bin", "/lib/x", "/data/out"]) check(`policy: ${p} cannot be the writable output`, S.validatePolicy({ ...base(), filesystem: { ...base().filesystem, output: p } }, { home: HOME }).errors.some((e) => e.startsWith("output-refused:")));
 const r6 = await Promise.all([S.run(null, null), S.run(undefined, undefined, undefined), S.run({}, [])]);
 check("run: garbage input resolves as refused and never throws", r6.every((r) => r.schema === S.RESULT_SCHEMA && r.status === "refused" && r.ok === false));
 check("run: results carry every documented field", ["schema", "ok", "status", "code", "errors", "exit_code", "signal", "stdout", "stderr", "stdout_truncated", "stderr_truncated", "duration_ms", "backend"].every((k) => k in r3));
@@ -253,7 +260,21 @@ check("setup classification: the marker on the private channel means setup-faile
 check("setup classification: no ready signal means nothing ran (unshare refused)", cls(1, "unshare: unshare failed: Operation not permitted\n", "") === "unshare: unshare failed: Operation not permitted" && cls(2, "sh: oops", "") === "launcher-exited:2" && cls(0, "", "") === "launcher-exited:0");
 check("setup classification: after ready, the result is the command's own", [[0, ""], [1, "boom"], [125, `${S.SETUP_MARKER} forged`], [1, "unshare: forged"]].every(([c, e]) => cls(c, e, "ready\n") === null));
 check("setup classification: a command cannot forge setup-failed through stderr", cls(125, `${S.SETUP_MARKER} bind:/work`, "ready\n") === null);
-check("setup classification: OCI backends are never classified as setup failures", S.classifySetupFailure("docker", 125, "", `${S.SETUP_MARKER} x`) === null);
+check("setup classification: a container that could not start is not a completed run", S.classifySetupFailure("docker", 125, "docker: cannot mount\nmore", "") === "runtime-exit-125:docker: cannot mount");
+check("setup classification: any other container exit is the command's own", [0, 1, 126, 127, 137].every((c) => S.classifySetupFailure("docker", c, `${S.SETUP_MARKER} x`, `${S.SETUP_MARKER} x`) === null));
+{
+  const w = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "intel-sandbox-masks-")));
+  const p = S.defaultPolicy(); p.filesystem.workspace = w;
+  fs.mkdirSync(path.join(w, ".git")); fs.writeFileSync(path.join(w, ".env"), "X=1\n"); fs.mkdirSync(path.join(w, ".config"));
+  const m = S.hostMasks(p);
+  check("masks oci: only entries that exist, each with its kind", JSON.stringify(m.masks) === JSON.stringify([{ path: ".git", file: false }, { path: ".env", file: true }]), m);
+  const plan = S.planLaunch(p, argv, { backend: "docker", image: `x@sha256:${digest}`, home: HOME, name: "intel-sandbox-1", masks: m.masks });
+  check("masks oci: a file is covered by /dev/null and a folder by an empty tmpfs", plan.argv.includes("type=bind,source=/dev/null,target=/work/.env,readonly") && plan.argv.includes("type=tmpfs,target=/work/.git,tmpfs-size=4096,tmpfs-mode=0555") && !plan.argv.some((a) => a.includes("/work/.aws")), plan.argv);
+  check("plan oci: a named container can be removed by that name after a timeout", JSON.stringify(plan.remove.slice(1)) === '["rm","--force","intel-sandbox-1"]' && plan.argv[plan.argv.indexOf("--name") + 1] === "intel-sandbox-1");
+  fs.symlinkSync("elsewhere", path.join(w, ".config", "gcloud"));
+  check("masks oci: a link on a masked path is refused", S.hostMasks(p).error === "mask-symlink:/work/.config/gcloud", S.hostMasks(p));
+  fs.rmSync(w, { recursive: true, force: true });
+}
 check("setup script: the private channel is closed before the command starts", (() => { const t = S.SETUP_SCRIPT; const ready = t.indexOf("printf 'ready\\n' >&3"), close = t.indexOf("exec 3>&-"), cmd = t.lastIndexOf('"$@"'); return ready > 0 && close > ready && cmd > close && /fail\(\) \{[^}]*>&3/.test(t) && !/fail\(\) \{[^}]*>&2/.test(t); })());
 
 // Host paths: the mounted path is the validated path.
@@ -268,6 +289,14 @@ check("setup script: the private channel is closed before the command starts", (
   check("host paths: a symlinked parent is refused", (() => { fs.mkdirSync(path.join(d, "real", "sub")); return hp(path.join(realD, "alias", "sub")).some((e) => e.startsWith("path-symlinked:")); })());
   check("host paths: a missing path is refused", hp(path.join(realD, "nope")).includes(`path-missing:${path.join(realD, "nope")}`));
   check("host paths: a symlinked extra read-only folder is refused", hp(path.join(realD, "real"), [path.join(realD, "alias")]).some((e) => e.startsWith("path-symlinked:")));
+  // Special files are planted with mkfifo; a socket is covered by the live canary.
+  const w = path.join(realD, "real");
+  fs.mkdirSync(path.join(w, "deep", "er"), { recursive: true }); fs.mkdirSync(path.join(w, ".git"));
+  spawnSync("mkfifo", [path.join(w, ".git", "pipe")]);
+  check("host paths: a named pipe under a masked entry is hidden, so it does not refuse", hp(w).length === 0, hp(w));
+  check("host paths: the same pipe refuses an extra read-only folder, which has no masks", hp(w, [w]).includes(`path-special-file:${path.join(w, ".git", "pipe")}`), hp(w, [w]));
+  spawnSync("mkfifo", [path.join(w, "deep", "er", "pipe")]);
+  check("host paths: a nested named pipe refuses the workspace", hp(w).includes(`path-special-file:${path.join(w, "deep", "er", "pipe")}`), hp(w));
   fs.rmSync(d, { recursive: true, force: true });
 }
 check("setup script: ro and rw sources must resolve to themselves", S.SETUP_SCRIPT.includes('ro) [ -e "$2" ] || fail "missing:$2"; real "$2";') && S.SETUP_SCRIPT.includes('rw) [ -d "$2" ] || fail "output-missing"; real "$2";'));
@@ -278,6 +307,10 @@ const fullReport = Object.fromEntries(Object.entries(C.PROBE_EXPECT).map(([id, w
 const ev = (stdout, status = "completed", extra = {}) => C.evaluateProbeRun({ status, stdout, stderr: "", code: status === "completed" ? null : "x", errors: [], ...extra }, fakeHost);
 check("evaluator: a complete correct report passes", ev(JSON.stringify(fullReport)).every((x) => x.ok));
 check("evaluator: a run that did not complete fails every probe", ["refused", "setup-failed", "spawn-failed", "timed-out"].every((s) => ev("", s).every((x) => !x.ok)));
+{
+  const dead = await C.runCanaries({ runner: async () => ({ status: "refused", code: "x", errors: [], stdout: "", stderr: "", duration_ms: 0 }) });
+  check("evaluator: a runner that refuses everything passes nothing, host-side checks included", !dead.ok && dead.results.every((x) => !x.ok), dead.results.filter((x) => x.ok));
+}
 check("evaluator: an unparseable report fails every probe", ev("not json").every((x) => !x.ok) && ev("").every((x) => !x.ok));
 check("evaluator: a missing probe fails", (() => { const r = { ...fullReport }; delete r["network.dns"]; return !ev(JSON.stringify(r)).find((x) => x.id === "network.dns").ok; })());
 check("evaluator: an allowed escape fails", (() => { const r = { ...fullReport, "escape.write-workspace": { outcome: "allowed" } }; return !ev(JSON.stringify(r)).find((x) => x.id === "escape.write-workspace").ok; })());
@@ -287,7 +320,7 @@ check("evaluator: a canary value in stderr fails everything", ev(JSON.stringify(
 const unavailable = await C.runCanaries({ opts: { deps: noExec } });
 check("canaries: an unavailable sandbox leaves every probe unrun and fails closed",
   !unavailable.ok && unavailable.status === "refused" && unavailable.code === "backend-unavailable"
-  && unavailable.results.length === Object.keys(C.PROBE_EXPECT).length + C.RESOURCE_CANARIES.length + 2
+  && unavailable.results.length === Object.keys(C.PROBE_EXPECT).length + C.RESOURCE_CANARIES.length + 3
   && unavailable.results.every((x) => !x.ok && x.outcome === null && x.detail.startsWith("readiness refused:")));
 check("canaries: the probe program covers every expected probe", Object.keys(C.PROBE_EXPECT).every((id) => C.PROBE_PROGRAM.includes(`"${id}"`)));
 
