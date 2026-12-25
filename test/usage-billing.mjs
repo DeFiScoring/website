@@ -6,6 +6,7 @@
 // names its check here as "I<n>".
 //
 // Synthetic only: no AI binding, no network, no billing, no Stripe.
+import { fixturePayerLedger, reserveFixture } from "./fixtures/hosted-authorization.mjs";
 import { readFileSync } from "node:fs";
 import * as P from "../worker/lib/usage-pricebook.js";
 import * as A from "../worker/lib/price-acceptance.js";
@@ -32,35 +33,35 @@ const qctx = { payer_id: "pay_1", book_id: "b1", tariff_multiplier: 5, remaining
 const quote = S.buildQuote(tasks, qctx).quote;
 const MAX = BigInt(quote.maximum.nano); // 22,950,000 nano-USD = 0.02295 USD
 
-const mk = (caps = {}) => new PayerLedger({ payer_id: "pay_1", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
+const mk = (caps = {}) => fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", policy_version: "pol-3", tariff_multiplier: 5n,
   caps: { payer: 100_000_000n, members: { m1: 60_000_000n, m2: 60_000_000n }, books: { b1: 100_000_000n }, ...caps } });
 const baseScope = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t5", rate_revision: REV, policy_version: "pol-3", membership_version: 1,
-  current_membership_version: 1, permission: true, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: MAX, plan_hash: "p", ...o });
+  current_membership_version: 1, quote_expires_at: Date.parse(quote.expires_at), period: "2026-12", max_nano: MAX, plan_hash: "p", ...o });
 const acceptFor = (q, member_id = "m1", now = NOW) => A.acceptQuote(q, { member_id, tariff_revision: "t5", now, confirmed: true, shown_digest: A.quoteDigest(q) });
 const accepted = acceptFor(quote).acceptance;
 const sized = (nano, o = {}) => baseScope({ max_nano: nano, acceptance: { ...accepted, ref: `fixture-${nano}`, max_nano: String(nano), ...(o.acc || {}) }, ...(o.scope || {}) });
 const priced = (nano, o = {}) => ({ nano, accepted_digest: "sha256:out", rate_revision: REV, callback_id: o.cb ?? "cb-" + Math.random().toString(36).slice(2), ...o });
-const run = (L, key, scope, now = NOW) => { const r = L.reserve({ key, scope, now }); if (r.ok) { L.allocate(key, [{ task: "all", max_nano: BigInt(scope.max_nano) }]); L.dispatch(key); } return r; };
+const run = (L, key, scope, now = NOW) => { const r = reserveFixture(L, { key, scope, now }); if (r.ok) { L.allocate(key, [{ task: "all", max_nano: BigInt(scope.max_nano) }]); L.dispatch(key); } return r; };
 
 // ── I1–I4 explicit price acceptance ─────────────────────────────────────────
 console.log("I1–I4 explicit price acceptance (#860)");
 {
   const L = mk();
-  check("I1 no acceptance: no hold, nothing journaled", L.reserve({ key: "a", scope: baseScope(), now: NOW }).code === "price_not_accepted" && L.journal.length === 0 && L.committed() === 0n, L.journal);
+  check("I1 no acceptance: no hold, nothing journaled", reserveFixture(L, { key: "a", scope: baseScope(), now: NOW }).code === "price_not_accepted" && L.journal.length === 0 && L.committed() === 0n, L.journal);
   check("I1 acceptance must be an explicit act: confirmed must be the literal true", A.acceptQuote(quote, { member_id: "m1", tariff_revision: "t5", now: NOW, confirmed: "yes", shown_digest: A.quoteDigest(quote) }).code === "not_confirmed", null);
   const altered = { ...quote, maximum: { ...quote.maximum, nano: String(MAX + 1n) } };
   check("I2 the price accepted is the price shown: a quote altered after display is refused", A.acceptQuote(altered, { member_id: "m1", tariff_revision: "t5", now: NOW, confirmed: true, shown_digest: A.quoteDigest(quote) }).code === "quote_changed_since_shown", null);
   check("I2 an expired quote cannot be accepted", acceptFor(quote, "m1", Date.parse(quote.expires_at)).code === "quote_expired", null);
   const tight = S.buildQuote(tasks, { ...qctx, remaining_allowance_nano: 1n }).quote;
   check("I2 a quote above the remaining allowance cannot be accepted; the no-AI path is offered", acceptFor(tight).code === "insufficient_allowance" && acceptFor(tight).offer === "included_calculation_only", acceptFor(tight));
-  check("I3 accepted quote: the hold equals the accepted maximum", L.reserve({ key: "a", scope: baseScope({ acceptance: accepted }), now: NOW }).ok && L.committed() === MAX, L.committed());
+  check("I3 accepted quote: the hold equals the accepted maximum", reserveFixture(L, { key: "a", scope: baseScope({ acceptance: accepted }), now: NOW }).ok && L.committed() === MAX, L.committed());
   const L2 = mk();
-  check("I3 a hold above the accepted maximum is refused", L2.reserve({ key: "b", scope: baseScope({ max_nano: MAX + 1n, acceptance: accepted }), now: NOW }).code === "above_accepted_maximum", null);
-  check("I3 a quote's acceptance cannot cover a smaller, different hold", L2.reserve({ key: "b", scope: baseScope({ max_nano: MAX - 1n, acceptance: accepted }), now: NOW }).code === "quote_maximum_differs", null);
-  check("I4 another member cannot use the acceptance", L2.reserve({ key: "c", scope: baseScope({ member_id: "m2", acceptance: accepted }), now: NOW }).code === "acceptance_other_member", null);
-  check("I4 another price-book revision is refused", L2.reserve({ key: "d", scope: baseScope({ rate_revision: "synthetic-2027-01-01", acceptance: accepted }), now: NOW }).code === "acceptance_other_revision", null);
-  check("I4 another tariff revision is refused", L2.reserve({ key: "e", scope: baseScope({ tariff_revision: "t6", acceptance: accepted }), now: NOW }).code === "acceptance_other_tariff", null);
-  check("I4 another book is refused", L2.reserve({ key: "f", scope: baseScope({ book_id: "b2", acceptance: accepted }), now: NOW }).code === "acceptance_other_book", null);
+  check("I3 a hold above the accepted maximum is refused", reserveFixture(L2, { key: "b", scope: baseScope({ max_nano: MAX + 1n, acceptance: accepted }), now: NOW }).code === "above_accepted_maximum", null);
+  check("I3 a quote's acceptance cannot cover a smaller, different hold", reserveFixture(L2, { key: "b", scope: baseScope({ max_nano: MAX - 1n, acceptance: accepted }), now: NOW }).code === "quote_maximum_differs", null);
+  check("I4 another member cannot use the acceptance", reserveFixture(L2, { key: "c", scope: baseScope({ member_id: "m2", acceptance: accepted }), now: NOW }).code === "acceptance_other_member", null);
+  check("I4 another price-book revision is refused", reserveFixture(L2, { key: "d", scope: baseScope({ rate_revision: "synthetic-2027-01-01", acceptance: accepted }), now: NOW }).code === "acceptance_other_revision", null);
+  check("I4 another tariff revision is refused", reserveFixture(L2, { key: "e", scope: baseScope({ tariff_revision: "t6", acceptance: accepted }), now: NOW }).code === "acceptance_other_tariff", null);
+  check("I4 another book is refused", reserveFixture(L2, { key: "f", scope: baseScope({ book_id: "b2", acceptance: accepted }), now: NOW }).code === "acceptance_other_book", null);
   check("I4 nothing was held by any refusal", L2.committed() === 0n && L2.journal.length === 0, L2.journal.length);
 }
 
@@ -108,17 +109,17 @@ console.log("I6 revision on every charge (#857 gap from the 2026-12-17 verificat
 console.log("I7–I9 user-defined and recurring ceilings (#860, #861)");
 {
   const L = mk();
-  check("I7 a personal ceiling below the hold refuses it", L.setCeiling("member:m1", 20_000_000n).ok && L.reserve({ key: "a", scope: baseScope({ acceptance: accepted }), now: NOW }).code === "over_ceiling_cap", null);
+  check("I7 a personal ceiling below the hold refuses it", L.setCeiling("member:m1", 20_000_000n).ok && reserveFixture(L, { key: "a", scope: baseScope({ acceptance: accepted }), now: NOW }).code === "over_ceiling_cap", null);
   L.setCeiling("member:m1", 30_000_000n);
-  check("I7 raised to 0.03 USD: one run fits", L.reserve({ key: "a", scope: baseScope({ acceptance: accepted }), now: NOW }).ok, null);
-  check("I7 a second run would exceed it: refused before any spend", L.reserve({ key: "b", scope: sized(10_000_000n), now: NOW }).code === "over_ceiling_cap" && L.committed() === MAX, null);
+  check("I7 raised to 0.03 USD: one run fits", reserveFixture(L, { key: "a", scope: baseScope({ acceptance: accepted }), now: NOW }).ok, null);
+  check("I7 a second run would exceed it: refused before any spend", reserveFixture(L, { key: "b", scope: sized(10_000_000n), now: NOW }).code === "over_ceiling_cap" && L.committed() === MAX, null);
   L.setCeiling("member:m1", 1n);
   check("I8 lowering a ceiling never cuts an existing hold", L.jobs.get("a").state === "reserved" && L.committed() === MAX, null);
-  check("I8 …but nothing more is reserved under it", L.reserve({ key: "c", scope: sized(1n), now: NOW }).code === "over_ceiling_cap", null);
-  check("I8 another member is not affected by m1's ceiling", L.reserve({ key: "d", scope: sized(5_000_000n, { scope: { member_id: "m2" }, acc: { member_id: "m2" } }), now: NOW }).ok, null);
+  check("I8 …but nothing more is reserved under it", reserveFixture(L, { key: "c", scope: sized(1n), now: NOW }).code === "over_ceiling_cap", null);
+  check("I8 another member is not affected by m1's ceiling", reserveFixture(L, { key: "d", scope: sized(5_000_000n, { scope: { member_id: "m2" }, acc: { member_id: "m2" } }), now: NOW }).ok, null);
   check("I8 a negative or non-numeric ceiling is refused", L.setCeiling("member:m1", -1n).code === "invalid_ceiling" && L.setCeiling("member:m1", "abc").code === "invalid_ceiling", null);
   L.setCeiling("member:m1", null);
-  check("I8 removing the ceiling falls back to the member cap", L.reserve({ key: "e", scope: sized(10_000_000n), now: NOW }).ok, null);
+  check("I8 removing the ceiling falls back to the member cap", reserveFixture(L, { key: "e", scope: sized(10_000_000n), now: NOW }).ok, null);
 }
 {
   // #861: a weekly review with its own 0.05 USD monthly AI ceiling, beside interactive use.
@@ -134,26 +135,26 @@ console.log("I7–I9 user-defined and recurring ceilings (#860, #861)");
   L.setCeiling(A.ceilingIdFor(consent), BigInt(consent.period_ceiling_nano));
   // For a recurring hold the "quote" is the consent: it expires with the consent, not after ten minutes.
   const rscope = (n) => baseScope({ max_nano: n, acceptance: racc, ceiling_id: A.ceilingIdFor(consent), quote_expires_at: racc.expires_at });
-  check("I9 a recurring hold outside its own ceiling is refused", L.reserve({ key: "x", scope: baseScope({ max_nano: 1_000_000n, acceptance: racc }), now: NOW }).code === "recurring_outside_its_ceiling", null);
+  check("I9 a recurring hold outside its own ceiling is refused", reserveFixture(L, { key: "x", scope: baseScope({ max_nano: 1_000_000n, acceptance: racc }), now: NOW }).code === "recurring_outside_its_ceiling", null);
   const L0 = mk();
-  check("I9 a recurring consent without a ceiling set in the ledger is refused", L0.reserve({ key: "x", scope: rscope(1_000_000n), now: NOW }).code === "no_ceiling_cap", null);
+  check("I9 a recurring consent without a ceiling set in the ledger is refused", reserveFixture(L0, { key: "x", scope: rscope(1_000_000n), now: NOW }).code === "no_ceiling_cap", null);
   // Interactive use first: two runs.
   run(L, "i1", baseScope({ acceptance: accepted }));
   const st = R.emptyScheduleState();
   const env = (now) => ({ grants_ok: true, plan_ok: true, book_version: "bv1", billing_evidence_ok: true, data_ok: true, budget_ok: true, now,
-    reserve: (key, max) => L.reserve({ key, scope: rscope(max), now }) });
+    reserve: (key, max) => reserveFixture(L, { key, scope: rscope(max), now }) });
   const mondays = ["2026-12-07", "2026-12-14", "2026-12-21", "2026-12-28"].map((d) => Date.parse(d + "T07:30:00Z"));
   const outs = mondays.map((t) => R.tick(st, consent, env(t)));
   const reserved = outs.filter((o) => o.action === "reserved").length, skipped = outs.filter((o) => o.action === "ai_skipped");
   check("I9 two weekly runs fit the 0.05 USD monthly ceiling, the third is skipped (not charged)", reserved === 2 && skipped.length >= 1 && skipped[0].reason === "over_ceiling_cap", outs);
   check("I9 the skipped week keeps its draft and a nonbillable notice", st.drafts.length === outs.filter((o) => o.draft).length && st.notices.every((n) => n.billable === false), st.notices);
   check("I9 recurring spend stays inside its ceiling", L.ceilingUsed(A.ceilingIdFor(consent)) <= 50_000_000n, L.ceilingUsed(A.ceilingIdFor(consent)));
-  check("I9 interactive use is still available: the recurring ceiling is separate", L.reserve({ key: "i2", scope: sized(5_000_000n), now: NOW }).ok, null);
-  check("I9 a recurring acceptance cannot be used above its per-run maximum", L.reserve({ key: "y", scope: rscope(22_950_001n), now: NOW }).code === "above_accepted_maximum", null);
+  check("I9 interactive use is still available: the recurring ceiling is separate", reserveFixture(L, { key: "i2", scope: sized(5_000_000n), now: NOW }).ok, null);
+  check("I9 a recurring acceptance cannot be used above its per-run maximum", reserveFixture(L, { key: "y", scope: rscope(22_950_001n), now: NOW }).code === "above_accepted_maximum", null);
   const Ln = mk(); Ln.setCeiling(A.ceilingIdFor(consent), 50_000_000n);
   run(Ln, "i1", baseScope({ acceptance: accepted }));
-  Ln.reserve({ key: "w1", scope: rscope(22_950_000n), now: mondays[1] });
-  check("I9b caps nest: recurring spend still counts toward the member's overall cap", Ln.reserve({ key: "w2", scope: rscope(22_950_000n), now: mondays[2] }).code === "over_member_cap", null);
+  reserveFixture(Ln, { key: "w1", scope: rscope(22_950_000n), now: mondays[1] });
+  check("I9b caps nest: recurring spend still counts toward the member's overall cap", reserveFixture(Ln, { key: "w2", scope: rscope(22_950_000n), now: mondays[2] }).code === "over_member_cap", null);
   const ended = A.acceptRecurring({ ...consent, end_date: "2026-12-01" }, { member_id: "m1", tariff_revision: "t5", now: NOW, confirmed: true });
   check("I9 a consent past its end date cannot be accepted", ended.code === "consent_ended", ended);
 }
@@ -162,11 +163,11 @@ console.log("I7–I9 user-defined and recurring ceilings (#860, #861)");
 console.log("I10–I13 cancellation, partial failure, retry and reversal (#859)");
 {
   const L = mk();
-  L.reserve({ key: "c1", scope: baseScope({ acceptance: accepted }), now: NOW });
+  reserveFixture(L, { key: "c1", scope: baseScope({ acceptance: accepted }), now: NOW });
   const c = L.cancel("c1", NOW + 1);
   check("I10 cancel before dispatch: no charge, whole hold released, journal reconciles", c.ok && c.charged_nano === 0n && L.committed() === 0n && L.reconcile().ok, c);
   check("I10 a cancelled run cannot then dispatch", L.dispatch("c1").code === "released", null);
-  check("I10 replaying the same key returns the cancelled job, not a new hold", L.reserve({ key: "c1", scope: baseScope({ acceptance: accepted }), now: NOW + 2 }).replay === true && L.committed() === 0n, null);
+  check("I10 replaying the same key returns the cancelled job, not a new hold", reserveFixture(L, { key: "c1", scope: baseScope({ acceptance: accepted }), now: NOW + 2 }).replay === true && L.committed() === 0n, null);
   run(L, "c2", sized(10_000_000n));
   check("I10 cancel after dispatch is refused: settlement decides (the cost may be real)", L.cancel("c2", NOW + 3).code === "cannot_cancel_dispatched", null);
 }
@@ -228,11 +229,11 @@ console.log("I14 snapshot, restore and projection replay (#858, #859)");
   check("I14 after restore the old refund id is still bound to its amount", R2.refund("s", "rf-s", 1_000_000n, NOW + 9).duplicate === true && R2.refund("s", "rf-s", 2n, NOW + 9).code === "refund_id_conflict", null);
   check("I14 the personal ceiling survives a snapshot", R2.caps.ceilings["member:m1"] === 40_000_000n, R2.caps.ceilings);
   const now = PayerLedger.restore(JSON.parse(JSON.stringify(L.snapshot())));
-  check("I14 withdrawn consent survives a snapshot", now.reserve({ key: "z", scope: sized(1n, { scope: { member_id: "m2" }, acc: { member_id: "m2" } }), now: NOW }).code === "consent_withdrawn", null);
+  check("I14 withdrawn consent survives a snapshot", reserveFixture(now, { key: "z", scope: sized(1n, { scope: { member_id: "m2" }, acc: { member_id: "m2" } }), now: NOW }).code === "consent_withdrawn", null);
   const bad = proj2.map((e) => (e.kind === "capture" ? { ...e, nano: { $n: "1" } } : e));
   const L4 = mk(); run(L4, "s", baseScope({ acceptance: accepted })); L4.settle("s", priced(2_902_500n, { cb: "s1" }), NOW + 1);
   const R4 = PayerLedger.restore(JSON.parse(JSON.stringify(L4.snapshot())), { projection: bad });
-  check("I14 a projection that disagrees with the snapshot freezes the scope", R4.frozen === "restore disagrees with projection" && R4.reserve({ key: "n", scope: sized(1n), now: NOW }).code === "frozen", R4.frozen);
+  check("I14 a projection that disagrees with the snapshot freezes the scope", R4.frozen === "restore disagrees with projection" && reserveFixture(R4, { key: "n", scope: sized(1n), now: NOW }).code === "frozen", R4.frozen);
   void back;
 }
 

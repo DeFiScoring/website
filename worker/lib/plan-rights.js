@@ -20,6 +20,7 @@
 // ----------------------------------------------------------------------------
 
 import { TIERS } from './tiers.js';
+import { hashOf } from './pi-hash.js';
 import { planKindForTier, subscriptionTierForKind } from '../../assets/js/pro/plan-kinds.js';
 import { personalReportOffer } from '../../assets/js/pro/personal-report-rights.js';
 import { walletCapacity } from '../../assets/js/pro/wallet-capacity.js';
@@ -51,6 +52,7 @@ function reportRight(kind, action, flags, ctx) {
  * decide(kind, action, ctx) → { allowed, consumes, inference_tokens, reason, needs }
  * ctx: { flag (plan_rights_v2: hosted runs), flags: { pro_reports } (personal reports),
  *        ai_balance_nano, hosted_opt_in, reservation_ok, legacy_used_today,
+ *        phase?, entitlement_scope?, authority_version?,
  *        reviewer_seat, existing_report }
  */
 export function decide(accountKind, action, ctx = {}) {
@@ -86,6 +88,17 @@ export function decide(accountKind, action, ctx = {}) {
     if (kind === 'restricted' || kind === 'expired') return base(false, 'metered_usage', 'not_entitled');
     if (!flag) return base(false, 'metered_usage', 'not_offered_before_flag');
     if (ctx.hosted_opt_in !== true) return base(false, 'metered_usage', 'separate_opt_in_required');
+    if (ctx.phase === 'entitlement') {
+      const { payer_id, member_id, book_id, policy_version, membership_version, plan_hash, consent_generation } = ctx.entitlement_scope || {};
+      if (![payer_id, member_id, book_id, policy_version, plan_hash].every((v) => typeof v === 'string' && v.length > 0)
+          || ![membership_version, consent_generation, ctx.authority_version].every((v) => Number.isSafeInteger(v) && v >= 0)) {
+        return base(false, 'metered_usage', 'invalid_entitlement_scope');
+      }
+      const entitlement_ref = hashOf({ schema: 'hosted-entitlement/1', action, payer_id, member_id, book_id,
+        policy_version, membership_version, plan_hash, consent_generation, authority_version: ctx.authority_version,
+        kind, flag, hosted_opt_in: true });
+      return base(true, 'metered_usage', 'entitled_to_reserve', { entitlement_ref });
+    }
     if (ctx.reservation_ok !== true) return base(false, 'metered_usage', 'budget_reservation_required', { needs: '#858 reserve' });
     return base(true, 'metered_usage', 'metered_separately');
   }

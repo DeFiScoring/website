@@ -60,7 +60,19 @@ Only the value `true` turns it on. Missing, malformed or non-boolean values leav
 
 - **None.** Reports, exports, scenarios, alerts, cache hits and reads from an external assistant use no paid AI.
 - **Included allowance.** Daily AI explanations count against the plan's daily number. When it is used up the request is refused. It never becomes a paid request.
-- **Metered.** A hosted AI review needs `plan_rights_v2`, a separate opt-in and a budget reservation. The plan decision alone never authorizes a charge. See [usage ledger invariants](usage-ledger-invariants.md).
+- **Metered.** A hosted AI review needs `plan_rights_v2`, a separate opt-in and a budget reservation. The plan decision alone never authorizes a charge.
+
+A hosted review goes through these steps, each of which can refuse:
+
+| Step | Decided by | Refusals |
+|---|---|---|
+| 1. The account may use hosted AI | `PayerLedger.hostedEntitlement()`, which calls `plan-rights.js` | `not_entitled`, `not_offered_before_flag`, `separate_opt_in_required`, `authority_unavailable` |
+| 2. The member accepted this exact price | `price-acceptance.js` | `price_not_accepted`, `quote_expired`, `above_accepted_maximum` |
+| 3. The budget holds the maximum | `PayerLedger.reserve()`, in one step per payer | `entitlement_required`, `stale_entitlement`, `over_*_cap` |
+| 4. Work starts | `PayerLedger.dispatch()`, which checks step 1 again | the same as step 1 |
+| 5. Accepted work is charged once | `PayerLedger.settle()` | no charge for undelivered, canceled or withdrawn work |
+
+Step 1 returns a reference that names the payer, member, book, plan, policy and opt-in. The hold records it. A changed plan or a withdrawn opt-in makes it stale. See [usage ledger invariants](usage-ledger-invariants.md).
 
 ## Changing this contract
 

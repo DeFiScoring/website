@@ -40,10 +40,14 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
   node, instance, session, epoch and the checkpoint hash. A repeat is a
   `duplicate`.
 - **Leases:** a lease that is not renewed expires, and the serving instance is
-  replaced.
+  replaced. The end of the lease counts from its last second, not from the next
+  `tick`: no read, promotion or heartbeat succeeds after it. Only a new session does.
+- **Reconnecting:** a new session on the serving instance gets a new epoch, so the
+  old session's replies are fenced.
 - **Promotion order:** the preferred instance first, then the same node, then id
   order. A stale standby (more than `maxStandbyLag` behind the checkpoint) is
-  skipped and recorded.
+  skipped and recorded. If another promotion settles the route while a standby is
+  being checked, the slower one ends (`promotion_superseded`) and changes nothing.
 - **Drain:** a drain is persisted and can be cancelled. It is blocked without a
   fresh independent spare unless forced; a forced drain records coverage loss.
   "Independent" is a level (#423): another process on the same machine, another
@@ -63,8 +67,13 @@ It exposes the verbs `connect`, `heartbeat`, `tick`, `disconnect`, `siteLoss`,
 - **Identity:** compared with the registry's network id and genesis. An adapter
   that answers with another network is refused (`wrong_network`).
 - **Checkpoint:** from the #208 checkpointer. A reply pinned to a different hash
-  at the checkpoint is rejected (`checkpoint_hash_mismatch`), and failback
-  evidence must equal the canonical hash.
+  at the checkpoint it was sent for is rejected (`checkpoint_hash_mismatch`), also
+  after the checkpoint has moved on, and failback evidence must equal the canonical hash.
+- **Changes while a node answers:** epoch, session, lease, revocation and duplicate
+  are checked before the read and again after it. Promotion and failback re-check the
+  instance and the routing state after their own reads. Failback is refused while
+  routing is disabled (`routing_disabled`).
+- **Restore:** a configuration naming an unknown instance is refused before anything changes.
 - **Revocation:** read from the credential store on every connect, reply and
   failback, so a revocation recorded elsewhere is enforced without a `revoke`
   call.

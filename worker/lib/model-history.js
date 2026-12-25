@@ -16,9 +16,8 @@
 //   - A snapshot revision with no recorded kind has `reason` null with
 //     reason_status "not_recorded", and checkRevisions reports bad_reason.
 //     The code is never guessed from the prose (S05-098, #252). A kind is
-//     recorded with recordRevisionKind() in the proposed table
-//     risk_snapshot_revision_kinds (test/fixtures/model-history/
-//     proposed-revision-kinds.sql); risk_snapshots stays immutable and its
+//     recorded with recordRevisionKind() in risk_snapshot_revision_kinds
+//     (migration 0050); risk_snapshots stays immutable and its
 //     hashes do not change.
 //
 // historyPayload() is the canonical payload for the S11 page and the planned
@@ -244,24 +243,34 @@ export async function revisionRecords(db, { cohort_id, snapshot_ids = null }) {
   return out;
 }
 
-// ── revision kinds (proposed table) ───────────────────────────────────────────
+// ── revision kinds (migration 0050) ───────────────────────────────────────────
 
 /**
  * Record why a published revision was made: one row per revision snapshot,
  * append-only. A model_rollback names the withdrawn version, which must be in
  * the rolled_back state; the other kinds name none.
  */
-export async function recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id = null, actor_role, at }) {
-  if (!REVISION_KINDS.includes(revision_kind)) throw new HistoryError('unknown_revision_kind', revision_kind);
-  if (!/^[a-z][a-z0-9_]*$/.test(String(actor_role || ''))) throw new HistoryError('actor_role_required');
+export async function recordRevisionKind(db, { snapshot_id, at, ...kind }) {
+  await assertRevisionKind(db, kind);
   const s = await db.prepare('SELECT state, revision_of FROM risk_snapshots WHERE snapshot_id = ?').bind(snapshot_id).first();
   if (!s || s.state !== 'published' || !s.revision_of) throw new HistoryError('not_a_published_revision', snapshot_id);
+  await revisionKindStatement(db, { snapshot_id, at, ...kind }).run();
+}
+
+/** Refuses an unknown kind, a missing role, or a version named wrongly. */
+export async function assertRevisionKind(db, { revision_kind, rolled_back_version_id = null, actor_role }) {
+  if (!REVISION_KINDS.includes(revision_kind)) throw new HistoryError('unknown_revision_kind', revision_kind);
+  if (!/^[a-z][a-z0-9_]*$/.test(String(actor_role || ''))) throw new HistoryError('actor_role_required');
   if (revision_kind === 'model_rollback') {
     const v = rolled_back_version_id && await db.prepare('SELECT state FROM model_versions WHERE version_id = ?').bind(rolled_back_version_id).first();
     if (!v || v.state !== 'rolled_back') throw new HistoryError('rollback_needs_a_rolled_back_version', rolled_back_version_id);
   } else if (rolled_back_version_id) throw new HistoryError('only_a_rollback_names_a_version');
-  await db.prepare('INSERT INTO risk_snapshot_revision_kinds (snapshot_id, revision_kind, rolled_back_version_id, actor_role, recorded_at) VALUES (?,?,?,?,?)')
-    .bind(snapshot_id, revision_kind, rolled_back_version_id, actor_role, at).run();
+}
+
+/** The insert alone, so publishRevision commits it in the revision's own batch. */
+export function revisionKindStatement(db, { snapshot_id, revision_kind, rolled_back_version_id = null, actor_role, at }) {
+  return db.prepare('INSERT INTO risk_snapshot_revision_kinds (snapshot_id, revision_kind, rolled_back_version_id, actor_role, recorded_at) VALUES (?,?,?,?,?)')
+    .bind(snapshot_id, revision_kind, rolled_back_version_id, actor_role, at);
 }
 
 // ── coverage of the model history ─────────────────────────────────────────────
