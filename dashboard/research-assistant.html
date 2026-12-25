@@ -1,0 +1,72 @@
+---
+layout: dashboard
+title: Research assistant – DeFi Scoring
+permalink: /dashboard/research-assistant/
+dashboard_section: research-assistant
+dashboard_title: Research assistant
+dashboard_subtitle: Ask what a price fall would change, and see the evidence behind each statement.
+description: "Cited answers about a stated price fall, with the gaps listed."
+sitemap: false
+noindex: true
+---
+{% if site.research_assistant %}
+<!-- Research assistant (#806). Behind the `research_assistant` flag. Figures come
+     from stored scenario runs (PORTFOLIO_RISK_API_ENABLED); the wording is fixed.
+     No AI service is called. The sample is the frozen output of the same engine on
+     invented holdings (scripts/research-assistant-sample.mjs). -->
+{% include dashboard/pro-styles.html %}
+<style>
+  .ra-set{border:0;padding:0;margin:0 0 8px;min-width:0}.ra-set legend{padding:0}.pr-input+.ra-set{margin-top:12px}
+  .ra-opt{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+  .ra-opt input{width:20px;height:20px;margin:0;accent-color:#00f5ff}
+  .ra-opt input:focus-visible,.ra-summary:focus-visible,.ra-link:focus-visible,#ra-status:focus-visible,#ra-form-h:focus-visible,#ra-answer-h:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  .ra-summary{min-height:44px;padding-block:10px;cursor:pointer}
+  .ra-link{display:inline-flex;align-items:center;min-height:44px;color:var(--defi-accent,#00f5ff);text-decoration:underline}
+  .ra-q{font-size:17px;font-weight:700;margin:4px 0}
+  .ra-kind{font-size:12px;font-weight:700;margin:4px 0 0;color:#cfd8e3}
+  .ra-claim{font-size:16px;margin:2px 0;font-variant-numeric:tabular-nums}
+  .ra-n{display:inline-block;max-width:100%}
+  #ra-root .pr-kv{grid-template-columns:minmax(0,1fr);gap:0}#ra-root .pr-kv dd{margin-bottom:8px}
+  @media (min-width:1024px){#ra-root .pr-kv{grid-template-columns:minmax(0,max-content) minmax(0,1fr);gap:4px 12px}#ra-root .pr-kv dd{margin:0}}
+  .ra-limits{padding-left:20px;margin:8px 0}.ra-limits li{margin:4px 0}
+  .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
+  #ra-answer-h,#ra-form-h,#ra-status{scroll-margin-top:140px}
+</style>
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw pw--split" id="ra-root">
+  <div class="pw">
+    <section class="pr-card" aria-labelledby="ra-about-h">
+      <h2 class="pr-h" id="ra-about-h">What this does</h2>
+      <p>It explains what a price fall you choose would change in one portfolio. Each statement shows its evidence. It does not recommend projects or trades, or say whether anything is suitable for you.</p>
+      <p class="pr-muted">Answers use fixed wording. No AI service is used, and your portfolio is not sent to one. Review by a person is not available here yet.</p>
+      <p class="pr-muted" id="ra-subject"></p>
+      <p id="ra-status" tabindex="-1"></p>
+      <div id="ra-consent">
+        <p>To answer, this page needs to read the portfolio in the link: its holdings and their stored values. Each new question is stored in your account and counts towards your daily scenario limit. Permission ends when you withdraw it or leave this page.</p>
+        <button type="button" class="pr-btn pr-btn--primary" id="ra-allow">Allow reading this portfolio</button>
+      </div>
+      <div id="ra-withdraw-box" hidden><button type="button" class="pr-btn" id="ra-withdraw">Withdraw permission</button></div>
+    </section>
+    <form class="pr-card" id="ra-form" aria-labelledby="ra-form-h" hidden>
+      <h2 class="pr-h" id="ra-form-h" tabindex="-1">Your question</h2>
+      <div id="ra-questions"></div>
+      <div class="pr-actions">
+        <button type="submit" class="pr-btn pr-btn--primary" id="ra-ask">Get the answer</button>
+        <button type="button" class="pr-btn" id="ra-skip">Skip the questions and use 15%</button>
+        <button type="button" class="pr-btn" id="ra-stop" hidden>Stop</button>
+      </div>
+    </form>
+  </div>
+  <section class="pr-card" aria-labelledby="ra-answer-h">
+    <h2 class="pr-h" id="ra-answer-h" tabindex="-1">Answer</h2>
+    <div id="ra-answer" aria-busy="true"></div>
+  </section>
+</div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/research-assistant-app.js' | relative_url }}"></script>
+{% else %}
+<section aria-labelledby="ra-off">
+  <h2 id="ra-off">The research assistant is not available yet</h2>
+  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
+</section>
+{% endif %}

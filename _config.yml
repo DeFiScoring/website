@@ -97,6 +97,12 @@ pro_shell: false
 # releases both. Rollback: set false.
 stress_lab: false
 
+# Research assistant (#806). Builds /dashboard/research-assistant/, links it in
+# the sidebar and points to it from the Risk Profiler and the AI Risk Advisor.
+# Answers also need the Worker's PORTFOLIO_RISK_API_ENABLED. No AI service is
+# used. Off until the owner releases both. Rollback: set false.
+research_assistant: false
+
 # Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
 # scripts/build-site.mjs.
 

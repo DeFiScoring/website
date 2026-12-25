@@ -392,6 +392,7 @@ const SUITES = [
   ["s18-assurance-probes", "Independent probes (#821, #823, #808, S18): evidence-register, permitted-use and diligence-annex controls, with a strict known-defect list."],
   ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
   ["risk-release-gates", "Release decisions (#832, #833, #834): Ethereum pilot record, UI release gate and per-product matrix on fixtures."],
+  ["research-assistant-page", "Research assistant page (#806): cited fixed-wording answers over the real scenario handler, gaps, refusals, off by default."],
   ["risk-research-assistant", "Distribution I5 (#806): cited research assistant scenarios with synthetic providers."],
   ["risk-review-telemetry", "Validation S2 (#802): completed-review measurement without client holdings. Synthetic events."],
   ["risk-review-telemetry-d1", "D1 store over migration 0055: tenant-scoped validated events, projection rebuilt by the pure fold, retention and deletion (#802)"],

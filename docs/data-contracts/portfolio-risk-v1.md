@@ -78,6 +78,23 @@ answers `not_found`. Running the same request again stores it again and counts
 against the daily limit. Look-through runs are not covered. Deleting the account
 deletes both.
 
+## The research assistant page
+
+`/dashboard/research-assistant/?portfolio=prt_…` (#806) is built only when
+`research_assistant` is true in `_config.yml` (off by default). After the person
+allows it, the page reads the look-through, then runs `price_shock` with the fall
+and holdings they chose, and prints the stored run in fixed wording. No AI
+service is called. Each statement cites its figure; the claim shapes are those of
+`worker/lib/risk/explanation-eval.js`, and the test checks them with `checkDraft`.
+A run that does not match the question, or that used another look-through than the
+one read, is refused with no figure.
+
+Permission lasts until it is withdrawn or the page is left. It is not stored.
+Challenge and human review are not offered, because nothing stores or receives
+them yet. AI-written drafts wait for the owner's provider decision on #806.
+
+Tests: `test/research-assistant-page.mjs` and `test/research-assistant-browser.mjs`.
+
 ## Before this can be switched on
 
 1. Migration 0066 is applied (owner).

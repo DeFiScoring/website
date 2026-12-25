@@ -70,6 +70,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/portfolio/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
 | `/dashboard/report-issue/` | dashboard | not in the access map | none | sidebar, Account |
 | `/dashboard/reports/` | dashboard | not in the access map | report | sidebar, Wallet Scoring (hidden until `pro_reports`) |
+| `/dashboard/research-assistant/` | dashboard | not in the access map | portfolio | sidebar, Risk Tools; Risk Profiler, AI Risk Advisor and the portfolio exposure page (all hidden until `research_assistant`) |
 | `/dashboard/risk-chatbot/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
 | `/dashboard/risk-profiler/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
 | `/dashboard/rwa-asset-score/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |

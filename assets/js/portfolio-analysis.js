@@ -344,6 +344,8 @@
   function say(m) { S.announce(view, m); }
   var imp = doc.getElementById("pf-import");
   if (imp && id) { imp.querySelector("a").href = "/research/portfolio/import/?id=" + encodeURIComponent(id); imp.hidden = false; }
+  var assistant = doc.getElementById("pf-assistant"); // only in a build with research_assistant on (#806)
+  if (assistant && id) { assistant.querySelector("a").href = "/dashboard/research-assistant/?portfolio=" + encodeURIComponent(id); assistant.hidden = false; }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, ""); }
 
   async function get(path) {
