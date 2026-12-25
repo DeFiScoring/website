@@ -129,7 +129,9 @@ Steps:
    still holds their key can stop a recovery they did not ask for.
 
 **Database guards** (migration 0080):
-- one open request per environment;
+- one open request per person, and one verified request per environment, so a request nobody has verified does not
+  keep out the real one (`recovery_already_open`, `recovery_already_verified`). After an owner cancels a request, the
+  same person waits one waiting period before asking again (`recovery_recently_cancelled`);
 - the binding columns are immutable;
 - `verified` needs a verifier, a time and the accepted method;
 - `completed` needs `verified`, a completer, an assignment, and a completion time no earlier than

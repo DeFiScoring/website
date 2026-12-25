@@ -620,7 +620,7 @@
    "status": "main",
    "owner_issue": 243,
    "note": "confirmed for DFS-20261223-S02N by session 03 on #200 (issuecomment-8032275680); owner recovery requests and notices; additive, enables nothing: the waiting period is unset",
-   "sha256": "e8a0a5270471363f65d3cba148a2efede9106aa9d14cc4f9dbf6f83ddbf4ce05"
+   "sha256": "290a81dcd24d81b28a37eac5eed7dc8097b89f884321d4b1006257c2229fb39a"
   },
   {
    "slot": "0081",
@@ -628,7 +628,7 @@
    "status": "main",
    "owner_issue": 238,
    "note": "requested by DFS-20261223-S02N on #200 (issuecomment-8035558304); verified identity link and passkeys; no personal data; additive, enables nothing: IDENTITY_LINK_MODE is off",
-   "sha256": "c4ba1e8d2a687a5b9edb6f39421b5d1008567c0bc68f35b8f5a24f170fbfbf3a"
+   "sha256": "568e7d24dd320e5bac8e51a7fdfad1bcbc1d142d0692dd15573379f3b1a7bdff"
   }
  ],
  "tables": [
