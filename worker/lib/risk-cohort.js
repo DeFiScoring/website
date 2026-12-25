@@ -27,6 +27,7 @@ import { lineageChain } from './lineage.js';
 import { applyOverrides, overrideExportFields } from './overrides.js';
 import { FEATURE_CONTRACTS } from './risk-features.js';
 import { withholdingBasis, withholdingReason } from './snapshot.js';
+import { evaluationDeliveries } from './pit-archive-store.js';
 
 /** Scalar features the protocol-token adapter reads. Absent feature → that input is missing. */
 export const PT_FEATURES = Object.freeze({
@@ -219,22 +220,8 @@ export function coverageContext(record, { class_label, history_days = null }) {
  * archive shows what the run saw. Shape: validation/lib/pit-archive.js admitObservation.
  */
 export async function snapshotArchiveDeliveries(db, snapshot_id, { storageClassFor }) {
-  const { results } = await db.prepare('SELECT evaluation_id FROM risk_snapshot_items WHERE snapshot_id = ? AND evaluation_id IS NOT NULL ORDER BY subject_type, subject_id').bind(snapshot_id).all();
-  const seen = new Set(), out = [];
-  for (const { evaluation_id } of results) {
-    const chain = await lineageChain(db, evaluation_id);
-    for (const f of chain?.features || []) for (const o of f.observations) {
-      if (seen.has(o.observation_id)) continue;
-      seen.add(o.observation_id);
-      const row = await db.prepare('SELECT subject_id, unit, envelope_json FROM observations WHERE observation_id = ?').bind(o.observation_id).first();
-      const env = JSON.parse(row.envelope_json);
-      const status = o.status === 'stale' ? 'observed' : o.status;
-      out.push({ kind: 'observation', subject_id: row.subject_id.replace(/^[a-z_]+:/, ''), source: o.source_id, dataset: o.metric_key, observed_at: o.observed_at,
-        effective_date: o.observed_at.slice(0, 10), unit: row.unit, value: o.value_text, status,
-        ...(status === 'observed' || status === 'observed_zero' ? {} : { reason: `collector_${status}` }),
-        storage_class: storageClassFor(env.licence_id), ingested_at: o.ingested_at });
-    }
-  }
+  const { results } = await db.prepare('SELECT DISTINCT evaluation_id FROM risk_snapshot_items WHERE snapshot_id = ? AND evaluation_id IS NOT NULL').bind(snapshot_id).all();
+  const out = (await evaluationDeliveries(db, results.map((r) => r.evaluation_id), { storageClassFor })).map((d) => d.delivery);
   return out.sort((a, b) => (a.subject_id + a.dataset + a.source + a.observed_at + a.ingested_at < b.subject_id + b.dataset + b.source + b.observed_at + b.ingested_at ? -1 : 1));
 }
 
