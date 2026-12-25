@@ -605,6 +605,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0085",
+   "file": "0085_pro_policies.sql",
+   "status": "main",
+   "owner_issue": 827,
+   "note": "claimed by DFS-20261224-S07Q on #200 (issuecomment-8069422218); additive, needs 0070",
+   "sha256": "cfd5921c2a4bb365c172abd129bfad8eba703a9a7dbaf91d81753a90ee01bb96"
   }
  ],
  "tables": [
@@ -1627,6 +1635,24 @@
    "name": "pro_access_receipts",
    "owner_issue": 781,
    "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_policy_revisions",
+   "owner_issue": 827,
+   "migration": "0085",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_policy_exceptions",
+   "owner_issue": 827,
+   "migration": "0085",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_policy_exception_events",
+   "owner_issue": 827,
+   "migration": "0085",
    "status": "implemented"
   },
   {

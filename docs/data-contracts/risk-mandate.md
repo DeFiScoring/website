@@ -21,3 +21,23 @@ Module `worker/lib/risk/mandate.js` (`mandate/2`); test `test/risk-mandate.mjs`;
 - `exportDecisionPair(original, revised, evidence)` exports both evaluation bases, decision states, known and bounded shares, reasons and evidence. A decision outside one revision's grouping has a null state on that side. The export keeps the original and revised exception assignments and review traces.
 
 The synthetic prototype uses the same engine for its draft comparison and CSV review. Both policies use the same frozen positions and cutoff. Edits require a fresh comparison before the user can download or attach the paired decisions. The local report keeps the attached comparison as rendered when the user added it. The download includes the policies, frozen exposure and evidence IDs. Keeping a revision marks the local draft as pending review.
+
+## Stored policies and exceptions
+
+Module `worker/lib/pro/policies.js` over migration 0085; test `test/pro-policies.mjs`. It belongs to a client book ([reports-v2.md](reports-v2.md)) and uses that book's roles. No route calls it yet, and client books are off.
+
+| Table | Holds |
+| --- | --- |
+| `pro_policy_revisions` | One row for each policy version. The text never changes. Acceptance is recorded once. |
+| `pro_policy_exceptions` | One row for each request to excuse a breach: the group, the person assigned, the expiry, the evidence ids and the state. |
+| `pro_policy_exception_events` | The review trace, append-only: who, in which role, why and when. |
+
+- **Putting a policy in force.** An owner or analyst proposes a revision. A reviewer who did not propose it runs the dry run and accepts it by naming that dry run's digest. A different portfolio or a new policy in force gives a different answer, and the acceptance is refused. Of two revisions proposed from the same version, only one can be accepted.
+- **`required_review` must be `reviewer`.** That is the only role in a book that reviews. A policy that names another review is refused, because no exception to it could ever be approved.
+- **Requesting an exception.** The policy in force must show a breach for that group on the portfolio passed in. A clear or indeterminate result has nothing to excuse. The person assigned must have access to the book, and the expiry must be within `override_expiry_days`.
+- **Deciding.** A reviewer who did not ask for it approves or rejects, with a reason. A rejection is final and stands until its own expiry, also against a second request that was approved. An approval can be withdrawn. A withdrawn exception stays in the history and is no longer shown beside the breach.
+- **A new policy version drops the exceptions of the old one.** They stay in the history.
+- **What is not stored:** positions and their values. Only the digest of the frozen portfolio is kept. The group in an exception is stored, because a reviewer must be able to read it.
+- **Account export and deletion.** The owner's export holds the policies, exceptions and history, with other members named by role only. Deleting the account deletes them with the book.
+
+A book with one member cannot put a policy in force, because it has no reviewer. Whether an owner working alone may do so is an owner decision.

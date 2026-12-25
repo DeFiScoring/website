@@ -175,6 +175,25 @@ export const SECTIONS = {
       return books.map((b) => ({ ...b, reviews: by(reviews, b.book_id), issued_copies: by(issued, b.book_id), corrections: by(corrections, b.book_id), recipient_links: by(links, b.book_id) }));
     },
   },
+  // Policies and limit exceptions of the member's own books (#827, migration
+  // 0085). Another member is named by role only, never by id.
+  report_book_policies: {
+    tables: ["pro_policy_revisions", "pro_policy_exceptions", "pro_policy_exception_events"],
+    read: async (db, u) => {
+      const who = (id) => (id === null ? null : id === u ? "you" : "another member");
+      const mine = "book_id IN (SELECT book_id FROM pro_books WHERE owner_user_id = ?)";
+      const revisions = await all(db, `SELECT * FROM pro_policy_revisions WHERE ${mine} ORDER BY book_id, policy_id, version`, u);
+      const exceptions = await all(db, `SELECT * FROM pro_policy_exceptions WHERE ${mine} ORDER BY created_at, exception_id`, u);
+      const events = await all(db, `SELECT v.* FROM pro_policy_exception_events v JOIN pro_policy_exceptions e ON e.exception_id = v.exception_id WHERE e.${mine} ORDER BY v.exception_id, v.row_version`, u);
+      return revisions.map((r) => {
+        const { owner, ...policy } = parse(r.policy_json);
+        return { book_id: r.book_id, policy: { ...policy, owner: who(owner) }, policy_digest: r.policy_digest, proposed_by: who(r.proposed_by), proposed_at: r.proposed_at, accepted_by: who(r.accepted_by), accepted_at: r.accepted_at,
+          exceptions: exceptions.filter((e) => e.book_id === r.book_id && e.policy_id === r.policy_id && e.policy_version === r.version).map((e) => ({
+            exception_id: e.exception_id, group_key: e.group_key, state: e.state, assigned_to: who(e.assigned_to), expires_at: e.expires_at, evidence_ids: parse(e.evidence_json),
+            history: events.filter((v) => v.exception_id === e.exception_id).map((v) => ({ action: v.action, by: who(v.actor_user_id), role: v.role, reason: v.reason, at: v.at })) })) };
+      });
+    },
+  },
   report_book_access: {
     tables: ["pro_mandates"],
     read: (db, u) => all(db, "SELECT book_id, role, purpose, expires_at, revoked_at, created_at FROM pro_mandates WHERE user_id = ? ORDER BY created_at, mandate_id", u),
