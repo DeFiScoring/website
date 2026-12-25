@@ -4516,7 +4516,8 @@
    "status": "Designed · phone and desktop",
    "test": "Untested",
    "phone": [
-    "pass3/M25Phone"
+    "pass3/M25Phone",
+    "pass3/M25Review"
    ],
    "desktop": [
     "pass3/M25Registry"
@@ -4680,6 +4681,7 @@
     "pass3/T26Phone"
    ],
    "desktop": [
+    "pass3/T26Methods",
     "pass3/T26Status",
     "pass3/T26Help"
    ],

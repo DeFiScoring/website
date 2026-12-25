@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visible,h2:focus-visible,p:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .st{border-collapse:separate;border-spacing:0;overflow:clip}
 .st th,.st td{border-bottom:1px solid #222;padding:6px 4px;vertical-align:top}
 .st tbody tr:last-child th,.st tbody tr:last-child td{border-bottom:0}
@@ -53,7 +53,7 @@ a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visibl
     <sc-if value="{{ isStart }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="qz" style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
         <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 8px">
-          <h2 id="qz" style="margin: 0; font-size: 18px">{{ qzTitle }}</h2>
+          <h2 id="qz" tabindex="-1" style="margin: 0; font-size: 18px">{{ qzTitle }}</h2>
           <span style="flex: none; font-size: 13px; color: #A3A3A3">{{ qzStep }}</span>
         </div>
         <p style="margin: 0; font-size: 13px; color: #A3A3A3">Entry: Risk Profiler or AI Risk Advisor (existing routes). No email or name needed.</p>
@@ -121,6 +121,26 @@ a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visibl
           </table>
           <p style="margin: 0; font-weight: 600">{{ tNote }}</p>
         </sc-if>
+        <sc-if value="{{ hasAll }}" hint-placeholder-val="{{ false }}">
+          <table class="st" style="width: 100%; font-size: 14px">
+            <caption style="text-align: left; font-size: 13px; color: #A3A3A3; padding-bottom: 4px">P-01 · scenario engine · as of block 24,000,000, 12:00:00 UTC, 15 Dec 2026 · debt $8,000 · illustrative, no fees or interest</caption>
+            <thead><tr><th scope="col" style="width: 28%; text-align: left; font-size: 13px; font-weight: 500; color: #A3A3A3">Drop</th><th scope="col" style="width: 26%; text-align: right; font-size: 13px; font-weight: 500; color: #A3A3A3">Collateral</th><th scope="col" style="width: 22%; text-align: right; font-size: 13px; font-weight: 500; color: #A3A3A3">Health factor</th><th scope="col" style="width: 24%; text-align: right; font-size: 13px; font-weight: 500; color: #A3A3A3">Room above debt</th></tr></thead>
+            <tbody>
+              <sc-for list="{{ all }}" as="r" hint-placeholder-count="4">
+                <tr><th scope="row" style="text-align: left; font-weight: 400; color: #C4C4C4">{{ r.k }}</th><td style="text-align: right">{{ r.c }}</td><td style="text-align: right; color: {{ r.fg }}">{{ r.h }}</td><td style="text-align: right; color: {{ r.fg }}">{{ r.m }}</td></tr>
+              </sc-for>
+            </tbody>
+          </table>
+          <p style="margin: 0; font-weight: 600">{{ tNote }}</p>
+        </sc-if>
+        <sc-if value="{{ hasSteps }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 4px">
+            <strong style="font-size: 15px">Every step</strong>
+            <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px">
+              <sc-for list="{{ steps }}" as="s" hint-placeholder-count="3"><li>{{ s }}</li></sc-for>
+            </ol>
+          </div>
+        </sc-if>
         <sc-if value="{{ hasClaims }}" hint-placeholder-val="{{ true }}">
           <ul aria-label="Claims in this answer" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
             <sc-for list="{{ claims }}" as="c" hint-placeholder-count="4">
@@ -148,14 +168,14 @@ a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visibl
           </div>
           <div style="border: 1px solid #3A3A3A; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; background: #0A0A0A">
             <span style="font-size: 13px; font-weight: 600; color: #C4C4C4">AI draft summary · for a person to check · not advice</span>
-            <span>Asks whether to add collateral to P-01 or move protocols. P-01 health factor 1.25 observed 12:00:00 UTC; −15% gives 1.0625 (illustrative). P-02 price missing; P-03 on Base excluded. No recommendation made.</span>
+            <span>Asks whether to add collateral to P-01 or move protocols. P-01 health factor 1.25 observed 12:00:00 UTC; {{ hoStress }} (illustrative). P-02 price missing; P-03 on Base excluded. No recommendation made.</span>
           </div>
         </sc-if>
         <sc-if value="{{ netLink }}" hint-placeholder-val="{{ false }}">
           <a href="T26Status.dc.html" style="min-height: 44px; display: flex; align-items: center">See which networks are supported</a>
         </sc-if>
         <sc-if value="{{ hasStatus }}" hint-placeholder-val="{{ false }}">
-          <p role="status" style="margin: 0; color: #E5E5E5; border-top: 1px solid #262626; padding-top: 8px">{{ status }}</p>
+          <p id="stm" tabindex="-1" role="status" style="margin: 0; color: #E5E5E5; border-top: 1px solid #262626; padding-top: 8px">{{ status }}</p>
         </sc-if>
         <sc-if value="{{ hasPrimary }}" hint-placeholder-val="{{ true }}">
           <button type="button" onClick="{{ primary }}" disabled="{{ primaryOff }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; background: {{ pBg }}; color: {{ pFg }}">{{ primaryLabel }}</button>
@@ -188,7 +208,7 @@ a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visibl
   <sc-if value="{{ showEv }}" hint-placeholder-val="{{ false }}">
     <section role="dialog" aria-modal="true" aria-labelledby="evh" style="position: absolute; left: 0; right: 0; bottom: 0; max-height: 78%; overflow-y: auto; box-sizing: border-box; background: #111111; border-top: 1px solid #3A3A3A; border-radius: 8px 8px 0 0; padding: 14px 16px max(20px, env(safe-area-inset-bottom)) 16px; display: flex; flex-direction: column; gap: 8px">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px">
-        <h2 id="evh" style="margin: 0; font-size: 18px">{{ evTitle }}</h2>
+        <h2 id="evh" tabindex="-1" style="margin: 0; font-size: 18px">{{ evTitle }}</h2>
         <button type="button" onClick="{{ closeEv }}" style="flex: none; min-height: 44px; min-width: 64px; font: inherit; border: 1px solid #3A3A3A; background: transparent; color: #F5F5F5; border-radius: 6px; cursor: pointer">Close</button>
       </div>
       <dl style="margin: 0; display: flex; flex-direction: column; gap: 6px">
@@ -204,7 +224,7 @@ a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visibl
 
   <sc-if value="{{ showCh }}" hint-placeholder-val="{{ false }}">
     <section role="dialog" aria-modal="true" aria-labelledby="chh" style="position: absolute; left: 0; right: 0; bottom: 0; max-height: 78%; overflow-y: auto; box-sizing: border-box; background: #111111; border-top: 1px solid #3A3A3A; border-radius: 8px 8px 0 0; padding: 14px 16px max(20px, env(safe-area-inset-bottom)) 16px; display: flex; flex-direction: column; gap: 8px">
-      <h2 id="chh" style="margin: 0; font-size: 18px">Challenge a claim</h2>
+      <h2 id="chh" tabindex="-1" style="margin: 0; font-size: 18px">Challenge a claim</h2>
       <p style="margin: 0; color: #C4C4C4">{{ chClaim }}</p>
       <div role="group" aria-label="Reason for the challenge" style="display: flex; flex-wrap: wrap; gap: 6px">
         <sc-for list="{{ reasons }}" as="r" hint-placeholder-count="4">
@@ -227,14 +247,30 @@ a:focus-visible,button:focus-visible,textarea:focus-visible,article:focus-visibl
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    this.state = { sc: null, q: 0, edit: false, ans: {}, cons: null, ho: [], ev: null, full: false, ch: null, why: null, note: '', sent: [], chMsg: '', pn: '', seen: 0, retried: false, fixed: false, rechecked: false };
+    this.state = { sc: null, q: 0, edit: false, ans: {}, cons: null, ho: [], ev: null, full: false, ch: null, why: null, note: '', sent: [], chLog: [], chMsg: '', pn: '', seen: 0, retried: false, cnAt: null, rechecked: false };
   }
+  // The two sheets are modal: Tab stays inside, Escape closes, and focus goes back to the button that opened them
+  componentDidMount() {
+    document.addEventListener('keydown', (e) => {
+      const d = document.querySelector('#dc-root [role=dialog]');
+      if (!d) return;
+      if (e.key === 'Escape') { e.preventDefault(); this.closeSheet(); return; }
+      if (e.key !== 'Tab') return;
+      const all = [...d.querySelectorAll('button:not([disabled]), textarea, a[href]')];
+      if (d.tabIndex === 0) all.unshift(d);
+      const i = all.indexOf(document.activeElement), last = all.length - 1;
+      const to = !d.contains(document.activeElement) ? (e.shiftKey ? last : 0) : e.shiftKey && i <= 0 ? last : !e.shiftKey && i === last ? 0 : -1;
+      if (to >= 0) { e.preventDefault(); all[to].focus(); }
+    });
+  }
+  openSheet(o, id) { this.opener = document.activeElement; this.setState(o, () => { const h = document.getElementById(id); if (h) h.focus(); }); }
+  closeSheet() { this.setState({ ev: null, ch: null, why: null, note: '' }, () => { const b = this.opener; if (b && b.isConnected) b.focus(); }); }
   renderVals() {
     const st = this.state;
     const sc = st.sc || this.props.scenario || 'start';
     // The first times a failure and a correction were shown stay with those records when their scene is left.
     const set = (o) => this.setState('sc' in o ? { ...o, ...(sc === 'conflict' && st.conD == null ? { conD: dCon } : {}), ...(sc === 'down' && st.downD == null ? { downD: dDown } : {}) } : o);
-    const reset = { ev: null, ch: null, why: null, chMsg: '', pn: '', retried: false, fixed: false, rechecked: false };
+    const reset = { ev: null, ch: null, why: null, chMsg: '', pn: '', retried: false, rechecked: false };
     const T = (h, m, s) => h * 3600 + m * 60 + s;
     const p2 = (n) => String(n).padStart(2, '0');
     const fmt = (s) => p2(Math.floor(s / 3600)) + ':' + p2(Math.floor((s % 3600) / 60)) + ':' + p2(s % 60);
@@ -266,6 +302,8 @@ class Component extends DCLogic {
     const receipts = cons.map(e => [e.t, recOf(e) + (e.k === 'reuse' ? ' chat reuse turned ' + (e.on ? 'on' : 'off') + ' by you' : (e.on ? (recOf(e) === 'R-41' ? ' book reading given' : ' book reading allowed again') : ' withdrawn by you')) + (e.p ? ' (simulated by the scenario button)' : '')])
       .sort((x, y) => x[0] - y[0]).map(([t, what]) => [fmt(t), what]).concat(reuseEv ? [] : [['—', 'R-42 chat reuse: off by default, never given']]);
     const toAns = () => setTimeout(() => { const h = document.getElementById('ans'); if (h) h.focus(); }, 0);
+    const toStatus = () => setTimeout(() => { const h = document.getElementById('stm') || document.getElementById('ans'); if (h) h.focus(); }, 0);
+    const toQz = () => setTimeout(() => { const h = document.getElementById('qz'); if (h) h.focus(); }, 0);
     const reuseAct = (t) => reuse ? [{ label: 'Turn off chat reuse', go: () => { const c = add(cons, 'reuse', false, t); set({ cons: c, chMsg: 'Chat reuse turned off at ' + fmt(lastOf(c, 'reuse').t) + ' UTC · receipt ' + recOf(reuseEv) + '. This chat is not reused from now on.' }); toAns(); } }] : [];
     const tabs = TABS.map(([k, label]) => ({ label, ...chip(sc === k), pick: () => { const c = preset(cons, k); set({ sc: k, ...reset, cons: c, seen: latest(), pn: presetNote(c) }); } }));
 
@@ -277,15 +315,15 @@ class Component extends DCLogic {
     ];
     const q = st.q, cur = Q[Math.min(q, 2)];
     const after = st.edit ? 4 : q + 1;
-    const qOpts = cur[3].map(label => { const on = st.ans[cur[0]] === label; return { label, on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#0A0A0A', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => set({ ans: { ...st.ans, [cur[0]]: label }, q: after, edit: false }) }; });
+    const qOpts = cur[3].map(label => { const on = st.ans[cur[0]] === label; return { label, on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#0A0A0A', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => { set({ ans: { ...st.ans, [cur[0]]: label }, q: after, edit: false }); toQz(); } }; });
     const consents = [
       ['Read Book North · C-017 positions for this session', 'Needed for answers about P-01. Off means public ratings only.', book, toggleForm('book')],
       ['Reuse this chat to improve the service', 'Off by default. Leaving it off changes nothing else.', reuse, toggleForm('reuse')]
     ].map(([label, note, on, toggle]) => ({ label, note, toggle, on: on ? 'true' : 'false', state: on ? 'On' : 'Off', bd: on ? '#E5E5E5' : '#3A3A3A', stFg: on ? '#0A0A0A' : '#E5E5E5', stBg: on ? '#E5E5E5' : 'transparent' }));
-    const summary = Q.map(([k, name, , , skipNote], i) => ({ k: name, v: st.ans[k] ? (st.ans[k] === 'Skipped' ? 'Skipped · ' + skipNote : st.ans[k]) : 'Not answered', aria: 'Edit ' + name.toLowerCase(), edit: () => set({ q: i, edit: true }) }))
+    const summary = Q.map(([k, name, , , skipNote], i) => ({ k: name, v: st.ans[k] ? (st.ans[k] === 'Skipped' ? 'Skipped · ' + skipNote : st.ans[k]) : 'Not answered', aria: 'Edit ' + name.toLowerCase(), edit: () => { set({ q: i, edit: true }); toQz(); } }))
       .concat([
-        { k: 'Book reading', v: book ? 'On for this session' : 'Off · public ratings only', aria: 'Edit book reading', edit: () => set({ q: 3, edit: true }) },
-        { k: 'Chat reuse', v: reuse ? 'On · you can turn it off later' : (reuseEv ? 'Off · you turned it off' : 'Off (default)'), aria: 'Edit chat reuse', edit: () => set({ q: 3, edit: true }) }
+        { k: 'Book reading', v: book ? 'On for this session' : 'Off · public ratings only', aria: 'Edit book reading', edit: () => { set({ q: 3, edit: true }); toQz(); } },
+        { k: 'Chat reuse', v: reuse ? 'On · you can turn it off later' : (reuseEv ? 'Off · you turned it off' : 'Off (default)'), aria: 'Edit chat reuse', edit: () => { set({ q: 3, edit: true }); toQz(); } }
       ]);
 
     // Fixture arithmetic for P-01 (collateral 12,500 · debt 8,000 · threshold 80%)
@@ -296,55 +334,73 @@ class Component extends DCLogic {
     const rows25 = mk(['$9,375', '$7,500', '$8,000', '0.9375', '−$500'], [3, 4]);
     const W = ['#1C1A0C', '#6B5A0A', '#FDE68A'], N = ['#1A1A1A', '#3A3A3A', '#E5E5E5'];
     const I = { warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', clock: 'M12 3 A9 9 0 1 0 12.01 3 M12 7 V12 L15 14', minus: 'M12 3 A9 9 0 1 0 12.01 3 M7 12 H17', person: 'M8 8 A4 4 0 1 0 16 8 A4 4 0 1 0 8 8 M4 21 C4 15 20 15 20 21', redo: 'M4 12 A8 8 0 1 0 7 6 M4 4 V9 H9', lock: 'M6 11 H18 V21 H6 Z M8 11 V8 A4 4 0 0 1 16 8 V11' };
-    const evBtn = (id) => () => set({ ev: id, ch: null });
+    const evBtn = (id) => () => this.openSheet({ ev: id, ch: null }, 'evh');
     const CL = {
       c1: ['Finding', 'P-01 would have less room: health factor 1.25 → 1.0625, still above the 1.00 threshold, with $500 of weighted collateral above debt.', 'EX-104'],
-      c2: ['Assumption', 'Only the collateral price moves. Debt ($8,000) and the 80% threshold stay fixed. No fees or interest. Illustrative.', 'SR-4'],
+      c2: ['Assumption', 'Only the collateral price moves. Debt ($8,000) and the 80% threshold stay fixed. No fees or interest. Illustrative.', { '−20%': 'SR-5', '−25%': 'SR-6' }[st.ans.drop] || 'SR-4'],
       c3: ['Evidence gap', 'P-02 has had no oracle price since 11:58:00 UTC, so it is left out and could be worse. P-03 on Base is unsupported and excluded. 1 of 3 positions is computable.', 'COV-1'],
       c4: ['Counterexample', 'With a 75% threshold instead of 80%, the same drop gives health factor 0.9961: below threshold in this scenario.', 'SR-4'],
+      f15: ['Finding', 'At −15%, P-01 has less room: health factor 1.25 → 1.0625, still above the 1.00 threshold, with $500 of weighted collateral above debt.', 'SR-4'],
       f20: ['Finding', 'At −20%, P-01 is at threshold: health factor 1.25 → 1.00, with no weighted collateral above debt.', 'SR-5'],
       f25: ['Finding', 'At −25%, P-01 is below threshold in this scenario: health factor 1.25 → 0.9375, weighted collateral $500 below debt.', 'SR-6'],
       w20: ['Withheld sentence', '“P-01 keeps a small buffer above the threshold at −20%.” This contradicts the computed health factor of 1.00.', 'SR-5']
     };
     const claimList = (ids) => ids.map(id => { const [kind, text, ev] = CL[id]; const n = st.sent.indexOf(id);
-      return { kind, text, stat: n >= 0 ? ' · Challenged (CH-' + (31 + n) + ')' : '', kFg: kind === 'Evidence gap' || kind === 'Withheld sentence' ? '#FACC15' : '#C4C4C4', evLabel: 'Evidence ' + ev, ev: evBtn(ev), ch: () => set({ ch: id, why: null, ev: null }), chAria: 'Challenge: ' + kind }; });
+      return { kind, text, stat: n >= 0 ? ' · Challenged (CH-' + (31 + n) + ')' : '', kFg: kind === 'Evidence gap' || kind === 'Withheld sentence' ? '#FACC15' : '#C4C4C4', evLabel: 'Evidence ' + ev, ev: evBtn(ev), ch: () => this.openSheet({ ch: id, why: null, note: '', ev: null }, 'chh'), chAria: 'Challenge: ' + kind }; });
     const four = ['c1', 'c2', 'c3', 'c4'];
-    const explain = 'P-01 would have less room. The figures come from the scenario engine; the assistant only explains them.';
     const dated = 'Figures are dated 12:00:00 UTC. The live figure has been withheld since 12:02:00.';
     const go = (label, fn) => ({ label, go: fn });
-    const drop = st.ans.drop === '−20%' || st.ans.drop === '−25%' ? st.ans.drop : '−15%';
+    // The answer, its explanation and a new handoff all follow the questionnaire: the chosen drop, or all three when it was skipped
+    const drop = st.ans.drop === 'Skipped' ? 'all' : (st.ans.drop || '−15%');
+    const DROP = {
+      '−15%': { ask: '15%', rows: rows15, lead: 'P-01 would have less room.', note: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', ids: four, calc: ['85%', '$10,625', '$8,500', '1.0625'], stress: '−15% gives 1.0625' },
+      '−20%': { ask: '20%', rows: rows20, lead: 'At −20%, P-01 is at threshold: no weighted collateral above debt. You chose this drop in the questions.', note: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', ids: ['f20', 'c2', 'c3'], calc: ['80%', '$10,000', '$8,000', '1.00'], stress: '−20% gives 1.00, at threshold' },
+      '−25%': { ask: '25%', rows: rows25, lead: 'At −25%, P-01 is below threshold in this scenario. You chose this drop in the questions.', note: 'Below threshold in this scenario: health factor 1.25 → 0.9375, weighted collateral $500 below debt.', ids: ['f25', 'c2', 'c3'], calc: ['75%', '$9,375', '$7,500', '0.9375'], stress: '−25% gives 0.9375, below threshold' },
+      all: { ask: '15%, 20% or 25%', lead: 'You skipped the first drop, so all three are shown.', note: 'Above 1.00 at −15%, at the threshold at −20%, below it at −25%.', ids: ['f15', 'f20', 'f25', 'c2', 'c3'], stress: '−15% gives 1.0625, −20% gives 1.00 and −25% gives 0.9375' }
+    };
+    const D3 = DROP[drop];
+    const allRows = [['Observed', '$12,500', '1.25', '$2,000'], ['−15%', '$10,625', '1.0625', '$500'], ['−20%', '$10,000', '1.00', '$0'], ['−25%', '$9,375', '0.9375', '−$500', 1]].map(([k, c, h, m, w]) => ({ k, c, h, m, fg: w ? '#FACC15' : '#F5F5F5' }));
+    const calcOf = (d) => { const [p, c, w, h] = DROP[d].calc; return [d + ': $12,500 × ' + p + ' = ' + c + ' collateral', c + ' × 80% = ' + w + ' weighted', w + ' ÷ $8,000 debt = health factor ' + h]; };
+    const steps = st.ans.depth !== 'Every step' ? [] : drop === 'all' ? ['−15%', '−20%', '−25%'].map(d => calcOf(d).join('; ')) : calcOf(drop);
+    const gapsFirst = st.ans.focus === 'Missing or stale data';
+    const focusLines = gapsFirst ? ['Missing data first: P-02 has had no oracle price since 11:58:00 UTC, and P-03 on Base is excluded, so 1 of 3 positions is computable.']
+      : st.ans.focus === 'What changed today' ? ['What changed today: P-02’s oracle price has been missing since 11:58:00 UTC. EX-103 was retracted at 12:00:40 UTC and replaced by EX-104.'] : [];
+    const dropAnswer = () => ({ lines: focusLines.concat([D3.lead + ' The figures come from the scenario engine; the assistant only explains them.']), ...(drop === 'all' ? { all: true } : { rows: D3.rows, tHead: drop }), tNote: D3.note, steps, claims: claimList(gapsFirst ? ['c3'].concat(D3.ids.filter(x => x !== 'c3')) : D3.ids) });
     const withdrawAct = go('Withdraw book reading', () => { set({ sc: 'withdrawn', ...reset, cons: add(cons, 'book', false, Math.max(T(12, 5, 30), afterHo, latest() + 5)) }); toAns(); });
     // An answer given after a new permission is dated from that permission, not before it
     const tAns = Math.max(T(12, 0, 45), bookEv && bookEv.on ? bookEv.t : 0), late = tAns >= T(12, 2, 0) ? [dated] : [];
     // Other scenes move to after a later permission too, with every time in them
     const from = (t) => Math.max(t, bookEv && bookEv.on && bookEv.t + 5 > t ? bookEv.t + 10 : 0);
     const dDown = st.downD != null ? st.downD : from(T(12, 1, 10)) - T(12, 1, 10), dCon = st.conD != null ? st.conD : from(T(12, 1, 40)) - T(12, 1, 40), dSt = from(T(12, 2, 0)) - T(12, 2, 0);
-    const answerActs = [go('Ask a person about this', () => set({ sc: 'advice', ...reset })), withdrawAct].concat(reuseAct(T(12, 0, 55)));
+    const answerActs = [go('Ask a person about this', () => { set({ sc: 'advice', ...reset }); toAns(); }), withdrawAct].concat(reuseAct(T(12, 0, 55)));
     const handed = !!hLast && !hLast.x, cancelled = !!hLast && !!hLast.x;
     const hrLog = [];
-    st.ho.forEach((h, i) => { hrLog.push([fmt(h.at), 'You created handoff ' + h.id + (i ? ' · same package' : ' · AI draft summary attached, labelled as AI')]); if (h.x) hrLog.push([fmt(h.x), 'You cancelled ' + h.id + ' before review']); });
+    st.ho.forEach((h, i) => { hrLog.push([fmt(h.at), 'You created handoff ' + h.id + (i && h.stress === st.ho[i - 1].stress ? ' · same package' : ' · AI draft summary attached, labelled as AI')]); if (h.x) hrLog.push([fmt(h.x), 'You cancelled ' + h.id + ' before review']); });
     if (handed) hrLog.push(['Now', 'Waiting for Reviewer 1']);
     // What people still hold after a withdrawal, only if something was really sent
     const held = (handed ? [hLast.id] : []).concat(st.sent.map((x, i) => 'CH-' + (31 + i)));
     const heldText = held.length ? held.join(', ').replace(/, ([^,]*)$/, ' and $1') + (held.length > 1 ? ' keep' : ' keeps') + ' only what was sent before you withdrew, under [RETENTION RULE].'
       : (cancelled ? hLast.id + ' was cancelled before review; Reviewer 1 did not open it.' : 'No handoff was sent to a person.');
     const advT = handed ? hLast.at : (cancelled ? hLast.x : T(12, 3, 30));
+    const askDown = drop === 'all' ? 'Explain the three results.' : 'Explain the ' + drop + ' result.';
+    // CN-7 is published after every challenge already sent on its sentence, and then keeps that time
+    const w20 = st.chLog.filter(c => c[0] === 'w20'), w20Last = Math.max(0, ...w20.map(c => c[1]));
+    const cnAt = st.cnAt != null ? st.cnAt : Math.max(T(12, 7, 10) + dCon, w20Last ? w20Last + 60 : 0);
     const S = {
       answer: () => book
-        ? (drop === '−15%'
-          ? { t: tAns, ask: 'What changes if collateral drops 15%?', lines: [explain].concat(late), rows: rows15, tHead: '−15%', tNote: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', claims: claimList(four), primary: ['Open evidence EX-104', evBtn('EX-104')], acts: answerActs }
-          : { t: tAns, ask: 'What changes if collateral drops ' + drop.slice(1) + '?', lines: [drop === '−20%' ? 'At −20%, P-01 is at threshold: no weighted collateral above debt. You chose this drop in the questions.' : 'At −25%, P-01 is below threshold in this scenario. You chose this drop in the questions.', 'The figures come from the scenario engine; the assistant only explains them.'].concat(late), rows: drop === '−20%' ? rows20 : rows25, tHead: drop, tNote: drop === '−20%' ? 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.' : 'Below threshold in this scenario: health factor 1.25 → 0.9375, weighted collateral $500 below debt.', claims: claimList([drop === '−20%' ? 'f20' : 'f25', 'c2', 'c3']), primary: ['Open evidence EX-104', evBtn('EX-104')], acts: answerActs })
-        : { t: Math.max(T(12, 0, 45), bookEv ? bookEv.t + 10 : 0), ask: 'What changes if collateral drops 15%?', label: 'Public ratings only', banner: ['Book North is not shared with the assistant.', N, I.lock], lines: ['Without book reading the assistant uses public ratings only, so there is no P-01 figure to show. Nothing was estimated in its place.'], acts: [go('Allow book reading for this session', () => { set({ chMsg: '', pn: '', cons: add(cons, 'book', true, latest() + 5) }); toAns(); })].concat(reuseAct(T(12, 0, 55))), ctx: 'Public ratings only', foot: 'Processed inside DeFi Scoring · public ratings only · your book was not read' },
+        ? (() => { const d = dropAnswer(); return { ...d, t: tAns, ask: 'What changes if collateral drops ' + D3.ask + '?', lines: d.lines.concat(late), primary: ['Open evidence EX-104', evBtn('EX-104')], acts: answerActs }; })()
+        : { t: Math.max(T(12, 0, 45), bookEv ? bookEv.t + 10 : 0), ask: 'What changes if collateral drops ' + D3.ask + '?', label: 'Public ratings only', banner: ['Book North is not shared with the assistant.', N, I.lock], lines: ['Without book reading the assistant uses public ratings only, so there is no P-01 figure to show. Nothing was estimated in its place.'], acts: [go('Allow book reading for this session', () => { set({ chMsg: '', pn: '', cons: add(cons, 'book', true, latest() + 5) }); toAns(); })].concat(reuseAct(T(12, 0, 55))), ctx: 'Public ratings only', foot: 'Processed inside DeFi Scoring · public ratings only · your book was not read' },
       excluded: () => ({ t: from(T(12, 0, 55)), ask: 'And my position on Base?', banner: ['Base is unsupported in this research mode.', N, I.minus], lines: ['P-03 is on Base, so nothing was computed for it: no health factor and no stress result.', 'P-03 stays in Book North as a separate excluded line. It is not counted as zero and not treated as low risk.', 'Book North: 1 of 3 positions computable. P-01 assessed, P-02 missing price, P-03 excluded.'], netLink: true, acts: [go('Open coverage record COV-1', evBtn('COV-1'))], foot: 'No figure was generated for P-03.' }),
       down: () => st.retried
-        ? { t: Math.max(T(12, 1, 25) + dDown, from(T(12, 1, 25))), ask: 'Explain the −15% result.', status: 'Explanation restored at ' + fmt(T(12, 1, 25) + dDown) + ' UTC after a retry.', lines: [explain], rows: rows15, tHead: '−15%', tNote: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', claims: claimList(four), primary: ['Open evidence EX-104', evBtn('EX-104')] }
-        : { t: Math.max(T(12, 1, 10) + dDown, from(T(12, 1, 10))), ask: 'Explain the −15% result.', label: 'No AI text · inference unavailable', warnLbl: true, banner: ['The assistant’s inference service did not respond at ' + fmt(T(12, 1, 10) + dDown) + ' UTC.', W, I.warn], lines: ['These figures come from the scenario engine, which does not depend on the AI. No explanation was generated and nothing was written in its place.'], rows: rows15, tHead: '−15%', tNote: 'Health factor 1.25 → 1.0625 · less room, still above 1.00.', primary: ['Retry explanation', () => set({ retried: true })] },
-      conflict: () => st.fixed
-        ? { t: Math.max(T(12, 7, 10) + dCon, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'Corrected · reviewed by Reviewer 1', banner: ['Correction CN-7 published at ' + fmt(T(12, 7, 10) + dCon) + ' UTC.', N, I.redo], lines: ['At −20%, P-01 is at threshold: health factor 1.00, with no weighted collateral above debt.', dated], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', logTitle: 'Correction history', log: [[fmt(T(12, 1, 40) + dCon), 'Automatic check withheld a sentence that contradicted the computed result'], [fmt(T(12, 2, 10) + dCon), 'The member challenged the withheld sentence'], [fmt(T(12, 7, 10) + dCon), 'Reviewer 1 published CN-7. The withheld sentence stays in history, marked retracted.']] }
-        : { t: Math.max(T(12, 1, 40) + dCon, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'AI draft · 1 sentence withheld', warnLbl: true, banner: ['One AI sentence contradicted the computed result and was withheld.', W, I.warn], lines: ['Computed result: health factor 1.00, at threshold, with no weighted collateral above debt.'], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', claims: claimList(['w20']), primary: ['Show the reviewed correction', () => set({ fixed: true, ev: null, ch: null })] },
-      stale: () => ({ t: (st.rechecked ? T(12, 2, 30) : T(12, 2, 0)) + dSt, ask: 'What is P-01’s health factor right now?', banner: ['Current figure withheld · no observation newer than 12:00:00 UTC.', W, I.clock], lines: ['At ' + fmt(T(12, 2, 0) + dSt) + ' the live result is suppressed because no newer observation exists, so there is no current health factor to give.', 'Last observed: 1.25 at 12:00:00 UTC (EX-104, provisional). It is a dated value, not the current one.'], status: st.rechecked ? 'Checked again at ' + fmt(T(12, 2, 30) + dSt) + ' UTC · still no newer observation. The figure stays withheld.' : '', primary: ['Check again', () => set({ rechecked: true })], acts: [go('Open evidence EX-104', evBtn('EX-104'))], foot: 'Live figures return only when a newer block is read.' }),
+        ? { t: Math.max(T(12, 1, 25) + dDown, from(T(12, 1, 25))), ask: askDown, status: 'Explanation restored at ' + fmt(T(12, 1, 25) + dDown) + ' UTC after a retry.', ...dropAnswer(), primary: ['Open evidence EX-104', evBtn('EX-104')] }
+        : { t: Math.max(T(12, 1, 10) + dDown, from(T(12, 1, 10))), ask: askDown, label: 'No AI text · inference unavailable', warnLbl: true, banner: ['The assistant’s inference service did not respond at ' + fmt(T(12, 1, 10) + dDown) + ' UTC.', W, I.warn], lines: ['These figures come from the scenario engine, which does not depend on the AI. No explanation was generated and nothing was written in its place.'], ...(drop === 'all' ? { all: true } : { rows: D3.rows, tHead: drop }), tNote: D3.note, primary: ['Retry explanation', () => { set({ retried: true }); toStatus(); }] },
+      // Once CN-7 is published the scene stays corrected, also when it is opened again
+      conflict: () => st.cnAt != null
+        ? { t: Math.max(cnAt, w20Last, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'Corrected · reviewed by Reviewer 1', banner: ['Correction CN-7 published at ' + fmt(cnAt) + ' UTC.', N, I.redo], lines: ['At −20%, P-01 is at threshold: health factor 1.00, with no weighted collateral above debt.', dated], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', logTitle: 'Correction history', log: [[T(12, 1, 40) + dCon, 'Automatic check withheld a sentence that contradicted the computed result'], ...w20.map(c => [c[1], 'You challenged the withheld sentence · ' + c[2] + ' · reason: ' + c[3].toLowerCase()]), [cnAt, 'Reviewer 1 published CN-7. The withheld sentence stays in history, marked retracted.']].sort((x, y) => x[0] - y[0]).map(([t, what]) => [fmt(t), what]) }
+        : { t: Math.max(T(12, 1, 40) + dCon, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'AI draft · 1 sentence withheld', warnLbl: true, banner: ['One AI sentence contradicted the computed result and was withheld.', W, I.warn], lines: ['Computed result: health factor 1.00, at threshold, with no weighted collateral above debt.'], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', claims: claimList(['w20']), primary: ['Show the reviewed correction', () => { set({ cnAt, ev: null, ch: null, chMsg: '' }); toAns(); }] },
+      stale: () => ({ t: (st.rechecked ? T(12, 2, 30) : T(12, 2, 0)) + dSt, ask: 'What is P-01’s health factor right now?', banner: ['Current figure withheld · no observation newer than 12:00:00 UTC.', W, I.clock], lines: ['At ' + fmt(T(12, 2, 0) + dSt) + ' the live result is suppressed because no newer observation exists, so there is no current health factor to give.', 'Last observed: 1.25 at 12:00:00 UTC (EX-104, provisional). It is a dated value, not the current one.'], status: st.rechecked ? 'Checked again at ' + fmt(T(12, 2, 30) + dSt) + ' UTC · still no newer observation. The figure stays withheld.' : '', primary: ['Check again', () => { set({ rechecked: true }); toStatus(); }], acts: [go('Open evidence EX-104', evBtn('EX-104'))], foot: 'Live figures return only when a newer block is read.' }),
       advice: () => ({ t: from(advT), asked: hLast ? advT : 0, ask: 'Should I add collateral to P-01 or move to another protocol?', banner: ['This needs a person.', N, I.person], lines: ['I can’t recommend a project, judge eligibility or suggest a transaction. A person can review your situation and reply.'], pkg: true,
-        primary: handed ? ['Sent to Reviewer 1', () => {}, true] : [cancelled ? 'Ask a person again' : 'Ask a person', () => set({ ho: st.ho.concat([{ id: 'HR-' + (23 + st.ho.length), at: Math.max(from(advT) + 1, hLast ? hLast.x + 30 : 0) }]) })],
+        primary: handed ? ['Sent to Reviewer 1', () => {}, true] : [cancelled ? 'Ask a person again' : 'Ask a person', () => { set({ ho: st.ho.concat([{ id: 'HR-' + (23 + st.ho.length), stress: D3.stress, at: Math.max(from(advT) + 1, hLast ? hLast.x + 30 : 0) }]) }); toStatus(); }],
         status: handed ? hLast.id + ' waits for Reviewer 1 · reply target [SLA HOURS] · you can cancel until it is opened.' : (cancelled ? hLast.id + ' cancelled at ' + fmt(hLast.x) + ' UTC before review. Reviewer 1 did not open it.' : ''),
         acts: handed ? [go('Cancel request', () => { set({ ho: st.ho.slice(0, -1).concat([{ ...hLast, x: from(advT) + 19 }]) }); toAns(); })] : [],
         logTitle: 'Review log · append-only', log: hrLog, foot: 'Personal recommendations come only from a person.' }),
@@ -366,7 +422,7 @@ class Component extends DCLogic {
     const EV = {
       'EX-104': ['Evidence EX-104', [['Status', 'Observed · provisional (block not final yet)'], ['Live use', staleNow ? 'Stale since 12:02:00 UTC · shown only with its date' : 'Current', staleNow], ['Block', '24,000,000 · 12:00:00 UTC, 15 Dec 2026'], ['Read at', '12:00:18 UTC'], ['Block hash', full ? H : ab(H, 6)], ['Contract', full ? C : ab(C, 6)], ['Input source', 'Aave V3 Core on Ethereum · oracle and reserve reads'], ['Model', 'hf-demo.1 (specimen)'], ['Content digest', full ? D : ab(D, 11)], ['Corrections', 'Supersedes EX-103, retracted at 12:00:40 UTC after its block was replaced. EX-103 is kept, not deleted.']]],
       'SR-4': ['Scenario run SR-4', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −15% · debt $8,000 fixed · threshold 80%, and 75% for the counterexample'], ['Outputs', 'Health factor 1.0625 at 80% · 0.99609375 at 75%, shown as 0.9961'], ['Engine', 'hf-demo.1 · full internal precision'], ['Not modelled', 'Fees, interest, other positions']]],
-      'SR-5': ['Scenario run SR-5', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −20% · debt and threshold fixed'], ['Outputs', 'Collateral $10,000 · weighted $8,000 · health factor 1.00 · at threshold'], ['Consistency check', 'AI sentence claimed a buffer above threshold: mismatch, withheld at ' + fmt(T(12, 1, 40) + dCon) + ' UTC', true]]],
+      'SR-5': ['Scenario run SR-5', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −20% · debt and threshold fixed'], ['Outputs', 'Collateral $10,000 · weighted $8,000 · health factor 1.00 · at threshold'], ...(now >= T(12, 1, 40) + dCon ? [['Consistency check', 'AI sentence claimed a buffer above threshold: mismatch, withheld at ' + fmt(T(12, 1, 40) + dCon) + ' UTC', true]] : [])]],
       'SR-6': ['Scenario run SR-6', [['Status', 'Computed · illustrative'], ['Inputs', 'P-01 from EX-104 · collateral −25% · debt and threshold fixed'], ['Outputs', 'Collateral $9,375 · weighted $7,500 · health factor 0.9375'], ['Reading', 'Below threshold in this scenario; not an observed breach']]],
       'COV-1': ['Coverage record · Book North', [['P-01', 'Assessed · EX-104'], ['P-02', 'Unavailable · oracle price missing since 11:58:00 UTC · not counted as zero', true], ['P-03', 'Unsupported · Base is outside this research mode · listed separately'], ['Computable', '1 of 3 positions · not a share of portfolio value']]]
     };
@@ -377,13 +433,14 @@ class Component extends DCLogic {
       clock: fmt(now), asked: fmt(v && v.asked ? v.asked : now), hasPn: !!st.pn, pn: st.pn, reuseWord: reuse ? 'is on (you turned it on)' : (reuseEv ? 'is off (you turned it off)' : 'is off by default'), ctx: v && v.ctx ? v.ctx : 'Book North · C-017 · Ethereum / Aave V3 Core', tabs, isStart, isChat: !isStart,
       qzTitle: q < 3 ? 'A few questions first' : (q === 3 ? 'Consent' : 'Your answers'), qzStep: 'Step ' + (q + 1) + ' of 5',
       inQ: q < 3, inConsent: q === 3, inSummary: q === 4, qText: cur[2], qOpts, qFirst: q === 0, backFg: q === 0 ? '#A3A3A3' : '#F5F5F5',
-      qBack: () => { if (q > 0) set({ q: q === 4 ? 3 : q - 1, edit: false }); },
-      qSkip: () => set({ ans: { ...st.ans, [cur[0]]: 'Skipped' }, q: after, edit: false }),
-      consents, toSummary: () => set({ q: 4, edit: false }), summary,
-      startResearch: () => set({ sc: 'answer', ...reset, cons: commit(cons), seen: latest() }),
+      qBack: () => { if (q > 0) { set({ q: q === 4 ? 3 : q - 1, edit: false }); toQz(); } },
+      qSkip: () => { set({ ans: { ...st.ans, [cur[0]]: 'Skipped' }, q: after, edit: false }); toQz(); },
+      consents, toSummary: () => { set({ q: 4, edit: false }); toQz(); }, summary,
+      startResearch: () => { set({ sc: 'answer', ...reset, cons: commit(cons), seen: latest() }); toAns(); },
       ask: v ? v.ask : '', label, lblFg: v && v.warnLbl ? '#FDE68A' : '#E5E5E5', lblBd: v && v.warnLbl ? '#6B5A0A' : '#3A3A3A',
       hasBanner: !!b, banner: b ? b[0] : '', bBg: b ? b[1][0] : '', bBd: b ? b[1][1] : '', bFg: b ? b[1][2] : '', bIcon: b ? b[2] : '',
       lines: v ? v.lines : [], hasTable: !!(v && v.rows), rows: v && v.rows ? v.rows : [], tHead: v ? v.tHead || '' : '', tNote: v ? v.tNote || '' : '',
+      hasAll: !!(v && v.all), all: allRows, hasSteps: !!(v && v.steps && v.steps.length), steps: v && v.steps ? v.steps : [], hoStress: handed ? hLast.stress : D3.stress,
       hasClaims: !!(v && v.claims && v.claims.length), claims: v && v.claims ? v.claims : [],
       pkg: !!(v && v.pkg), netLink: !!(v && v.netLink),
       hasStatus: !!(v && (v.status || st.chMsg)), status: v ? (st.chMsg || v.status || '') : '',
@@ -392,13 +449,13 @@ class Component extends DCLogic {
       foot: v ? (v.foot || 'Processed inside DeFi Scoring · Book North · C-017 · evidence EX-104') : '',
       sheetOpen: !!evRec || !!st.ch, showEv: !!evRec && !st.ch, evTitle: evRec ? evRec[0] : '', evRows: evRec ? evRec[1].map(([k, val, w]) => ({ k, v: val, fg: w ? '#FACC15' : '#F5F5F5' })) : [],
       evFull: st.ev === 'EX-104', fullOn: full ? 'true' : 'false', fullLabel: full ? 'Abbreviate values' : 'Show full values',
-      toggleFull: () => set({ full: !full }), closeEv: () => set({ ev: null }),
+      toggleFull: () => set({ full: !full }), closeEv: () => this.closeSheet(),
       showCh: !!st.ch, chClaim: st.ch ? CL[st.ch][0] + ': ' + CL[st.ch][1] : '',
       reasons: RS.map(label => ({ label, ...chip(st.why === label), pick: () => set({ why: label }) })),
       onNote: (e) => set({ note: e && e.target ? e.target.value : '' }),
       chOff: !st.why, sendBg: st.why ? '#E5E5E5' : '#262626', sendFg: st.why ? '#0A0A0A' : '#C4C4C4', sendBd: st.why ? '#E5E5E5' : '#3A3A3A',
-      sendCh: () => { if (!st.why || !st.ch) return; const k = st.sent.indexOf(st.ch), id = 'CH-' + (31 + (k >= 0 ? k : n)), when = Math.max(now + 20, (st.chAt || 0) + 15); set({ chAt: when, sent: st.sent.indexOf(st.ch) >= 0 ? st.sent : st.sent.concat([st.ch]), ch: null, why: null, note: '', chMsg: id + (k >= 0 ? ' sent again at ' : ' sent at ') + fmt(when) + ' UTC · reason: ' + st.why.toLowerCase() + (st.note ? ' · note attached' : '') + '. Reviewer 1 reviews it; nothing else changes meanwhile.' }); },
-      closeCh: () => set({ ch: null, why: null })
+      sendCh: () => { if (!st.why || !st.ch) return; const k = st.sent.indexOf(st.ch), id = 'CH-' + (31 + (k >= 0 ? k : n)), when = Math.max(now + 20, (st.chAt || 0) + 15); set({ chAt: when, chLog: st.chLog.concat([[st.ch, when, id, st.why]]), sent: st.sent.indexOf(st.ch) >= 0 ? st.sent : st.sent.concat([st.ch]), ch: null, why: null, note: '', chMsg: id + (k >= 0 ? ' sent again at ' : ' sent at ') + fmt(when) + ' UTC · reason: ' + st.why.toLowerCase() + (st.note ? ' · note attached' : '') + '. Reviewer 1 reviews it; nothing else changes meanwhile.' }); toStatus(); },
+      closeCh: () => this.closeSheet()
     };
   }
 }

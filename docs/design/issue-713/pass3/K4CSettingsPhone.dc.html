@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
@@ -92,10 +92,16 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
         </sc-if>
         <h3 style="margin: 4px 0 0 0; font-size: 16px">Billing</h3>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
+          <sc-if value="{{ noBill }}" hint-placeholder-val="{{ false }}">
+            <span style="color: #C4C4C4">Plan, invoice and payment details are visible to billing admins only. No amounts or dates are shown here.</span>
+            <a href="B21Phone.dc.html?scenario=denied" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Ask a billing admin</a>
+          </sc-if>
+          <sc-if value="{{ isOwner }}" hint-placeholder-val="{{ true }}">
           <span>Plan [TEST PLAN] · price [TEST PRICE]</span>
-          <span style="font-size: 14px; color: #C4C4C4">No payment method in this prototype. Renewal [RENEWAL DATE]. {{ billNote }}</span>
+          <span style="font-size: 14px; color: #C4C4C4">No payment method in this prototype. Renewal [RENEWAL DATE].</span>
           <a href="B21Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Plan status and invoices</a>
           <a href="K4CPlansDevPhone.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Change plan and limits</a>
+          </sc-if>
         </div>
         <h3 style="margin: 4px 0 0 0; font-size: 16px">API keys</h3>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
@@ -156,7 +162,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <div style="font-size: 14px; color: #C4C4C4">Limit 5 in this fixture; the real limit comes from the plan, [SEAT LIMIT]. Client viewers: seat use [NOT SET].</div>
         </div>
         <sc-if value="{{ notOwner }}" hint-placeholder-val="{{ false }}">
-          <p style="margin: 0; padding: 10px 12px; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px">Your role is Analyst. Only the Owner can invite, withdraw invites or change roles. You can see pending invites.</p>
+          <p style="margin: 0; padding: 10px 12px; background: #141414; border: 1px solid #3A3A3A; border-radius: 6px">Your role is Analyst. Only the Owner can invite, withdraw invites or change roles. You can see the invitations.</p>
         </sc-if>
         <sc-if value="{{ isOwner }}" hint-placeholder-val="{{ true }}">
           <div style="display: flex; flex-direction: column; gap: 6px">
@@ -175,7 +181,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             </sc-if>
           </div>
         </sc-if>
-        <h3 style="margin: 4px 0 0 0; font-size: 16px">Pending invites</h3>
+        <h3 style="margin: 4px 0 0 0; font-size: 16px">Invitations</h3>
         <sc-for list="{{ invites }}" as="i" hint-placeholder-count="1">
           <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
             <span style="overflow-wrap: anywhere">{{ i.text }}</span>
@@ -183,7 +189,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           </div>
         </sc-for>
         <sc-if value="{{ noInvites }}" hint-placeholder-val="{{ false }}">
-          <p style="margin: 0; color: #C4C4C4">No pending invites.</p>
+          <p style="margin: 0; color: #C4C4C4">No invitations.</p>
         </sc-if>
         <a href="I20Desk.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Members and access review on desktop</a>
       </section>
@@ -231,7 +237,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { sec: 'privacy', role: 'owner', people: {}, ...this.fresh(), n: 0, cqN: 12, drN: 7, offline: false, fail: false, invites: ['client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026'], wdInv: {} }; }
+  constructor(p) { super(p); this.state = { sec: 'privacy', role: 'owner', people: {}, ...this.fresh(), n: 0, cqN: 12, drN: 7, offline: false, fail: false, invites: ['INV-33 · client-021@example.invalid · Client viewer · sent 10 Dec · expires 17 Dec 2026', 'INV-31 · analyst-5@example.invalid · Analyst · expired 10 Dec 2026, not accepted'], wdInv: {} }; }
   // everything that belongs to the signed-in person and never shows to another; invites are facts of the organization
   fresh() { return { changes: [], full: {}, unlinked: {}, uconf: '', wconf: '', dl: {}, fiat: 'EUR', invEmail: 'analyst-5@example.invalid', invRole: 'Analyst', invMsg: '', invFg: '#C4C4C4', exp: 'idle', expTried: false, expAt: '', corr: '', corrMsg: '', corrLast: '', ack: false, del: '', delRef: '', delTried: false }; }
   // half-finished confirmations are dropped on a switch; the rest waits for the person to return
@@ -240,6 +246,24 @@ class Component extends DCLogic {
     if (k === st.role) return;
     Object.keys(this.fresh()).forEach(p => { mine[p] = st[p]; });
     this.setState({ role: k, people: { ...st.people, [st.role]: { ...mine, uconf: '', wconf: '', invMsg: '' } }, ...(st.people[k] || this.fresh()) });
+  }
+  componentDidMount() { this.keepFocus(); }
+  // a button that switches off or disappears when pressed hands keyboard focus to its result, never to the top of the page
+  keepFocus() {
+    document.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('button'); if (!b || document.activeElement !== b) return;
+      const box = b.closest('section') || document.getElementById('dc-root'), name = b.textContent;
+      setTimeout(() => {
+        const at = document.activeElement;
+        if (b.isConnected ? !b.disabled : at && at !== document.body) return;
+        const same = b.isConnected ? null : [...document.querySelectorAll('#dc-root button:not([disabled])')].find(x => x.textContent === name);
+        if (same) { same.focus(); return; }
+        const here = box.isConnected ? box : document.getElementById('dc-root');
+        const said = [...here.querySelectorAll('[role=status],[role=alert]')].filter(x => x.textContent.trim());
+        const to = (b.isConnected && said.find(x => b.compareDocumentPosition(x) & 4)) || said[0] || here.querySelector('h1,h2,h3');
+        if (to) { to.tabIndex = -1; to.focus(); }
+      }, 0);
+    }, true);
   }
   renderVals() {
     const st = this.state, W = '#FDE68A';
@@ -267,7 +291,7 @@ class Component extends DCLogic {
     const WAL = [['w1', '0x00000000000000000000000000000000000c0017', 'Ethereum · watch only · in proposed coverage (Aave V3 Core)', '#A3A3A3'], ['w2', '0x00000000000000000000000000000000000b0003', 'Base · watch only · unsupported in research mode, kept and listed, not scored', W]];
     const wallets = WAL.filter(w => !st.unlinked[w[0]] || waits(w[0])).map(([k, a, note0, nfg0]) => { const conf = st.uconf === k, q = waits(k), nfg = q ? W : nfg0, note = note0 + (q ? ' · unlink queued on this device, still linked until you sync' : ''); return { addr: st.full[k] ? a : a.slice(0, 6) + '…' + a.slice(-6), note, nfg, exp: st.full[k] ? 'true' : 'false', fullLabel: st.full[k] ? 'Show short value' : 'Show full value', toggle: () => this.setState({ full: { ...st.full, [k]: !st.full[k] } }), noEdit: q || (!owner && role !== 'member'), ubd: conf ? '#FACC15' : '#3A3A3A', uLabel: q ? 'Unlink queued' : (conf ? 'Confirm unlink' : 'Unlink'), unlink: () => { if (!conf) { this.setState({ uconf: k }); return; } change('Unlink ' + a.slice(0, 6) + '…' + a.slice(-6), k, { unlinked: { ...st.unlinked, [k]: true }, uconf: '' }, focus('lwK')); } }; });
     // receipts
-    const RC = [['CR-201', 'Storage', 'Watchlists, reports and preferences stored on DeFi Scoring servers for your account.', 'Granted 2 Dec 2026 · recipient DeFi Scoring · until you withdraw or delete the account'], ['CR-202', 'Assisted analysis', 'Book aggregates for Book North sent to the research assistant to explain figures. No credit or trading decisions.', 'Granted 3 Dec 2026 · recipient assistant service · expires 3 Mar 2027'], ['CR-203', 'Connected app', 'Grant G-07: an external AI client reads ratings for the C-017 aggregate, read only.', 'Granted 9 Dec 2026 · withdrawn 15 Dec 12:06:00 UTC by the owner'], ['CR-204', 'Sharing', 'Secure link LK-118-2: R-118 d2 to Client contact 1.', 'Granted 15 Dec 12:05:00 UTC · expires 22 Dec 2026 12:00 UTC']];
+    const RC = [['CR-201', 'Storage', 'Watchlists, reports and preferences stored on DeFi Scoring servers for your account.', 'Granted 2 Dec 2026 · recipient DeFi Scoring · until you withdraw or delete the account'], ['CR-202', 'Assisted analysis', 'Book aggregates for Book North sent to the research assistant to explain figures. No credit or trading decisions.', 'Granted 3 Dec 2026 · recipient assistant service · expires 3 Mar 2027'], ['CR-203', 'Connected app', 'Grant G-07: an external AI client reads public ratings, the C-017 aggregate, scenario runs on P-01 and the evidence they cite, read only.', 'Granted 9 Dec 2026 · withdrawn 15 Dec 12:06:00 UTC by the owner'], ['CR-204', 'Sharing', 'Secure link LK-118-2: R-118 d2 to Client contact 1.', 'Granted 15 Dec 12:05:00 UTC · expires 22 Dec 2026 12:00 UTC']];
     const pre = { 'CR-203': '12:06:00 UTC' };
     const receipts = [];
     // a grant for the organization that somebody else withdrew has ended for everyone; who did it, when, and their receipt stay theirs
@@ -285,13 +309,13 @@ class Component extends DCLogic {
     const conv = (n) => st.fiat === 'USD' ? 'Same in USD' : (fx[0] ? st.fiat + ' ' + fmt(n * fx[0]) : st.fiat + ' Unavailable · shown in USD');
     const fxRows = [['Collateral', 'USD 12,500.00', conv(12500), !fx[0]], ['Debt', 'USD 8,000.00', conv(8000), !fx[0]], ['Health factor', '1.25', '1.25 · a ratio, never converted', false]].map(([k, usd, c, warn]) => ({ k, usd, conv: c, fg: warn ? W : '#C4C4C4' }));
     // invites
-    const activeSeat = 5 + st.invites.filter((i, ix) => i.indexOf('Client viewer') < 0 && !st.wdInv[ix]).length;
-    const invites = st.invites.map((text, ix) => ({ text: text + (st.wdInv[ix] ? ' · withdrawn ' + st.wdInv[ix] : ''), off: !owner || !!st.wdInv[ix], label: st.wdInv[ix] ? 'Withdrawn' : (owner ? 'Withdraw invite' : 'Only the Owner can withdraw'), withdraw: () => { if (st.offline) { this.setState({ invMsg: 'Not withdrawn: this needs a connection. The invite is still valid and nothing was queued.', invFg: W }); return; } if (owner && !st.wdInv[ix]) this.setState({ n: n1, wdInv: { ...st.wdInv, [ix]: t + ' UTC' } }); } })).filter(() => true);
+    const activeSeat = 5 + st.invites.filter((i, ix) => i.indexOf('Client viewer') < 0 && i.indexOf('· expired') < 0 && !st.wdInv[ix]).length;
+    const invites = st.invites.map((text, ix) => ({ text: text + (st.wdInv[ix] ? ' · withdrawn ' + st.wdInv[ix] : ''), off: !owner || !!st.wdInv[ix] || text.indexOf('· expired') > 0, label: st.wdInv[ix] ? 'Withdrawn' : text.indexOf('· expired') > 0 ? 'Expired' : (owner ? 'Withdraw invite' : 'Only the Owner can withdraw'), withdraw: () => { if (st.offline) { this.setState({ invMsg: 'Not withdrawn: this needs a connection. The invite is still valid and nothing was queued.', invFg: W }); return; } if (owner && !st.wdInv[ix]) this.setState({ n: n1, wdInv: { ...st.wdInv, [ix]: t + ' UTC' } }); } })).filter(() => true);
     const invite = () => {
       if (st.offline) { this.setState({ invMsg: 'Not sent: invites need a connection. Nothing was queued.', invFg: W }); return; }
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.invEmail)) { this.setState({ invMsg: 'Enter a complete address. Nothing was sent.', invFg: W }); return; }
       if (st.invRole !== 'Client viewer' && activeSeat >= 5) { this.setState({ invMsg: 'Not sent: 5 of 5 seats are in use. Revoke a member or change the plan first. A client viewer invite is still possible.', invFg: W }); return; }
-      this.setState({ n: n1, invMsg: 'Invite recorded for ' + st.invEmail + ' as ' + st.invRole + ' at ' + t + ' UTC. It expires after [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat([st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
+      this.setState({ n: n1, invMsg: 'Invite recorded for ' + st.invEmail + ' as ' + st.invRole + ' at ' + t + ' UTC. It expires after [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat(['INV-' + (32 + st.invites.length) + ' · ' + st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
     };
     // data
     const exp = st.exp;
@@ -312,7 +336,7 @@ class Component extends DCLogic {
       canSync: !st.offline && queued > 0, syncLabel: 'Sync ' + queued + ' now', syncNow: () => this.setState({ n: n1, changes: st.changes.map(c => c.kind !== 'queued' ? c : endedElsewhere(c.ref) ? { ...c, kind: 'synced', t, ref: '', what: c.what + ' · not needed, the grant had already ended' } : { ...c, kind: 'synced', t }) }),
       secTitle: cur[2], badge: cur[3], badgeFg: cur[4] ? '#A855F7' : '#C4C4C4', badgeLine: cur[4] ? 'dashed' : 'solid',
       hidden, failed, failText, retry: () => this.setState({ fail: false }),
-      sWallets: show('wallets'), wallets, noWallets: wallets.length === 0, billNote: owner ? '' : 'Only the Owner changes the plan.',
+      sWallets: show('wallets'), wallets, noWallets: wallets.length === 0, noBill: !owner,
       sPrivacy: show('privacy'), receipts,
       sFx: show('fx'), onFiat: (e) => change('Currency set to ' + e.target.value, 'fiat', { fiat: e.target.value }), fUSD: st.fiat === 'USD', fEUR: st.fiat === 'EUR', fGBP: st.fiat === 'GBP', fCHF: st.fiat === 'CHF',
       fxLine: fx[1], fxFg: fx[2] ? '#E5E5E5' : W, fxBd: fx[2] ? '#3A3A3A' : '#6B5A0A', fxBg: fx[2] ? '#141414' : '#1C1A0C', fxRows,

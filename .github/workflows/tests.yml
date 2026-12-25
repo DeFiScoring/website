@@ -407,6 +407,9 @@ jobs:
       - name: "#713 prototype: way back, empty, failure and recovery states (browser, #713)"
         run: node test/prototype-713-states.cjs
 
+      - name: "#713 prototype: keyboard focus, links, print and export files (browser, #713)"
+        run: node test/prototype-713-focus.cjs
+
       - name: Design P26 methodology and recovery boards (browser, #741)
         run: node test/prototype-713-t26.cjs
 

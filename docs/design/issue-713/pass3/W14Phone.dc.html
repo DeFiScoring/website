@@ -69,7 +69,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
     <sc-if value="{{ isHistory }}" hint-placeholder-val="{{ true }}">
       <div style="display: flex; align-items: center; gap: 8px">
         <label for="flt" style="flex: none; font-size: 14px; color: #C4C4C4">Show</label>
-        <select id="flt" onChange="{{ onFilter }}" style="flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 8px">
+        <select id="flt" value="{{ filter }}" onChange="{{ onFilter }}" style="flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 16px; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 8px">
           <option value="all">All events</option>
           <option value="loans">Borrowing and repayments</option>
           <option value="liq">Liquidations</option>
@@ -173,11 +173,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
         <h2 id="cmp" style="margin: 0; font-size: 16px">Missing observation versus a real zero</h2>
         <p style="margin: 0; font-size: 14px; color: #A3A3A3">Worked example, not a current score: Governance pillar, all other pillars as observed at 12:00:00 UTC.</p>
         <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
-          <li style="border-top: 1px solid #262626; padding-top: 8px"><strong>Observed at 12:00:00</strong> · 3 votes · sub-score 55<div style="color: #C4C4C4">Wallet credit 629 · Fair</div></li>
-          <li style="border-top: 1px solid #262626; padding-top: 8px"><strong>Real zero</strong> · source answered 0 votes · sub-score 30<div style="color: #C4C4C4">Wallet credit 615 · Fair · an observed, weaker signal</div></li>
-          <li style="border-top: 1px solid #262626; padding-top: 8px"><strong>Missing</strong> · source did not answer<div style="color: #FACC15">Strict: no score · Insufficient coverage</div><div style="color: #C4C4C4">Legacy fills a neutral 50: 626 · 90% live data</div></li>
+          <li style="border-top: 1px solid #262626; padding-top: 8px"><strong>Observed at 12:00:00</strong> · 3 votes · sub-score 55<div style="color: #C4C4C4">Wallet credit 565 · Poor</div></li>
+          <li style="border-top: 1px solid #262626; padding-top: 8px"><strong>Real zero</strong> · source answered 0 votes · sub-score 30<div style="color: #C4C4C4">Wallet credit 551 · Poor · an observed, weaker signal</div></li>
+          <li style="border-top: 1px solid #262626; padding-top: 8px"><strong>Missing</strong> · source did not answer<div style="color: #FACC15">Strict: no score · Insufficient coverage</div><div style="color: #C4C4C4">Legacy fills a neutral 50: 562 · 90% live data</div></li>
         </ul>
-        <p style="margin: 0; color: #C4C4C4">A neutral 50 sits 20 points above a real zero on a 10% pillar: 11 points on the 300–850 scale. Wallet credit and protocol safety (0–100) stay separate; no new composite is made.</p>
+        <p style="margin: 0; color: #C4C4C4">A neutral 50 sits 20 points above a real zero on a 10% pillar: 11 points on the 300–850 scale. Every score here includes −50 because P-01 is over 80% of the wallet. Wallet credit and protocol safety (0–100) stay separate; no new composite is made.</p>
       </section>
     </sc-if>
 
@@ -253,7 +253,11 @@ class Component extends DCLogic {
     if (sc === 'partial') ev.splice(10, 0, ['tg', 'age', '2 Jun – 10 Jun 2025', 'History gap · not indexed', 'Blocks 19,960,800–20,018,399 · 8 days', 'Gap', 'warn', ['Transfers, repayments or liquidations in this range are unknown, not absent.', 'Collateral and debt match before and after the gap; we still do not infer what happened inside it.', 'Repayment and liquidation counts are lower bounds.']]);
     if (sc === 'stale') ev[0] = ['t1', 'loans', '15 Dec 2026 · 12:00:00', 'P-01 health factor 1.25 · not current', 'Block 24,000,000 · EX-104 · dated record', 'Stale', 'warn', ['No observation newer than 12:00:00 UTC by 12:02:00, past the 120-second limit. Live views hide this value; it stays here with its time.']];
     if (sc === 'recovered') ev.unshift(['t0', 'loans', '15 Dec 2026 · 12:02:24', 'P-01 health factor 1.25', 'Aave V3 Core · block 24,000,012 · observed 12:02:42', 'Observed · provisional', 'ok', ['A newer observation; the P-01 health factor is live again. The price of its debt asset, sUSD-B, is dated 12:00:00 UTC and was not re-read. Portfolio Health was not re-read, so the wallet credit score stays withheld.']]);
-    let hist = ev.filter(e => st.filter === 'all' || e[1] === st.filter).map(e => mk(e[0], e[2], e[3], e[4], e[5], e[6], e[7]));
+    const entries = ev.length, gapN = sc === 'partial' ? 1 : 0; // W-1's own timeline, for the scan result
+    const gapHere = sc === 'partial' && st.filter !== 'gov'; // votes are offchain, so a block gap cannot hide one
+    const vis = ev.filter(e => st.filter === 'all' || e[1] === st.filter || (e[0] === 'tg' && gapHere));
+    const shownN = vis.filter(e => e[0] !== 'tg').length, hasHist = !['empty', 'failed', 'base'].includes(sc);
+    let hist = vis.map(e => mk(e[0], e[2], e[3], e[4], e[5], e[6], e[7]));
     if (sc === 'empty') hist = [mk('e1', 'Ethereum', 'No history found for 0x0000…0e11', 'Observed empty result · read 12:01:00 UTC', 'Observed · none', 'ok', ['No transactions, transfers, positions or votes were found. That is an answer, not a failure.'])];
     if (sc === 'failed') hist = [mk('f1', 'Ethereum', 'History unavailable', 'Source did not respond at 12:01:00 UTC', 'Unavailable', 'warn', ['No events are shown, and none are counted as zero.'])];
     if (sc === 'base') hist = [mk('b1', 'Base', 'W-3 history not read', 'Base is unsupported in research mode', 'Unsupported', 'uns', ['P-03 stays listed and is excluded from computed totals.'])];
@@ -263,24 +267,24 @@ class Component extends DCLogic {
     const lrLast = sc === 'recovered' ? '12:02:24 UTC · block 24,000,012' : '12:00:00 UTC · block 24,000,000 · EX-104';
     let pil = [
       ['lr', 'Weight 35%', 'Loan Reliability · 40', 'Last observation ' + lrLast, 'Observed · provisional', 'ok', ['Lowest health factor 1.25 (P-01) sits in the 1.25–1.50 band: sub-score 40.' + (sc === 'recovered' ? ' Its debt price is dated 12:00:00 UTC.' : '')]],
-      ['ph', 'Weight 25%', 'Portfolio Health · 80', 'Last observation 12:00:00 UTC · block 24,000,000', 'Observed', 'ok', ['USD 17,024.46 on 1 chain; top position 73% (P-01, supplied sSTK-A): diversity 65, size 95, chain bonus 0.']],
+      ['ph', 'Weight 25%', 'Portfolio Health · 70', 'Last observation 12:00:00 UTC · block 24,000,000', 'Observed', 'ok', ['W-1 only: P-01 USD 12,500 + 1,700.00 sUSD-B = USD 14,200 on 1 chain; top position 88.0% (P-01, supplied sSTK-A): diversity 45, size 95, chain bonus 0.', 'The DX-1 position has no USD value and is left out. Book North\'s USD 17,024.46 covers other wallets and is not used.']],
       ['lp', 'Weight 15%', 'Liquidity Provision · 50', 'Last observation 11:50:00 UTC · block 23,999,950', 'Estimated · count', 'est', ['1 live DX-1 position counted. Its USD value could not be read, so the count band applies.']],
       ['ag', 'Weight 15%', 'Account Age · 85', 'Last observation 11:45:00 UTC · block 23,999,925', 'Observed', 'ok', ['1,017 days since the first observed transaction (3 Mar 2024). Ethereum only, a lower bound.']],
       ['gv', 'Weight 10%', 'Governance · 55', 'Last observation 11:40:00 UTC · GV-1', 'Observed', 'ok', ['3 votes in 2 synthetic DAOs: band 1–4 votes, sub-score 55.']]
     ];
     if (sc === 'missing') pil[4] = legacy ? ['gv', 'Weight 10%', 'Governance · 50, neutral fill', 'No answer from GV-1 since 11:20:00 UTC', 'Estimated · neutral', 'est', ['The existing route fills a missing pillar with 50 and names it estimated. Strict mode does not.']] : ['gv', 'Weight 10%', 'Governance · unavailable', 'No answer from GV-1 since 11:20:00 UTC', 'Unavailable', 'warn', ['Not replaced by a neutral 50. The composite is withheld instead.']];
-    if (sc === 'stale') { pil[0] = ['lr', 'Weight 35%', 'Loan Reliability · 40 at 12:00:00', 'Older than the 120-second limit at 12:02:00', 'Stale', 'warn', ['Shown with its time only; not used for a current score.']]; pil[1] = ['ph', 'Weight 25%', 'Portfolio Health · 80 at 12:00:00', 'Block 24,000,000 · nothing newer', 'Stale', 'warn', []]; }
-    if (sc === 'recovered') pil[1] = ['ph', 'Weight 25%', 'Portfolio Health · 80 at 12:00:00', 'Block 24,000,000 · not re-read by 12:02:42', 'Stale', 'warn', ['Shown with its time only; not used for a current score.']];
+    if (sc === 'stale') { pil[0] = ['lr', 'Weight 35%', 'Loan Reliability · 40 at 12:00:00', 'Older than the 120-second limit at 12:02:00', 'Stale', 'warn', ['Shown with its time only; not used for a current score.']]; pil[1] = ['ph', 'Weight 25%', 'Portfolio Health · 70 at 12:00:00', 'Block 24,000,000 · nothing newer', 'Stale', 'warn', []]; }
+    if (sc === 'recovered') pil[1] = ['ph', 'Weight 25%', 'Portfolio Health · 70 at 12:00:00', 'Block 24,000,000 · not re-read by 12:02:42', 'Stale', 'warn', ['Shown with its time only; not used for a current score.']];
     const N = ['Loan Reliability', 'Portfolio Health', 'Liquidity Provision', 'Account Age', 'Governance'], W = ['35%', '25%', '15%', '15%', '10%'];
     if (sc === 'empty') pil = N.map((n, i) => [pil[i][0], 'Weight ' + W[i], n + ' · nothing found', 'Read 12:01:00 UTC · Ethereum', 'Observed · none', 'ok', []]);
     if (sc === 'failed') pil = N.map((n, i) => [pil[i][0], 'Weight ' + W[i], n + ' · unavailable', 'Source did not respond at 12:01:00 UTC', 'Unavailable', 'warn', []]);
     if (sc === 'base') pil = N.map((n, i) => [pil[i][0], 'Weight ' + W[i], n + ' · not read', 'Base is unsupported in research mode', 'Unsupported', 'uns', []]);
     const pills = pil.map(p => mk(p[0], p[1], p[2], p[3], p[4], p[5], p[6]));
     const C = {
-      std: ['629', 'Fair · observed, provisional', 'All five pillars observed; Liquidity Provision is counted, not valued. Block 24,000,000 is not final yet.'],
-      missing: legacy ? ['626', 'Fair · Score based on 90% live data', 'What the existing route would show: Governance filled with a neutral 50. Strict mode publishes no number here.'] : ['Insufficient coverage', 'No wallet credit score', 'Governance (10%) is unavailable since 11:20:00 UTC. A missing pillar is never scored as 50.'],
-      stale: ['Withheld', 'Stale at 12:02:00 · no newer observation', 'Last observed: 629 at 12:00:00 UTC, kept as dated history. It is not shown on badges or charts.'],
-      recovered: ['Withheld', 'Portfolio Health not re-read since 12:00:00', 'Only the P-01 health factor was re-read, at block 24,000,012. Portfolio Health is past the 120-second limit, so no current score is published. Last observed: 629 at 12:00:00 UTC, kept as dated history.'],
+      std: ['565', 'Poor · observed, provisional', 'All five pillars observed; Liquidity Provision is counted, not valued. Includes −50 because one position, P-01, is 88.0% of the wallet. Block 24,000,000 is not final yet.'],
+      missing: legacy ? ['562', 'Poor · Score based on 90% live data', 'What the existing route would show: Governance filled with a neutral 50, and −50 because P-01 is 88.0% of the wallet. Strict mode publishes no number here.'] : ['Insufficient coverage', 'No wallet credit score', 'Governance (10%) is unavailable since 11:20:00 UTC. A missing pillar is never scored as 50.'],
+      stale: ['Withheld', 'Stale at 12:02:00 · no newer observation', 'Last observed: 565 at 12:00:00 UTC, kept as dated history. It is not shown on badges or charts.'],
+      recovered: ['Withheld', 'Portfolio Health not re-read since 12:00:00', 'Only the P-01 health factor was re-read, at block 24,000,012. Portfolio Health is past the 120-second limit, so no current score is published. Last observed: 565 at 12:00:00 UTC, kept as dated history.'],
       empty: ['Not scored', 'No onchain history (observed)', 'A thin file is unscorable, not poor. Nothing is written to score history.'],
       failed: ['Not scored', 'Sources did not respond', 'Scoring on zero real signals would grade our infrastructure, not the wallet.'],
       base: ['Not scored', 'Base is unsupported in research mode', 'P-03 stays listed and excluded; it is not counted as zero.']
@@ -292,7 +296,7 @@ class Component extends DCLogic {
       ['a2', 'sUSD-B', 'Aave V3 Core pool', 'a11e', '0.00 left', 'Used up · 0', 'fin', 'Granted 1,000.00 on 2 Dec 2026 · used the same day', '0.00 remaining of 1,000.00: a real zero, the allowance was used up by the repayment.', 'Lending pool · registry label', false],
       ['a3', 'sUSD-B', 'DX-1 router', 'd01', 'Unlimited', 'Unlimited', 'warn', 'Granted 5 May 2025 · last used 14 Aug 2025', 'Unlimited (the maximum value).', 'Synthetic DEX router · registry label · upgradeable proxy', true],
       ['a4', 'STK-1', 'Unlabelled contract', 'beef', '250.0000 STK-1', 'Active · unused', 'ok', 'Granted 20 Sep 2025 · never used', '250.0000 STK-1, never used.', 'No label · deployed 19 Sep 2025 · source not matched in this prototype', true],
-      ['a5', 'sUSD-B', 'BRG-1 gateway', 'b01', '0 · revoked', 'Revoked', 'fin', 'Revoked by this wallet 30 Nov 2026 · block 23,892,000', '0 after revocation; it was unlimited before.', 'Synthetic bridge gateway · registry label', false],
+      ['a5', 'sUSD-B', 'BRG-1 gateway', 'b01', '0 · revoked', 'Revoked', 'fin', 'Last used 12 Nov 2026 · revoked by this wallet 30 Nov 2026 · block 23,892,000', '0 after revocation; it was unlimited before.', 'Synthetic bridge gateway · registry label', false],
       ['a6', 'rTK-9 · rebasing', 'DX-1 router', 'd01', 'Unavailable', 'Unsupported token', 'warn', 'Allowance cannot be read reliably for this token', 'Unavailable. rTK-9 rebases, so its allowance cannot be read reliably. It is not shown as 0 or as unlimited.', 'Synthetic DEX router · registry label', false]
     ];
     const byTok = st.group === 'token';
@@ -313,7 +317,7 @@ class Component extends DCLogic {
     const wal = [
       mk('w1', 'Linked · Ethereum', 'Main borrowing · W-1', A('c0017'), 'Owner confirmed', 'ok', ['Ownership confirmed on 4 Nov 2026 by a signed message (simulated record). Counts as 1 linked wallet.', 'Label "Main borrowing" is private to you.']),
       mk('w2', 'Watched · Ethereum', 'Book North P-02 · W-2', A('c0018'), 'Watch only', 'fin', ['Watching a public address needs no proof of ownership.', 'P-02 oracle price missing since 11:58:00 UTC: its health factor is unavailable, not zero.']),
-      mk('w3', 'Watched · Base', 'Base experiment · W-3', A('c0019'), 'Unsupported chain', 'uns', ['Base is unsupported in research mode. P-03 is listed and excluded, never counted as zero.', 'Ownership not confirmed: proof needs a wallet signature.'], Object.assign({ hasAct: true, act: 'Confirm ownership · not available here', actWhy: 'This prototype never asks for a signature.' }, deniedNote))
+      mk('w3', 'Watched · Base', 'Base experiment · W-3', A('b0003'), 'Unsupported chain', 'uns', ['Base is unsupported in research mode. P-03 is listed and excluded, never counted as zero.', 'Ownership not confirmed: proof needs a wallet signature.'], Object.assign({ hasAct: true, act: 'Confirm ownership · not available here', actWhy: 'This prototype never asks for a signature.' }, deniedNote))
     ];
 
     let scanMsg = st.note === 'again' ? 'Ready for another address. W-1 is unchanged.' : '', scanTone = 'n', linked = false;
@@ -323,9 +327,9 @@ class Component extends DCLogic {
       else if (sc === 'failed') { scanMsg = 'The Ethereum source did not respond. Nothing is shown as zero. Retry when ready.'; scanTone = 'w'; }
       else if (/^0x[0-9a-fA-F]{40}$/.test(v)) {
         const l = v.toLowerCase();
-        if (l.endsWith('c0017')) { linked = true; scanMsg = 'W-1 · 16 events and 6 allowances on Ethereum. ' + (sc === 'stale' ? 'P-01 health factor withheld: nothing newer than 12:00:00 UTC.' : 'P-01 health factor 1.25 (observed, provisional).') + ' Already linked. No second link was created.'; }
+        if (l.endsWith('c0017')) { linked = true; scanMsg = 'W-1 · ' + (gapN ? 'at least ' : '') + (entries - gapN) + ' timeline entries' + (gapN ? ', plus 1 gap that is not indexed,' : sc === 'missing' ? ', governance votes unknown,' : '') + ' and 6 allowances on Ethereum' + (old ? ' (allowances dated 12:00:00 UTC)' : '') + '. ' + (sc === 'stale' ? 'P-01 health factor withheld: nothing newer than 12:00:00 UTC.' : 'P-01 health factor 1.25 (observed, provisional).') + ' Already linked. No second link was created.'; }
         else if (l.endsWith('c0018')) { scanMsg = 'W-2 · P-02 health factor unavailable: oracle price missing since 11:58:00 UTC.'; scanTone = 'w'; }
-        else if (l.endsWith('c0019')) scanMsg = 'No Ethereum activity. This address is used on Base, which is unsupported in research mode.';
+        else if (l.endsWith('b0003')) scanMsg = 'No Ethereum activity. This address is used on Base, which is unsupported in research mode.';
         else scanMsg = 'No Ethereum history found for this address (observed). Not scored, and not a zero score.';
       } else if (/^(bc1|[13]|T)[A-Za-z0-9]{20,}$/.test(v)) { scanMsg = 'This looks like a non-Ethereum address. Other chains are unsupported in research mode.'; scanTone = 'w'; }
       else { scanMsg = 'Not a valid Ethereum address: expected 0x followed by 40 hexadecimal characters.'; scanTone = 'w'; }
@@ -342,14 +346,14 @@ class Component extends DCLogic {
       banner: B[0], bnIcon: ic[B[2]], bnBg: warnB ? '#1C1A0C' : '#141414', bnBd: warnB ? '#6B5A0A' : '#333333', bnFg: warnB ? '#FDE68A' : '#E5E5E5',
       canRetry: sc === 'failed', count, retry: () => this.setState({ sc: 4, scan: null, note: '' }, () => this.focusId('bn')),
       isHistory: st.tab === 'history', isScore: st.tab === 'score', isAllow: st.tab === 'allow', isWallets: st.tab === 'wallets',
-      onFilter: (e) => this.setState({ filter: e.target.value, open: '' }),
-      histNote: 'Ethereum only · read-only · ' + hist.length + (hist.length === 1 ? ' entry' : ' entries') + ' shown, newest first. Open an entry for its evidence.',
+      filter: st.filter, onFilter: (e) => this.setState({ filter: e.target.value, open: '' }),
+      histNote: !hasHist ? (sc === 'empty' ? 'Ethereum only · read-only · no events found (observed).' : 'Read-only · no events read, so none are counted. This is not zero.') : 'Ethereum only · read-only · ' + (gapHere ? 'at least ' : '') + shownN + (shownN === 1 ? ' entry' : ' entries') + (gapHere ? ', plus 1 gap that is not indexed' : ' shown') + ', newest first. Open an entry for its evidence.' + (st.filter === 'all' || st.filter === 'xfer' ? ' The timeline is a selection. It leaves out two allowance uses, DX-1 on 14 Aug 2025 and BRG-1 on 12 Nov 2026: see the allowance review.' : ''),
       modes: [['strict', 'Strict'], ['legacy', 'Legacy']].map(([k, label]) => { const on = st.mode === k; return { label: label + (k === 'strict' ? ' · proposed' : ' · existing'), pick: () => this.setState({ mode: k }), on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : (k === 'strict' ? '#A855F7' : '#3A3A3A'), bs: k === 'strict' && !on ? 'dashed' : 'solid' }; }),
       modeNote: sc === 'missing' ? (legacy ? 'Showing the existing legacy behaviour.' : 'Showing the proposed strict rule.') : ['empty', 'failed', 'base', 'stale', 'recovered'].includes(sc) ? 'Both modes withhold a current score here.' : 'Both modes give the same number here: no pillar is unavailable. Pick Missing observation to see them differ.', cMain: c[0], cSub: c[1], cNote: c[2], cFg: cw ? '#FACC15' : '#F5F5F5', cBd: cw ? '#6B5A0A' : '#333333',
       groups: [['token', 'By token'], ['spender', 'By spender']].map(([k, label]) => Object.assign({ label, pick: () => this.setState({ group: k, open: '' }) }, chip(st.group === k))),
-      allowNote: old ? 'As of block 24,000,000 (12:00:00 UTC). Amounts may have changed since; ' + (sc === 'stale' ? 'nothing newer has been observed.' : 'they were not re-read.') : 'Read at block 24,000,000. Nothing here can sign, revoke or move funds.',
+      allowNote: (old ? 'As of block 24,000,000 (12:00:00 UTC). Amounts may have changed since; ' + (sc === 'stale' ? 'nothing newer has been observed.' : 'they were not re-read.') : 'Read at block 24,000,000. Nothing here can sign, revoke or move funds.') + (hasHist ? ' Last-used dates come from the allowance read; the History tab does not list every use.' : ''),
       exportCsv: () => this.setState({ csv: true }), csv: st.csv, csvMsg: ['empty', 'failed', 'base'].includes(sc) ? 'Nothing to export: no allowances were read for this address.' : 'allowances-W-1.csv prepared on this device (simulated). Nothing was uploaded or signed.', showFullBtn: st.tab !== 'score',
-      addr: st.addr, onAddr: (e) => this.setState({ addr: e.target.value }), doScan: () => this.setState({ scan: st.addr, note: '' }),
+      addr: st.addr, onAddr: (e) => this.setState({ addr: e.target.value, scan: null, note: '' }), doScan: () => this.setState({ scan: st.addr, note: '' }),
       tryNew: () => this.setState({ addr: '0x0000000000000000000000000000000000000e11', scan: null, note: '' }),
       tryLinked: () => this.setState({ addr: '0x00000000000000000000000000000000000c0017', scan: null, note: '' }),
       tryOther: () => this.setState({ addr: 'bc1qsyntheticresearchfixture0000000000000', scan: null, note: '' }),

@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,p:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 .t{border-collapse:separate;border-spacing:0;overflow:clip}
 .t th,.t td{border-bottom:1px solid #222;padding:7px 10px;vertical-align:top;text-align:left}
 .t tbody tr:last-child th,.t tbody tr:last-child td{border-bottom:0}
@@ -84,9 +84,9 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
     </sc-if>
 
     <sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
-      <sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}">
-        <p role="status" style="margin: 0; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 14px">{{ msg }}</p>
-      </sc-if>
+      <div style="display: contents"><sc-if value="{{ hasMsg }}" hint-placeholder-val="{{ false }}">
+        <p id="msg" tabindex="-1" role="status" style="margin: 0; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 14px">{{ msg }}</p>
+      </sc-if></div>
 
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <section aria-labelledby="stp" style="flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
@@ -127,8 +127,16 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
             <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
               <button type="button" onClick="{{ primary }}" disabled="{{ primaryOff }}" style="min-height: 48px; font: inherit; font-weight: 600; border: 0; border-radius: 6px; padding: 0 18px; cursor: pointer; background: {{ pBg }}; color: {{ pFg }}">{{ pLabel }}</button>
               <sc-if value="{{ canDecline }}" hint-placeholder-val="{{ false }}">
-                <button type="button" onClick="{{ decline }}" style="min-height: 48px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 16px; cursor: pointer">Decline</button>
+                <button id="dcb" type="button" onClick="{{ decline }}" aria-expanded="{{ dcOn }}" style="min-height: 48px; font: inherit; background: transparent; color: #E5E5E5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 16px; cursor: pointer">Decline</button>
               </sc-if>
+            </div>
+          </sc-if>
+          <sc-if value="{{ dcOpen }}" hint-placeholder-val="{{ false }}">
+            <div style="border: 1px solid #3A3A3A; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
+              <label for="dcr" style="font-size: 14px; color: #C4C4C4">Reason for declining</label>
+              <input id="dcr" type="text" maxlength="160" value="{{ dcWhy }}" onChange="{{ onDcWhy }}" aria-describedby="dch" style="min-height: 44px; width: 100%; box-sizing: border-box; font: inherit; background: #111111; color: #F5F5F5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 10px">
+              <p id="dch" style="margin: 0; font-size: 14px; color: #A3A3A3">Required. Operator 2 sees it, and it stays in the log.</p>
+              <button type="button" onClick="{{ sendDecline }}" disabled="{{ dcOff }}" style="align-self: flex-start; min-height: 44px; font: inherit; background: {{ dcBg }}; color: {{ dcFg }}; border: 1px solid #3A3A3A; border-radius: 6px; padding: 0 16px; cursor: pointer">Send decline</button>
             </div>
           </sc-if>
           <p style="margin: 0; color: #C4C4C4">{{ actNote }}</p>
@@ -166,10 +174,10 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
           <thead><tr><th scope="col" style="width: 24%; color: #A3A3A3">State</th><th scope="col" style="width: 42%; color: #A3A3A3">What people see</th><th scope="col" style="width: 34%; color: #A3A3A3">Way forward</th></tr></thead>
           <tbody>
             <tr><th scope="row" style="font-weight: 500">Waiting for a second person</th><td>Requester sees it pending and cannot approve</td><td>Reviewer 1 approves or declines</td></tr>
-            <tr><th scope="row" style="font-weight: 500">Declined</th><td>Step returns to not requested, logged</td><td>Request again with a reason</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Declined</th><td>Step returns to not requested; the reviewer’s reason is shown to the requester and logged</td><td>Fix what the reason names, then request again</td></tr>
             <tr><th scope="row" style="font-weight: 500">Invalid range</th><td>Inline error naming the rule; request is off</td><td>Fix the first or last block</td></tr>
             <tr><th scope="row" style="font-weight: 500">Partial replay</th><td>Remaining blocks stay missing and named</td><td>Replay the remainder</td></tr>
-            <tr><th scope="row" style="font-weight: 500">Checksum mismatch</th><td>Replayed blocks discarded, never published</td><td>Replay again, or keep frozen</td></tr>
+            <tr><th scope="row" style="font-weight: 500">Checksum mismatch</th><td>Both digests and the first differing block; replayed blocks discarded, never published</td><td>Replay again, or keep frozen</td></tr>
             <tr><th scope="row" style="font-weight: 500">Rolled back</th><td>Back to frozen; stages cleared</td><td>Start stage A again</td></tr>
             <tr><th scope="row" style="font-weight: 500">Auditor</th><td>Everything visible, no buttons</td><td>Ask the incident lead</td></tr>
             <tr><th scope="row" style="font-weight: 500">No operator role</th><td>Not found, with no title, network, block range or link to the console</td><td>Journey hub</td></tr>
@@ -188,9 +196,9 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300},"mode":{"editor":"enum","options":["incident","rehearsal"],"default":"incident","label":"Flow"},"role":{"editor":"enum","options":["operator","reviewer","auditor","none"],"default":"operator","label":"View as"},"progress":{"editor":"enum","options":["start","frozen","staged","closed"],"default":"frozen","label":"Start at"}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2300},"mode":{"editor":"enum","options":["incident","rehearsal"],"default":"incident","label":"Flow"},"role":{"editor":"enum","options":["operator","reviewer","auditor","none"],"default":"operator","label":"View as"},"progress":{"editor":"enum","options":["start","opened","frozen","staged","restored","closed"],"default":"frozen","label":"Start at"}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { mode: null, role: null, runs: {}, outcome: 'match', view: null, msg: '', rFrom: null, rTo: null }; }
+  constructor(p) { super(p); this.state = { mode: null, role: null, runs: {}, outcome: { incident: 'match', rehearsal: 'match' }, view: null, msg: '', rFrom: null, rTo: null, dcOpen: false, dcWhy: '' }; }
   // Without the role, the browser title and the page label say no more than the page does
   frame(denied) {
     const m = document.querySelector('main[aria-label]');
@@ -221,44 +229,54 @@ class Component extends DCLogic {
       ['Close the incident', 1, 'Records the close and the summary. The log stays readable and cannot be edited.']
     ];
     const lc = (x) => x.charAt(0).toLowerCase() + x.slice(1);
-    const init = () => ({ cur: 0, pending: null, log: [], clock: sec('12:02:10'), lo: LO });
+    const range0 = fmt(LO) + ' to ' + fmt(HI);
+    // The source resumes on its own at 12:03:30. Until then nobody knows which blocks are missing. The test scope has a known range.
+    const RES = 12 * 3600 + 3 * 60 + 32;
+    const init = () => ({ cur: 0, pending: null, log: [], clock: sec('12:02:10'), lo: LO, res: R, rps: [] });
+    // Synthetic digests: one value per record, so equal text always means equal content
+    const dig = (a, m, z) => 'sha256:' + a + m.repeat(28) + z, ab = (x) => x.slice(0, 11) + '…' + x.slice(-4);
+    const REF = R ? dig('3c58', 'd2', '0040') : dig('5e04', 'b1', '0016'), OFF = R ? dig('72af', '6b', '0022') : dig('c7d2', 'f3', '0009');
     const tick = (s, key, d) => Math.max(s.clock + (d || 10), key ? sec(SCRIPT[key]) : 0);
-    const push = (s, t, who, ev) => { s.log = s.log.concat([{ t, who, ev }]); s.clock = t; };
-    const step = (s, a, outcome, range) => {
+    const arrive = (s) => { if (s.res) return; s.res = true; s.log = s.log.concat([{ t: RES, who: 'System', ev: 'Source resumed at 12:03:30 from block 24,000,017 · alert AL-4 linked: ' + range0 + ' missing' }]); s.clock = Math.max(s.clock, RES); };
+    const push = (s, t, who, ev) => { if (t >= RES) arrive(s); s.log = s.log.concat([{ t, who, ev }]); s.clock = t; };
+    const step = (s, a, outcome, range, why) => {
       s = { ...s };
       if (a === 'open' && s.cur === 0) { push(s, tick(s, 'open'), 'Operator 2', 'Opened ' + ID + ' for ' + NET + (R ? ' · rehearsal' : ' · linked alert AL-1')); s.cur = 1; }
       else if (a === 'request' && !s.pending && [1, 2, 4, 5, 6].indexOf(s.cur) >= 0) {
         const t = tick(s, 'req' + s.cur); const rg = s.cur === 2 ? ' for ' + fmt(range[0]) + ' to ' + fmt(range[1]) + ' (' + (range[1] - range[0] + 1) + ' blocks)' : '';
-        push(s, t, 'Operator 2', 'Requested: ' + lc(STEPS[s.cur][0]) + rg); s.pending = { at: t, range };
+        push(s, t, 'Operator 2', 'Requested: ' + lc(STEPS[s.cur][0]) + rg); s.pending = { at: t, range }; s.dec = null;
       } else if (a === 'approve' && s.pending) {
         const t = tick(s, 'ok' + s.cur); push(s, t, 'Reviewer 1', 'Approved: ' + lc(STEPS[s.cur][0]));
         if (s.cur === 2) {
           const [f, l] = s.pending.range, n = l - f + 1; s.pending = null;
-          s.rp = (s.rp || 0) + 1; push(s, t + n * 6 + 4, 'System', 'Replay RP-' + s.rp + ' wrote ' + n + ' blocks aside, ' + fmt(f) + ' to ' + fmt(l) + ' · not published');
+          s.rp = (s.rp || 0) + 1; s.rps = (f === LO ? [] : s.rps).concat(['RP-' + s.rp]); push(s, t + n * 6 + 4, 'System', 'Replay RP-' + s.rp + ' wrote ' + n + ' blocks aside, ' + fmt(f) + ' to ' + fmt(l) + ' · not published');
           if (l < HI) { s.lo = l + 1; push(s, s.clock + 1, 'System', 'Still missing ' + fmt(l + 1) + ' to ' + fmt(HI) + ' · replay the remainder'); }
-          else if (outcome === 'match') { push(s, s.clock + 5, 'System', 'Checksum matched: reconstructed digest equals the verification source'); s.cur = 4; s.lo = HI + 1; }
-          else { push(s, s.clock + 5, 'System', 'Checksum mismatch from block ' + fmt(BAD) + ' · all replayed blocks discarded, never published; the full range is missing again'); s.lo = LO; s.ck = 'Mismatch from block ' + fmt(BAD) + ' · replay discarded'; }
-        } else { s.pending = null; s.cur += 1; }
-      } else if (a === 'decline' && s.pending) { push(s, tick(s, null, 20), 'Reviewer 1', 'Declined: ' + lc(STEPS[s.cur][0]) + ' · reason recorded'); s.pending = null; }
+          else if (outcome === 'match') { push(s, s.clock + 5, 'System', 'Checksum matched for ' + range0 + ': reconstructed ' + ab(REF) + ' equals reference ' + ab(REF)); s.cmp = { ok: true, got: REF, rps: s.rps }; s.cur = 4; s.lo = HI + 1; }
+          else { push(s, s.clock + 5, 'System', 'Checksum mismatch from block ' + fmt(BAD) + ': reconstructed ' + ab(OFF) + ', reference ' + ab(REF) + ' · all replayed blocks discarded, never published; the full range is missing again'); s.lo = LO; s.cmp = { ok: false, got: OFF, rps: s.rps }; }
+        } else { s.pending = null; s.cur += 1; if (s.cur === 2) arrive(s); }
+      } else if (a === 'decline' && s.pending) { const t = tick(s, null, 20); push(s, t, 'Reviewer 1', 'Declined: ' + lc(STEPS[s.cur][0]) + ' · reason: “' + why + '”'); s.pending = null; s.dec = { cur: s.cur, at: t, why }; }
       else if (a === 'rollback' && s.cur >= 5 && s.cur <= 7 && !s.pending) { push(s, tick(s, null, 20), 'Operator 2', 'Rolled back to frozen · stages cleared'); s.cur = 4; }
       else if (a === 'close' && s.cur === 7) { push(s, tick(s, 'close'), 'Operator 2', 'Closed ' + ID + (R ? ' · rehearsal passed' : ' · publication restored at stage C')); s.cur = 8; }
       return s;
     };
-    const PRE = { start: [], frozen: ['open', 'request', 'approve'], staged: ['open', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve'], closed: ['open', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'close'] };
+    const PRE = { start: [], opened: ['open'], restored: ['open', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve'], frozen: ['open', 'request', 'approve'], staged: ['open', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve'], closed: ['open', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'request', 'approve', 'close'] };
     const preKey = this.props.progress || 'frozen';
-    let base = init(); PRE[preKey].forEach(a => { base = step(base, a, 'match', [LO, HI]); });
+    let base = init(); (PRE[preKey] || PRE.frozen).forEach(a => { base = step(base, a, 'match', [LO, HI]); });
     const s = st.runs[mode] || base;
-    const save = (ns, msg) => set({ runs: { ...st.runs, [mode]: ns }, msg: msg || '', view: null, rFrom: null, rTo: null });
+    const noDc = { dcOpen: false, dcWhy: '' };
+    const focusOn = (id) => () => { const h = document.getElementById(id); if (h) h.focus(); };
+    // The pressed button changes or goes away, so focus moves to the result
+    const save = (ns, msg) => this.setState({ runs: { ...st.runs, [mode]: ns }, msg: msg || '', view: null, rFrom: null, rTo: null, ...noDc }, focusOn('msg'));
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
-    const modes = [['incident', 'Incident SI-0412 · Ethereum'], ['rehearsal', 'Rehearsal RR-08 · Sepolia']].map(([k, label]) => ({ label, ...chip(mode === k), pick: () => set({ mode: k, msg: '', view: null, rFrom: null, rTo: null }) }));
-    const roles = [['operator', role === 'none' ? 'Operator 2' : 'Operator 2 · incident lead'], ['reviewer', 'Reviewer 1'], ['auditor', 'Auditor · read-only'], ['none', 'No operator role']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => { set({ role: k, msg: '' }); setTimeout(() => { const b = document.querySelector('#roles [aria-pressed=true]'); if (b) b.focus(); }, 0); } }));
-    const outcomes = [['match', 'Match'], ['mismatch', 'Mismatch']].map(([k, label]) => ({ label, ...chip(st.outcome === k), pick: () => set({ outcome: k }) }));
+    const modes = [['incident', 'Incident SI-0412 · Ethereum'], ['rehearsal', 'Rehearsal RR-08 · Sepolia']].map(([k, label]) => ({ label, ...chip(mode === k), pick: () => set({ mode: k, msg: '', view: null, rFrom: null, rTo: null, ...noDc }) }));
+    const roles = [['operator', role === 'none' ? 'Operator 2' : 'Operator 2 · incident lead'], ['reviewer', 'Reviewer 1'], ['auditor', 'Auditor · read-only'], ['none', 'No operator role']].map(([k, label]) => ({ label, ...chip(role === k), pick: () => { set({ role: k, msg: '', ...noDc }); setTimeout(() => { const b = document.querySelector('#roles [aria-pressed=true]'); if (b) b.focus(); }, 0); } }));
+    const outcomes = [['match', 'Match'], ['mismatch', 'Mismatch']].map(([k, label]) => ({ label, ...chip(st.outcome[mode] === k), pick: () => set({ outcome: { ...st.outcome, [mode]: k } }) }));
     const I = { done: 'M5 12 L10 17 L19 7', cur: 'M12 4 A8 8 0 1 0 12.01 4 M12 8 V12 L15 14', lock: 'M7 11 V8 A5 5 0 0 1 17 8 V11 M5 11 H19 V20 H5 Z' };
     const view = st.view === null ? Math.min(s.cur, 7) : st.view;
     const steps = STEPS.map((d, i) => { const done = i < s.cur, cur = i === s.cur, on = i === view;
       return { n: i + 1, title: d[0], sub: done ? 'Done' : (cur ? (s.pending ? 'Waiting for a second person' : 'Current step') : 'Locked until step ' + (i) + ' is done'),
         icon: done ? I.done : (cur ? I.cur : I.lock), ic: done ? '#E5E5E5' : (cur ? '#00F5FF' : '#A3A3A3'),
-        on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#111111', bd: on ? '#E5E5E5' : (cur ? '#3A3A3A' : '#262626'), pick: () => set({ view: i }) }; });
+        on: on ? 'true' : 'false', bg: on ? '#1F1F1F' : '#111111', bd: on ? '#E5E5E5' : (cur ? '#3A3A3A' : '#262626'), pick: () => set({ view: i, ...noDc }) }; });
     const v = STEPS[view];
     const isCurView = view === s.cur;
     // range
@@ -283,21 +301,29 @@ class Component extends DCLogic {
       if (op) { hasAct = true; pLabel = s.cur === 0 ? 'Open ' + ID : 'Close ' + ID; primary = () => save(step(s, s.cur === 0 ? 'open' : 'close'), (s.cur === 0 ? 'Opened ' : 'Closed ') + ID + '.'); actNote = 'One person: the incident lead.'; }
       else actNote = 'Only the incident lead, Operator 2, opens or closes the incident.';
     } else if (s.pending) {
-      if (rv) { hasAct = true; canDecline = true; pLabel = 'Approve: ' + lc(v[0]); primary = () => save(step(s, 'approve', st.outcome), 'Approved by Reviewer 1.'); actNote = 'Requested by Operator 2 at ' + hms(s.pending.at) + '. Check the request before approving.'; }
+      if (rv) { hasAct = true; canDecline = true; pLabel = 'Approve: ' + lc(v[0]); primary = () => save(step(s, 'approve', st.outcome[mode]), 'Approved by Reviewer 1.'); actNote = 'Requested by Operator 2 at ' + hms(s.pending.at) + '. Check the request before approving.'; }
       else if (op) { hasAct = true; primaryOff = true; pLabel = 'Waiting for Reviewer 1'; actNote = 'You requested this at ' + hms(s.pending.at) + '. A requester cannot approve their own request.'; }
     } else {
-      if (op) { hasAct = true; pLabel = 'Request: ' + lc(v[0]); primaryOff = s.cur === 2 && !!rErr; primary = () => { if (s.cur === 2 && rErr) return; save(step(s, 'request', st.outcome, [nF, nT]), 'Request sent to Reviewer 1.'); }; actNote = s.cur === 2 && rErr ? 'Fix the range to send the request.' : 'Needs a second person. Reviewer 1 will be asked to approve.'; }
+      if (op) { hasAct = true; pLabel = 'Request: ' + lc(v[0]); primaryOff = s.cur === 2 && !!rErr; primary = () => { if (s.cur === 2 && rErr) return; save(step(s, 'request', st.outcome[mode], [nF, nT]), 'Request sent to Reviewer 1.'); }; actNote = s.cur === 2 && rErr ? 'Fix the range to send the request.' : 'Needs a second person. Reviewer 1 will be asked to approve.'; }
       else if (rv) actNote = 'Nothing is waiting for you. Operator 2 has to request this step first.';
     }
     const facts = [];
     if (view === 2 && s.pending && s.pending.range) facts.push({ k: 'Requested range', v: fmt(s.pending.range[0]) + ' to ' + fmt(s.pending.range[1]) + ' (' + (s.pending.range[1] - s.pending.range[0] + 1) + ' blocks) · requested by Operator 2 at ' + hms(s.pending.at), fg: '#F5F5F5' });
-    if (view === 2) { facts.push({ k: 'Missing range', v: s.lo > HI ? 'None · all blocks replayed' : fmt(s.lo) + ' to ' + fmt(HI) + ' (' + (HI - s.lo + 1) + ' blocks)', fg: s.lo > HI ? '#F5F5F5' : '#FACC15' }); facts.push({ k: 'Replay limit', v: MAX + ' blocks per replay in fixture mode · production [NOT SET]', fg: '#F5F5F5' }); facts.push({ k: 'Source', v: R ? 'node-sep-1 (test)' : 'src-eth-a · publication rights FX-L-01', fg: '#F5F5F5' }); }
-    if (view === 3) { facts.push({ k: 'Reference digest', v: 'sha256:9b1d' + 'a0'.repeat(28) + '44f2', fg: '#F5F5F5' }); facts.push({ k: 'From', v: R ? 'Snapshot S-1130' : 'src-eth-ref · verification only, FX-L-02', fg: '#F5F5F5' }); facts.push({ k: 'Last result', v: s.cur >= 4 ? 'Matched' : (s.ck || 'Not compared yet for the current replay'), fg: s.cur < 4 && s.ck ? '#FACC15' : '#F5F5F5' }); }
+    if (isCurView && s.dec && s.dec.cur === s.cur) facts.push({ k: 'Last request declined', v: 'By Reviewer 1 at ' + hms(s.dec.at) + ' · reason: “' + s.dec.why + '”', fg: '#FDE68A' });
+    if (view === 2) { facts.push({ k: 'Missing range', v: !s.res ? 'Not known yet · no block since 12:00:18' : s.lo > HI ? 'None · all blocks replayed' : fmt(s.lo) + ' to ' + fmt(HI) + ' (' + (HI - s.lo + 1) + ' blocks)', fg: s.lo > HI ? '#F5F5F5' : '#FACC15' }); facts.push({ k: 'Replay limit', v: MAX + ' blocks per replay in fixture mode · production [NOT SET]', fg: '#F5F5F5' }); facts.push({ k: 'Source', v: R ? 'node-sep-1 (test)' : 'src-eth-a · publication rights FX-L-01', fg: '#F5F5F5' }); }
+    if (view === 3) {
+      const c = s.cmp, W = '#FACC15', N = '#F5F5F5';
+      facts.push({ k: 'Range compared', v: s.res ? range0 + ' (' + (HI - LO + 1) + ' blocks)' : 'Not known yet · no block since 12:00:18', fg: N });
+      facts.push({ k: 'Reference digest', v: s.res ? REF + ' · from ' + (R ? 'snapshot S-1130' : 'src-eth-ref, verification only, FX-L-02') : 'Read when the range is known', fg: N });
+      facts.push({ k: 'Reconstructed digest', v: c ? c.got + ' · from ' + c.rps.join(', ') : 'Not computed yet · it needs every block in the range', fg: c && !c.ok ? W : N });
+      facts.push({ k: 'First differing block', v: !c ? 'Not compared yet' : c.ok ? 'None' : fmt(BAD), fg: c && !c.ok ? W : N });
+      facts.push({ k: 'Result', v: !c ? 'Not compared yet' : c.ok ? 'Matched' : 'Mismatch from block ' + fmt(BAD) + ' · replay discarded, never published', fg: c && !c.ok ? W : N });
+    }
     if (view >= 4 && view <= 6) facts.push({ k: 'Audience', v: ['Operations only', 'Reviewers', R ? 'Nobody: test scope' : 'Everyone'][view - 4], fg: '#F5F5F5' });
     if (view === 1) facts.push({ k: 'Effect', v: R ? 'Test scope only' : 'Live Ethereum results suppressed; dated values and exports stay, labelled frozen', fg: '#F5F5F5' });
     return {
       title: R ? 'Recovery rehearsal RR-08' : 'Source incident SI-0412',
-      lead: R ? 'A rehearsal of the same reviewed flow on Sepolia test scope, replaying 7,214,001 to 7,214,040 from snapshot S-1130. Rehearsals are never published.' : 'Ethereum stalled at block 24,000,000 and resumed at 24,000,017, leaving 24,000,001 to 24,000,016 missing. Each step that changes publication needs a second person.',
+      lead: R ? 'A rehearsal of the same reviewed flow on Sepolia test scope, replaying 7,214,001 to 7,214,040 from snapshot S-1130. Rehearsals are never published.' : (s.res ? 'Ethereum stalled at block 24,000,000 and resumed at 24,000,017, ' + (s.lo > HI ? 'and ' + range0 + ' were missing until the replay filled them.' : 'leaving ' + range0 + ' missing.') : 'Ethereum stalled at block 24,000,000, with no new block since 12:00:18. It has not resumed, so which blocks are missing is not known yet.') + ' Each step that changes publication needs a second person.',
       clock: hms(s.clock), whoLine: role === 'none' ? 'Staff 3, scoped staff' : ['Operator 2', 'Reviewer 1', 'Auditor 1'][['operator', 'reviewer', 'auditor'].indexOf(role)],
       modes, roles, outcomes, denied: role === 'none', allowed: role !== 'none',
       hasMsg: !!st.msg, msg: st.msg,
@@ -307,7 +333,10 @@ class Component extends DCLogic {
       vFacts: facts, showRange, rFrom: rawF, rTo: rawT, onFrom: (e) => set({ rFrom: e.target.value }), onTo: (e) => set({ rTo: e.target.value }),
       rInvalid: rErr ? 'true' : 'false', rBd: rErr ? '#FACC15' : '#3A3A3A', rMsg: rErr || ('Valid: ' + (nT - nF + 1) + ' blocks inside the missing range, at most ' + MAX + '.'), rMsgFg: rErr ? '#FDE68A' : '#C4C4C4',
       hasAct, pLabel, primaryOff, primary, pBg: primaryOff ? '#262626' : '#00F5FF', pFg: primaryOff ? '#C4C4C4' : '#0A0A0A',
-      canDecline, decline: () => save(step(s, 'decline'), 'Declined by Reviewer 1. Operator 2 can request again.'), actNote,
+      canDecline, dcOpen: canDecline && st.dcOpen, dcOn: st.dcOpen ? 'true' : 'false', dcWhy: st.dcWhy, onDcWhy: (e) => set({ dcWhy: e.target.value }), dcOff: !st.dcWhy.trim(),
+      dcBg: st.dcWhy.trim() ? '#E5E5E5' : '#262626', dcFg: st.dcWhy.trim() ? '#0A0A0A' : '#C4C4C4',
+      decline: () => this.setState({ dcOpen: !st.dcOpen, dcWhy: '' }, focusOn(st.dcOpen ? 'dcb' : 'dcr')),
+      sendDecline: () => { const why = st.dcWhy.trim(); if (why) save(step(s, 'decline', null, null, why), 'Declined by Reviewer 1 with a reason. Operator 2 can fix it and request again.'); }, actNote,
       canRollback: op && isCurView && s.cur >= 5 && s.cur <= 7 && !s.pending, rollback: () => save(step(s, 'rollback'), 'Rolled back to frozen.'),
       noLog: !s.log.length, hasLog: !!s.log.length, noLogText: 'Nothing has happened yet. ' + (R ? 'RR-08 is ready to start.' : 'Alert AL-1 has been open since 12:02:00 UTC; no incident has been opened yet.'),
       logCaption: ID + ' log, oldest first · ' + s.log.length + ' entries',

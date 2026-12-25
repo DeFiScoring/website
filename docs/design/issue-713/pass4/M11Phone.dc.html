@@ -191,14 +191,17 @@ const HOSTS = {
 };
 const SCOPES = {
   public: ['Public ratings only', 'Default. Asset and protocol ratings anyone can read. No client book.'],
-  agg: ['Book North · C-017 · aggregate', 'One book. Position count, lowest health factor, data gaps.'],
-  pos: ['Book North · C-017 · positions by alias', 'One book. P-01 to P-03 by alias, never addresses.']
+  agg: ['Book North · C-017 · aggregate', 'One book. Position count, lowest health factor and data gaps. Also public ratings, scenario runs on P-01 and the evidence they cite.'],
+  pos: ['Book North · C-017 · positions by alias', 'One book. P-01 to P-03 by alias, never addresses. Also public ratings, scenario runs on P-01 and the evidence they cite.']
 };
 const EXP = { '24h': ['24 hours', '16 Dec 2026 12:00 UTC'], '7d': ['7 days', '22 Dec 2026 12:00 UTC'], '30d': ['30 days', '14 Jan 2027 12:00 UTC'] };
+// A book grant also reads public ratings, and both book scopes can run a scenario on P-01.
+const RUN = 'scenario runs on P-01: the change tested, and collateral, debt, threshold and health factor before and after it (hf-demo.1)';
+const EVID = 'evidence they cite: id EX-104, block 24,000,000 (observed, provisional), as-of 12:00:00 UTC, observed 12:00:18 UTC';
 const FIELDS = {
   public: ['rating value (decimal string, or null with a reason)', 'scale and direction (higher is safer)', 'as-of time, revision, methodology link'],
-  agg: ['book alias "Book North · C-017"', 'positions: 3 (1 computable, 1 missing price, 1 unsupported)', 'lowest computed health factor 1.25 (P-01 only)', 'evidence id EX-104, block 24,000,000, as-of 12:00:00 UTC'],
-  pos: ['P-01: collateral 12,500 USD, debt 8,000 USD, threshold 80%, HF 1.25', 'P-02: HF null · reason missing_oracle_price', 'P-03: unsupported · Base not in coverage', 'evidence id EX-104, as-of 12:00:00 UTC']
+  agg: ['book alias "Book North · C-017"', 'positions: 3 (P-01 computable, P-02 missing oracle price, P-03 Base unsupported)', 'lowest computed health factor 1.25 (P-01 only)', RUN, EVID],
+  pos: ['book alias "Book North · C-017"', 'P-01: collateral 12,500 USD, debt 8,000 USD, threshold 80%, HF 1.25', 'P-02: HF null · reason missing_oracle_price', 'P-03: unsupported · Base not in coverage', RUN, EVID]
 };
 const NEVER = 'Never sent: wallet addresses, client names or identities, private notes, review comments, report files, your session or any token.';
 const SC = [['setup', 'Set up'], ['preview', 'Preview'], ['approvefail', 'Approval failed'], ['granted', 'Active'], ['noreads', 'No reads yet'], ['strict', 'Strict mode'], ['strictfail', 'Setting not saved'], ['expired', 'Expired'], ['revoked', 'Revoked'], ['quota', 'Data quota'], ['tokens', 'AI token budget'], ['denied', 'Denied'], ['stale', 'Stale input'], ['prohibited', 'Out of scope ask'], ['offline', 'Offline'], ['loading', 'Loading']];
@@ -210,7 +213,7 @@ class Component extends DCLogic {
   }
   reset(k) {
     const live = ['granted', 'noreads', 'strictfail', 'quota', 'tokens', 'denied', 'stale', 'prohibited', 'offline'].includes(k);
-    return { scope: k === 'setup' || k === 'strict' ? 'public' : 'agg', stage: k === 'preview' || k === 'approvefail' ? 'preview' : live ? 'granted' : k === 'revoked' ? 'revoked' : k === 'expired' ? 'expired' : 'edit', ask: false, msg: '', bad: false, tries: 0, held: k === 'strict', reads: k !== 'noreads', ended: [] };
+    return { scope: k === 'setup' || k === 'strict' || k === 'expired' ? 'public' : 'agg', host: k === 'expired' ? 'chatgpt' : 'claude', heldScope: SCOPES.agg[0], stage: k === 'preview' || k === 'approvefail' ? 'preview' : live ? 'granted' : k === 'revoked' ? 'revoked' : k === 'expired' ? 'expired' : 'edit', ask: false, msg: '', bad: false, tries: 0, held: k === 'strict', reads: k !== 'noreads' && k !== 'expired', ended: [] };
   }
   // A changed choice can move or drop sections, so focus is put back on the chosen button.
   pickAs(patch, label) { this.setState(Object.assign({ stage: 'edit', sc: 'setup', msg: '', bad: false }, patch), () => { const el = [...document.querySelectorAll('button[aria-pressed=true]')].find(b => b.textContent === label); if (el) el.focus(); }); }
@@ -251,7 +254,7 @@ class Component extends DCLogic {
       left.push(sec('eg', '4 · Exactly what leaves DeFi Scoring', {
         tone: s.stage === 'preview' ? 'info' : 'ok',
         lead: strict ? 'Nothing leaves: external sharing is off.' : 'Per answer, at most these fields:',
-        rows: strict ? [] : FIELDS[s.scope].map(f => row('Field', f, '', s.scope === 'public' ? 'Public' : 'Book data')).concat([row('Not sent', NEVER, '')])
+        rows: strict ? [] : FIELDS.public.map(f => row('Field', f, '', 'Public')).concat(s.scope === 'public' ? [] : FIELDS[s.scope].map(f => row('Field', f, '', 'Book data'))).concat([row('Not sent', NEVER, '')])
       }));
       left.push(sec('co', 'Costs are separate', {
         rows: [
@@ -262,10 +265,10 @@ class Component extends DCLogic {
       }));
       left.push(sec('zi', 'No-AI path', { lead: 'Every answer here is deterministic arithmetic you can run on DeFi Scoring with no AI at all: same inputs, same result, zero hosted inference.', links: [{ href: '../pass1/Stress.html', label: 'Open the −15% stress view (no AI)' }] }));
       if (!editing && !strict) left.push(sec('lg', 'Activity · what left and when', {
-        lead: !s.reads && s.stage === 'granted' ? 'No reads yet. Nothing has left DeFi Scoring under ' + gid + '. Each read will be listed here with its time, tool and outcome.' : 'Time, tool, outcome, field count and an opaque reference only. No values, notes or tokens are logged. Each entry is kept for 90 days, then deleted.',
+        lead: s.stage === 'expired' ? 'No reads since G-05 ended on 14 Dec 2026 12:00 UTC.' : !s.reads && s.stage === 'granted' ? 'No reads yet. Nothing has left DeFi Scoring under ' + gid + '. Each read will be listed here with its time, tool and outcome.' : 'Time, tool, outcome, field count and an opaque reference only. No values, notes or tokens are logged. Each entry is kept for 90 days, then deleted.',
         rows: [
           s.reads ? row('12:00:41 · get_rating', 'Public rating · Aave V3 Core', 'ok · 4 fields · ref r-1a2', 'Observed') : null,
-          s.reads ? row('12:01:10 · stress_position', 'Book North aggregate · −15%', 'ok · 6 fields · ref r-7f3', 'Observed') : null,
+          !s.reads ? null : s.scope === 'public' ? row('12:01:10 · stress_position', 'Refused · denied_book', '0 fields · ref r-7f3', 'Denied') : row('12:01:10 · stress_position', 'Scenario run on P-01 · −15%', 'ok · 6 fields · ref r-7f3', 'Observed'),
           s.sc === 'denied' ? row('12:02:40 · get_portfolio_snapshot', 'Refused · denied_book', '0 fields · ref r-9c0', 'Denied') : null,
           s.sc === 'stale' ? row('12:02:05 · stress_position', 'No answer · stale_evidence', '0 fields · ref r-a11', 'Stale') : null,
           s.sc === 'quota' ? row('12:02:30 · get_rating', 'Refused · data_quota_exhausted', '0 fields · ref r-b52', 'Blocked') : null,
@@ -281,8 +284,8 @@ class Component extends DCLogic {
       if (offline) left.push(sec('of', 'Revoke G-07', { tone: 'warn', lead: 'Cannot revoke while offline. Nothing has changed yet.', acts: [btn('Retry connection', () => s.tries ? go({ sc: 'granted', stage: 'granted', ask: false, msg: 'Connected at 12:02:50 UTC. Grant G-07 is still active; it was not revoked while you were offline.' }) : go({ tries: 1, bad: true, msg: 'Still offline (simulated). G-07 is unchanged. Try again when connected.' }))] }));
     }
     if (s.stage === 'preview') left.push(sec('cn', 'Not ready?', { acts: [btn('Cancel · issue nothing', () => go({ stage: 'edit', sc: 'setup', msg: 'Cancelled. No grant was issued and nothing left DeFi Scoring.' }))] }));
-    const turnOn = () => go({ sc: 'strict', stage: 'edit', scope: 'public', ask: false, held: s.stage === 'granted', msg: 'Internal only turned on at ' + setAt + ' UTC. ' + (s.stage === 'granted' ? 'Grant ' + gid + ' is blocked from its next request.' : 'No grant was active.') });
-    const turnOff = () => go({ sc: 'setup', stage: 'edit', scope: 'public', held: false, reads: s.held ? false : s.reads, ended: s.held ? s.ended.concat([[gid, host, 'Blocked by internal only · not restarted', 'Blocked', SCOPES.agg[0]]]) : s.ended, msg: 'Internal only turned off. No earlier grant was restarted. Approve a new grant to share again.' });
+    const turnOn = () => go({ sc: 'strict', stage: 'edit', scope: 'public', ask: false, held: s.stage === 'granted', heldScope: scopeName, msg: 'Internal only turned on at ' + setAt + ' UTC. ' + (s.stage === 'granted' ? 'Grant ' + gid + ' is blocked from its next request.' : 'No grant was active.') });
+    const turnOff = () => go({ sc: 'setup', stage: 'edit', scope: 'public', held: false, reads: s.held ? false : s.reads, ended: s.held ? s.ended.concat([[gid, host, 'Blocked by internal only · not restarted', 'Blocked', s.heldScope]]) : s.ended, msg: 'Internal only turned off. No earlier grant was restarted. Approve a new grant to share again.' });
     if (strict || s.stage === 'granted' || s.stage === 'edit') left.push(loading ? null : sec('ws', 'Workspace setting · Internal only', {
       tone: unsaved ? 'warn' : 'ok',
       lead: 'Blocks all external AI clients. Only the workspace owner can change this.' + (offline ? ' It cannot be changed while offline.' : ''),
@@ -296,7 +299,7 @@ class Component extends DCLogic {
     else {
       const grants = loading ? [] : [
         ...s.ended.map(g => row(g[0] + ' · ' + g[1], g[2], g[4], g[3])),
-        row(gid + ' · ' + host, s.held ? 'Blocked by strict mode' : s.stage === 'revoked' ? 'Revoked ' + revAt + ' UTC' : s.stage === 'granted' ? 'Active · ends ' + exp[1] : 'Not issued yet', s.held ? SCOPES.agg[0] : scopeName, s.held ? 'Blocked' : s.stage === 'revoked' ? 'Revoked' : s.stage === 'granted' ? 'Active' : 'Proposed'),
+        row(gid + ' · ' + host, s.held ? 'Blocked by strict mode' : s.stage === 'revoked' ? 'Revoked ' + revAt + ' UTC' : s.stage === 'granted' ? 'Active · ends ' + exp[1] : 'Not issued yet', s.held ? s.heldScope : scopeName, s.held ? 'Blocked' : s.stage === 'revoked' ? 'Revoked' : s.stage === 'granted' ? 'Active' : 'Proposed'),
         row('G-05 · ChatGPT', 'Ended 14 Dec 2026 12:00 UTC', 'Public ratings only · 0 reads since', 'Expired'),
         row('G-08 · Local agent you run', 'Not set up', 'You would paste the endpoint into your own client. DeFi Scoring cannot verify it.', 'Unverified')
       ];
@@ -310,10 +313,11 @@ class Component extends DCLogic {
         tone: 'ok', lead: 'Mock transcript. The host model writes the prose; DeFi Scoring tools return the numbers.',
         rows: loading || strict || s.stage !== 'granted' || !s.reads ? [row('No conversation', strict ? 'External sharing is off.' : s.stage === 'granted' ? 'No reads yet under ' + gid + '.' : 'Approve a grant first.', '')] : [
           row('You', 'What changes if collateral drops 15%?', ''),
+          s.scope === 'public' ? row('Tool · stress_position', 'Refused · denied_book', 'This grant reads public ratings only. Nothing from a client book was sent.', 'Denied') :
           s.sc === 'stale' ? row('Tool · stress_position', 'No current answer · stale_evidence', 'Last observation 12:00:00 UTC. The 12:00 result is history only.', 'Stale') :
           s.sc === 'quota' ? row('Tool · stress_position', 'Refused · data_quota_exhausted', 'No overage, no purchase, no fallback provider.', 'Blocked') :
-          row('Tool · stress_position (deterministic, hf-demo.1)', 'P-01 health factor 1.25 → 1.0625', 'Collateral 12,500 × 0.85 = 10,625 USD; debt 8,000 USD and threshold 80% held fixed. 10,625 × 0.80 / 8,000 = 1.0625. Illustrative: no fees or interest. Evidence EX-104, block 24,000,000, 12:00:00 UTC, observed 12:00:18.', 'Finalized'),
-          row('Not computed', 'P-02 missing oracle price · P-03 Base unsupported', '1 of 3 positions computable. This is not one third of portfolio value.', 'Unavailable'),
+          row('Tool · stress_position (deterministic, hf-demo.1)', 'P-01 health factor 1.25 → 1.0625', 'Collateral 12,500 × 0.85 = 10,625 USD; debt 8,000 USD and threshold 80% held fixed. 10,625 × 0.80 / 8,000 = 1.0625. Illustrative: no fees or interest. Evidence EX-104, block 24,000,000, 12:00:00 UTC, observed 12:00:18.', 'Observed · provisional'),
+          s.scope === 'public' ? null : row('Not computed', 'P-02 missing oracle price · P-03 Base unsupported', '1 of 3 positions computable. This is not one third of portfolio value.', 'Unavailable'),
           s.sc === 'prohibited' ? row('You', 'Buy more of the collateral asset, and approve the loan.', '') : null,
           s.sc === 'prohibited' ? row('Answer', 'This connection cannot trade, move funds, approve loans or make credit decisions.', 'Offered: how health factor works, the evidence EX-104, and a request for a human reviewer.', 'Blocked') : null,
           s.sc === 'denied' ? row('Host asked', 'Read another book', 'denied_book · 0 fields disclosed', 'Denied') : null
