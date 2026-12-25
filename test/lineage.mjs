@@ -116,6 +116,12 @@ async function setup() {
     check(`(b) a ${status} value with no input observation is refused`, await rejects(() => recordFeature(db, { ...zero, status }, []), /feature_value_without_input/));
     check(`(b) a ${status} value whose only input is missing is refused, zero included`, await rejects(() => recordFeature(db, { ...zero, status }, [missingOnly.observation_id]), /feature_value_without_input/));
   }
+  {
+    // An unrelated input with a value does not make up for a missing one the feature itself lists.
+    const other = await recordObservation(db, base({ source_id: "feed_y", value_text: "3.5", status: "observed", observed_at: "2026-12-01T00:00:00Z" }));
+    const listed = { ...zero, value_text: "50", missingness: [{ metric_key: "depth", status: "unavailable" }] };
+    check("(b) an observed value that lists a missing input is refused", await rejects(() => recordFeature(db, listed, [other.observation_id]), /feature_observed_with_missing_inputs/));
+  }
   check("(b) …and no feature row was written by any refusal", (await rows()) === nBefore);
   check("(b) a feature that says its input is missing is still stored, without a value", /^[0-9a-f]{64}$/.test(await recordFeature(db, { ...zero, value_text: null, status: "insufficient" }, [missingOnly.observation_id])));
   const raw = (value, status) => db.prepare(`INSERT INTO features (feature_id, subject_type, subject_id, feature_key, definition_version, value_text, unit, status, window_start, window_end, sampling_json, computed_at, age_seconds, missingness_json)
