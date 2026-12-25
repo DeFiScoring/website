@@ -221,7 +221,8 @@ check("TVL: an observed zero stays a zero and counts (hand: n 2, sum 5e6, values
 
 // ── stale price at observation time ─────────────────────────────────────────
 check("stale price: older than the budget at the decision time is unknown (older_than_budget)", byCase(peg).c06.missing[0].reason === "older_than_budget" && byCase(peg).c06.missing[0].status === "stale");
-check("stale price: the budget is an argument; with none the same value is read", byCase(runFeature(FIXTURE, "peg_deviation", D)).c06.state === "ok");
+check("stale price: the budget is an argument; when any age is stated to be acceptable the same value is read", byCase(runFeature(FIXTURE, "peg_deviation", D, { max_age_ms: Infinity })).c06.state === "ok");
+check("stale price: with no budget stated, a value carried from an earlier date is stale (no_age_budget)", byCase(runFeature(FIXTURE, "peg_deviation", D)).c06.missing[0]?.reason === "no_age_budget");
 
 // ── issuer grouping ─────────────────────────────────────────────────────────
 const iss = runFeature(FIXTURE, "issuer_concentration", D, OPTS);

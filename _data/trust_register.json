@@ -347,6 +347,7 @@
       "snowtrace.io", "scrollscan.com", "polygonscan.com", "lineascan.build", "gnosisscan.io", "explorer.zksync.io",
       "bscscan.com", "basescan.org", "arbiscan.io", "optimistic.etherscan.io",
       "docs.zksync.io", "docs.scroll.io", "docs.polygon.technology", "docs.optimism.io", "docs.linea.build",
+      "recovery-control.invalid",
       "docs.gnosischain.com", "docs.bnbchain.org", "docs.base.org", "docs.arbitrum.io", "build.avax.network", "payer-ledger.internal"
     ]
   },

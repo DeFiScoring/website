@@ -49,6 +49,21 @@ check('a result binds the exact release, excerpt and methodology version',
   && expectedLoss.citation.line_start === 12 && expectedLoss.receipt.provenance === expectedLoss.citation.citation
   && expectedLoss.methodology.contract === 'intel-finmath/1' && expectedLoss.manifest_sha256 === digestOf('fixture release'));
 
+{
+  const raw = (text) => {
+    const evidence = { ...record('var_historical', tail), text, digest: digestOf(text) };
+    return runFinancialRisk({ operation: 'var_historical', evidence_id: evidence.record_id, budget_tokens: 1024, rights,
+      generation: { generation_id: 'synthetic-risk', manifest_sha256: digestOf('fixture release'), verified: true, records: [evidence] } });
+  };
+  const text = record('var_historical', tail).text;
+  check('a repeated confidence level is refused, because a reader sees the first and the parser keeps the last',
+    refused(raw(text.replace('"alpha":0.625', '"alpha":0.625,"alpha":0.99')), 'invalid_inputs')
+    && refused(raw(text.replace('"alpha":0.625', '"alpha":0.625,"\\u0061lpha":0.99')), 'invalid_inputs'));
+  for (const n of ['-9007199254740993', '-1e-400', '1e999', '9007199254740993.0']) check(`a cited number a double cannot hold (${n}) is refused`, refused(raw(text.replace('-90', n)), 'invalid_inputs'));
+  check('digits inside a string are not numbers', raw(text.replace('"USD"', '"USD9007199254740993"')).code === 'invalid_inputs' && raw(text.replace('-90', '-0.0')).status === 'calculated');
+  check('the same key in different objects, and other spellings of a number, are not repeats',
+    raw(text.replace('[-90,', '[-90.0,').replace('0.625', '6.25e-1')).value === 30);
+}
 const risk = run('var_historical', tail);
 check('mandatory VaR fixture: the third smallest loss is 30',
   risk.status === 'calculated' && risk.value === 30 && risk.horizon_days === 10

@@ -438,6 +438,28 @@ await cohortsD1Checks(check);
   } finally { globalThis.fetch = realFetch; Date.now = realNow; }
 }
 
+/* ---------- the plain cache: hit, miss, expired and error are told apart (#198) ---------- */
+{
+  const { cacheRead, cacheGet, cacheSet } = await import("../worker/lib/cache.js");
+  const kv = (get) => ({ DEFI_CACHE: { get } }), warn = console.warn, realNow = Date.now, lines = [];
+  console.warn = (...a) => lines.push(a.join(" "));
+  try {
+    const envs = { hit: kv(async () => '{"a":1}'), zero: kv(async () => "0"), miss: kv(async () => null), down: kv(async () => { throw new Error("KV down"); }), bad: kv(async () => "{") };
+    const got = {}; for (const [k, e] of Object.entries(envs)) got[k] = await cacheRead(e, "px:0xabc");
+    check("cache: a hit, a miss, a failed read and a damaged entry are four outcomes",
+      got.hit.state === "hit" && got.hit.value.a === 1 && got.miss.state === "miss" && got.down.state === "error" && got.down.reason === "read_failed" && got.bad.state === "error" && got.bad.reason === "malformed", got);
+    check("cache: a stored 0 is a value, not a miss", got.zero.state === "hit" && got.zero.value === 0 && await cacheGet(envs.zero, "k") === 0, got.zero);
+    lines.length = 0;
+    const values = [await cacheGet(envs.miss, "px:0xabc"), await cacheGet(envs.down, "px:0xabc")];
+    check("cache: cacheGet gives null for both, but only the failure is logged, without the full key", values.every((v) => v === null) && lines.length === 1 && lines[0].includes("read_failed") && !lines[0].includes("0xabc"), lines);
+    let now = realNow(); Date.now = () => now;
+    await cacheSet({}, "soft:k", { v: 1 }, 60);
+    const fresh = await cacheRead({}, "soft:k"); now += 61e3;
+    const late = await cacheRead({}, "soft:k"), after = await cacheRead({}, "soft:k");
+    check("cache: an entry past its lifetime reads as expired once, then as a miss", fresh.state === "hit" && late.state === "expired" && after.state === "miss", [fresh, late, after]);
+  } finally { console.warn = warn; Date.now = realNow; }
+}
+
 const nfail = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

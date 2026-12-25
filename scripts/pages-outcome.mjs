@@ -43,11 +43,9 @@ const JOBS = {
   pull_request: ["build", "intent", "preview", "verify-preview"],
   push: ["build", "current", "production", "verify-production"],
 };
-// The Jekyll parity job (#79) goes when Jekyll does. Until then pages.yml
-// lists it and it gates like build; once a workflow no longer lists it, it is
-// simply absent. Optional rather than required so that the result job, which
-// runs the BASE branch's copy of this script on a pull request, accepts the
-// pull request that removes the job (docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch).
+// The Jekyll parity job was removed with Jekyll (#79). It stays optional: a
+// pull request opened before that still lists it, and the result job runs the
+// BASE branch's copy of this script. When listed it gates like build.
 const OPTIONAL = ["parity"];
 // The verify-then-promote lane (#81): a push run whose needs name either
 // candidate job must name both.

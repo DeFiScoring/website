@@ -101,7 +101,10 @@ check("contract: GPU report command matches", contract.gpu_report.command_run_by
   const bigger = H.discover({ ...fx["linux-container-cgroup"].probe, cgroup_memory_limit_bytes: 128 * G });
   check("container: a limit above physical memory is ignored", bigger.profile.memory.total_bytes === 64 * G && bigger.profile.memory.limit_source === "os");
   const junk = H.discover({ ...fx["linux-container-cgroup"].probe, cgroup_memory_limit_bytes: -1 });
-  check("container: an invalid limit is noted, not used", junk.profile.unknowns.includes("cgroup-limit-invalid") && junk.profile.memory.total_bytes === 64 * G);
+  check("container: an invalid limit is noted and refuses the budget, because the real limit may be lower than the host", junk.profile.unknowns.includes("cgroup-limit-invalid") && junk.profile.memory.total_bytes === 64 * G
+    && ["8589934592", 0, -1, NaN, Infinity, "max", {}].every((limit) => { const { budget: b } = H.discover({ ...fx["linux-container-cgroup"].probe, cgroup_memory_limit_bytes: limit }); return b.status === "refused" && b.reasons.includes("memory-limit-unknown") && b.max_model_bytes === 0; }));
+  const v1 = H.discover({ ...fx["linux-container-cgroup"].probe, cgroup_memory_limit_bytes: 9223372036854771712 });
+  check("container: the cgroup v1 number for no limit does not bind", v1.budget.status === "ok" && v1.profile.memory.limit_source === "os" && v1.profile.unknowns.length === 0);
 }
 {
   mock.method(os, "platform", () => "linux");

@@ -32,8 +32,12 @@ export async function loadComponents() {
   if (snap && index) c.codeIndex = { makeScope: snap.makeScope, memorySnapshot: snap.memorySnapshot, build: index.build };
   const retrieve = await tryImport("code/retrieve.mjs");
   if (retrieve) c.retrieval = { createRetriever: retrieve.createRetriever, rightsByPrefix: retrieve.rightsByPrefix, revocationList: retrieve.revocationList };
-  // Specialists (INT-055..060), the sandbox (INT-061) and a citation
-  // verifier bound to a specialist's snapshot have no implementation yet.
+  const specialists = await tryImport("assurance/specialists.mjs");
+  if (specialists) Object.assign(c, specialists.createSpecialists());
+  // Absent (not_run) where no tested sandbox backend is usable, never assumed.
+  const probe = await tryImport("assurance/sandbox-probe.mjs");
+  const sandbox = probe && await probe.createSandboxProbe();
+  if (sandbox) c.sandbox = sandbox;
   return c;
 }
 

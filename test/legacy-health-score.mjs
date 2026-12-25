@@ -229,12 +229,19 @@ for (const [name, m, scored, reason] of CASES) {
 
 {
   // The frontends stop asking the legacy route for a number and stop drawing one when it abstains.
-  const { readFileSync } = await import("node:fs");
+  const { readFileSync, readdirSync } = await import("node:fs");
   const dash = readFileSync(new URL("../assets/js/dashboard.js", import.meta.url), "utf8");
   check("dashboard.js no longer falls back to POST /api/health-score", !/\/api\/health-score["'`]/.test(dash));
   const hs = readFileSync(new URL("../assets/js/health-score.js", import.meta.url), "utf8");
   check("health-score.js handles scored:false before drawing a number", /scored\s*===\s*false/.test(hs));
   const ob = readFileSync(new URL("../assets/js/onboarding.js", import.meta.url), "utf8");
+  // Owner decision 2026-12-23 (#180): the route is deprecated, so no script of ours may POST to it.
+  const dir = new URL("../assets/js/", import.meta.url);
+  const posts = (src) => /\/api\/health-score["'`]/.test(src);
+  const callers = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith(".js") && posts(readFileSync(new URL(f.replaceAll("\\", "/"), dir), "utf8")));
+  check("no browser script posts to the deprecated /api/health-score", callers.length === 0, callers);
+  check("the caller check sees a post when there is one", posts('fetch(base + "/api/health-score", { method: "POST" })') && !posts('fetch("/api/health-score/" + w + "/history")'));
+  check("both former callers read GET /api/wallet-score", [hs, ob].every((s) => s.includes('/api/wallet-score?wallet=" + encodeURIComponent(wallet)')));
   check("onboarding.js handles scored:false before drawing a number", /scored\s*===\s*false/.test(ob));
 }
 

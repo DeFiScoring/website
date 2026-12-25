@@ -116,6 +116,7 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 - **Counts.** `meta.coverage` repeats the snapshot's `n_*` counts. `include=all` returns exactly `catalogued` rows. The `wording` says these are catalogued subjects in the cohort, not every asset that exists.
 - **Separate measures.** FDV is `fully_diluted_valuation`; TVL is `protocol_tvl` (`null`, reason `not-applicable`, for an asset). A null FDV has `null_reasons.fully_diluted_valuation`: `not-recorded` when no FDV row is on record by the read's cutoff; `licence` when the row exists but its value is withheld (the row id stays). Neither appears under `circulating_market_cap`.
 - **NFT indicative value (#172).** The `nft` cohort (rankings, collection capitalization and history) serves floor × eligible supply as `indicative_value {value, unit, reason, cap_status, measure: "indicative", label}`, never as `circulating_market_cap`. The label reads "Indicative (floor × eligible supply), not market cap". The snapshot meta's `measure` is `indicative_value`, with the same label. `withheldFields: ["indicative_value"]` withholds it with reason `licence`. This follows the owner decision of 15 Dec 2026.
+- **NFT sales and bids (#172).** An `nft` row and detail also carry `executed_sales {status, reason, observed_at, source_id, window, count, volume, average_to_floor, wash_trading_flag}` and `bid_depth {status, reason, observed_at, source_id, unit, levels[], absorbable_floor_sales, exceeds_eligible_supply}`. They are evidence beside the value and never change it. A missing part has only its first four fields. `opts.withheldFields` may name either one.
 - **Divergent definitions.** The latest supply observation per (definition, source) known at the snapshot time is listed, with `spread_bps` = (largest − smallest) × 10000 / smallest in whole-token units, floored, computed in exact integer arithmetic. The block lists alternatives; it never picks one.
 - **Licence withholding.** `opts.withheldFields` may name `price`, `supply`, `fx`, `circulating_market_cap` or `fully_diluted_valuation`; the value is `null` with reason `licence` and the observation id stays. A row's `inputs.licence` does the same per observation.
 
@@ -228,6 +229,28 @@ Reproduce with `node test/read-api-v1.mjs`; it prints a `MEASURE` line. Syntheti
 | 100 assets | ~88.8 KB | 7 (was 502) | ~4–8 ms | ~2.0 KB |
 
 The list loads names, labels, published deployments, lifecycle events and inclusion decisions for the whole as-of set in one statement each (`prefetch` in `assets.js`, `decisionsAt` in `inclusion.js`). It uses the same predicates and order as the per-subject readers. So the statement count no longer grows with the catalogue, and the test checks that every list item equals the per-subject detail projection field for field.
+
+**Rows read** come from D1 itself, in the local Cloudflare runtime. The shim
+cannot report them. Reproduce with `node scripts/measure-read-api.mjs` (about
+15 seconds). Synthetic assets, one published ranking:
+
+| Request | Bytes, 25 | Statements, 25 | Rows read, 25 | Bytes, 100 | Statements, 100 | Rows read, 100 |
+|---|---:|---:|---:|---:|---:|---:|
+| Asset list, whole catalogue | 30301 | 7 | 254 | 119480 | 7 | 1004 |
+| Asset list, 10 per page | 12639 | 7 | 254 | 12662 | 7 | 1004 |
+| Asset search | 13696 | 7 | 254 | 13697 | 7 | 1004 |
+| One asset | 2443 | 14 | 20 | 2443 | 14 | 20 |
+| Ranking, whole cohort | 17790 | 8 | 229 | 65949 | 8 | 904 |
+| Ranking, 10 per page | 8369 | 8 | 229 | 8376 | 8 | 904 |
+| Ranking by snapshot id | 17836 | 8 | 229 | 65995 | 8 | 904 |
+| One capitalization | 1447 | 6 | 19 | 1447 | 6 | 56 |
+| Capitalization history | 738 | 2 | 28 | 738 | 2 | 103 |
+
+The first measurement read 435 rows more for every check that a table exists,
+because it asked `sqlite_master`, which has no index. One asset made that check
+five times and read 2,195 rows; it now reads 20. The checks now name the table
+instead, and `test/read-api-v1.mjs` and `test/read-api-v1-caps.mjs` fail if a public read asks
+`sqlite_master` again.
 
 The rows read still grow with the catalogue, because every catalogued subject is projected so that filters and counts are exact. For more than a few hundred subjects, the public list should still be served as a replaceable hot read from KV or a cache, with D1 as the source (#114). Shim times are not Workers latencies. Limits wait for a baseline measured on real data.
 

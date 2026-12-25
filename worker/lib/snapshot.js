@@ -684,13 +684,13 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
     const pub = { state: stored.state, reasons: stored.reasons };
     const rec = rederived.reason ? { state: 'withheld', reasons: [rederived.reason] } : null;
     const recItem = rec ? { ...rec, overall: null, dimensions: [], label: ABSENT_LABEL } : null;
-    return { status: 'ok', equal: rederived.consistent && stored.state === 'withheld', reason: 'withheld_before_evaluation', basis: 'registry_as_of',
+    return { status: 'ok', as_of: row.as_of, equal: rederived.consistent && stored.state === 'withheld', reason: 'withheld_before_evaluation', basis: 'registry_as_of',
       published: pub, recomputed: rec, rederived, chain: null, ...hashes(recItem) };
   }
   const chain = await lineageChain(db, row.evaluation_id, { published_only: true });
   const v = await db.prepare('SELECT family_id, params_json, params_hash FROM model_versions WHERE version_id = ?').bind(row.version_id).first();
   const params = JSON.parse(v.params_json);
-  if (hashOf(params) !== chain.params_hash) return { status: 'ok', equal: false, reason: 'params_hash_changed', chain, ...hashes(null) };
+  if (hashOf(params) !== chain.params_hash) return { status: 'ok', as_of: row.as_of, equal: false, reason: 'params_hash_changed', chain, ...hashes(null) };
   const evaluator = evaluators?.[v.family_id];
   if (typeof evaluator !== 'function') return { status: 'evaluator_unavailable', family_id: v.family_id, model_version: row.version_id };
   const features = chain.features.map((f) => ({ feature_id: f.feature_id, feature_key: f.feature_key, value_text: f.value_text, status: f.status, computed_at: f.computed_at, window_end: f.window.end, subject_type, subject_id }));
@@ -701,7 +701,7 @@ export async function reconstruct(db, snapshot_id, subject_type, subject_id, eva
   const recomputed = decide(inputs, params);
   const pub = { state: stored.state, overall: stored.overall, dimensions: stored.dimensions, reasons: stored.reasons };
   const rec = { state: recomputed.state, overall: recomputed.overall, dimensions: recomputed.dimensions, reasons: recomputed.reasons };
-  return { status: 'ok', equal: canonicalJson(pub) === canonicalJson(rec), published: pub, recomputed: rec, chain, ...hashes({ ...rec, label: recomputed.label }) };
+  return { status: 'ok', as_of: row.as_of, equal: canonicalJson(pub) === canonicalJson(rec), published: pub, recomputed: rec, chain, ...hashes({ ...rec, label: recomputed.label }) };
 }
 
 /**
