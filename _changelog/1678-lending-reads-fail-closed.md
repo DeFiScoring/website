@@ -1,4 +1,4 @@
-## Unreleased — A lending read that fails is never "no debt" (#1670, #124)
+## Unreleased — A lending read that fails is never "no debt" (#1678, #124)
 
 - A failed or cut-short Aave, Spark, Compound or Morpho read used to count as "no position", so a borrower could score as a wallet with nothing borrowed. It is now a failed input: the score is `partial`, `inputs_failed` names the read, and the score is not stored.
 - A Morpho debt whose price cannot be read is reported as a debt. When only some of a wallet's Morpho markets could be read, the scan says so instead of showing the health factor of the rest.
