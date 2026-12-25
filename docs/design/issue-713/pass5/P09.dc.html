@@ -97,6 +97,11 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             <h2 id="dg-h" style="margin: 0; font-size: 18px; font-weight: 700">Downgrade preview · Plus → Pro</h2>
             <button type="button" aria-expanded="{{ dgOpen }}" onClick="{{ toggleDg }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">{{ dgLabel }}</button>
             <sc-if value="{{ dg }}" hint-placeholder-val="{{ false }}">
+              <div role="group" aria-label="Example account" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+                <span style="font-size: 14px; color: #A3A3B2; width: 100%">Example account</span>
+                <sc-for list="{{ accts }}" as="x" hint-placeholder-count="2"><button type="button" aria-pressed="{{ x.on }}" onClick="{{ x.pick }}" style="min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ x.fg }}; background: {{ x.bg }}; border: 1px solid {{ x.bd }}; text-align: left; padding: 6px 10px">{{ x.label }}</button></sc-for>
+              </div>
+              <sc-if value="{{ over }}" hint-placeholder-val="{{ true }}">
               <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
                 <li>Linked wallets 10 → 3. You choose which 3 stay active; the other 7 become read-only. None are removed.</li>
                 <li>History older than 30 days is hidden, not deleted, for [RETENTION NOT SET]. It returns if you upgrade again in that time.</li>
@@ -104,13 +109,39 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
                 <li>PDF export after downgrade: [DECISION D2 · pricing page and boards disagree].</li>
                 <li>Nothing changes until the end of the billing period. You get a list of what changes before you confirm.</li>
               </ul>
+              </sc-if>
+              <sc-if value="{{ within }}" hint-placeholder-val="{{ false }}">
+              <p role="status" style="margin: 0">Nothing would be lost. This account has 3 linked wallets and Pro keeps 3.</p>
+              <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
+                <li>No history is older than 30 days, so none would be hidden.</li>
+                <li>Reports you already made stay readable and exportable on your device.</li>
+                <li>PDF export after downgrade: [DECISION D2 · pricing page and boards disagree].</li>
+                <li>Nothing changes until the end of the billing period.</li>
+              </ul>
+              </sc-if>
             </sc-if>
           </section>
           <section aria-labelledby="ex-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
-            <h2 id="ex-h" style="margin: 0; font-size: 18px; font-weight: 700">Allowance used up</h2>
+            <h2 id="ex-h" style="margin: 0; font-size: 18px; font-weight: 700">{{ useTitle }}</h2>
+            <div role="group" aria-label="Example usage" style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center">
+              <span style="font-size: 14px; color: #A3A3B2; width: 100%">Example usage</span>
+              <sc-for list="{{ uses }}" as="x" hint-placeholder-count="2"><button type="button" aria-pressed="{{ x.on }}" onClick="{{ x.pick }}" style="min-height: 44px; flex: 1; font: inherit; font-size: 15px; border-radius: 6px; cursor: pointer; color: {{ x.fg }}; background: {{ x.bg }}; border: 1px solid {{ x.bd }}; text-align: left; padding: 6px 10px">{{ x.label }}</button></sc-for>
+            </div>
+            <sc-if value="{{ useLoaded }}" hint-placeholder-val="{{ false }}"><p id="use-ok" role="status" tabindex="-1" style="margin: 0; color: #2BD4A4"><span aria-hidden="true">↻</span> Usage loaded at 12:03:40 UTC: 1,000 of 1,000 requests [TEST LIMIT] used.</p></sc-if>
+            <sc-if value="{{ useUp }}" hint-placeholder-val="{{ true }}">
             <p style="margin: 0">API budget: 1,000 of 1,000 requests [TEST LIMIT] used this month.</p>
             <div role="img" aria-label="Allowance 100% used" style="height: 10px; border-radius: 5px; background: #FACC15"></div>
             <p style="margin: 0">Requests return a “limit reached” status until 2027-01-01 00:00 UTC. Nothing is billed automatically and no overage is charged.</p>
+            </sc-if>
+            <sc-if value="{{ useNone }}" hint-placeholder-val="{{ false }}">
+            <p role="status" style="margin: 0">API budget: 0 of 1,000 requests [TEST LIMIT] used this month. This is a counted 0, not a missing value.</p>
+            <div role="img" aria-label="Allowance 0% used" style="height: 10px; box-sizing: border-box; border-radius: 5px; background: transparent; border: 1px solid #A3A3B2"></div>
+            <p style="margin: 0">The count starts again on 2027-01-01 00:00 UTC. No overage is charged.</p>
+            </sc-if>
+            <sc-if value="{{ useFail }}" hint-placeholder-val="{{ false }}">
+            <p role="alert" style="margin: 0"><span aria-hidden="true">!</span> Usage could not be loaded at 12:03:10 UTC. It is unknown, not 0 and not unlimited. The limit of 1,000 requests [TEST LIMIT] still applies.</p>
+            <button type="button" onClick="{{ retryUse }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Retry loading usage</button>
+            </sc-if>
             <p style="margin: 0; font-size: 14px; color: #A3A3B2">Reports and local exports do not use the API budget.</p>
           </section>
         </div>
@@ -128,7 +159,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"scenario":{"editor":"enum","options":["default","loading","empty","partial","stale","denied","offline","error","retry"],"default":"default"},"vw":{"editor":"int","default":390},"vh":{"editor":"int","default":844},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { a: 'pro', b: 'plus', job: 'reports', dg: false }); }
+  constructor(p) { super(p); this.state = Object.assign({ sc: (p && p.scenario) || 'default' }, { a: 'pro', b: 'plus', job: 'reports', dg: false, acct: 'over', use: 'up', useOk: false }); }
 
   baseVals(active, over, extra) {
     const vw = Number(this.props.vw ?? 390), vh = Number(this.props.vh ?? 844);
@@ -184,7 +215,13 @@ class Component extends DCLogic {
     const mk = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46' });
     const J = { wallets: ['Watch more wallets', 'Linked wallets: Free 1, Pro 3, Plus 10, Enterprise by contract.'], history: ['Keep longer history', 'History: Free 7 days, Pro 30, Plus 365.'], reports: ['Make reports for my own book', 'Pro, Plus and Enterprise include personal reports made and exported on your device. No team seat or archive is needed.'], client: ['Issue reviewed client reports', 'Client review and signed issue are a separate permission on every plan. The Advisor workspace is a proposal under test.'] };
     const jobs = Object.keys(J).map((k) => Object.assign(mk(s.job === k), { label: J[k][0], pick: () => this.setState({ job: k }) }));
+    const accts = [['over', 'Over the Pro limits'], ['within', 'Within the Pro limits']].map(([k, l]) => Object.assign(mk(s.acct === k), { label: l, pick: () => this.setState({ acct: k }) }));
+    const uses = [['up', 'Used up'], ['none', 'None used yet'], ['fail', 'Could not load']].map(([k, l]) => Object.assign(mk(s.use === k), { label: l, pick: () => this.setState({ use: k, useOk: false }) }));
     return Object.assign(b, {
+      accts, over: s.acct === 'over', within: s.acct === 'within',
+      uses, useUp: s.use === 'up', useNone: s.use === 'none', useFail: s.use === 'fail', useLoaded: s.useOk,
+      useTitle: { up: 'Allowance used up', none: 'Allowance', fail: 'Allowance unavailable' }[s.use],
+      retryUse: () => this.setState({ use: 'up', useOk: true }, () => this.focusId('use-ok')),
       jobs, jobMsg: J[s.job][1], jobCols: b.vw >= 600 ? 'repeat(4, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',
       planOpts: Object.keys(P).map((k) => ({ k, n: P[k].name })), a: s.a, bb: s.b,
       onA: (e) => this.setState({ a: e.target.value }), onB: (e) => this.setState({ b: e.target.value }),

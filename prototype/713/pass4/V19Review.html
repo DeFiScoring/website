@@ -23,6 +23,7 @@ html{scroll-padding-top:64px}
 .p713-fixed.p713-phone{max-width:100%}
 .p713-fixed.p713-phone>*{max-width:100%}
 .p713-stage.p713-wide{overflow-x:auto;position:relative}
+.p713-stage.p713-wide:focus-visible,:where(#dc-root div:focus-visible){outline:2px solid #00F5FF;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -128,7 +129,7 @@ class Component extends DCLogic {
       }));
       secs.push(sec('df', 'What changed · rev 2 → rev 3', {
         rows: [row('P-01 health factor', '1.31 → 1.25 · less safe', 'Risk increased; buffer to HF 1.00 shrank', '', '#FDE68A'),
-          row('Evidence', 'EX-097 → EX-104', 'Block 23,998,200 → 24,000,000'),
+          row('Evidence', 'EX-090 → EX-104', 'Block 23,992,800 → 24,000,000'),
           row('Model input changed', 'Collateral price source re-read', 'hf-demo.1 unchanged'),
           row('Private note (never exported)', 'Client asked about −20% case on call', 'Visible to preparer and reviewers only', 'Private')]
       }));

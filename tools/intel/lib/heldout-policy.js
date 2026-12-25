@@ -16,7 +16,8 @@ export function isHeldoutPath(path) {
 
 export function isHeldoutRecord(record, restricted) {
   if (!record) return false;
-  return record.eval_holdout === true || record.split === 'heldout' || record.metadata?.split === 'heldout'
+  // Anything but an absent or false flag counts as held out: "true" or 1 must not open it.
+  return (record.eval_holdout ?? false) !== false || record.split === 'heldout' || record.metadata?.split === 'heldout'
     || isHeldoutPath(record.path) || isHeldoutPath(record.provenance?.path)
     || [record.record_id, record.id, record.ref, record.digest, record.blob]
       .some((id) => typeof id === 'string' && (id.startsWith('heldout:') || restricted?.has(id)));

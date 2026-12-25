@@ -28,7 +28,18 @@
     "over_budget",
     "injection_excluded",
     "delimiter_collision",
-    "malformed_hit"
+    "malformed_hit",
+    "credential_detected"
+  ],
+  "credential_detectors": [
+    "private_key",
+    "github_token",
+    "aws_access_key_id",
+    "slack_token",
+    "stripe_key",
+    "google_api_key",
+    "npm_token",
+    "jwt"
   ],
   "refusals": [
     "generation_unverified",

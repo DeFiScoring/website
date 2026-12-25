@@ -34,6 +34,12 @@ export function str(v, dp = 4) {
   return (neg && a !== 0n ? '-' : '') + out;
 }
 
+/** Every digit, with at least `min` decimals: a small amount is never shown as zero. */
+export function strExact(v, min = 2) {
+  const [i, f] = str(v, 18).split('.');
+  return i + '.' + f.replace(/0+$/, '').padEnd(min, '0');
+}
+
 export const scopeKey = (p) => [p.protocol, p.account_id, p.scope === 'market' ? `market:${p.market}` : 'account'].join('|');
 
 /**

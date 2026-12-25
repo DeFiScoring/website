@@ -7,7 +7,7 @@
   "universe_count": 4,
   "universe_note": "All 4 NFT collections in the demo catalogue, by floor-price capitalization",
   "catalogue_count": 4,
-  "tie_policy": "Equal capitalization shares a rank; the next rank is skipped (1, 2, 2, 4).",
+  "tie_policy": "Ranks are distinct; equal capitalization is ordered by asset ID, ascending (1, 2, 3, 4).",
   "tie_policy_url": "/methodology/#ranking",
   "coverage": {
    "entities_rated": 3,

@@ -108,21 +108,6 @@
       "kind": "resolution-non-conservative",
       "summary": "A shocked debt value is truncated (rounded down) to 18 places, so a scope breached by less than 1e-18 USD per shocked debt position can be reported at_threshold or healthy, and a shocked dust debt below 1e-18 USD becomes no_debt."
     },
-    "DIV-004": {
-      "sut": "position-math",
-      "kind": "crash",
-      "summary": "positionMeasures throws RangeError (division by zero) when debt is positive but every debt leg, after any debt shock, is below one base unit (1e-8): each leg is truncated to 8 places separately, so the base debt is 0 and wadDiv divides by it. The total can exceed 1e-8 (two legs of 9e-9 throw), and a debt_pct shock can bring a leg below 1e-8."
-    },
-    "DIV-006": {
-      "sut": "position-math",
-      "kind": "labelling",
-      "summary": "A threshold override of 0 (shocks.lt_bps = 0) is falsy, so an observed-basis request with it is not refused as hypothetical: it is computed with every threshold set to 0 and labelled observed."
-    },
-    "DIV-007": {
-      "sut": "position-math",
-      "kind": "validation",
-      "summary": "The shocks.lt_bps override is not validated: values outside [0, 10000] are computed (a 200% weighted threshold, a negative HF), and a non-integer throws RangeError from BigInt() in the protocol rounding."
-    },
     "DIV-005": {
       "sut": "position-math",
       "kind": "order",
@@ -145,9 +130,7 @@
       "units": "shock in percent; HF dimensionless",
       "rounding": "exact fractions compared",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-02",
@@ -163,9 +146,7 @@
       "units": "amounts in asset units; HF dimensionless",
       "rounding": "exact fractions compared",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-03",
@@ -179,9 +160,7 @@
       "units": "base currency; ratios dimensionless",
       "rounding": "exact",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-04",
@@ -197,9 +176,7 @@
       "units": "base currency",
       "rounding": "exact; displays are not consulted",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-05",
@@ -215,9 +192,7 @@
       "units": "base currency and asset units",
       "rounding": "exact",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-06",
@@ -233,7 +208,6 @@
       "rounding": "exact",
       "fixture": null,
       "known_divergences": [
-        "DIV-004",
         "DIV-005"
       ]
     },
@@ -249,9 +223,7 @@
       "units": "base currency",
       "rounding": "exact",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-08",
@@ -267,8 +239,7 @@
       "rounding": "half even, 2 places",
       "fixture": "legs",
       "known_divergences": [
-        "DIV-001",
-        "DIV-004"
+        "DIV-001"
       ]
     },
     {
@@ -285,9 +256,7 @@
       "units": "WAD (1e18) and basis points",
       "rounding": "trunc 8 places; half up (percentMul, wadDiv)",
       "fixture": "legs",
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-10",
@@ -316,9 +285,7 @@
       "units": "percent shocks; base currency; HF dimensionless; WAD",
       "rounding": "exact; protocol HF as PM-09",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-12",
@@ -334,9 +301,7 @@
       "units": "percent and basis points; HF dimensionless",
       "rounding": "exact fractions compared",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004"
-      ]
+      "known_divergences": []
     },
     {
       "id": "PM-13",
@@ -345,17 +310,12 @@
       "statement": "The outcome is the one the documented input rules give (expectedOutcome): a valid input is computed; a duplicate id, an empty position, a shock on an observed basis, an unknown basis, a threshold outside [0, 10000], a negative amount, a price of zero or below, a shock below -100% and an out-of-range threshold override are each refused with their own outcome, reason or leg.",
       "applicability": [
         "every leg observed (stale and unknown prices are PM-10)",
-        "exactly one rule is broken per generated case, chosen from a fixed list of kinds",
-        "DIV-006 (threshold override 0 on an observed basis) and DIV-007 (threshold override not validated) are known divergences"
+        "exactly one rule is broken per generated case, chosen from a fixed list of kinds"
       ],
       "units": "-",
       "rounding": "-",
       "fixture": null,
-      "known_divergences": [
-        "DIV-004",
-        "DIV-006",
-        "DIV-007"
-      ]
+      "known_divergences": []
     },
     {
       "id": "LH-01",

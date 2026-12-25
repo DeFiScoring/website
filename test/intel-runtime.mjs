@@ -47,7 +47,9 @@ check("contract: roles, finish reasons, formats", JSON.stringify([contract.roles
   check("contract: every code the module returns is declared", unknown.length === 0, unknown);
   const declaredUnused = Object.keys(R.ERROR_CODES).filter((c) => !used.has(c) && !src.includes(`"${c}"`));
   check("contract: every declared code is reachable in the module", declaredUnused.length === 0, declaredUnused);
-  check("module: imports nothing (no network, no fs, no child_process)", !/^\s*import\s/m.test(src) && !/\brequire\(/.test(src) && !/\bfetch\(/.test(src));
+  const reader = fs.readFileSync(path.join(root, "tools/intel/lib/unambiguous-json.js"), "utf8");
+  check("module: imports only the strict JSON reader, which imports nothing (no network, no fs, no child_process)", [...src.matchAll(/^\s*import\s.*$/gm)].map((m) => m[0]).join() === 'import { parseUnambiguous } from "../lib/unambiguous-json.js";'
+    && ![src, reader].some((s) => /\bimport\(/.test(s)) && !/^\s*import\s|\brequire\(|\bfetch\(/m.test(reader) && !/\brequire\(/.test(src) && !/\bfetch\(/.test(src));
 }
 
 // ---------------------------------------------------------------- mock providers pass the suite

@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
@@ -37,18 +37,18 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
     <div role="status" style="background: {{ s.bg }}; border: 1px solid {{ s.bd }}; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 6px">
       <div style="display: flex; gap: 8px; align-items: center">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{ s.tc }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ s.ic }}"></path></svg>
-        <h2 style="margin: 0; font-size: 19px; color: {{ s.tc }}">{{ s.title }}</h2>
+        <h2 id="st21" tabindex="-1" style="margin: 0; font-size: 19px; color: {{ s.tc }}">{{ s.title }}</h2>
       </div>
       <div style="font-size: 14px; color: {{ s.mc }}">{{ s.sub }}</div>
       <sc-for list="{{ s.lines }}" as="l" hint-placeholder-count="2"><p style="margin: 0; color: {{ s.lc }}">{{ l }}</p></sc-for>
       <sc-if value="{{ note }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 14px; color: #C4C4C4">{{ note }}</p></sc-if>
     </div>
     <sc-if value="{{ msg }}" hint-placeholder-val="{{ false }}">
-      <p role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: {{ msgBg }}; border: 1px solid {{ msgBd }}; color: {{ msgFg }}">{{ msg }}</p>
+      <p id="mg21" tabindex="-1" role="alert" style="margin: 0; padding: 10px 12px; border-radius: 6px; background: {{ msgBg }}; border: 1px solid {{ msgBd }}; color: {{ msgFg }}">{{ msg }}</p>
     </sc-if>
     <sc-if value="{{ showForm }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="tf" style="background: #141414; border: 1px solid #333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 10px">
-        <h2 id="tf" style="margin: 0; font-size: 17px">Institutional trial request</h2>
+        <h2 id="tf" tabindex="-1" style="margin: 0; font-size: 17px">Institutional trial request</h2>
         <div style="display: flex; flex-direction: column; gap: 4px">
           <label for="alias">Organization alias</label>
           <input id="alias" type="text" value="{{ alias }}" onChange="{{ onAlias }}" autocomplete="off" style="min-height: 44px; box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; color: #F5F5F5; background: #0A0A0A; border: 1px solid {{ aliasBd }}; border-radius: 4px; padding: 0 10px">
@@ -102,7 +102,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
       </section>
     </sc-if>
     <div style="display: flex; flex-direction: column; gap: 8px">
-      <a href="B21Desk.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Full lifecycle, quote and restrictions</a>
+      <a href="{{ deskHref }}" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">{{ deskLabel }}</a>
       <div style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 14px; color: #A3A3A3">
         <span style="color: #A855F7; border: 1px dashed #A855F7; border-radius: 4px; padding: 1px 6px">Proposed</span><span>institutional flow and invoice states</span>
         <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 1px 6px">Existing route · behaviour not verified</span><span>/pricing/ and /dashboard/settings/</span>
@@ -118,6 +118,7 @@ a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #00F5
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { sc: null, note: '', dl: false, pay: 'idle', renew: false, undo: false, form: false, trial: false, alias: 'Synthetic Advisory Org 1', addr: '50', asked: false }; }
   renderVals() {
+    const focus = id => () => { const h = document.getElementById(id); if (h) h.focus(); };
     const st = this.state, k = st.sc || (this.props.scenario ?? 'active');
     const I = { ok: 'M22 11.08V12a10 10 0 1 1-5.93-9.14M22 4L12 14.01l-3-3', warn: 'M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01', info: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 16v-4M12 8h.01', lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2' };
     const T = { ok: { bg: '#141414', bd: '#333333', tc: '#F5F5F5', lc: '#E5E5E5', mc: '#A3A3A3' }, warn: { bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FACC15', lc: '#FDE68A', mc: '#FDE68A' }, info: { bg: '#141414', bd: '#3A3A3A', tc: '#F5F5F5', lc: '#E5E5E5', mc: '#A3A3A3' } };
@@ -142,11 +143,11 @@ class Component extends DCLogic {
       renew: sev('info', 'info', { label: 'Renewal', date: '1 Nov 2027', title: st.renew ? 'Renewal quote requested' : 'Renewal decision due', sub: 'EC-0193 ends 31 Dec 2027', lines: ['60 days left to decide.', 'Renewal terms: [RENEWAL TERMS]. Nothing renews or charges automatically in this prototype.', 'The renewal quote keeps the same scope unless you change it.'], factsTitle: 'Quote and SLA carried forward', facts: [
         { k: 'Coverage', v: 'Ethereum / Aave V3 Core · Base and other chains excluded, listed separately', fg: N }, { k: 'Support window', v: '[SUPPORT HOURS] · first response within [SLA HOURS]', fg: N }, { k: 'Quote valid for', v: '[QUOTE VALIDITY]', fg: N }, { k: 'Price', v: '[QUOTE PRICE] · not an offer', fg: N }], a: 'renew' }),
       cancel: sev('info', 'info', { label: 'Cancelling', date: '20 Nov 2027', title: st.undo ? 'Cancellation withdrawn' : 'Cancellation scheduled', sub: (st.undo ? 'Withdrawn' : 'Requested') + ' by Billing admin · 20 Nov 2027', lines: st.undo ? ['EC-0193 continues to 31 Dec 2027. Nothing was stopped or deleted.', 'The renewal decision is still open.'] : ['Ends 31 Dec 2027 23:59 UTC. Everything keeps working until then, and you can undo until then.'], panels: st.undo ? [] : [
-        { h: 'Data-retention impact after 31 Dec 2027', warn: true, items: ['Monitoring and alerts stop; API keys are revoked.', 'Evidence records are kept [RETENTION TERM], then deleted under [RETENTION RULE].', 'The signed report archive is kept [ARCHIVE TERM].', 'Local exports already on your devices are not affected.'] }], a: 'undo' }),
+        { h: 'What happens to your data and reports', warn: true, items: ['Monitoring and alerts stop at the end date; API keys are revoked.', 'Evidence records are kept [RETENTION TERM], then deleted under [RETENTION RULE].', 'Reports already issued: readable here until 31 Dec 2027 23:59 UTC. After that: [REPORT ACCESS TERM].', 'New reports: can be issued until the end date. After it no report, correction or reissue can be issued under EC-0193.', 'Your own saved reports: reports in a personal Pro account are not part of EC-0193 and do not change. If a Pro plan ends: [PERSONAL REPORT TERM].', 'The signed report archive is kept [ARCHIVE TERM].', 'Local exports already on your devices are not affected.'] }], a: 'undo' }),
       none: sev('info', 'info', { label: 'No plan', date: '1 Dec 2026', title: st.trial ? 'Trial requested' : 'No subscription yet', sub: st.trial ? 'TR-0142 · 1 Dec 2026 10:14 UTC' : 'Synthetic Advisory Org 1 · ORG-101', lines: [st.trial ? 'Received. Next: organization verification. Seats are assigned after it.' : 'Without a plan you can still explore the sample portfolio, read public ratings and make local exports.'], a: 'trial' }),
       err: sev('warn', 'warn', { label: 'Error', date: '20 Jan 2027', title: 'Status unavailable', sub: 'Simulated error BILL-503 · 12:00:18 UTC', lines: ['Plan and invoice status did not load. Your plan is not shown as Free or Cancelled because of this error.', 'Invoices: Unavailable, not $0 and not Paid.'], a: 'retry' }),
       stale: sev('warn', 'clock', { label: 'Stale', date: '20 Jan 2027', title: 'Status may be out of date', sub: 'Last refreshed 15 Jan 2027 09:00 UTC', lines: ['Not refreshed since 15 Jan. The invoice may have been paid or become due since then. Figures below are dated, not current.'], inv: { status: 'Issued · as of 15 Jan 2027 09:00 UTC', fg: '#C4C4C4' }, a: 'refresh' }),
-      denied: sev('info', 'lock', { label: 'No access', date: '20 Jan 2027', title: 'Billing details are restricted', sub: 'Signed in as Analyst 2 · role without billing access', lines: ['Plan, invoice and seat details are visible to billing admins only. No amounts or dates are shown here.'], a: 'ask' })
+      denied: sev('info', 'lock', { label: 'No access', date: '20 Jan 2027', title: 'Billing details are restricted', sub: 'Signed in as Analyst 2 · role without billing access', lines: ['Plan, invoice and payment details are visible to billing admins only. No amounts or dates are shown here.'], a: 'ask' })
     };
     const s = S[k];
     const chips = Object.keys(S).map(id => { const on = id === k; return { label: S[id].label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ sc: id, note: '', dl: false }) }; });
@@ -160,13 +161,13 @@ class Component extends DCLogic {
     if (k === 'none' && st.trial) msg = 'Sent once. A repeat send returns TR-0142; it cannot create a second request.';
     const A = {
       dl: { label: k === 'rec' ? 'Download paid INV-2027-0001' : 'Download INV-2027-0001', off: false, run: () => this.setState({ dl: true }) },
-      pay: st.pay === 'done' ? { label: 'Sent once · case BC-0311', off: true } : st.pay === 'timeout' ? { label: 'Retry · same request', off: false, run: () => this.setState({ pay: 'done' }) } : { label: 'Tell billing the payment was sent', off: false, run: () => this.setState({ pay: 'timeout' }) },
-      renew: st.renew ? { label: 'Requested · RFQ-0247', off: true } : { label: 'Request renewal quote', off: false, run: () => this.setState({ renew: true }) },
-      undo: st.undo ? { label: 'Cancellation withdrawn', off: true } : { label: 'Undo cancellation', off: false, run: () => this.setState({ undo: true }) },
-      trial: st.trial ? { label: 'Request TR-0142 received', off: true } : st.form ? { label: 'Send trial request', off: !(aliasOk && addrOk), run: () => { if (aliasOk && addrOk) this.setState({ trial: true }); } } : { label: 'Request an institutional trial', off: false, run: () => this.setState({ form: true }) },
-      retry: { label: 'Retry', off: false, run: () => this.setState({ sc: 'active', note: 'Loaded after retry at 12:00:31 UTC.' }) },
-      refresh: { label: 'Refresh status', off: false, run: () => this.setState({ sc: 'active', note: 'Refreshed at 12:00:31 UTC.' }) },
-      ask: st.asked ? { label: 'Asked · waiting for a billing admin', off: true } : { label: 'Ask a billing admin', off: false, run: () => this.setState({ asked: true }) }
+      pay: st.pay === 'done' ? { label: 'Sent once · case BC-0311', off: true } : st.pay === 'timeout' ? { label: 'Retry · same request', off: false, run: () => this.setState({ pay: 'done' }, focus('mg21')) } : { label: 'Tell billing the payment was sent', off: false, run: () => this.setState({ pay: 'timeout' }) },
+      renew: st.renew ? { label: 'Requested · RFQ-0247', off: true } : { label: 'Request renewal quote', off: false, run: () => this.setState({ renew: true }, focus('mg21')) },
+      undo: st.undo ? { label: 'Cancellation withdrawn', off: true } : { label: 'Undo cancellation', off: false, run: () => this.setState({ undo: true }, focus('st21')) },
+      trial: st.trial ? { label: 'Request TR-0142 received', off: true } : st.form ? { label: 'Send trial request', off: !(aliasOk && addrOk), run: () => { if (aliasOk && addrOk) this.setState({ trial: true }, focus('mg21')); } } : { label: 'Request an institutional trial', off: false, run: () => this.setState({ form: true }, focus('tf')) },
+      retry: { label: 'Retry', off: false, run: () => this.setState({ sc: 'active', note: 'Loaded after retry at 12:00:31 UTC.' }, focus('st21')) },
+      refresh: { label: 'Refresh status', off: false, run: () => this.setState({ sc: 'active', note: 'Refreshed at 12:00:31 UTC.' }, focus('st21')) },
+      ask: st.asked ? { label: 'Asked · waiting for a billing admin', off: true } : { label: 'Ask a billing admin', off: false, run: () => this.setState({ asked: true }, focus('mg21')) }
     };
     const a = A[s.a];
     const steps = [
@@ -177,6 +178,7 @@ class Component extends DCLogic {
     ];
     const panels = (s.panels || []).map(p => p.warn ? { ...p, bg: '#1C1A0C', bd: '#6B5A0A', tc: '#FACC15', lc: '#FDE68A' } : { ...p, bg: '#141414', bd: '#262626', tc: '#F5F5F5', lc: '#E5E5E5' });
     return {
+      deskHref: 'B21Desk.dc.html' + (k === 'denied' ? '?role=analyst' : ''), deskLabel: k === 'denied' ? 'Billing access on desktop' : 'Full lifecycle, quote and restrictions',
       who: 'Synthetic Advisory Org 1 · ORG-101 · you: ' + (k === 'denied' ? 'Analyst 2' : 'Billing admin'),
       chips, s, note: st.note, msg, ...msgs[tone],
       showForm: k === 'none' && st.form && !st.trial, showSteps: k === 'none' && st.trial,
