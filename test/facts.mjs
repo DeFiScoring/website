@@ -291,15 +291,30 @@ check("pillar tiers are ordered by descending floor and cover 0",
 check("a pillar value with no data is not a pillar value of zero",
   B.pillarTier(null).key === "none" && B.pillarTier(0).key !== "none",
   { none: B.pillarTier(null).key, zero: B.pillarTier(0).key });
-// The three pillar SOURCES are the honest-disclosure axis: observed, estimated,
-// nothing read. "Nothing read" must never be able to render as "observed".
-check("pillar sources are three distinct glyphs",
-  new Set(Object.keys(B.SOURCES).map((k) => B.SOURCES[k].glyph)).size === 3,
-  Object.keys(B.SOURCES).map((k) => B.SOURCES[k].glyph));
+// The four pillar SOURCES are the honest-disclosure axis: observed, read with
+// no activity there, could not be read (estimated), no value at all. None of
+// the last three may render as "observed", or as each other.
+const sources = Object.keys(B.SOURCES).map((k) => B.SOURCES[k]);
+check("pillar sources are four, with distinct glyphs and labels",
+  sources.length === 4 && new Set(sources.map((s2) => s2.glyph)).size === 4 && new Set(sources.map((s2) => s2.label)).size === 4,
+  sources.map((s2) => [s2.glyph, s2.label]));
 check("an estimated pillar reports as estimated, not observed",
   B.sourceFor(false, true).key === "estimated" && B.sourceFor(true, true).key === "observed" &&
   B.sourceFor(true, false).key === "absent",
   null);
+check("no activity is only reported for a read known to have worked; anything else stays estimated",
+  B.sourceFor(false, true, false).key === "inactive" && B.sourceFor(false, true, true).key === "estimated" &&
+  B.sourceFor(false, true, undefined).key === "estimated" && B.sourceFor(true, true, false).key === "observed" &&
+  B.sourceFor(false, false, false).key === "absent",
+  null);
+check("the words for no activity and for an unread source do not overlap",
+  B.SOURCES.inactive.label === "no activity found" && !/read|estimat/i.test(B.SOURCES.inactive.label + B.SOURCES.inactive.note) &&
+  /could not be read/i.test(B.SOURCES.estimated.label) && !/no activity|found/i.test(B.SOURCES.estimated.label + B.SOURCES.estimated.note),
+  sources.map((s2) => s2.note));
+check("docs/state-vocabulary.md names both neutral states in the page's words",
+  [B.SOURCES.inactive, B.SOURCES.estimated].every((s2) => read("docs/state-vocabulary.md").includes(`**${s2.label}** (${s2.glyph})`)), null);
+check("both neutral states state the neutral value the engine uses",
+  [B.SOURCES.inactive, B.SOURCES.estimated].every((s2) => /neutral 50/.test(s2.note)) && !B.SOURCES.observed.note && !B.SOURCES.absent.note, null);
 check("every band has a mark path the card can draw",
   B.BANDS.every((b) => typeof MARK_PATHS[b.mark] === "string") && B.UNKNOWN.mark === "ring",
   B.BANDS.map((b) => b.mark));

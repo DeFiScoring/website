@@ -127,21 +127,57 @@
     return window.DefiBands.labelFor(score);
   }
 
+  // Which pillars a read belongs to. A pillar's `real: false` does not say why
+  // it is neutral: the engine scores a failed read and an empty one the same
+  // way. The answer names the reads nobody answered ({input, chain, source}) in
+  // `inputs_failed` and `inputs_unread`. An entry this table does not know
+  // counts against every pillar, because "no activity found" is only true when
+  // nothing stood in the way of looking.
+  function pillarsOf(row) {
+    const input = row && row.input;
+    const source = String((row && row.source) || "");
+    if (input === "portfolio" || input === "pricing") return ["portfolio_health"];
+    if (input === "governance" || input === "account_age") return [input];
+    if (input === "defi") {
+      if (source.startsWith("uniswap-v3-lp")) return ["liquidity_provision"];
+      if (["aave-v3", "spark", "compound-v3", "morpho-blue"].some((name) => source.startsWith(name))) return ["loan_reliability"];
+      return ["loan_reliability", "liquidity_provision"]; // "scan": the whole chain
+    }
+    return ["loan_reliability", "portfolio_health", "liquidity_provision", "governance", "account_age"];
+  }
+
   // Map the /api/wallet-score payload (5 pillars, weights 35/25/15/10/15)
   // into the factor shape every dashboard renderer consumes. Carries the
   // `scored:false` state through untouched so the UI can render an honest
   // "no history yet" instead of a number.
   function mapWalletScore(wallet, data) {
     const p = data.pillars || {};
+    const unread = new Set([].concat(data.inputs_failed || [], data.inputs_unread || []).flatMap(pillarsOf));
+    // The engine's own verdict that no source answered covers every pillar.
+    const outage = data.scored === false && data.reason === "data_unavailable";
     const pct = (pl) => (pl && pl.value != null) ? Math.max(0, Math.min(100, Math.round(pl.value))) : null;
-    const mk = (pl, name, short) => ({
-      name,
-      short: short || name,
-      value: pct(pl),
-      weight: pl && pl.weight != null ? Math.round(pl.weight * 100) : 0,
-      real: pl ? pl.real !== false : false,
-      detail: pl && (pl.rationale || pl.finding) || "",
-    });
+    const mk = (key, name, short) => {
+      const pl = p[key];
+      const real = pl ? pl.real !== false : false;
+      // Zero votes and a wallet with no transactions are readings (`real` stays
+      // true), so for governance and account age a neutral value always means
+      // the read failed, also when no entry names it.
+      const failed = !real && (!pl || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
+      // The engine words an unread pillar like an empty one ("No ... positions
+      // found"), so its sentence is only passed on when it is a finding. Its
+      // "neutral score" ending repeats the note every reader prints before it.
+      let detail = failed || !pl ? "" : String(pl.rationale || pl.finding || "");
+      if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
+      return {
+        name,
+        short: short || name,
+        value: pct(pl),
+        weight: pl && pl.weight != null ? Math.round(pl.weight * 100) : 0,
+        real,
+        failed,
+        detail,
+      };
+    };
     // The parenthetical names the pillar's live sources, so it has to track
     // what the worker actually reads: loan reliability gained Spark and Morpho
     // Blue, account age went multichain in 2026.09, and liquidity provision
@@ -151,11 +187,11 @@
     // score-breakdown.js's EXPLAIN_TEMPLATES — keep it exactly equal to a
     // template key or the factor modal falls back to generic copy.
     const factors = [
-      mk(p.loan_reliability,    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
-      mk(p.portfolio_health,    "Portfolio health (size + diversification)",                   "portfolio health"),
-      mk(p.liquidity_provision, "Liquidity provision (Uniswap V3 LP, valued in USD)",          "liquidity provision"),
-      mk(p.governance,          "Governance (Snapshot)",                                       "governance"),
-      mk(p.account_age,         "Account age (oldest first tx across scored chains)",          "account age"),
+      mk("loan_reliability",    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
+      mk("portfolio_health",    "Portfolio health (size + diversification)",                   "portfolio health"),
+      mk("liquidity_provision", "Liquidity provision (Uniswap V3 LP, valued in USD)",          "liquidity provision"),
+      mk("governance",          "Governance (Snapshot)",                                       "governance"),
+      mk("account_age",         "Account age (oldest first tx across scored chains)",          "account age"),
     ];
     // How much of the score rests on observed data. The worker sends this,
     // but derive it from the factor weights when it's absent so an older
@@ -164,7 +200,8 @@
     const coverage = typeof data.coverage === "number"
       ? data.coverage
       : factors.reduce(function (sum, f) { return sum + (f.real ? f.weight : 0); }, 0) / 100;
-    const estimated = factors.filter(function (f) { return !f.real; });
+    const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
+    const unreadable = factors.filter(function (f) { return f.failed; });
     // Keep the adjustments as structured {name, delta, reason} rows. They used
     // to be flattened into the notice string here, which meant the ledger — the
     // step from the weighted pillar score to the final number, including the
@@ -181,13 +218,14 @@
       }).join("; "));
     }
     if (data.scored === false && data.explanation) notes.push(data.explanation);
-    // Name what was estimated rather than only showing a percentage — "72%
-    // live data" doesn't tell anyone which part of their score is a guess.
-    if (data.scored !== false && estimated.length) {
-      notes.push(
-        "Estimated (no data found): " +
-        estimated.map(function (f) { return f.short; }).join(", ") +
-        ". These fall back to a neutral score and are not counted as live data.");
+    // Name what is neutral rather than only showing a percentage — "72% live
+    // data" doesn't tell anyone which part of their score is not a reading, or
+    // whether that is about the wallet or about a source that did not answer.
+    if (data.scored !== false && inactive.length) {
+      notes.push("No activity found: " + window.DefiBands.nameList(inactive) + ". Held at a neutral 50 and not counted as live data.");
+    }
+    if (data.scored !== false && unreadable.length) {
+      notes.push("Could not be read: " + window.DefiBands.nameList(unreadable) + ". Estimated at a neutral 50 and not counted as live data.");
     }
     return {
       wallet,

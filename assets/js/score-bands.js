@@ -55,13 +55,19 @@
   // does not make the wallet's band estimated.
   var ESTIMATED_GLYPH = "◔";
 
-  // Where a pillar's data came from, on the same three-way footing as a band:
-  // observed, estimated, or nothing read at all. The last is not the same as a
-  // zero — a pillar we could not read is not a pillar that scored badly.
+  // Where a pillar's data came from. The engine gives two different cases the
+  // same neutral 50, and they must not share a word: `inactive` was read and
+  // the wallet does nothing there, `estimated` could not be read, so nobody
+  // knows. `absent` is a pillar with no value at all, which is not a zero.
+  // `note` is the sentence the card, the home page and the breakdown dialog all
+  // print, so the three cannot describe one pillar differently.
   var SOURCES = {
-    observed:  { key: "observed",  label: "observed",     glyph: "●", color: "#2bd4a4" },
-    estimated: { key: "estimated", label: "estimated",    glyph: ESTIMATED_GLYPH, color: "#facc15" },
-    absent:    { key: "absent",    label: "nothing read", glyph: "○", color: "#7c8a9b" },
+    observed:  { key: "observed",  label: "observed",     glyph: "●", color: "#2bd4a4", note: "" },
+    inactive:  { key: "inactive",  label: "no activity found", glyph: "∅", color: UNKNOWN.color,
+                 note: "No activity found, so this is held at a neutral 50." },
+    estimated: { key: "estimated", label: "could not be read, estimated", glyph: ESTIMATED_GLYPH, color: "#facc15",
+                 note: "Could not be read, so this is estimated at a neutral 50." },
+    absent:    { key: "absent",    label: "nothing read", glyph: "○", color: "#7c8a9b", note: "" },
   };
 
   /*
@@ -146,10 +152,20 @@
       return label ? "defi-band--" + label : "";
     },
 
-    /** Where a pillar's number came from: observed, estimated, or nothing. */
-    sourceFor: function (real, hasValue) {
+    /**
+     * Where a pillar's number came from. "No activity found" is a claim about
+     * the wallet, so it needs an explicit `failed === false`: a caller that
+     * does not know whether the read worked gets the estimated state.
+     */
+    sourceFor: function (real, hasValue, failed) {
       if (hasValue === false) return SOURCES.absent;
-      return real ? SOURCES.observed : SOURCES.estimated;
+      if (real) return SOURCES.observed;
+      return failed === false ? SOURCES.inactive : SOURCES.estimated;
+    },
+
+    /** Pillar names for a sentence: "a", "a and b", "a, b and c". */
+    nameList: function (factors) {
+      return factors.map(function (f) { return f.short || f.name; }).join(", ").replace(/, ([^,]*)$/, " and $1");
     },
 
     /** A 0–100 pillar value's tier. NOT a band — see PILLAR_TIERS. */

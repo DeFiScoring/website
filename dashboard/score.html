@@ -34,9 +34,10 @@ sitemap: false
         <div class="defi-cred__stamp" id="score-stamp"></div>
 
         <!-- Coverage as a weighted meter rather than a bare percentage: one
-             segment per pillar, sized by its weight, hatched when the pillar
-             was estimated. "72% live data" does not tell anyone WHICH part of
-             their score is a guess. -->
+             segment per pillar, sized by its weight, outlined when the wallet
+             has no activity there and hatched when the pillar could not be
+             read. "72% live data" does not tell anyone WHICH part of their
+             score is not a reading. -->
         <div class="defi-cred__cov" id="score-coverage"></div>
 
         <div class="defi-cred__actions">
@@ -75,7 +76,8 @@ sitemap: false
       values live Uniswap V3 positions in USD; account age takes the oldest first transaction
       across every scored chain.
       Scored on {{ site.defi.scored_chains | join: ", " }}.
-      A pillar whose source could not be read is held at a neutral score and marked estimated —
+      A pillar with no activity in this wallet is held at a neutral 50 and says so.
+      A pillar whose source could not be read is held at the same 50 and marked estimated —
       it is never presented as an observed result.
     </p>
   </div>

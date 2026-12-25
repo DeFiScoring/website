@@ -95,6 +95,18 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 `DefiStatus.freshness(asOf, now, budgetMs)` returns `stale` past a budget the
 caller supplies; it holds no thresholds of its own.
 
+## Pillars of a wallet score
+
+A pillar that is not a reading is held at a neutral 50. There are two reasons
+for it, and they never share a word (`SOURCES` in `assets/js/score-bands.js`):
+
+- **no activity found** (∅): every read for the pillar answered, and the wallet
+  has nothing there.
+- **could not be read, estimated** (◔): a read for the pillar failed or got no
+  answer. The response names those reads in `inputs_failed` and `inputs_unread`.
+
+When a page does not know whether the read worked, the second one applies.
+
 ## API
 
 ```js

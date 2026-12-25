@@ -44,13 +44,15 @@ One pillar is not multi-chain by construction: **governance** reads Snapshot, wh
 Every pillar is tagged `real: true` or `real: false` in the API response.
 
 - **`real: true`** — we found data and scored it.
-- **`real: false`** — the signal was absent or the source failed. The pillar falls back to a **neutral 50**, never an invented number, and the dashboard shows it as uncovered.
+- **`real: false`** — the signal was absent or the source failed. The pillar falls back to a **neutral 50**, never an invented number, and is not counted as live data.
+
+The dashboard keeps those two cases apart. A pillar that was read and has nothing in it, such as loan reliability for a wallet without loans, reads *"no activity found"*. A pillar whose source did not answer reads *"could not be read"* and is marked estimated.
 
 A neutral 50 is deliberately mid-range: it neither rewards nor punishes a wallet for a signal we could not observe.
 
 **Coverage** summarises this in one number: the summed weight of the pillars backed by real data, from 0 to 1. A wallet whose loan reliability could not be observed but whose other four pillars were all found scores `0.65` coverage — the missing pillar carries 35% of the composite.
 
-The dashboard shows this as *"Score based on N% live data"* beside the band, dimmed normally and amber below 60%, and names which pillars were estimated. A score resting largely on neutral defaults is not wrong, but it is a weaker claim than one backed by observation, and it should be legible as such rather than presented identically.
+The dashboard shows this as *"Score based on N% live data"* beside the band, dimmed normally and amber below 60%, and names the pillars that are not on live data: those with no activity, and those that could not be read. A score resting largely on neutral defaults is not wrong, but it is a weaker claim than one backed by observation, and it should be legible as such rather than presented identically.
 
 ### 1.3 The five pillars
 

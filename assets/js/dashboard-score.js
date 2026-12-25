@@ -76,14 +76,15 @@
     var wrap = el("score-factors");
     if (!wrap) return;
     // Every row keeps the four data-factor-* attributes score-breakdown.js
-    // delegates on, plus data-factor-real so the modal can tell an estimated
-    // pillar from an observed one. The attribute is always emitted — an absent
-    // one becomes NaN through Number() and renders "NaN / 100".
+    // delegates on, plus data-factor-real and data-factor-failed so the modal
+    // can tell an observed pillar, one the wallet has no activity in and one
+    // that could not be read apart. The attributes are always emitted — an
+    // absent one becomes NaN through Number() and renders "NaN / 100".
     wrap.innerHTML = factors.map(function (f) {
-      var src = B.sourceFor(f.real, f.value != null);
+      var src = B.sourceFor(f.real, f.value != null, f.failed);
       var tier = B.pillarTier(f.value);
       var improve = window.DefiScoreBreakdown
-        ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null)
+        ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.failed)
         : "";
       var fill = f.value == null ? 0 : Math.max(0, Math.min(100, Number(f.value) || 0));
       return '<div class="defi-factor' + (src.key === "observed" ? "" : " is-" + src.key) + '"' +
@@ -93,6 +94,7 @@
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
+        ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
         ' data-factor-as-of="'  + esc(asOf) + '"' +
         ' data-factor-model="'  + esc(model) + '"' +
         ' title="Click for breakdown">' +
@@ -108,7 +110,7 @@
             '</span>' +
           '</div>' +
           '<div class="defi-factor__bar"><div class="defi-factor__fill" style="width:' + fill + '%"></div></div>' +
-          (f.detail ? '<div class="defi-factor__detail">' + esc(f.detail) + '</div>' : "") +
+          C.foundHtml("defi-factor__detail", src, f.detail) +
           (improve ? '<div class="defi-factor__improve"><span>Next</span> ' + esc(improve) + '</div>' : "") +
         '</div>';
     }).join("");
@@ -337,7 +339,7 @@
           : data.reason === "access_denied" ? "Score access denied."
           : data.reason === "score_paused" ? "Current scores are paused — a price feed has stopped."
           : data.unavailable ? "Score unavailable — our sources did not answer. This is not a zero."
-          : "No score yet — nothing has been read on-chain for this wallet.";
+          : C.unscoredHeadline(data);
       } else {
         // #523: the Excellent floor comes from the shared band table
         // (score-bands.js), never a typed 720.
