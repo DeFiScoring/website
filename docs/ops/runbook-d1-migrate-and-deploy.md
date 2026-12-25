@@ -78,7 +78,7 @@ parser and limits, and an apply that is cut off part-way
 ## Preconditions
 
 - [ ] The commit you check out contains this version of the runbook, not
-      `bab31889` itself: before DeFiScoring/website#PRNUM the dump query fails on
+      `bab31889` itself: before DeFiScoring/website#1622 the dump query fails on
       production, and a committed evidence file breaks the site build.
 - [ ] `wrangler login` (or an API token in the shell) with D1 edit rights on
       the production account. Not the CI deploy token.
