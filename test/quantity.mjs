@@ -133,7 +133,7 @@ check("every quantity's subject types are known subject types",
 
 // ── 2. horizon grammar ──────────────────────────────────────────────────────
 const goodH = ["point_in_time", "P30D", "P1Y", "PT6H", "P1M2D", "P1W", "P1DT12H"];
-const badH = ["", "P", "PT", "30d", "1 month", null, undefined, 30, "P1.5D", "pointintime"];
+const badH = ["", "P", "PT", "30d", "1 month", null, undefined, 30, "P1.5D", "pointintime", "P0D", "PT0S", "P0Y0M"];
 check("valid horizons accepted", goodH.every(isHorizon), goodH.filter((h) => !isHorizon(h)));
 check("invalid horizons rejected", badH.every((h) => !isHorizon(h)), badH.filter(isHorizon));
 
@@ -191,6 +191,7 @@ rejects("wallet creditworthiness attached to an asset subject", { ...wal, subjec
 rejects("severity attached to a wallet subject", { ...sev, subject_type: "wallet" }, "quantity_not_defined_for_subject");
 rejects("wallet index outside 300–850", { ...wal, value: 900 }, "wallet_index_out_of_range");
 rejects("market size without as-of", { ...mkt, as_of: undefined }, "market_size_without_as_of");
+for (const as_of of ["2026-99-99", "2026-02-30", "2026-12-01T25:00:00Z"]) rejects(`market size dated ${as_of}`, { ...mkt, as_of }, "market_size_without_as_of", { validatorOnly: true });
 rejects("market size with a severity level", { ...mkt, level: "Low risk" }, "market_size_carries_level");
 rejects("negative market size", { ...mkt, amount: -1 }, "market_size_amount_invalid");
 rejects("unknown quantity", { ...sev, quantity: "score" }, "unknown_quantity");

@@ -101,7 +101,7 @@ Band cut-offs and abstention codes for asset risk (#178); legacy endpoint shapes
 
 ## History
 
-- 1.3.0: a coverage names each missing input once, and its value is 1 only when every required input was observed and 0 only when none was. A weighted value between those ends may still differ from `observed ÷ required`.
+- 1.3.0: a coverage names each missing input once, and its value is 1 only when every required input was observed and 0 only when none was. A weighted value between those ends may still differ from `observed ÷ required`. An `as_of` is a day that exists, and a horizon is longer than zero.
 - 1.2.0: `risk_severity` and `market_size` accept a `portfolio` subject, as two separate values (owner decision of 22 December 2026, #156).
 - 1.1.0: each quantity gains `unit` and `horizon_rule`. `direction` is required on every present value of a directional quantity, not only on severity. The wallet index accepts `horizon: point_in_time` and no other horizon, matching this document and the model registry. A market size amount may be an exact decimal string. Subject types are the full #156 list, with `deployment` and `nft_collection` bound and `portfolio` pending. Adds the opt-in subject cross-check, the JSON Schema, generated tables, a wider inventory, and the size-and-severity migration scan.
 - 1.0.0: first version (#174).
