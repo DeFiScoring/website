@@ -136,6 +136,10 @@ rule (no send without a claim) using its own claim row:
   so the next tick sees the same change and fires again; the event is not
   lost. (Exception, not yet handled: `approval_change` rules read past a
   per-wallet block cursor that has already advanced.)
+- The rules of a suspended account are not read, and its channels are not
+  either, so an account suspended in the middle of a tick receives nothing.
+  `waiting` does not count them. They are checked again when the suspension
+  ends.
 - **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
   optional `ALERT_SCAN_D1_BUDGET` variable (unset = unbounded, as before),
   meters every D1 call in the tick. Each page is sized to the allowance left

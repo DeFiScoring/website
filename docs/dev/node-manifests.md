@@ -9,6 +9,7 @@ network. It answers two questions:
    environment, consumers and triggers outside the reviewed allowlist, scopes
    beyond each binding type's allowlist, dispatch bindings or real targets in
    `local-sim`/`preview`, live credential references in isolated environments,
+   a credential reference with any field other than `ref` and `state`,
    and any value shaped like a URL, account or resource id, IP, hostname or
    secret. Errors carry a code and a path, never the value.
 2. **Drift** (`reconcile(desired, effective)`): does the observed environment
