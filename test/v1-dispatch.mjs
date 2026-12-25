@@ -15,6 +15,7 @@ import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
 import { handleV1Evidence } from "../worker/handlers/v1/evidence.js";
 import { handleV1Compare } from "../worker/handlers/v1/compare.js";
+import { handleV1Ratings } from "../worker/handlers/v1/ratings.js";
 import { handleV1Timeline } from "../worker/handlers/v1/timeline.js";
 import { handleV1MethodologyChanges } from "../worker/handlers/v1/methodology-changes.js";
 import { handleAccountRiskV1, ACCOUNT_RISK_ROUTES } from "../worker/handlers/account-risk-v1.js";
@@ -39,7 +40,7 @@ const fill = (p) => p.startsWith("/api/v1/snapshots/")
   : p.startsWith("/api/v1/models/") ? p.replace("{id}", "wallet-credit@2026.11")
   : p.replace("{list_id}", "awl_" + "0".repeat(26)).replace("{asset_id}", "ast_" + "0".repeat(26))
     .replace("/views/{id}", "/views/vw_" + "0".repeat(26)).replace("/alerts/rules/{id}", "/alerts/rules/sar_1").replace("{id}", A).replace("{cohort}", "fungible").replace("/entities/" + A, "/entities/" + E);
-const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleV1Compare, handleV1Timeline, handleV1MethodologyChanges, handleV1History, handleV1Models, handleSnapshots, handleAccountRiskV1, handleSavedViews, handlePortfolioRiskV1, handleReportRecords, handleReportSections };
+const HANDLERS = { handleV1Corrections, handleV1Rankings, handleV1Coverage, handleV1Directory, handleV1Evidence, handleV1Compare, handleV1Ratings, handleV1Timeline, handleV1MethodologyChanges, handleV1History, handleV1Models, handleSnapshots, handleAccountRiskV1, handleSavedViews, handlePortfolioRiskV1, handleReportRecords, handleReportSections };
 const ALL_ROUTES = [...V1_ROUTES, ...ACCOUNT_RISK_ROUTES.map((r) => ({ ...r, handler: "handleAccountRiskV1" })), ...SAVED_VIEW_ROUTES.map((r) => ({ ...r, handler: "handleSavedViews" })), ...PORTFOLIO_RISK_ROUTES.map((r) => ({ ...r, handler: "handlePortfolioRiskV1" })),
   ...REPORT_RECORD_ROUTES.map((r) => ({ ...r, handler: "handleReportRecords" })),
   ...REPORT_SECTION_ROUTES.map((r) => ({ ...r, handler: "handleReportSections" }))];

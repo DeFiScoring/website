@@ -208,7 +208,14 @@ See `threat_model.md` § "Rotation runbook" — covers `SESSION_HMAC_KEY`, `STRI
 ## External attestation heartbeat (#573)
 
 `ATTEST_HEARTBEAT_URL` is an optional repository Actions secret containing the
-external monitor's HTTPS completion-ping URL. Only the scheduled attestation's
+external monitor's HTTPS completion-ping URL. Only the hourly attestation's
 final heartbeat step reads it, after required evidence is uploaded. It grants
 no deployment access. Do not log or commit the URL. Service provisioning and
 the missed-ping/recovery exercise are pending; see `docs/release-evidence.md`.
+
+The outside scheduler that starts the hourly attestation holds a **fine-grained
+GitHub token**: this repository only, permission Actions: read and write, 90
+days at most. It is stored at that service and nowhere in GitHub. It can start,
+cancel and re-run this repository's workflows, and it cannot read or change code
+or secrets. A "Deploy to Cloudflare" run it starts would publish `main`'s head.
+Steps, rotation and revocation: `docs/ops/runbook-hourly-attestation.md`.

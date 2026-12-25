@@ -1,6 +1,6 @@
 {
   "$comment": "#523 inventory of browser scorers. test/browser-scorers.mjs fails on any scorer, band table, severity label use or wallet band class use the scan finds that is not listed here, and on stale entries. 'state' records what is true today; 'proposed' is not done. Relabelling is a risk-research decision; registry entries are S08's.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "states": {
     "registered_retired": "in LEGACY_MODELS, outside the gate, target_state retired",
     "private_copy": "a copy of another module's table, not registered",
@@ -59,6 +59,21 @@
       "model": "wallet-credit",
       "parity_test": "test/facts.mjs (equals worker/lib/score.js BANDS and worker/lib/bands.js)",
       "note": "Wallet bands (720/660/580/300) and pillar tiers (80/60/40/0). dashboard-home.js and onboarding.js read it instead of typing 720 and 670."
+    },
+    "assets/js/profiler.js": {
+      "floors": [
+        85,
+        65,
+        40,
+        0
+      ],
+      "scale": "0-100",
+      "direction": "higher_is_more_aligned",
+      "quantity": "none (portfolio alignment)",
+      "model": "none",
+      "state": "unregistered",
+      "parity_test": "test/browser-scorers.mjs (every integer 0-100 equals the pre-#523 labels and sentences)",
+      "note": "Portfolio alignment labels and summary copy. dashboard-risk.js bandFor reads it. Still unregistered: register or retire the alignment heuristic."
     }
   },
   "scorers": [
@@ -77,40 +92,6 @@
       "state": "unregistered",
       "proposed": "register or retire (#181); 'Low risk'/'High risk' copy is a risk_severity label on a higher-is-safer number",
       "note": "Cut-offs equal protocol-score.js band() but the number is an AI output, not protocol-safety."
-    },
-    {
-      "site": "assets/js/dashboard-risk.js#bandFor",
-      "cutoffs": [
-        85,
-        65,
-        40
-      ],
-      "registry_param": null,
-      "scale": "0-100",
-      "direction": "higher_is_more_aligned",
-      "quantity": "none (portfolio alignment)",
-      "output": "label and alignment-specific class",
-      "model": "none",
-      "state": "unregistered",
-      "proposed": "register or retire alignment heuristic; its styles are alignment-specific",
-      "note": "Only emits alignment for a complete priced distribution; uses alignment-specific classes."
-    },
-    {
-      "site": "assets/js/profiler.js#localSummary",
-      "cutoffs": [
-        85,
-        65,
-        40
-      ],
-      "registry_param": null,
-      "scale": "0-100",
-      "direction": "higher_is_more_aligned",
-      "quantity": "none (portfolio alignment)",
-      "output": "summary copy",
-      "model": "none",
-      "state": "unregistered",
-      "proposed": "share one table with dashboard-risk.js bandFor",
-      "note": "Same cut-offs as dashboard-risk.js bandFor, typed twice."
     }
   ],
   "severity_label_files": {
@@ -303,6 +284,16 @@
       "site": "assets/js/defi-onchain.js#preliminaryScore",
       "was": "unregistered",
       "now": "removed (S21, owner decision 2026-12-18): dashboard.js getScore shows the score as unavailable when /api/wallet-score does not answer"
+    },
+    {
+      "site": "assets/js/dashboard-risk.js#bandFor",
+      "was": "unregistered",
+      "now": "assets/js/profiler.js (alignmentRow)"
+    },
+    {
+      "site": "assets/js/profiler.js#localSummary",
+      "was": "unregistered",
+      "now": "assets/js/profiler.js (alignmentRow)"
     }
   ],
   "scale_maps": [

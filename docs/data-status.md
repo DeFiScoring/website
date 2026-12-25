@@ -223,16 +223,17 @@ Rules that hold on every route, tested together in `test/unavailable-inputs.mjs`
 ## A stored score that cannot be read
 
 The badge, the share card and the share page do not compute anything: they
-read the latest stored wallet row. That read has three outcomes, and they are
+read the latest stored wallet row. That read has four outcomes, and they are
 kept apart (#591, `readLatestScore` in `worker/handlers/badge.js`):
 
 | read | `/badge/{wallet}.svg` | `/card/{wallet}.svg`, `/share/{wallet}` | `cache-control` | `x-defiscoring-data-status` |
 |---|---|---|---|---|
 | an integer score in 300–850, eligible under #590 | the score and its band | the score card | `public`, 300 s | absent |
+| a score, while a feed it needs is stopped (#820, off by default) | "Paused" and the date | "Paused"; "Last scored" and the date | `no-store` | `stale` |
 | succeeded, no row | "no scan yet" | "Not scored"; "has not been scored yet" | `public`, 60 s (badge) or 300 s | absent |
 | could not be made, or stored score is invalid | "unavailable" | "Unavailable"; "could not be read just now" | `no-store` | `unavailable` |
 
-The header is the machine-readable form of the third row. `scripts/smoke.mjs`
+The header is the machine-readable form of the last row. `scripts/smoke.mjs`
 fails its `badge-svg` check on the header or on the word in the label, so a
 release that cannot reach its score history is not reported as verified. The
 answer is HTTP 200, which the script's 5xx retry does not see, so an

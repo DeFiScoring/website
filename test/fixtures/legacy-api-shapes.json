@@ -1,6 +1,6 @@
 {
   "captured_from": "main before /api/v1",
-  "note": "Keys and types only. Re-capturing is a contract change (#180): review the diff.",
+  "note": "Keys and types only. Re-capturing is a contract change (#180): review the diff. health_score_post was captured on 2026-12-24 without the additive v1 keys, which are not legacy.",
   "cases": {
     "wallet_scored": {
       "status": 200,
@@ -352,6 +352,100 @@
           "previous": "number",
           "score": "number"
         }
+      }
+    },
+    "health_score_post": {
+      "status": 200,
+      "shape": {
+        "adjustments": [
+          {
+            "delta": "number",
+            "name": "string",
+            "reason": "string"
+          }
+        ],
+        "cached": "boolean",
+        "coverage": "number",
+        "disclaimer": "string",
+        "history": [
+          {
+            "account_age": "number",
+            "computed_at": "number",
+            "governance": "number",
+            "liquidity_provision": "number",
+            "loan_reliability": "number",
+            "score": "number"
+          }
+        ],
+        "methodology": "string",
+        "model": "string",
+        "persisted": "boolean",
+        "pillars": {
+          "account_age": {
+            "ageDays": "number",
+            "cached": "boolean",
+            "chainsAnswered": "number",
+            "chainsQueried": "number",
+            "firstTxAt": "string",
+            "firstTxChain": "string",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "governance": {
+            "rationale": "string",
+            "real": "boolean",
+            "truncated": "boolean",
+            "uniqueDaos": "number",
+            "value": "number",
+            "voteCount": "number",
+            "weight": "number"
+          },
+          "liquidity_provision": {
+            "activeLpCount": "null",
+            "chainsWithLp": "number",
+            "heldNftCount": "number",
+            "lpCount": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "value": "number",
+            "weight": "number"
+          },
+          "loan_reliability": {
+            "lowestHealthFactor": "null",
+            "protocols": [],
+            "rationale": "string",
+            "real": "boolean",
+            "totalCollateralUsd": "number",
+            "totalDebtUsd": "number",
+            "value": "number",
+            "weight": "number"
+          },
+          "portfolio_health": {
+            "activeChains": "number",
+            "rationale": "string",
+            "real": "boolean",
+            "top3Share": "number",
+            "topPositionShare": "number",
+            "totalUsd": "number",
+            "value": "number",
+            "weight": "number"
+          }
+        },
+        "raw_h_s": "number",
+        "route": "string",
+        "score": "number",
+        "score_band": "string",
+        "scored": "boolean",
+        "scoring_currency": "string",
+        "subject": {
+          "subject_id": "string",
+          "subject_type": "string"
+        },
+        "success": "boolean",
+        "timestamp": "string",
+        "wallet": "string"
       }
     }
   }
