@@ -17,7 +17,7 @@ const ORDER = 's.as_of DESC, s.published_at DESC, s.snapshot_id';
 export function ratingOf(i) {
   const rated = i.state === 'rated' && i.overall?.severity != null;
   return { status: i.state, value: rated ? i.overall.severity : null, band: rated ? i.overall.band : null, withheld_reason: i.reasons?.[0] ?? null,
-    confidence: i.overall?.confidence ?? null, coverage: i.coverage?.value ?? null, horizon: i.overall?.horizon ?? null,
+    confidence: i.overall?.confidence ?? null, coverage: i.coverage?.value ?? null, horizon: rated ? i.overall.horizon ?? null : null,
     as_of: i.as_of, model_version: i.model_version, snapshot_id: i.snapshot_id };
 }
 

@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 export const GATE_VERSION = 'ui-release-gate/1';
 export const MAP_PATH = 'docs/validation/ui-release-gate.json';
 export const COVERAGE_SOURCE = 'docs/design/issue-713/pass3/Coverage3.dc.html';
+export const SUPPLEMENTARY_PATHS = ['docs/design/analysis-studio/ui-gate.json'];
 export const REGISTER_SOURCES = {
   coverage: 'docs/design/issue-713/coverage.json',
   registry: 'docs/validation/route-coverage/routes.json',
@@ -224,6 +225,14 @@ export function seedMap(html, sources = {}) {
   };
 }
 
+export function addSupplementary(map, rows) {
+  return {
+    ...map,
+    supplementary: [...map.supplementary, ...rows.map(({ id, issue }) => ({ id, issue }))],
+    rows: [...map.rows, ...rows],
+  };
+}
+
 /* What a sweep finding means. S2 stops some people from using the page, S3 makes it harder. */
 const PROBES = [
   { id: 'overflow', severity: 'S2', text: 'The page scrolls sideways', fails: (r) => r.overflow },
@@ -300,7 +309,7 @@ export function summary(map, devices) {
 /** The whole committed file, built from the design page, the registers and the sweep. */
 export function buildGate(read = (p) => readFileSync(p, 'utf8')) {
   const [coverage, registry, sweep] = Object.values(REGISTER_SOURCES).map((p) => JSON.parse(read(p)));
-  const map = seedMap(read(COVERAGE_SOURCE), { coverage, registry });
+  const map = addSupplementary(seedMap(read(COVERAGE_SOURCE), { coverage, registry }), SUPPLEMENTARY_PATHS.map((p) => JSON.parse(read(p))));
   const devices = seedDevices(sweep);
   const failures = sweepFailures(sweep, registry);
   return { ...map, devices, failures, summary: { ...summary(map, devices), failures: failures.length, incomplete_failures: failureProblems(failures).length } };

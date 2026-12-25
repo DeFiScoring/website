@@ -8,8 +8,8 @@ name: Intel infrastructure
 # validate: on pull requests that touch the intel files, and before every
 #   deploy. Checks the intel config and migrations against the identity
 #   contract, scans the intel files for secrets, runs the intel tests, and
-#   runs `wrangler deploy --dry-run` with an empty token. No secret, no network
-#   call to Cloudflare.
+#   runs INT-003's isolation check and `wrangler deploy --dry-run` with an
+#   empty token. No secret, no network call to Cloudflare.
 #
 # deploy: only on a manual dispatch from main, in the `intel-production`
 #   environment, whose required reviewers approve each run on GitHub's side.
@@ -23,7 +23,9 @@ name: Intel infrastructure
 #   ingestion stopped, and the intel credential and account are set. The phrase
 #   guards against a mistaken dispatch; it is not an approval. While the
 #   contract's deployment_hold is true, and while the target account is the
-#   production account, every deploy is refused before Cloudflare is called. Remote D1 migrations are not applied
+#   production account, every deploy is refused before Cloudflare is called.
+#   INT-003's isolation preflight then checks the exact deploy command line
+#   and the Wrangler override variables. Remote D1 migrations are not applied
 #   here: as for production (test/toolchain.mjs), the owner applies them.
 
 on:
@@ -80,6 +82,9 @@ jobs:
       - name: Infrastructure check
         run: node scripts/intel-infra-check.mjs
 
+      - name: Isolation check (INT-003)
+        run: node scripts/intel-isolation-check.mjs
+
       - name: Secret scan
         run: node scripts/intel-secret-scan.mjs
 
@@ -88,6 +93,14 @@ jobs:
           node test/intel-identities.mjs
           node test/intel-infra.mjs
           node test/intel-limits.mjs
+          node test/intel-isolation.mjs
+          node test/intel-resources.mjs
+          node test/intel-d1-schema.mjs
+          node test/intel-ingest.mjs
+          node test/intel-queue.mjs
+          node test/intel-quarantine.mjs
+          node test/intel-backup.mjs
+          node test/intel-pipeline.mjs
 
       - name: Deploy dry-run (no credential)
         run: npx --no-install wrangler deploy --dry-run --config "$INTEL_DEPLOY_CONFIG" --outdir "$RUNNER_TEMP/intel-dry-run"
@@ -129,6 +142,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.INTEL_CLOUDFLARE_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/intel-deploy-gate.mjs
+
+      # INT-003's preflight on the exact arguments the next step gives
+      # wrangler: no flag or Wrangler variable may override the checked
+      # config, and the deploy account (the environment variable, never a
+      # secret; the id stays out of the repository) must be a real id that is
+      # not production's. Still before any Cloudflare call.
+      - name: Isolation preflight
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.INTEL_CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"
 
       - name: Deploy intel Worker
         env:
