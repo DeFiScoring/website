@@ -43,7 +43,7 @@ Admission of a subject to the rated universe. This is not advice on whether anyo
 | `min_history_days` | Minimum observation history | not set |
 | `effective_from` | Date the thresholds take effect | not set |
 
-Values are set after baseline measurement (#247) and published with their effective date. **While any is unset, the class is `class_model_not_ready`**: nothing is rated on invented thresholds. Thresholds are part of the model version's parameter document, so changing one creates a new version (#176, #185).
+Values are set after baseline measurement (#247) and published with their effective date. **While any is unset, the class is `class_model_not_ready`**: nothing is rated on invented thresholds. A threshold that is set but cannot be applied (text where a number belongs, a share above 1, an unreadable date) is refused at registration (`onboarding_value_invalid:<key>`), and a class that carries one is `class_model_not_ready`. Thresholds are part of the model version's parameter document, so changing one creates a new version (#176, #185).
 
 ## 5. Abstention reason codes
 
@@ -63,7 +63,7 @@ Stable codes, in precedence order. The first that applies is the primary reason;
 | `below_onboarding_threshold` | Fails a set onboarding threshold | yes, if assessed |
 | `required_dimension_insufficient` | A required dimension is missing or unusable | yes, if assessed |
 | `sources_in_conflict` | A required dimension has unresolved source conflict | yes, if assessed |
-| `input_stale` | A required input is older than `max_input_age_days`, or an assessed required dimension carries no parseable `as_of` (an undated input cannot be checked, so it is never read as fresh) | yes, if assessed |
+| `input_stale` | A required input is older than `max_input_age_days`, or an assessed required dimension carries no parseable `as_of` (an undated input cannot be checked, so it is never read as fresh) or one later than the decision (it could not have been an input) | yes, if assessed |
 
 ## 6. Publication states
 

@@ -179,6 +179,25 @@ export function unsetThresholds(onboarding) {
 }
 
 /**
+ * Set onboarding thresholds that cannot be applied (empty = ok); null is "not
+ * set" and is unsetThresholds' business. A threshold of the wrong type compares
+ * false and so never withholds: `max_input_age_days: "7"` would switch the age
+ * limit off, `effective_from: "TBD"` would read as in effect. Registration
+ * refuses such a document and decide() treats the class as not ready.
+ */
+export function onboardingProblems(onboarding) {
+  const whole = (v) => Number.isInteger(v) && v >= 0;
+  const usable = {
+    min_required_assessed: whole, min_sources: whole,
+    min_coverage: (v) => Number.isFinite(v) && v >= 0 && v <= 1,
+    max_input_age_days: (v) => Number.isFinite(v) && v > 0,
+    min_history_days: (v) => Number.isFinite(v) && v >= 0,
+    effective_from: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v)),
+  };
+  return Object.keys(usable).filter((k) => onboarding?.[k] != null && !usable[k](onboarding[k])).map((k) => 'onboarding_value_invalid:' + k);
+}
+
+/**
  * Problems with a parameter document's aggregation and display declarations
  * (empty = ok). The registry calls this when a version is registered (#525):
  *
@@ -301,7 +320,7 @@ export function decide(input, params) {
   const ov = input.override;
   if (ov && ov.withhold && Date.parse(ov.expires_at) > now) reasons.add('override_withholding');
 
-  const paramProblems = bandTableProblems(table);
+  const paramProblems = [...bandTableProblems(table), ...onboardingProblems(onb)];
   if (!model.gate_passed || model.state !== 'active' || unsetThresholds(onb).length || paramProblems.length ||
       !isHorizon(params?.horizon) || Date.parse(onb.effective_from) > now) {
     reasons.add('class_model_not_ready');
@@ -321,7 +340,8 @@ export function decide(input, params) {
     if (state === 'assessed' && !(Number.isInteger(d.severity) && d.severity >= table.scale.min && d.severity <= table.scale.max)) state = 'insufficient';
     // #178: an assessed dimension must be dated. An undated (or unparseable) as_of
     // cannot be checked against the maximum age, so it reads as stale, never as fresh.
-    if (state === 'assessed' && !Number.isFinite(Date.parse(d.as_of))) state = 'stale';
+    // Nor can one dated after the decision: it is not an input the decision could have had.
+    if (state === 'assessed' && !(Date.parse(d.as_of) <= now)) state = 'stale';
     if (state === 'assessed' && Number.isFinite(maxAge) && (now - Date.parse(d.as_of)) > maxAge * DAY) state = 'stale';
     if (state === 'assessed' && d.conflict) state = 'conflicting';
     const isReq = required.includes(key);
