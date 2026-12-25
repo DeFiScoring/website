@@ -1,6 +1,6 @@
 # Cohort assembly and the publication gate
 
-Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.0.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
+Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.1.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
 
 Nothing calls these modules in production. There is no route, no cron entry and no migration. The scheduled job belongs to #109.
 
@@ -38,7 +38,7 @@ The publication time must be kept as `published_at` of the snapshot; it is the `
 | A correction request that a steward marked `disputed` is open | `withheld`, `under-correction` |
 | A chosen source without a publishable licence class | `withheld`, `licence-restricted` |
 | Sources disagree beyond tolerance, or one contradicts itself | `withheld`, `conflicting-sources` |
-| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which |
+| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which. `inputs.netted` still lists the excluded legs, without amounts, because nothing was subtracted |
 | An input is older than its freshness budget or `max_observation_age_s` | `withheld`, `stale-input` |
 | No price, or no attributable circulating supply | `withheld`, `no-price` or `no-attributable-supply` |
 

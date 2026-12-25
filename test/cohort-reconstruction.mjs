@@ -102,6 +102,10 @@ check("each larger asset that is not ranked is in the queue with its row's reaso
 {
   const a = await assemble({ escrows: [] });
   check("no escrow figure: the bridged asset is withheld, not assumed to be backed", rowOf(a.b, "bridged").reason === "unreconciled-representation" && rowOf(a.b, "bridged").inputs.netting_reason.includes("escrow"), rowOf(a.b, "bridged"));
+  const legs = (b, k) => rowOf(b, k).inputs.netted;
+  check("a withheld asset still lists its excluded leg, with the reason and what backs it", legs(a.b, "bridged").length === 1 && legs(a.b, "bridged")[0].deployment_id === w.deps["bridged@10"] && legs(a.b, "bridged")[0].backed_by === w.deps["bridged@1"]
+    && legs(c25.b, "escrow-short").length === 1 && legs(c25.b, "escrow-short")[0].reason === "bridged-representation-of-escrowed-supply", [legs(a.b, "bridged"), legs(c25.b, "escrow-short")]);
+  check("…and publishes no amount for it: nothing was subtracted", [...legs(a.b, "bridged"), ...legs(c25.b, "escrow-short")].every((e) => !("supply_obs_id" in e) && !("amount_base" in e)));
 }
 
 /* --------------------------------------------------------- order and inputs */

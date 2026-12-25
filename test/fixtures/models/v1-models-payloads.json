@@ -4,7 +4,7 @@
     "headers": {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=60, must-revalidate",
-      "etag": "\"ca47a7b03a78f3de003b6bab5fdce61e\""
+      "etag": "\"2c3634aa7605fa77e8c9d287fdbba439\""
     },
     "body": {
       "data": [
@@ -129,7 +129,7 @@
         "generated_at": "2026-12-10T00:00:00.000Z",
         "schema_version": "1.0.0-beta",
         "policy_version": "1",
-        "methodology_url": "/docs/models/registry/",
+        "methodology_url": "/methodology/models/",
         "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
         "coverage": null
       },
@@ -145,7 +145,7 @@
     "headers": {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=60, must-revalidate",
-      "etag": "\"26a21ad09b09cb9a887a68ab655e535f\""
+      "etag": "\"b7a5cfa972bd2559dddf38ec63c20251\""
     },
     "body": {
       "data": {
@@ -221,7 +221,7 @@
         "generated_at": "2026-12-10T00:00:00.000Z",
         "schema_version": "1.0.0-beta",
         "policy_version": "1",
-        "methodology_url": "/docs/models/registry/",
+        "methodology_url": "/methodology/models/",
         "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
         "coverage": null
       },
@@ -237,7 +237,7 @@
     "headers": {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=60, must-revalidate",
-      "etag": "\"8bf3935beefc9bc8e64bb91eee9c53bb\""
+      "etag": "\"edcd04b22432312eced57967b3c835ff\""
     },
     "body": {
       "data": [
@@ -255,7 +255,7 @@
         "generated_at": "2026-12-10T00:00:00.000Z",
         "schema_version": "1.0.0-beta",
         "policy_version": "1",
-        "methodology_url": "/docs/models/registry/",
+        "methodology_url": "/methodology/models/",
         "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
         "coverage": null
       },
@@ -271,7 +271,7 @@
     "headers": {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "public, max-age=60, must-revalidate",
-      "etag": "\"238fc7528c888f034a8fdf4fc9ba7fe4\""
+      "etag": "\"072aee744fc59f342ba3c7ada61e3476\""
     },
     "body": {
       "data": [],
@@ -281,7 +281,7 @@
         "generated_at": "2026-12-10T00:00:00.000Z",
         "schema_version": "1.0.0-beta",
         "policy_version": "1",
-        "methodology_url": "/docs/models/registry/",
+        "methodology_url": "/methodology/models/",
         "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
         "coverage": null
       },
