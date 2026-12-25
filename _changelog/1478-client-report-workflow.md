@@ -17,3 +17,7 @@ not before. No queue, bucket, key or renderer is connected.
 Consent, role, plan and approval are now checked after signing, right before a
 copy is released. Before, one withdrawn while the copy was being signed still let
 it out. A recipient link is checked again once its file has been read.
+
+The whole path, from book to withdrawn copy, is also tested in Cloudflare's own
+runtime with a local database, bucket and queue, including a runtime that stops
+halfway.
