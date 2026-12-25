@@ -8,6 +8,7 @@
 // every choice and merge is made; the merged lot is the exact decimal sum;
 // every refusal says nothing was imported and names rows and problems.
 import { readFileSync } from "node:fs";
+import { DEFAULT_LIMITS } from "../worker/lib/portfolio-import.js";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,6 +63,7 @@ ok("invalid format: unknown columns listed with the allowed ones", /Unknown colu
 ok("too large: the limit in KB", /The limit is 512 KB\. Nothing was imported\./.test(text(I.refusal({ status: 413, body: C.file_too_large.result }))));
 ok("other errors are not mistaken for refusals", I.refusal({ status: 500, body: { error: "server_error" } }) === null);
 ok("client limit equals the contract's default", I.MAX_BYTES === C.file_too_large.result.max_bytes);
+ok("client limits equal the service's: size and rows", I.MAX_BYTES === DEFAULT_LIMITS.max_bytes && I.MAX_ROWS === DEFAULT_LIMITS.max_rows);
 
 const x = JSON.parse(JSON.stringify(m)); x.positions[0].label = "<img src=x onerror=1>"; x.needs_choice[0].symbol = '"><script>1</script>';
 const escapedPreview = I.preview(x, L, none);

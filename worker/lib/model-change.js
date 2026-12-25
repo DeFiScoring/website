@@ -14,10 +14,11 @@ import { gateMissing, gateFor, contextWithExclusion } from './class-gate.js';
 import { featuresAsOf, decideFor, runPublicationJob, getSnapshot, evaluationStatus, evaluationCoverage } from './snapshot.js';
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
 import { activationMissing, governanceCutover } from './model-monitoring.js';
+import { promotionValidationMissing } from './model-validation.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-export const CHANGE_CONTROL_VERSION = '0.2.0';
+export const CHANGE_CONTROL_VERSION = '0.3.0';
 export const CANDIDATE_STATES = Object.freeze(['draft', 'in_review', 'rejected', 'shadow', 'canary', 'halted_by_guardrail', 'promoted', 'rolled_back', 'retired']);
 
 export class ChangeControlError extends Error {
@@ -262,6 +263,25 @@ export function canaryVsControl(items, previousLabels, { class_label = null } = 
 // ── 4. promotion ───────────────────────────────────────────────────────────
 
 /**
+ * Everything the gates still need before this version may become active: the
+ * class readiness gate and, once the owner has recorded the governance cutover
+ * (migration 0045), the #526 governance review (tier, review-by, retirement
+ * conditions, 'Monitoring and review' card section) and the #527 independent
+ * validation. With no cutover recorded those two rules are not yet in force,
+ * so legacy and earlier versions promote as before. The admin view lists the
+ * same findings as promotion blockers.
+ */
+export async function promotionGateMissing(db, version_id, { now = nowIso() } = {}) {
+  const missing = await gateMissing(db, version_id);
+  const cutover_at = await governanceCutover(db);
+  if (cutover_at) {
+    missing.push(...await activationMissing(db, version_id, { cutover_at }));
+    missing.push(...await promotionValidationMissing(db, version_id, { cutover_at, now }));
+  }
+  return missing;
+}
+
+/**
  * Atomic switch: previous active → retired and candidate canary → active in
  * one batch, with a changelog row and a class-gate event naming the new version.
  */
@@ -275,14 +295,7 @@ export async function promote(db, { version_id, changelog, actor_role, at = nowI
   if (actor_role === v.author_role) throw new ChangeControlError('self_promotion', actor_role);
   const halted = await db.prepare('SELECT 1 FROM model_guardrail_events WHERE version_id = ? LIMIT 1').bind(version_id).first();
   if (halted) throw new ChangeControlError('halted_by_guardrail');
-  const missing = await gateMissing(db, version_id);
-  // #526 activation rule: once the owner has recorded the governance cutover
-  // (migration 0045), a version created after it needs a review row (tier,
-  // review-by, retirement conditions) and a 'Monitoring and review' card
-  // section. With no cutover recorded the rule is not yet in force, so legacy
-  // and earlier versions promote as before; recording the cutover turns it on.
-  const cutover_at = await governanceCutover(db);
-  if (cutover_at) missing.push(...await activationMissing(db, version_id, { cutover_at }));
+  const missing = await promotionGateMissing(db, version_id, { now: at });
   if (missing.length) throw new ChangeControlError('gate_not_passed', missing.join('; '));
   const prev = await activeFor(db, v.family_id, v.class_label);
   // S05-081: the approval is bound to this revision. It must replace the version that is active now,

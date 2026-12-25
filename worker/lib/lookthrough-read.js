@@ -54,12 +54,19 @@ const PARTIAL_FLAGS = new Set(["opaque_present", "depth_limit_hit", "cycle_detec
 /* ---------- query ---------- */
 
 /**
- * Parse ?as_of=, ?depth= and (for concentration) ?by=. Returns
- * { ok: true, as_of: {ms, explicit, clamped}, depth, by } or
+ * Parse ?as_of=, ?depth=, ?run= and (for concentration) ?by=. `run` names one
+ * stored run (lkt_…), read as it was stored, so it takes no date or depth. Returns
+ * { ok: true, as_of: {ms, explicit, clamped}, depth, by, run } or
  * { ok: false, code, field } with a read-envelope error code.
  */
 export function parseLookthroughQuery(params, { now, kind = "lookthrough" } = {}) {
   const get = (k) => (params && typeof params.get === "function" ? params.get(k) : params?.[k]) ?? null;
+  const run = get("run");
+  if (run != null) {
+    if (!/^lkt_[0-9a-f]{32}$/.test(run)) return { ok: false, code: "invalid_parameter", field: "run" };
+    const extra = ["as_of", "depth"].find((k) => get(k) != null);
+    if (extra) return { ok: false, code: "invalid_parameter", field: extra };
+  }
   const asOf = parseAsOf(get("as_of"), now);
   if (!asOf.ok) return { ok: false, code: "invalid_as_of", field: "as_of" };
   let depth = DEFAULT_MAX_DEPTH;
@@ -73,7 +80,7 @@ export function parseLookthroughQuery(params, { now, kind = "lookthrough" } = {}
     by = get("by") ?? "underlying";
     if (!DIMENSIONS.includes(by)) return { ok: false, code: "invalid_parameter", field: "by" };
   }
-  return { ok: true, as_of: asOf, depth, by };
+  return { ok: true, as_of: asOf, depth, by, run };
 }
 
 /* ---------- helpers ---------- */
@@ -287,7 +294,7 @@ export function lookthroughEnvelope({ kind = "lookthrough", result, portfolio_id
 
 /** Error envelope for a refused query (400) or a portfolio that is not the caller's (404). */
 export function lookthroughError(code, { now, self, field = null } = {}) {
-  const body = errorBody(code, code === "not_found" ? "no portfolio with this id on your account" : `invalid ${field ?? "parameter"}`, { now, self });
+  const body = errorBody(code, code === "not_found" ? (field === "run" ? "this run is not stored for this portfolio" : "no portfolio with this id on your account") : `invalid ${field ?? "parameter"}`, { now, self });
   if (field) body.data.error.field = field;
   return body;
 }
