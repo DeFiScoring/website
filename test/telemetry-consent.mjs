@@ -6,7 +6,7 @@ import vm from "node:vm";
 import { webcrypto } from "node:crypto";
 
 const read = (p) => fs.readFileSync(new URL("../" + p, import.meta.url), "utf8");
-const pageJs = read("account/privacy.html").match(/<script>([\s\S]*?)<\/script>/)[1], logger = read("assets/js/market-data-logger.js");
+const pageJs = read("account/privacy.html").split("<script>")[1].split("</script>")[0], logger = read("assets/js/market-data-logger.js");
 const KEY = "defi:intel:consent", results = [];
 const check = (name, ok, detail) => { results.push(!!ok); console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + JSON.stringify(detail))); };
 
