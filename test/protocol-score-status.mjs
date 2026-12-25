@@ -20,7 +20,7 @@ import {
   STATUS, STATUSES, STATUS_VERSION, statusValue, isStatus, findVocabularyViolations, fromWalletReason,
 } from "../worker/lib/data-status.js";
 import {
-  readLlamaInputs, contractInputs, composeProtocolScore, COMPONENT_WEIGHTS, MIN_COVERAGE,
+  readLlamaInputs, scoreComponents, contractInputs, composeProtocolScore, COMPONENT_WEIGHTS, MIN_COVERAGE,
 } from "../worker/lib/protocol-score.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -31,7 +31,7 @@ function check(name, cond, detail) {
 }
 
 // --- clock + TTL-aware KV ----------------------------------------------------
-let clock = Date.parse("2026-12-09T12:00:00Z");
+let clock = Math.floor(Date.now() / 60000) * 60000; // starts at the reading: a fixed past date would make every history an old one
 class TtlKV {
   constructor() { this.m = new Map(); this.puts = []; }
   async get(k, type) {
@@ -173,7 +173,7 @@ for (const bad of [[], "x", null, 7]) {
   // observed input to the year 58920.
   const now = new Date(clock), s0 = sec();
   const withLast = (date) => ({ name: "x", audits: "2", currentChainTvls: { Ethereum: 5 },
-    tvl: [{ date: s0 - DAY, totalLiquidityUSD: 5 }, { date, totalLiquidityUSD: 6 }] });
+    tvl: [{ date: s0 - 7 * DAY, totalLiquidityUSD: 5 }, { date, totalLiquidityUSD: 6 }] });
   for (const [name, date] of [["9e13", 9e13], ["1e20", 1e20], ["one past the Date range", 8.64e12 + 1], ["microseconds", s0 * 1e6],
     ["milliseconds", s0 * 1e3], ["two days ahead", s0 + 2 * DAY], ["a string", "2026-12-09"], ["zero", 0], ["negative", -DAY]]) {
     let r = null, err = null;
@@ -185,6 +185,20 @@ for (const bad of [[], "x", null, 7]) {
   const kept = readLlamaInputs(withLast(s0 - 3600), { now }).inputs.tvl_change_7d_pct;
   check("model: a readable seconds date is kept as the as_of of the 7-day change",
     kept.as_of === new Date((s0 - 3600) * 1000).toISOString() && kept.value === 20, kept);
+
+  // #119: two history points are a 7-day change only if they are seven days apart and recent.
+  const pair = (from, to) => readLlamaInputs({ name: "x", audits: "2", mcap: 5, currentChainTvls: { Ethereum: 5 },
+    tvl: [{ date: s0 - from, totalLiquidityUSD: 5 }, { date: s0 - to, totalLiquidityUSD: 5 }] }, { now });
+  for (const [name, from, to, reason] of [
+    ["one day apart", DAY, 0, "tvl_history_too_short"], ["one second under six days apart", 6 * DAY - 1, 0, "tvl_history_too_short"],
+    ["six days apart", 6 * DAY, 0, undefined], ["seven days apart", 7 * DAY, 0, undefined], ["eight days apart", 8 * DAY, 0, undefined],
+    ["one second over eight days apart", 8 * DAY + 1, 0, "tvl_history_has_gaps"],
+    ["seven days apart, ending seven days ago", 14 * DAY, 7 * DAY, undefined], ["seven days apart, ending a second earlier", 14 * DAY + 1, 7 * DAY + 1, "tvl_history_ended"],
+    ["seven days apart, ending 400 days ago", 407 * DAY, 400 * DAY, "tvl_history_ended"], ["in reverse order", 0, 7 * DAY, "tvl_history_too_short"]]) {
+    const { inputs } = pair(from, to), chg = inputs.tvl_change_7d_pct, c = scoreComponents({ ...inputs, ...contractInputs({ primary: null }) }).tvl_stability;
+    check(`model: two flat history points ${name}: ${reason ? `no 7-day change (${reason}) and no points` : "an observed 7-day change of 0"}`,
+      reason ? chg.status === "insufficient" && chg.value === null && chg.reason === reason && c.points === null : chg.status === "observed_zero" && c.points === 50, [chg, c]);
+  }
 }
 
 // --- 3. handler fixtures ---------------------------------------------------------------

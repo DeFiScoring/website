@@ -207,7 +207,8 @@ export function buildCrossSourceFeature(spec, observations) {
  * observation of the same subject, ingested at or before computed_at (no
  * look-ahead). A feature with a value needs at least one input that has one: a
  * value nothing was observed for is a placeholder, and placeholders are never
- * stored. A superseded feature must exist and be the same subject and
+ * stored; and a feature that lists a missing input is `partial`, never
+ * `observed`. A superseded feature must exist and be the same subject and
  * feature key. `predecessors` names further subjects (`type:id`) an input may
  * belong to: the ones a registry edge joined into this feature's subject
  * (a migration or redenomination, #512). Each link keeps its own subject.
@@ -217,6 +218,9 @@ export async function recordFeature(db, f, input_observation_ids, { predecessors
   if ((['observed', 'stale', 'partial'].includes(f.status)) !== (f.value_text != null)) throw new LineageError('feature_value_status_mismatch', f.status);
   if (f.value_text != null && !isDecimalString(f.value_text)) throw new LineageError('value_not_decimal_string');
   if (!Array.isArray(f.missingness)) throw new LineageError('missingness_required');
+  // "Observed" says every input was: a value computed without one of them is `partial`.
+  // An entry with a `flag` names a check that was not made, not an input that is missing (return-series.js).
+  if (f.status === 'observed' && f.missingness.some((m) => !m.flag)) throw new LineageError('feature_observed_with_missing_inputs', f.feature_key);
   const ids = [...new Set(input_observation_ids)];
   if (f.value_text != null && !ids.length) throw new LineageError('feature_value_without_input', f.feature_key);
   if (ids.length) {
