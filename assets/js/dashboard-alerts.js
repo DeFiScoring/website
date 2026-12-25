@@ -80,15 +80,7 @@
 
   /* ---------- why a change was not made, in words ---------- */
 
-  // whyNot(r, "the rule", "added"). The code stays in the console. No answer
-  // is not a refusal: the change may have reached the server.
-  function whyNot(r, what, done) {
-    console.warn("[alerts]", r.__status, r.error, r.reason || "");
-    if (!r.__status) return "No answer from DeFi Scoring, so we can't tell whether " + what + " was " + done + ". Check your connection and try again.";
-    return capitalise(what) + " was not " + done + (r.__status === 401
-      ? " because your session has ended. Sign in again first."
-      : " because of a problem on our side. Try again in a few minutes.");
-  }
+  function whyNot(r, what, done) { return window.DefiToast.whyNot(r, what, done); }
   // The plan does not allow it: too many already, or not part of the plan.
   // null when that is not the reason.
   function planLimit(r, things, feature) {

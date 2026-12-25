@@ -25,17 +25,6 @@
     return j;
   }
 
-  // Why a change failed, in words: whyNot(r, "the wallet", "added"). The code
-  // stays in the console. No answer is not a refusal: the change may have
-  // reached the server.
-  function whyNot(r, what, done) {
-    console.warn("[watchlist]", r.__status, r.error);
-    if (!r.__status) return "No answer from DeFi Scoring, so we can't tell whether " + what + " was " + done + ". Check your connection and try again.";
-    return what[0].toUpperCase() + what.slice(1) + " was not " + done + (r.__status === 401
-      ? " because your session has ended. Sign in again first."
-      : " because of a problem on our side. Try again in a few minutes.");
-  }
-
   function chip(entry) {
     if (entry.score == null) {
       return '<span style="color:var(--defi-text-muted)">no scan yet</span>';
@@ -189,7 +178,7 @@
       plans.textContent = "See plans";
       return addFailed("Your " + tier + "plan includes " + r.limit + " watched wallets and you have " + r.current + ", so nothing was added. Remove one to make room, or choose a larger plan. ", false, plans);
     }
-    addFailed(whyNot(r, "the wallet", "added"));
+    addFailed(window.DefiToast.whyNot(r, "the wallet", "added"));
   }
 
   /* ---------- remove, in two steps ---------- */
@@ -222,7 +211,7 @@
     // Already gone (removed in another tab) is what was asked for.
     if (!r.success && r.__status !== 404) {
       stopAsking(true);
-      return window.DefiToast(whyNot(r, name, "removed"), "bad");
+      return window.DefiToast(window.DefiToast.whyNot(r, name, "removed"), "bad");
     }
     var index = Math.max(0, entries.findIndex(function (e) { return e.id === entry.id; }));
     entries = entries.filter(function (e) { return e.id !== entry.id; });

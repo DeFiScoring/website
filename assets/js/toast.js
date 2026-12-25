@@ -1,5 +1,6 @@
 /* DeFiScoring – the message box of every dashboard page:
  *   window.DefiToast(message, kind)   kind: "ok" (default), "warn" or "bad"
+ *   window.DefiToast.whyNot(answer, "the rule", "added")   a failure in words
  * One message at a time; "ok" is announced politely, the others at once.
  * Styles: .defi-toast in assets/css/wallet-picker.css.
  */
@@ -42,5 +43,15 @@
     ms = (ok ? 5000 : 9000) + 80 * String(message).length;
     box.className = "defi-toast is-show defi-toast--" + (kind || "ok");
     wait();
+  };
+
+  // The code stays in the console. No status means that no answer came, which
+  // is not a refusal: the change may have reached the server.
+  window.DefiToast.whyNot = function (answer, what, done) {
+    console.warn("[dashboard] " + what + " not " + done + ":", answer.__status, answer.error, answer.reason || "");
+    if (!answer.__status) return "No answer from DeFi Scoring, so we can't tell whether " + what + " was " + done + ". Check your connection and try again.";
+    return what[0].toUpperCase() + what.slice(1) + " was not " + done + (answer.__status === 401
+      ? " because your session has ended. Sign in again first."
+      : " because of a problem on our side. Try again in a few minutes.");
   };
 })();

@@ -29,7 +29,9 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
    The result of an action (saved, removed, not saved) is not a data state. On
    a dashboard page it goes through the one message box,
    `DefiToast(message, kind)` in `assets/js/toast.js`: a success is a status, a
-   failure an alert. What is wrong with a field stands beside that field.
+   failure an alert. `DefiToast.whyNot` says in words why a change was not made
+   and keeps the code in the console. What is wrong with a field stands beside
+   that field.
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
    adopt it.

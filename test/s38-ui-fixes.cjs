@@ -429,6 +429,58 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // The wallet menu of every dashboard page shows its results in the same box:
+  // what happened and what to do next, never a code.
+  {
+    const W3 = "0x" + "3".repeat(40), linked = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: null, tags: [], is_primary: i === 0 }));
+    let answer; // [status, body], or null for no answer at all
+    const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, wallets: linked, api: (u, r) => {
+      if (u.pathname === "/api/auth/nonce") return json(r, 200, { success: true, nonce: "n12345678", address_checksum: W3 });
+      if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
+      return answer ? json(r, ...answer) : r.abort();
+    } });
+    page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Cold storage" : undefined));
+    await page.clock.install();
+    const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+    const link = async (signs) => {
+      await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
+      await press("#defi-wallet-picker-add");
+    };
+    const box = () => page.evaluate(() => document.querySelector(".defi-toast [role=status]").textContent + document.querySelector(".defi-toast [role=alert]").textContent);
+    const no = (status, error, more) => [status, { success: false, error, ...more }];
+    for (const [what, act, reply, want] of [
+      ["unlink, the only way to sign in", () => press("[data-unlink]"), no(409, "last_signin_method"), "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first."],
+      ["unlink, an old session", () => press("[data-unlink]"), no(403, "recent_signin_required"), "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes."],
+      ["unlink, a server error", () => press("[data-unlink]"), no(500, "internal_error"), "The wallet was not unlinked because of a problem on our side. Try again in a few minutes."],
+      ["unlink, no answer", () => press("[data-unlink]"), null, "No answer from DeFi Scoring, so we can't tell whether the wallet was unlinked. Check your connection and try again."],
+      ["rename, a server error", () => press("[data-rename]"), no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
+      ["rename, unlinked in another tab", () => press("[data-rename]"), no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
+      ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
+      ["sign out, no answer", () => press("#defi-wallet-picker-signout"), null, "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."],
+      ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
+      ["link, another account's wallet", () => link(true), no(409, "wallet_owned_by_another_user"), "That wallet is linked to another account, so it was not linked to yours."],
+      ["link, one too many", () => link(true), no(402, "wallet_limit_reached", { current: 3, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 3, so nothing was linked. Unlink one to make room, or choose a larger plan."],
+    ]) {
+      answer = reply;
+      await act();
+      const got = await until(box, (v) => v === want);
+      ok(`wallet menu: ${what}: says so in words`, got === want, got);
+    }
+    await page.clock.runFor(5000);
+    ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
+    for (const [what, act, reply, want] of [
+      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes."],
+      ["unlink, a session that has ended", () => press("[data-unlink]"), no(401, "unauthorized"), "The wallet was not unlinked because your session has ended. Sign in again first."],
+    ]) {
+      answer = reply;
+      await act();
+      const got = await until(box, (v) => v === want);
+      ok(`wallet menu: ${what}: says so in words`, got === want, got);
+    }
+    ok("wallet menu: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+
   // #1043 wallet bar: once a data call answers 401 while /api/auth/me still
   // says signed in (a session that ended mid-task), the bar stops presenting
   // the wallet and plan as live and one shared notice says so.

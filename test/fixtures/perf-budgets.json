@@ -387,7 +387,7 @@
     {
       "date": "2026-12-25",
       "cells": "dashboard-home: style_bytes and total_bytes, all profiles and states",
-      "reason": "Every dashboard page now loads assets/js/toast.js (2,147 bytes), the one message box that replaces a page's own copies, and dashboard.css and wallet-picker.css carry its look, the rules that turn wide tables into cards and the alert rules' switch (4,364 bytes). Measured 86,673 style bytes and 404,897 (complete) and 404,925 (unavailable) total bytes over two runs; before, 82,309, 398,488 and 398,516. Script bytes (270,970) and requests (37) stay within their budgets. Same rule: max x 1.05, rounded up to a whole KiB.",
+      "reason": "Every dashboard page now loads assets/js/toast.js (2,944 bytes), the one message box that replaces a page's own copies, and dashboard.css and wallet-picker.css carry its look, the rules that turn wide tables into cards and the alert rules' switch (4,364 bytes). Measured 86,673 style bytes and 407,783 (complete) and 407,811 (unavailable) total bytes; before, 82,309, 398,488 and 398,516. Script bytes (273,856) and requests (37) stay within their budgets. Style: max x 1.05, rounded up to a whole KiB. Total: 416 KiB, 4.5 % over the maximum.",
       "ref": "#537"
     }
   ]
