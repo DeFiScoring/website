@@ -1,0 +1,21 @@
+{
+  "version": "intel-testing-verification-specialist/1",
+  "input_version": "intel-testing-verification-input/1",
+  "entry_points": ["prepareVerification", "assessVerificationRegression"],
+  "dependencies": {
+    "INT-040": "replay runner on main (#1177); not called by this specialist",
+    "INT-052": "intel-context/1",
+    "INT-054": "synthetic offline scorer"
+  },
+  "request": ["evidence_id", "generation", "budget_tokens", "rights", "heldout"],
+  "specification": ["schema", "synthetic", "subject", "revisions", "rule"],
+  "rules": ["inclusive_integer_range", "stable_distinct"],
+  "candidate_case": ["case_id", "input", "oracle"],
+  "observations": ["plan_sha256", "before", "after"],
+  "revision_observations": ["revision", "results"],
+  "result": ["case_id", "output"],
+  "limits": { "stable_distinct_alphabet": [2, 4], "stable_distinct_length": [2, 4], "max_candidate_cases": 341 },
+  "statuses": ["candidate", "reproduced", "not_reproduced", "still_failing", "regressed", "refused"],
+  "provenance": ["generation_id", "manifest_sha256", "citation", "plan_sha256"],
+  "scope": "synthetic_offline_candidate_evidence"
+}

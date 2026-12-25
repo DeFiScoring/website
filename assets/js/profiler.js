@@ -78,12 +78,24 @@
     return breaches;
   }
 
-  function localSummary(target, score, breaches, longTailPct) {
-    const name = target.name || "selected";
-    if (score >= 85) return "Your portfolio is closely aligned with the " + name + " target. " + (breaches.length ? "Address the listed limit breaches to stay on profile." : "Maintain current allocations and monitor for drift.");
-    if (score >= 65) return "Slight drift from the " + name + " target. Consider rebalancing the most over-weighted asset class to tighten alignment.";
-    if (score >= 40) return "Meaningful drift from the " + name + " target. Several class weights are out of band; rebalancing is recommended.";
-    return "Portfolio is significantly off the " + name + " target — large class-weight gaps and/or limit breaches. A structured rebalance is recommended.";
+  // The one alignment table (#523): the label and class on the risk page and the
+  // summary sentence here read the same rows. Highest floor first.
+  const ALIGNMENT = [
+    { label: "On target", cls: "defi-alignment--on-target", floor: 85,
+      summary: (name, breaches) => "Your portfolio is closely aligned with the " + name + " target. " + (breaches.length ? "Address the listed limit breaches to stay on profile." : "Maintain current allocations and monitor for drift.") },
+    { label: "Slight drift", cls: "defi-alignment--slight-drift", floor: 65,
+      summary: (name) => "Slight drift from the " + name + " target. Consider rebalancing the most over-weighted asset class to tighten alignment." },
+    { label: "Drifting", cls: "defi-alignment--drifting", floor: 40,
+      summary: (name) => "Meaningful drift from the " + name + " target. Several class weights are out of band; rebalancing is recommended." },
+    { label: "Off target", cls: "defi-alignment--off-target", floor: 0,
+      summary: (name) => "Portfolio is significantly off the " + name + " target — large class-weight gaps and/or limit breaches. A structured rebalance is recommended." },
+  ];
+  function alignmentRow(score) {
+    return ALIGNMENT.find((r) => score >= r.floor) || ALIGNMENT[ALIGNMENT.length - 1];
+  }
+
+  function localSummary(target, score, breaches) {
+    return alignmentRow(score).summary(target.name || "selected", breaches);
   }
 
   function localRecommendations(target, actual, breaches) {
@@ -172,7 +184,7 @@
 
     const score = alignmentScore(actual, target.weights || {});
     const breaches = checkLimits(actual, concentration, target, longTailPct);
-    const baseSummary = localSummary(target, score, breaches, longTailPct);
+    const baseSummary = localSummary(target, score, breaches);
     const baseRecs = localRecommendations(target, actual, breaches);
 
     const ai = await tryAi({ wallet, score, target, summary: baseSummary, breaches });
@@ -190,5 +202,5 @@
     };
   }
 
-  window.DefiProfiler = { profile };
+  window.DefiProfiler = { profile, alignmentRow };
 })();

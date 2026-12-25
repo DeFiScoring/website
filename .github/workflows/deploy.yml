@@ -17,9 +17,10 @@ name: Deploy to Cloudflare
 #                   immutable artifact whose digest is a job output.
 #   build           NO credential. Builds the candidate once, through the same
 #                   `wrangler deploy --dry-run` gate pull requests run
-#                   (scripts/check-dryrun.mjs: lockfile CLI, Jekyll via
-#                   build.command, Worker bundle, pinned config facts). Stamps
-#                   _site/release.json with the commit and hands _site plus a
+#                   (scripts/check-dryrun.mjs: lockfile CLI, the Node site
+#                   build via build.command, Worker bundle, pinned config
+#                   facts). The build writes _site/release.json with the
+#                   commit (GITHUB_SHA) and hands _site plus a
 #                   digest manifest to upload (scripts/release-assets.mjs).
 #   upload          the only job with the deploy token, in the `production`
 #                   environment, main only. It runs no build tool: it deploys
@@ -193,11 +194,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
-        with:
-          ruby-version: '3.3.14'   # ubuntu-latest is 26.04, which has no 3.3.5 build
-          bundler-cache: true
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
@@ -246,16 +242,14 @@ jobs:
           node scripts/validation-evidence.mjs verify --evidence "$RUNNER_TEMP/evidence-site/validation-evidence.json"
           --sha "$GITHUB_SHA" --lockfile package-lock.json --digest "$EVIDENCE_DIGEST"
           --run-id "$GITHUB_RUN_ID" --attempt "$EVIDENCE_ATTEMPT"
-          --require-prereq job --require-browser-from .github/workflows/tests.yml:jekyll-build
+          --require-prereq job --require-browser-from .github/workflows/tests.yml:site-build
 
-      # Stamp the static build with the commit it came from. Jekyll copies
-      # this file into _site as-is, and scripts/smoke.mjs reads it back from
-      # production to prove the site being served is THIS build. The file is
-      # gitignored, so it only ever exists in a deploy.
-      - name: Stamp static build with the release
-        run: printf '{"sha":"%s"}\n' "$GITHUB_SHA" > release.json
-
-      # Jekyll (build.command) + Worker bundle + config facts, credential-free.
+      # The Node site build (build.command, worker target) + Worker bundle +
+      # config facts, credential-free. The build stamps _site/release.json
+      # with the commit it came from ({"sha": GITHUB_SHA, "built_at"}), which
+      # scripts/smoke.mjs reads back from production to prove the site being
+      # served is THIS build; release-assets manifest below refuses a stamp
+      # for any other commit.
       - name: Build and dry-run the deploy candidate
         run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/bundle" --summary
 
