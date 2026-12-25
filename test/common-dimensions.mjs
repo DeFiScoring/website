@@ -192,6 +192,15 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
   check("two sources 5% apart with a 2% limit → conflicting; feeds confidence, carries no severity",
     q.state === "conflicting" && q.spread === 0.05 && q.source_count === 2 && q.feeds === "confidence" && !("severity" in q), q);
   check("observations older than the limit → stale", observationQuality(F.OBS_DISAGREE, { ...F.OBS_PARAMS, as_of: "2026-12-11T00:00:00.000Z" }).state === "stale");
+  const spreadOf = (...values) => observationQuality(values.map((value, i) => ({ ...F.OBS_DISAGREE[0], source: `s_${i}`, value })), F.OBS_PARAMS);
+  check("sources that disagree in sign, or about zero, conflict and give no spread",
+    [[-1, 5], [5, -1], [0, 5], [-5, 0], [5e-324, 1e308]].every((v) => { const r = spreadOf(...v); return r.state === "conflicting" && r.spread === null; }), spreadOf(-1, 5));
+  check("equal readings have no spread, also at zero and below; two negative ones are compared by size",
+    [0, -3].every((v) => { const r = spreadOf(v, v); return r.state === "assessed" && r.spread === 0; }) && spreadOf(-2, -4).spread === 1, spreadOf(0, 0));
+  check("amounts and reserves outside the number range give no figure",
+    topNShare([1e308, 1e308, 1].map((amount, i) => ({ address: `h${i}`, amount })), { n: 1 }).reason === "share_not_computable"
+    && exitCostConstantProduct({ reserve_base: 1e-300, reserve_quote: 1e300 }, [1, 2, 3]).reason === "cost_not_computable"
+    && maxPegDeviation([1], 5e-324).reason === "deviation_not_computable");
   check("one source with a minimum of two → insufficient", observationQuality(F.OBS_DISAGREE.slice(0, 1), F.OBS_PARAMS).state === "insufficient");
   check("unset limits → insufficient", observationQuality(F.OBS_DISAGREE, { as_of: F.AS_OF }).reason === "parameters_unset");
 }
@@ -252,6 +261,10 @@ const round12 = (x) => Math.round(x * 1e12) / 1e12;
   const { level: _l, ...noLevel } = e; const { unattributed_share: _u, ...noUnattr } = e;
   check("#513 an output without its level or its unattributed share is rejected",
     concentrationOutputProblems(noLevel).includes("level_missing") && concentrationOutputProblems(noUnattr).includes("unattributed_share_missing"));
+  const withWeight = (weight, level = "address") => measureConcentration([...K.THREE_KEYS.slice(1), { ...K.THREE_KEYS[0], weight }], { level, n: 1, as_of: K.BEFORE, network: K.NET, min_confidence: "medium", ...E });
+  check("#513 a participant whose weight cannot be read withholds the measurement at both levels; it may be the largest",
+    [null, undefined, -1, NaN, "900"].every((w) => ["address", "entity"].every((l) => withWeight(w, l).reason === "weight_unreadable")) && withWeight(0).state === "assessed", withWeight(null));
+  check("#513 weights whose sum leaves the number range give no figure", measureConcentration([1, 2].map((i) => ({ participant: `k${i}`, weight: 1.7e308 })), { level: "address", n: 1 }).reason === "weight_not_computable");
   check("#513 a measurement without a stated level is refused", measureConcentration(K.THREE_KEYS, { n: 1, ...E }).reason === "level_not_stated");
 
   // Corroborating sources do not create additional holdings. Keep both evidence records.
