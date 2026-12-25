@@ -248,10 +248,11 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     const second = await w.look(day(1) + H);
     check("next visit: the figure shown then and the one published now", second.item(A).rating_at_last_visit.value === 30 && second.item(A).rating.value === 45 && second.last_visit_at === day(0) + 2 * H, second.item(A));
     // The page's own code on this route's own answer: a stub cannot hide a missing field.
-    const sb = { window: {} }; vm.runInNewContext(fs.readFileSync(path.join(ROOT, "assets/js/asset-watchlist.js"), "utf8"), sb);
-    const PW = sb.window.DefiWatchlist, seen = PW.itemView(second.item(A));
+    const sb = { window: {} };
+    for (const f of ["watchlist-changes.js", "asset-watchlist.js"]) vm.runInNewContext(fs.readFileSync(path.join(ROOT, "assets/js", f), "utf8"), sb);
+    const PW = sb.window.DefiWatchlist, WC = sb.window.DefiWatchlistChanges, seen = PW.itemView(second.item(A));
     check("the page reads the route's answer: both changes, and the summary", seen.sinceVisit.startsWith("30 → 45 (+15) since last visit 2026-12-01") && seen.sinceAdded.startsWith("30 → 45 (+15)")
-      && /: 1 with a higher risk severity, 1 unchanged\.$/.test(PW.changesText(PW.changes(second.lists, second.last_visit_at), second.last_visit_at)), seen);
+      && /: 1 with a higher risk severity, 1 unchanged\.$/.test(WC.changesText(WC.changes(second.lists, second.last_visit_at), second.last_visit_at)), seen);
     const reload = await w.look(day(1) + H + 60_000);
     check("a reload a minute later keeps the comparison", reload.item(A).rating_at_last_visit.value === 30 && reload.last_visit_at === second.last_visit_at, reload.item(A));
     await w.look(day(2), "?visit=0");
