@@ -72,7 +72,26 @@ A hosted review goes through these steps, each of which can refuse:
 | 4. Work starts | `PayerLedger.dispatch()`, which checks step 1 again | the same as step 1 |
 | 5. Accepted work is charged once | `PayerLedger.settle()` | no charge for undelivered, canceled or withdrawn work |
 
-Step 1 returns a reference that names the payer, member, book, plan, policy and opt-in. The hold records it. A changed plan or a withdrawn opt-in makes it stale. See [usage ledger invariants](usage-ledger-invariants.md).
+Step 1 returns a reference that names the payer, member, book, plan, policy and opt-in. The hold records it. A changed plan or a withdrawn opt-in makes it stale.
+
+A recurring review uses the same steps. Its consent names a separate monthly ceiling, and its price acceptance replaces step 2. Each scheduled run asks for a fresh step 1 decision. If that decision is refused, the schedule pauses and its waiting hold is released. The price in step 2 is bound to one [analysis plan](analysis-plan.md): a quote accepted for one plan cannot pay for another.
+
+See [usage ledger invariants](usage-ledger-invariants.md).
+
+## From an AI review to a report note
+
+`worker/lib/pro/commentary.js` is the only way a run's text reaches a report.
+
+1. `reportFacts` gives the run the report's own figures, with opaque account ids. No address, alias or note leaves the report.
+2. `commentaryFromRun` attaches the text only when the run completed and settled, ran this exact plan on this report's evidence, and every supported claim matches a figure in the report.
+3. The note is a separate section. Removing it changes no figure and not the report's digest. Opening, previewing and exporting never charge.
+4. `commentaryProvider` rechecks consent and plan each time the report route asks. Anything but a clear yes leaves the note out, and the report still opens.
+
+The live router has no provider, so no note is served until the commentary release gate is approved.
+
+The payer ledger returns the monthly statement (`statement`, read only) to the payer or its finance role. Anyone else gets no figures.
+
+`test/pro-e2e.mjs` runs the whole path: two wallets, frozen report, quote, hold, mock model, settlement, note, three exports and statement.
 
 ## Changing this contract
 

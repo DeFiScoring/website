@@ -91,10 +91,10 @@ any string shaped like a secret. Test values are built at run time.
 
 | Credential | Identity | Holder store | Verifier | Rotate within | Overlap |
 |---|---|---|---|---|---|
-| `INTEL_COLLECTOR_SIGNING_KEY` | collector | GitHub environment secret, `intel-collector` | Cloudflare Worker secret `INTEL_COLLECTOR_VERIFY_KEYS` on `intel-engine` | 90 days | 7 days |
-| `INTEL_REVIEWER_TOKEN` | reviewer | GitHub environment secret, `intel-review` | Cloudflare Worker secret `INTEL_REVIEWER_TOKEN_HASHES` | 30 days | 3 days |
+| `INTEL_COLLECTOR_SIGNING_KEY` | collector | GitHub environment secret, `intel-collector` | Cloudflare Worker secret `INTEL_COLLECTOR_VERIFY_KEYS` on `intel-ingest` and `intel-engine`, which verifies again | 90 days | 7 days |
+| `INTEL_REVIEWER_TOKEN` | reviewer | GitHub environment secret, `intel-review` | Cloudflare Worker secret `INTEL_REVIEWER_TOKEN_HASHES` on `intel-engine` (format: `tools/intel/lib/review.mjs`) | 30 days | 3 days |
 | `INTEL_RELEASE_SIGNING_KEY` | release | GitHub environment secret, `intel-release` | public keys `INTEL_RELEASE_PUBLIC_KEYS` in the release trust root (INT-027) | 180 days | 14 days |
-| `INTEL_SYNC_TOKEN` | sync | supplied at run time by the operator (open decision #1096) | Cloudflare Worker secret `INTEL_SYNC_TOKEN_HASHES` | 30 days | 3 days |
+| `INTEL_SYNC_TOKEN` | sync | supplied at run time by the operator (open decision #1096) | Cloudflare Worker secret `INTEL_SYNC_TOKEN_HASHES` on the release Worker, not built yet | 30 days | 3 days |
 
 `processor` has no shared secret: its capabilities are the intel Worker's
 bindings, which INT-003 (#1071) restricts to an allowlist.
