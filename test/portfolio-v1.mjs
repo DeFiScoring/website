@@ -491,7 +491,8 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
 
   const x = world({ linked: ["a1"] }), px = await x.create();
   await x.join(px, "a1", "linked", 0);
-  x.run("UPDATE shared_observation_subscriptions SET alerting = 1");
+  x.run(`INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at)
+    VALUES ('sar_x', 'usr_a', 'portfolio', ?, 'm', 'above', 2, 1, 'active', 1, 1, 1)`, px);
   await x.join(px, "d1", "watched", 1);
   check("an edit keeps a portfolio that raises alerts in the alert lane", eq(subs(x), [["a1", 1], ["d1", 1]]) && x.all("SELECT DISTINCT lane FROM shared_observation_jobs").map((r) => r.lane).join() === "risk_alert", [subs(x), x.all("SELECT lane FROM shared_observation_jobs")]);
 }
