@@ -1,0 +1,37 @@
+-- 0088 a model change is reviewed and promoted by another person (#117, #185).
+-- Slot announced on #200 (0087 is claimed there). Exercised by test/model-people.mjs.
+--
+-- Reviews and promotions name roles, and one person can hold two roles. This
+-- table keeps, apart from the public records, an opaque reference to the
+-- person behind each step, in the form of 0065: never a name or an account id.
+-- Once a version has an author here, its review and its promotion need a
+-- person, and not the author. A version without one behaves as before.
+--
+-- Additive: one table and its triggers. No stored row changes.
+CREATE TABLE IF NOT EXISTS model_version_people (
+  version_id  TEXT NOT NULL REFERENCES model_versions(version_id),
+  act         TEXT NOT NULL CHECK (act IN ('author', 'review', 'promote')),
+  person_ref  TEXT NOT NULL CHECK (person_ref GLOB 'sha256:*' AND length(person_ref) = 71 AND substr(person_ref, 8) NOT GLOB '*[^0-9a-f]*'),
+  at          TEXT NOT NULL,
+  PRIMARY KEY (version_id, act, person_ref, at)
+);
+CREATE TRIGGER IF NOT EXISTS model_version_people_no_update BEFORE UPDATE ON model_version_people
+  BEGIN SELECT RAISE(ABORT, 'model_version_people is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS model_version_people_no_delete BEFORE DELETE ON model_version_people
+  BEGIN SELECT RAISE(ABORT, 'model_version_people is append-only'); END;
+
+CREATE TRIGGER IF NOT EXISTS model_version_people_separate BEFORE INSERT ON model_version_people
+WHEN (NEW.act <> 'author' AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author'))
+  OR (NEW.act <> 'author' AND EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author' AND person_ref = NEW.person_ref))
+  OR (NEW.act = 'author' AND EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id))
+BEGIN SELECT RAISE(ABORT, 'model_version_people: the author may not review or promote, and is recorded first and once'); END;
+
+-- The person is written in the same batch, before the decision it belongs to.
+CREATE TRIGGER IF NOT EXISTS model_change_reviews_person BEFORE INSERT ON model_change_reviews
+WHEN EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
+ AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'review' AND at = NEW.at)
+BEGIN SELECT RAISE(ABORT, 'model_change_reviews: this version needs a reviewer who is not its author'); END;
+CREATE TRIGGER IF NOT EXISTS model_promotions_person BEFORE INSERT ON model_promotions
+WHEN EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
+ AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'promote' AND at = NEW.at)
+BEGIN SELECT RAISE(ABORT, 'model_promotions: this version needs a promoter who is not its author'); END;

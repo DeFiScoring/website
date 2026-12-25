@@ -20,6 +20,7 @@
  * must not carry contact details or links.
  */
 
+import { authorStatement } from './model-people.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
@@ -271,12 +272,14 @@ export async function registerVersion(db, v, at = nowIso()) {
     .bind(v.family_id, v.class_label, params_hash).all() : { results: [] };
   const dup = (same.results || []).find((r) => !legacy || !v.code_revision || r.code_revision === v.code_revision);
   if (dup) throw new RegistryError('duplicate_parameters', `${version_id} has the same parameter hash as ${dup.version_id}`);
-  await db.prepare(
+  const person = authorStatement(db, version_id, v.author_ref, at);
+  const row = db.prepare(
     `INSERT INTO model_versions (version_id, family_id, version, class_label, subject_types, quantity,
        params_json, params_hash, code_revision, card_ref, author_role, reviewer_role, state, created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'draft', ?)`,
   ).bind(version_id, v.family_id, v.version, v.class_label, JSON.stringify(v.subject_types), quantity,
-    params_json, params_hash, v.code_revision || null, v.card_ref || null, v.author_role, v.reviewer_role || null, at).run();
+    params_json, params_hash, v.code_revision || null, v.card_ref || null, v.author_role, v.reviewer_role || null, at);
+  if (person.length) await db.batch([row, ...person]); else await row.run();
   return { version_id, params_hash };
 }
 

@@ -16,6 +16,8 @@ Live legacy families (`wallet-credit`, `wallet-health-legacy`, `protocol-safety`
 ## Actors
 Every actor is a role name (`^[a-z][a-z0-9_]{0,47}$`), never a person: `reviewChange`, `startCanary`, `checkGuardrails`, `promote`, `rollback` and the publication cycles refuse anything else with `bad_role`. Public text (rollback reasons, review reasons, changelog fields, transition reasons) may not contain an email or a link (`reason_contains_contact`). The role that authored a version cannot promote it (`self_promotion`), in addition to the reviewer ≠ author rule. Which roles may do what, and step-up, are #117 (S12).
 
+**Roles and people.** One person can hold two roles, so a version can also be registered with `author_ref`, an opaque `sha256:` reference (`personRef()` in `worker/lib/model-people.js`). Its review (`reviewer_ref`) and its promotion (`actor_ref`) then need another person, in code and in the database (migration 0088). The references are kept in `model_version_people` and appear in no public record. A route must take the reference from the signed-in account, never from the request, and must register versions with it. No route registers, reviews or promotes yet. A version registered without an author keeps the role checks only. Two accounts of one person count as two people here; the verified identity link (#238) is what tells them apart.
+
 For a change, the database (not just the code) refuses each transition below until its preconditions are met:
 
 | Transition | Requires |
