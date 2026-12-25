@@ -6169,7 +6169,7 @@
    "entry": "issue-queue",
    "test": "test/issue-queue.mjs",
    "pr": 1478,
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261223-S07N: requested on #200; anchor after client-books"
   },
   {
@@ -6177,7 +6177,7 @@
    "entry": "client-books",
    "test": "test/client-books.mjs",
    "pr": 1478,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite; the client report workflow through the real router (#779)"
   },
   {
