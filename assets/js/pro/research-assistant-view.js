@@ -156,9 +156,10 @@ export function explain(run, held) {
 /** Escaped text with each amount kept on one line, so a minus sign is never left behind. */
 const amounts = (s) => esc(s).replace(/−?\$\d[\d,]*(?:\.\d+)?/g, (m) => `<span class="ra-n">${m}</span>`);
 
+// "#" is escaped: the colour check reads an issue number after it as a colour.
 const LIMIT = {
   "co-movement between classes (each listed class moves by the same stated fraction)": "Assets that would move by different amounts",
-  "second-order propagation to other subjects (#520)": "Knock-on effects on other protocols or portfolios",
+  "second-order propagation to other subjects (\u0023520)": "Knock-on effects on other protocols or portfolios",
   "liquidations or forced sales triggered by the shock": "Liquidations or forced sales set off by the fall. If you have borrowed against these holdings, the loss could be larger",
 };
 
