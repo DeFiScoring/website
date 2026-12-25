@@ -675,8 +675,10 @@ check("methodology.md describes request-time (wallet) and snapshot (asset) publi
     const obs = (await observationsAsOf(w, { ...S, metric_key: "top10_share" }, T(0, 12))).filter((o) => o.observed_at === at);
     const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "top10_share", definition_version: "1", unit: "ratio", window_start: at, window_end: at, computed_at: T(0, 12), required_sources: ["indexer_a"], min_sources: 1, tolerance: 0.01 }, obs);
     await recordFeature(w, { ...feature, supersedes_id: old.feature_id }, input_observation_ids);
-    const rev0 = await republish(w, 0, { revision_of: r[0].p.snapshot_id, revision_reason: "indexer_a restated the day-0 share" });
-    const rev1 = await republish(w, 1, { revision_of: r[1].p.snapshot_id, revision_reason: "day 0 was revised" });
+    const rev0 = await republish(w, 0, { revision_of: r[0].p.snapshot_id, revision_reason: "indexer_a restated the day-0 share",
+      revision: { revision_kind: "source_restatement", actor_role: "data_steward" } });
+    const rev1 = await republish(w, 1, { revision_of: r[1].p.snapshot_id, revision_reason: "day 0 was revised",
+      revision: { revision_kind: "data_correction", actor_role: "data_steward" } });
     check("…after day 0 is revised to Elevated, a revised day 1 is held against the revision; the original day 1 still reads High",
       rev0.item.overall.band === "elevated" && rev1.p.state === "published" && rev1.item.overall.band === "elevated" && rev1.inputs.prev_band === "elevated" &&
       (await getSnapshot(w, r[1].p.snapshot_id)).items[0].overall.band === "high", [rev0.item.overall, rev1.item.overall]);
