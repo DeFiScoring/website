@@ -23,7 +23,8 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { bandTableProblems, aggregationProblems } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
+import { governanceCutover } from './model-monitoring.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -308,6 +309,11 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
       "SELECT version_id FROM model_versions WHERE family_id = ? AND class_label = ? AND state = 'active' AND version_id <> ?",
     ).bind(row.family_id, row.class_label, version_id).first();
     if (other) throw new RegistryError('active_exists', `${other.version_id} is active for ${row.family_id}/${row.class_label}; retire or roll it back first`);
+    // Once the governance cutover (#526) is recorded, promote() is the only way a rated model becomes active: it holds
+    // every activation rule and writes the changelog entry. A second path would have to repeat them, and would fall behind.
+    if (row.outside_gate !== 1 && await governanceCutover(db)) {
+      throw new RegistryError('change_control_required', `${version_id} ${edge}: after the governance cutover a version becomes active only through promote()`);
+    }
   }
   await db.batch([
     db.prepare('INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?,?,?,?,?,?)')
@@ -452,5 +458,9 @@ export async function getModelPublic(db, version_id) {
   ).bind(version_id).all();
   const published = m.legacy || m.effective.from !== null;
   return { ...m, params: published ? JSON.parse(row.params_json) : null,
-    ...(published ? {} : { params_withheld: 'never_active' }), transitions: results };
+    ...(published ? {} : { params_withheld: 'never_active' }),
+    // The reasons a rating can be withheld for, and the label shown then (#178). Asset severity models only:
+    // the legacy wallet and protocol models withhold under their own rules.
+    ...(m.quantity === 'risk_severity' && !m.legacy ? { abstention_contract: ABSTENTION_CONTRACT } : {}),
+    transitions: results };
 }

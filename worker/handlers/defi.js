@@ -95,9 +95,9 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
 // was not converted on this route, so its figure is unavailable here.
 function usdOnlyFx(requestedFiat) {
   if (requestedFiat === 'USD') {
-    return { status: STATUS.OBSERVED, requested_fiat: 'USD', rate: 1, as_of: null, source: 'identity' };
+    return { status: STATUS.OBSERVED, requested_fiat: 'USD', rate: 1, as_of: null, source: 'identity', evidence_type: null };
   }
-  return { status: STATUS.UNAVAILABLE, requested_fiat: requestedFiat, rate: null, as_of: null, source: null, reason: 'usd_only' };
+  return { status: STATUS.UNAVAILABLE, requested_fiat: requestedFiat, rate: null, as_of: null, source: null, evidence_type: null, reason: 'usd_only' };
 }
 
 function jsonRes(data, status, baseHeaders) {

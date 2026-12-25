@@ -109,5 +109,44 @@ console.log("exact isolated thresholds, totals and invalid valuation domains");
       r?.coverage === "incomplete" && r.scopes[0].state === "unknown" && r.known_debt_usd === "50.00", r);
   }
 }
+
+console.log("rows that share a claim id, or cannot be placed, never hide a loan (#850)");
+{
+  const order = (xs) => [xs, [...xs].reverse(), [xs[1], xs[0], ...xs.slice(2)]];
+  // B owes 100 on 10 of collateral. Its debt row reuses the id of A's debt row.
+  const reused = [pos("a-c", "acct_A", "collateral", "100"), pos("d", "acct_A", "debt", "10"), pos("b-c", "acct_B", "collateral", "10"), pos("d", "acct_B", "debt", "100")];
+  for (const [i, xs] of order(reused).entries()) {
+    const r = L.portfolioLoans(xs);
+    check(`order ${i + 1}: a debt id used by two accounts leaves both unknown, never "no debt"`,
+      r.coverage === "incomplete" && r.scopes.length === 2 && r.scopes.every((s) => s.state === "unknown" && s.health_factor === null) && r.conflicting_claims.join() === "d", r);
+  }
+  const twoValues = [pos("c", "acct_A", "collateral", "100"), pos("d", "acct_A", "debt", "10"), pos("d", "acct_A", "debt", "1000")];
+  for (const [i, xs] of order(twoValues).entries()) {
+    const r = L.portfolioLoans(xs);
+    check(`order ${i + 1}: one debt reported with two values is unknown`, r.scopes[0].state === "unknown" && r.known_debt_usd === "0.00" && r.duplicate_claims.length === 0, r);
+  }
+  const other = L.portfolioLoans([...twoValues, pos("z-c", "acct_Z", "collateral", "80"), pos("z-d", "acct_Z", "debt", "100")]);
+  check("a breach elsewhere is still ranked first with its own figures", other.scopes[0].account_id === "acct_Z" && other.scopes[0].state === "breached" && other.breached_debt_usd === "100.00", other.scopes);
+  const c = { threshold: "0.80" };
+  for (const [name, rows, reason] of [
+    ["no claim id", [pos(undefined, "acct_A", "collateral", "1000"), pos(undefined, "acct_A", "debt", "5000")], "no_claim_id"],
+    ["an unknown side", [pos("c", "acct_A", "collateral", "100", c), pos("d", "acct_A", "Debt", "5000", c)], "unknown_side"],
+    ["an unknown scope", [pos("c", "acct_A", "collateral", "100", { scope: "pool" })], "unknown_scope"],
+    ["an isolated market that is not named", [pos("c", "acct_A", "collateral", "5000", { scope: "market" }), pos("d", "acct_A", "debt", "100", { scope: "market" })], "no_market"],
+  ]) {
+    const r = L.portfolioLoans(rows);
+    check(`a row with ${name} makes its scope unknown and is listed`, r.coverage === "incomplete" && r.scopes[0].state === "unknown" && r.unidentified.some((u) => u.reason === reason), r);
+  }
+  const same = L.scopeHealth([pos("c", "acct_A", "collateral", "100"), pos("c", "acct_A", "collateral", "100.00"), pos("d", "acct_A", "debt", "50")]);
+  check("the same claim written with other trailing zeros still counts once", same.scopes[0].health_factor === "1.6000" && same.duplicate_claims.join() === "c", same);
+  // One claim known as the token and as its wrapper; the shock names only one of them.
+  const wrapped = [pos("c", "acct_A", "collateral", "100"), pos("c", "acct_A", "collateral", "100", { asset_id: "ast_wrapped" }), pos("d", "acct_A", "debt", "70")];
+  for (const [i, xs] of order(wrapped).entries()) {
+    const r = L.scopeHealth(xs, { shock: { ast_wrapped: "-0.5" } }).scopes[0];
+    check(`order ${i + 1}: a shock on the wrapper reaches the claim counted under its underlying`, r.state === "breached" && r.weighted_collateral_usd === "40.00", r);
+  }
+  const packetless = L.exposureBy(reused);
+  check("exposure counts each collateral once and does not depend on the disputed debt", packetless.gross_usd.asset.ast_eth === "110.00", packetless);
+}
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

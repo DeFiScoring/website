@@ -10,6 +10,7 @@
  * people; role and step-up enforcement is #117.
  */
 import { canonicalJson, paramsHash, transition, LIFECYCLE, assertRole, assertPublicReason } from './model-registry.js';
+import { monitorPublication } from './model-monitoring.js';
 import { gateMissing, gateFor, contextWithExclusion } from './class-gate.js';
 import { featuresAsOf, decideFor, runPublicationJob, getSnapshot, evaluationStatus, evaluationCoverage } from './snapshot.js';
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
@@ -405,6 +406,21 @@ export function promotionObservations(items) {
     abstention_rate: model.filter((i) => !i.attribution.comparable && i.state !== 'rated').length / n,
     evaluation_failures: items.filter((i) => i.state === 'withheld' && (i.reasons || []).includes('class_model_not_ready')).length,
   };
+}
+
+/**
+ * Publish, then monitor what was published (#526). The snapshot stands whatever
+ * the monitoring step does: a failure there is returned as `monitoring_error`,
+ * never hidden and never a reason to unpublish. Run monitorPublication again to
+ * complete it.
+ */
+export async function publishMonitored(db, { publish, limits = {}, sink, at = nowIso() }) {
+  const published = await runPublicationJob(db, publish);
+  try {
+    return { ...published, monitoring: await monitorPublication(db, { snapshot_id: published.snapshot_id, limits, sink, at }), monitoring_error: null };
+  } catch (e) {
+    return { ...published, monitoring: null, monitoring_error: String(e?.code || e?.message || e) };
+  }
 }
 
 /**

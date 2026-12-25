@@ -94,3 +94,18 @@ Today no call site produces an envelope. Read paths still record only a provider
   Fingerprint: a1ab2882bd05d6be42b027e10c4b4c8a723bdec388c171eb666f99a0fa8a7cd8
 
 The fingerprint is the SHA-256 of `JSON.stringify({ EVIDENCE_TYPES, COMMON_REQUIRED, COMMON_OPTIONAL })` as exported by `worker/lib/evidence.js`. `test/evidence-types.mjs` recomputes it and fails if the entry for the current `EVIDENCE_TAXONOMY_VERSION` does not carry it, so a taxonomy change must come with a version bump or, at least, a deliberate fingerprint update in this changelog.
+
+## In public responses
+
+`evidence_type` stands beside `source` in these responses. The `source` strings
+are unchanged. `worker/lib/evidence-labels.js` holds the mapping, applied when
+the response is built, so an older cache entry gets it too.
+
+| Response | Where | Types |
+|---|---|---|
+| `/api/portfolio`, `/api/onchain-snapshot` | each token or position (the amount) | `chain_index` from Alchemy and Moralis; `chain_state` for native balances and `balanceOf` reads |
+| the same, and `/api/defi` | `fx` | `market_feed`; `null` for US dollars, which need no rate |
+| `/api/nfts` | each chain and collection | `chain_index` for who holds what; `floor_evidence_type` is `marketplace` when a floor is known |
+
+A source without an entry gets `null`, never a guess. The protocol score
+response does not carry the field yet.

@@ -163,7 +163,7 @@ async function noFabricationCases() {
 
 function gateReport(run, cases) {
   const bundle = {
-    schema: "release-evidence/1", candidate: `risk-cohort-packet:${run.mode}`, evaluated_at: AS_OF, flags: { risk_snapshots: true },
+    schema: "release-evidence/1", candidate: `risk-cohort-packet:${run.mode}`, evaluated_at: AS_OF, flags: { risk_snapshots: true, top25_ranking: false, research_views: false },
     gates: {
       provenance: { snapshots: [{ id: run.snapshot_id, model_version: run.model_versions.join(","), as_of: run.as_of,
         items: run.items.map((it) => ({ subject: it.subject_id, value: it.overall ? it.overall.severity : null, status: it.state === "rated" ? "observed" : "insufficient",
