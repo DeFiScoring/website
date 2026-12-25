@@ -1,4 +1,4 @@
-## Unreleased — Intelligence engine: reviewers' decisions, release reader, real coverage records (#1096, #1093, #1079)
+## Unreleased — Intelligence engine: reviewers' decisions, release reader, real coverage records (#1613, #1096, #1093, #1079)
 
 Internal engineering-intelligence system only. Nothing is deployed, the deployment hold stays on, and no customer feature changes.
 
