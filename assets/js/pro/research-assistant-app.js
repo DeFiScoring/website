@@ -128,14 +128,16 @@ async function answer(event) {
   if (mine !== request) return;
   running(false);
   if (off) return showOff();
-  if (r.status === 401) clear();
+  // Signed out, or the session now belongs to someone else: what was read is no longer this person's to see.
+  if ([401, 403, 404].includes(r.status)) clear();
   if (r.status !== 200 && r.status !== 201) { const no = failed(r, "Try again"); return show(stateHtml(no), no.title); }
   // The server uses the newest look-through. If that is not the one read here, the gaps listed would be wrong.
   if (r.body.input_run?.run_id && r.body.input_run.run_id !== held.run_id) {
     return show(stateHtml({ state: "changed", title: "Your portfolio data was updated", detail: "No figure is shown, because it would not match what this page read. Withdraw permission, then allow it again to read the new data." }), "Your portfolio data was updated.");
   }
   if (!r.body.input_run?.run_id || !matches(r.body.run, asked, portfolio, held)) return show(stateHtml({ state: "error", title: "No answer could be made", detail: "The calculation returned does not match the question, so no figure is shown." }), "No answer could be made.");
-  show(answerHtml(r.body.run, held, asked, { detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored }), "Answer ready.");
+  const html = answerHtml(r.body.run, held, asked, { detail: asked.detail, input_run: r.body.input_run, already_stored: r.body.already_stored });
+  show(html, html.includes("data-answer=") ? "Answer ready." : "No answer could be made.");
 }
 
 function cancel() {

@@ -10,6 +10,7 @@
 // ----------------------------------------------------------------------------
 
 import { esc } from "./export.js";
+import { freeze, verifyClaims, verifyRun } from "./research-assistant-verify.js";
 import { cmp, figure, missingText, POSITION } from "./stress-lab-view.js";
 
 export const FALLS = Object.freeze(["0.15", "0.20", "0.25"]);
@@ -45,6 +46,8 @@ export function askable(lookthrough) {
     stale: legs.filter((l) => l.value != null && l.status === "stale").map(slim),
     old_links: (lookthrough?.flags || []).includes("stale_relationships"),
     run_id: lookthrough?.run?.run_id ?? null,
+    // What a stored run is checked against before any of it is shown.
+    frozen: freeze(legs),
   };
 }
 
@@ -163,10 +166,13 @@ const LIMIT = {
   "liquidations or forced sales triggered by the shock": "Liquidations or forced sales set off by the fall. If you have borrowed against these holdings, the loss could be larger",
 };
 
+export const UNVERIFIED = Object.freeze({ state: "unverified", title: "No answer could be made", detail: "The stored calculation did not pass the check against your portfolio data, so no figure is shown." });
+
 /** opts: { detail, sample, input_run, already_stored } */
 export function answerHtml(run, held, q, opts = {}) {
   const x = explain(run, held);
   if (!x) return stateHtml({ state: "error", title: "No answer could be made", detail: "The stored run is missing a figure, so none is shown." });
+  if ([...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return stateHtml(UNVERIFIED);
   const kv = (rows) => `<dl class="pr-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
   const source = [["Holdings as of", when(run.as_of)], ["Run", run.run_id], ["Price snapshot", run.inputs?.snapshot_ids?.join(", ") || "not stated"], ["Asset registry", run.inputs?.registry_version || "not stated"]];
   const evidence = (c) => {

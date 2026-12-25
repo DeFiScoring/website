@@ -3,6 +3,7 @@
 - A new page at `/dashboard/research-assistant/` answers what a price fall would change in one portfolio. Every statement shows its evidence, and holdings left out are named.
 - Answers use fixed wording from a stored calculation. No AI service is called.
 - The portfolio is read only after the person allows it. Withdrawing permission clears the page.
+- Before a figure is shown, the page checks the stored calculation against the portfolio it read. If they do not match, it shows no figure.
 - With no portfolio, the page shows a labelled sample on invented holdings.
 - The page is built only when `research_assistant` is on, and it is off. The Risk Profiler and AI Risk Advisor stay as they are; they link to it once it is on, and so does the portfolio exposure page.
 - The stress lab no longer prints $10, $20 and other round amounts up to $90 as "under $0.01".

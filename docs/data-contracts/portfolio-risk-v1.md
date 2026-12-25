@@ -89,6 +89,17 @@ service is called. Each statement cites its figure; the claim shapes are those o
 A run that does not match the question, or that used another look-through than the
 one read, is refused with no figure.
 
+Before any figure is shown, `assets/js/pro/research-assistant-verify.js`
+recalculates the run with exact decimals: the totals must add up, the change must
+be the stated fall, and every affected row must be one the page read, at the same
+value. It then checks that each amount and percentage in the wording is the cited
+one. If any of this fails, the page says the calculation did not pass the check
+and shows no figure. It cannot tell whether the stored values themselves are
+right; that depends on their sources.
+
+If the session ends or changes to another account, the portfolio, the questions
+and the answer are cleared.
+
 Permission lasts until it is withdrawn or the page is left. It is not stored.
 Challenge and human review are not offered, because nothing stores or receives
 them yet. AI-written drafts wait for the owner's provider decision on #806.
