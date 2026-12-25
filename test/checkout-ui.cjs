@@ -326,6 +326,8 @@ const read = (page) => page.evaluate(() => {
     await window.DefiIntel.log("profiler_run", { riskProfile: "Conservative" });
   }, WALLET);
   const privacy = (value, opts = {}) => visit("/account/privacy/", { [INTEL]: [200, { success: true }] }, { ...opts, stored: { "defi:research:consent": "granted", ...(value ? { [CONSENT]: value } : {}) } });
+  // The header can hold a status line of its own (the subject search, behind research_entry).
+  const said = (page) => page.locator(".privacy-page").getByRole("status").innerText();
   const setting = async (page) => ({
     on: await page.getByRole("switch", { name: "Share usage data" }).isChecked(),
     word: await page.locator("#pref-usage-state").innerText(),
@@ -344,12 +346,12 @@ const read = (page) => page.evaluate(() => {
     const sw = page.getByRole("switch", { name: "Share usage data" });
     await sw.press("Space");
     same("privacy: switched off by keyboard", await setting(page), { on: false, word: "Off", stored: "off", research: null });
-    ok("privacy: the change is announced", (await page.getByRole("status").innerText()) === "Saved. This browser does not share usage data.");
+    ok("privacy: the change is announced", (await said(page)) === "Saved. This browser does not share usage data.");
     await report(page);
     await page.waitForTimeout(200);
     ok("privacy: switching off stops the reports", count(INTEL) === 0, count(INTEL));
     await sw.click();
-    ok("privacy: switched on again by touch", (await setting(page)).stored === "on" && (await page.getByRole("status").innerText()) === "Saved. This browser now shares usage data.");
+    ok("privacy: switched on again by touch", (await setting(page)).stored === "on" && (await said(page)) === "Saved. This browser now shares usage data.");
     await report(page);
     await page.waitForTimeout(200);
     ok("privacy: switching on starts them, without the wallet address", count(INTEL) === 1 && !JSON.stringify(sent).includes(WALLET), sent);
@@ -375,7 +377,7 @@ const read = (page) => page.evaluate(() => {
     const { ctx, page } = await privacy(null);
     await page.evaluate(() => { Storage.prototype.setItem = () => { throw new DOMException("blocked", "QuotaExceededError"); }; });
     await page.getByRole("switch", { name: "Share usage data" }).click();
-    ok("privacy: a choice the browser refused is not shown as saved", !(await setting(page)).on && /did not save this. Sharing is still off/.test(await page.getByRole("status").innerText()));
+    ok("privacy: a choice the browser refused is not shown as saved", !(await setting(page)).on && /did not save this. Sharing is still off/.test(await said(page)));
     await ctx.close();
   }
   for (const [value, asks] of [["granted", true], ["denied", false]]) {
