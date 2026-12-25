@@ -97,6 +97,23 @@ function check(name, cond, detail) {
   check("a path that ends without repeating is complete", lin.complete === true && lin.unresolved === null && lin.net === "50", lin);
 }
 
+// Inputs nobody knows, or that cannot be right (#771): no figure, and the reason.
+{
+  const acct = (o) => transferCeiling({ balances: [{ id: "a", amount: "100" }], initial_margin: "10", notional: "500", retention_rate: "0.1", rules_version: "v1", ...o });
+  const none = (r, f) => r.state === "invalid_input" && r.transfer_ceiling === null && r.fields.join() === f;
+  check("a short position's notional is a size: a negative one gives no ceiling instead of a higher one", acct({}).transfer_ceiling === "50" && none(acct({ notional: "-500" }), "notional"), acct({ notional: "-500" }));
+  check("an unknown margin, balance or rules version gives no ceiling, so the whole bill is unmet", none(acct({ initial_margin: null }), "initial_margin") && none(acct({ balances: [{ id: "a", amount: null }] }), "balance:a") && none(acct({ rules_version: undefined }), "rules_version") && billShortfall({ ceiling: acct({ initial_margin: null }).transfer_ceiling, bill: "7" }).at_least === "7");
+  const buf = (o) => retentionBuffer({ notional: "500", retention_rate: "0.1", remaining_margin: "-10", ...o });
+  check("the same for the buffer, whose margin may be below zero", buf({}).buffer === "-60" && buf({ notional: "-500" }).buffer === null && buf({ retention_rate: null }).fields[0] === "retention_rate" && buf({ rebates: [{ id: "r", amount: "-5", reconciled_receipt: true }] }).fields[0] === "rebate:r");
+  const e = (from, to, kind, amount) => ({ from, to, kind, amount }), loop = (o) => tracePtLoop({ edges: [e("a", "b", "buy", "100")], discount: "0.1", expired: false, start: "a", ...o });
+  const sold = loop({ edges: [e("a", "b", "buy", "100"), e("b", "c", "sell", "60")] });
+  check("a step of an unknown kind is not passed over", sold.complete === false && sold.unresolved.reason === "unknown_edge_kind" && sold.unresolved.at_edge === "b->c#sell", sold);
+  const apart = loop({ edges: [e("a", "b", "buy", "100"), e("x", "y", "borrow", "90")] }), nowhere = loop({ start: "z" });
+  check("debt the walk never reaches leaves the trace incomplete, and so does a start nobody listed", apart.complete === false && apart.unresolved.edges.join() === "x->y#borrow" && nowhere.unresolved?.reason === "edges_not_reached", [apart, nowhere]);
+  const v = [loop({ expired: undefined }), loop({ discount: null }), loop({ discount: "2" }), loop({ discount: "-0.1" })];
+  check("without a known expiry or a discount from 0 to 1 there is no value", v.every((x) => x.pt_value === null && x.net === null && x.pt_units === "100") && v.map((x) => x.value_state).join() === "unresolved_expiry_unknown,unresolved_discount,unresolved_discount,unresolved_discount" && loop({ discount: "1" }).net === "0", v);
+}
+
 // S09 independent Python Fraction oracle; frozen so this runner needs no Python.
 {
   const cases = JSON.parse(readFileSync(new URL("./fixtures/risk-pt-loop-oracle.json", import.meta.url), "utf8"));
