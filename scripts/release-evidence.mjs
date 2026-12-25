@@ -427,9 +427,15 @@ const newestFirst = (a, b) => String(b.created_at).localeCompare(String(a.create
 // `schedule-unknown`, since a run the list cannot place in time may be one
 // that fired or one that did not. A `now` that is not a time leaves nothing to
 // count against: `observed: null`, with the reason.
+//
+// An hourly run is one GitHub's schedule started, or one the outside scheduler
+// started with `hourly: true` (#573): attest.yml gives that run this title. A
+// manual run has another title and is never counted.
+export const HOURLY_TITLE = "Hourly attestation (outside scheduler)";
+export const isHourlyRun = (r) => r?.event === "schedule" || (r?.event === "workflow_dispatch" && r.display_title === HOURLY_TITLE);
 export function observeSchedule(runs = [], { branch = "main", now = new Date().toISOString(), expectEveryHours = 1, currentRunId = null, maxGapIntervals = 3, maxSkewMinutes = 5 } = {}) {
   const nowMs = isoTimeMs(now);
-  const onBranch = runs.filter((r) => r.event === "schedule" && r.head_branch === branch);
+  const onBranch = runs.filter((r) => isHourlyRun(r) && r.head_branch === branch);
   if (nowMs == null) return { observed: null, branch, total_runs: runs.length, scheduled_runs: onBranch.length, invalid_runs: [],
     reason: `the report time ${JSON.stringify(now ?? null)} is not a time, so the scheduled runs cannot be placed against it` };
   const skewMs = (Number.isFinite(maxSkewMinutes) && maxSkewMinutes >= 0 ? maxSkewMinutes : 0) * 60e3;
@@ -449,6 +455,7 @@ export function observeSchedule(runs = [], { branch = "main", now = new Date().t
   const out = { observed: !!last, branch, total_runs: runs.length, scheduled_runs: sched.length,
                 last_run_at: last?.created_at ?? null, last_conclusion: last?.conclusion ?? null,
                 last_run_url: last?.html_url ?? null, runs_last_24h: day.length,
+                outside_runs_last_24h: day.filter((r) => r.event !== "schedule").length,
                 expected_last_24h: Math.floor(windowHours / expectEveryHours), invalid_runs: invalid };
   if (!last) {
     out.reason = invalid.length
@@ -498,7 +505,13 @@ export async function listScheduledRuns({ api, repo, workflow = "attest.yml", br
     return { listing: "ok", listing_detail: null, runs: r.json.workflow_runs };
   };
   const sched = await read(`branch=${encodeURIComponent(branch)}&event=schedule&per_page=${limit}`);
-  if (sched.listing !== "ok" || sched.runs.length) return { workflow, branch, ...sched };
+  if (sched.listing !== "ok") return { workflow, branch, ...sched };
+  // The runs the outside scheduler started. If they cannot be read, the counts
+  // would be too low, so the whole list is unread.
+  const manual = await read(`branch=${encodeURIComponent(branch)}&event=workflow_dispatch&per_page=${limit}`);
+  if (manual.listing !== "ok") return { workflow, branch, ...manual };
+  const runs = [...sched.runs, ...manual.runs.filter((r) => r.event === "workflow_dispatch" && isHourlyRun(r))];
+  if (runs.length) return { workflow, branch, ...sched, runs };
   return { workflow, branch, ...(await read(`per_page=${limit}`)) };
 }
 const shownValue = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
@@ -548,7 +561,7 @@ export function scheduleObservation(listed, opts = {}) {
 // download(artifact) → { status, headers, bytes } | { error }
 export async function collectAttestations({ api, download, repo, runs = [], branch = "main", currentRunId = null, limit = 30 }) {
   const out = { schema: 1, artifact: "attestation", runs: [], stopped: "end" };
-  const done = runs.filter((r) => r.event === "schedule" && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
+  const done = runs.filter((r) => isHourlyRun(r) && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
   for (const run of done) {
     if (out.runs.length >= limit) { out.stopped = "limit"; break; }
     const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, created_at: run.created_at, conclusion: run.conclusion ?? null,
@@ -1149,7 +1162,7 @@ function scheduleCell(s) {
   if (s.observed === null) return "unknown (the report time is not a time)";
   if (!s.observed) return `not observed${s.invalid_runs?.length ? `; ${s.invalid_runs.length} run(s) with an unusable time` : ""}`;
   return `last completed ${s.last_completed_at ? `${s.last_completed_at} (${s.last_completed_conclusion})` : "none"}, `
-    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}`
+    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}${s.outside_runs_last_24h ? ` (${s.outside_runs_last_24h} started by the outside scheduler)` : ""}`
     + `${s.invalid_runs?.length ? `; ${s.invalid_runs.length} run(s) with an unusable time` : ""}`;
 }
 // The second-publisher row (#548): not read, a read that failed, or the

@@ -6,7 +6,7 @@ The source is `assets/js/view-state.js` (`DefiViewState`), and `test/view-state.
 
 | Kind | Path | Version | Pinnable | Keys |
 |---|---|---|---|---|
-| `index` | `/research/` | 2 | yes | `cohort`, `as_of`, `class`, `band`, `status`, `q`, `sort` |
+| `index` | `/research/` | 2 | yes | `cohort`, `as_of`, `class`, `chain` (CAIP-2), `band`, `status`, `q`, `sort` |
 | `compare` | `/research/compare/` | 1 | yes | `ids` (up to 4, in order), `as_of` |
 | `portfolio_exposure` | `/research/portfolio/` | 1 | **no** | `id` (required, `prt_…`), `scenario` (the active scenario templates), `asset_id`, `discount` (0 to 1) |
 | `watchlist` | `/research/watchlists/` | 1 | **no** | none: the screen reads no URL parameters, so a view of it is a named link |
