@@ -106,6 +106,7 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at) VALUES (?, ?, 'asset', ?, 'price', 'above', 2, 1, 'active', 1, ?, ?)", `sar_${tag}`, uid, `ast_target-${tag}`, NOW_MS, NOW_MS);
   r("INSERT INTO subject_alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'breached', ?, ?, ?)", `sae_${tag}`, `sar_${tag}`, NOW_MS, `{"content":{"marker":"event-${tag}"}}`, NOW_MS);
   r("INSERT INTO subject_alert_deliveries (id, rule_id, user_id, fired_at, status, payload_json, event_id) VALUES (?, ?, ?, ?, 'sent', '{}', ?)", `sad_${tag}`, `sar_${tag}`, uid, NOW_MS, `sae_${tag}`);
+  r("INSERT INTO subject_alert_acks (event_id, user_id, at) VALUES (?, ?, ?)", `sae_${tag}`, uid, NOW_MS);
   r("INSERT INTO alert_preferences (user_id, prefs_json, version, updated_at) VALUES (?, ?, 1, ?)", uid, `{"marker":"prefs-${tag}"}`, NOW_MS);
   r("INSERT INTO saved_views (id, user_id, kind, name, params_json, params_schema_version, pin_mode, created_at, updated_at) VALUES (?, ?, 'index', ?, ?, 1, 'live', ?, ?)", `vw_${tag}`, uid, `view-${tag}`, `{"marker":"params-${tag}"}`, NOW_MS, NOW_MS);
   // Stored look-through and scenario runs (#230, #231, migration 0066).

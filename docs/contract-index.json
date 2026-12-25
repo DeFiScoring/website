@@ -559,6 +559,14 @@
    "sha256": "9da74984086a3519758c7a93dfe6f91dd30d55acf7410159b2ed15ecf53ebd2c"
   },
   {
+   "slot": "0075",
+   "file": "0075_subject_alert_acks.sql",
+   "status": "main",
+   "owner_issue": 721,
+   "note": "claimed by DFS-20261223-S02N on #200 (issuecomment-8014091531); when an account acknowledged an alert; additive, unused while ACCOUNT_RISK_API_ENABLED is unset",
+   "sha256": "dc7464fe9e69b5f37822bac1814a8b34913db80bdb2574147bba65933eded0dd"
+  },
+  {
    "slot": "0066",
    "file": "0066_portfolio_risk_runs.sql",
    "status": "main",
@@ -1548,6 +1556,12 @@
    "status": "implemented"
   },
   {
+   "name": "subject_alert_acks",
+   "owner_issue": 721,
+   "migration": "0075",
+   "status": "implemented"
+  },
+  {
    "name": "portfolio_lookthrough_runs",
    "owner_issue": 230,
    "migration": "0066",
@@ -1899,6 +1913,13 @@
    "owner_issue": 811,
    "status": "planned",
    "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default. Activation: migrations 0060 and 0071 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/alerts/events/{id}/acknowledge",
+   "method": "POST",
+   "owner_issue": 721,
+   "status": "planned",
+   "note": "signed-in; declared in ACCOUNT_RISK_ROUTES (worker/handlers/account-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when ACCOUNT_RISK_API_ENABLED is \"true\"; off by default. Activation: migrations 0060, 0071 and 0075 applied and the variable set (owner / session 03)"
   },
   {
    "route": "/api/v1/alerts/preferences",

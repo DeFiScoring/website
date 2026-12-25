@@ -520,6 +520,48 @@ const secretFree = (t) => !/secret-|SECRET|hooks\.example/.test(t);
   check("each transport answer is final, retried or unknown as intended", cases.every(([r, want]) => out(r) === want), cases.map(([r, want]) => [r, want, out(r)]));
 }
 
+/* ---------- acknowledgement and corrections as the account sees them (#721, migration 0075) ---------- */
+{
+  const w = await world();
+  const first = await w.publish(0, { [X]: 0.5 });
+  await w.rule();
+  await w.scan(at(0));
+  const [breach] = events(w), url = (id) => `/api/v1/alerts/events/${encodeURIComponent(id)}/acknowledge`;
+  const get = async (sid) => (await w.api("GET", "/api/v1/alerts/events", undefined, sid)).body.events;
+  check("an alert starts unacknowledged, with the time of its figure, of the event and of the send", (({ acknowledged_at, content, at: t, deliveries: d }) => acknowledged_at === null && content.as_of === T(0, 12) && t === at(0) && d[0].delivered_at > 0)((await get())[0]));
+  const other = await w.api("POST", url(breach.id), undefined, "ses_b"), none = await w.api("POST", url("ast:none:breached:1"), undefined, "ses_b");
+  check("another account's alert answers like a missing one, and stays unacknowledged", other.status === 404 && other.text === none.text && w.one("SELECT COUNT(*) AS n FROM subject_alert_acks").n === 0, [other, none]);
+  check("no session: 401, nothing stored", (await w.api("POST", url(breach.id), undefined, "ses_forged")).status === 401 && w.one("SELECT COUNT(*) AS n FROM subject_alert_acks").n === 0);
+  check("reading the acknowledge path is refused", (await w.api("GET", url(breach.id))).status === 405);
+  const [r1, r2] = await Promise.all([w.api("POST", url(breach.id)), w.api("POST", url(breach.id))]);
+  const again = await w.api("POST", url(breach.id));
+  check("acknowledged once: a repeat gives the first time", r1.status === 200 && r1.text === r2.text && again.text === r1.text && w.one("SELECT COUNT(*) AS n FROM subject_alert_acks").n === 1 && (await get())[0].acknowledged_at === r1.body.acknowledged_at, [r1, r2, again]);
+  const late = await w.api("POST", url(breach.id), undefined, "ses_b");
+  check("once acknowledged it still answers another account like a missing one", late.status === 404 && late.text === none.text, late);
+  let kept = false; try { w.db.db.exec("UPDATE subject_alert_acks SET at = 1"); } catch { kept = true; }
+  check("the time cannot be changed afterwards", kept);
+
+  await w.publish(0, { [X]: 0.6 }, { revision_of: first, revision_reason: "restated input", published_at: T(0, 14) });
+  await w.scan(at(0, 15));
+  const list = await get(), fix = list.find((e) => e.type === "corrected"), old = list.find((e) => e.id === breach.id);
+  check("a correction names the alert it corrects, and that alert names the correction", fix?.content.correction.corrects_event_id === breach.id && old.corrected_by.length === 1 && old.corrected_by[0].id === fix.id && fix.corrected_by.length === 0, list);
+  check("the corrected alert keeps its figure and its acknowledgement; the correction is new", old.content.value === 50 && old.acknowledged_at !== null && fix.acknowledged_at === null, old);
+
+  check("the account's export has it, another account's has not", JSON.stringify((await collectAccountExport(w.db, "usr_a")).subject_alert_acks).includes(breach.id) && !(await collectAccountExport(w.db, "usr_b")).subject_alert_acks.length);
+  const { eraseAccountRiskData } = await import("../worker/lib/account-delete.js");
+  await eraseAccountRiskData(w.db, "usr_a");
+  check("deleting the account removes it", w.one("SELECT COUNT(*) AS n FROM subject_alert_acks").n === 0);
+}
+{
+  const w = await world();
+  w.db.db.exec("DROP TABLE subject_alert_acks");
+  await w.publish(0, { [X]: 0.5 }); await w.rule(); await w.scan(at(0));
+  const { eraseAccountRiskData } = await import("../worker/lib/account-delete.js");
+  check("before migration 0075: alerts are still sent, the list says that it is unavailable", w.outbox.length === 1 && (await w.api("GET", "/api/v1/alerts/events")).status === 503);
+  await eraseAccountRiskData(w.db, "usr_a");
+  check("and an account can still be deleted", w.one("SELECT COUNT(*) AS n FROM subject_alert_events").n === 0);
+}
+
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
 process.exit(passed === results.length ? 0 : 1);

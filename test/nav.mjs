@@ -221,6 +221,7 @@ const UNLINKED = {
   "/research/asset/": { reason: "subject page: needs an asset, so it is opened from the subject search, the asset index, a comparison, a watchlist or a portfolio", from: ["assets/js/subject-search.js", "assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
   "/research/compare/": { reason: "opened from the asset index's compare tray or an asset page", from: ["assets/js/research-index.js", "assets/js/research-asset.js"] },
   "/research/rating/": { reason: "rating permalink: opened from a rating citation", from: ["assets/js/rating-citation.js"] },
+  "/research/alerts/": { reason: "alert inbox: off with the alert service; opened from the threshold rule page", from: ["assets/js/threshold-rule.js"] },
   "/research/alerts/rule/": { reason: "threshold rule setup: opened from a watchlist item or a portfolio row", from: ["assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
   "/research/portfolio/": { reason: "needs a portfolio id and has no portfolio list yet, so a sidebar entry would open an empty page; opened from a saved view or an alert set on it", from: ["assets/js/view-state.js", "assets/js/threshold-rule.js"] },
   "/research/portfolio/import/": { reason: "import preview: needs a portfolio id, opened from that portfolio", from: ["research/portfolio/index.html"] },
