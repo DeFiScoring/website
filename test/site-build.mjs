@@ -27,7 +27,7 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 // the point: a page that silently stops being built fails this list.
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
-  "portfolio-rwa-exposure", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
+  "portfolio-rwa-exposure", "portfolios", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
   "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/incidents", "admin/models", "admin/nodes", "admin/universe", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
@@ -48,7 +48,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("31 dashboard pages are built", DASHBOARD.length === 31 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("32 dashboard pages are built", DASHBOARD.length === 32 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -66,7 +66,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
 
   // ---- never published
   const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
-    "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "_config.yml",
+    "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "wrangler.analysis-workflow.jsonc", "_config.yml",
     "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts",
     "_changelog"];  // per-PR changelog notes (#598)
   check("no internal file or directory reaches the output", NEVER.every((p) => !exists(p)), NEVER.filter(exists));

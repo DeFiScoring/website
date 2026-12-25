@@ -42,6 +42,12 @@ const SUBJECT_ALERT_DELETES = [
 const ALERT_ACK_DELETES = [["subject_alert_acks", "DELETE FROM subject_alert_acks WHERE user_id = ?"]];
 const SAVED_VIEW_DELETES = [["saved_views", "DELETE FROM saved_views WHERE user_id = ?"]];
 
+// Snapshot jobs and sealed views (#847, migration 0069).
+const PORTFOLIO_VIEW_DELETES = [
+  ["portfolio_views", "DELETE FROM portfolio_views WHERE job_id IN (SELECT job_id FROM portfolio_view_jobs WHERE user_id = ?)"],
+  ["portfolio_view_jobs", "DELETE FROM portfolio_view_jobs WHERE user_id = ?"],
+];
+
 const RISK_RUN_DELETES = [
   ["scenario_runs", "DELETE FROM scenario_runs WHERE user_id = ?"],
   ["portfolio_exposures", `DELETE FROM portfolio_exposures WHERE run_id IN (SELECT id FROM portfolio_lookthrough_runs WHERE ${inUserPortfolios})`],
@@ -90,14 +96,14 @@ async function eraseIssuedFiles(db, r2, userId) {
 }
 
 /**
- * Delete migration 0060, 0064, 0066, 0070, 0071, 0072 and 0075 data atomically before the
+ * Delete migration 0060, 0064, 0066, 0069, 0070, 0071, 0072 and 0075 data atomically before the
  * route revokes the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
  */
 export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ALERT_ACK_DELETES, SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
+  for (const group of [ALERT_ACK_DELETES, SUBJECT_ALERT_DELETES, ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
@@ -142,6 +148,7 @@ export const USER_SCOPED = [
   ["shared_observation_projections", "DELETE FROM shared_observation_projections WHERE user_id = ?"],
   ["shared_observation_subscriptions", "DELETE FROM shared_observation_subscriptions WHERE user_id = ?"],
   ...RISK_RUN_DELETES,
+  ...PORTFOLIO_VIEW_DELETES,
   ["portfolio_positions", `DELETE FROM portfolio_positions WHERE ${inUserPortfolios}`],
   ["portfolio_import_runs", `DELETE FROM portfolio_import_runs WHERE ${inUserPortfolios}`],
   ["portfolio_sources", `DELETE FROM portfolio_sources WHERE ${inUserPortfolios}`],
