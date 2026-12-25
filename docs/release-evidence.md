@@ -147,7 +147,7 @@ The reading side is implemented:
   - **`worker-version-changed`** (`attention`): `/health` named one version to the attestation and another to the report's own read.
   - **No version id**: everything in "Serving version" above applies unchanged, with the reason "not deployed yet".
 
-**Still to do, for S03 and the owner:** the binding in `wrangler.jsonc` (`"version_metadata": { "binding": "CF_VERSION_METADATA" }`) and the field on `/health` in `worker/index.js` (`version: env.CF_VERSION_METADATA?.id ?? null`). Both are shared files. The change takes effect with the next deploy. Until then every report reads as "no version id".
+**In the code since 2026-12-23:** the binding in `wrangler.jsonc` (`version_metadata`, `CF_VERSION_METADATA`) and the `version` field on `/health`. They take effect with the next deploy that carries them. Until then, and after a rollback to an older version, every report reads as "no version id".
 
 Also left as it is: a mismatched record of the serving run leaves the ledger without that commit, as any unread record of the serving run does. The ledger step is given the fetch report (`--fetch-report`), so it does not call that commit "never published by the deploy workflow": the publisher is `unknown` and names the runs whose record could not be read, the report adds `publisher-unknown` (`unknown`) in place of `publisher-unidentified`, and the ledger step prints no error line for it. This happens while a re-run of the serving run is in progress, and until its record job has written a record. A deploy-run list that could not be read at all, and a run for the served commit that left no record (`absent`, `expired`), still read as `publisher-unidentified`.
 
