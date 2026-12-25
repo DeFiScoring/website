@@ -49,10 +49,10 @@ export function revisionOrder(failing, fixing, repo = REPO_ROOT) {
   return r.status === 1 && git(["rev-parse", "--is-shallow-repository"], { repo }).stdout.trim() === "false" ? "not_after" : null;
 }
 
-/** True when the fixing revision itself changes a subject file that is not a test; null when git cannot tell. */
+/** True when the fixing revision itself changes a file the probe loads that is not a test; null when git cannot tell. */
 export function changesSubject(fixture, repo = REPO_ROOT) {
   const { fixing } = fixture.revisions;
-  const r = git(["diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", fixing + "^1", fixing, "--", ...fixture.subject.paths], { repo });
+  const r = git(["diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", fixing + "^1", fixing, "--", ...fixture.subject.paths, ...fixture.subject.tree_paths], { repo });
   return r.status === 0 ? r.stdout.split("\0").some((p) => p && !isTestPath(p) && !isProsePath(p)) : null;
 }
 

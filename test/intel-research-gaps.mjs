@@ -296,6 +296,18 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
 
   // 80 new parsing tasks, all failing, next to 30 old ones that pass.
   const more = cohort("skills", 2, [...C1.tasks, ...tasks("np", 80, { skill: "parsing" })]);
+  const back = gapsOf([compare(again("d-1", 18, V1), again("d-2", 19, V2), { cohorts: COH }).report, compare(again("d-2", 19, V2), run("d-3", C1, { version: "v3", outcome: () => "pass", started_at: "2026-12-19T12:00:00Z" }), { cohorts: COH }).report]);
+  check("… until a later version has been measured", !back.sigs.some((x) => x.startsWith("regressed_skill")), back.sigs);
+  {
+    const n = (t) => Number(t.slice(t.lastIndexOf("-") + 1)), many = cohort("many", 1, tasks("ca", 120, { skill: "caching" }));
+    const r = (id, day, outcome) => run(id, many, { version: "v2", outcome: (t) => outcome(n(t)), started_at: `2026-12-${day}T00:00:00Z` });
+    const mixed = compare(r("x-1", 17, (i) => (i <= 10 ? "fail" : "pass")), r("x-2", 18, (i) => (i > 10 && i <= 21 ? "error" : "pass")), { cohorts: new Map([[many.digest, many]]) }).report;
+    check("a re-run with 10 fixed and 11 errors is not significantly worse", !gapsOf([mixed]).sigs.includes("regressed_skill:caching"), gapsOf([mixed]).sigs);
+  }
+  {
+    const { heldout_totals, digest, ...older } = REPORT, sealed = { ...older, digest: createHash("sha256").update(canon(older)).digest("hex") };
+    check("a report from before the totals is named as outdated, not as broken", gapsOf([sealed]).r.result.warnings.some((w) => w.code === "report_outdated"), gapsOf([sealed]).r.result.warnings);
+  }
   const grown = compare(base, run("n-v2", more, { version: "v2", outcome: passing(V1), started_at: "2026-12-17T00:00:00Z" }), { cohorts: new Map([...COH, [more.digest, more]]) }).report;
   const g = gapsOf([grown]);
   check("failures on tasks new to the cohort count", g.sigs.includes("failing_skill:parsing") && g.r.result.gaps.find((x) => sig(x) === "failing_skill:parsing").evidence[0].n === 110, g.sigs);

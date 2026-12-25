@@ -21,6 +21,8 @@ Three separate reviewers attacked the tools. They had not written the code, but 
 | Repairs | Changing only an unusual kind of test file counted as a repair, also in a regression fixture | Refused |
 | Accounting | Bridge IDs `7` and `"7"` were two messages, and misspelt options were ignored | Refused |
 
+A fourth reviewer then compared the new behaviour with the old and found 12 side effects, such as older ledgers that no longer loaded and ordinary files read as documents. All are fixed. Ledgers written under the earlier rules (`rc/1`) load, but a cause confirmed under them must be confirmed again before a repair pattern can cite it.
+
 ## One improvement cycle, run for real
 
 **Subject:** the rule that tells test files, documents and code apart. It is a deterministic program; no language model took part. A different agent wrote the labelled paths before it saw the rule, and also measured and verified. The author wrote only the correction.
@@ -34,7 +36,7 @@ Three separate reviewers attacked the tools. They had not written the code, but 
 | Documents | 73 of 98 | 90 | 41 to 43 of 50 (p = 0.5) |
 | Code | 85 of 108 | 97 | 58 to 63 of 74 (p = 0.06) |
 
-**Result: improved for test files, not shown for the other two. No gap closed, nothing promoted.** The gap finder saw no measurable gap, because the interval of the earlier version still reached the 80% target. The rule was changed once more afterwards; that version has no independent measurement. Record: `test/fixtures/intel-path-classes/heldout/cohort-2026-12-25.json`.
+**Result: improved for test files, not shown for the other two. No gap closed, nothing promoted.** The gap finder saw no measurable gap, because the interval of the earlier version still reached the 80% target. The rule was changed twice more afterwards; that version has no independent measurement. Record: `test/fixtures/intel-path-classes/heldout/cohort-2026-12-25.json`.
 
 ## Index rebuilt
 

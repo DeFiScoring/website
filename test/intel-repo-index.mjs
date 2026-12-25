@@ -283,10 +283,10 @@ let B;
   const repo = path.join(tmp, "copies"); fs.mkdirSync(path.join(repo, "eval/heldout"), { recursive: true }); fs.mkdirSync(path.join(repo, "docs"));
   g(repo, "init", "-q");
   const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), t); };
-  w("eval/heldout/answers.json", '{"a":"COPY-CANARY"}'); w("docs/copy.json", '{"a":"COPY-CANARY"}'); w("Tools/Intel/Bench/a.json", "{}\n"); w("eval/heldout/empty", ""); w("src/empty.js", ""); w("src/a.js", "export const a = 1;\n");
+  w("eval/heldout/answers.json", '{"a":"COPY-CANARY"}'); w("docs/copy.json", '{"a":"COPY-CANARY"}'); w("Tools/Intel/Bench/a.json", "{}\n"); w("eval/heldout/empty", ""); w("eval/heldout/package.json", '{"type":"module"}'); w("package.json", '{"type":"module"}'); w("eval/heldout/LICENSE", "MIT\n"); w("LICENSE", "MIT\n"); w("src/empty.js", ""); w("src/a.js", "export const a = 1;\n");
   g(repo, "add", "-A"); g(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "x");
   const s = pinnedSnapshot(repo, "HEAD");
-  check("an exact copy of a held-out file is excluded with it", s.excluded().some((x) => x.path === "docs/copy.json" && x.rule === "restricted-heldout") && s.paths().join() === "src/a.js,src/empty.js", [s.paths(), s.excluded()]);
+  check("an exact copy of a held-out file is excluded with it", s.excluded().some((x) => x.path === "docs/copy.json" && x.rule === "restricted-heldout") && s.paths().join() === "LICENSE,package.json,src/a.js,src/empty.js", [s.paths(), s.excluded()]);
   check("a manifest with copies excluded still verifies", verifyManifest(repo, s.manifest()).ok);
   check("held-out folders are recognised in any letter case", ["Tools/Intel/Bench/a.json", "tools/intel/Replay/data/x.json", "EVAL/HELDOUT/a"].every(isHeldoutPath));
 }

@@ -11,7 +11,7 @@
 //      \--withdraw / refute-----+--withdraw--> withdrawn
 //   confirmed --reopen (recurrence after the repair)--> under_test
 //
-// Confirmation rules (rc/1). The evidence bundle binds:
+// Confirmation rules (rc/2). The evidence bundle binds:
 //   history       the default branch's first-parent commits, oldest first,
 //                 as the caller read them (authenticity is the caller's; see
 //                 docs/intel/failure-intelligence.md)
@@ -49,7 +49,11 @@ import { FailureCatalogue, fingerprintOf, basisOf, credentialShapes } from "./fa
 
 export const CONTRACT_ID = "intel.root-causes.v1";
 export const STATUS = "provisional";
-export const RULES = "rc/1";
+export const RULES = "rc/2";
+// The rules an entry was judged by, from its `v`. An older entry replays under
+// its own rules; new ones are always written under the current rules.
+const RULES_BY_VERSION = { 1: "rc/1", 2: RULES };
+const ENTRY_VERSION = 2;
 export const STATES = Object.freeze(["proposed", "under_test", "confirmed", "refuted", "withdrawn"]);
 export const TYPES = Object.freeze(["propose", "begin_test", "confirm", "refute", "withdraw", "reopen", "refused"]);
 const FROM = Object.freeze({
@@ -203,9 +207,9 @@ function historyShape(h) {
 const OCC_KEYS = ["occurrence", "fingerprint", "repository", "run_id", "attempt", "commit", "source_trust"];
 const PASS_KEYS = ["record", "kind", "key", "repository", "run_id", "attempt", "commit", "source_trust"];
 
-function bundleShape(b) {
+function bundleShape(b, version = ENTRY_VERSION) {
   if (!exactKeys(b, ["rules", "fingerprint", "basis", "history", "repair", "occurrences", "passes"])) return "unknown_field";
-  if (b.rules !== RULES || !HEX64.test(b.fingerprint) || !exactKeys(b.basis, ["test_key", "assertion_key", "kind", "message"])) return "malformed";
+  if (b.rules !== RULES_BY_VERSION[version] || !HEX64.test(b.fingerprint) || !exactKeys(b.basis, ["test_key", "assertion_key", "kind", "message"])) return "malformed";
   if (!historyShape(b.history) || repairShape(b.repair)) return "malformed";
   if (!Array.isArray(b.occurrences) || !b.occurrences.every((o) => exactKeys(o, OCC_KEYS))) return "malformed";
   if (!Array.isArray(b.passes) || !b.passes.every((p) => exactKeys(p, PASS_KEYS))) return "malformed";
@@ -213,10 +217,10 @@ function bundleShape(b) {
 }
 
 /**
- * The rc/1 confirmation rules over one bundle. Returns { codes, summary }.
+ * The rc/2 confirmation rules over one bundle. Returns { codes, summary }.
  * `codes` is empty when the bundle confirms the hypothesis.
  */
-export function checkConfirmation(hypothesis, bundle, confirmer) {
+export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY_VERSION) {
   const codes = [];
   const add = (c) => { if (!codes.includes(c)) codes.push(c); };
   const b = bundle;
@@ -248,7 +252,7 @@ export function checkConfirmation(hypothesis, bundle, confirmer) {
     if (!afterPass.length) add("verification_missing");
     if (afterFail.length) add("recurred_after_repair");
     // Before or after the repair? Unknown, so it cannot be passed over.
-    if (b.occurrences.some((o) => o.source_trust === TRUSTED && at(o.commit) < 0)) add("occurrence_outside_history");
+    if (version >= 2 && b.occurrences.some((o) => o.source_trust === TRUSTED && at(o.commit) < 0)) add("occurrence_outside_history");
   }
   // Independence.
   if (same(confirmer, hypothesis.proposer) || same(confirmer, r.author)) add("confirmer_not_independent");
@@ -293,10 +297,10 @@ export class RootCauseLedger {
 
   // A recurrence this ledger has recorded cannot be left out of later evidence
   // for the same failure, under this hypothesis or another one.
-  #knownRecurrences(fingerprint, evidence) {
+  #knownRecurrences(fingerprint, evidence, version) {
     const codes = [];
     for (const r of this.recurrences) {
-      if (r.fingerprint !== fingerprint) continue;
+      if (r.fingerprint !== fingerprint || (r.refused && version < 2)) continue;
       if (evidence.history.length < r.history.length || r.history.some((c, i) => evidence.history[i] !== c)) codes.push("history_rewritten");
       if (r.occurrences.some((o) => !evidence.occurrences.some((x) => canon(x) === canon(o)))) codes.push("recurrence_omitted");
     }
@@ -318,12 +322,14 @@ export class RootCauseLedger {
     const errors = [];
     const l = new RootCauseLedger();
     if (!Array.isArray(entries)) return { ledger: l, errors: [{ seq: 0, code: "entry_malformed" }] };
-    let prev = GENESIS;
+    let prev = GENESIS, version = 0;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i], seq = i + 1;
       const fail = (code) => { errors.push({ seq, code }); };
-      if (!exactKeys(e, ENTRY_KEYS) || e.v !== 1 || !TYPES.includes(e.type) || typeof e.hash !== "string") { fail("entry_malformed"); break; }
+      if (!exactKeys(e, ENTRY_KEYS) || !Object.hasOwn(RULES_BY_VERSION, e.v) || typeof e.v !== "number" || !TYPES.includes(e.type) || typeof e.hash !== "string") { fail("entry_malformed"); break; }
       if (e.type === "refused" && (!exactKeys(e.body, ["attempted", "codes", "request"]) || !TYPES.includes(e.body.attempted) || e.body.attempted === "refused")) { fail("entry_malformed"); break; }
+      if (e.v < version) { fail("entry_malformed"); break; } // no older rules after newer ones
+      version = e.v;
       if (e.seq !== seq) { fail("seq_gap"); break; }
       if (e.prev !== prev) { fail("prev_mismatch"); break; }
       if (hashOf(e) !== e.hash) { fail("hash_mismatch"); break; }
@@ -371,7 +377,7 @@ export class RootCauseLedger {
   }
 
   #request(type, req) {
-    const entry = { v: 1, seq: this.log.length + 1, prev: this.head(), at: req.at, actor: req.actor, type, hypothesis: req.hypothesis, body: req.body };
+    const entry = { v: ENTRY_VERSION, seq: this.log.length + 1, prev: this.head(), at: req.at, actor: req.actor, type, hypothesis: req.hypothesis, body: req.body };
     return this.#apply(type, entry, false);
   }
 
@@ -395,7 +401,7 @@ export class RootCauseLedger {
     } else {
       if (!isStr(inputs.hypothesis, 28) || !HYP.test(inputs.hypothesis)) return reject("malformed");
       if (type === "refute") { const sc = statementCheck(body.reason); if (sc) return reject(sc); }
-      if (type === "confirm") { const sc = bundleShape(body.evidence); if (sc) return reject(sc); }
+      if (type === "confirm") { const sc = bundleShape(body.evidence, inputs.v); if (sc) return reject(sc); }
       if (type === "reopen" && (!historyShape(body.history) || !Array.isArray(body.occurrences) || !body.occurrences.every((o) => exactKeys(o, OCC_KEYS)))) return reject("malformed");
     }
 
@@ -414,7 +420,7 @@ export class RootCauseLedger {
       else {
         if (!FROM[type].includes(h.state)) codes.push("state_not_allowed");
         if (type === "withdraw" && !same(inputs.actor, h.proposer)) codes.push("not_proposer");
-        if (type === "confirm") { const c = checkConfirmation(h, body.evidence, inputs.actor); codes.push(...c.codes, ...this.#knownRecurrences(h.fingerprint, body.evidence), ...lateReviews(body.evidence.repair, inputs.at)); summary = c.summary; }
+        if (type === "confirm") { const c = checkConfirmation(h, body.evidence, inputs.actor, inputs.v); codes.push(...c.codes, ...this.#knownRecurrences(h.fingerprint, body.evidence, inputs.v), ...lateReviews(body.evidence.repair, inputs.at)); summary = c.summary; }
         if (type === "reopen" && h.state === "confirmed") {
           const prior = this.log[h.confirmation.seq - 1].body.evidence;
           if (body.history.length < prior.history.length || prior.history.some((c, i) => body.history[i] !== c)) codes.push("history_rewritten");
@@ -429,10 +435,10 @@ export class RootCauseLedger {
 
     let entry;
     if (codes.length) {
-      entry = { v: 1, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type: "refused", hypothesis: type === "propose" ? null : id,
+      entry = { v: inputs.v, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type: "refused", hypothesis: type === "propose" ? null : id,
         body: { attempted: type, codes: [...new Set(codes)], request: body } };
     } else {
-      entry = { v: 1, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type, hypothesis: id, body };
+      entry = { v: inputs.v, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type, hypothesis: id, body };
     }
     entry.hash = hashOf(entry);
     if (replay && canon(entry) !== canon(given)) return { ok: false, logged: false, code: "replay_mismatch" };
@@ -446,7 +452,7 @@ export class RootCauseLedger {
       if (h && type === "confirm" && entry.body.codes.every((c) => c === "recurred_after_repair" || c === "recurrence_omitted")) {
         const { history, occurrences, repair } = body.evidence, merge = history.indexOf(repair.merge_commit);
         const seen = occurrences.filter((o) => o.source_trust === TRUSTED && history.indexOf(o.commit) >= merge);
-        if (seen.length) this.recurrences.push({ fingerprint: h.fingerprint, history: structuredClone(history), occurrences: structuredClone(seen) });
+        if (seen.length) this.recurrences.push({ refused: true, fingerprint: h.fingerprint, history: structuredClone(history), occurrences: structuredClone(seen) });
       }
       return { ok: false, logged: true, codes: entry.body.codes, entry: structuredClone(entry) };
     }
@@ -456,7 +462,7 @@ export class RootCauseLedger {
     } else {
       h.state = TO[type];
       h.entries.push(entry.seq);
-      if (type === "confirm") h.confirmation = { seq: entry.seq, hash: entry.hash, by: inputs.actor, at: inputs.at, rules: RULES, evidence_digest: sha(canon(body.evidence)), ...summary };
+      if (type === "confirm") h.confirmation = { seq: entry.seq, hash: entry.hash, by: inputs.actor, at: inputs.at, rules: RULES_BY_VERSION[inputs.v], evidence_digest: sha(canon(body.evidence)), ...summary };
       if (type === "reopen") {
         h.confirmation = null;
         this.recurrences.push({ fingerprint: h.fingerprint, history: structuredClone(body.history), occurrences: body.occurrences.filter((o) => o.fingerprint === h.fingerprint).map((o) => structuredClone(o)) });

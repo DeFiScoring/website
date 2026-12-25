@@ -62,7 +62,7 @@ export function main(argv, { out = (s) => process.stdout.write(s + "\n") } = {})
     return res.equal_to_clean === false || res.git_agrees === false ? 1 : 0;
   }
   if (cmd === "show") { const idx = store.load(o.commit || null); out(JSON.stringify(idx ? { commit: idx.commit, digest: digest(idx), files: Object.keys(idx.files).length, edges: idx.edges.length, extractor: idx.extractor } : null)); return idx ? 0 : 1; }
-  if (cmd === "symbol") { const idx = store.load(); if (idx && !current(idx)) throw new Error("index_policy_outdated"); out(JSON.stringify(idx ? findSymbol(idx, o._[1]).map(({ path, name, kind, line, end_line, commit }) => ({ path, name, kind, line, end_line, commit })) : [])); return 0; }
+  if (cmd === "symbol") { const idx = usable(() => store.load()); if (!idx && store.current()) throw new Error("index_policy_outdated"); out(JSON.stringify(idx ? findSymbol(idx, o._[1]).map(({ path, name, kind, line, end_line, commit }) => ({ path, name, kind, line, end_line, commit })) : [])); return 0; }
   if (cmd === "map") {
     // INT-034 (#1102): map an INT-007 artifact's assertions at its own commit.
     const text = fs.readFileSync(path.resolve(o.artifact), "utf8");

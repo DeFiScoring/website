@@ -74,6 +74,7 @@ const server = http.createServer((req, res) => {
       case "stream-chunk": return send(answer(b, { object: "chat.completion.chunk" }));
       case "refusal": return send(choice(b, { content: "x", refusal: "no" }));
       case "free-text": return send(answer(b, { usage: { prompt_tokens: 1, completion_tokens: 0 } }));
+      case "empty-fields": return send({ ...choice(b, { content: "x", refusal: "" }), error: "" });
       case "half-character": return send(JSON.stringify(choice(b, { content: "@" })).replace("@", "\\ud800"));
       case "bad-utf8": { // a complete answer but for one byte that is not UTF-8
         const [a, z] = JSON.stringify(choice(b, { content: "@" })).split("@");

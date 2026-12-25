@@ -167,6 +167,21 @@ check("observations: passes of the beta 'rejects' assertion recorded at C3 and C
   const after = m.confirm({ at: at(), actor: "lead-d", hypothesis: mid, evidence: evidence() });
   check("a failure on an untrusted run does not block later confirmations", after.ok, after);
 }
+{
+  // A ledger written before rc/2: each entry is judged by the rules of its time.
+  const old = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/intel/root-cause-ledger-rc1.json"), "utf8"));
+  for (const [name, entries] of Object.entries(old.ledgers)) {
+    const l = RootCauseLedger.load(entries);
+    check(`an rc/1 ledger still loads (${name})`, l.ok, l.errors);
+    if (!l.ok) continue;
+    const h = l.ledger.hypotheses().find((x) => x.state === "confirmed");
+    check(`… and its confirmation says which rules it met (${name})`, h.confirmation.rules === "rc/1", h);
+    const p = l.ledger.propose({ at: "2026-12-20T10:00:00Z", actor: "dev-c", fingerprint: h.fingerprint, statement: "a later cause", suspects: [] });
+    check(`… and is continued under the current rules (${name})`, p.entry.v === 2 && RootCauseLedger.verify(l.ledger.entries()).ok, p);
+    const back = [...l.ledger.entries(), { ...p.entry, v: 1, seq: p.entry.seq + 1, prev: p.entry.hash }];
+    check(`… never going back to the older ones (${name})`, RootCauseLedger.verify(back).errors[0]?.code === "entry_malformed");
+  }
+}
 const cases = [
   ["repair not merged", () => { const r = REPAIR(); r.merged = false; r.merge_commit = null; return evidence(obs, r); }, ["repair_not_merged"]],
   ["closed unmerged, still carrying a test-merge commit", () => evidence(obs, { ...REPAIR(), merged: false }), ["repair_not_merged"]],
@@ -313,7 +328,7 @@ check("independence: the approving reviewer may confirm", codesOf(evidence(), "r
   // Forge: a fresh hypothesis, under test, confirmed with evidence that fails reproduction; chain fully re-hashed.
   const { ledger, id } = underTest();
   const bad = evidence(observe([FAIL_PR, PASS_C3, PASS_C4]));   // reproduced only on an untrusted PR run
-  const forged = [...ledger.entries(), { v: 1, seq: 3, prev: ledger.head(), at: at(), actor: "lead-d", type: "confirm", hypothesis: id, body: { evidence: bad }, hash: "" }];
+  const forged = [...ledger.entries(), { v: 2, seq: 3, prev: ledger.head(), at: at(), actor: "lead-d", type: "confirm", hypothesis: id, body: { evidence: bad }, hash: "" }];
   check("forgery: an unverified hypothesis written as confirmed with a valid chain does not load", RootCauseLedger.load(rechain(forged)).ok === false && errOf(rechain(forged)) === "replay_mismatch", RootCauseLedger.verify(rechain(forged)));
 
   // Forge: a refused entry whose codes were edited.
@@ -321,10 +336,10 @@ check("independence: the approving reviewer may confirm", codesOf(evidence(), "r
   check("forgery: edited refusal codes do not replay", errOf(rechain(f3)) === "replay_mismatch", RootCauseLedger.verify(rechain(f3)));
   // Forge: the proposer confirms their own hypothesis.
   const g = underTest();
-  const self = [...g.ledger.entries(), { v: 1, seq: 3, prev: g.ledger.head(), at: at(), actor: "dev-c", type: "confirm", hypothesis: g.id, body: { evidence: evidence() }, hash: "" }];
+  const self = [...g.ledger.entries(), { v: 2, seq: 3, prev: g.ledger.head(), at: at(), actor: "dev-c", type: "confirm", hypothesis: g.id, body: { evidence: evidence() }, hash: "" }];
   check("forgery: a self-confirmation written into the ledger does not replay", errOf(rechain(self)) === "replay_mismatch", RootCauseLedger.verify(rechain(self)));
   // Forge: a malformed request inserted with a valid chain.
-  const m = [...g.ledger.entries(), { v: 1, seq: 3, prev: g.ledger.head(), at: "not-a-time", actor: "lead-d", type: "begin_test", hypothesis: g.id, body: {}, hash: "" }];
+  const m = [...g.ledger.entries(), { v: 2, seq: 3, prev: g.ledger.head(), at: "not-a-time", actor: "lead-d", type: "begin_test", hypothesis: g.id, body: {}, hash: "" }];
   check("forgery: a malformed entry with a valid chain → replay_rejected", errOf(rechain(m)) === "replay_rejected", RootCauseLedger.verify(rechain(m)));
   check("verify: a non-array → entry_malformed", RootCauseLedger.verify({}).errors[0].code === "entry_malformed");
   check("diagnostics carry seq and code only", RootCauseLedger.verify(t1).errors.every((e) => Object.keys(e).sort().join() === "code,seq"));

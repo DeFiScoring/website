@@ -58,6 +58,7 @@
   ],
   "warning_codes": [
     "report_rejected",
+    "report_outdated",
     "report_not_qualifying",
     "report_method_weaker",
     "knowledge_rejected",

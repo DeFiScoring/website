@@ -90,7 +90,7 @@ The result line carries a per-run nonce that is passed on stdin and never shown 
 | `not_reproduced` | `failing` already gives the expected output: the fixture does not capture the failure | no |
 | `fix_not_verified` | `fixing` does not give the expected output, or its first parent already gives it (`already_fixed_before_fixing_revision`) | no |
 | `regressed_at_head` | Fixed once, wrong again at the checked revision | no |
-| `invalid` | Malformed or forged record, probe changed since it was recorded, missing revision, or no genuine output at `failing` or the head (crash, timeout, network attempt, missing tree path, failed extraction). Also when the fixing commit changes none of `subject.paths` apart from tests and documents (`fix_changes_no_subject_code`): that moves the expectation, not the defect | no |
+| `invalid` | Malformed or forged record, probe changed since it was recorded, missing revision, or no genuine output at `failing` or the head (crash, timeout, network attempt, missing tree path, failed extraction). Also when the fixing commit changes nothing under `subject.paths` or `subject.tree_paths` apart from tests and documents (`fix_changes_no_subject_code`): that moves the expectation, not the defect | no |
 
 ## Fixtures at the audited commit
 

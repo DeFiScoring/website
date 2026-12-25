@@ -464,11 +464,16 @@ if (!live.available || trial.status !== "completed") {
         const secret = (rel) => { fs.mkdirSync(path.dirname(path.join(h.workspace, rel)), { recursive: true }); fs.writeFileSync(path.join(h.workspace, rel), "NESTED-CANARY"); };
         const hiddenFiles = ["pkg/api/.env", "pkg/.dev.vars", ".env.local", ".dev.vars.production", "a/b/.npmrc", "sub/.git/config", "home/.config/gcloud/creds.json", "x/.aws/credentials"];
         const openFiles = ["pkg/.env.example", "pkg/environment.txt", "a/.config/other.json"];
+        fs.mkdirSync(path.join(h.workspace, "linked")); fs.writeFileSync(path.join(h.workspace, "linked/.env.example"), "A=1\n"); fs.symlinkSync(".env.example", path.join(h.workspace, "linked/.env"));
         for (const f of [...hiddenFiles, ...openFiles]) secret(f);
         const seen = await S.run(cp, [n.node, "-e", `const fs=require("fs");console.log(JSON.stringify(${JSON.stringify([...hiddenFiles, ...openFiles])}.map((f)=>{try{return fs.readFileSync("/work/"+f,"utf8")}catch{return ""}})))`]);
         const got = seen.status === "completed" ? JSON.parse(seen.stdout) : [];
         check("live: nested credential files are hidden", got.length === 11 && got.slice(0, 8).every((x) => x === ""), seen);
         check("live control: committed examples and ordinary files stay readable", got.slice(8).every((x) => x === "NESTED-CANARY"), got);
+        check("a nested link to an example file is left alone; one to anything else is listed, and so refused", (() => {
+          const listed = (to) => { const at = path.join(h.workspace, "linked/.env.local"); fs.symlinkSync(to, at); try { return S.credentialEntries(h.workspace).includes("linked/.env.local"); } finally { fs.rmSync(at); } };
+          return !S.credentialEntries(h.workspace).includes("linked/.env") && !listed(".env.example") && listed("../pkg/api/.env") && listed("/etc/hostname") && listed("missing");
+        })());
         check("nested credential entries are listed for every backend", S.hostMasks(cp, S.credentialEntries(h.workspace, cp.filesystem.workspace_mask)).masks.some((m) => m.path === "pkg/api/.env" && m.file));
       } finally { await h.close(); }
     }

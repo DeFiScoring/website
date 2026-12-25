@@ -66,6 +66,7 @@ try {
     upgrade: "provider-error", "answer-and-error": "malformed-output", "stream-chunk": "malformed-output", refusal: "malformed-output", "free-text": "malformed-output", "half-character": "malformed-output" };
   for (const [mode, expected] of Object.entries(want)) { const got = await code(mode); check(`a ${mode} answer is ${expected}`, got === expected, got); }
   const s2 = await stats();
+  check("an empty refusal or error field beside an answer is not a refusal", (await runtime("empty-fields").generate(base)).ok);
   check("a redirect is not followed", s2.counts.redirect === 2 && !s2.seen.some((x, i) => x.mode === "ok" && s2.seen[i - 1]?.mode === "redirect"), s2.counts);
   check("an endless answer is cut off near the limit, not read to the end", s2.counts.endlessBytes < 8 * 1024 * 1024, s2.counts.endlessBytes);
   const leaked = JSON.stringify([await runtime("error").generate(base), await runtime("busy").generate(base)]);

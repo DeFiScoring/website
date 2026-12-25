@@ -625,6 +625,11 @@ function specialFile(root, masks = []) {
 // Credential files and folders below the workspace's first level, and local
 // variants such as .env.local anywhere: [relative path]. Hidden like the masks
 // themselves. An unreadable folder was already refused by specialFile().
+// `.env -> .env.example` shows only what the example shows. Any other link is refused later.
+function linksToExample(root, at, entry) {
+  if (!entry.isSymbolicLink()) return false;
+  try { const to = fs.realpathSync(path.join(root, at)); return within(to, root) && EXAMPLE_FILE.test(path.basename(to)); } catch { return false; }
+}
 export function credentialEntries(root, masks = []) {
   const names = WORKSPACE_MASK.map((m) => m.split("/")), found = [], stack = [""];
   while (stack.length && found.length <= MAX_MASKS) {
@@ -633,7 +638,7 @@ export function credentialEntries(root, masks = []) {
       const at = rel ? `${rel}/${e.name}` : e.name;
       if (masks.includes(at)) continue;
       const parts = at.split("/");
-      if (names.some((n) => n.every((x, i) => parts[parts.length - n.length + i] === x)) || (VARIABLE_FILE.test(e.name) && !EXAMPLE_FILE.test(e.name))) found.push(at);
+      if (names.some((n) => n.every((x, i) => parts[parts.length - n.length + i] === x)) || (VARIABLE_FILE.test(e.name) && !EXAMPLE_FILE.test(e.name))) { if (!linksToExample(root, at, e)) found.push(at); }
       else if (e.isDirectory()) stack.push(at);
     }
   }

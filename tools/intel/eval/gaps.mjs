@@ -34,7 +34,7 @@
 // Status: provisional.
 import { createHash } from "node:crypto";
 import { utcMs } from "../lib/utc-time.mjs";
-import { DEFAULTS as COMPARE_DEFAULTS, REPORT_SCHEMA, wilson } from "./longitudinal.mjs";
+import { DEFAULTS as COMPARE_DEFAULTS, REPORT_SCHEMA, wilson, signTest } from "./longitudinal.mjs";
 import { checkRegistry, dependents, RISKS } from "./skills.mjs";
 
 export const CONTRACT_ID = "intel.research-gaps.v1";
@@ -42,7 +42,7 @@ export const SCHEMA = "intel.research-gaps/1";
 export const STATUS = "provisional";
 export const KINDS = Object.freeze({ regressed_skill: 4, failing_skill: 3, missing_evidence: 2, stale_knowledge: 1, unmeasured_skill: 1 });
 export const DEFAULTS = Object.freeze({ target: 0.8, min_n: 20, max_age_days: 90 });
-export const WARNING_CODES = Object.freeze(["report_rejected", "report_not_qualifying", "report_method_weaker", "knowledge_rejected", "unregistered_skill"]);
+export const WARNING_CODES = Object.freeze(["report_rejected", "report_outdated", "report_not_qualifying", "report_method_weaker", "knowledge_rejected", "unregistered_skill"]);
 
 const sha = (s) => createHash("sha256").update(s).digest("hex");
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x)
@@ -70,16 +70,17 @@ function candidateTotals(report, skill) {
 }
 
 // Too many tasks that errored or were skipped: what is left does not measure the skill.
-function measuredSkill(report, skill, minN) {
+export function measuredSkill(report, skill, minN) {
   const t = candidateTotals(report, skill);
   return t.scored >= minN && t.excluded / t.total <= COMPARE_DEFAULTS.max_excluded_share
     && !(skillResult(report, skill)?.warnings ?? []).includes("exclusions_high");
 }
 
-/** Significantly worse than before: a regression, or a re-run of one version that lost more than it gained. */
+/** Significantly worse than before: a regression, or a re-run of one version that lost significantly more than it gained. */
 function regressed(result, minPairs) {
   return !!result && result.pairs >= minPairs && (result.verdict === "regressed"
-    || (result.verdict === "drift_detected" && result.broken + result.passes_unscored > result.fixed));
+    || (result.verdict === "drift_detected" && result.broken + result.passes_unscored > result.fixed
+      && signTest(result.fixed, result.broken + result.passes_unscored) < COMPARE_DEFAULTS.alpha));
 }
 
 function regressionFields(result) {
@@ -167,10 +168,11 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   const latest = new Map();
   reports.forEach((r, i) => {
     const time = utcMs(r?.candidate?.started_at);
-    if (!reportDigestOk(r) || !(time <= utcMs(now)) || !isObj(r.subject) || !isObj(r.by_skill?.skills) || !isObj(r.heldout_totals?.candidate)) {
+    if (!reportDigestOk(r) || !(time <= utcMs(now)) || !isObj(r.subject) || !isObj(r.by_skill?.skills)) {
       warn("report_rejected", `reports[${i}]`);
       return;
     }
+    if (!isObj(r.heldout_totals?.candidate)) { warn("report_outdated", `reports[${i}]`); return; }
     // Otherwise a later mock report would hide a measured regression.
     const refusal = reportRefusal(r);
     if (refusal) { warn(refusal, `reports[${i}]`); return; }
@@ -183,6 +185,10 @@ export function discover({ registry, reports = [], knowledge = [], now, resolveS
   for (const x of latest.values()) {
     const key = `${x.report.subject.kind}:${x.report.subject.id}`, prev = newest.get(key);
     if (!prev || x.time > prev.time || (x.time === prev.time && x.report.digest > prev.report.digest)) newest.set(key, x);
+  }
+  // A later version has been measured: how a re-run of an older one went no longer matters.
+  for (const [key, { report: r }] of latest) {
+    if (r.kind === "drift" && newest.get(`${r.subject.kind}:${r.subject.id}`).report.subject.candidate_version !== r.subject.candidate_version) latest.delete(key);
   }
   const current = new Set([...newest.values()].map(({ report }) => report.digest));
   const selected = [...latest.values()].map(({ report }) => report).sort((a, b) => ascending(a.digest, b.digest));

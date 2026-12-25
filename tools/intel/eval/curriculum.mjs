@@ -93,7 +93,8 @@ export function masteryFrom(report, learner, options = {}) {
   const o = { ...DEFAULTS, ...options };
   if (!learnerOk(learner)) return { ok: false, code: "learner_malformed" };
   if (!masteryOptionsOk(o)) return { ok: false, code: "malformed" };
-  if (!reportDigestOk(report) || !isObj(report.subject) || !isObj(report.heldout_totals?.candidate)) return { ok: false, code: "report_rejected" };
+  if (!reportDigestOk(report) || !isObj(report.subject)) return { ok: false, code: "report_rejected" };
+  if (!isObj(report.heldout_totals?.candidate)) return { ok: false, code: "report_outdated" };
   if (report.subject.kind !== learner.kind || report.subject.id !== learner.id) return { ok: false, code: "subject_mismatch" };
   const runs = [report.baseline, report.candidate];
   if (!runs.every((r) => matches(ACTOR, r?.evaluator))) return { ok: false, code: "report_rejected" };

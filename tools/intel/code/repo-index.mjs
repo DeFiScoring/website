@@ -82,6 +82,7 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const decode = (b) => { try { return utf8.decode(b); } catch { return null; } };
 
 const HELDOUT_RULE = "restricted-heldout";
+const COMMON_FILE = /(?:^|\/)(?:package(?:-lock)?\.json|licen[cs]e(?:\.(?:md|txt))?|\.git(?:ignore|keep|attributes))$/i;
 function pathRule(p, policy) {
   for (const r of policy.pathRules) if (r.res.some((re) => re.test(p))) return r.rule;
   return null;
@@ -117,8 +118,9 @@ export function indexCommit(repo, rev, { policy: policyDoc = DEFAULT_POLICY } = 
     if (rule) excluded.push({ path: isSafePath(e.path) ? e.path : JSON.stringify(e.path), rule });
     else candidates.push(e);
   }
-  // An exact copy of a held-out file is held out too, wherever it is kept.
-  const reserved = new Set(entries.filter((e) => e.size > 0 && isSafePath(e.path) && pathRule(e.path, policy) === HELDOUT_RULE).map((e) => e.oid));
+  // An exact copy of a held-out file is held out too, wherever it is kept. Files
+  // that many folders have in the same form give nothing away.
+  const reserved = new Set(entries.filter((e) => e.size > 0 && isSafePath(e.path) && !COMMON_FILE.test(e.path) && pathRule(e.path, policy) === HELDOUT_RULE).map((e) => e.oid));
   for (let i = candidates.length - 1; i >= 0; i--) if (reserved.has(candidates[i].oid)) excluded.push({ path: candidates.splice(i, 1)[0].path, rule: HELDOUT_RULE });
   const blobs = readBlobs(repo, candidates.map((e) => e.oid));
   const files = new Map();

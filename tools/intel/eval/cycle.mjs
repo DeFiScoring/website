@@ -31,8 +31,8 @@ import { createHash } from "node:crypto";
 import { utcMs } from "../lib/utc-time.mjs";
 import { VERIFICATION_SCHEMA, sealVerification } from "../github/submit.mjs";
 import { assess, promote } from "../qualify/gates.mjs";
-import { SCHEMA as GAPS_SCHEMA, checkCitations, discover } from "./gaps.mjs";
-import { DEFAULTS as COMPARE_DEFAULTS, cohortDiff, compare, reproduce } from "./longitudinal.mjs";
+import { SCHEMA as GAPS_SCHEMA, checkCitations, discover, measuredSkill } from "./gaps.mjs";
+import { cohortDiff, compare, reproduce } from "./longitudinal.mjs";
 import { sameActor as same } from "../lib/identity.mjs";
 
 export const CONTRACT_ID = "intel.improvement-cycle.v1";
@@ -186,12 +186,8 @@ function measurementStage(input, facts) {
   // was measured when the gap was found, so it has to be measured again.
   const lostTasks = r.splits.heldout.warnings.filter((w) => w !== "passes_lost");
   need(!lostTasks.length, "heldout_incomplete", lostTasks.join(","));
-  const counts = {};
-  for (const t of cohorts.get(facts.report.candidate.cohort.digest).tasks) if (t.split === "heldout") counts[t.skill] = (counts[t.skill] ?? 0) + 1;
-  const unmeasured = Object.keys(counts).filter((s) => counts[s] >= COMPARE_DEFAULTS.min_pairs).filter((s) => {
-    const x = r.by_skill.skills[s];
-    return !x || x.verdict === "insufficient_data" || x.warnings.includes("exclusions_high");
-  }).sort();
+  const { min_n } = input.gaps.options, known = Object.keys(facts.report.heldout_totals.candidate);
+  const unmeasured = known.filter((s) => measuredSkill(facts.report, s, min_n) && !measuredSkill(r, s, min_n)).sort();
   need(!unmeasured.length, "other_skill_unmeasured", unmeasured.join(","));
   use(input, facts, "baseline_run", baseline.digest);
   use(input, facts, "candidate_run", candidate.digest);

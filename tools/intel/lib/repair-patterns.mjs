@@ -9,7 +9,7 @@
 //
 // Inputs:
 //   entries   an INT-038 root-cause ledger (JSON array). It is replayed here,
-//             so every rc/1 rule is re-run; a ledger that does not replay
+//             so every rc/2 rule is re-run; a ledger that does not replay
 //             qualifies nothing.
 //   links     ids of hypotheses that are confirmed now (a reopened one is not)
 //   changes   per link, the repair's changed files, as read from the pull
@@ -19,7 +19,7 @@
 //
 // What cannot qualify a pattern (rules rp/1):
 //   - a link that is not confirmed, or whose stored evidence no longer passes
-//     rc/1 (re-checked here, not trusted from the ledger state alone);
+//     rc/2 (re-checked here, not trusted from the ledger state alone);
 //   - an unreviewed, self-approved, stale-approved or changes-requested
 //     repair (the INT-038 review gate, applied again);
 //   - a passing-only claim: no trusted reproduction before the fix, or no
@@ -32,7 +32,7 @@
 //
 // Pure: no I/O, no clock, no network. Status: provisional.
 import { createHash } from "node:crypto";
-import { RootCauseLedger, checkConfirmation, reviewStatus } from "./root-causes.mjs";
+import { RootCauseLedger, RULES as ROOT_CAUSE_RULES, checkConfirmation, reviewStatus } from "./root-causes.mjs";
 import { credentialShapes } from "./failure-fingerprint.mjs";
 
 export const CONTRACT_ID = "intel.repair-pattern.v1";
@@ -72,11 +72,11 @@ const FILE_STATUS = ["added", "modified", "removed", "renamed", "copied", "chang
 // common languages. Folders and suffixes are read in any letter case; Java-style
 // class names are not, or "Latest.java" would be a test.
 const TEST_PATHS = [
-  /(?:^|\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\//i,
-  /^specs?\/|(?:^|\/)features\/(?:support|step_definitions)\//i,
-  /(?:^|\/)(?:tests?|setupTests|(?:jest|vitest)\.setup)\.(?:py|[cm]?[jt]sx?)$/i,
-  /[._-](?:test|cy|e2e)\.[cm]?[jt]sx?$|[._]spec\.[cm]?[jt]sx?$|\.test-d\.tsx?$|\.test\.sh$/i,
-  /_test\.(?:py|go|rb|exs?)$|_spec\.rb$|(?:^|\/)(?:test_[^/]*|conftest)\.py$|\.feature$/i,
+  /(?:^|\/)(?:tests?|test-utils|unittests?|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\//i,
+  /^(?:(?:apps|packages)\/[^/]+\/)?(?:specs?|e2e)\/|(?:^|\/)features\/(?:support|step_definitions)\//i,
+  /(?:^|\/)(?:tests?|setupTests|(?:jest|vitest)\.setup|(?:jest|vitest|playwright|cypress|karma)\.config)\.(?:py|[cm]?[jt]sx?)$/i,
+  /[._](?:test|spec|cy|e2e)\.[cm]?[jt]sx?$|\.test-d\.tsx?$|\.test\.sh$/i,
+  /_test\.(?:py|go|rb|exs?|cc|cpp|c|rs)$|_spec\.rb$|(?:^|\/)(?:test_[^/]*|conftest)\.py$|\.feature$/i,
   /[a-z0-9]Tests?\.(?:java|kt|cs|swift|scala|php)$/,
   /\.snap$|\.golden(?:\.[^/]+)?$/i,
 ];
@@ -88,7 +88,9 @@ const READ_BY_PROGRAMS = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|sw
 // Text and repository housekeeping, which repair nothing by themselves.
 const PROSE_PATHS = [
   /^_changelog\/|^docs\/|\.(?:mdx?|txt|rst|adoc)$/i,
-  /(?:^|\/)(?:readme|licen[cs]e|copying|notice|news|install|changelog|authors|contributors|contributing|citation)(?:[.-][a-z0-9.]+)?$/i,
+  // The usual names, without an extension or as a web page. Data and scripts of that name are read by something.
+  /(?:^|\/)(?:readme|licen[cs]e|copying|notice|changelog|authors|contributors|contributing)$|(?:^|\/)(?:readme|licen[cs]e|changelog)\.html$/i,
+  /(?:^|\/)(?:NEWS|INSTALL|CITATION\.cff|COPYING\.LESSER|LICEN[CS]E-[A-Z0-9.-]+)$/,
   /(?:^|\/)\.(?:gitignore|gitattributes|gitkeep|mailmap|git-blame-ignore-revs|editorconfig|prettierignore|eslintignore)$/i,
   /(?:^|\/)\.(?:vscode|idea)\/|^\.github\/(?:ISSUE_TEMPLATE\/|FUNDING\.yml$|CODEOWNERS$)/i,
 ];
@@ -142,9 +144,9 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
     if (h.state !== "confirmed") { codes.add("link_not_confirmed"); continue; }
     const entry = ledger.confirmationEntry(id);
     const ev = entry.body.evidence;
-    // Re-run rc/1 on the stored bundle: qualification does not rest on the state field.
+    // Re-run rc/2 on the stored bundle: qualification does not rest on the state field.
     const rc = checkConfirmation(h, ev, entry.actor);
-    if (rc.codes.length) codes.add("link_unverified");
+    if (rc.codes.length || h.confirmation.rules !== ROOT_CAUSE_RULES) codes.add("link_unverified");
     const rv = reviewStatus(ev.repair);
     if (!rv.ok) codes.add(rv.code === "malformed" ? "link_unverified" : rv.code);
     if (!rc.summary.reproduced_at.length || !rc.summary.verified_at.length) codes.add("passing_only");
@@ -195,7 +197,7 @@ export function deriveCandidate({ entries, links, changes, title, summary, const
       constraints: constraints.map((s) => s.trim()),
       scope_note: "observed in this repository at these paths only; not evidence for other repositories, paths or failure kinds",
     },
-    provenance: { generator: "tools/intel/lib/repair-patterns.mjs", rules: RULES, root_cause_rules: "rc/1", ledger_head: ledger.head() },
+    provenance: { generator: "tools/intel/lib/repair-patterns.mjs", rules: RULES, root_cause_rules: ROOT_CAUSE_RULES, ledger_head: ledger.head() },
   };
   const digest = sha(canon(content));
   return { ok: true, candidate: { id: `rpc_${digest.slice(0, 24)}`, digest, admitted: false, ...content } };
@@ -273,8 +275,8 @@ export function describe() {
     digest: "sha256 over canonical JSON of the candidate without id, digest and admitted; id = rpc_ + first 24 hex",
     admitted: "always false here; admission is INT-025's",
     qualification_rules: [
-      "the ledger replays (every rc/1 rule re-run)",
-      "every link is confirmed now and its stored evidence still passes rc/1",
+      "the ledger replays (each entry under the rules it was written by)",
+      "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
       "the repair passes the review gate (independent approval on head, no changes requested)",
       "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
       "the change is not test-only",

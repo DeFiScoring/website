@@ -8,3 +8,4 @@
 - `tools/intel/lib/failure-dossier.mjs` joins one failure to its confirmed cause, reviewed repair pattern, replayed regression fixture and rejected solutions. It joins only through keys the stores verify, and lists what is missing or cannot be joined.
 - The ledger remembers a failure that comes back after its cause was confirmed, also when the report leaves the earlier entry out (`recurrence_omitted`). A review recorded after the confirmation is refused.
 - A recurrence that a refused confirmation already showed cannot be left out of the next request. A trusted failure on a commit outside the given history is refused (`occurrence_outside_history`).
+- Older ledgers still load. Each entry is judged by the rules it was written under, and new entries follow the current ones (`rc/2`).

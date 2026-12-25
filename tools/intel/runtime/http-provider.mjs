@@ -123,13 +123,13 @@ export function createHttpProvider({ id, endpoint, models } = {}) {
     }, bodyLimit(call.max_output_tokens), signal);
     const malformed = (why) => { throw new RuntimeError("malformed-output", why); };
     if (!plain(answer)) malformed("the answer is not an object");
-    if (answer.error != null) malformed("the answer also reports an error");
+    if (answer.error != null && answer.error !== "") malformed("the answer also reports an error");
     if (answer.object !== undefined && answer.object !== "chat.completion") malformed("the answer is not a whole completion");
     if (answer.model !== call.model) malformed("the answer names another model");
     if (!Array.isArray(answer.choices) || answer.choices.length !== 1 || !plain(answer.choices[0])) malformed("there must be one choice");
     const { message, finish_reason } = answer.choices[0];
     if (!plain(message) || message.role !== "assistant" || typeof message.content !== "string") malformed("there must be one assistant text message");
-    if (message.refusal != null) malformed("the answer is a refusal");
+    if (message.refusal != null && message.refusal !== "") malformed("the answer is a refusal");
     if (!message.content.isWellFormed()) malformed("the text holds half a character");
     if (message.function_call != null || (message.tool_calls != null && !(Array.isArray(message.tool_calls) && message.tool_calls.length === 0))) malformed("the answer asks for a tool call");
     if (!plain(answer.usage)) malformed("usage is missing");

@@ -26,8 +26,8 @@
   "digest": "sha256 over canonical JSON of the candidate without id, digest and admitted; id = rpc_ + first 24 hex",
   "admitted": "always false here; admission is INT-025's",
   "qualification_rules": [
-    "the ledger replays (every rc/1 rule re-run)",
-    "every link is confirmed now and its stored evidence still passes rc/1",
+    "the ledger replays (each entry under the rules it was written by)",
+    "every link is confirmed now and its stored evidence still passes the current rules (rc/2)",
     "the repair passes the review gate (independent approval on head, no changes requested)",
     "trusted reproduction before the fix and trusted pass after it (no passing-only claim)",
     "the change is not test-only",
@@ -35,11 +35,11 @@
     "all links share one repository and one failure kind"
   ],
   "test_paths": [
-    "/(?:^|\\/)(?:tests?|e2e|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\\//i",
-    "/^specs?\\/|(?:^|\\/)features\\/(?:support|step_definitions)\\//i",
-    "/(?:^|\\/)(?:tests?|setupTests|(?:jest|vitest)\\.setup)\\.(?:py|[cm]?[jt]sx?)$/i",
-    "/[._-](?:test|cy|e2e)\\.[cm]?[jt]sx?$|[._]spec\\.[cm]?[jt]sx?$|\\.test-d\\.tsx?$|\\.test\\.sh$/i",
-    "/_test\\.(?:py|go|rb|exs?)$|_spec\\.rb$|(?:^|\\/)(?:test_[^/]*|conftest)\\.py$|\\.feature$/i",
+    "/(?:^|\\/)(?:tests?|test-utils|unittests?|cypress|playwright|__tests__|__mocks__|__fixtures__|__snapshots__|fixtures|mocks|testdata|testFixtures|test-d|androidTest|integrationTest)\\//i",
+    "/^(?:(?:apps|packages)\\/[^/]+\\/)?(?:specs?|e2e)\\/|(?:^|\\/)features\\/(?:support|step_definitions)\\//i",
+    "/(?:^|\\/)(?:tests?|setupTests|(?:jest|vitest)\\.setup|(?:jest|vitest|playwright|cypress|karma)\\.config)\\.(?:py|[cm]?[jt]sx?)$/i",
+    "/[._](?:test|spec|cy|e2e)\\.[cm]?[jt]sx?$|\\.test-d\\.tsx?$|\\.test\\.sh$/i",
+    "/_test\\.(?:py|go|rb|exs?|cc|cpp|c|rs)$|_spec\\.rb$|(?:^|\\/)(?:test_[^/]*|conftest)\\.py$|\\.feature$/i",
     "/[a-z0-9]Tests?\\.(?:java|kt|cs|swift|scala|php)$/",
     "/\\.snap$|\\.golden(?:\\.[^/]+)?$/i"
   ],

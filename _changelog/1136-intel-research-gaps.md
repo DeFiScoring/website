@@ -11,3 +11,4 @@
 - `tools/intel/eval/cycle.mjs` checks a whole improvement cycle: gap, new baseline, correction verified in the sandbox, measurement, closure, promotion gates. It refuses the run that revealed the gap as the baseline, changed held-out tasks, revoked pieces and results evaluated by the patch author. Its record is only a candidate. Nothing was measured with it yet.
 - Only qualifying reports are read, so a later mock report cannot hide a measured regression. A skill where most tasks errored is unmeasured.
 - A re-run of the same version no longer hides the regression before it, and a report made with weaker settings is not read (`report_method_weaker`).
+- A re-run counts as a regression only when it is significantly worse, and only until a later version is measured. A report without totals is named `report_outdated`.

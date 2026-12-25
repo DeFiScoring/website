@@ -118,7 +118,7 @@ A **hypothesis** is a proposal that a fingerprinted failure has a particular cau
 stateDiagram-v2
   [*] --> proposed: propose
   proposed --> under_test: begin_test
-  under_test --> confirmed: confirm (rc/1 rules)
+  under_test --> confirmed: confirm (rc/2 rules)
   proposed --> refuted: refute
   under_test --> refuted: refute
   proposed --> withdrawn: withdraw (proposer)
@@ -150,7 +150,9 @@ Each method has one of three outcomes:
 - **Refused.** The request is well formed but breaks a rule. It is appended as a `refused` entry with reason codes, so refused attempts are auditable.
 - **Rejected.** The request is malformed or unsafe: bad shape, time going backwards, an unknown bundle field, or a credential-shaped statement. Nothing is appended, so nothing unsafe is stored.
 
-### Confirmation rules (`rc/1`)
+### Confirmation rules (`rc/2`)
+
+Each entry records the rules it was written under in `v`: 1 is `rc/1`, 2 is `rc/2`. An older ledger still loads, each entry judged by its own rules. New entries always follow `rc/2`, and a `v` 1 entry after a `v` 2 entry is refused. `rc/2` added `occurrence_outside_history` and remembers a recurrence from a refused confirmation. A cause confirmed under `rc/1` must be confirmed again before a repair pattern can cite it (`link_unverified`).
 
 `confirm` takes an evidence bundle built by `buildEvidence`. The bundle is stored whole in the entry. The rules are re-run on it at confirmation and again every time the ledger is loaded.
 
@@ -260,9 +262,9 @@ CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `veri
 
 | Rule | Refusal code |
 |---|---|
-| The ledger replays: every `rc/1` rule is re-run | `ledger_invalid` |
+| The ledger replays: every entry is judged again by the rules it was written under | `ledger_invalid` |
 | Each link is a known hypothesis that is confirmed now. Reopened, withdrawn, refuted or untested links do not count | `link_unknown`, `link_not_confirmed` |
-| The link's stored evidence still passes `rc/1`. This is re-checked here, not taken from the state | `link_unverified` |
+| The link's stored evidence still passes `rc/2`, and it was confirmed under those rules. This is re-checked here, not taken from the state | `link_unverified` |
 | **Review gate**, applied again: an independent approval on the head commit and no outstanding changes requested | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale`, `repair_changes_requested` |
 | **No passing-only claims:** a trusted failure before the fix *and* a trusted pass after it | `passing_only` |
 | The change has at least one added or removed line in a file that is neither a test nor a document. Documents, changelog notes, a rename or a mode change repair nothing. A change of comments only is **not** detected, because the input holds line counts and not text: a loosened test beside an edited comment therefore passes this rule, and the independent review has to catch it. A lockfile does count, because a dependency change alters what runs | `no_code_change` |
@@ -319,7 +321,7 @@ The shape matches INT-025's validator in PR #1307 (`intel.admission-state.v1`, S
 - **Pattern = observed cases.** A candidate generalises nothing beyond the cases it lists. Grouping similar repairs across different paths is left to reviewers and later work.
 - **Test-path rule.** It is a heuristic for this repository's layout. A code change that is effectively test-only (for example, a mock under `worker/`) is not caught.
 - **Changed-file data.** It is caller-supplied, as GitHub returns it, and is checked only against the PR number, head commit and repository bound in the ledger.
-- **Defence in depth.** The `rc/1` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
+- **Defence in depth.** The `rc/2` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
 - **Admission adapter.** It is provisional until INT-025 lands. A repair authored by a bot account cannot be submitted, because INT-025's identifiers do not allow `[bot]`.
 - **Regression fixtures.** INT-040 (#1108, PR #1177) builds replayable fixtures from historical failures. A later change could attach one to a case as further before/after evidence; that is not done here.
 

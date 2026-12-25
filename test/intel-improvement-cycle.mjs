@@ -149,6 +149,17 @@ refuses("the skill improved while the held-out set got worse", "measurement", "h
   const ctx = { gaps, gap_id: gaps.gaps.find((g) => g.kind === "failing_skill" && g.skill === "caching").id, gap_inputs, discovery: d, cohorts: four, baseline: R5("b-v2", "v2", 14, 13, failing) };
   check("control: four skills, one of them failing throughout", go({ ...ctx, candidate: R5("c-v3", "v3", 16, 29, failing) }).outcome === "gap_closed");
   refuses("a failing skill turned into errors", "measurement", "other_skill_unmeasured", { ...ctx, candidate: R5("c-v3", "v3", 16, 29, () => "error") });
+  // Measured from 20 tasks on, as when the gap was found, and compared with what was measured then.
+  const FEW = [...TASKS, ...tasks("sm", 25, { skill: "small" }), ...tasks("qu", 400, { skill: "queries" })], C6 = cohort("skills", 6, FEW), few = new Map([[C6.digest, C6]]);
+  const cycleOf = (before, after) => {
+    const at = (id, version, day, ca, small) => R(id, version, 28, ca, day, { cohort: C6, outcome: (t) => (t.startsWith("sm") ? small : t.startsWith("qu") ? "pass" : passes(28, ca)(t)) });
+    const seen = { baseline: at("e-v1", "v1", 10, 28, before), candidate: at("e-v2", "v2", 12, 12, before) };
+    const inputs = { registry: reg, reports: [compare(seen.baseline, seen.candidate, { cohorts: few }).report], knowledge: [] };
+    const found = discover({ ...inputs, now: "2026-12-13T00:00:00Z" }).result;
+    return { gaps: found, gap_id: found.gaps.find((g) => g.kind === "failing_skill" && g.skill === "caching").id, gap_inputs: inputs, discovery: seen, cohorts: few, baseline: at("f-v2", "v2", 14, 13, before), candidate: at("f-v3", "v3", 16, 29, after) };
+  };
+  refuses("a skill of 25 tasks passed at discovery and errors now", "measurement", "other_skill_unmeasured", cycleOf("pass", "error"));
+  check("a skill that errored at discovery as well does not block the cycle", go(cycleOf("error", "error")).outcome === "gap_closed", go(cycleOf("error", "error")).stages);
   refuses("a failing skill was skipped", "measurement", "other_skill_unmeasured", { ...ctx, candidate: R5("c-v3", "v3", 16, 29, () => "skipped") });
 }
 for (const verifier of ["", "author\u2010x", "\u0430uthor-x", "author-x\u200b"]) {
