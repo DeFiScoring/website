@@ -52,23 +52,25 @@ sitemap: false
 
 <script>
 (function () {
+  // "on" and "off" are what market-data-logger.js and the dashboard banner store for this key.
+  // An older "granted" here never sent anything, so it shows as off until the person turns it on again.
   var TOGGLES = [
-    { id: "intel",      key: "defi:intel:consent",    eventName: "defi:intel:consent-changed" },
-    { id: "snapshots",  key: "defi:research:consent", eventName: "defi:research:consent-changed" }
+    { id: "intel",      key: "defi:intel:consent",    yes: "on", no: "off", eventName: "defi:intel:consent-changed" },
+    { id: "snapshots",  key: "defi:research:consent", yes: "granted", no: "denied", eventName: "defi:research:consent-changed" }
   ];
 
-  function read(key) {
-    try { return localStorage.getItem(key) === "granted"; }
+  function read(t) {
+    try { return localStorage.getItem(t.key) === t.yes; }
     catch (_) { return false; }
   }
-  function write(key, on) {
-    try { localStorage.setItem(key, on ? "granted" : "denied"); }
+  function write(t, on) {
+    try { localStorage.setItem(t.key, on ? t.yes : t.no); }
     catch (_) { /* private mode etc. — silently ignore */ }
   }
   function paint(t) {
     var input  = document.getElementById("toggle-" + t.id);
     var status = document.getElementById("status-" + t.id);
-    var on = read(t.key);
+    var on = read(t);
     if (input)  input.checked = on;
     if (status) {
       status.dataset.on = String(on);
@@ -87,7 +89,7 @@ sitemap: false
     var input = document.getElementById("toggle-" + t.id);
     if (!input) return;
     input.addEventListener("change", function () {
-      write(t.key, input.checked);
+      write(t, input.checked);
       paint(t);
       flash(t.id);
       try { window.dispatchEvent(new CustomEvent(t.eventName, { detail: { granted: input.checked } })); } catch (_) {}

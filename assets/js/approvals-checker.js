@@ -172,15 +172,29 @@
   }
 
   function renderTable(container, rows, owner, ctx) {
+    // An unread range or allowance may hide an approval, so nothing below may read as "all clear".
+    const span = "the last ~" + ctx.totalBlocks.toLocaleString() + " blocks";
+    const gaps = [];
+    if (ctx.failedRanges) gaps.push(ctx.failedRanges + " of " + ctx.ranges + " block ranges could not be read");
+    if (ctx.failedProbes) gaps.push(ctx.failedProbes + " of " + ctx.pairs + " allowances could not be read");
+    const older = "Approvals granted before that are not checked here. " +
+      '<a target="_blank" rel="noopener" href="https://revoke.cash/address/' + owner + "?chainId=" + ctx.revokeId + '">See older approvals on revoke.cash</a>.';
+    const warning = gaps.length
+      ? '<div class="defi-card" data-incomplete style="margin-bottom:18px"><div class="defi-card__title">This scan is incomplete</div>' +
+          '<p style="margin:8px 0 0;font-size:13px">' + gaps.join(", and ") + ". You may have approvals that are not shown. Scan again, or try later.</p></div>"
+      : "";
+    if (!rows.length && gaps.length) {
+      container.innerHTML = warning + '<p style="font-size:13px">No live approval was found in what could be read on ' + ctx.chainName + ". " + older + "</p>";
+      return;
+    }
     if (!rows.length) {
       container.innerHTML =
         '<div class="defi-card">' +
-          '<div class="defi-card__title">No active approvals found</div>' +
+          '<div class="defi-card__title">No live approvals from recent activity</div>' +
           '<p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:13px">' +
             "Indexed " + ctx.eventCount + " Approval event" + (ctx.eventCount === 1 ? "" : "s") +
             " for <code>" + shorten(owner) + "</code> on " + ctx.chainName +
-            " over the last ~" + ctx.totalBlocks.toLocaleString() + " blocks. " +
-            "All current allowances are zero — your wallet has no live approvals to revoke on this chain." +
+            " over " + span + ". None of them still allows spending. " + older +
           "</p>" +
         "</div>";
       return;
@@ -189,7 +203,7 @@
     const unlimited = rows.filter(function (r) { return r.isUnlimited; }).length;
     const highRisk  = rows.filter(function (r) { return r.spender.risk === "High"; }).length;
 
-    let html = "";
+    let html = warning;
     html += '<div class="defi-grid defi-grid--stats" style="margin-bottom:18px">';
     html +=   '<div class="defi-card"><div class="defi-card__title">Active approvals</div>' +
               '<div class="defi-card__value">' + rows.length + '</div>' +
@@ -218,7 +232,7 @@
                     '<td>' + escapeHtml(r.spender.name) +
                       ' <span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
                     '<td style="text-align:right;font-family:monospace">' +
-                      (r.isUnlimited ? "∞" : fmtAllowance(r.allowance, r.token.decimals) + " " + escapeHtml(r.token.symbol)) +
+                      (r.isUnlimited ? "∞" : r.token.decimals === null ? "Amount not readable" : fmtAllowance(r.allowance, r.token.decimals) + " " + escapeHtml(r.token.symbol)) +
                     "</td>" +
                     '<td>' + unlimitedChip(r.isUnlimited) + '</td>' +
                     '<td>' + riskChip(r.spender.risk) + '</td>' +
@@ -230,7 +244,7 @@
     html +=   '<p style="margin:14px 0 0;font-size:12px;color:var(--defi-text-dim)">' +
               "Scan completed " + ctx.scannedAt + " · Read-only · No transactions sent. " +
               "Indexed " + ctx.eventCount + " Approval events over ~" + ctx.totalBlocks.toLocaleString() +
-              " blocks. Revocations execute on revoke.cash with your wallet." +
+              " blocks. Revocations execute on revoke.cash with your wallet. " + older +
             "</p>";
     html += "</div>";
 
@@ -267,11 +281,13 @@
 
   async function fetchApprovalLogs(provider, owner, fromBlock, toBlock, chunkSize) {
     // Walk forwards in `chunkSize` chunks. Failures on a single chunk are
-    // logged but don't abort the whole scan — we surface what we got.
+    // counted and don't abort the scan: the page says what was not read.
     const logs = [];
+    let ranges = 0, failedRanges = 0;
     let start = fromBlock;
     while (start <= toBlock) {
       const end = Math.min(start + chunkSize - 1, toBlock);
+      ranges++;
       try {
         const chunk = await provider.getLogs({
           fromBlock: start,
@@ -280,11 +296,12 @@
         });
         logs.push.apply(logs, chunk);
       } catch (e) {
+        failedRanges++;
         console.warn("[approvals] getLogs", start, "->", end, "failed:", e && e.message);
       }
       start = end + 1;
     }
-    return logs;
+    return { logs: logs, ranges: ranges, failedRanges: failedRanges };
   }
 
   async function fetchTokenMetadata(ethers, provider, tokenAddrs) {
@@ -296,20 +313,24 @@
       const [sym, name, dec] = await Promise.all([
         c.symbol().catch(function () { return "?"; }),
         c.name().catch(function () { return "Unknown token"; }),
-        c.decimals().catch(function () { return 18; }),
+        c.decimals().catch(function () { return null; }) /* a guess would show a wrong amount */,
       ]);
       out[addr.toLowerCase()] = {
         symbol: String(sym).slice(0, 12),
         name:   String(name).slice(0, 60),
-        decimals: Number(dec),
+        decimals: dec === null ? null : Number(dec),
       };
     }));
     return out;
   }
 
+  // Only the newest scan may draw: an account change during a scan starts another.
+  let current = 0;
   async function scan(owner) {
-    const container = document.getElementById("approvals-checker-container");
-    if (!container) return;
+    const root = document.getElementById("approvals-checker-container");
+    if (!root) return;
+    const mine = ++current;
+    const container = { set innerHTML(html) { if (mine === current) root.innerHTML = html; } };
 
     if (!window.ethereum) {
       renderError(container, "No EVM provider detected in this browser. Connect a wallet first.");
@@ -352,14 +373,15 @@
     }
     const fromBlock = Math.max(0, latest - totalBlocks + 1);
 
-    const logs = await fetchApprovalLogs(provider, owner, fromBlock, latest, cfg.chunkSize);
+    const read = await fetchApprovalLogs(provider, owner, fromBlock, latest, cfg.chunkSize);
+    const logs = read.logs;
 
     // Reduce logs into the LATEST (token, spender) pair seen. We want one
     // probe per pair — the actual current allowance is what matters, not
     // historical values.
     const pairMap = new Map();
     logs.forEach(function (log) {
-      if (!log.topics || log.topics.length < 3) return;
+      if (!log.topics || log.topics.length !== 3) return; // four topics: an NFT approval, which has no allowance
       const tokenAddr   = log.address.toLowerCase();
       const spenderAddr = topicToAddr(log.topics[2]);
       const key = tokenAddr + "|" + spenderAddr;
@@ -377,6 +399,7 @@
         scannedAt: new Date().toLocaleString(),
         eventCount: logs.length,
         totalBlocks: totalBlocks,
+        ranges: read.ranges, failedRanges: read.failedRanges,
       });
       return;
     }
@@ -399,6 +422,7 @@
         });
     });
     const results = await Promise.all(probes);
+    const failedProbes = results.filter(function (r) { return !r; }).length;
 
     const knownSpenders = KNOWN_SPENDERS[chainId] || {};
     const rows = [];
@@ -431,10 +455,12 @@
       scannedAt: new Date().toLocaleString(),
       eventCount: logs.length,
       totalBlocks: totalBlocks,
+      ranges: read.ranges, failedRanges: read.failedRanges,
+      pairs: results.length, failedProbes: failedProbes,
     });
 
     // Anonymized telemetry: count of unlimited-grant rows for the daily aggregate.
-    if (window.DefiIntel) {
+    if (window.DefiIntel && mine === current && !read.failedRanges && !failedProbes) {
       const unlimitedCount = rows.reduce(function (n, r) { return n + (r.isUnlimited ? 1 : 0); }, 0);
       window.DefiIntel.log("approvals_scan", {
         metadata: { chainId: chainId, unlimitedApprovals: unlimitedCount, totalRows: rows.length },
@@ -468,6 +494,7 @@
     if (addr) {
       scan(addr);
     } else {
+      current++; // drop a scan still running for the account that left
       renderEmpty(container, "Connect a wallet to scan token approvals on Ethereum, Polygon, or Arbitrum.");
     }
   }

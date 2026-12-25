@@ -1,0 +1,32 @@
+// The Privacy page's telemetry switch and the code that sends telemetry agree
+// about what the person chose. Runs both scripts on one invented browser store.
+// Standalone: node test/telemetry-consent.mjs
+import fs from "node:fs";
+import vm from "node:vm";
+import { webcrypto } from "node:crypto";
+
+const read = (p) => fs.readFileSync(new URL("../" + p, import.meta.url), "utf8");
+const pageJs = read("account/privacy.html").match(/<script>([\s\S]*?)<\/script>/)[1], logger = read("assets/js/market-data-logger.js");
+const KEY = "defi:intel:consent", results = [];
+const check = (name, ok, detail) => { results.push(!!ok); console.log((ok ? "PASS  " : "FAIL  ") + name + (ok ? "" : "  →  " + JSON.stringify(detail))); };
+
+async function visit(stored) {
+  const store = new Map(stored == null ? [] : [[KEY, stored]]), els = {}, sent = [];
+  const el = (id) => (els[id] ||= { dataset: {}, classList: { add() {}, remove() {} }, addEventListener(t, f) { this[t] = f; } });
+  const localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) };
+  const window = { DefiWallet: { address: "0x" + "a".repeat(40) }, dispatchEvent() {}, crypto: webcrypto };
+  const ctx = vm.createContext({ window, localStorage, document: { getElementById: el, addEventListener() {} }, crypto: webcrypto, TextEncoder, Uint8Array, CustomEvent: class {}, setTimeout() {}, console, navigator: {}, fetch: async (...a) => { sent.push(a); return { ok: true }; } });
+  vm.runInContext(logger, ctx); vm.runInContext(pageJs, ctx);
+  const sends = async (type) => { const n = sent.length; await window.DefiIntel.log(type, {}); await new Promise((r) => setTimeout(r, 5)); return sent.length > n; };
+  return { shown: () => el("toggle-intel").checked, turn: (on) => { el("toggle-intel").checked = on; el("toggle-intel").change(); }, sends, choose: (v) => window.DefiIntel.setConsent(v) };
+}
+for (const stored of [null, "on", "off", "granted", "denied"]) {
+  const v = await visit(stored), sends = await v.sends("a");
+  check(`stored ${stored}: the switch shows what happens (${sends ? "sent" : "nothing sent"})`, v.shown() === sends && sends === (stored === "on"), [v.shown(), sends]);
+}
+const v = await visit(null);
+v.turn(true); check("turned on: telemetry is sent", await v.sends("b"));
+v.turn(false); check("turned off: nothing is sent", !(await v.sends("c")));
+v.choose("on"); check("agreed in the dashboard banner: sent, until the switch is turned off", await v.sends("d") && (v.turn(false), !(await v.sends("e"))));
+console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
+process.exit(results.every(Boolean) ? 0 : 1);
