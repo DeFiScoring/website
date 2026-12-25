@@ -30,40 +30,45 @@ Research items with `flag: research_entry`. It stays off until the owner decides
 (S03 applies nav/config). `test/research-journey-a11y.cjs` exits 2 on a build
 with the flag off, which is the expected result, not a failure.
 
-## Live API versus what the pages expect
+## Live mode and the served API
 
 The public read API is served by `worker/handlers/v1/index.js` (`V1_ROUTES`).
 Every response is the envelope `{ data, meta, status, links }`
-(`worker/lib/read-envelope.js`). `research-source.js` live mode
-(`DEFI_RESEARCH_LIVE`, off) was written against the #217–#220 proposals and
-does **not** read that envelope. Live mode therefore cannot work as written.
+(`worker/lib/read-envelope.js`). Live mode (`DEFI_RESEARCH_LIVE`, **off**)
+reads it through `assets/js/research-live.js` and `api-client.js`, which
+`research-source.js` loads only in that mode. The two modes never mix.
 
-| Page need | Proposed route used by research-source live mode | Served on main | Gap |
-|---|---|---|---|
-| index rows | `/api/v1/rankings/{cohort}?sort=&page=&band=&status=&class=&q=` | `/api/v1/rankings/{cohort}?limit=&cursor=&include=&as_of=&snapshot=` | Served paging is a cursor, not page numbers; there is no server sort, band, status, class or text filter. Rows carry `subject`, `rank`, `rank_status`, `reason`, `circulating_market_cap`, `tie` and `previous_rank`, but no name, symbol, classes or rating. |
-| asset detail | `/api/v1/assets/{id}` + `/timeline` | `/api/v1/assets/{id}`, `/capitalization`, `/capitalization/history`, `/corrections` | No timeline route, and no rating or drivers on v1. |
-| compare / peers | `/api/v1/compare`, `/assets/{id}/peers` | none | Not served. Comparability flags exist only in the fixture stand-in. |
-| rating permalink | `/api/v1/ratings/{snapshot_id}` | none | Not served (S08 registry). |
-| changelog | `/api/v1/methodology/changes` | none (`/registry/changes` is registry lifecycle, not methodology) | Not served. |
-| licences | `/api/v1/licences` | none | Not served (#195). |
-| symbol search | `bySymbol()` walks fixture pages | `/api/v1/resolve` | `resolve` exists with `resolved / ambiguous / tombstoned / not-found`. Search (#536) should use it. |
+| Page need | Read from | Still missing, and what the page says |
+|---|---|---|
+| index rows | `/rankings/{cohort}?include=all`, every page of one snapshot; `/rankings/{cohort}/snapshots`; names from the rows, or from `/assets` as known when the snapshot was published | No rating in the list: "Not in this list", band and status filters off, no severity sort. Search and sort run in the browser, and only once the whole snapshot is read. Over 5,000 rows is refused, not cut. An asset with no recorded name is shown by ticker or identifier. |
+| index cohorts | `fungible`, `rwa`, `nft` | `nft` is ranked by an indicative value. The column, caption, notice and export columns say so, and none is called a capitalization. |
+| which snapshot is current | the undated read | The current list can be set back to an earlier snapshot (#170). The page then names the later one and does not call it current. |
+| asset detail | `/assets/{id}`, `/capitalization`, `/capitalization/history`, `/evidence` | The timeline comes from `/assets/{id}/timeline` (#218); new evidence is shown with each snapshot, not as an event. A dated view also reads the current rating, to say when a newer one is in force or when that could not be checked. Contributions are not published, so a worst-of rating names the dimensions whose severity equals it. |
+| export on asset | `/assets/{id}/evidence?format=json` or `csv` | None. The server applies the licence register. |
+| rating record | `/assets/{id}/evidence?snapshot=`, `/assets/{id}/corrections` | None. |
+| peers, compare | `/assets/{id}/peers`, `/compare` (#219) | An asset with no recorded class, or no single sub-class, has no peer group. Peers are assets of the published ranking only. The verdict and its reasons are the server's. |
+| changelog | `/methodology/changes` (#220) | Model versions, withdrawals and reissued ratings. Data-source, coverage and policy changes have no register yet, so none is listed. |
+
+A refusal (401, 403, 429), an outage, a timeout, a cut connection and an
+unreadable body are all "unavailable". "Not found" needs the API's own
+`not_found` answer. Checked by `test/research-live.mjs` and, in Chromium at
+320, 390, 768 and 1280px and 200% zoom, `test/research-live-a11y.cjs`.
 
 `assets/js/api-client.js` (#538) records the served routes as `ROUTES`
 (kept equal to `V1_ROUTES` by `test/api-client.mjs`) and the proposed ones
 as `PENDING`. A pending route answers `unserved` without a request, so a page
 never reads a missing route as "this asset does not exist".
 
-## Decisions needed before live mode (owner / S07 / S08)
+## Decisions needed before live mode is turned on (owner / S07 / S08)
 
-1. **Index contract (#217 vs. served rankings).** Either the rankings route
-   gains server sort, filters and the display fields (name, symbol, classes,
-   published rating), or the index joins `/api/v1/assets/{id}` per row. A
-   per-row join means up to 25 requests per page. Recommendation: extend the
-   rankings rows server-side, so order and denominators stay server-owned.
-2. **Rating on v1 (S08).** Detail, compare and rating pages need the published
-   rating and its withheld reason. No v1 route serves them.
-3. **Compare (#219).** Comparability flags must come from the server. Until a
-   route exists, compare stays fixture-only and labelled demo.
+1. **Ratings in the ranking rows (#217).** The index cannot show or sort by
+   severity until a ranking row carries the published rating, or the owner
+   accepts an index without it. Server sort and filters are needed before a
+   cohort passes 5,000 rows.
+2. **Licence grants (#222, #195).** The register clears no source for the API
+   channel, so every source value on the asset page is withheld.
+3. **Classes and sub-classes (#110).** Compare and peers find no peers until
+   they are recorded.
 
 ## Shared modules
 

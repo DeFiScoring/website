@@ -58,6 +58,14 @@ function stub(o) {
     st.calls.push({ method: route.request().method(), path: u.pathname + u.search });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, RULES);
+    if (u.pathname === "/api/v1/views" && o.views) {
+      if (route.request().method() === "GET") return json(200, { views: o.views, quota: { key: "saved_views.count", used: o.views.length, limit: 5, remaining: 5 - o.views.length, status: "known" } });
+      st.saved = JSON.parse(route.request().postData());
+      const v = { id: "vw_new", retained: true, pinned_snapshot_id: st.saved.pin_mode === "pinned" ? st.saved.params.run : null, pinned_as_of: st.saved.pin_mode === "pinned" ? "2026-05-01" : null, is_default: false, ...st.saved };
+      o.views.push(v);
+      return json(201, v);
+    }
+    if (u.pathname === `/api/v1/portfolios/${ID}/concentration` && o.run) return json(o.run.status || 200, o.run.body);
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) st.query = u.search;
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) return o.status ? json(o.status, o.body || {}) : json(200, o.payload || G);
     return json(404, { error: "stubbed" });
@@ -95,9 +103,57 @@ async function states(browser, base, vp) {
     !pinned.calls.some((call) => call.path.includes("/analysis")));
   await ctx.close();
 
+  const RUN = "lkt_" + "a".repeat(32), runUrl = url(ID) + "&run=" + RUN + "&scenario=peg_loss&view=vw_fixture";
+  const data = { ...G.concentration.underlying, by: "underlying", lookthrough_id: RUN, run: { run_id: "lkr_x", as_of: "2026-05-01T06:00:00.000Z", currency: "USD", positions_changed_since: null } };
+  const kept = stub({ run: { body: { data } } });
+  ({ ctx, page } = await open(browser, base, vp, runUrl, kept));
+  const rowKeys = await page.$$eval('[data-dimension="underlying"] tbody tr[data-value]', (r) => r.length);
+  ok(`${vp.name} pinned run: its date and rows are shown, from that run only`, /dated 2026-05-01 06:00 UTC/.test(await page.textContent("[data-pinned-run]")) && rowKeys === data.rows.length + 1 &&
+    kept.calls.filter((c) => c.path.includes("/portfolios/")).map((c) => c.path).join() === `/api/v1/portfolios/${ID}/concentration?by=underlying&run=${RUN}`, rowKeys);
+  ok(`${vp.name} pinned run: says it is not today's, links to current data, and says the scenario was not run`, /not today's/.test(await page.textContent("#pf-body")) &&
+    await page.getAttribute("[data-pinned-run] a", "href") === url(ID) + "&scenario=peg_loss" && !!(await page.$("[data-scenario-not-run]")) && /run of 2026-05-01/.test(await live(page)));
+  ok(`${vp.name} pinned run: no sideways scroll`, await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+  await ctx.close();
+
+  const gone = { id: "vw_gone", kind: "portfolio", name: "Old", params: { id: ID, scenario: "peg_loss" }, params_schema_version: 1, pin_mode: "pinned", pinned_as_of: "2026-04-01", pinned_snapshot_id: "lkt_" + "c".repeat(32), retained: false, nearest_retained_as_of: null };
+  const menu = stub({ run: { body: { data } }, views: [gone] });
+  ({ ctx, page } = await open(browser, base, vp, runUrl.replace("&view=vw_fixture", ""), menu));
+  await page.click(".vw-menu summary");
+  await page.waitForSelector("[data-vw-save]");
+  ok(`${vp.name} views menu: offers the run on screen as the pin`, /Pinned to the stored run of 2026-05-01/.test(await page.textContent("[data-vw-save]")) && !(await page.isDisabled('[data-vw-save] input[value="pinned"]')));
+  await page.click('[data-vw-open="vw_gone"]');
+  ok(`${vp.name} views menu: a view whose run is gone offers current data without that run`, /stored run is no longer kept/.test(await page.textContent("[data-vw-notice]")) &&
+    await page.getAttribute("[data-vw-notice] a", "href") === url(ID) + "&scenario=peg_loss&view=vw_gone");
+  await page.fill('[data-vw-save] input[name="name"]', "May");
+  await page.check('[data-vw-save] input[value="pinned"]');
+  await page.click("[data-vw-save] button");
+  await page.waitForSelector('[data-vw-open="vw_new"]');
+  ok(`${vp.name} views menu: saves the run, without a date or depth`, menu.saved.kind === "portfolio" && menu.saved.pin_mode === "pinned" && menu.saved.as_of === null && JSON.stringify(menu.saved.params) === JSON.stringify({ id: ID, scenario: "peg_loss", run: RUN }), menu.saved);
+  await Promise.all([page.waitForURL(/view=vw_new/), page.click('[data-vw-open="vw_new"]')]);
+  await settled(page);
+  ok(`${vp.name} views menu: opening the saved view shows the same run and rows`, new URL(page.url()).searchParams.get("run") === RUN && await page.$$eval('[data-dimension="underlying"] tbody tr[data-value]', (r) => r.length) === rowKeys);
+  await page.waitForSelector("[data-vw-name]");
+  ok(`${vp.name} views menu: names the view once, unmodified`, await page.textContent("[data-vw-name]") === "May" && !(await page.$("[data-vw-modified]")) && !(await page.$('[data-banner="pinned"]')));
+  await ctx.close();
+
+  const cur = stub({ views: [] });
+  ({ ctx, page } = await open(browser, base, vp, url(ID), cur));
+  await page.click(".vw-menu summary");
+  await page.waitForSelector("[data-vw-save]");
+  ok(`${vp.name} views menu: current data cannot be pinned, only saved live`, await page.isDisabled('[data-vw-save] input[value="pinned"]') && /open a stored run first/.test(await page.textContent("[data-vw-save]")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, runUrl, stub({ run: { body: { data: { ...data, lookthrough_id: "lkt_" + "b".repeat(32) } } } })));
+  ok(`${vp.name} pinned run: an answer for another run is not shown`, /Pinned portfolio run unavailable/.test(await page.textContent("#pf-body")) && !(await page.$("table")));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, runUrl, stub({ run: { status: 404, body: { data: { error: { code: "not_found", field: "run" } } } } })));
+  ok(`${vp.name} pinned run: a removed run says so, with no figure`, /no longer stored/.test(await page.textContent("#pf-body")) && !(await page.$("table")) && !/\$/.test(await page.textContent("#pf-body")));
+  await ctx.close();
+
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, public pages offered, no tables`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")) && !!(await page.$('#pf-body a[href="/research/"]')));
-  ok(`${vp.name} signed-out: announced`, /Sign in to see your portfolio/.test(await live(page)));
+  ok(`${vp.name} signed-out: announced`, await H.heard(page, "portfolio-analysis", /Sign in to see your portfolio/));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 402, body: { success: false, error: "upgrade_required", current_tier: "free", required_tier: "pro", upgrade_url: "/pricing/" } })));
@@ -113,7 +169,7 @@ async function states(browser, base, vp) {
   const mt = await page.textContent("#pf-body");
   ok(`${vp.name} insufficient inputs: names each missing input`, /exit depth for ast_stab1/.test(mt) && /a value for position pos_addrfail/.test(mt) && (await page.$$("[data-missing] li")).length === 2, mt);
   ok(`${vp.name} insufficient inputs: no figure at all`, !/\$|\d+\.\d+%/.test(mt) && !(await page.$("table")));
-  ok(`${vp.name} insufficient inputs: announced with the count`, /2 inputs missing/.test(await live(page)));
+  ok(`${vp.name} insufficient inputs: announced with the count`, await H.heard(page, "portfolio-analysis", /2 inputs missing/));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));
@@ -159,7 +215,7 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC \(price_feed_stale\)/.test(chips[0].text) && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
   ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
 
-  ok(`${vp.name} announcement: subtotal and left-out count`, /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./.test(await live(page)), await live(page));
+  ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
   ok(`${vp.name} wide tables scroll inside labelled, focusable regions`, await page.$$eval(".pf-scroll", (l) => l.length >= 7 && l.every((x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && x.getAttribute("aria-label"))));
   ok(`${vp.name} one h1; h2 for each section`, (await page.$$("h1")).length === 1 && (await page.$$eval("#pf-body h2", (l) => l.map((h) => h.id))).join() === "pf-sum-h,pf-unc-h,pf-pos-h,pf-conc-h,pf-scn-h");
@@ -189,7 +245,7 @@ async function partialFailures(browser, base, vp) {
   const r = await open(browser, base, vp, url(ID), stub({ payload: odd }));
   const cell = await r.page.$eval('[data-position="pos_5d95ea6f7304c8e7e15b58a4"] .pf-st', (e) => ({ t: e.textContent, tone: e.dataset.status, color: getComputedStyle(e).color }));
   ok(`${vp.name} unknown status: error state naming it`, cell.tone === "error" && /Unrecognised status “maybe_priced”/.test(cell.t), cell);
-  ok(`${vp.name} unknown status: announced as not shown`, /1 position status could not be shown/.test(await live(r.page)));
+  ok(`${vp.name} unknown status: announced as not shown`, await H.heard(r.page, "portfolio-analysis", /1 position status could not be shown/));
   await r.ctx.close();
 }
 

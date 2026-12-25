@@ -52,15 +52,15 @@ for (const c of man.cohorts) {
       }
       if (r.rank == null) check(`${f} ${r.symbol}: unranked row has rank_status unranked and a reason`, r.rank_status === "unranked" && !!r.rank_reason, r);
     }
-    // Competition ranking from cap, as the tie policy says.
+    // Distinct ranks by cap, equal caps by asset ID, as the tie policy says.
     const ranked = rows.filter((r) => r.rank != null);
-    const byCap = [...ranked].sort((a, b) => (BigInt(b.cap_usd) > BigInt(a.cap_usd) ? 1 : BigInt(b.cap_usd) < BigInt(a.cap_usd) ? -1 : 0));
+    const byCap = [...ranked].sort((a, b) => (BigInt(b.cap_usd) > BigInt(a.cap_usd) ? 1 : BigInt(b.cap_usd) < BigInt(a.cap_usd) ? -1 : a.asset_id < b.asset_id ? -1 : 1));
     let ok = true;
     byCap.forEach((r, i) => {
-      const first = byCap.findIndex((x) => x.cap_usd === r.cap_usd);
-      if (r.rank !== first + 1) ok = false;
+      const equal = byCap.some((x) => x !== r && x.cap_usd === r.cap_usd);
+      if (r.rank !== i + 1 || (r.rank_status === "tied") !== equal) ok = false;
     });
-    check(`${f}: ranks follow capitalization with shared ranks for ties`, ok);
+    check(`${f}: ranks follow capitalization, one each; equal caps by asset ID and marked tied`, ok);
     check(`${f}: rows are published in rank order, unranked last`,
       rows.every((r, i) => i === 0 || r.rank == null || (rows[i - 1].rank != null && rows[i - 1].rank <= r.rank)));
   }
@@ -99,18 +99,18 @@ check("default order is the published rank order", JSON.stringify(a.rows.map((r)
 check("pagination: 25 per page, 2 pages", a.rows.length === 25 && a.pages === 2 && a.total === 30);
 a = await SRC.rankings({ page: 2 });
 check("page 2 holds the remaining 5, unranked last", a.rows.length === 5 && a.rows[4].rank == null);
-// A tie split by the page boundary keeps its shared rank on both pages: the
+// A tie split by the page boundary keeps its published ranks on both pages: the
 // adapter pages the published order and never renumbers by position.
 {
   const t = read("rankings-fungible-2026-12-01.json");
   const at = SRC.PAGE_SIZE - 1;
   for (const r of t.rows) if (r.rank_status === "tied") { r.rank_status = "ranked"; }
-  for (const i of [at, at + 1]) { t.rows[i].rank = t.rows[at].rank; t.rows[i].rank_status = "tied"; }
+  for (const i of [at, at + 1]) { t.rows[i].rank_status = "tied"; }
   boundaryTie = t;
   const p1 = await SRC.rankings({}), p2 = await SRC.rankings({ page: 2 });
   const last = p1.rows.at(-1), first = p2.rows[0];
-  check("tie across the page boundary: same rank on page 1's last row and page 2's first, both marked tied",
-    last.rank === first.rank && last.rank_status === "tied" && first.rank_status === "tied" && last.asset_id !== first.asset_id, { last: last.rank, first: first.rank });
+  check("tie across the page boundary: consecutive ranks on page 1's last row and page 2's first, both marked tied",
+    last.rank + 1 === first.rank && last.rank_status === "tied" && first.rank_status === "tied" && last.asset_id !== first.asset_id, { last: last.rank, first: first.rank });
   const d1 = await SRC.rankings({ sort: "-rank" }), all = d1.rows.concat((await SRC.rankings({ sort: "-rank", page: 2 })).rows);
   check("tie across the boundary: no row lost or repeated across pages, either order",
     new Set(p1.rows.concat(p2.rows).map((r) => r.asset_id)).size === t.rows.length && new Set(all.map((r) => r.asset_id)).size === t.rows.length);

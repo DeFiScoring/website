@@ -26,7 +26,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
       <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · Book North · C-017</div>
     </div>
     <sc-if value="{{ showRestore }}" hint-placeholder-val="{{ false }}">
-      <button type="button" onClick="{{ restore }}" style="flex: none; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #333; border-radius: 6px; padding: 0 8px; cursor: pointer">Getting started</button>
+      <button type="button" id="gs" onClick="{{ restore }}" style="flex: none; min-height: 44px; font: inherit; font-size: 14px; color: #E5E5E5; background: transparent; border: 1px solid #333; border-radius: 6px; padding: 0 8px; cursor: pointer">Getting started</button>
     </sc-if>
   </header>
   <div style="flex: 1; overflow-y: auto; padding: 12px 16px 20px 16px; display: flex; flex-direction: column; gap: 14px">
@@ -42,7 +42,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
     <sc-if value="{{ showWelcome }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="wel" style="background: #141414; border: 1px solid #333; border-radius: 6px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px">
-          <h2 id="wel" style="margin: 0; font-size: 18px">Welcome · inline variant</h2>
+          <h2 id="wel" tabindex="-1" style="margin: 0; font-size: 18px">Welcome · inline variant</h2>
           <button type="button" onClick="{{ dismiss }}" aria-label="Dismiss welcome. Reopen it from Getting started" style="flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #E5E5E5; background: transparent; border: 1px solid #333; border-radius: 6px; cursor: pointer">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6 L18 18 M18 6 L6 18"></path></svg>
           </button>
@@ -55,12 +55,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
       </section>
     </sc-if>
     <sc-if value="{{ dismissNote }}" hint-placeholder-val="{{ false }}">
-      <p role="status" style="margin: 0; font-size: 14px; color: #C4C4C4; background: #141414; border-radius: 6px; padding: 10px 12px">Welcome dismissed. Reopen it with Getting started at the top. Focus returns to that button.</p>
+      <p role="status" style="margin: 0; font-size: 14px; color: #C4C4C4; background: #141414; border-radius: 6px; padding: 10px 12px">Welcome dismissed. Reopen it with Getting started at the top.</p>
     </sc-if>
 
     <sc-if value="{{ showWatch }}" hint-placeholder-val="{{ true }}">
       <section aria-labelledby="wa" style="display: flex; flex-direction: column; gap: 8px">
-        <h2 id="wa" style="margin: 0; font-size: 17px">Watch a public address</h2>
+        <h2 id="wa" tabindex="-1" style="margin: 0; font-size: 17px">Watch a public address</h2>
+        <div style="display: contents">
         <sc-if value="{{ offline }}" hint-placeholder-val="{{ false }}">
           <div role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; color: #FDE68A; font-size: 15px">
             <span>Connection lost at 12:03:10 UTC (simulated). Your entry is kept. Nothing was added.</span>
@@ -68,8 +69,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           </div>
         </sc-if>
         <sc-if value="{{ reconnected }}" hint-placeholder-val="{{ false }}">
-          <p role="status" style="margin: 0; font-size: 14px; color: #C4C4C4; background: #141414; border-radius: 6px; padding: 10px 12px">Reconnected at 12:03:40 UTC. Press Add watch again. Nothing was sent twice.</p>
+          <p id="rcn" role="status" tabindex="-1" style="margin: 0; font-size: 14px; color: #C4C4C4; background: #141414; border-radius: 6px; padding: 10px 12px">Reconnected at 12:03:40 UTC. Press Add watch again. Nothing was sent twice.</p>
         </sc-if>
+        </div>
         <label for="ad" style="font-size: 14px; color: #C4C4C4">Address</label>
         <input id="ad" type="text" autocomplete="off" spellcheck="false" value="{{ addr }}" onChange="{{ onAddr }}" placeholder="0x followed by 40 hex characters" style="min-height: 44px; box-sizing: border-box; width: 100%; font-size: 16px; font-family: ui-monospace, Menlo, monospace; color: #F5F5F5; background: #141414; border: 1px solid #3A3A3A; border-radius: 4px; padding: 0 10px">
         <label for="nw" style="font-size: 14px; color: #C4C4C4">Network</label>
@@ -105,7 +107,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           </sc-for>
         </ul>
         <sc-if value="{{ hasWatches }}" hint-placeholder-val="{{ true }}">
-          <button type="button" onClick="{{ toggleFull }}" aria-pressed="{{ fullPressed }}" style="min-height: 44px; font: inherit; font-size: 15px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullLabel }}</button>
+          <button type="button" onClick="{{ toggleFull }}" aria-expanded="{{ fullPressed }}" style="min-height: 44px; font: inherit; font-size: 15px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 4px; cursor: pointer">{{ fullLabel }}</button>
         </sc-if>
       </section>
     </sc-if>
@@ -128,6 +130,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
             <span style="font-size: 12px; color: {{ incFg }}; border: 1px solid {{ incFg }}; border-radius: 4px; padding: 1px 6px; white-space: nowrap">{{ incBadge }}</span>
           </div>
           <span style="font-size: 15px; color: #E5E5E5">Stressed HF 1.0625 at −15% is under the 1.10 review line. Observed HF 1.25 at 12:00:00 UTC (EX-104).</span>
+          <span style="font-size: 15px; color: #FDE68A">EX-104 has been stale since 12:02:00 UTC. Both figures are dated 12:00:00 UTC, not current. The current health factor is unknown.</span>
           <dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 10px; font-size: 14px">
             <div><dt style="color: #A3A3A3">Assigned to</dt><dd style="margin: 0">{{ assignee }}</dd></div>
             <div><dt style="color: #A3A3A3">Acknowledged</dt><dd style="margin: 0">{{ ackText }}</dd></div>
@@ -135,12 +138,14 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
             <div><dt style="color: #A3A3A3">Escalation window</dt><dd style="margin: 0">[ESCALATION WINDOW] · simulated 15 min</dd></div>
           </dl>
         </article>
+        <div style="display: contents">
         <sc-if value="{{ escFailed }}" hint-placeholder-val="{{ false }}">
-          <div role="alert" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; color: #FDE68A; font-size: 15px">Escalation stopped: no backup after Reviewer 1 is configured · [NOT SET]. INC-7 stays open and visible to everyone in Book North.</div>
+          <div id="escf" role="alert" tabindex="-1" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; color: #FDE68A; font-size: 15px">Escalation stopped: no backup after Reviewer 1 is configured · [NOT SET]. INC-7 stays open and visible to everyone in Book North.</div>
         </sc-if>
         <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
           <p role="status" style="margin: 0; font-size: 15px; color: #C4C4C4; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 10px 12px">Viewers can read incidents but cannot acknowledge them. Analyst 2 or, after escalation, Reviewer 1 can.</p>
         </sc-if>
+        </div>
         <ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
           <sc-for list="{{ timeline }}" as="e" hint-placeholder-count="3">
             <li style="display: flex; gap: 10px; padding: 6px 0 6px 10px; border-left: 2px solid #2E2E2E; font-size: 14px">
@@ -149,9 +154,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
             </li>
           </sc-for>
         </ol>
-        <sc-if value="{{ acked }}" hint-placeholder-val="{{ false }}">
-          <p role="status" style="margin: 0; font-size: 15px; color: #E5E5E5; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 10px 12px">Acknowledged. Escalation stops. INC-7 recovers when stressed HF is 1.10 or more for 2 evaluations. Acknowledging does not change the position.</p>
-        </sc-if>
+        <div style="display: contents"><sc-if value="{{ acked }}" hint-placeholder-val="{{ false }}">
+          <p id="ackd" role="status" tabindex="-1" style="margin: 0; font-size: 15px; color: #E5E5E5; background: #141414; border: 1px solid #333; border-radius: 6px; padding: 10px 12px">Acknowledged. Escalation stops. INC-7 recovers when stressed HF is 1.10 or more for 2 evaluations of a fresh observation. Acknowledging does not change the position.</p>
+        </sc-if></div>
         <div style="display: flex; gap: 8px">
           <button type="button" onClick="{{ next }}" disabled="{{ atEnd }}" style="flex: 1; min-height: 48px; font: inherit; font-size: 15px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">{{ nextLabel }}</button>
           <button type="button" onClick="{{ ack }}" disabled="{{ cantAck }}" style="flex: 1; min-height: 48px; font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: {{ ackFg }}; background: {{ ackBg }}">{{ ackLabel }}</button>
@@ -186,9 +191,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           </div>
           <label style="display: flex; gap: 10px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ bypass }}" onChange="{{ toggleBypass }}" style="width: 22px; height: 22px">Urgent ignores quiet hours</label>
         </fieldset>
-        <sc-if value="{{ qErr }}" hint-placeholder-val="{{ false }}">
+        <div style="display: contents"><sc-if value="{{ qErr }}" hint-placeholder-val="{{ false }}">
           <p role="alert" style="margin: 0; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; color: #FDE68A; font-size: 15px">Start and end are the same time. Choose different times or turn quiet hours off. Nothing was saved.</p>
-        </sc-if>
+        </sc-if></div>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 15px">
           <strong style="font-size: 15px">Preview with these settings</strong>
           <span style="color: #E5E5E5">{{ previewReview }}</span>
@@ -200,7 +205,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
           <button type="button" onClick="{{ discard }}" disabled="{{ clean }}" style="flex: 1; min-height: 48px; font: inherit; font-size: 15px; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">Discard</button>
           <button type="button" onClick="{{ save }}" disabled="{{ cantSave }}" style="flex: 1; min-height: 48px; font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 6px; cursor: pointer; color: {{ saveFg }}; background: {{ saveBg }}">{{ saveLabel }}</button>
         </div>
-        <p role="status" style="margin: 0; font-size: 14px; color: {{ saveMsgFg }}">{{ saveMsg }}</p>
+        <p id="svm" role="status" tabindex="-1" style="margin: 0; font-size: 14px; color: {{ saveMsgFg }}">{{ saveMsg }}</p>
       </section>
     </sc-if>
 
@@ -240,6 +245,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 class Component extends DCLogic {
   constructor(p) { super(p); this.state = { scen: 'welcome', dismissed: false, justDismissed: false, addr: '', net: 'eth', result: null, offline: false, reconnected: false, empty: false, added: false, full: false, step: 0, role: 'owner', ackAt: null, q: '', failSave: false, saveState: 'idle', d: { urgent: 'inapp', review: 'inapp', info: 'digest', quiet: true, qs: '22:00', qe: '07:00', bypass: true } };
     this.state.saved = Object.assign({}, this.state.d); }
+  at(id) { return () => { const e = document.getElementById(id); if (e) e.focus(); }; }
   check(addr, net) {
     const W1 = '0x00000000000000000000000000000000000c0017';
     const a = (addr || '').trim();
@@ -341,9 +347,9 @@ class Component extends DCLogic {
       toggleQuiet: () => this.setState({ d: { ...d, quiet: !d.quiet }, saveState: 'idle' }), toggleBypass: () => this.setState({ d: { ...d, bypass: !d.bypass }, saveState: 'idle' }),
       onQs: (e) => this.setState({ d: { ...this.state.d, qs: e.target.value }, saveState: 'idle' }), onQe: (e) => this.setState({ d: { ...this.state.d, qe: e.target.value }, saveState: 'idle' }),
       toggleFail: () => this.setState({ failSave: !s.failSave }),
-      save: () => { if (cantSave) return; if (s.failSave) this.setState({ saveState: 'fail' }); else this.setState({ saved: Object.assign({}, d), saveState: 'ok' }); },
-      discard: () => this.setState({ d: Object.assign({}, s.saved), saveState: 'idle' }),
-      defs, q: s.q, qNone: defs.length === 0, qCount: defs.length + ' of ' + DEF.length + ' terms', onQ: (e) => this.setState({ q: e.target.value }), clearQ: () => this.setState({ q: '' }), offline: s.offline, reconnected: s.reconnected,
+      save: () => { if (cantSave) return; if (s.failSave) this.setState({ saveState: 'fail' }); else this.setState({ saved: Object.assign({}, d), saveState: 'ok' }, this.at('svm')); },
+      discard: () => this.setState({ d: Object.assign({}, s.saved), saveState: 'idle' }, this.at('svm')),
+      defs, q: s.q, qNone: defs.length === 0, qCount: defs.length + ' of ' + DEF.length + ' terms', onQ: (e) => this.setState({ q: e.target.value }), clearQ: () => this.setState({ q: '' }, this.at('pq')), offline: s.offline, reconnected: s.reconnected,
       addr: s.addr, netEth: s.net === 'eth', netBase: s.net === 'base',
       addFg: primaryHere ? '#0A0A0A' : '#F5F5F5', addBg: primaryHere ? '#00F5FF' : 'transparent', addBd: primaryHere ? '#00F5FF' : '#3A3A3A',
       hasResult: !!R2 && !s.offline, isDup: s.result === 'dup', resTitle: R2 ? R2[0] : '', resText: R2 ? R2[1] : '', resFg: R2 ? R2[2] : '#E5E5E5', resBg: R2 ? R2[3] : '#141414', resBd: R2 ? R2[4] : '#333', resIcon: R2 ? R2[5] : '',
@@ -356,17 +362,17 @@ class Component extends DCLogic {
       escFailed: k >= 3 && !acked, denied: role === 'viewer', acked, timeline,
       atEnd: k >= 3 || acked, nextLabel: k >= 3 || acked ? 'End of simulation' : 'Advance clock to ' + times[k + 1],
       cantAck: !canAck, ackLabel, ackBg: canAck ? '#00F5FF' : '#262626', ackFg: canAck ? '#0A0A0A' : '#C4C4C4',
-      dismiss: () => this.setState({ dismissed: true, justDismissed: true }),
-      restore: () => this.setState({ dismissed: false, justDismissed: false }),
-      goWatch: () => this.setState({ dismissed: true, justDismissed: true }),
+      dismiss: () => this.setState({ dismissed: true, justDismissed: true }, this.at('gs')),
+      restore: () => this.setState({ dismissed: false, justDismissed: false }, this.at('wel')),
+      goWatch: () => this.setState({ dismissed: true, justDismissed: true }, this.at('wa')),
       onAddr: (e) => this.setState({ addr: e.target.value, result: null }),
       onNet: (e) => this.setState({ net: e.target.value, result: null }),
       add: resultFn,
-      retry: () => this.setState({ offline: false, reconnected: true }),
+      retry: () => this.setState({ offline: false, reconnected: true }, this.at('rcn')),
       toggleFull: () => this.setState({ full: !s.full }),
       onRole: (e) => this.setState({ role: e.target.value }),
-      next: () => this.setState({ step: Math.min(3, k + 1) }),
-      ack: () => { if (canAck) this.setState({ ackAt: ackTimes[k], ackStep: k, ackBy: role === 'rev' ? 'Reviewer 1' : 'Analyst 2' }); }
+      next: () => this.setState({ step: Math.min(3, k + 1) }, k + 1 >= 3 ? this.at('escf') : undefined),
+      ack: () => { if (canAck) this.setState({ ackAt: ackTimes[k], ackStep: k, ackBy: role === 'rev' ? 'Reviewer 1' : 'Analyst 2' }, this.at('ackd')); }
     };
   }
 }

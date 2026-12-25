@@ -84,7 +84,6 @@ const settled = (page, id) => page.waitForFunction((i) => {
   const b = document.getElementById(i);
   return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]') && b.innerHTML.trim() !== "";
 }, id, { timeout: 10000 });
-const liveText = (page, root) => page.evaluate((r) => (document.querySelector(r + " [data-defi-live]") || {}).textContent || "", root);
 
 async function journey(browser, base, vp) {
   const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
@@ -111,7 +110,7 @@ async function journey(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForFunction((b) => document.getElementById("rs-count").textContent !== b, before, { timeout: 5000 });
   const after = await page.$eval("#rs-count", (c) => c.textContent);
-  ok(`${vp.name} index filter: visible count changes and is announced`, after !== before && (await liveText(page, "#research-index")).includes(after.replace(/\.$/, "")), { before, after });
+  ok(`${vp.name} index filter: visible count changes and is announced`, after !== before && await H.heard(page, "research-index", new RegExp(after.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\.$/, ""))), { before, after });
 
   // Sort by keyboard: the rank header button.
   await page.focus('#rs-table th[data-key="name"] .rs-sort');

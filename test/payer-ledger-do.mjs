@@ -19,7 +19,7 @@ const JAN = Date.parse("2027-01-01T00:00:00Z");
 const M = 1_000_000n;
 const authority = { period: "2026-12", policy_version: "pol-1", tariff_revision: "t1", caps: { payer: 100e6, members: { m1: 100e6, m2: 100e6 }, books: { b1: 100e6 } },
   memberships: { b1: { version: 1, members: ["m1", "m2"] } } };
-const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live"].map((payer) => [payer, authority]));
+const authorities = Object.fromEntries(["payer-fixture", "payer-two", "payer-idem", "payer-roll", "payer-exp", "payer-permission", "payer-revoked", "payer-live", "payer-auth", "payer-none"].map((payer) => [payer, authority]));
 authorities["payer-nested"] = { ...authority, invoice_capacity_nano: 40e6, caps: { ...authority.caps, members: { m1: 12e6, m2: 40e6 }, books: { b1: 36e6, b2: 40e6 } },
   memberships: { ...authority.memberships, b2: { version: 1, members: ["m1", "m2"] } } };
 const start = (config = authorities) => new Miniflare({ ...convertV4MiniflareOptions({ modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
@@ -27,7 +27,7 @@ const start = (config = authorities) => new Miniflare({ ...convertV4MiniflareOpt
   bindings: { PAYER_LEDGER_AUTHORITIES: config } }), cf: false, resourcePersistencePath: persist });
 const enc = (v) => JSON.stringify(v, (_, x) => (typeof x === "bigint" ? { $n: x.toString() } : x));
 const scope0 = (o = {}) => ({ member_id: "m1", book_id: "b1", tariff_revision: "t1", rate_revision: "synthetic-2026-12-15", max_nano: 10n * M, plan_hash: "p",
-  policy_version: "pol-1", membership_version: 1, current_membership_version: 1, permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", ...o });
+  policy_version: "pol-1", membership_version: 1, quote_expires_at: NOW + 600_000, period: "2026-12", ...o });
 const scope = (o = {}) => accepted(scope0(o));
 // Explicit price acceptance (price-acceptance.js): fixtures accept exactly the scope they reserve,
 // unless a test passes its own `acceptance` (null for none).
@@ -37,7 +37,18 @@ const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "qu
 
 let mf = start();
 try {
-  const call = async (op, args, payer = "payer-fixture", extra = {}) => (await mf.dispatchFetch(`http://ledger.invalid/?payer=${payer}`, { method: "POST", body: enc({ op, args, ...extra }) })).json();
+  const send = async (op, args, payer = "payer-fixture", extra = {}) => (await mf.dispatchFetch(`http://ledger.invalid/?payer=${payer}`, { method: "POST", body: enc({ op, args, ...extra }) })).json();
+  // A reservation asks for its decision first, as the coordinator does. A test that names its own reference keeps it.
+  const call = async (op, args, payer, extra) => {
+    if (op !== "reserve" || "entitlement_ref" in args.scope) return send(op, args, payer, extra);
+    const { entitlement_ref } = await send("hosted_entitlement", { scope: args.scope }, payer);
+    return send(op, { ...args, scope: { ...args.scope, entitlement_ref } }, payer, extra);
+  };
+  const hosted = (o = {}) => ({ member_id: "m1", book_id: "b1", account_kind: "pro", policy_version: "pol-1", flag: true, hosted_opt_in: true, version: 1, ...o });
+  for (const payer of Object.keys(authorities)) {
+    if (payer === "payer-none") continue;
+    for (const member_id of ["m1", "m2"]) for (const book_id of ["b1", "b2"]) await send("set_hosted_authority", hosted({ member_id, book_id }), payer);
+  }
   const argumentsFor = (key, sc = scope()) => ({ key, scope: sc, now: NOW });
 
   console.log("true concurrent reserves (one object, many in-flight requests)");
@@ -61,6 +72,44 @@ try {
     check(`same key with changed ${Object.keys(change)[0]} conflicts`, changed.code === "idempotency_conflict", changed);
   }
 
+  console.log("hosted entitlement: decided in the object, bound to the hold (#1020)");
+  const decide = (s = scope0(), payer = "payer-auth") => send("hosted_entitlement", { scope: s }, payer);
+  const none = await decide(scope0(), "payer-none");
+  const bare = await send("reserve", argumentsFor("bare"), "payer-auth");
+  const claimed = await send("reserve", argumentsFor("claimed", scope({ permission: true, account_kind: "pro", hosted_opt_in: true, flag: true })), "payer-none");
+  check("no record means no decision, and a caller cannot supply one", none.code === "authority_unavailable" && claimed.code === "entitlement_required" && bare.code === "entitlement_required", { none, bare, claimed });
+  const auth = await decide();
+  const beforeHold = await send("state", {}, "payer-auth");
+  check("asking for a decision places no hold", auth.ok && beforeHold.jobs === 0 && beforeHold.committed.$n === "0", { auth, beforeHold });
+  const decided = scope({ entitlement_ref: auth.entitlement_ref });
+  const otherPlan = await send("reserve", argumentsFor("other-plan", scope({ entitlement_ref: auth.entitlement_ref, plan_hash: "p2" })), "payer-auth");
+  const otherMember = await send("reserve", argumentsFor("other-member", scope({ entitlement_ref: auth.entitlement_ref, member_id: "m2" })), "payer-auth");
+  const otherPayer = await send("reserve", argumentsFor("other-payer", decided), "payer-two");
+  check("a decision covers one payer, member and plan", [otherPlan, otherMember, otherPayer].every((r) => r.code === "stale_entitlement"), { otherPlan, otherMember, otherPayer });
+  const held = await send("reserve", argumentsFor("started", decided), "payer-auth");
+  const waiting = await send("reserve", argumentsFor("waiting", decided), "payer-auth");
+  for (const key of ["started", "waiting"]) await send("allocate", { key, tasks: [{ task: "a", max_nano: 10n * M }] }, "payer-auth");
+  await send("dispatch", { key: "started", now: NOW }, "payer-auth");
+  const optOut = hosted({ hosted_opt_in: false, version: 2 });
+  const update = await send("set_hosted_authority", optOut, "payer-auth");
+  const replayed = await send("set_hosted_authority", optOut, "payer-auth");
+  const stale = await send("set_hosted_authority", hosted(), "payer-auth");
+  const malformed = await Promise.all([{ version: -1 }, { version: 1.5 }, { flag: "true" }, { hosted_opt_in: 1 }, { member_id: "" }, { account_kind: null }].map((o) => send("set_hosted_authority", hosted({ version: 9, ...o }), "payer-auth")));
+  check("the record only moves forward, and a malformed one is refused", update.ok && replayed.replay === true && stale.code === "stale_hosted_authority" && malformed.every((r) => r.code === "invalid_hosted_authority"), { update, replayed, stale, malformed });
+  const noStart = await send("dispatch", { key: "waiting", now: NOW }, "payer-auth");
+  const noNew = await send("reserve", argumentsFor("late", decided), "payer-auth");
+  const noReplay = await send("reserve", argumentsFor("waiting", decided), "payer-auth");
+  check("an opt-out stops a waiting run, its replay and any new hold", held.ok && waiting.ok && [noStart, noNew, noReplay].every((r) => r.code === "separate_opt_in_required"), { noStart, noNew, noReplay });
+  const startedReplay = await send("reserve", argumentsFor("started", decided), "payer-auth");
+  const settledAfter = await send("settle", { key: "started", priced: { nano: 0n, accepted_digest: null, delivered: false, callback_id: "cb-started", rate_revision: "synthetic-2026-12-15" }, now: NOW }, "payer-auth");
+  check("work that already started can still be closed, so its hold is released", startedReplay.replay === true && settledAfter.ok && settledAfter.released_nano.$n === "10000000", { startedReplay, settledAfter });
+  const kinds = {};
+  for (const [i, [account_kind, flag]] of [["expired", true], ["restricted", true], ["constructor", true], ["plus", false]].entries()) {
+    await send("set_hosted_authority", hosted({ account_kind, flag, version: 3 + i }), "payer-auth");
+    kinds[account_kind] = (await send("reserve", argumentsFor("kind-" + i, decided), "payer-auth")).code;
+  }
+  check("an expired, restricted, unknown or switched-off account gets no hold", kinds.expired === "not_entitled" && kinds.restricted === "not_entitled" && kinds.constructor === "unknown_account" && kinds.plus === "not_offered_before_flag", kinds);
+
   const noAuthority = await call("reserve", argumentsFor("absent"), "payer-absent", { init: { ...authority, payer_id: "payer-absent" } });
   check("request-provided caps never substitute for unavailable authority", noAuthority.code === "authority_unavailable", noAuthority);
   const forgedMembership = await call("reserve", argumentsFor("forged", scope({ membership_version: 2, current_membership_version: 2 })), "payer-exp");
@@ -76,9 +125,11 @@ try {
   const invoice = await nested("invoice", { member_id: "m2", book_id: "b2", max_nano: 31n * M });
   check("member, book and invoice capacity are independent nested caps", member.code === "over_member_cap" && book.code === "over_book_cap" && accepted.ok && invoice.code === "over_invoice_cap", { member, book, invoice });
 
-  const alloc = await call("allocate", { key: "k0", tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
+  // Ten of the 40 racing reserves win, and which ones is not fixed: use one that did.
+  const won = res.findIndex((r) => r.ok);
+  const okAlloc = won >= 0 ? "k" + won : null;
+  const alloc = await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 6n * M }, { task: "b", max_nano: 5n * M }] });
   check("allocations above the signed maximum are refused in the object", alloc.code === "allocations_exceed_maximum", alloc);
-  const okAlloc = res[0].ok ? "k0" : res.findIndex((r) => r.ok) >= 0 ? "k" + res.findIndex((r) => r.ok) : null;
   await call("allocate", { key: okAlloc, tasks: [{ task: "a", max_nano: 10n * M }] });
   const early = await call("dispatch", { key: "no-hold", now: NOW });
   check("dispatch cannot claim work without a persisted hold", early.code === "no_reservation", early);
@@ -86,7 +137,8 @@ try {
   check("10 concurrent dispatches of one job: exactly one starts inference", disp.filter((d) => d.ok).length === 1, disp.map((d) => d.code || "ok"));
   const namespace = await mf.getDurableObjectNamespace("PAYER_LEDGER");
   const client = payerLedgerClient(namespace, "payer-live");
-  const viaClient = await client.reserve(argumentsFor("client"));
+  const viaDecision = await client.hostedEntitlement(scope0());
+  const viaClient = await client.reserve(argumentsFor("client", scope({ entitlement_ref: viaDecision.entitlement_ref })));
   check("the internal client returns the signed maximum from the SQLite reservation", viaClient.ok && viaClient.job.max_nano === 10n * M, viaClient.job?.state);
   await client.allocate("client", [{ task: "mock", max_nano: 10n * M }]);
   const expired = await client.dispatch("client", NOW + 600_000);
@@ -108,6 +160,8 @@ try {
   mf = start(afterRollover);
   const after = await call("state", {});
   check("after restarting workerd the object restores its holds from SQLite", BigInt(after.committed.$n) === 100n * M && after.reconcile.ok, after);
+  const stillOut = await send("hosted_entitlement", { scope: scope0() }, "payer-auth");
+  check("the hosted record survives a restart", stillOut.code === "not_offered_before_flag", stillOut);
   const more = await call("reserve", { key: "late", scope: scope(), now: NOW });
   check("and still refuses over-cap work", more.code === "over_payer_cap", more);
   const revoked = await call("dispatch", { key: "dec", now: NOW }, "payer-permission");

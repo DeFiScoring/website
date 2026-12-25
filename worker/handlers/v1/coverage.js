@@ -14,7 +14,7 @@ import { coverageSummary } from '../../lib/crosswalk-store.js';
 import { registryAvailable } from '../../lib/registry.js';
 
 const METRICS = new Set(['entity', 'entity_catalogued', 'cap_weighted']);
-const METHODOLOGY_URL = '/docs/data-contracts/capitalization/#coverage';
+const METHODOLOGY_URL = '/methodology/capitalization/#coverage';
 const ISO = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
 
 export async function handleV1Coverage(request, env, opts = {}) {

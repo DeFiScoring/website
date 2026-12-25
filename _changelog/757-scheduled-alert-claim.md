@@ -13,6 +13,12 @@
   sized to the remaining allowance, the checkpoint write is reserved, and the
   tick reports the oldest waiting age. A 1,099-rule burst is fully covered
   across ticks, with no double send.
+- The alert scan no longer checks or sends the wallet rules of a suspended
+  account. They run again when the suspension ends.
+- Editing a wallet alert rule now applies the checks of a new one. A price rule
+  without a usable token, chain or threshold is refused, and so is an empty or
+  malformed channel list, which could answer 500. A rule on an unlinked wallet
+  cannot be switched on until the wallet is linked again.
 - The evidence store no longer treats a manifest row as proof. A duplicate
   write checks the R2 object, using R2's stored SHA-256 when it is available.
   After a restore, a missing object is withheld as `manifest_object_missing` and

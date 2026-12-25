@@ -10,3 +10,6 @@
   ingestion outcome and its staging rows unchanged.
 - `test/approval-cursor.mjs`: through `scanAlertRules`, a lost KV copy resumes
   the approval scan from the D1 cursor, not the chain tip.
+- `test/job-matrix.mjs` now runs backfill against every fault kind, and checks
+  that an alert rule whose price could not be read fires on the first scan after
+  the provider recovers.

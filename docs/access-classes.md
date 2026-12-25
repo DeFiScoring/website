@@ -48,11 +48,15 @@ Rules:
 | `feature.evidence-export` | /research/asset/#export | #222 | public | — | `rate_limited` |
 | `api.assets` | GET /api/v1/assets | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.asset` | GET /api/v1/assets/{id} | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.asset-capitalization` | GET /api/v1/assets/{id}/capitalization | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.asset-capitalization-history` | GET /api/v1/assets/{id}/capitalization/history | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.asset-corrections` | GET /api/v1/assets/{id}/corrections | #156 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.entity` | GET /api/v1/entities/{id} | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.excluded` | GET /api/v1/excluded | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.registry-changes` | GET /api/v1/registry/changes | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.resolve` | GET /api/v1/resolve | #157 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.rankings` | GET /api/v1/rankings/{cohort} | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
+| `api.ranking-snapshots` | GET /api/v1/rankings/{cohort}/snapshots | #217 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.asset-timeline` | GET /api/v1/assets/{id}/timeline | #218 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.compare` | GET /api/v1/compare | #219 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
 | `api.peers` | GET /api/v1/assets/{id}/peers | #219 | public | `bulk_api.requests.day` | `rate_limited`, `quota_exhausted` |
@@ -109,9 +113,8 @@ Open for the worker owner (the test prints these as notes and does not fail on t
 - When the subscription lookup fails, a paid route ends in an uncaught 500. It
   fails closed and public reads are unaffected, but the answer is not the typed
   `billing_unavailable`.
-- Seven public `/api/v1` rows in the map are not routed on `main` yet:
-  timeline, compare, peers, rating, methodology changes, evidence and
-  licences. They are covered once they land.
+- Two public `/api/v1` rows in the map are not routed on `main` yet:
+  rating and licences. They are covered once they land.
 
 ## For the worker/API owner (not changed here)
 - Set by the owner on 2026-12-22: `asset_watchlist.size` (#226, separate from
