@@ -5984,6 +5984,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "client-policies",
+   "test": "test/client-policies.mjs",
+   "pr": 827,
+   "status": "requested",
+   "note": "needs node:sqlite; policies and limit exceptions through the real router (#827); anchor after client-books"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "client-books",
    "test": "test/client-books.mjs",
    "pr": 1478,

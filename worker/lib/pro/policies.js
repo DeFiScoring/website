@@ -3,12 +3,14 @@
 // Investment policies and limit exceptions of a client book (#827), over
 // migrations/0085_pro_policies.sql. The limit test itself is
 // worker/lib/risk/mandate.js; this file only decides who may record what.
-// Contract: docs/data-contracts/risk-mandate.md. No route calls it yet.
+// Contract: docs/data-contracts/risk-mandate.md. Routes: worker/handlers/client-policies.js.
 //
 //   proposeRevision(db, { book_id, actor, policy, now })             a new version; nothing changes yet
 //   previewRevision(db, { book_id, policy_id, version, actor, positions, at, now })   the dry run
 //   acceptRevision(db, { ...the same, dry_run_digest })              a reviewer puts it in force
 //   policyInForce(db, { book_id, policy_id, actor, now })
+//   listPolicies(db, { book_id, actor, now })                        in force and still open to a decision
+//   listExceptions(db, { book_id, actor, now })                      every request with its trace
 //   requestException(db, { exception_id, book_id, policy_id, group_key, actor, assigned_to, expires_at, reason, evidence_ids, positions, at, now })
 //   decideException(db, { exception_id, to, actor, reason, expected_version, now })
 //   reviewPolicy(db, { book_id, policy_id, actor, positions, at, now })   decisions with their exceptions
@@ -168,13 +170,38 @@ export async function decideException(db, { exception_id, to, actor, reason, exp
   return res[0].meta.changes === 1 ? { ok: true, exception_id, state: to, version: v + 1 } : no(409, "stale_version");
 }
 
+/** Each policy of the book: what is in force, and the proposals a reviewer could still accept. */
+export async function listPolicies(db, { book_id, actor, now }) {
+  const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now });
+  if (!auth.ok) return auth;
+  const all = (await db.prepare("SELECT * FROM pro_policy_revisions WHERE book_id = ? ORDER BY policy_id, version").bind(book_id).all()).results.map((r) => ({ policy_id: r.policy_id, ...read(r) }));
+  return { ok: true, policies: [...new Set(all.map((r) => r.policy_id))].map((policy_id) => {
+    const mine = all.filter((r) => r.policy_id === policy_id), in_force = mine.filter((r) => r.accepted_at).at(-1) ?? null;
+    return { policy_id, in_force, proposed: mine.filter((r) => !r.accepted_at && r.based_on === (in_force?.version ?? 0)) };
+  }) };
+}
+
+/** The book's exception requests, newest first. `expired` is worked out now; the stored state is not changed by time. */
+export async function listExceptions(db, { book_id, actor, now }) {
+  const time = instant(now);
+  if (!time) return no(400, "invalid_clock");
+  const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now: time });
+  if (!auth.ok) return auth;
+  const rows = (await db.prepare("SELECT * FROM pro_policy_exceptions WHERE book_id = ? ORDER BY created_at DESC, exception_id").bind(book_id).all()).results;
+  const events = (await db.prepare(`SELECT v.* FROM pro_policy_exception_events v JOIN pro_policy_exceptions e ON e.exception_id = v.exception_id
+    WHERE e.book_id = ? ORDER BY v.exception_id, v.row_version`).bind(book_id).all()).results;
+  return { ok: true, exceptions: rows.map((r) => ({ exception_id: r.exception_id, policy_id: r.policy_id, policy_version: r.policy_version, group_key: r.group_key, state: r.state, version: r.row_version,
+    requested_by: r.requested_by, assigned_to: r.assigned_to, expires_at: r.expires_at, expired: !stillValid(r.expires_at, time), evidence_ids: JSON.parse(r.evidence_json), trace: trace(events, r.exception_id) })) };
+}
+const trace = (events, exception_id) => events.filter((e) => e.exception_id === exception_id).map((e) => ({ at: e.at, by: e.actor_user_id, role: e.role, action: e.action, reason: e.reason }));
+
 /** Exceptions of one policy version, in the shape withExceptions() reads. A withdrawn one is history, not a pending or refused excuse. */
 async function exceptionsOf(db, book_id, policy_id, version) {
   const rows = (await db.prepare("SELECT * FROM pro_policy_exceptions WHERE book_id = ? AND policy_id = ? AND policy_version = ? AND state <> 'withdrawn' ORDER BY exception_id").bind(book_id, policy_id, version).all()).results;
   const events = (await db.prepare(`SELECT v.* FROM pro_policy_exception_events v JOIN pro_policy_exceptions e ON e.exception_id = v.exception_id
     WHERE e.book_id = ? AND e.policy_id = ? AND e.policy_version = ? ORDER BY v.exception_id, v.row_version`).bind(book_id, policy_id, version).all()).results;
   return rows.map((r) => ({ id: r.exception_id, key: r.group_key, policy_id, policy_version: version, assigned_to: r.assigned_to, state: r.state, expires_at: r.expires_at,
-    evidence_ids: JSON.parse(r.evidence_json), trace: events.filter((e) => e.exception_id === r.exception_id).map((e) => ({ at: e.at, by: e.actor_user_id, role: e.role, action: e.action, reason: e.reason })) }));
+    evidence_ids: JSON.parse(r.evidence_json), trace: trace(events, r.exception_id) }));
 }
 
 /** The policy in force tested on a frozen portfolio, with its stored exceptions. A breach stays a breach. */

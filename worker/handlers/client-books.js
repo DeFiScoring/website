@@ -16,9 +16,10 @@ import * as schedules from "../lib/pro/schedules.js";
 import { TEMPLATES } from "../../assets/js/pro/library.js";
 import { stillValid } from "../lib/pro/instant.js";
 import { hashOf } from "../lib/pi-hash.js";
+import { policyRoutes } from "./client-policies.js";
 
 export const LIMITS = Object.freeze({ books: 50, members: 20, schedules: 20, link_days: 90, text: 500, alias: 80 });
-export const CLIENT_ROUTES = Object.freeze({ books: "client_books", reviews: "client_books", issued: "report_issuance", links: "report_sharing", schedules: "report_sync" });
+export const CLIENT_ROUTES = Object.freeze({ books: "client_books", reviews: "client_books", exceptions: "client_books", issued: "report_issuance", links: "report_sharing", schedules: "report_sync" });
 const DIGEST = /^sha256:[a-f0-9]{64}$/;
 const ROLES = ["analyst", "reviewer", "client_viewer"];
 const DAY = 86_400_000;
@@ -41,7 +42,7 @@ export async function handleClientBooks(request, parts, c) {
   }
   const at = `${request.method} ${area}${ref ? "/:id" : ""}${sub ? `/${sub}` : ""}${subRef ? "/:ref" : ""}`;
   const route = ROUTES[at];
-  if (!route) return refuse("not_found", 404);
+  if (!route || parts.length > 4) return refuse("not_found", 404);
   try { return await route({ ...c, body, ref, subRef }); }
   catch { return refuse("reports_unavailable", 503); }   // never an empty list, or a change that did not happen
 }
@@ -193,6 +194,9 @@ const ROUTES = {
     }
     return ok({ status: kind === "withdrawal" ? "withdrawn" : "superseded", notices: r.notices, limitation: r.limitation }, 201);
   },
+
+  // ── investment policies and limit exceptions (#827) ───────────────────────
+  ...policyRoutes({ member, denied, refuse, ok, line, id, count, textMax: LIMITS.text }),
 
   // ── recurring drafts ──────────────────────────────────────────────────────
   "GET schedules": async (c) => {

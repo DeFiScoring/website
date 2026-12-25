@@ -24,7 +24,7 @@ The synthetic prototype uses the same engine for its draft comparison and CSV re
 
 ## Stored policies and exceptions
 
-Module `worker/lib/pro/policies.js` over migration 0085; test `test/pro-policies.mjs`. It belongs to a client book ([reports-v2.md](reports-v2.md)) and uses that book's roles. No route calls it yet, and client books are off.
+Module `worker/lib/pro/policies.js` over migration 0085; test `test/pro-policies.mjs`. It belongs to a client book ([reports-v2.md](reports-v2.md)) and uses that book's roles.
 
 | Table | Holds |
 | --- | --- |
@@ -41,3 +41,19 @@ Module `worker/lib/pro/policies.js` over migration 0085; test `test/pro-policies
 - **Account export and deletion.** The owner's export holds the policies, exceptions and history, with other members named by role only. Deleting the account deletes them with the book.
 
 A book with one member cannot put a policy in force, because it has no reviewer. Whether an owner working alone may do so is an owner decision.
+
+### Routes
+
+Handler `worker/handlers/client-policies.js`; test `test/client-policies.mjs`, through the real router. Paths are under `/api/v2/reports`, need a session and answer `404 feature_disabled` unless the `client_books` flag is on. It is off.
+
+| Route | Who | Notes |
+| --- | --- | --- |
+| `GET /books/{id}/policies` | owner, analyst, reviewer | Each policy: the version in force and the proposals that can still be accepted. |
+| `POST /books/{id}/policies` | owner, analyst | Body `{policy}`. The answer gives the version number. |
+| `GET /books/{id}/policies/{policy_id}` | owner, analyst, reviewer | The version in force, or `404 no_policy_in_force`. |
+| `POST /books/{id}/policies/{policy_id}` | by action | Body `{action, version?, positions, at, dry_run_digest?}`. `preview` is the dry run. `accept` needs a reviewer and the digest of the dry run they saw. `review` tests the policy in force and adds its exceptions. |
+| `GET /books/{id}/exceptions` | owner, analyst, reviewer | Every request with its trace. `expired` is worked out when asked. |
+| `POST /books/{id}/exceptions` | owner, analyst | Body `{policy_id, group_key, assigned_to, expires_at, reason, evidence_ids, positions, at}`. |
+| `POST /exceptions/{id}/state` | by role | Body `{to, expected_version, reason}`. The version must be the one on screen. |
+
+A client viewer reads none of this. The portfolio is `positions: [{position_id, value, assessed?, groups}]` with the cutoff `at`. A value is a decimal string or `null`, never a JSON number, which may already be rounded. A row that cannot be read is refused and its place named. A cutoff in the future is refused. The server uses the portfolio for the answer and does not store it. The limits (50 policies, 100 versions of each, 500 exceptions, 2000 positions) are engineering defaults in `POLICY_LIMITS`, not plan allowances.
