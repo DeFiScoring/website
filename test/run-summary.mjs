@@ -9,7 +9,8 @@
 //   - the wallet-score fixture answers every upstream read the scan makes and
 //     lets nothing else through.
 // Standalone: node --no-warnings --import ./test/lib/net-guard.mjs test/run-summary.mjs
-import { readFileSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -391,6 +392,53 @@ function check(name, cond, detail) {
   let refused = null;
   try { await fetch("https://api.example.com/unstubbed"); } catch (e) { refused = e.code; }
   check("an unknown host still reaches the net guard and is refused", refused === "E_NET_GUARD", refused);
+}
+
+// --- the real runner, several suites at a time -------------------------------------------------
+{
+  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const src = readFileSync(path.join(repo, "test/run.mjs"), "utf8");
+  const list = /\nconst SUITES = \[\n[\s\S]*?\n\];\n/.exec(src);
+  const serial = [...(/const SERIAL = new Map\(Object\.entries\(\{([\s\S]*?)\n\}\)\);/.exec(src)?.[1] ?? "").matchAll(/^ {2}"([^"]+)": "[^"]{10,}"/gm)].map((x) => x[1]);
+  check("run.mjs: every suite that must run alone is a registered suite, with a reason",
+    list && serial.length > 0 && serial.every((n) => list[0].includes(`\n  ["${n}",`)), serial);
+  const box = mkdtempSync(path.join(tmpdir(), "run-jobs-"));
+  try {
+    mkdirSync(path.join(box, "test"));
+    symlinkSync(path.join(repo, "test/lib"), path.join(box, "test/lib"));
+    // Each suite logs when it starts and ends, and prints in two parts.
+    const names = ["a", "b", "c", "bad", "d", "e", ...serial];
+    // One fixed text for all of them: a suite takes its name from its own file.
+    const body = `import fs from "node:fs"; import path from "node:path";
+      const n = path.basename(process.argv[1], ".mjs"), bad = n === "bad";
+      const log = (w) => fs.appendFileSync("log", w + " " + n + "\\n");
+      log("start"); console.log("PASS  " + n + " one"); await new Promise((r) => setTimeout(r, 400));
+      console.log((bad ? "FAIL" : "PASS") + "  " + n + " two"); console.log((bad ? 1 : 2) + "/2 passed"); log("end"); process.exitCode = bad ? 1 : 0;`;
+    for (const n of names) writeFileSync(path.join(box, "test", `${n}.mjs`), body);
+    writeFileSync(path.join(box, "test/run.mjs"), src.replace(list[0], `\nconst SUITES = ${JSON.stringify(names.map((n) => [n, "fixture"]))};\n`));
+    writeFileSync(path.join(box, "test/manifest.json"), JSON.stringify({ default_timeout_s: 30, entries: names.map((id, i) => ({ id, lane: "runner", budget_s: id === "e" ? 99 : 10, timeout_s: 30 })) }));
+    const go = (jobs) => {
+      rmSync(path.join(box, "log"), { force: true });
+      const env = { ...process.env, TEST_JOBS: jobs, RUN_SUMMARY_JSON: path.join(box, "sum.json"), GITHUB_ACTIONS: "", GITHUB_STEP_SUMMARY: "", CI_INTEL_JSONL: "" };
+      const r = spawnSync(process.execPath, ["test/run.mjs"], { cwd: box, env, encoding: "utf8", timeout: 60000 });
+      const events = existsSync(path.join(box, "log")) ? readFileSync(path.join(box, "log"), "utf8").trim().split("\n").map((l) => l.split(" ")) : [];
+      let open = new Set(), most = 0; const beside = new Set();
+      for (const [w, n] of events) {
+        if (w === "start") { open.add(n); most = Math.max(most, open.size); if (open.size > 1) for (const o of open) beside.add(o); } else open.delete(n);
+      }
+      const plain = r.stdout.replace(/\x1b\[[0-9;]*m/g, "");
+      return { code: r.status, events, most, beside, plain, whole: names.every((n) => plain.includes(`── ${n}  fixture\nPASS  ${n} one\n${n === "bad" ? "FAIL" : "PASS"}  ${n} two\n`)), err: r.stderr.slice(-300) };
+    };
+    const one = go("1"), three = go("3");
+    check("TEST_JOBS=1: one suite at a time, in list order", one.most === 1 && one.events.filter((x) => x[0] === "start").map((x) => x[1]).join() === names.join(), one.events);
+    check("TEST_JOBS=3: three at a time, never more, and every suite runs once",
+      three.most === 3 && three.events.filter((x) => x[0] === "start").map((x) => x[1]).sort().join() === [...names].sort().join(), { most: three.most, events: three.events, err: three.err });
+    check("…the longest expected suite starts first", three.events[0]?.[1] === "e" || three.events.slice(0, 3).some((x) => x[1] === "e"), three.events.slice(0, 3));
+    check("…a suite that must run alone is never beside another", serial.every((n) => !three.beside.has(n)), [...three.beside]);
+    check("…each suite's output is one unbroken block", one.whole && three.whole, three.plain.slice(0, 600));
+    const total = `${names.length - 1}/${names.length} suites passed, 1 failed, ${names.length * 2 - 1}/${names.length * 2} checks`;
+    check("…and the verdict is the same: one failing suite fails the run either way", one.code === 1 && three.code === 1 && one.plain.includes(total) && three.plain.includes(total), [one.code, three.code]);
+  } finally { rmSync(box, { recursive: true, force: true }); }
 }
 
 const failed = results.filter((r) => !r.ok).length;

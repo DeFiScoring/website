@@ -41,7 +41,7 @@ Status: **beta; handler module only.**
 | `GET /api/v1/resolve` | `?chain=&address=[&standard=]`, `?address=` alone (EVM), `?provider=&provider_id=`, `?ticker=` or `?name=`. Outcome is `resolved`, `resolved-historical`, `ambiguous`, `tombstoned` or `not-found`. |
 | `GET /api/v1/excluded` | The current excluded and unranked queue, with reasons, policy version and decision date. Filters: `reason`, `class`, `chain`. |
 | `GET /api/v1/entities/{id}` | An issuer, custodian or other entity, and the assets linked to it (`issued_by`, `custodied_by`). |
-| `GET /api/v1/registry/changes` | Lifecycle and correction events, in sequence order. Takes `since`, `limit` and `cursor`. |
+| `GET /api/v1/registry/changes` | Lifecycle and correction events, in sequence order. Each names its `subject`; the flat `subject_id` holds the same id. Takes `since`, `limit` and `cursor`. |
 
 All routes take `as_of` and `known_at` (ISO-8601 or unix ms; `known_at` defaults to now and is clamped to now), except the queue and the change feed, which are current. `as_of` alone can still change when a retroactive correction is recorded, so it is cached for 60 s like a current read. A read with both `as_of` and `known_at` set is immutable and is cached for a day. To see what was published before a correction, pass a `known_at` just before the correction's lifecycle event was recorded.
 
@@ -90,7 +90,7 @@ Module `worker/handlers/v1/rankings.js`, `handleV1Rankings(request, env, opts{no
 |---|---|
 | `GET /api/v1/rankings/{cohort}` | Rows of one snapshot (`fungible`, `nft`, `rwa`). Default: the latest published snapshot. `?snapshot=` addresses one revision; `?as_of=` (and optional `?known_at=`) picks one in time. `include=withheld,excluded,pending,tombstoned` or `all` adds non-ranked rows. Filters: `class`, `backing` (`fiat_backed`, `crypto_collateralized`, `algorithmic`; stablecoins only) and `chain` (CAIP-2). Also `limit` (1–500, default 100) and `cursor`. |
 | `GET /api/v1/rankings/{cohort}/snapshots` | Every public revision, newest first, with counts, hash, restatement links and a link to its rows. |
-| `GET /api/v1/assets/{id}/capitalization` | The subject's row in the latest published snapshot that includes it. With `?snapshot=`, `?as_of=` or `?known_at=`, the row is taken from the snapshot those select, using the same rule as the rankings read. A subject that has since left eligibility keeps the rank it had in that snapshot. If the subject is not in the selected snapshot, `rank_status` is `not-catalogued` and the reason is `not-in-this-snapshot`. The response includes price, supply and FX summaries walked to their observation rows, staleness, source verdict, a divergent-definitions block, netted representations, and FDV under its own key. |
+| `GET /api/v1/assets/{id}/capitalization` | The subject's row in the latest published snapshot that includes it. With `?snapshot=`, `?as_of=` or `?known_at=`, the row is taken from the snapshot those select, using the same rule as the rankings read. A subject that has since left eligibility keeps the rank it had in that snapshot. If the subject is not in the selected snapshot, `rank_status` is `not-catalogued` and the reason is `not-in-this-snapshot`. The response includes price, supply and FX summaries walked to their observation rows, staleness, source verdict, a divergent-definitions block, netted representations with `netting_status` and `netting_reason` (null when the row records none), and FDV under its own key. |
 | `GET /api/v1/assets/{id}/capitalization/history` | One point per snapshot time, oldest first, each with rank, rank status, and cap value or reason. Each point uses the latest revision public at `?known_at=` (default: now). Pages use `?limit=` (default 100, max 500) and `links.next`. The cursor carries the known-at time, so a snapshot or restatement published mid-walk neither appears in the walk nor shifts its pages. |
 
 Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombstoned` / `pending`), `tie` (another ranked row has the same published value; the #165 tie policy still gives distinct ranks, broken by subject id), `previous_rank`, `reason`, `circulating_market_cap {value, unit, reason, cap_status}` and the input observation ids. Display fields (#217): `ticker`, `display_name` and `class` (the primary class label), each `null` with an entry in `null_reasons`: `not-recorded`, `licence`, or `not-available` when the registry tables are absent. They name the subject for a reader; they are not identifiers and are not part of the snapshot's hashed rows.
@@ -127,6 +127,58 @@ Row fields: `rank`, `rank_status` (`ranked` / `withheld` / `excluded` / `tombsto
 
 Row `inputs` convention, written by the snapshot's caller: `{ price_obs_id, supply_obs_id, fx_obs_id?, source_verdict?, netted?: [...], licence?: {price?, supply?, fx?} }`. Each ranking row in a response also gives, for every cited observation, `price_source_id`, `price_observed_at`, `supply_source_id`, `supply_observed_at`, `fx_source_id` and `fx_observed_at` (#166). They are read from the cited observation rows (one query per observation table per page) and are `null` when nothing is cited. `test/read-api-v1-caps.mjs` walks each ranked row's ids to the stored observations and checks the subject, source and time.
 
+## Peers and comparison (#219)
+
+Module `worker/handlers/v1/compare.js`, `handleV1Compare(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-compare.mjs`.
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/assets/{id}/peers` | The asset's peer group with its published definition, the peers in it, and every other asset of the same published ranking in `others`. That is the ranking the asset is in, named in `ranking_cohort`, or `fungible` if it is in none. |
+| `GET /api/v1/compare?ids=` | Two to four assets side by side, with a `comparability` verdict. |
+
+Both take `?as_of=`.
+
+- **Peer group:** the same primary class and the same sub-class of the published vocabulary (`worker/lib/classification.js`), at the date asked for. An asset with no recorded class, no sub-class where its class has them, or more than one, has `status: "no_peer_group"` and a `reason`. Disputed labels do not count.
+- **Peers:** `peers` and `others` hold only assets of the published ranking. Each rating is the one the asset's own evidence read gives for that date. `members_not_ranked` counts the rest of the group. If ratings cannot be read, `rating_summary` is `null`, `ratings_status` is `unavailable` and the envelope status is `partial`. The status is also `partial` when there is no ranking or it exceeds 500 rows.
+- **Compared values** come from the directory, capitalization and evidence reads of each asset, called in-process, so they equal that asset's own answers and follow the same licence rules.
+- **Subjects:** `status` is `ok`, `not_found` or `tombstoned`. A repeated identifier counts once. Identifiers past the fourth are named in `trimmed`; more than 20 is a 400. An unrated asset has a `rating` with `status: "not_published"` and a null value.
+- **`comparability.checks`:** `subject_type` (all must be assets), `peer_group`, `model_version` and `as_of_spread` (rating dates at most 24 hours apart). `comparable` is true only if all four pass. A check that cannot be made, for example because an asset has no rating, has failed. With fewer than two assets to show, `checks` is empty and `comparable` is false. The answer never names a better asset.
+- **Failure:** if any underlying read fails, the comparison answers 503. It never gives a verdict on part of the assets.
+
+## Asset timeline (#218)
+
+Module `worker/handlers/v1/timeline.js`, `handleV1Timeline(request, env, opts)`. It returns `null` for any other path. Read only. Tests: `test/v1-timeline.mjs`.
+
+`GET /api/v1/assets/{id}/timeline?types=&from=&to=&limit=&cursor=` answers `events[]`, newest first, and `coverage { from, to, gaps[] }`. `limit` is 1 to 200, default 100. Later pages stay at the time the first page was read.
+
+| `type` | Read from |
+|---|---|
+| `rating_published`, `band_changed`, `rating_withheld` | Each published risk snapshot that holds the asset (#179) |
+| `model_version_changed` | Two snapshots in a row under different model versions |
+| `coverage_lost`, `coverage_restored` | Published snapshots of the same cohort without the asset. The same interval is in `coverage.gaps`; `to` is `null` while it lasts. |
+| `correction` | An accepted registry correction (#158), a reissued rating, or the current rating set back to an earlier snapshot. `amends` names the earlier event where there is one. |
+| `override_applied`, `override_expired` | Audited review measures (#184) |
+| `identifier_event` | Registry operations on the asset (#157) |
+
+- **`attribution`** is `{ model_change, input_change, coverage_change }` or `null`. It comes from the attribution stored at publication. Between two ratings of one model version, the publication's own data rule is applied to the two stored items. If neither gives a cause, it is `null` and the summary says the cause was not recorded.
+- **No score:** a summary names the band, never the number, so the history of a withheld asset holds no overall figure.
+- **Not served:** a reviewer's free text, role or approval reference. New evidence is not an event of its own; `evidence_ids` and the evidence route give it for each snapshot.
+- **Failure:** if any record cannot be read, or a stored rating does not match its hash, the answer is a 503, never a shorter history.
+
+## Methodology changes (#220)
+
+Module `worker/handlers/v1/methodology-changes.js`. Read only. Tests: `test/v1-methodology-changes.mjs`.
+
+`GET /api/v1/methodology/changes?since=&type=&model=&limit=&cursor=` answers `entries[]`, newest first: `{ id, at, date, type, title, summary, effect, model_versions, cohorts, transition_id, asset_ids, snapshot_id, url }`. `model` is a family or one version. `limit` is 1 to 200, default 100.
+
+| `type` | Read from |
+|---|---|
+| `model` | A version put into use, with its change note (#176, #185), or withdrawn by a rollback |
+| `correction` | A reissued rating snapshot (#179). `asset_ids` names up to 50 assets whose overall rating changed. |
+| `data-source`, `coverage`, `policy` | Nothing records these yet, so the list is empty. `types_recorded` names the types that are recorded. |
+
+An entry exists only where a record does. A version put into use without a change note says that none was recorded. `test/v1-methodology-changes.mjs` checks that every model version behind a published snapshot has an entry dated on or before that snapshot.
+
 ## Asset evidence (#222)
 
 Module `worker/handlers/v1/evidence.js`, `handleV1Evidence(request, env, opts{now, register, licenceRegister})`. It returns `null` for any other path. Tests: `test/v1-evidence.mjs`.
@@ -162,6 +214,7 @@ The envelope `status` is `partial` when the item is `partially_assessed` (assess
 - **Not found.** An identifier in no published snapshot is 404 with `reason: "unknown_subject"` and `hint { resolver, candidates }`: `/api/v1/assets/{id}` for a canonical id, `/api/v1/resolve?ticker=` otherwise, and up to five published subjects sharing the first three characters. A subject in no cohort's current snapshot is 404 `no_current_snapshot` with its past snapshots.
 - **Export.** `?format=json|csv` returns `research-export.js` `toJSON`/`toCSV` of `build(data, register)`: byte-identical to what the page builds from the same body, formula-safe CSV cells, `snapshot_id` and `model_version` on every CSV row, `content-disposition: attachment` named by asset and snapshot.
 - **Caching.** `public, max-age=300`. The ETag is `"<snapshot_id>.<digest>"` (JSON) or `"<snapshot_id>.<format>.<digest>"` (files); the digest covers markers that can appear later (superseded, override state). `If-None-Match` gives 304. 404s are cached 60 s; 503s are `no-store`.
+- **Withdrawn model (#754).** When the current rating came from a rolled-back model version, a read without `snapshot` or `as_of` is 404 `not_found` with `reason: "model_withdrawn"` and the snapshot to read instead, `no-store`. A read that names the snapshot or an as-of still answers, marked `model_withdrawn` (in the JSON and CSV exports too), but is `no-store` and never a 304.
 - **Errors.** `invalid_id`, `invalid_parameter` (format, snapshot, both `snapshot` and `as_of`), `invalid_as_of`: 400. `not_found`: 404. `method_not_allowed`: 405. `registry_unavailable` (no database, unreadable snapshots, failed integrity check): 503.
 - **Registration.** Declared in `V1_ROUTES` and dispatched by `handleV1`. The contract-index row and the `test/run.mjs` line are requested from session 03 on #200.
 
@@ -205,12 +258,12 @@ Module `worker/handlers/snapshots.js`, `handleSnapshots(request, env, opts{evalu
 
 | Route | Returns |
 |---|---|
-| `GET /api/v1/snapshots/latest?cohort=…` | The cohort's current snapshot (`current`, `current_but_aged`) or 404 `no_snapshot_yet`; 400 `cohort_required` |
+| `GET /api/v1/snapshots/latest?cohort=…` | The cohort's current snapshot (`current`, `current_but_aged`, or `withdrawn` when every model version in it was rolled back; `withdrawn_versions` names them) or 404 `no_snapshot_yet`; 400 `cohort_required` |
 | `GET /api/v1/snapshots/{id}` | The snapshot and its items as published, with the superseded marker; 404 `unknown_id` |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item; 404 `unknown_id`, `item_withheld`, `subject_not_in_cohort` |
-| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The recomputed chain with `equal`, the published hashes and `hash_equal`; 503 `evaluator_unavailable` |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The recomputed chain with `equal`, the published hashes and `hash_equal`; `superseded` and `model_withdrawn` as on the item, and `no-store` when withdrawn; 503 `evaluator_unavailable` |
 
-A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
+A malformed id is 400 `invalid_snapshot_id`; a stored snapshot that fails the read integrity checks is 500 `integrity_error`, `no-store`. When the database or the record of withdrawn model versions cannot be read, every snapshot read is 503 `snapshots_unavailable`, `no-store` (#754). The full contract is [`docs/models/snapshots.md`](../models/snapshots.md).
 
 **Body shape.** These routes keep the handler's own body (`{ snapshot, ... }`, `{ status }` or `{ error }`), not the envelope above. Whether they move to the envelope is session 03's ruling and is not made here. Until then `assets/js/api-client.js` lists the routes but does not interpret them as envelope payloads: their errors are plain HTTP errors with no typed code, and a 2xx body is a `schema` error (`test/api-client.mjs`).
 

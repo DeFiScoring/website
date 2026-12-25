@@ -55,6 +55,8 @@ async function fire(env, cron) {
     check(`${cron}: one job_run log line per job with its run id`,
       JSON.stringify(lines.map((l) => l.job).sort()) === JSON.stringify([...jobs].sort()) && lines.every((l) => l.run_id != null && l.duration_ms >= 0), lines);
   }
+  const samples = (await env.HEALTH_DB.prepare("SELECT partition_key, cursor FROM job_checkpoints WHERE job = 'queue-samples'").all()).results;
+  check("each scheduled job stores one queue sample for the weekly baseline", new Set(samples.map((x) => x.partition_key.split("|")[0])).size === 5 && samples.every((x) => JSON.parse(x.cursor).samples === 1), samples);
   const all = await runs(env);
   check("healthy runs record ok/skipped outcomes (no feed configured = skipped, not failed)",
     all.every((r) => ["ok", "skipped"].includes(r.outcome)) && all.find((r) => r.job === "sanctions-refresh").outcome === "skipped",
@@ -135,6 +137,15 @@ async function fire(env, cron) {
   const left = (await runs(env)).filter((r) => r.job === "rescore");
   check("the daily prune drops old job_runs but keeps the job's latest success",
     left.length === 1 && left[0].outcome === "ok", left);
+}
+
+/* ---------- #148: the log line carries the queue lag ---------- */
+{
+  const env = freshEnv(), now = Date.now(), wallet = "0x" + "b1".padStart(40, "0");
+  await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1',?,?,?)").bind(wallet, now, now).run();
+  await env.HEALTH_DB.prepare("INSERT INTO watched_wallets (id,user_id,wallet,created_at) VALUES ('w1','u1',?,?)").bind(wallet, now).run();
+  const lines = [...await fire(env, "*/15 * * * *"), ...await fire(env, "*/30 * * * *")];
+  check("#148 every recorded run logs its queue depth as a number", lines.length >= 2 && lines.every((l) => l.run_id !== null && Number.isInteger(l.depth)), lines);
 }
 
 /* ---------- rollback: with the job-state tables dropped, every cron still runs (#142) ---------- */
