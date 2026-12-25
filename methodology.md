@@ -419,9 +419,9 @@ Each rating also states its own **model confidence** (low, medium or high) and i
 
 ### 7.1 Ranking and ties {#ranking}
 
-Assets are ranked by circulating capitalization within one cohort, such as fungible tokens or NFT collections. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
+Assets are ranked within one cohort. Fungible tokens are ranked by circulating capitalization. Real-world assets have their own list, ordered by value at the issuer's net asset value, and NFT collections have theirs, ordered by an indicative value (floor price × eligible supply). Neither of those is a market capitalization. A stablecoin that also represents a real-world asset is ranked once, with the fungible tokens. Rank measures size, not quality or safety: rank 1 is the largest asset in its cohort, not the least risky one. There is no rank across cohorts.
 
-Equal capitalization shares a rank, and the next rank is skipped: 1, 2, 2, 4. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
+Every ranked asset has its own rank. Assets with equal capitalization are ordered by asset ID, ascending, so four assets of which two are equal are ranked 1, 2, 3, 4. The order between equal assets says nothing about size. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
 
 Circulating capitalization is circulating supply × observed price × the FX rate to USD when the price is quoted in another currency. It is computed in exact decimal arithmetic, with no floating point: supply, price and rate are multiplied without rounding. The result is rounded **once**, at the end, using **half-even** rounding, to **6 decimal places** of USD. Ranks compare those published values. A missing FX rate leaves the asset unranked with the reason `missing-fx`; a rate of 1 is never assumed. A stablecoin is valued at its observed price, not at par, so a depeg moves its rank. The full rules, including the internal scale, are in the capitalization data contract (`docs/data-contracts/capitalization.md`, section “Internal representation and rounding”), which states the same mode and precision.
 
@@ -451,6 +451,8 @@ Anyone can report an error in the asset directory or in capitalization data unde
 ### 7.7 Capitalization arithmetic {#cap-arithmetic}
 
 Capitalization is circulating supply × observed market price (× an FX rate when the price is not in US dollars), computed exactly in decimal fixed point, with no floating-point step. The result is rounded once, at the end, to 6 decimal places of a US dollar, using half-even rounding. A value below one millionth of a dollar is shown as 0.000000 but keeps its exact value, so it is never treated as a zero. A missing input, a zero price or a missing FX rate produces a stated reason, never a number; there is no assumed 1:1 exchange rate and no assumed peg.
+
+[How capitalization is ranked](/methodology/capitalization/) says which prices and supplies are used, when no figure is shown, and which assets are ranked first.
 
 ### 7.8 Counting each asset once {#counting-once}
 

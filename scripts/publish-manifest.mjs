@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // The publish allowlist shared by both static builds (#555): the Pages build
 // (scripts/build-site.mjs → dist/, target "pages") and the Worker's assets
-// build (Jekyll → _site/, checked by `scripts/release-assets.mjs
-// check-publish`, target "worker"). One manifest, scripts/publish-manifest.json;
-// the reviewed differences between the two builds are its `only_pages` /
-// `only_worker` lists, and scripts/parity.mjs allows exactly those.
+// build (scripts/build-site.mjs --target worker → _site/, checked by
+// `scripts/release-assets.mjs check-publish`). One manifest,
+// scripts/publish-manifest.json; the reviewed differences between the two
+// targets are its `only_pages` / `only_worker` lists. (Jekyll, which used to
+// build _site/, was retired in #79.)
 //
 //   node scripts/publish-manifest.mjs --dir dist --target pages [--out files.json]
 //       refuses (exit 1) a tree with anything outside the manifest; otherwise

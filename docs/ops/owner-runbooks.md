@@ -5,8 +5,8 @@ runbooks has been run.** No migration was applied, no setting, variable or
 secret was changed, and no Cloudflare resource was created. The designated
 owner runs every step marked "owner".
 
-These four runbooks turn the open owner items from session S03's hand-offs into
-exact commands:
+These runbooks turn open owner items into exact steps. A to D come from session
+S03's hand-offs; E was added on 2026-12-24:
 
 | # | Runbook | Issues | Source of the item |
 |---|---|---|---|
@@ -14,6 +14,7 @@ exact commands:
 | B | [Protect `main` with `CI verdict` as the one required check](runbook-branch-protection.md) | DeFiScoring/website#549, DeFiScoring/website#78, DeFiScoring/website#572 | `docs/branch-policy.json`; S29 hand-off on DeFiScoring/website#549 |
 | C | [Set `D1_SCHEMA_READY_THROUGH`, then turn on `--require`](runbook-schema-gate.md) | DeFiScoring/website#550, DeFiScoring/website#82 | `docs/handoffs/2026-12-15/integration-sweep-S03.md` §5; `docs/release-publisher.md` §7 |
 | D | [Create the staging resources](runbook-staging-resources.md) | DeFiScoring/website#80 | `test/preview-isolation.mjs` `KNOWN_GAPS`; `docs/handoffs/2026-12-16/backlog-reconciliation-S03.md` |
+| E | [Start the hourly production check from outside GitHub](runbook-hourly-attestation.md) | DeFiScoring/website#573, DeFiScoring/website#133, DeFiScoring/website#548 | Owner decision of 2026-12-24 on DeFiScoring/website#573 |
 
 ## Order
 
@@ -27,6 +28,7 @@ exact commands:
 4. **D** at any time. It creates new resources only and touches nothing in
    production. The `env.staging` block is a later repository PR that needs
    the ids D produces.
+5. **E** at any time after its pull request is on `main`.
 
 ## Rules for every runbook
 

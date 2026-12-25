@@ -11,7 +11,7 @@
   "deployments": [
    {
     "deployment_id": "dep_z0m0rjcae9tfq1yy11x65esn73",
-    "natural_key": "eip155:990001/erc20:0x9067ae5c537421f78377e92e532580501f220c63",
+    "natural_key": "eip155:990001/erc20:0x1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b",
     "chain": "Demo chain 990001"
    }
   ],
@@ -27,7 +27,7 @@
    "as_of": "2026-12-01T00:00:00Z",
    "model_version": "asset-2026.12-demo",
    "aggregation": "weighted_mean",
-   "rank": 10,
+   "rank": 11,
    "rank_status": "tied",
    "rank_reason": null,
    "cap_usd": "5300000000",
@@ -213,7 +213,7 @@
    "as_of": "2026-11-24T00:00:00Z",
    "model_version": "asset-2026.11-demo",
    "aggregation": "weighted_mean",
-   "rank": 10,
+   "rank": 11,
    "rank_status": "tied",
    "rank_reason": null,
    "cap_usd": "5141000000",

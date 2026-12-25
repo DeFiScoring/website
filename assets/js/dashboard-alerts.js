@@ -35,6 +35,7 @@
     quiet_period: "held for your quiet hours", rate_limited: "channel rate limit reached", no_verified_channel: "no verified channel",
     send_error: "send failed, will retry", max_attempts: "gave up after the last retry",
     outcome_unknown: "delivery could not be confirmed; not resent automatically", already_delivered: "already delivered",
+    confirmed_delivered: "confirmed by our support team", confirmed_not_delivered: "did not arrive",
     digest: "sent in a digest", digest_overflow: "counted in a digest summary (the digest was capped)", grouped: "sent with related alerts",
   };
   var TONE_COLOR = { success: "var(--defi-good)", error: "var(--defi-bad)", warning: "var(--defi-warn)", pending: "var(--defi-warn)", muted: "var(--defi-muted, #8a8f98)" };

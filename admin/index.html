@@ -105,6 +105,7 @@ sitemap: false
             <option value="sent">sent</option>
             <option value="failed">failed</option>
             <option value="queued">queued</option>
+            <option value="sending">sending or not confirmed</option>
             <option value="suppressed">suppressed</option>
           </select>
           <button class="ds-admin__btn" id="alerts-refresh">Refresh</button>
@@ -215,6 +216,7 @@ sitemap: false
   <div class="ds-admin__toast" id="admin-toast" hidden></div>
 
   <script src="{{ '/assets/js/data-table.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
+  <script src="{{ '/assets/js/admin-step-up.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/admin.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
 </body>
 </html>

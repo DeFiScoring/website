@@ -18,7 +18,7 @@ historyPayload(db, { families: [{ family_id, class_label }], cohorts: [{ cohort_
                      static_periods, reportFor, as_of })
 ```
 
-- **Read-only.** The builder reads `model_versions`, `model_transitions`, `model_promotions`, `risk_snapshots`, `risk_snapshot_items`, and the proposed `risk_snapshot_revision_kinds` and `model_version_reviews` tables when they exist. It never writes.
+- **Read-only.** The builder reads `model_versions`, `model_transitions`, `model_promotions`, `risk_snapshots`, `risk_snapshot_items`, and the `risk_snapshot_revision_kinds` (0050) and `model_version_reviews` (0045) tables when they exist. It never writes.
 - **`static_periods`:** periods that are not in the registry. Today these are the wallet history, produced at build time by S10's `walletHistoryFromMethodology(methodology.md, SCORE_MODEL_VERSION)`. The worker cannot read `methodology.md`, so the page build passes them in. They stay undated (`effective_date_status: "not_recorded"`) and lossless.
 - **`reportFor(version_id)`:** returns S09's validation report record (`{ data_range, event_count, model_version, report_hash, status, metric? }`) or null. Nothing is linked unless that lookup returns a record. An `insufficient` report is passed through unchanged, and the renderer shows "Insufficient …, counts only". With no report, the page shows "No validation report yet".
 - **`as_of`:** the time the payload describes. Review states use it.
@@ -67,14 +67,12 @@ Served by `worker/handlers/v1/history.js` in the shared `/api/v1` envelope. `dat
 
 ## Revision reasons
 
-A revision's reason code is recorded with `recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id?, actor_role, at })` in the proposed append-only table `risk_snapshot_revision_kinds` (`test/fixtures/model-history/proposed-revision-kinds.sql`; migration slot requested).
+`publishRevision` requires a reason code, `revision: { revision_kind, actor_role, rolled_back_version_id? }`, and stores it in the same batch as the revision. Without one it refuses with `revision_kind_required` and publishes nothing. For a revision published before that rule, `recordRevisionKind(db, { snapshot_id, revision_kind, rolled_back_version_id?, actor_role, at })` records the code later. Both write to the append-only table `risk_snapshot_revision_kinds` (`migrations/0050_revision_kinds.sql`).
 
 - **Codes:** `data_correction`, `source_restatement` and `model_rollback`, which are S10's `REVISION_REASONS`.
 - **Rollback:** a `model_rollback` must name a version in the `rolled_back` state.
 - **Snapshots unchanged:** `risk_snapshots` stays immutable, and no snapshot hash changes.
 - **No kind recorded:** the record shows `reason: null` and `reason_status: "not_recorded"`, and S10's `checkRevisions` reports `bad_reason`. A code is never inferred from the free-text `revision_reason`.
-
-**Still open:** S05's `publishRevision` does not yet require a kind. The kind is recorded beside the revision, as a second step.
 
 ## Coverage mapping (S05 → S10, unchanged; confirmation requested from S10/S11)
 

@@ -27,6 +27,7 @@
 
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
+  var AGGREGATION = { weighted_mean: "weighted mean", worst_of: "worst of" };
   var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review" };
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
@@ -40,7 +41,7 @@
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published",
   };
-  var EV_TYPE = { market_feed: "Market feed", chain_read: "Chain read", issuer_filing: "Issuer filing", marketplace: "Marketplace", reviewer_note: "Reviewer note" };
+  var EV_TYPE = { market_feed: "Market feed", chain_read: "Chain read", issuer_filing: "Issuer filing", marketplace: "Marketplace", reviewer_note: "Reviewer note", indexer: "Indexer", curated_research: "Curated research" };
   var TL_TYPE = {
     rating_published: "Rating published", rating_withheld: "Rating withheld", band_changed: "Band change",
     model_version_changed: "Model version change", evidence_added: "New evidence", coverage_lost: "Coverage lost",
@@ -63,7 +64,7 @@
     var u = function (n, s) { return +n + " " + s + (+n === 1 ? "" : "s"); };
     return [m[1] && u(m[1], "day"), m[2] && u(m[2], "hour")].filter(Boolean).join(" ");
   }
-  var HORIZON = { P30D: "30 days", P7D: "7 days", P90D: "90 days", point_in_time: "point in time" };
+  function horizon(h) { return h === "point_in_time" ? "point in time" : span(h); }
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -75,7 +76,11 @@
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
     return int + out + (parts[1] ? "." + parts[1] : "");
   }
-  function pct(frac) { var n = Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  function pct(frac) { var n = frac == null || frac === "" ? NaN : Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
+  // Rest of a tag showing an id. A 64-character observation id wraps to one
+  // letter a line in a narrow cell; its full form is the title, the row id and
+  // the download.
+  function idText(id) { return id.length > 40 ? ' title="' + esc(id) + '">' + esc(id.slice(0, 8) + "…" + id.slice(-4)) : ">" + esc(id); }
   function qs() { return new URLSearchParams(location.search); }
   function selfHref(changes) {
     var p = qs();
@@ -101,7 +106,7 @@
     var item = function (k, v) { rows.push("<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"); };
     item("Identifier", '<span class="rs-id">' + esc(a.asset_id) + "</span>");
     item("Subject type", esc(a.subject_type || "asset"));
-    item("Classes", esc((a.classes || []).join(", ")));
+    item("Classes", esc((a.classes || []).join(", ") || "Not recorded"));
     if (a.deployments && a.deployments.length) {
       item("Deployments", a.deployments.map(function (d) { return esc(d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
     }
@@ -111,11 +116,12 @@
         '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
     });
     if (snap) {
-      item("Rank by capitalization", snap.rank == null
+      var other = snap.measure; // NFT collections (#172) and real-world assets (#171) are not ordered by capitalization
+      item(other ? "Rank by " + esc(other.noun) : "Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
-        : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.as_of) + "</span>");
-      item("Circulating cap (USD)", snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
-        : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : ""));
+        : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
+      item(other ? esc(other.label) : "Circulating cap (USD)", (other ? '<span class="rs-sub" data-indicative>' + esc(other.note) + "</span>" : "") + (snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
+        : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : "")));
     }
     var tomb = a.lifecycle && a.lifecycle.status === "tombstoned";
     return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>" + (tomb ? "" : (window.DefiWatch ? window.DefiWatch.html({ asset_id: a.asset_id, name: a.name }) : ""));
@@ -130,12 +136,18 @@
   }
   function rating(snap, ans) {
     var g = snap.rating;
+    // The asset is recorded but has no readable rating: say which, cite nothing.
+    if (g.status === "not_published" || g.status === "unreadable") {
+      return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' +
+        S.block(g.status === "unreadable" ? "unavailable" : "empty", { title: "Rating", detail: g.status === "unreadable" ? undefined : g.message,
+          missing: g.status === "unreadable" ? g.message : undefined, rely: "The registry and capitalization figures on this page do not depend on it." }) + "</section>";
+    }
     var permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(ans.asset.asset_id) + "&as_of=" + day(snap.as_of);
     var meta = '<dl class="ra-rating__meta">' +
       "<div><dt>Subject</dt><dd>asset</dd></div>" +
       "<div><dt>Direction</dt><dd>Higher severity means more risk</dd></div>" +
-      "<div><dt>Horizon</dt><dd>" + esc(HORIZON[g.horizon] || g.horizon) + "</dd></div>" +
-      "<div><dt>Confidence</dt><dd>" + esc(g.confidence) + "</dd></div>" +
+      "<div><dt>Horizon</dt><dd>" + esc(horizon(g.horizon)) + "</dd></div>" +
+      "<div><dt>Confidence</dt><dd>" + esc(g.confidence || "Not recorded") + "</dd></div>" +
       "<div><dt>Coverage</dt><dd>" + esc(pct(g.coverage) || "n/a") + " of required inputs</dd></div>" +
       // Kept when the score is withheld: the method still applies to this asset.
       '<div><dt>Model</dt><dd><span class="rs-id">' + esc(snap.model_version) + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a></dd></div>' +
@@ -174,6 +186,10 @@
         ? "The largest driver is <strong>" + esc(tops[0].label) + "</strong>: " + esc(tops[0].contribution) + " of " + esc(g.value) + " severity points, from " + because(tops[0]) + "."
         : "The largest drivers, equal at " + esc(tops[0].contribution) + " of " + esc(g.value) + " severity points each, are " +
           tops.map(function (d) { return "<strong>" + esc(d.label) + "</strong> (" + because(d) + ")"; }).join(" and ") + ".") + "</p>");
+    } else if (g.value != null && snap.aggregation === "worst_of") {
+      // Named by matching the published severities; nothing is computed.
+      var setBy = dims.filter(function (d) { return S.isUsable(stateOf(d)) && d.severity != null && Number(d.severity) === Number(g.value); });
+      h.push('<p class="ra-lead" data-lead>The worst dimension sets this rating' + (setBy.length ? ": " + setBy.map(function (d) { return "<strong>" + esc(d.label) + "</strong>"; }).join(" and ") + ", at " + esc(g.value) : "") + ".</p>");
     } else if (g.status === "partially_assessed") {
       h.push('<p class="ra-lead">Some dimensions are assessed, but no overall rating is published until every required dimension is.</p>');
     } else {
@@ -185,7 +201,7 @@
     dimsSpec = {
       id: "ra-dims-table", className: "rs-table ra-table", complete: true,
       caption: { title: "Dimensions of the " + snap.model_version + " model as of " + day(snap.as_of) +
-        ". Aggregation: " + (snap.aggregation === "weighted_mean" ? "weighted mean" : snap.aggregation) + "; contribution = weight × severity, in severity points." },
+        ". Aggregation: " + (AGGREGATION[snap.aggregation] || snap.aggregation || "not recorded") + (snap.aggregation === "worst_of" ? "; the worst dimension sets the rating, so there are no weights." : "; contribution = weight × severity, in severity points.") },
       rows: dims,
       rowAttrs: function (d) { return { "data-dim": d.key }; },
       columns: [
@@ -197,20 +213,21 @@
           status: function (d) { var st = stateOf(d); return !S.isUsable(st) || d.severity == null ? { state: st || "insufficient", text: "No value" } : null; } },
         // Weight and contribution are published decimal strings ("0.2", "10.0"),
         // shown exactly as published; the sort reads them as numbers.
-        { key: "weight", label: "Weight", className: "num", sort: "number", sortFirst: "descending", cell: function (d) { return esc(d.weight); } },
+        { key: "weight", label: "Weight", className: "num", sort: "number", sortFirst: "descending", cell: function (d) { return d.weight == null ? "n/a" : esc(d.weight); } },
         { key: "contribution", label: "Contribution (points)", className: "num", sort: "number", sortFirst: "descending", attrs: { "data-contribution": "" },
           value: function (d) { return !S.isUsable(stateOf(d)) ? null : d.contribution; },
           cell: function (d) {
             var st = stateOf(d);
-            return !S.isUsable(st) || d.contribution == null ? (g.value == null ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution); } },
+            return !S.isUsable(st) || d.contribution == null ? (g.value == null || snap.aggregation === "worst_of" ? "n/a" : S.badge(st || "insufficient", { text: "None" })) : esc(d.contribution); } },
         { key: "input", label: "Input", cell: function (d) {
-          var f = d.features[0] || {};
           var disagree = d.disagreement ? '<span class="rs-reason" data-disagreement>' + S.badge("partial", { text: "Sources disagree" }) + " " +
             esc(d.disagreement.sources.map(function (x) { return x.source + ": " + fmtValueText(x.value, x.unit); }).join(" vs ")) + ". " + esc(d.disagreement.rule) + "</span>" : "";
-          return esc(f.label) + ": " + (f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
-            '<span class="rs-sub">' + esc(f.source) + " · window " + esc(span(f.window)) + " · observed " + when(f.observed_at) + "</span>" + disagree; } },
+          // Every input behind the dimension, not only the first.
+          var one = function (f) { return esc(f.label) + ": " + (f.withheld_under_licence ? S.badge("withheld", { text: "Not shown" }) : f.value == null ? S.badge(stateOf(f) || "insufficient", { text: "No value" }) : fmtValue(f.value, f.unit) + (stateOf(f) ? " " + S.badge(stateOf(f)) : "")) +
+            '<span class="rs-sub">' + esc(f.source) + (f.window ? " · window " + esc(span(f.window)) : "") + (f.observed_at ? " · observed " + when(f.observed_at) : "") + "</span>"; };
+          return (d.features.length > 1 ? '<ul class="ra-inputs">' + d.features.map(function (f) { return "<li data-input>" + one(f) + "</li>"; }).join("") + "</ul>" : one(d.features[0] || {})) + disagree; } },
         { key: "evidence", label: "Evidence", cell: function (d) {
-          return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id">' + esc(id) + "</a>"; }).join("<br>")
+          return d.evidence_ids.length ? d.evidence_ids.map(function (id) { return '<a href="#' + esc(id) + '" class="rs-id"' + idText(id) + "</a>"; }).join("<br>")
             : S.badge(stateOf(d) || "insufficient", { text: "No evidence" }); } },
       ],
     };
@@ -235,13 +252,13 @@
       rows: items,
       rowAttrs: function (e) { return { id: e.id, tabindex: "-1" }; },
       columns: [
-        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id">' + esc(e.id) + "</span>"; } },
+        { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id"' + idText(e.id) + "</span>"; } },
         { key: "type", label: "Type", cell: function (e) { return esc(EV_TYPE[e.type] || e.type); } },
-        { key: "source", label: "Source", cell: function (e) { return esc(e.source) + ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>'; } },
+        { key: "source", label: "Source", cell: function (e) { return esc(e.source) + (e.doc_url ? ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>' : ""); } },
         { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
         { key: "ingested_at", label: "Ingested", cell: function (e) { return when(e.ingested_at); } },
         { key: "status", label: "Status", cell: function (e) {
-          return (stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
+          return (e.withheld_under_licence ? S.badge("withheld", { text: "Not shown" }) : stateOf(e) ? S.badge(stateOf(e)) : "Observed") + (e.role === "counterevidence" ? " " + S.badge("partial", { text: "Counterevidence" }) : ""); } },
       ],
     }));
     h.push("</section>");
@@ -261,6 +278,11 @@
     var events = (tl && tl.events) || [];
     var gaps = (tl && tl.coverage && tl.coverage.gaps) || [];
     var h = ['<section aria-labelledby="ra-tl-h"><h2 id="ra-tl-h">Timeline</h2>'];
+    if (tl && tl.unavailable) {
+      h.push(S.block("unavailable", { title: "Timeline", detail: tl.unavailable,
+        rely: "The snapshot above is complete without it." }));
+      if (!events.length) return h.join("") + "</section>";
+    }
     if (!events.length && !gaps.length) {
       h.push(S.block("empty", { title: "Timeline", detail: "Nothing has been recorded for this asset yet." }));
       return h.join("") + "</section>";
@@ -274,10 +296,11 @@
     // Published order: events come time-ordered from the source; gaps are
     // placed at their start so the interval reads in sequence.
     items.sort(function (x, y) { return x.at < y.at ? -1 : x.at > y.at ? 1 : 0; });
+    if (tl.older) h.push('<p class="rs-sub">Only the latest ' + events.length + " events are shown.</p>");
     h.push('<ol class="ra-tl" aria-label="Events, oldest first">');
     items.forEach(function (it) {
       if (it.gap) {
-        h.push('<li class="ra-tl__gap" data-gap>' + S.badge("unavailable", { text: "Coverage gap" }) + " " + when(it.gap.from) + " to " + when(it.gap.to) +
+        h.push('<li class="ra-tl__gap" data-gap>' + S.badge("unavailable", { text: "Coverage gap" }) + " " + when(it.gap.from) + " to " + (it.gap.to ? when(it.gap.to) : "now") +
           '<span class="rs-sub">' + esc(it.gap.reason) + ". Nothing was observed in this interval; it is not a flat line.</span></li>");
         return;
       }
@@ -310,7 +333,7 @@
     var h = ['<section aria-labelledby="ra-peers-h" data-section="peers"><h2 id="ra-peers-h">Peers</h2>'];
     var pr = await SRC.peers(a.asset_id, asOf);
     if (!pr.ok) {
-      h.push(S.block("unavailable", { title: "Peers", missing: pr.message, rely: "The rest of this page does not depend on it." }));
+      h.push(S.block("unavailable", { title: "Peers", detail: pr.unserved ? pr.message : undefined, missing: pr.unserved ? undefined : pr.message, rely: "The rest of this page does not depend on it." }));
     } else if (pr.status === "no_peer_group") {
       h.push(S.block("empty", { title: "Peers", detail: "No peer group is published for this asset's class, so no peers are suggested. A comparison with any other asset will say it is across groups." }));
       h.push('<p><a href="' + compareHref([a.asset_id], asOf) + '" data-compare="self">Open the comparison page with ' + esc(a.name) + "</a></p>");
@@ -346,8 +369,12 @@
 
   async function symbolList(sym) {
     setTitle("Ticker " + sym);
-    var list = await SRC.bySymbol(sym);
-    var body = $("ra-body");
+    var body = $("ra-body"), list;
+    try { list = await SRC.bySymbol(sym); } catch (e) {
+      body.removeAttribute("aria-busy");
+      S.render(body, "unavailable", { title: "Ticker " + sym, missing: "The ticker could not be looked up.", rely: "This does not mean no asset carries it.", view: view, action: { label: "Try again", href: location.href } });
+      return;
+    }
     body.removeAttribute("aria-busy");
     if (!list.length) {
       S.render(body, "empty", { title: "Ticker " + sym, detail: "No asset in the dataset carries this ticker.", action: { label: "Search the index", href: "/research/?q=" + encodeURIComponent(sym) }, view: view });
@@ -381,7 +408,7 @@
     }
     last = ans;
     var a = ans.asset, snap = ans.snapshot;
-    setTitle(a.name + " (" + a.symbol + ")");
+    setTitle(a.name + (a.symbol && a.symbol !== a.name ? " (" + a.symbol + ")" : ""));
     var b = [];
     if (ans.demo) {
       b.push(S.block("demo", { title: "Asset detail", since: snap ? snap.as_of : null,
@@ -390,21 +417,25 @@
     if (a.lifecycle && a.lifecycle.status === "tombstoned") {
       b.push('<div class="rs-historical" data-banner="tombstoned"><strong>This identifier is retired.</strong> ' + esc(a.lifecycle.reason) + " on " + esc(a.lifecycle.date) + ". " +
         (a.lifecycle.successor_id ? 'Its successor is <a href="/research/asset/?id=' + esc(a.lifecycle.successor_id) + '">' + esc(a.lifecycle.successor_name || a.lifecycle.successor_id) + "</a>." : "") + "</div>");
+    } else if (snap && ans.currency_unknown) {
+      b.push('<div class="rs-historical" data-banner="unknown"><strong>Dated view.</strong> Whether a newer rating exists could not be checked. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     } else if (snap && !ans.latest) {
       b.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> in force on ' + esc(asOf) + ", published " + when(snap.as_of) +
-        '. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
+        (ans.superseded_by ? '. <span data-superseded>A newer rating, dated ' + when(ans.superseded_by.as_of) + ", has been published</span>" : "") + '. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     }
     $("ra-banners").innerHTML = b.join("");
     dimsSpec = null;
     var html = [asOfSelector(ans), header(a, snap, ans)];
     if (snap) {
-      html.push(rating(snap, ans), drivers(snap), evidence(snap));
+      var noRecord = snap.rating.status === "not_published" || snap.rating.status === "unreadable";
+      html.push(rating(snap, ans));
+      if (!noRecord) html.push(drivers(snap), evidence(snap));
       // Peers load on their own (#537): on a phone their requests took ~2.5 s
       // after the asset answer, and the whole page waited for them. The section
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (window.DefiResearchExport) html.push(window.DefiResearchExport.section(ans));
+      if (!noRecord) html.push(exportSection(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.removeAttribute("aria-busy");
@@ -427,6 +458,21 @@
     S.announce(view, a.name + " loaded" + (snap ? ", snapshot " + day(snap.as_of) : "") + ".");
   }
 
+  function exportSection(ans) {
+    var s = ans.snapshot;
+    return '<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
+      '<p class="ra-lead">The evidence behind snapshot <span class="rs-id">' + esc(s.snapshot_id) + "</span> (" + esc(String(s.as_of).slice(0, 10)) + ", model " + esc(s.model_version) + ")" +
+      " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
+      (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
+      (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
+      // Live: the API's own file, built by this module on the server with the licence register applied.
+      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
+        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
+      }).join(" ") + "</p></section>" :
+      '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
+  }
+
   view.addEventListener("change", function (e) {
     if (e.target && e.target.id === "ra-asof") {
       history.pushState(null, "", selfHref({ as_of: e.target.value }));
@@ -440,7 +486,14 @@
       S.announce(view, view.querySelectorAll(".ra-tl li[data-type]").length + " events shown.");
     }
   });
-  if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
+  // The export code loads on the first press (as on the index), so a page view does not carry it.
+  view.addEventListener("click", async function (e) {
+    var b = e.target.closest && e.target.closest("[data-export]");
+    if (!b) return;
+    var X = await SRC.exporter();
+    if (X) X.run(view, b.getAttribute("data-export"));
+    else S.announce(view, "Export failed: the export code did not load. Nothing was exported; press the button to try again.");
+  });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
   load().then(function () { SRC.focusHeading(); });
