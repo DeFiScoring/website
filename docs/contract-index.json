@@ -557,6 +557,22 @@
    "owner_issue": 230,
    "note": "claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first free after 0064; stored look-through runs (#230) and scenario runs (#231); additive",
    "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
+  },
+  {
+   "slot": "0067",
+   "file": "0067_append_only_replace_guards.sql",
+   "status": "main",
+   "owner_issue": 179,
+   "note": "claimed by DFS-20261223-S05R on #200 (issuecomment-8012415191); 0065, 0066, 0068 and 0069 belong to open pull requests; triggers only: INSERT OR REPLACE can no longer rewrite a stored evidence, model or snapshot row",
+   "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
+  },
+  {
+   "slot": "0078",
+   "file": "0078_role_name_guards.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
+   "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   }
  ],
  "tables": [
