@@ -578,10 +578,10 @@
     const generation = ++refreshGeneration;
     const wallet = window.DefiState.wallet;
     const empty = document.getElementById("defi-home-empty");
-    const grid = document.getElementById("defi-home-grid");
-    if (!wallet) { empty.style.display = ""; grid.style.display = "none"; return; }
+    const loaded = ["defi-home-score", "defi-home-grid"].map((id) => document.getElementById(id));
+    loaded.forEach((el) => { el.style.display = wallet ? "" : "none"; });
+    if (!wallet) { empty.style.display = ""; return; }
     empty.style.display = "none";
-    grid.style.display = "";
     if (sessionExpired()) { renderRefusal(401); return; }
 
     setNotice("home-status", "Loading on-chain data…");
@@ -676,7 +676,12 @@
       if (e.status === 403) { renderRefusal(403); return; }
       console.error(e);
       setNotice("home-status", "Unable to load on-chain data: " + e.message);
-      // Whatever did not get a figure says so; no card is left on its dash.
+      // Whatever did not get a figure says so; no card is left on its dash, and
+      // the score card does not go on saying that it is loading.
+      if (!document.getElementById("score-mini-circle").innerHTML) {
+        renderCredential({ scored: false, score: null, unavailable: true, factors: [], history: [],
+          explanation: "The score could not be loaded. Press Refresh to try again." });
+      }
       STAT_IDS.forEach((id) => {
         const el = document.getElementById(id);
         if (el && el.getAttribute("data-state") === "loading") statState(id, "unavailable");

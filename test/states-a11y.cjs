@@ -252,7 +252,7 @@ async function overview(browser, base, vp) {
       return {
         busy: window.__busy.slice(), busyNow: document.getElementById("home-stats") ? document.getElementById("home-stats").getAttribute("aria-busy") : "missing",
         cards: Object.fromEntries(ids.map((id) => [id, card(id)])),
-        grid: document.getElementById("defi-home-grid").innerText,
+        grid: ["defi-home-score", "defi-home-grid"].map((id) => document.getElementById(id).innerText).join("\n"),
         head: (document.getElementById("score-headline") || {}).textContent || "",
         band: (document.getElementById("stat-band") || {}).textContent || "",
         gaugeValue: (document.querySelector("#score-mini-circle .defi-cred__score") || {}).textContent || "",

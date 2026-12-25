@@ -653,7 +653,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     opacity: 1;
   }
 
-  /* Topbar: title on its own row, actions wrap cleanly below. */
+  /* Topbar: title on its own row, then the account controls in as few rows as
+     they need, then the two main actions. */
   .defi-topbar {
     padding: 14px 16px;
     gap: 12px;
@@ -663,13 +664,13 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   }
   .defi-topbar__title h1 { font-size: 18px; }
   .defi-topbar__title p  { font-size: 12px; }
-  .defi-topbar__actions {
-    width: 100%;
-    gap: 10px;
-    flex-direction: column;
-    align-items: stretch;
-    flex-wrap: nowrap;
-  }
+  .defi-topbar__actions { width: 100%; gap: 8px; }
+  .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
+  .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
+  /* Takes the rest of its row. The menu hangs from the right edge, so the menu
+     then stays on the screen whatever wraps before it. */
+  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
+  .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__gas {
     width: 100%;
     overflow-x: auto;
@@ -677,10 +678,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     scrollbar-width: none;
   }
   .defi-topbar__gas::-webkit-scrollbar { display: none; }
-  .defi-wallet-status {
-    align-self: flex-start;
-    flex: 0 0 auto;
-  }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
@@ -689,6 +686,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-topbar__buttons .defi-btn {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 44px;
     padding: 11px 12px;
     font-size: 13px;
     white-space: nowrap;

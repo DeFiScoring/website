@@ -428,7 +428,7 @@ function contrastOf(sel) {
     });
     // Signed in again without a reload (another tab, or Back to a kept page):
     // the page must drop "session ended" and reload, for this account only.
-    for (const [route, at] of [["/dashboard/", "#defi-home-grid"], ["/dashboard/score/", "#score-main"], ["/dashboard/portfolio/", "#port-main"], ["/dashboard/risk-profiler/", "#defi-main"]]) jobs.push(async () => {
+    for (const [route, at] of [["/dashboard/", "#defi-home-score, #defi-home-grid"], ["/dashboard/score/", "#score-main"], ["/dashboard/portfolio/", "#port-main"], ["/dashboard/risk-profiler/", "#defi-main"]]) jobs.push(async () => {
       let status = 200, who = ME.member, down = false;
       const reads = [];
       const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
@@ -439,7 +439,7 @@ function contrastOf(sel) {
         return answer(status)(u, r);
       } });
       await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
-      const text = () => page.locator(at).first().innerText();
+      const text = async () => (await page.locator(at).allInnerTexts()).join("\n");
       const show = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
       const back = () => page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
       const end = async () => {
