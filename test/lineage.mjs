@@ -99,6 +99,20 @@ async function setup() {
   check("(a″) an observation dated after computed_at is not used; the source's earlier one is", later.status === "observed" && later.value_text === "1" && later.age_seconds === 3600, later);
   const only = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: at, window_end: at, computed_at: at, required_sources: ["feed_a"], min_sources: 1 }, [ob("feed_a", "1", "2026-12-02T00:00:00Z")]);
   check("(a″) a source with only a later observation is missing, and nothing is linked", only.feature.status === "insufficient" && only.feature.missingness[0]?.status === "unavailable" && only.input_observation_ids.length === 0, only);
+  for (const bad of ["not a date", undefined, null]) {
+    const f = build(["1"], { required_sources: ["feed_a", "feed_b"], min_sources: 2 }, [{ ...ob("feed_b", "1"), observed_at: bad }]);
+    check(`(a″) an observation dated ${JSON.stringify(bad) ?? "nothing"} is not used`, f.status === "insufficient" && f.missingness[0]?.source_id === "feed_b", f);
+  }
+  let code = null; try { build(["1"], { computed_at: "not a date" }); } catch (e) { code = e.code; }
+  check("(a″) a computation time that cannot be read is refused", code === "bad_time", code);
+  // 05:00+05:00 is midnight UTC, and 23:30-01:00 is half past midnight: as text the order is the other way round.
+  const offsets = build([], { required_sources: ["feed_a"] }, [ob("feed_a", "5", "2026-12-01T05:00:00+05:00"), ob("feed_a", "1", "2026-11-30T23:30:00-01:00")]);
+  check("(a″) the latest observation is the latest time, not the latest text", offsets.value_text === "1" && offsets.age_seconds === 1800, offsets);
+  const twice = [{ ...ob("feed_b", "1"), observation_id: "b1" }, { ...ob("feed_b", "5"), observation_id: "b2" }];
+  const both = [twice, [...twice].reverse()].map((t) => build(["1"], { required_sources: ["feed_a", "feed_b"], min_sources: 2 }, t));
+  check("(a″) two values from one source for one time are a conflict, in either order", both.every((f) => f.status === "insufficient" && f.missingness[0]?.status === "conflicting") && JSON.stringify(both[0]) === JSON.stringify(both[1]), both);
+  const same = build(["1"], { required_sources: ["feed_a", "feed_b"], min_sources: 2 }, [twice[0], { ...twice[1], value_text: "1.0" }, { ...twice[1], observation_id: "b0", value_text: null, status: "unavailable" }]);
+  check("(a″) the same value twice for one time is one value", same.status === "observed" && same.missingness.length === 0, same);
 }
 
 // ── (b) one of three required observations unavailable ─────────────────────

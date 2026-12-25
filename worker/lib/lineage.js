@@ -159,7 +159,9 @@ function toleranceText(t) {
  *   tolerance: maximum relative spread (max-min)/|median| before sources disagree, a number of zero or
  *     more; required as soon as two sources are. Compared exactly; a spread equal to it is agreement.
  *   on_disagreement: 'withhold' | 'flag_and_use_higher_rank'
- * An observation dated after computed_at had not happened yet: it is not used, not even as a fresh one.
+ * An observation dated after computed_at had not happened yet, and one whose date cannot be read may not have:
+ * neither is used. Times are compared as times, whatever offset they are written in. A source that gives two
+ * different values for its latest time is `conflicting`: neither value is chosen by the order they arrived in.
  * Pure; returns { feature, input_observation_ids }.
  */
 export function buildCrossSourceFeature(spec, observations) {
@@ -167,22 +169,25 @@ export function buildCrossSourceFeature(spec, observations) {
     required_sources, min_sources = 1, tolerance, on_disagreement = 'withhold', sampling } = spec;
   const limit = toleranceText(tolerance);
   if (required_sources.length > 1 && limit === null) throw new LineageError('tolerance_required', String(tolerance));
-  const usable = new Map();
-  for (const o of observations) {
-    if (!required_sources.includes(o.source_id) || Date.parse(o.observed_at) > Date.parse(computed_at)) continue;
-    const prev = usable.get(o.source_id);
-    if (!prev || o.observed_at > prev.observed_at) usable.set(o.source_id, o);
+  const at = Date.parse(computed_at), time = (o) => Date.parse(o.observed_at);
+  if (!Number.isFinite(at)) throw new LineageError('bad_time', `computed_at ${computed_at}`);
+  const usable = new Map(); // source -> its observations at its latest time, the ones with a value first
+  for (const s of required_sources) {
+    const own = observations.filter((o) => o.source_id === s && time(o) <= at);
+    if (!own.length) continue;
+    const latest = own.reduce((m, o) => Math.max(m, time(o)), -Infinity);
+    usable.set(s, own.filter((o) => time(o) === latest).sort((a, b) => VALUED.includes(b.status) - VALUED.includes(a.status) || (a.observation_id < b.observation_id ? -1 : 1)));
   }
   const missingness = [];
   const present = [];
   for (const s of required_sources) {
-    const o = usable.get(s);
-    if (!o || !VALUED.includes(o.status)) missingness.push({ source_id: s, status: o ? o.status : 'unavailable' });
+    const tied = usable.get(s) ?? [], o = tied[0];
+    if (tied.some((x) => VALUED.includes(x.status) && D.cmp(x.value_text, o.value_text) !== 0)) missingness.push({ source_id: s, status: 'conflicting' });
+    else if (!o || !VALUED.includes(o.status)) missingness.push({ source_id: s, status: o ? o.status : 'unavailable' });
     else present.push(o);
   }
-  const ids = [...usable.values()].map((o) => o.observation_id).sort();
-  const newest = present.reduce((m, o) => (o.observed_at > m ? o.observed_at : m), '');
-  const age_seconds = newest ? Math.max(0, Math.round((Date.parse(computed_at) - Date.parse(newest)) / 1000)) : 0;
+  const ids = [...usable.values()].flat().map((o) => o.observation_id).sort();
+  const age_seconds = present.length ? Math.round((at - Math.max(...present.map(time))) / 1000) : 0;
   let status, value_text = null, disagreement = null;
   const anyStale = present.some((o) => o.status === 'stale');
   if (present.length < min_sources) {
