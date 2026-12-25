@@ -138,12 +138,15 @@ console.log("an exception");
   check("nobody approves their own request, whatever role they hold now, and a revoked reviewer decides nothing", self.reason === "self_approval" && revoked.reason === "not_found", { self, revoked });
 
   console.log("what the database refuses, whatever code asks");
+  await P.proposeRevision(db, { book_id, actor: "u-owner", policy: POLICY, now: NOW }); // version 2, not accepted
   const snap = () => JSON.stringify(TABLES.map((t) => rows(db, t)));
   const before = snap(), run = (sql, ...a) => refused(() => db.prepare(sql).bind(...a).run());
   const tries = [
     await run("UPDATE pro_policy_revisions SET policy_json = '{}'"), await run("UPDATE pro_policy_revisions SET accepted_at = NULL, accepted_by = NULL, positions_digest = NULL, dry_run_digest = NULL"),
     await run("DELETE FROM pro_policy_revisions"), await run("INSERT OR REPLACE INTO pro_policy_revisions (book_id, policy_id, version, based_on, policy_json, policy_digest, proposed_by, proposed_at) VALUES (?, ?, 1, 0, '{}', 'x', 'x', ?)", book_id, POLICY.id, NOW),
-    await run("UPDATE pro_policy_exceptions SET expires_at = ?, row_version = row_version + 1", day(200)), await run("UPDATE pro_policy_exceptions SET state = 'approved', row_version = row_version + 1 WHERE exception_id = 'ex-no'"),
+    ...await Promise.all(["expires_at", "assigned_to", "requested_by", "group_key", "policy_version", "positions_digest", "evidence_json", "book_id"].map((c) =>
+      run(`UPDATE pro_policy_exceptions SET ${c} = 'x', state = 'withdrawn', row_version = row_version + 1 WHERE exception_id = 'ex-self'`))),
+    await run("UPDATE pro_policy_revisions SET policy_json = '{}', accepted_by = 'x', accepted_at = 'x', positions_digest = 'x', dry_run_digest = 'x' WHERE version = 2"), await run("UPDATE pro_policy_exceptions SET state = 'approved', row_version = row_version + 1 WHERE exception_id = 'ex-no'"),
     await run("UPDATE pro_policy_exceptions SET state = 'approved' WHERE exception_id = 'ex-self'"), await run("DELETE FROM pro_policy_exceptions"),
     await run("INSERT INTO pro_policy_exceptions SELECT 'ex-new', book_id, policy_id, policy_version, group_key, 'approved', 1, requested_by, assigned_to, expires_at, positions_digest, evidence_json, created_at, updated_at FROM pro_policy_exceptions WHERE exception_id = 'ex-yes'"),
     await run("INSERT OR REPLACE INTO pro_policy_exceptions SELECT * FROM pro_policy_exceptions WHERE exception_id = 'ex-self'"),
