@@ -568,8 +568,9 @@ jobs:
         id: install
         run: npm ci
 
-      - name: Build the site
-        run: node scripts/build-site.mjs
+      # Through the dry-run, like site-build: the one way CI builds _site/.
+      - name: Build site + wrangler deploy --dry-run (no credentials)
+        run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/dryrun"
 
       - name: Install Playwright Chromium
         run: scripts/browser-install.sh chromium
