@@ -251,4 +251,14 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+{
+  // 20 of 30 parsing tasks errored; the 10 that ran all passed.
+  const errs = reportFor([], { cand: { outcome: (t) => (t.startsWith("pa-") ? (Number(t.slice(3)) <= 20 ? "error" : "pass") : t.startsWith("ca-") && t === "ca-001" ? "skipped" : "pass") } });
+  const m = masteryFrom(errs, LEARNER).mastery;
+  check("mastery: tasks that errored count against the skill", m?.parsing.status === "failed" && m.parsing.k === 10 && m.parsing.n === 30, m?.parsing);
+  check("mastery: one skipped task of 30 is counted, not hidden", m?.caching.n === 30 && m.caching.k === 29, m?.caching);
+  const forged = clone(errs); delete forged.by_skill.skills.parsing.excluded; forged.digest = digestOf(Object.fromEntries(Object.entries(forged).filter(([k]) => k !== "digest")));
+  check("mastery: a report that does not say how many were left out is refused", masteryFrom(forged, LEARNER).code === "report_rejected", masteryFrom(forged, LEARNER));
+}
+
 suiteResult(passed, failed);

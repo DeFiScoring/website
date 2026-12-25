@@ -103,8 +103,12 @@ export function masteryFrom(report, learner, options = {}) {
   }
   const mastery = {};
   for (const [skill, c] of Object.entries(report.by_skill.skills).sort()) {
-    const { k, n } = c?.candidate ?? {};
-    if (!matches(SLUG, skill) || !countsOk(k, n)) return { ok: false, code: "report_rejected" };
+    const { k, n: scored } = c?.candidate ?? {};
+    // A task that errored or was skipped was not shown to be mastered. Left out,
+    // 20 passes and 80 errors would read as 20 of 20.
+    const excluded = c?.excluded;
+    const n = scored + excluded;
+    if (!matches(SLUG, skill) || !countsOk(k, scored) || !countsOk(excluded, n)) return { ok: false, code: "report_rejected" };
     mastery[skill] = { ...classifyMastery(k, n, o), k, n, report: report.digest };
   }
   return { ok: true, mastery };

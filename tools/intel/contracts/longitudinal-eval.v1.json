@@ -48,6 +48,10 @@
     "interval": "Wilson score, z = 1.959964 (same as INT-064)",
     "test": "exact two-sided sign test on fixed vs broken tasks",
     "verdict_split": "heldout",
+    "warnings": {
+      "exclusions_high": "more than max_excluded_share of the pairs errored or were skipped",
+      "heldout_tasks_dropped": "more than max_excluded_share of the baseline's held-out tasks were removed or changed"
+    },
     "naive_comparability": "equivalent cohorts and identical scored task membership",
     "series_order": "UTC instant, then run ID and digest",
     "kinds": {

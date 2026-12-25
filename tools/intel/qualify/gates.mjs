@@ -147,6 +147,7 @@ export function evaluateGate(gate, e, ctx) {
     }
     case "windows": {
       const w = Array.isArray(e.windows) ? e.windows : [];
+      if (!w.every((x) => x && typeof x === "object")) return out("rejected", "malformed_evidence");
       const per = w.map((x) => ({ ...measured(x.successes, x.n), ok: Number.isInteger(x.n) && x.n >= gate.min_n && wilson(x.successes, x.n)?.[0] >= gate.threshold }));
       const m = { windows: per, min_windows: gate.min_windows, threshold: gate.threshold, min_n: gate.min_n };
       // Each window is its own measured run over its own time, inside the evidence age limit.

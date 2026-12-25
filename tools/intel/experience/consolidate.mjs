@@ -110,10 +110,35 @@ export function validateNotice(raw) {
   return p;
 }
 
-/** Overlap of two path scopes: equal, or one is a directory prefix or `*` glob of the other. */
+/**
+ * Overlap of two path scopes, segment by segment. A scope covers what lies
+ * under it. `*` stands for any part of a segment and `**` for any segments.
+ * When two patterns may share a path they count as overlapping: a contested
+ * lesson can be looked at, a missed contradiction cannot.
+ */
 export function pathsOverlap(a, b) {
-  const norm = (x) => x.replace(/\*+$/, "").replace(/\/$/, "");
-  return a.some((x) => b.some((y) => { const p = norm(x), q = norm(y); return p === q || p === "" || q === "" || p.startsWith(q + "/") || q.startsWith(p + "/"); }));
+  const segments = (x) => x.split("/").filter((s) => s && s !== ".");
+  const literal = (s) => s.replace(/[.+^$|()\\]/g, "\\$&");
+  const wild = (s) => /[*?[{]/.test(s);
+  const head = (s) => s.slice(0, s.search(/[*?[{]/)), tail = (s) => /[^*?\]}]*$/.exec(s)[0];
+  const meet = (p, q) => {
+    if (!wild(p) && !wild(q)) return p === q;
+    if (wild(p) !== wild(q)) {
+      const [pattern, name] = wild(p) ? [p, q] : [q, p];
+      return new RegExp(`^${literal(pattern.replace(/\[[^\]]*\]?|\{[^}]*\}?|\?/g, "*")).replace(/\*+/g, ".*")}$`).test(name);
+    }
+    const [h, k, t, u] = [head(p), head(q), tail(p), tail(q)];
+    return (h.startsWith(k) || k.startsWith(h)) && (t.endsWith(u) || u.endsWith(t));
+  };
+  const overlap = (x, y) => {
+    const p = segments(x), q = segments(y);
+    for (let i = 0; i < Math.min(p.length, q.length); i++) {
+      if (p[i].includes("**") || q[i].includes("**")) return true;
+      if (!meet(p[i], q[i])) return false;
+    }
+    return true; // one ends: it covers what is under it
+  };
+  return a.some((x) => b.some((y) => overlap(x, y)));
 }
 const timeOverlap = (a, b) => (a.valid_until == null || a.valid_until > b.valid_from) && (b.valid_until == null || b.valid_until > a.valid_from);
 

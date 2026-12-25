@@ -91,7 +91,7 @@ export function verifyAudit(entries) {
  */
 export function restrictedClient(transport, token, policy) {
   const bases = new Set(policy.base_branches);
-  const guard = (ref) => { if (bases.has(ref) || !ref.startsWith(policy.head_prefix)) throw Object.assign(new Error("operation_not_allowed"), { code: "operation_not_allowed" }); };
+  const guard = (ref) => { if (typeof ref !== "string" || bases.has(ref) || !ref.startsWith(policy.head_prefix) || !new RegExp(policy.head_pattern).test(ref)) throw Object.assign(new Error("operation_not_allowed"), { code: "operation_not_allowed" }); };
   const api = {
     getRef: (a) => transport.getRef(token, a),
     createRef: (a) => { guard(a.ref); return transport.createRef(token, a); },
@@ -114,7 +114,7 @@ export function checkTokenScope(permissions, policy) {
 
 // ---------- policy ----------
 
-const MENTION = /@(?!example(?![A-Za-z0-9-]))[A-Za-z0-9-]+/;
+const MENTION = /@(?!example(?![A-Za-z0-9/-]))[A-Za-z0-9-]+/;
 // The title becomes the commit message, where these markers switch checks off.
 const SKIP_CI = /\[\s*(?:skip[\s-]+(?:ci|actions)|(?:ci|actions)[\s-]+skip|no[\s-]+ci)\s*\]|skip-checks\s*:/i;
 const SAFE_PATH = /^[A-Za-z0-9_.@+\-][A-Za-z0-9_.@+\-\/]*$/;
@@ -179,7 +179,10 @@ const TRANSPORT_CODES = new Set([
  * used: a Set of approval ids already consumed (persisted by the caller).
  * Returns { ok, reason, pull?, commit?, head_created?, failed_step? }.
  */
-export function submitPullRequest(req, ctx) {
+export function submitPullRequest(request, ctx) {
+  // A copy: what is checked is what is sent, also when a field is a getter.
+  let req;
+  try { req = structuredClone(request) ?? {}; } catch { req = {}; }
   const { policy, approval, verification, submitter, client, now, audit, used } = ctx;
   const time = parseClock(now);
   const at = Number.isFinite(time) ? (typeof now === "string" ? now : new Date(time).toISOString()) : null;

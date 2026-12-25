@@ -388,6 +388,9 @@ console.log("CLI");
   const polite = spyRuntime({ kind: "mock", latency: () => 400 });
   const r2 = await B.runBenchmark({ dataset: dsShort, runtime: polite, model: MODEL, protocol: { repetitions: 1, warmup_runs: 0, settle_grace_ms: 50 } });
   check("runtime honouring cancellation: every trial times out and the run completes", r2.ok && r2.record.metrics.timeouts === dsShort.tasks.length, r2.code);
+  const blocking = { kind: "mock", name: "blocking", generate: async () => { const end = performance.now() + 30; while (performance.now() < end); return { text: "x" }; } };
+  const r3 = await B.runBenchmark({ dataset: dsShort, runtime: blocking, model: MODEL, protocol: { repetitions: 1, warmup_runs: 0 } });
+  check("a late answer that blocked the thread is a timeout, never scored", r3.ok && r3.record.metrics.timeouts === dsShort.tasks.length && r3.record.metrics.latency_ms.n === 0, r3.record?.metrics ?? r3);
   check("settle_grace_ms is recorded in the protocol", r2.ok && r2.record.protocol.settle_grace_ms === 50);
   check("invalid settle_grace_ms is refused", (await B.runBenchmark({ dataset: ds, runtime: spyRuntime(), model: MODEL, protocol: { settle_grace_ms: -1 } })).code === "invalid_protocol");
 }

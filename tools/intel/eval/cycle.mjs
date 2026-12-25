@@ -41,7 +41,7 @@ export const GAP_KINDS = Object.freeze(["regressed_skill", "failing_skill"]);
 export const OUTCOMES = Object.freeze(["refused", "gap_open", "gap_closed", "promotion_eligible"]);
 export const CODES = Object.freeze([
   "malformed", "revoked", "revocation_unknown",
-  "gaps_malformed", "gaps_digest_mismatch", "gap_not_found", "gap_kind_not_measurable", "citation_false", "gap_not_reproduced", "report_not_reproduced", "gap_report_not_qualifying",
+  "gaps_malformed", "gaps_digest_mismatch", "gap_not_found", "gap_kind_not_measurable", "citation_false", "gap_not_reproduced", "report_not_reproduced",
   "baseline_wrong_version", "baseline_is_discovery_run", "baseline_before_discovery", "heldout_tasks_changed",
   "correction_not_verified", "correction_digest_mismatch", "verifier_not_independent", "build_unknown", "build_mismatch", "evaluator_is_author",
   "comparison_refused", "not_an_improvement_run", "not_qualifying", "skill_not_improved", "heldout_regressed", "other_skill_regressed",
@@ -131,7 +131,6 @@ function gapStage(input, facts) {
   const report = gap_inputs.reports.find((r) => r?.digest === gap.evidence[0].digest);
   const rep = reproduce(report, discovery.baseline, discovery.candidate, { cohorts });
   need(rep.ok, "report_not_reproduced", rep.code);
-  need(report.qualifying === true, "gap_report_not_qualifying");
   use(input, facts, "gaps", gaps.digest);
   use(input, facts, "discovery_report", report.digest);
   Object.assign(facts, { gap, report });

@@ -13,3 +13,4 @@
 - Local `refs/replace` entries can no longer substitute another commit's
   content for a pinned one: every git read switches object replacement off.
 - Held-out evaluation paths are excluded in any letter case (policy version 3: manifests must be rebuilt).
+- More files that hold credentials are left out of the index, in any letter case and also inside longer names. A byte-order mark no longer changes what a file is read as (policy version 4: manifests must be rebuilt).

@@ -101,7 +101,10 @@ refuses("the report behind it was withheld", "gap", "citation_false", { gap_inpu
   refuses("a resealed result with a raised priority", "gap", "gap_not_reproduced", { gaps: { ...forged, digest: createHash("sha256").update(canon(forged)).digest("hex") } });
 }
 refuses("other runs than the report's", "gap", "report_not_reproduced", { discovery: { baseline: discovery.baseline, candidate: BASE.baseline } });
-refuses("a gap seen only in synthetic runs", "gap", "gap_report_not_qualifying", setup({ ...discovery, candidate: R("d-v2", "v2", 28, 12, 12, { source_kind: "synthetic" }) }));
+{
+  const syn = { ...discovery, candidate: R("d-v2", "v2", 28, 12, 12, { source_kind: "synthetic" }) };
+  check("gap: synthetic runs reveal no gap to close", setup(syn).gap_id === undefined && setup(syn).gaps.warnings.some((w) => w.code === "report_not_qualifying"));
+}
 refuses("the new baseline is another version", "evaluation", "baseline_wrong_version", { baseline: R("b-v1", "v1", 28, 13, 14) });
 refuses("the run that revealed the gap is reused as baseline", "evaluation", "baseline_is_discovery_run", { baseline: discovery.candidate });
 refuses("a baseline from before discovery", "evaluation", "baseline_before_discovery", { baseline: R("b-old", "v2", 28, 13, 11) });
@@ -133,6 +136,7 @@ refuses("the skill improved and another got worse", "measurement", "other_skill_
 refuses("the skill improved while the held-out set got worse", "measurement", "heldout_regressed", { candidate: R("c-v3", "v3", 0, 22, 16) });
 refuses("a result dated in the future", "closure", "malformed", { candidate: R("c-v3", "v3", 28, 29, 25) });
 refuses("a run on a task set nobody supplied", "evaluation", "comparison_refused", { candidate: R("c-v3", "v3", 28, 29, 16, { cohort: cohort("other", 1, TASKS) }) });
+refuses("part of the skill was left out as errors in the new run", "measurement", "skill_not_improved", { candidate: run("c-v3", C1, { version: "v3", started_at: "2026-12-16T00:00:00Z", outcome: (t) => (t.startsWith("ca") && Number(t.slice(3)) <= 8 ? "error" : "pass") }) });
 refuses("better, yet still below the target", "closure", "gap_still_open", { candidate: R("c-v3", "v3", 28, 19, 16) });
 for (const name of ["gaps", "discovery_report", "verification", "baseline_run", "candidate_run", "comparison"]) {
   const r = go({ revoked: (d) => d === good.evidence[name] });

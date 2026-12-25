@@ -147,6 +147,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("windows: one run relabelled with other dates is not another window", is(w(win(0, 60), win(1, 60, { run_digest: "0".repeat(64) }), win(2, 60)), "rejected", "windows_not_distinct"));
   check("windows: overlapping windows are refused in any order", is(w(win(2, 60), win(1, 60, { ended_at: "2026-11-24T01:00:00Z" }), win(0, 60)), "rejected", "windows_not_distinct"));
   check("windows: windows that only touch are distinct", w(win(0, 60, { ended_at: "2026-11-17T00:00:00Z" }), win(1, 60), win(2, 60)).status === "pass");
+  check("windows: a missing or non-object window is refused, never thrown", [null, undefined, "x", 3].every((x) => { try { return is(w(win(0, 60), x, win(2, 60)), "rejected", "malformed_evidence"); } catch { return false; } }));
   check("windows: a mock window is refused", is(w(win(0, 60), win(1, 60, { source_kind: "mock" }), win(2, 60)), "rejected", "mock_evidence"));
   check("windows: stale and future windows are refused", is(w(win(0, 60, { started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-02T00:00:00Z" }), win(1, 60), win(2, 60)), "rejected", "stale_evidence")
     && is(w(win(0, 60), win(1, 60), win(2, 60, { ended_at: "2026-12-20T00:00:00Z" })), "rejected", "future_evidence"));

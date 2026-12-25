@@ -357,7 +357,7 @@ function guardedRequest(req, guard) {
 
 async function trial(runtime, model, task, prompt, params, guard, clock, max_output_bytes, settle_grace_ms) {
   const ctl = new AbortController();
-  const t0 = clock.now();
+  const t0 = clock.now(), started = performance.now();
   let timer;
   const timeout = new Promise((resolve) => { timer = setTimeout(() => { ctl.abort(new Error('timeout')); resolve({ outcome: 'timeout' }); }, task.limits.timeout_ms); });
   const req = guardedRequest({ model_id: model.model_id, prompt, max_tokens: task.limits.max_output_tokens, params, signal: ctl.signal }, { ...guard, unguarded: renderGuarded(task) });
@@ -371,8 +371,10 @@ async function trial(runtime, model, task, prompt, params, guard, clock, max_out
     },
     (err) => (ctl.signal.aborted ? { outcome: 'timeout' } : { outcome: 'runtime_error', detail: String(err?.message ?? err).slice(0, 120) }),
   );
-  const r = await Promise.race([settled, timeout]);
+  let r = await Promise.race([settled, timeout]);
   clearTimeout(timer);
+  // A runtime that blocks this thread settles before the timer can fire.
+  if (r.outcome !== 'timeout' && performance.now() - started > task.limits.timeout_ms) r = { outcome: 'timeout' };
   const latency_ms = clock.now() - t0;
   if (ctl.signal.aborted) {
     // Trials run one at a time. A runtime that keeps working after its abort would overlap the

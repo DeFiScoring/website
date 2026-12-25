@@ -137,6 +137,14 @@ check("no change: 3 fixed, 3 broken → `no_significant_change` (p = 1)", E?.ver
   const errs = run("r-err", C1, { version: "v2", outcome: (t) => (ids("hq", 31, 40).includes(t) ? "error" : passing(BASE_PASS)(t)) });
   const ex = compare(base, errs, { cohorts: COHORTS }).report;
   check("error outcomes excluded from pairs; >10% excluded → warning", ex?.splits.heldout.excluded === 10 && ex.splits.heldout.pairs === 70 && ex.splits.heldout.warnings.includes("exclusions_high"), ex?.splits.heldout);
+  // The 10 tasks that broke are taken out of the next cohort: the regression must leave a trace.
+  const broke = ids("hp", 1, 10), kept = C1.tasks.filter((t) => !broke.includes(t.task));
+  const smaller = cohort("core", 2, kept.map((t) => ({ ...t })));
+  const two = new Map([[C1.digest, C1], [smaller.digest, smaller]]);
+  const dropped = compare(base, run("r-drop", smaller, { version: "v2", outcome: passing(ids("hq", 1, 40).concat(BASE_PASS)) }), { cohorts: two }).report;
+  check("more than 10% of the held-out tasks removed → warning", dropped?.cohort_change.removed.length === 10 && dropped.splits.heldout.warnings.includes("heldout_tasks_dropped") && !dropped.splits.training.warnings.includes("heldout_tasks_dropped"), dropped?.splits.heldout);
+  const few = cohort("core", 3, C1.tasks.filter((t) => !broke.slice(0, 8).includes(t.task)).map((t) => ({ ...t })));
+  check("exactly 10% removed → no warning", !compare(base, run("r-few", few, { version: "v2" }), { cohorts: new Map([[C1.digest, C1], [few.digest, few]]) }).report?.splits.heldout.warnings.includes("heldout_tasks_dropped"));
   const skipAll = run("r-skip", C1, { version: "v2", outcome: (t) => (t.startsWith("hq") ? "skipped" : passing(BASE_PASS)(t)) });
   check("skipped tasks cannot turn into fixes", compare(base, skipAll, { cohorts: COHORTS }).report?.splits.heldout.fixed === 0);
   const syn = run("r-syn", C1, { version: "v2", source_kind: "synthetic", outcome: (t) => better.results.find((r) => r.task === t).outcome });

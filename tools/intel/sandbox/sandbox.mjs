@@ -510,6 +510,7 @@ function result(fields) {
 // opts: { backend = "linux-namespaces", image, signal, allow_untested, deps, home, realpath, scan }
 export async function run(policy, argv, opts = {}) {
   const started = Date.now();
+  opts ??= {};
   const backend = opts.backend || "linux-namespaces";
   try {
     if (!BACKENDS.includes(backend)) return result({ code: "backend-unknown", backend });

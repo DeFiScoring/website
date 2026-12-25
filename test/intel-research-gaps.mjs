@@ -255,4 +255,18 @@ check("gaps are proposals with risk and dependents", G.every((g) => g.status ===
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+{
+  // The measured regression, then a later mock report in which everything passes.
+  const run3 = (id, day, source_kind, outcome) => run(id, C1, { version: id, source_kind, outcome, started_at: `2026-12-${day}T00:00:00Z` });
+  const LATE = compare(run3("m-v1", 17, "mock", passing(V2)), run3("m-v2", 18, "mock", () => "pass"), { cohorts: COH }).report;
+  const both = discover({ ...INPUT, reports: [REPORT, LATE] });
+  const alone = discover(INPUT);
+  check("a later report that does not qualify cannot hide a measured regression", both.ok && JSON.stringify(both.result.gaps) === JSON.stringify(alone.result.gaps) && both.result.warnings.some((w) => w.code === "report_not_qualifying" && w.ref === "reports[1]"), both.result?.warnings ?? both);
+  // 20 of 30 caching tasks errored in a measured run.
+  const errored = compare(run3("e-v1", 17, "measured", passing(V1)), run3("e-v2", 18, "measured", (t) => (t.startsWith("ca-") && Number(t.slice(3)) <= 20 ? "error" : "pass")), { cohorts: COH }).report;
+  const five = discover({ ...INPUT, reports: [errored], options: { ...(INPUT.options ?? {}), min_n: 5 } });
+  const g = five.result?.gaps.find((x) => x.skill === "caching" && x.kind === "unmeasured_skill");
+  check("a skill where most tasks errored is unmeasured, whatever the minimum", !!g && g.evidence[0].excluded === 20 && g.evidence[0].pairs === 10, five.result?.gaps ?? five);
+}
+
 suiteResult(passed, failed);

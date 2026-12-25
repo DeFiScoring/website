@@ -55,7 +55,7 @@ CLI: `node tools/intel/eval/longitudinal-cli.mjs compare <baseline> <candidate> 
    - `changed` lists tasks with the same id but a new digest, split or skill;
    - `common` counts the tasks left.
    Only common tasks are compared. A pure version bump with identical tasks is not a change.
-2. **Paired comparison.** Each common task's outcome is compared before and after. A task counts as fixed (fail → pass) or broken (pass → fail). Error and skipped outcomes are excluded from the pairs, and a warning is raised when more than 10% are excluded. Each run's pass rate has a Wilson 95% interval. The verdict uses an exact two-sided sign test on fixed versus broken, at `alpha` 0.05, with at least 30 pairs.
+2. **Paired comparison.** Each common task's outcome is compared before and after. A task counts as fixed (fail → pass) or broken (pass → fail). Error and skipped outcomes are excluded from the pairs, and a warning (`exclusions_high`) is raised when more than 10% are excluded. Another (`heldout_tasks_dropped`) is raised when more than 10% of the baseline's held-out tasks were removed from the cohort or changed: taking out the tasks that broke would otherwise turn a regression into an improvement. Promotion refuses a report with either. Each run's pass rate has a Wilson 95% interval. The verdict uses an exact two-sided sign test on fixed versus broken, at `alpha` 0.05, with at least 30 pairs.
 3. **Held-out only.** The verdict comes from the held-out split. A gain on training tasks is reported but never shown as improvement, since those tasks may have been seen.
 4. **Kind.** If the subject version differs, the comparison is `improvement` (`improved`, `regressed` or `no_significant_change`). If the version is the same, it is `drift` (`drift_detected` or `stable`): a change then means non-determinism or an environment change, not progress.
 5. **Naive rates.** Each run's pass rate uses its scored tasks. The comparison is marked comparable only when the cohorts are equivalent and both runs scored the same task IDs. A skipped or errored task can change the scored group even when the nominal cohort and the number scored are identical. The displayed difference is rounded once from the underlying pass counts.
@@ -130,7 +130,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 |---|---|---|
 | `regressed_skill` | the latest INT-067 report per subject: the per-skill held-out verdict `regressed` (exploratory, as INT-067 marks it) | report digest, path, fixed and broken counts, broken tasks, p |
 | `failing_skill` | the same report: the Wilson **upper** bound of the held-out pass rate is below `target` (0.8), with at least `min_n` (20) pairs | report digest, path, k, n, interval |
-| `unmeasured_skill` | a registered skill with fewer than `min_n` held-out pairs in that report | an absence: report digest, path, pairs found |
+| `unmeasured_skill` | a registered skill with fewer than `min_n` held-out pairs in that report, or with more than 10% of its tasks left out as errors or skipped | an absence: report digest, path, pairs found, tasks left out |
 | `missing_evidence` | a registered skill with no **admitted** knowledge item. Candidates awaiting admission are counted but do not count as evidence | an absence: knowledge-set digest, admitted found 0, awaiting found |
 | `stale_knowledge` | an admitted item that was never verified, is older than `max_age_days` (90), has a newer source revision, or has a source that resolves `pending` or `unknown` | item id, verified time, revision, source status, current revision |
 
@@ -138,6 +138,7 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 **No fabricated evidence.**
 - A gap cites only input objects, copies their values, and states an absence as the query that found nothing.
+- Only qualifying reports are read. A synthetic or mock report is listed as a `report_not_qualifying` warning, so a later one cannot hide a measured regression.
 - `checkCitations` verifies one citation per gap against the input objects and the criteria recorded in the discovery result. For report evidence it checks the skill, subject and copied values. For absences it checks both the counts and the declared minimum. For knowledge evidence it rechecks the staleness reasons, using the same resolver when discovery used source resolution.
 - A sample too small or too uncertain to show failure produces no `failing_skill` gap. It produces `unmeasured_skill` instead, or nothing.
 
@@ -217,6 +218,7 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
 
 ### Progression
 
+- **Errors count.** A task the learner errored on or skipped counts as not passed. Left out, 20 passes and 80 errors would read as 20 of 20.
 - **Mastery.** The planner recomputes mastery from the counts using its configured `mastery_target` and `min_n`. A skill is `mastered` when its held-out Wilson **lower** bound is at least the target (default 0.8) and it has the minimum number of tasks (default 20). With enough tasks and a lower bound below the target, it is `failed`. Otherwise it is `unmeasured`.
 - **Gate.** A skill opens only when every prerequisite, transitively, is mastered. Otherwise it is `blocked`, with `prerequisite_failed` or `prerequisite_unmeasured` for each unmastered prerequisite, and it gets **no tasks**. A skill already mastered on held-out stays `mastered` even if a prerequisite later fails, because its mastery is measured.
 - **Difficulty.**

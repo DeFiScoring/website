@@ -211,6 +211,12 @@ export function compare(baseline, candidate, { cohorts, ...options } = {}) {
   const A = new Map(baseline.results.map((x) => [x.task, x.outcome])), B = new Map(candidate.results.map((x) => [x.task, x.outcome]));
   const meta = new Map(cB.tasks.map((t) => [t.task, t]));
   const bySplit = Object.fromEntries(SPLITS.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).split === s), A, B, opts, kind)]));
+  // Tasks taken out of the held-out set leave the comparison. Taking out the
+  // ones that broke turns a regression into an improvement, so say when there are many.
+  const was = new Map(cA.tasks.map((t) => [t.task, t]));
+  const heldBefore = cA.tasks.filter((t) => t.split === "heldout").length;
+  const lost = [...diff.removed, ...diff.changed].filter((t) => was.get(t).split === "heldout").length;
+  if (heldBefore && lost / heldBefore > opts.max_excluded_share) bySplit.heldout.warnings.push("heldout_tasks_dropped");
   const skills = [...new Set(diff.common.map((t) => meta.get(t).skill))].sort();
   const bySkill = Object.fromEntries(skills.map((s) => [s, paired(diff.common.filter((t) => meta.get(t).skill === s && meta.get(t).split === "heldout"), A, B, opts, kind)]));
   const nA = naiveRate(baseline), nB = naiveRate(candidate);
@@ -295,6 +301,7 @@ export function describe() {
       interval: `Wilson score, z = ${Z95} (same as INT-064)`,
       test: "exact two-sided sign test on fixed vs broken tasks",
       verdict_split: "heldout",
+      warnings: { exclusions_high: "more than max_excluded_share of the pairs errored or were skipped", heldout_tasks_dropped: "more than max_excluded_share of the baseline's held-out tasks were removed or changed" },
       naive_comparability: "equivalent cohorts and identical scored task membership",
       series_order: "UTC instant, then run ID and digest",
       kinds: { improvement: "subject versions differ", drift: "same subject version re-run" },

@@ -79,6 +79,7 @@ The suite is in the `deferred` lane of `test/manifest.json` until its runner lin
 - A guard inside a local function counts where that function is called; whether the caller uses the result is not checked.
 - Dispatchers that compare a sliced path (`path === "/x"` after `slice`) are not read; their routes appear only through a registry or as a prefix.
 - Request and response bodies of routes without an OpenAPI document are not known, so their shape changes are not detected.
+- A change inside an OpenAPI `callbacks` object, or of `nullable` beside `allOf`, is not reported.
 - Migrations replay on an empty database. Data-dependent failures (duplicates under a new unique index, for example) are `review`; `test/migrations-order.mjs` covers populated upgrades.
 - SQLite through Node is close to D1, not identical.
 - Not independently reviewed yet.

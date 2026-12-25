@@ -6,3 +6,4 @@
 - Fixture-only, offline; nothing runs in CI yet. Status: provisional until INT-001 (#1069) is accepted.
 - Review and ledger times are compared as instants, not as text: a change request half a second after an approval now counts. Dates that do not exist are refused.
 - `tools/intel/lib/failure-dossier.mjs` joins one failure to its confirmed cause, reviewed repair pattern, replayed regression fixture and rejected solutions. It joins only through keys the stores verify, and lists what is missing or cannot be joined.
+- The ledger remembers a failure that comes back after its cause was confirmed, also when the report leaves the earlier entry out (`recurrence_omitted`). A review recorded after the confirmation is refused.

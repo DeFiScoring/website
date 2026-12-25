@@ -8,3 +8,4 @@
 - Fixture-only, offline; nothing runs in CI. Status: provisional.
 - Cohorts that repeat the same content, a run compared with itself, and a candidate measured before its baseline are rejected. Impossible dates are rejected too.
 - The command-line tools refuse input files that repeat a JSON key.
+- A comparison warns when more than a tenth of the held-out tasks were removed or changed, and promotion refuses it.

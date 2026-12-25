@@ -279,6 +279,7 @@ None of these steps has been done.
 | Non-mock runtime without authorization | `authorization_required`; exit 3; runtime not called or imported |
 | Non-mock runtime whose authorization the verifier does not confirm, or no verifier | `authorization_unverified` before any call; CLI exit 3 before import |
 | Choice id that is not an opaque label, duplicated, or carries an answer literal | `invalid_task` or `heldout_leak` at load; exit 4 |
+| Runtime blocks the thread and answers late | Trial `timeout`: the elapsed time is checked too, because the timer cannot fire while the thread is blocked |
 | Runtime hangs but honours its abort | Trial `timeout` after `limits.timeout_ms`; the run continues |
 | Runtime keeps running after its abort | Run refused with `runtime_ignored_cancel` once `settle_grace_ms` (default 1000) passes; the next trial never starts |
 | Runtime rejects or throws | Trial `runtime_error` |

@@ -11,3 +11,4 @@
 - Measured on a file-overlap proxy; not a qualified capability. Internal tooling only; nothing is
   deployed or published.
 - A clone whose history is cut inside the range is refused with a reason, instead of rebuilding from no commits.
+- Known limit: at least 7 of the 321 frozen cases are commits that change only comments. They stay in the published figures until the corpus is frozen again.
