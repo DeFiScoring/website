@@ -56,6 +56,16 @@ async function rated(browser, base, vp) {
   const heads = await page.$$eval("h1, h2, h3", (hs) => hs.filter((h) => h.closest("#research-asset")).map((h) => h.tagName));
   ok(`${vp.name} AUR: headings form an outline (one h1, then h2s)`, heads[0] === "H1" && heads.filter((h) => h === "H1").length === 1 && heads.includes("H2"), heads);
   ok(`${vp.name} AUR: no horizontal page scroll`, await fits(page, vp));
+  // On a narrow page a row becomes a card: nothing to scroll sideways inside
+  // the table either, and the three figures of a dimension stay on one line.
+  const tables = await page.$$eval("#ra-dims-table, #ra-evidence-table", (ts) => ts.map((t) => {
+    const box = t.closest(".dt-scroll");
+    return { id: t.id, beyond: box.scrollWidth - box.clientWidth,
+      cut: [...t.querySelectorAll("tbody th, tbody td")].filter((c) => c.scrollWidth > c.clientWidth + 1).map((c) => c.dataset.label),
+      figures: [...t.tBodies[0].rows].map((r) => [...r.querySelectorAll("td.num")].map((c) => Math.round(c.getBoundingClientRect().bottom))) };
+  }));
+  ok(`${vp.name} AUR: both tables fit their region, no cell is cut`, tables.length === 2 && tables.every((t) => t.beyond <= 0 && !t.cut.length), tables);
+  ok(`${vp.name} AUR dims: severity, weight and contribution share one line`, tables[0].figures.length === 4 && tables[0].figures.every((f) => f.length === 3 && new Set(f).size === 1), tables[0].figures);
 
   // Dimensions through the shared table (#535): complete list, opens in the
   // published order, sorts by keyboard, published strings kept as published.

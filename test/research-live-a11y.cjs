@@ -100,6 +100,8 @@ async function asset(browser, base, vp) {
   ok(`${vp.name} asset: both downloads are links to this snapshot, with readable text`, dl.length === 2 && dl.every((d) => d.h.endsWith(world.riskSnapshot) && d.c !== d.b), dl);
   const thin = await page.$$eval("#ra-dims-table td, #ra-evidence-table td, #ra-evidence-table th", (c) => c.filter((e) => e.offsetParent && e.getBoundingClientRect().width < 60).length);
   ok(`${vp.name} asset: no table cell is squeezed below 60px`, thin === 0, thin);
+  const beyond = await page.$$eval("#ra-dims-table, #ra-evidence-table", (t) => t.map((e) => e.closest(".dt-scroll")).map((e) => e.scrollWidth - e.clientWidth));
+  ok(`${vp.name} asset: both tables fit without sideways scrolling`, beyond.length === 2 && beyond.every((n) => n <= 0), beyond);
   const [link] = await page.$$eval("a.defi-cite__link", (a) => a.map((x) => x.getAttribute("href")));
   await page.goto(base + link);
   await settled(page);

@@ -86,7 +86,7 @@ Compare     Research › Compare
 Home        Hamburger nav (Research in the drawer) · H1 · three stacked actions, one primary · gauge with its subject label
 Index       Filters stack two per row · table rows become cards (asset first, then cap, severity, details under "More")
             Sticky compare tray at the bottom, with scroll padding so a focused row is never hidden under it
-Detail      Sections stack · wide tables scroll inside a focusable region · peer list as cards
+Detail      Sections stack · each dimension and evidence item becomes a card (severity, weight, contribution on one line) · peer list as cards
 Compare     Checks and warnings first · the table scrolls in its own region with the first column pinned · no page scroll
 ```
 

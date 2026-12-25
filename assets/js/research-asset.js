@@ -209,7 +209,8 @@
         { key: "status", label: "Status", cell: function (d) {
           var st = stateOf(d);
           return (st ? S.badge(st) : "Observed") + (d.stale_note ? '<span class="rs-reason">' + esc(d.stale_note) + "</span>" : ""); } },
-        { key: "severity", label: "Severity (0–100)", quantity: "severity", sort: "number", sortFirst: "descending",
+        // The word joiner keeps "0–100" on one line where the name wraps on a phone card.
+        { key: "severity", label: "Severity (0–100)", dataLabel: "Severity (0–\u2060100)", quantity: "severity", sort: "number", sortFirst: "descending",
           status: function (d) { var st = stateOf(d); return !S.isUsable(st) || d.severity == null ? { state: st || "insufficient", text: "No value" } : null; } },
         // Weight and contribution are published decimal strings ("0.2", "10.0"),
         // shown exactly as published; the sort reads them as numbers.
