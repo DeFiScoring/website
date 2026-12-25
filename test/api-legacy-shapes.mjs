@@ -48,19 +48,20 @@ function shape(v) {
   if (t === "array") return v.length ? [shape(v[0])] : [];
   return t;
 }
-/** Every golden key must exist with the same type. Extra keys are additive and allowed. A golden "null" matches any type. */
+/** Every golden key must exist with the same type. Extra keys are additive and allowed. A golden "null" matches any type;
+ * a key that had a value and is now null is a change, because a caller reading it breaks. */
 function regressions(gold, real, at = "") {
   const out = [];
   if (typeof gold === "string") {
-    if (gold !== "null" && real !== "null" && gold !== real) out.push(`${at || "(root)"}: was ${gold}, now ${typeof real === "string" ? real : jsonType(real)}`);
+    if (gold !== "null" && gold !== real) out.push(`${at || "(root)"}: was ${gold}, now ${typeof real === "string" ? real : jsonType(real)}`);
     return out;
   }
   if (Array.isArray(gold)) {
-    if (!Array.isArray(real)) { if (real !== "null") out.push(`${at}: was array`); return out; }
+    if (!Array.isArray(real)) { out.push(`${at}: was array`); return out; }
     if (gold.length && real.length) out.push(...regressions(gold[0], real[0], `${at}[0]`));
     return out;
   }
-  if (typeof real !== "object" || Array.isArray(real)) { if (real !== "null") out.push(`${at}: was object`); return out; }
+  if (typeof real !== "object" || Array.isArray(real)) { out.push(`${at}: was object`); return out; }
   for (const k of Object.keys(gold)) {
     const p = at ? `${at}.${k}` : k;
     if (!(k in real)) out.push(`missing ${p}`);
@@ -90,11 +91,12 @@ const CASES = [
   { id: "health_history", method: "GET", target: `/api/health-score/${STORED}/history?limit=5` },
   { id: "badge_stored", method: "GET", target: `/badge/${STORED}.svg`, bytes: true },
   { id: "badge_unknown", method: "GET", target: "/badge/0x00000000000000000000000000000000000000d4.svg", bytes: true },
+  { id: "health_score_post", method: "POST", target: "/api/health-score", json: { wallet: WALLET } },
   { id: "card_stored", method: "GET", target: `/card/${STORED}.svg`, bytes: true },
 ];
 const observed = {};
 for (const c of CASES) {
-  const res = await worker.fetch(new Request(ORIGIN + c.target, { method: c.method, headers: { "CF-Connecting-IP": `203.0.113.${CASES.indexOf(c) + 1}` } }), env, { waitUntil() {} });
+  const res = await worker.fetch(new Request(ORIGIN + c.target, { method: c.method, headers: { "CF-Connecting-IP": `203.0.113.${CASES.indexOf(c) + 1}`, ...(c.json ? { "Content-Type": "application/json" } : {}) }, ...(c.json ? { body: JSON.stringify(c.json) } : {}) }), env, { waitUntil() {} });
   const text = await res.text();
   if (c.bytes) {
     observed[c.id] = { status: res.status, content_type: res.headers.get("content-type"), sha256: crypto.createHash("sha256").update(text).digest("hex") };
@@ -131,6 +133,14 @@ for (const [id, g] of Object.entries(golden)) {
   check(`${id}: no legacy key removed, renamed or retyped`, r.length === 0, r);
   added.push(...additions(g.shape, o.shape).map((k) => `${id}:${k}`));
 }
+{
+  // The comparison itself: each kind of change to a recorded shape is found, and an added key is not one.
+  const g = golden.health_score_post.shape, edit = (f) => { const c = structuredClone(g); f(c); return regressions(g, c).length; };
+  const found = { removed: edit((c) => { delete c.score; }), renamed: edit((c) => { c.points = c.score; delete c.score; }), retyped: edit((c) => { c.score = "string"; }),
+    nulled: edit((c) => { c.score = "null"; }), nulled_object: edit((c) => { c.pillars = "null"; }), nulled_list: edit((c) => { c.history = "null"; }) };
+  check("a removed, renamed, retyped or nulled legacy key is found; an added key is allowed",
+    Object.values(found).every((n) => n > 0) && edit((c) => { c.extra = "string"; }) === 0 && edit(() => {}) === 0, found);
+}
 if (added.length) console.log(`note  additive keys present (allowed): ${added.join(", ")}`);
 
 // ── scales and band keys ──────────────────────────────────────────────────
@@ -158,6 +168,34 @@ const walk = (v, at, id) => {
 };
 for (const [id, o] of Object.entries(observed)) if (o.body) walk(o.body, "", id);
 check("no legacy response carries an asset-severity field", leaks.length === 0, leaks);
+// Every unversioned path the router names (#180), not only the golden cases:
+// signed out, by GET and by POST. The static check below covers what a
+// signed-out caller cannot reach.
+{
+  const src = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
+  const routes = new Map();
+  for (const m of src.matchAll(/url\.pathname\s*(===|\.startsWith\()\s*["'](\/[^"']*)["']/g)) routes.set(m[2], m[1] === "===" ? "exact" : "prefix");
+  const unversioned = [...routes].filter(([p]) => p !== "/api/" && p !== "/api/v1" && !p.startsWith("/api/v1/"));
+  const mentions = (src.match(/url\.pathname\s*(===|\.startsWith\(|\.match\(|\.test\(|\.includes\()/g) || []).length;
+  const literal = (src.match(/url\.pathname\s*(===|\.startsWith\()\s*["']\//g) || []).length;
+  check("every path test in the router is a literal this scan can read", mentions === literal, { mentions, literal });
+  const before = leaks.length, silent = [];
+  let n = 0;
+  for (const [p, kind] of unversioned) for (const method of ["GET", "POST"]) {
+    const target = kind === "prefix" ? p + (/score\//.test(p) && !/health/.test(p) ? "aave-v3" : STORED) : p;
+    let res;
+    try {
+      res = await worker.fetch(new Request(ORIGIN + target, { method, headers: { "CF-Connecting-IP": `198.51.100.${(n++ % 250) + 1}`, "Content-Type": "application/json" }, ...(method === "POST" ? { body: "{}" } : {}) }), env, { waitUntil() {} });
+    } catch (e) { silent.push(`${method} ${target}: ${e.message}`); continue; }
+    const text = await res.text();
+    try { walk(JSON.parse(text), "", `${method} ${target}`); } catch { /* not JSON: no field to carry */ }
+  }
+  check(`no unversioned route returns an asset-severity value (${unversioned.length} paths read from the router, GET and POST)`, unversioned.length > 60 && leaks.length === before, leaks.slice(before));
+  check("every one of those requests was answered", silent.length === 0, silent);
+  const probe = []; const keep = leaks.length;
+  walk({ data: [{ quantity: "risk_severity", band: "x" }] }, "", "probe"); probe.push(...leaks.splice(keep));
+  check("the leak scan sees a nested severity field", probe.length === 1, probe);
+}
 // The reverse (#180): no pinned /api/v1 payload carries the legacy wallet
 // scale or bands — no `score_band`, no 300..850 integer under a `score` key,
 // no green/yellow/red band value, no safety/health score field.
@@ -183,8 +221,16 @@ check("no legacy response carries an asset-severity field", leaks.length === 0, 
 }
 
 // Static: the modules that compute or serve asset risk are reachable from the router only under /api/v1/.
-const lines0 = (src, re) => src.split("\n").flatMap((l, i, all) => (re.test(l) ? [{ line: i + 1, before: all[i - 1] }] : []));
-const ASSET_MODULES = ["lib/asset-bands.js", "lib/snapshot.js", "handlers/snapshots.js", "lib/model-change.js", "lib/overrides.js", "lib/class-gate.js", "lib/lineage.js"];
+// The list is read from the tree: the band and class modules, and everything that imports one of them directly.
+const workerFiles = fs.readdirSync(path.join(root, "worker"), { recursive: true }).filter((f) => f.endsWith(".js"));
+const SEEDS = workerFiles.filter((f) => /^lib\/(asset-bands|snapshot|risk-cohort|class-[a-z-]+)\.js$/.test(f));
+const importsSeed = (f) => [...fs.readFileSync(path.join(root, "worker", f), "utf8").matchAll(/from\s*['"](\.[^'"]+)['"]/g)]
+  .some((m) => SEEDS.includes(path.relative(path.join(root, "worker"), path.resolve(path.join(root, "worker", path.dirname(f)), m[1]))));
+// lib/risk/ holds demo and report libraries that share only the band table; they are not a rating source.
+const ASSET_MODULES = [...new Set([...SEEDS, "lib/overrides.js", "lib/lineage.js", ...workerFiles.filter((f) => !f.startsWith("lib/risk/") && f !== "index.js" && !f.startsWith("handlers/v1/") && importsSeed(f))])];
+check(`the asset-risk module list is read from the tree (${ASSET_MODULES.length}) and holds the seven named before`,
+  ["lib/asset-bands.js", "lib/snapshot.js", "handlers/snapshots.js", "lib/model-change.js", "lib/overrides.js", "lib/class-gate.js", "lib/lineage.js"].every((m) => ASSET_MODULES.includes(m)) &&
+  workerFiles.filter((f) => /^lib\/class-/.test(f)).every((m) => ASSET_MODULES.includes(m)), ASSET_MODULES);
 const graph = new Map();
 const importsOf = (file) => {
   if (graph.has(file)) return graph.get(file);
@@ -217,6 +263,7 @@ for (const dep of importsOf(indexFile)) {
 }
 check("no legacy handler imports asset-risk code", viaLegacy.length === 0, viaLegacy);
 {
+  const lines0 = (src, re) => src.split("\n").flatMap((l, i, all) => (re.test(l) ? [{ line: i + 1, before: all[i - 1] }] : []));
   const calls = lines0(indexSrc, /\bhandleAdminConsoleRead\(/), keys = Object.keys(CONSOLE_READ_ROUTES);
   check("the staff console is dispatched once, under /api/admin/ only, and answers only paths there",
     calls.length === 1 && calls[0].before.includes('url.pathname.startsWith("/api/admin/")') && keys.length > 0 && keys.every((k) => k.startsWith("/api/admin/")), calls);

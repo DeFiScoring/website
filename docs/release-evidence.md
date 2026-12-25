@@ -194,12 +194,19 @@ credential: store it only as that secret, never in issue comments or logs.
 The helper sends one bounded GET, refuses redirects and prints no URL or
 remote error text. With no secret, it prints a setup-pending warning.
 
+**Who starts the hourly run (owner decision, 2026-12-24).** GitHub starts only a
+few of the hourly runs, so an outside scheduler starts one every hour with the
+input `hourly: true`. Such a run has the title "Hourly attestation (outside
+scheduler)". The report counts it as an hourly run and the run pings. GitHub's
+own schedule stays on as a second source. Setup:
+`docs/ops/runbook-hourly-attestation.md`.
+
 Configure the monitor to alert after three hours without an hourly ping, with
 a notification recipient outside GitHub. The scheduled job pings after it writes and uploads
 both `attestation.json` and `evidence.json`. A definite production mismatch
 still pings: this monitor tracks completed observations, while the attestation
 and evidence steps report mismatches, repeated outages and gaps separately.
-Manual dispatches and PR fixtures do not ping or conceal a missed schedule.
+Manual dispatches without `hourly`, and PR fixtures, do not ping or conceal a missed schedule.
 Failed uploads or missing evidence suppress the ping. The CI baseline remains
 best effort; it does not substitute for either required evidence file.
 
@@ -308,7 +315,7 @@ All six are reported in `evidence.json` and the job summary. The last two rows n
 2. **No build while main moves.** `legacy_pages.retirement_evidence` is `met`: no `pages-build-deployment` run for 14 days, with at least one push to `main` in that window. Quiet without pushes is `quiet-without-pushes`, which is not evidence.
 3. **No GitHub Pages answer.** No hourly evidence for 7 days (168 runs) has `static_identity.served_by: github-pages`.
 4. **DNS (owner):** apex and `www` have no CNAME to `*.github.io`. The repository already has no `CNAME` file (docs/DEPLOYMENT.md).
-5. **Repository:** removing `github.toml` (Pages/Netlify-style config) is an owner decision. It is inert for Cloudflare.
+5. **Repository:** `github.toml` (Pages/Netlify-style config) was removed with Jekyll (#79, owner decision: Jekyll is not kept).
 
 ## Schema contract (Session 04, #468)
 

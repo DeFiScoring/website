@@ -2,7 +2,7 @@
  * Do not edit: change the JSON and run `node scripts/design-tokens.mjs build`.
  * Dark is the default theme. The light theme applies when <html> carries
  * data-theme="light" (set it on the root element so the legacy aliases follow)
- * and in print. Palette status: proposed. */
+ * and in print. Palette status: approved. */
 :root {
   --tok-bg: #0a0a0a;
   --tok-bg-1: #0f0f14;
@@ -44,15 +44,15 @@
   --tok-severity-severe: #ff5d6c;
   --tok-status-neutral: #8b8b99;
   --tok-status-info: #a855f7;
-  --tok-status-warn: #facc15;
-  --tok-status-bad: #ff5d6c;
-  --tok-status-ok: #2bd4a4;
+  --tok-status-warn: #fde68a;
+  --tok-status-bad: #ff8fa3;
+  --tok-status-ok: #5eead4;
   --tok-alert-armed: #93c5fd;
   --tok-alert-breached: #fb7185;
   --tok-alert-cleared: #86efac;
-  --tok-direction-up: #2bd4a4;
-  --tok-direction-down: #ff5d6c;
-  --tok-direction-flat: #8b8b99;
+  --tok-direction-up: #22d3ee;
+  --tok-direction-down: #e879f9;
+  --tok-direction-flat: #a1a1aa;
   --tok-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --tok-font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace;
   --tok-numeric: tabular-nums;

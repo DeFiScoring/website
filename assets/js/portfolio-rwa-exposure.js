@@ -353,7 +353,7 @@
                     <td style="padding:10px;border-bottom:1px solid rgba(148,163,184,.08);color:var(--defi-text-dim)">${pr ? esc(h.issuerKey) : "Unassigned" + (h.issuer ? " (" + esc(h.issuer) + ")" : "")}</td>
                     <td style="padding:10px;border-bottom:1px solid rgba(148,163,184,.08);color:var(--defi-text-dim)">${pr ? esc(pr.assetClass) : "—"}</td>
                     <td style="padding:10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:right">${h.value == null ? "unpriced" : fmtUsd(h.value)}</td>
-                    <td style="padding:10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:right;color:${sc};font-weight:700">${pr ? pr.compositeScore + " · " + gradeFor(pr.compositeScore) : "not rated"}</td>
+                    <td style="padding:10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:right;color:${sc};font-weight:700">${pr ? pr.compositeScore + " · " + gradeFor(pr.compositeScore) : "not scored"}</td>
                     <td style="padding:10px;border-bottom:1px solid rgba(148,163,184,.08);text-align:right">${pr ? pr.correlationToBTC.toFixed(2) : "—"}</td>
                   </tr>`;
               }).join("")}

@@ -46,6 +46,9 @@ const MISMATCH_REASON = Object.freeze({
 });
 
 const t = (s) => (s == null ? null : Date.parse(s));
+// For a date that decides whether a use stays admitted: missing and unreadable are both NaN, so each
+// comparison below is written so that NaN never admits.
+const when = (s) => (typeof s === 'string' ? Date.parse(s) : NaN);
 
 /* ---------- reconciliation ---------- */
 
@@ -103,13 +106,18 @@ export function reconcileRedemption(r) {
   if (!r.eligibility || r.eligibility.holder_eligible !== true) return { state: 'ineligible', problems: ['holder_not_eligible'] };
   if (!r.request) return { state: 'not_requested', problems };
   if (!r.settled_receipt) return { state: 'pending', problems: ['no_settlement_receipt'] };
+  const missing = [];
+  for (const [name, v] of [['claim', r.claim?.amount], ['request', r.request.amount], ['fee', r.terms?.fee], ['entitlement', r.entitlement?.amount], ['transfer', r.transfer?.amount], ['receipt', r.settled_receipt.amount]]) {
+    if (!D.isDecimal(v ?? '') || v.startsWith('-')) missing.push(`${name} amount missing or not a non-negative decimal`);
+  }
+  if (missing.length) return { state: 'unreconciled', problems: missing };
   // Claim ≥ request; entitlement = request − fee (terms); transfer = entitlement; receipt = transfer.
   if (D.cmp(r.request.amount, r.claim.amount) > 0) problems.push('request exceeds claim');
   const entitled = D.sub(r.request.amount, r.terms.fee);
   if (D.cmp(entitled, r.entitlement.amount) !== 0) problems.push(`entitlement ${r.entitlement.amount} ≠ request − fee ${entitled}`);
   if (D.cmp(r.transfer.amount, r.entitlement.amount) !== 0) problems.push('transfer differs from entitlement');
   if (D.cmp(r.settled_receipt.amount, r.transfer.amount) !== 0) problems.push('receipt differs from transfer');
-  if (t(r.settled_receipt.at) < t(r.request.at)) problems.push('receipt before request');
+  if (!(when(r.settled_receipt.at) >= when(r.request.at))) problems.push('receipt before request');
   return { state: problems.length ? 'unreconciled' : 'settled', problems };
 }
 
@@ -125,8 +133,10 @@ export function resolve(records, query, ctx = {}) {
   const at = ctx.at;
   if (!Number.isFinite(t(at))) throw new TypeError('ctx.at must be an ISO time');
   const blocked_by = [];
-  if (ctx.endpoint === 'unavailable') blocked_by.push('endpoint_unavailable');
-  if (ctx.model && ctx.model.approved !== true) blocked_by.push('model_unapproved');
+  // Only a stated good answer unblocks: an endpoint, an upgrade history or a model approval that nobody
+  // reported is not evidence that all is well.
+  if (ctx.endpoint !== 'ok' || !Array.isArray(ctx.upgrades)) blocked_by.push('endpoint_unavailable');
+  if (ctx.model?.approved !== true) blocked_by.push('model_unapproved');
 
   // Exact match on every key field; no inheritance from a near match.
   const exact = records.filter((r) => KEY_FIELDS.every((k) => r[k] === query[k]));
@@ -140,17 +150,22 @@ export function resolve(records, query, ctx = {}) {
     .sort((a, b) => t(b.effective_from) - t(a.effective_from) || cmp(a.id, b.id));
   const rec = live[0];
   if (!rec) return out('unsupported', 'no_record_in_force', null, [...blocked_by, 'claim_unsupported'], ctx, null);
-  if (rec.withdrawn_at && t(rec.withdrawn_at) <= t(at)) return out('withdrawn', rec.withdrawn_reason || 'withdrawn', rec, blocked_by, ctx, null);
+  if (rec.withdrawn_at != null && !(when(rec.withdrawn_at) > t(at))) return out('withdrawn', rec.withdrawn_reason || 'withdrawn', rec, blocked_by, ctx, null);
 
   // A material upgrade of this deployment after the record's effective start
   // and at or before `at` suspends this use from the upgrade's time.
-  const upgrade = (ctx.upgrades || []).filter((u) => u.material && u.chain_id === rec.chain_id && u.deployment === rec.deployment &&
-    u.implementation_hash !== rec.implementation_hash && t(u.at) > t(rec.effective_from) && t(u.at) <= t(at)).sort((a, b) => t(a.at) - t(b.at))[0];
-  if (upgrade) return out('suspended', 'material_upgrade', rec, blocked_by, ctx, { suspended_from: upgrade.at, implementation_hash: upgrade.implementation_hash });
+  // Unless it is stated to be immaterial, and dated outside that interval, it counts.
+  const upgrade = (ctx.upgrades || []).filter((u) => u && u.material !== false && u.chain_id === rec.chain_id && u.deployment === rec.deployment &&
+    u.implementation_hash !== rec.implementation_hash && !(when(u.at) <= t(rec.effective_from)) && !(when(u.at) > t(at)))
+    .sort((a, b) => (when(a.at) || 0) - (when(b.at) || 0))[0];
+  if (upgrade) {
+    const known = upgrade.material === true && !Number.isNaN(when(upgrade.at));
+    return out('suspended', known ? 'material_upgrade' : 'upgrade_unresolved', rec, blocked_by, ctx, { suspended_from: Number.isNaN(when(upgrade.at)) ? null : upgrade.at, implementation_hash: upgrade.implementation_hash ?? null });
+  }
 
   const why = admissionGaps(rec);
   if (why.length) return out('candidate', why[0], rec, blocked_by, ctx, { gaps: why });
-  if (rec.next_review && t(rec.next_review) < t(at)) return out('candidate', 'review_overdue', rec, blocked_by, ctx, null);
+  if (when(rec.next_review) < t(at)) return out('candidate', 'review_overdue', rec, blocked_by, ctx, null);
   return out('admitted', 'admitted', rec, blocked_by, ctx, null);
 }
 
@@ -162,6 +177,7 @@ export function admissionGaps(rec) {
   if (!rec.evidence || rec.evidence.fee_behavior !== 'known') g.push('fee_behavior_unknown');
   if (!rec.evidence || rec.evidence.reconciled !== true) g.push('packet_not_reconciled');
   if (!rec.review || !rec.review.reviewer || !rec.review.reviewed_at) g.push('review_not_recorded');
+  if (Number.isNaN(when(rec.next_review))) g.push('next_review_missing');
   if (rec.reinstates) {
     if (!rec.evidence || !(t(rec.evidence.collected_at) >= t(rec.effective_from))) g.push('reinstatement_requires_fresh_evidence');
     if (!rec.review || !(t(rec.review.reviewed_at) >= t(rec.effective_from))) g.push('reinstatement_requires_review');
@@ -170,7 +186,7 @@ export function admissionGaps(rec) {
 }
 
 function out(verdict, reason, rec, blocked_by, ctx, detail) {
-  const synthetic = !!(rec && rec.evidence && rec.evidence.synthetic);
+  const synthetic = !!(rec && rec.evidence?.synthetic !== false); // unstated reads as synthetic
   const fixtureOnly = synthetic && !ctx.allowSynthetic;
   const usable = verdict === 'admitted' && blocked_by.length === 0 && !fixtureOnly;
   return {

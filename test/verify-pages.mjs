@@ -53,6 +53,12 @@ const server = http.createServer((req, res) => {
   const p = req.url; hits[p] = (hits[p] || 0) + 1;
   const send = (status, type, body, h = {}) => { res.writeHead(status, { "content-type": type, ...SEC, ...h }); res.end(req.method === "HEAD" ? "" : body); };
   if (faults.flaky && hits[p] <= faults.flaky) return send(502, "text/html", "<html>bad gateway</html>");
+  // The host's own 404 page, without the router's headers, on every path.
+  if (faults.unrouted && Object.values(hits).reduce((a, n) => a + n, 0) <= faults.unrouted) {
+    res.writeHead(404, { "content-type": "text/html" }); return res.end(req.method === "HEAD" ? "" : "<!DOCTYPE html><html>nothing is here yet</html>");
+  }
+  if (faults.unroutedPath && p === faults.unroutedPath && hits[p] <= 2) { res.writeHead(404, { "content-type": "text/html" }); return res.end("<html>nothing</html>"); }
+  if (p === "/release.json" && faults.releaseMissing && hits[p] <= faults.releaseMissing) return send(404, "text/html", "<html>404</html>");
   if (p === "/release.json") {
     const sha = faults.wrongSha ? OLD : faults.staleFor && hits[p] <= faults.staleFor ? OLD : SHA;
     return send(200, "application/json", JSON.stringify({ sha, head_sha: OLD }));
@@ -134,6 +140,20 @@ check("a release.json that catches up within the deadline passes", r.code === 0,
 
 r = await go({ flaky: 1 }, [], ["--base", BASE, "--sha", SHA, "--api", "unbound", "--local", "--deadline", "60"]);
 check("one transient 502 on every path is ridden out", r.code === 0, r.out);
+
+// Run 51437847411: a new deployment answered the host's 404 page on every path.
+r = await go({ unrouted: 3 });
+check("a deployment that is not routed yet is polled until it answers, then verifies", r.code === 0 && hits["/release.json"] === 4, { out: r.out, hits });
+r = await go({ unrouted: Infinity }, [], ["--base", BASE, "--sha", SHA, "--api", "unbound", "--local", "--deadline", "2"]);
+check("a deployment that is never routed fails every check: a 404 that is not the site's passes nothing",
+  r.code === 1 && !/^PASS/m.test(r.out) && /FAIL  release: .*not routed yet/.test(r.out), r.out);
+r = await go({ unroutedPath: "/SECRETS.md" });
+check("an internal path is not accepted on the host's 404 page: it is read again", r.code === 0 && hits["/SECRETS.md"] === 3, { out: r.out, hits: hits["/SECRETS.md"] });
+r = await go({ releaseMissing: 2 });
+check("a release.json that answers the site's 404 at first and then appears passes", r.code === 0 && hits["/release.json"] === 3, { out: r.out, hits: hits["/release.json"] });
+r = await go({ releaseMissing: Infinity }, [], ["--base", BASE, "--sha", SHA, "--api", "unbound", "--local", "--deadline", "4"]);
+check("a release.json that stays missing fails that check alone, with time left for the others",
+  r.code === 1 && r.out.split("\n").filter((l) => l.startsWith("FAIL")).length === 1 && /FAIL  release: expected 200 JSON, got 404 text\/html/.test(r.out), r.out);
 
 r = await go({ edge503: 1 });
 check("an edge 503 that is not api_not_bound is retried, not accepted", r.code === 0 && hits["/health"] >= 2, { code: r.code, hits: hits["/health"] });

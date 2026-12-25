@@ -296,5 +296,30 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
     ["rated", "partially_assessed", "withheld"].every((k) => seen[k] === true), seen);
 }
 
+// #184: every override the published item carries is in both formats, with its reason code and expiry.
+{
+  const markers = [
+    { override_id: "ovr_test_cap", kind: "cap_dimension", reason_code: "incident_unresolved", expires_at: "2026-12-20T00:00:00.000Z", dimension_key: "custody", min_severity: 60 },
+    { override_id: "ovr_test_hold", kind: "withhold", reason_code: "source_dispute", expires_at: "2026-12-10T00:00:00.000Z" },
+  ];
+  const seen = {};
+  for (const f of files) {
+    const d = read("assets/" + f);
+    const ans = await SRC.asset(d.asset.asset_id, Object.keys(d.snapshots)[0]);
+    if (!ans.snapshot) continue;
+    const g = ans.snapshot.rating.status; if (seen[g]) continue;
+    const at = (overrides) => X.build({ ...ans, snapshot: { ...ans.snapshot, overrides } }, register);
+    const x = at(markers), cells = parseCSV(X.toCSV(x)), c = (k) => cells[0].indexOf(k);
+    const cell = (item, field) => cells.find((r) => r[c("item")] === item && r[c("field")] === field)?.[c("value")];
+    seen[g] = x.rating.overrides.state === "applied" && x.rating.overrides.items.length === 2 && cell("overall", "override_state") === "applied" &&
+      markers.every((m) => ["kind", "reason_code", "expires_at"].every((k) => cell(m.override_id, k) === m[k])) &&
+      cell("ovr_test_cap", "dimension") === "custody" && cell("ovr_test_cap", "min_severity") === "60" && cell("ovr_test_hold", "min_severity") === undefined &&
+      at([]).rating.overrides.state === "none" && X.build(ans, register).rating.overrides.state === "not_reported" &&
+      cells.slice(1).every((r) => r[c("snapshot_id")] === ans.snapshot.snapshot_id);
+  }
+  check("#184: rated, partial and withheld exports carry each override's id, kind, reason code and expiry in JSON and CSV; none and not reported stay apart",
+    ["rated", "partially_assessed", "withheld"].every((k) => seen[k] === true), seen);
+}
+
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

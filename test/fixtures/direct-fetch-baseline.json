@@ -68,7 +68,7 @@
     "data-aggregation.js": "external_or_static",
     "defi-onchain.js": "legacy_unversioned",
     "gas-tracker.js": "legacy_unversioned",
-    "health-score.js": "mutating",
+    "health-score.js": "legacy_unversioned",
     "market-data-logger.js": "mutating",
     "onboarding.js": "credentialed",
     "portfolio-analysis.js": "credentialed",
