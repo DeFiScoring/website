@@ -139,7 +139,7 @@ async function pageStates(browser, base, vp) {
       const cell = a && a.querySelector('[data-label="Circulating cap"]');
       return cell ? cell.textContent : (a ? a.textContent : "");
     }, F.ids.AUR));
-    const other = rows.map((r) => r.id).find((id) => id !== F.ids.AUR);
+    const other = F.ids.FLX; // same list: a real-world asset would make the row "Published value" (#171)
     await p2.goto(base + "/research/compare/?ids=" + F.ids.AUR + "," + other);
     await settled(p2, "rc-body");
     const onCompare = money(await p2.evaluate(() => {

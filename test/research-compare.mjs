@@ -18,7 +18,7 @@ function check(name, cond, detail) {
 }
 const read = (f) => JSON.parse(fs.readFileSync(path.join(FIX, f), "utf8"));
 
-const latest = read("rankings-fungible-2026-12-01.json").rows;
+const latest = ["fungible", "rwa"].flatMap((c) => read(`rankings-${c}-2026-12-01.json`).rows);
 const id = (sym) => latest.find((r) => r.symbol === sym && !/Bridged/.test(r.name)).asset_id;
 const groups = read("peer-groups.json");
 const assetFiles = fs.readdirSync(path.join(FIX, "assets"));
@@ -69,6 +69,16 @@ check("mixed model versions (AUR, BSL): model_version fails and names both versi
 r = await SRC.compare([id("TBL26"), id("AGN"), id("TWC")]);
 check("ratings dated apart (TBL26, AGN, TWC): as_of_spread fails", !r.comparability.comparable && !checkOf(r, "as_of_spread").ok &&
   checkOf(r, "peer_group").ok, r.comparability);
+
+// Real-world assets are ranked in their own list, by value at the issuer's NAV (#171).
+check("compare: each asset says what its own list is ordered by", r.subjects.map((x) => (x.measure || {}).key || "cap").join() === "cap,rwa_nav_value,rwa_nav_value", r.subjects.map((x) => x.measure));
+{
+  const t = await SRC.tokens(), nft = read("rankings-nft-2026-12-01.json").rows;
+  check("tokens(): every row of both token lists once, and no NFT collection", t.ok && t.rows.length === latest.length && new Set(t.rows.map((x) => x.asset_id)).size === latest.length &&
+    !t.rows.some((x) => nft.some((n) => n.asset_id === x.asset_id)), t.rows.length);
+  const pr = await SRC.peers(id("TBL26"));
+  check("peers: a group that spans both lists finds the members ranked elsewhere", pr.ok && ["AGN", "TWC"].every((s) => pr.peers.some((x) => x.asset_id === id(s))), pr.peers.map((x) => x.symbol));
+}
 
 r = await SRC.compare([id("AUR"), id("CVO")]);
 check("an asset without a peer group (CVO): peer_group fails and says so", !checkOf(r, "peer_group").ok && /has no peer group/.test(checkOf(r, "peer_group").detail));

@@ -56,6 +56,7 @@
 
   function matches(row, q) {
     if (q.cls && row.classes.indexOf(q.cls) < 0) return false;
+    if (q.chain && (row.chains || []).indexOf(q.chain) < 0) return false;
     if (q.band && (row.rating.band || "none") !== q.band) return false;
     if (q.status && row.rating.status !== q.status) return false;
     if (q.q) {
@@ -111,10 +112,11 @@
     }
     return Object.assign(pageOf(data.rows || [], q), {
       ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
-      latest: date === cohort.snapshots[0], snapshots: cohort.snapshots,
+      latest: date === cohort.snapshots[0], snapshots: cohort.snapshots, measure: data.snapshot.measure || null,
       requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
       cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
+      chains: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.chains || []); }, [])),
     });
   }
 
@@ -166,7 +168,7 @@
     });
   }
 
-  // q: { cohort, as_of, cls, band, status, q, sort, page }
+  // q: { cohort, as_of, cls, chain, band, status, q, sort, page }
   function rankings(q) {
     q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
     return live() ? fromLive("rankings", q) : fixtureRankings(q).catch(function (e) {
@@ -259,16 +261,27 @@
   }
   function groupOf(groups, id) { return groups.filter(function (g) { return g.members.indexOf(id) >= 0; })[0] || null; }
 
+  // Every token of the lists dated asOf: general list first, then real-world
+  // assets. NFT collections are not tokens and are never offered as peers.
+  async function allTokens(asOf, read) {
+    var out = [], lists = await Promise.all(["fungible", "rwa"].map(function (c) { return read({ cohort: c, as_of: asOf, sort: "rank", page: 1 }); }));
+    for (var i = 0; i < lists.length; i++) {
+      if (!lists[i].ok) { if (i === 0) return lists[0]; continue; }
+      out = out.concat(lists[i].rows);
+      for (var p = 2; p <= lists[i].pages; p++) out = out.concat((await read({ cohort: lists[i].snapshot.cohort, as_of: asOf, sort: "rank", page: p })).rows || []);
+    }
+    return { ok: true, rows: out };
+  }
+
   async function fixturePeers(id, asOf) {
     // Peer groups and the rankings do not depend on each other: fetch both at once.
     var memo = {};
-    var both = await Promise.all([peerGroups(), fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", memo: memo })]);
+    var both = await Promise.all([peerGroups(), allTokens(asOf, function (q) { return fixtureRankings(Object.assign(q, { memo: memo })); })]);
     var pg = both[0], first = both[1];
     var g = groupOf(pg.groups, id);
     var all = [];
     if (!first.ok) return first;
     all = first.rows;
-    for (var p = 2; p <= first.pages; p++) all = all.concat((await fixtureRankings({ cohort: "fungible", as_of: asOf, sort: "rank", page: p, memo: memo })).rows);
     var summary = function (r) {
       var og = groupOf(pg.groups, r.asset_id);
       return { asset_id: r.asset_id, name: r.name, symbol: r.symbol, rank: r.rank, peer_group_id: og ? og.id : null,
@@ -307,7 +320,7 @@
       subjects.push({
         status: "ok", asset_id: a.asset.asset_id, name: a.asset.name, symbol: a.asset.symbol, classes: a.asset.classes,
         subject_type: a.asset.subject_type, peer_group: g ? { id: g.id, name: g.name } : null,
-        rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of,
+        rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of, cap_status: s.cap_status, measure: s.measure || null,
         rating: s.rating, critical_condition: s.critical_condition, model_version: s.model_version, snapshot_as_of: s.as_of,
         evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
         dimensions: (s.dimensions || []).map(function (d) {
@@ -326,6 +339,11 @@
       checks.push({ key: "peer_group", ok: grp.length === 1 && allGrouped, label: "Same peer group",
         detail: grp.length === 1 && allGrouped ? "All in " + ok[0].peer_group.name + "."
           : "Not true peers: " + ok.map(function (x) { return x.symbol + " " + (x.peer_group ? "is in " + x.peer_group.name : "has no peer group"); }).join("; ") + "." });
+      // Only stated when it fails: capitalization and value at issuer NAV are
+      // ranked in different lists (#171), so ranks and values do not line up.
+      var by = uniq(ok.map(function (x) { return x.measure ? x.measure.noun : "market capitalization"; }));
+      if (by.length > 1) checks.push({ key: "measure", ok: false, label: "Ranked by the same measure",
+        detail: "Ranked in different lists: " + ok.map(function (x) { return x.symbol + " by " + (x.measure ? x.measure.noun : "market capitalization"); }).join(", ") + "." });
       var mv = uniq(ok.map(function (x) { return x.model_version; }));
       checks.push({ key: "model_version", ok: mv.length === 1, label: "Same model version",
         detail: (mv.length === 1 ? "All assessed under " + mv[0] + "." : "Assessed under different model versions: " + ok.map(function (x) { return x.symbol + " " + x.model_version; }).join(", ") + ".") +
@@ -431,5 +449,5 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, exporter: exporter, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, exporter: exporter, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

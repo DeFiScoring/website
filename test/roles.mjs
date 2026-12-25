@@ -198,6 +198,8 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     // Read-only console views (#244): GET only, then requirePermission with the module's exported
     // READ_ACTION (universe-read.js readOnlyGate). The action is checked below: declared, read-only.
     handleAdminUniverseRead: "readOnlyGate", handleAdminModelsRead: "readOnlyGate", handleAdminIncidentsRead: "readOnlyGate",
+    // The console dispatcher (#244) answers only through the handlers in its table; the table is checked below.
+    handleAdminConsoleRead: "CONSOLE_READ_ROUTES[key].handle",
   };
   const missing = [];
   let handlers = 0;
@@ -231,6 +233,13 @@ const may = (p, action, resource = {}) => authorize(p, action, resource, { mode:
     }
     check(`lint: ${gated} read-only views authorize through readOnlyGate with a declared, read-only READ_ACTION (GET only, then requirePermission)`,
       gated === Object.values(EXEMPT).filter((v) => v === "readOnlyGate").length && bad.length === 0 && /request\.method !== "GET"/.test(gateSrc) && /requirePermission\(request, env, action\)/.test(gateSrc), bad);
+  }
+  {
+    const src = fs.readFileSync("worker/handlers/admin/console-read.js", "utf8");
+    const rows = [...src.matchAll(/^  "\/api\/admin\/[^"]+": \{ action: "([^"]+)", handle: (?:\(request, env\) => )?(handleAdmin\w+)/gm)];
+    const bad = rows.filter(([, action, handler]) => !PERMISSIONS[action] || PERMISSIONS[action].mutates || missing.some((m) => m.endsWith(":" + handler)));
+    check(`lint: the console dispatcher's ${rows.length} routes name a declared, read-only action and a handler that authorizes itself`,
+      rows.length === (src.match(/^  "\/api\//gm) || []).length && rows.length > 0 && bad.length === 0, bad.map((r) => r.slice(1)));
   }
   const userPatch = fs.readFileSync("worker/handlers/admin/users.js", "utf8");
   check("lint: user PATCH checks suspend, admin flag and note separately",

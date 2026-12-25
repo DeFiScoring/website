@@ -23,6 +23,7 @@ const ctx = { URLSearchParams, JSON, Object, Array, String, Number, Math, Date, 
 ctx.globalThis = ctx;
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/state.js"), "utf8"), ctx, { filename: "state.js" });
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/data-table.js"), "utf8"), ctx, { filename: "data-table.js" });
+vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/table-money.js"), "utf8"), ctx, { filename: "table-money.js" });
 const withoutControls = ctx.DefiTable.html({ id: "s", columns: [{ key: "a", label: "A" }], rows: [{ a: "x" }] });
 vm.runInNewContext(fs.readFileSync(path.join(root, "assets/js/data-table-controls.js"), "utf8"), ctx, { filename: "data-table-controls.js" });
 const T = ctx.DefiTable;
@@ -49,8 +50,15 @@ const rowsOf = (html) => [...html.matchAll(/<tr data-row="([^"]+)"/g)].map((m) =
 
 // ---- One formatter per quantity ---------------------------------------------------
 check("usd keeps every decimal digit the API sent", T.fmt("4999999999.25", "usd") === "$4,999,999,999.25", T.fmt("4999999999.25", "usd"));
-check("usd negative", T.fmt("-1234.5", "usd") === "-$1,234.5");
+check("usd negative", T.fmt("-1234.5", "usd") === "−$1,234.50");
 check("percent is a fraction", T.fmt(0.875, "percent") === "87.5%");
+check("usd: one decimal gains the second, whole amounts and longer ones stay as sent", T.fmt("1234.5", "usd") === "$1,234.50" && T.fmt("5", "usd") === "$5" && T.fmt("0.0004", "usd") === "$0.0004" && T.fmt(1234.5, "usd") === "$1,234.50");
+check("money: to the cent on the string, half away from zero, sign dropped at zero", T.fmt("1234567.005", "money") === "$1,234,567.01" && T.fmt("-88.012475", "money", "USD") === "−$88.01" && T.fmt("-0.004", "money") === "$0.00" && T.fmt("90071992547409931.115", "money") === "$90,071,992,547,409,931.12");
+check("money: another currency is written after the figure", T.fmt("-12.5", "money", "EUR") === "−12.50 EUR");
+check("usd and money write the same sign, grouping and cents for the same amount", ["1234.5", "-1234.56", "0.10"].every((v) => T.fmt(v, "usd") === T.fmt(v, "money")));
+check("percent: one decimal, negative with a true minus", T.fmt("0.857832937887", "percent") === "85.8%" && T.fmt("1", "percent") === "100%" && T.fmt("0.0005", "percent") === "0.1%" && T.fmt(-0.125, "percent") === "−12.5%" && T.fmt("1234.5", "percent") === "123,450%");
+check("a number with an exponent is still a number; text is not a figure", T.fmt(1e-7, "percent") === "0%" && T.fmt(1e-7, "money") === "$0.00" && T.fmt(true, "money") === null && ["usd", "money", "percent"].every((q) => T.fmt("n/a", q) === null));
+check("percent: a negative that rounds to zero has no sign", T.fmt("-0.0001", "percent") === "0%");
 check("severity is an integer", T.fmt(41.6, "severity") === "42");
 check("count groups digits", T.fmt(1234567, "count") === "1,234,567");
 check("missing is null for every quantity, never 0", ["usd", "percent", "severity", "count", "number"].every((q) => T.fmt(null, q) === null && T.fmt("", q) === null));
