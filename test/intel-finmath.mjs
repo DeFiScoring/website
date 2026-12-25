@@ -136,45 +136,38 @@ check("every error code is reachable from a fixture or documented", F.ERROR_CODE
   // Documented difference, not a defect of either: cap-math truncates negatives (its inputs are never negative).
   check("documented: cap-math roundHalfEven truncates negative values; finmath rounds them half-even", capRoundHalfEven(-25n, 1, 0) === -2n && F.divRound(-26n, 10n, "half_even") === -3n);
 
-  // scripts/validation/tail-risk.mjs (#511) uses ceil(p * n) in binary64.
+  // scripts/validation/tail-risk.mjs (#511) is a separate implementation of the same rank, VaR and ES.
   const xs = Array.from({ length: 100 }, (_, i) => i + 1);
-  check("documented divergence: tail-risk quantile(0.07, n=100) picks the 8th value (0.07*100 = 7.000000000000001); finmath picks the 7th",
-    tailRisk.quantile(xs, 0.07) === 8 && F.quantile(xs, 0.07, "type1") === 7);
-  // Wherever binary ceil(n*alpha) equals the exact ceil, both pick the same order statistic.
-  const r2 = rng(3); let agree = 0, explained = 0, total = 0; const unexplained = [];
+  check("regression: both quantiles pick the 7th value at p = 0.07, n = 100, although 0.07*100 = 7.000000000000001 in binary",
+    tailRisk.quantile(xs, 0.07) === 7 && F.quantile(xs, 0.07, "type1") === 7);
+  const r2 = rng(3); let agree = 0, total = 0; const differ = [];
   for (let i = 0; i < 300; i++) {
     const n = 50 + Math.floor(r2() * 500);
     const pnl = Array.from({ length: n }, () => (r2() - 0.55) * 100);
     for (const a of [0.9, 0.95, 0.975, 0.99]) {
       total++;
-      const theirs = tailRisk.varEs(pnl.map((x) => -x), a).var;
-      const exactK = Number((BigInt(n) * BigInt(Math.round(a * 1000)) + 999n) / 1000n);
-      if (theirs === F.historicalVar(pnl, a)) agree++;
-      else if (Math.ceil(n * a) !== exactK) explained++;
-      else unexplained.push({ n, a });
+      if (tailRisk.varEs(pnl.map((x) => -x), a).var === F.historicalVar(pnl, a)) agree++;
+      else differ.push({ n, a });
     }
   }
-  check("regression: historical VaR equals tail-risk VaR on 1200 seeded cases, except where binary ceil(n*alpha) != exact ceil", unexplained.length === 0 && agree + explained === total, { agree, explained, unexplained: unexplained.slice(0, 3) });
-  // tail-risk's ES is the mean of the n-k+1 losses from the VaR order statistic
-  // up (k = ceil(n alpha)); with no ties that is exactly Acerbi-Tasche ES at
-  // alpha' = (k-1)/n. Checked on seeded tie-free samples with n = 10, 20, 50.
-  const r3 = rng(9); const esDiffs = [];
-  for (const n of [10, 20, 50]) for (let i = 0; i < 40; i++) {
-    const pnl = Array.from({ length: n }, (_, j) => -(j + 1) - r3() * 0.5).sort(() => r3() - 0.5);
-    for (const a of [0.9, 0.95]) {
-      const k = Math.ceil(Math.round(n * a * 1000) / 1000);
-      const theirs = tailRisk.varEs(pnl.map((x) => -x), a).es;
-      const ours = F.historicalEs(pnl, (k - 1) / n);
-      if (!close(theirs, ours, { rel: 1e-14 })) esDiffs.push({ n, a, theirs, ours });
+  check("regression: historical VaR equals tail-risk VaR on 1200 seeded cases, with no exception", agree === total && total === 1200, { agree, differ: differ.slice(0, 3) });
+  // Both ES figures are Acerbi-Tasche, on samples with and without ties.
+  const r3 = rng(9); const esDiffs = []; let compared = 0;
+  for (const n of [10, 20, 50, 333]) for (let i = 0; i < 40; i++) for (const tied of [false, true]) {
+    const pnl = Array.from({ length: n }, (_, j) => -(tied ? Math.floor(j / 4) : j + 1 - r3() * 0.5)).sort(() => r3() - 0.5);
+    for (const a of [0.85, 0.9, 0.95]) {
+      compared++;
+      const theirs = tailRisk.varEs(pnl.map((x) => -x), a).es, ours = F.historicalEs(pnl, a);
+      if (!close(theirs, ours, { rel: 1e-13 })) esDiffs.push({ n, a, tied, theirs, ours });
     }
   }
-  check("regression: tail-risk ES = Acerbi-Tasche ES at alpha' = (k-1)/n on 240 seeded tie-free samples", esDiffs.length === 0, esDiffs.slice(0, 3));
+  check("regression: tail-risk ES = Acerbi-Tasche ES at the same level on 960 seeded samples, half of them with ties", compared === 960 && esDiffs.length === 0, esDiffs.slice(0, 3));
   const ten = [-1, -2, -3, -4, -5, -6, -7, -8, -9, -10];
-  check("documented divergence: n(1-alpha) = 1.5 — tail-risk ES = mean(losses >= VaR) = 9.5, Acerbi-Tasche ES = (10 + 0.5*9)/1.5 = 9.667",
-    tailRisk.varEs(ten.map((x) => -x), 0.85).es === 9.5 && close(F.historicalEs(ten, 0.85), 29 / 3, { rel: 1e-15 }));
+  check("regression: n(1-alpha) = 1.5 takes half of the second-worst loss in both: (10 + 0.5*9)/1.5 = 9.667",
+    [tailRisk.varEs(ten.map((x) => -x), 0.85).es, F.historicalEs(ten, 0.85)].every((x) => close(x, 29 / 3, { rel: 1e-14 })));
   const tied = [-1, -2, -3, -4, -5, -6, -8, -8, -9, -10];
-  check("documented divergence: ties at VaR — tail-risk ES averages all 4 losses >= 8 (8.75), Acerbi-Tasche uses exactly n(1-alpha) = 2 worst (9.5)",
-    tailRisk.varEs(tied.map((x) => -x), 0.8).es === 8.75 && close(F.historicalEs(tied, 0.8), 9.5, { rel: 1e-15 }));
+  check("regression: ties at VaR: both take exactly the n(1-alpha) = 2 worst losses (9.5)",
+    [tailRisk.varEs(tied.map((x) => -x), 0.8).es, F.historicalEs(tied, 0.8)].every((x) => close(x, 9.5, { rel: 1e-14 })));
   let worst = 0;
   for (let i = 1; i < 1000; i++) { const p = i / 1000; worst = Math.max(worst, Math.abs(tailRisk.normInv(p) - F.normInv(p)) / Math.max(1, Math.abs(F.normInv(p)))); }
   check("regression: tail-risk normInv (Acklam, no refinement) within its stated 1.15e-9 of finmath", worst < 1.2e-9, worst);

@@ -119,16 +119,15 @@ Every function throws `FinMathError {code, detail}`. Nothing returns NaN, Infini
 - **`worker/lib/decimal.js` `round`/`div`** (half-even): identical results on 2000 seeded cases.
 - **`worker/lib/cap-math.js` `roundHalfEven`**: identical results on its domain, which is non-negative values. It truncates negatives, which it never receives; this is documented, not a defect.
 - **`scripts/validation/tail-risk.mjs`** (#511, research tooling):
-  - VaR is identical except where binary `ceil(p·n)` differs from the exact ceiling.
-  - Its ES, the mean of losses ≥ VaR, equals Acerbi–Tasche ES at α′ = (k−1)/n on tie-free data.
-  - With ties, or with a non-integer n(1−α), the two conventions differ by design; the test shows both cases.
+  - VaR is identical on 1200 seeded cases.
+  - ES is identical on 960 seeded samples, with and without ties, and for a non-integer n(1−α). Both are Acerbi–Tasche. Until 2026-12-24 it was the mean of losses ≥ VaR, which is too low when losses tie (#511).
   - Its `normInv` (Acklam, unrefined) agrees to its stated 1.15e-9.
 
 Production has **no** PD, LGD, ECL, VaR or ES implementation (`worker/lib/portfolio-measures.js` lists portfolio VaR and ES as deferred). That is why this library is new rather than a refactor.
 
 ## Findings for owners (not changed here)
 
-- **`scripts/validation/tail-risk.mjs` `quantile(sorted, p)`** uses `Math.ceil(p * n)` in binary64. For p = 0.07 and n = 100 it selects the 8th order statistic, not the 7th. This affects the VaR backtests in #511 only at such (p, n) pairs. This PR leaves the file alone; the owner decides.
+- **`scripts/validation/tail-risk.mjs` `quantile(sorted, p)`** used `Math.ceil(p * n)` in binary64, so p = 0.07 and n = 100 selected the 8th order statistic, not the 7th. Corrected on 2026-12-24 (#511).
 
 ## Limitations
 

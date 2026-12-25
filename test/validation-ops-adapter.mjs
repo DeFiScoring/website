@@ -24,7 +24,7 @@ const { samples, upstream_calls } = await collectSamples();
 const BUDGET = { stale_after_s: 3600 }; // fixture budget, pending baseline (#254)
 const a = adaptSamples(samples, BUDGET);
 const byId = Object.fromEntries(a.records.map((r) => [r.request_id, r]));
-check("handler: cold fetch calls upstream once per catalog entry; the warm and aged cache reads make no calls", upstream_calls[0] === 15 && upstream_calls[1] === 0 && upstream_calls[2] === 0, upstream_calls);
+check("handler: cold fetch calls upstream once per catalog entry and once for the list; the warm and aged cache reads make no calls", upstream_calls[0] === 16 && upstream_calls[1] === 0 && upstream_calls[2] === 0, upstream_calls);
 check("adapter: cold fetch → fresh, observed_at = fetched_at, served_at = body timestamp",
   byId["s1-cold"].data_state === "fresh" && byId["s1-cold"].observed_at === samples[0].body.timestamp, byId["s1-cold"]);
 check("adapter: a cached read keeps the original observation time (age 600 s → fresh under a 3600 s budget)",
@@ -59,16 +59,16 @@ check("adapter: the budget is an argument; the same sample under a 10-minute bud
     toRequestRecord({ request_id: "z", endpoint: "/api/protocols", http_status: 200, body }, BUDGET).record.data_state === "partial");
   const recRows = recs.recommendations || [];
   check("recommendations: unknown tvl stays null and no rationale claims a TVL figure",
-    recRows.length > 0 && recRows.every((r) => r.tvlUsd === null && !/TVL/.test(r.rationale)), recRows.slice(0, 2));
+    recRows.length > 0 && recRows.every((r) => r.tvlUsd === null && r.audits === null && !/TVL/.test(r.rationale)), recRows.slice(0, 2));
 }
 {
   const { tvlOrNull } = await import("../worker/lib/protocols.js");
-  const cases = [[undefined, null], [null, null], ["", null], [true, null], ["abc", null], [-1, null], [Infinity, null], [0, 0], ["0", 0], [1234.5, 1234.5], ["987", 987]];
+  const cases = [[undefined, null], [null, null], ["", null], [true, null], [[], null], [[5], null], ["abc", null], [-1, null], [Infinity, null], [0, 0], ["0", 0], [1234.5, 1234.5], ["987", 987]];
   const bad = cases.filter(([v, want]) => tvlOrNull(v) !== want);
   check("tvlOrNull: observed 0 stays 0; absent, non-numeric, negative and non-finite are unknown", bad.length === 0, bad);
   const env = { CACHE: { _m: new Map(), get: async function (k) { return this._m.get(k) ?? null; }, put: async function (k, v) { this._m.set(k, v); } } };
   const prev = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ tvl: 0, chainTvls: {} }), { status: 200 });
+  globalThis.fetch = async () => Response.json(0);
   const { getCatalogWithMeta } = await import("../worker/lib/protocols.js");
   const { protocols } = await getCatalogWithMeta(env, { enrich: true });
   globalThis.fetch = prev;
@@ -83,7 +83,7 @@ const r1 = adaptSamples(s1.samples, BUDGET), r2 = adaptSamples(s2.samples, BUDGE
 check("series: reproducible (same seed → identical adapted records)", contentHash(r1.records) === contentHash(r2.records));
 // #198: inside the hour, a protocol whose read failed is read again on its own; the others are not.
 const reread = s1.samples.slice(1).reduce((n, x, i) => n + (x.body.cached ? s1.samples[i].body.protocols.filter((p) => p.defillama === null).length : 0), 0);
-check("series: one request every 15 min for 48 h, one upstream cycle per hour plus one read per failed protocol", s1.samples.length === 192 && reread > 0 && s1.upstream_calls === 48 * 15 + reread, { n: s1.samples.length, up: s1.upstream_calls, reread });
+check("series: one request every 15 min for 48 h, one upstream cycle per hour plus one read per failed protocol", s1.samples.length === 192 && reread > 0 && s1.upstream_calls === 48 * 16 + reread, { n: s1.samples.length, up: s1.upstream_calls, reread });
 const ws = calibrationWorksheet(r1.records, { window: s1.window, candidates: [600, 1800, 3600], min_samples: 100, source: "local_sample" });
 const row = ws.rows[0];
 check("worksheet: reports sample size, answered and gaps per class", ws.rows.length === 1 && row.sample_size === 192 && row.answered === 192 && row.measurement_gaps.no_observation_time === 0, row);

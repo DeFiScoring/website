@@ -35,7 +35,7 @@ Snapshots, items and pointer events refuse `UPDATE` and `DELETE`. Readers also c
 | `GET /api/v1/snapshots/latest?cohort=…` | Current snapshot: `current`, `current_but_aged` or `no_snapshot_yet`, with age |
 | `GET /api/v1/snapshots/{id}` | Snapshot and items as published, plus the superseded marker; `unknown_id` |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item: snapshot id, as-of, published-at, model version, class label, coverage (value, sources, history days; null if withheld before evaluation), dimensions, reasons, evidence links, stable URL; `item_withheld`, `subject_not_in_cohort` |
-| `GET …/reconstruct` | The observation → feature → evaluation chain, recomputed values, `equal`, the published `item_hash` and `content_hash`, `recomputed_item_hash` and `hash_equal`; `evaluator_unavailable` (503, `no-store`) |
+| `GET …/reconstruct` | The observation → feature → evaluation chain, the item's `as_of`, recomputed values, `equal`, the published `item_hash` and `content_hash`, `recomputed_item_hash` and `hash_equal`; `evaluator_unavailable` (503, `no-store`) |
 
 Any of these answers `integrity_error` (500, `no-store`) when the stored snapshot fails the read checks above.
 
