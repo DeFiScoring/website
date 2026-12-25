@@ -5,10 +5,14 @@
 // retry look already-processed; a duplicate that arrives while the first copy
 // is still in flight is told to retry rather than acked; a replay after success
 // is a no-op; and the subscriptions row reflects Stripe's canonical state.
+//
+// The last part asks for a checkout on top of the rows the webhook wrote: an
+// account with a live subscription must not get a second one.
 import { D1, KV } from "./d1.mjs";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import worker from "../worker/index.js";
+import { createIdentityCookie } from "../worker/handlers/account-session.js";
 import { getSubscription, requireTier, tierLimit } from "../worker/lib/tiers.js";
 
 const ORIGIN = "https://defiscoring.com";
@@ -29,9 +33,14 @@ function sign(raw, secret = SECRET, t = Math.floor(Date.now() / 1000)) {
 // Stripe API stub. Each test sets `stripe.next` to decide how the next
 // /v1/subscriptions/<id> GET answers: a canonical subscription object, an
 // HTTP error status, or a promise the test resolves later (in flight).
-const stripe = { calls: 0, next: null };
-globalThis.fetch = async (input) => {
+// Checkout sessions are recorded with the form fields they were asked for.
+const stripe = { calls: 0, next: null, sessions: [] };
+globalThis.fetch = async (input, init) => {
   const url = typeof input === "string" ? input : input.url;
+  if (url === "https://api.stripe.com/v1/checkout/sessions") {
+    stripe.sessions.push(Object.fromEntries(new URLSearchParams(init.body)));
+    return Response.json({ id: "cs_2", url: "https://checkout.example.test/cs_2" });
+  }
   const m = url.match(/^https:\/\/api\.stripe\.com\/v1\/subscriptions\/([^/?]+)/);
   if (!m) throw new Error("unexpected fetch " + url);
   stripe.calls++;
@@ -409,6 +418,77 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     g = await gate("plus");
     check("entitlement: a downgrade back to Pro removes Plus on the next request",
       r.status === 200 && g.status === 402 && g.body.current_tier === "pro", g);
+  }
+
+  // --- checkout on top of what the webhook recorded --------------------------
+  {
+    const aenv = { ...env, ACCOUNT_API_ORIGIN: ORIGIN, ACCOUNT_APP_ORIGIN: ORIGIN };
+    const cookie = (await createIdentityCookie(aenv, new Request(ORIGIN), "google", "billing-checkout-guard")).split(";")[0];
+    const call = async (path, body) => {
+      const r = await worker.fetch(new Request(ORIGIN + path, {
+        method: body ? "POST" : "GET", headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      }), aenv);
+      return { status: r.status, json: await r.json() };
+    };
+    const id = (await call("/api/auth/me")).json.user.id;
+    const nowS = Math.floor(Date.now() / 1000), DAY_S = 86400;
+    // Stripe's status, as its webhook records it, then a request for a checkout.
+    const checkoutAfter = async (event, o, tier = "plus") => {
+      const s = { ...canonicalSub({ userId: id, ...o }), current_period_end: nowS + (o.days ?? 20) * DAY_S, cancel_at_period_end: !!o.cancelAtEnd };
+      stripe.next = s;
+      const hook = await deliver({ id: "evt_guard_" + event, type: "customer.subscription.updated", data: { object: s } });
+      if (hook.status !== 200) throw new Error("webhook not applied: " + JSON.stringify(hook));
+      const before = stripe.sessions.length;
+      const r = await call("/api/billing/checkout", { tier });
+      return { ...r, asked: stripe.sessions.length - before };
+    };
+    const refused = (r) => r.status === 409 && r.json.success === false && r.json.error === "already_subscribed" && r.asked === 0;
+    const opened = (r) => r.status === 200 && r.json.url === "https://checkout.example.test/cs_2" && r.asked === 1;
+
+    let r = await call("/api/billing/checkout", { tier: "pro" });
+    check("checkout: a new account on the Free plan can start one", r.status === 200 && r.json.success && stripe.sessions.length === 1 &&
+      stripe.sessions[0]["metadata[user_id]"] === id && !stripe.sessions[0].customer, { r, sessions: stripe.sessions });
+
+    for (const status of ["active", "trialing", "past_due", "unpaid", "paused"]) {
+      r = await checkoutAfter(status, { status, price: "price_pro" });
+      check(`checkout: refused with 409 while Stripe says ${status}, and Stripe is not asked for a session`, refused(r), r);
+    }
+    check("checkout: the refusal says in words that nothing was charged and where to change the plan",
+      /nothing was charged/.test(r.json.message) && /billing portal/.test(r.json.message) && r.json.portal_endpoint === "/api/billing/portal", r.json);
+    r = await checkoutAfter("same_plan", { status: "active", price: "price_pro" }, "pro");
+    check("checkout: refused for the plan the account already has", refused(r), r);
+    r = await checkoutAfter("unknown_price", { status: "active", price: "price_not_ours" });
+    check("checkout: refused for a live subscription to a price we no longer list (plan reads Free)", refused(r), r);
+    r = await checkoutAfter("ending", { status: "active", price: "price_pro", cancelAtEnd: true });
+    check("checkout: refused while a cancelled plan still runs", refused(r), r);
+
+    r = await checkoutAfter("ended_unreported", { status: "active", price: "price_pro", cancelAtEnd: true, days: -1 });
+    check("checkout: allowed once a cancelled plan has run out, even without the deleted event", opened(r), r);
+    for (const status of ["canceled", "incomplete", "incomplete_expired"]) {
+      r = await checkoutAfter(status, { status, price: "price_pro" });
+      check(`checkout: allowed again when Stripe says ${status}, for the same Stripe customer`, opened(r) && stripe.sessions.at(-1).customer === "cus_1", { r, session: stripe.sessions.at(-1) });
+    }
+    await aenv.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'pro', status = 'active', stripe_customer_id = NULL, stripe_subscription_id = NULL, metadata = ? WHERE user_id = ?")
+      .bind(JSON.stringify({ manual_override: true }), id).run();
+    const before = stripe.sessions.length;
+    r = await call("/api/billing/checkout", { tier: "plus" });
+    check("checkout: allowed for a plan set by hand, which has no Stripe subscription", r.status === 200 && stripe.sessions.length === before + 1, r);
+    await aenv.HEALTH_DB.prepare("UPDATE subscriptions SET status = 'incomplete', stripe_subscription_id = 'sub_1', metadata = 'not json' WHERE user_id = ?").bind(id).run();
+    r = await call("/api/billing/checkout", { tier: "plus" });
+    check("checkout: unreadable metadata does not break the request", r.status === 200 && stripe.sessions.length === before + 2, r);
+
+    // The guard reads D1. If it cannot, no session may be created on a guess.
+    const noRead = { ...aenv, HEALTH_DB: { prepare: (sql) => {
+      if (/stripe_subscription_id/.test(sql)) throw new Error("D1_ERROR: unavailable");
+      return aenv.HEALTH_DB.prepare(sql);
+    } } };
+    const err = console.error; console.error = () => {};
+    const res = await worker.fetch(new Request(ORIGIN + "/api/billing/checkout", {
+      method: "POST", headers: { origin: ORIGIN, cookie, "content-type": "application/json" }, body: JSON.stringify({ tier: "plus" }),
+    }), noRead);
+    console.error = err;
+    check("checkout: an unreadable subscription row fails instead of starting a checkout", res.status === 500 && stripe.sessions.length === before + 2, res.status);
   }
 
   // --- the ledger is unavailable: 503, nothing applied -----------------------

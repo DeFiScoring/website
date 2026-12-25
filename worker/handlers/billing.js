@@ -2,6 +2,7 @@
  *
  *   GET  /api/billing/config       → publishable key + price IDs (for client checkout)
  *   POST /api/billing/checkout     → create a Stripe Checkout session, return redirect URL
+ *                                    (409 already_subscribed while a subscription is live)
  *   POST /api/billing/portal       → open the Stripe Customer Portal
  *   POST /api/webhooks/stripe      → idempotent subscription sync from Stripe events
  *
@@ -35,6 +36,21 @@ export function handleBillingConfig(request, env) {
   });
 }
 
+/* Is Stripe still running the subscription recorded in this row? The webhook
+ * folds four Stripe states into "incomplete" and keeps Stripe's own word in
+ * metadata: an unpaid or paused subscription goes on until it is canceled, while
+ * one that was never paid for does not, so that person may try again. Without a
+ * subscription id the row is the Free plan from sign-up or a plan set by hand. */
+function hasLiveSubscription(sub) {
+  if (!sub?.stripe_subscription_id) return false;
+  // Ended, even if Stripe's deleted event never arrived (as in lib/tiers.js).
+  if (sub.cancel_at_period_end && sub.current_period_end && sub.current_period_end < Date.now()) return false;
+  if (sub.status !== "incomplete") return ["active", "trialing", "past_due"].includes(sub.status);
+  let stripeStatus = null;
+  try { stripeStatus = JSON.parse(sub.metadata).stripe_status; } catch { /* no usable metadata */ }
+  return stripeStatus === "unpaid" || stripeStatus === "paused";
+}
+
 export async function handleBillingCheckout(request, env) {
   if (!isConfigured(env)) return json({ success: false, error: "stripe_not_configured" }, 503);
 
@@ -53,12 +69,25 @@ export async function handleBillingCheckout(request, env) {
   const successUrl = `${origin}/dashboard/?billing=success&tier=${tier}`;
   const cancelUrl  = `${origin}/pricing/?billing=cancelled`;
 
-  // Reuse stripe customer id if we already have one
   const sub = await env.HEALTH_DB.prepare(
-    "SELECT stripe_customer_id FROM subscriptions WHERE user_id = ?"
+    `SELECT stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+       FROM subscriptions WHERE user_id = ?`
   ).bind(auth.user.id).first();
 
+  // Checkout always starts a new subscription, so a second one would bill the
+  // person twice. We keep one row per user: the webhook would replace the first
+  // subscription there, and nothing on the site could end it any more.
+  if (hasLiveSubscription(sub)) {
+    return json({
+      success: false,
+      error: "already_subscribed",
+      message: "This account already has a subscription, so no new checkout was started and nothing was charged. Change the plan in the billing portal.",
+      portal_endpoint: "/api/billing/portal",
+    }, 409);
+  }
+
   try {
+    // Reuse stripe customer id if we already have one
     const session = await createCheckoutSession(env, {
       priceId,
       customerId: sub?.stripe_customer_id || null,
