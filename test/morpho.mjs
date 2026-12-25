@@ -4,6 +4,7 @@
 // because it has no account-level position — only isolated markets — so the
 // risky parts are the derivation arithmetic and the discovery step, and both
 // are tested directly.
+import { failedInputs } from "../worker/lib/score-inputs.js";
 import { healthFactorFor, discoverMarkets, getMorphoPosition, BORROW_TOPIC } from "../worker/lib/morpho.js";
 import { MORPHO_BLUE } from "../worker/lib/defi-protocols.js";
 import { pillarLoanReliability } from "../worker/lib/score.js";
@@ -189,6 +190,63 @@ const mixed = pillarLoanReliability([{ protocols: [
 ] }]);
 check("the riskiest position sets the band even when it is the Morpho one",
   mixed.value === aaveAt(1.05).value && /Morpho Blue/.test(mixed.rationale), mixed);
+
+// --- reads that fail in part (#124) ------------------------------------------
+// Two markets, both answered in one batch. `bad` changes single answers. Debt 10, collateral 2 at
+// price 10, LLTV 0.8: health 16 / 10 = 1.6 in market A. Market B holds twice the debt: 0.8.
+{
+  const w = (v) => BigInt(v).toString(16).padStart(64, "0"), E18 = 10n ** 18n;
+  const oracleOf = { [MARKET_A]: "0x" + "a1".repeat(20), [MARKET_B]: "0x" + "b1".repeat(20) };
+  const scan = async (bad = {}) => {
+    globalThis.fetch = async (u, init) => {
+      const url = String(u?.url || u), J = (o) => ({ ok: true, status: 200, json: async () => o, text: async () => "" });
+      if (url.includes("etherscan")) return J({ status: "1", result: [logFor(MARKET_A), logFor(MARKET_B)] });
+      return J(JSON.parse(init.body).map((c) => {
+        const { to, data } = c.params[0], sel = data.slice(0, 10), id = "0x" + data.slice(10, 74), isB = id === MARKET_B || to === oracleOf[MARKET_B];
+        const kind = { "0x93c52062": "position", "0x5c60e39a": "market", "0x2c3c9157": "params", "0xa035b1fe": "price" }[sel];
+        const value = {
+          position: "0x" + w(0) + w((isB ? 20n : 10n) * E18) + w(2n * E18), market: "0x" + [100n, 100n, 50n, 50n, 1n, 0n].map((x) => w(x * E18)).join(""),
+          params: "0x" + w(1) + w(2) + w(BigInt(oracleOf[isB ? MARKET_B : MARKET_A])) + w(3) + w(8n * E18 / 10n), price: "0x" + w(10n * 10n ** 36n),
+        }[kind];
+        const key = kind + (isB ? "B" : "A");
+        if (!(key in bad)) return { jsonrpc: "2.0", id: c.id, result: value };
+        return bad[key] === "error" ? { jsonrpc: "2.0", id: c.id, error: { message: "x" } } : { jsonrpc: "2.0", id: c.id, result: bad[key] };
+      }));
+    };
+    const r = await getMorphoPosition(CHAIN, ENV, WALLET);
+    globalThis.fetch = realFetch;
+    return { r, failed: failedInputs({ defiByChain: [{ chain: "ethereum", protocols: [r] }] }).map((f) => f.source).join(), pillar: pillarLoanReliability([{ protocols: [r] }]) };
+  };
+  const whole = await scan();
+  check("both markets read: the lowest health factor, and no failed input", whole.r.healthFactor === 0.8 && whole.failed === "" && !whole.r.readFailed, whole);
+  for (const [key, value, what] of [["positionB", "error", "its position errored"], ["positionB", "0x", "its position is empty"], ["positionB", "0x" + w(0), "its position is one word long"],
+    ["marketB", "0x", "its totals are empty"], ["marketB", "0x" + w(100n * E18).repeat(3), "its totals stop before the debt shares"], ["paramsB", "error", "its terms errored"], ["paramsB", "0x" + w(1).repeat(4), "its terms stop before the LLTV"], ["priceB", "error", "its price errored"], ["priceB", "0x" + w(0), "its price is zero"]]) {
+    const x = await scan({ [key]: value });
+    check(`one market of two not assessed (${what}): the scan is a failed input, not a clean 1.6`, x.r.healthFactor === 1.6 && x.r.readFailed === true && x.failed === "morpho-blue:read"
+      && x.r.marketsUnread === (key === "priceB" ? 0 : 1) && x.r.marketsUnassessed === (key === "priceB" ? 1 : 0), x);
+  }
+  const blind = await scan({ priceA: "error", priceB: "0x" });
+  check("a debt with no readable price is a position, never 'no position' or 'no outstanding debt'",
+    blind.r.hasPosition === true && blind.r.healthFactor === null && blind.failed === "morpho-blue:read" && blind.pillar.value === 50 && /borrower/.test(blind.pillar.rationale) && !/Compound|no outstanding/.test(blind.pillar.rationale), blind);
+  {
+    let asked = 0;
+    const refuse = (times, status = 200) => { asked = 0; globalThis.fetch = async () => { asked++; const down = asked <= times;
+      return { ok: status === 200, status, json: async () => (down ? { status: "0", message: "NOTOK", result: "Max calls per sec rate limit reached (3/sec)" } : { status: "0", message: "No records found", result: [] }), text: async () => "" }; }; };
+    refuse(1);
+    const again = await getMorphoPosition(CHAIN, ENV, WALLET);
+    check("a refused market discovery is asked once more", asked === 2 && again.hasPosition === false && !again.unknown && !again.readFailed, { asked, again });
+    refuse(9);
+    const never = await getMorphoPosition(CHAIN, ENV, WALLET);
+    check("...and only once: a second refusal is a failed read", asked === 2 && never.readFailed === true, { asked, never });
+    refuse(9, 503);
+    const out = await getMorphoPosition(CHAIN, ENV, WALLET);
+    check("an outage is not asked again", asked === 1 && out.readFailed === true, { asked, out });
+    globalThis.fetch = realFetch;
+  }
+  const src = (p) => failedInputs({ defiByChain: [{ chain: "ethereum", protocols: [p] }] }).map((f) => f.source).join();
+  check("a failed market discovery is a failed input", src(unknown) === "morpho-blue:read", unknown);
+  check("a chain we never scan is not a failed input: no retry would read it", src(skipped) === "", skipped);
+}
 
 const none = pillarLoanReliability([{ protocols: [] }]);
 check("the no-position rationale names Morpho among the protocols checked",
