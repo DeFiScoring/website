@@ -104,7 +104,7 @@
    "generated_at": "2026-12-07T00:00:00.000Z",
    "schema_version": "1.0.0-beta",
    "policy_version": "1",
-   "methodology_url": "/docs/data-contracts/model-history-api/",
+   "methodology_url": "/methodology/models/",
    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
    "coverage": null
   },
@@ -171,7 +171,7 @@
    "generated_at": "2026-12-07T00:00:00.000Z",
    "schema_version": "1.0.0-beta",
    "policy_version": "1",
-   "methodology_url": "/docs/data-contracts/model-history-api/",
+   "methodology_url": "/methodology/models/",
    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
    "coverage": null
   },
@@ -186,7 +186,7 @@
    "history_payload_version": "1",
    "as_of": "2026-12-07T00:00:00.000Z",
    "recording_started": "2026-12-01",
-   "records_hash": "dc448508ad32fbb9fb056274371637bec16a7e81d9083900d1e66e19cc27eed3",
+   "records_hash": "f97e9d317740740037c8c62c18b6d5572bd3b0a3425a077fe7ca79e5ba71c25f",
    "coverage_history": [
     {
      "snapshot_date": "2026-12-01",
@@ -207,14 +207,12 @@
      "cohort": "synthetic-stablecoins-25",
      "chain": "*",
      "status": "complete",
-     "eligible": 26,
+     "eligible": 25,
      "rated": 25,
-     "withheld": {
-      "withheld": 1
-     },
+     "withheld": {},
      "excluded": 0,
      "unranked": 0,
-     "entity_coverage": "0.961538",
+     "entity_coverage": "1.000000",
      "cap_weighted_coverage": null,
      "snapshot_id": "d411a96f4e89c5a02cc95735dddc18d365c0c38dae0cac0c229c341246e9b187"
     },
@@ -283,7 +281,7 @@
    "generated_at": "2026-12-07T00:00:00.000Z",
    "schema_version": "1.0.0-beta",
    "policy_version": "1",
-   "methodology_url": "/docs/data-contracts/model-history-api/",
+   "methodology_url": "/methodology/models/",
    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
    "coverage": null
   },
@@ -336,7 +334,7 @@
    "generated_at": "2026-12-07T00:00:00.000Z",
    "schema_version": "1.0.0-beta",
    "policy_version": "1",
-   "methodology_url": "/docs/data-contracts/model-history-api/",
+   "methodology_url": "/methodology/models/",
    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
    "coverage": null
   },
@@ -824,7 +822,7 @@
    "generated_at": "2026-12-07T00:00:00.000Z",
    "schema_version": "1.0.0-beta",
    "policy_version": "1",
-   "methodology_url": "/docs/data-contracts/model-history-api/",
+   "methodology_url": "/methodology/models/",
    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
    "coverage": null
   },
@@ -848,7 +846,7 @@
    "generated_at": "2026-12-07T00:00:00.000Z",
    "schema_version": "1.0.0-beta",
    "policy_version": "1",
-   "methodology_url": "/docs/data-contracts/model-history-api/",
+   "methodology_url": "/methodology/models/",
    "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
    "coverage": null
   },
