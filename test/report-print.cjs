@@ -1,5 +1,5 @@
-// The printed report in Chromium (#778): no ordinary word is broken across lines, no table is wider than the page, no
-// table heading is left alone at the foot of a page, on A4 and Letter. Synthetic reports only.
+// The report in Chromium, on A4 and Letter (#778) and in the on-screen preview at phone, split-view and wider sizes
+// (#777): no ordinary word or figure is broken across lines, and no table is wider than its page. Synthetic reports only.
 // node test/report-print.cjs
 const path = require("node:path");
 const { chromium } = require("playwright");
@@ -10,8 +10,9 @@ const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" :
 // Runs in the page. Lines a word covers are counted from its own boxes.
 function measure(width) {
   const out = { broken: [], wide: [], tables: 0, words: 0 };
-  for (const t of document.querySelectorAll("table")) { out.tables++; if (t.getBoundingClientRect().right > width + 1) out.wide.push(t.caption?.textContent); }
+  for (const t of document.querySelectorAll("table")) { out.tables++; if (t.getBoundingClientRect().right > width + 1) out.wide.push(t.caption?.textContent); if (t.caption && t.caption.getBoundingClientRect().width < t.getBoundingClientRect().width * 0.9) out.wide.push(`squeezed title: ${t.caption.textContent}`); }
   for (const cell of document.querySelectorAll("th, td.w, td.num")) {
+    if (cell.closest("thead") && getComputedStyle(cell.closest("thead")).position === "absolute") continue; // names shown on the cards instead
     const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
     for (let n; (n = walk.nextNode());) for (const m of n.data.matchAll(/[^\s-]+/g)) {
       const r = document.createRange(); r.setStart(n, m.index); r.setEnd(n, m.index + m[0].length);
@@ -22,12 +23,12 @@ function measure(width) {
 }
 
 (async () => {
-  const at = (p) => import(path.join(__dirname, "..", p));
-  const { allCases, loadFixture } = await at("scripts/validation/pro-report-matrix.mjs");
-  const { toPrintHTML } = await at("assets/js/pro/export.js");
-  const { reportFixture } = await at("test/fixtures/pro-acceptance/report.mjs");
-  const { buildRevision } = await at("assets/js/pro/revision.js");
-  const { defaultLayout, previewModel } = await at("assets/js/pro/composer.js");
+  const load = (p) => import(path.join(__dirname, "..", p));
+  const { allCases, loadFixture } = await load("scripts/validation/pro-report-matrix.mjs");
+  const { toPrintHTML } = await load("assets/js/pro/export.js");
+  const { reportFixture } = await load("test/fixtures/pro-acceptance/report.mjs");
+  const { buildRevision } = await load("assets/js/pro/revision.js");
+  const { defaultLayout, previewModel } = await load("assets/js/pro/composer.js");
   const FX = JSON.parse(require("node:fs").readFileSync(path.join(__dirname, "fixtures/pro-acceptance/two-wallet.json"), "utf8"));
   const rev = buildRevision(reportFixture(FX).input).revision;
   const wallets = previewModel(rev, defaultLayout(rev.sections), { audience: "owner" });
@@ -36,18 +37,19 @@ function measure(width) {
   const models = [...allCases(loadFixture()).filter((c) => c.ok).map((c) => [c.key, c.model]), ["two wallets", wallets], ["very long names", long]];
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    for (const [paper, mm] of [["A4", 210], ["Letter", 215.9]]) {
-      const width = Math.floor((mm - 28) / 25.4 * 96), page = await browser.newPage({ viewport: { width, height: 900 } });
-      await page.emulateMedia({ media: "print" });
+    for (const [paper, mm] of [["A4", 210], ["Letter", 215.9], [320], [390], [420], [701], [900]]) {
+      const print = mm > 0, width = print ? Math.floor((mm - 28) / 25.4 * 96) : paper, page = await browser.newPage({ viewport: { width, height: 900 } });
+      await page.emulateMedia({ media: print ? "print" : "screen" });
       const broken = [], wide = []; let words = 0;
       for (const [name, model] of models) {
-        await page.setContent(toPrintHTML({ ...model, paper }));
+        await page.setContent(toPrintHTML(print ? { ...model, paper } : model));
         const m = await page.evaluate(measure, width); words += m.words;
         if (m.broken.length && name !== "very long names") broken.push([name, m.broken]);
         if (m.wide.length) wide.push([name, m.wide]);
       }
-      check(`${paper}: no heading, label or figure is broken inside a word (${models.length} reports)`, words > 1000 && broken.length === 0, broken);
-      check(`${paper}: no table is wider than the page, very long names included`, wide.length === 0, wide);
+      const at = print ? paper : `screen ${paper}px`;
+      check(`${at}: no heading, label or figure is broken inside a word (${models.length} reports)`, words > 1000 && broken.length === 0, broken);
+      check(`${at}: no table is wider than the page and no title is squeezed, very long names included`, wide.length === 0, wide);
       await page.close();
     }
     const page = await browser.newPage();

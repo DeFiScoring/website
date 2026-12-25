@@ -9,24 +9,37 @@ thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{brea
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{table-layout:fixed;font-size:9pt}
-.scoped-loans td.num{white-space:normal}
-@media screen and (max-width:550px){
-  .scoped-loans,.scoped-loans tbody{display:block}
-  .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans colgroup{display:none}
-  .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
-  .scoped-loans td{display:block;text-align:left}
-  .scoped-loans td::before{display:block;font-weight:600}
-  .scoped-loans td:nth-child(1)::before{content:"Scenario"}.scoped-loans td:nth-child(2)::before{content:"Shock"}
-  .scoped-loans td:nth-child(3)::before{content:"Account"}.scoped-loans td:nth-child(4)::before{content:"Market"}
-  .scoped-loans td:nth-child(5)::before{content:"LTV"}.scoped-loans td:nth-child(6)::before{content:"Health factor"}
-  .scoped-loans td:nth-child(7)::before{content:"Buffer"}.scoped-loans td:nth-child(8)::before{content:"State"}
-  .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
-  .scoped-loans td[colspan]::before{content:none}
+.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
+@media screen and (max-width:700px){
+  .wide,.wide tbody,.wide caption{display:block}
+  .wide thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+  .wide colgroup{display:none}
+  .wide tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
+  .wide td,.wide td.num{display:block;text-align:left;white-space:normal}
+  .wide td::before{display:block;font:600 9pt system-ui,sans-serif}
+  .positions td:nth-child(1)::before{content:"ID"}
+  .positions td:nth-child(2)::before{content:"Kind"}
+  .positions td:nth-child(3)::before{content:"Chain"}
+  .positions td:nth-child(4)::before{content:"Asset"}
+  .positions td:nth-child(5)::before{content:"Status"}
+  .positions td:nth-child(6)::before{content:"Value"}
+  .positions td:nth-child(7)::before{content:"Observed"}
+  .subtotals td:nth-child(1)::before{content:"Section"}
+  .subtotals td:nth-child(2)::before{content:"Kind"}
+  .subtotals td:nth-child(3)::before{content:"Assessed value"}
+  .subtotals td:nth-child(4)::before{content:"Coverage"}
+  .loans td:nth-child(1)::before{content:"Scenario"}
+  .loans td:nth-child(2)::before{content:"Shock"}
+  .loans td:nth-child(3)::before{content:"Market"}
+  .loans td:nth-child(4)::before{content:"LTV"}
+  .loans td:nth-child(5)::before{content:"Health factor"}
+  .loans td:nth-child(6)::before{content:"Buffer"}
+  .loans td:nth-child(7)::before{content:"State"}
+  .loans td:nth-child(8)::before{content:"Coverage"}
+  .wide td[colspan]{grid-column:1/-1}.wide td[colspan]::before{content:none}
 }
 .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
-@media print{th,.w{overflow-wrap:normal}.scoped-loans{table-layout:auto}}
+th,.w,.scoped-loans .num{overflow-wrap:normal}
 caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}

@@ -269,6 +269,13 @@ export function toPrintHTML(model) {
     const t = String(text ?? ""), c = [cls, t.split(/[\s-]+/).every((w) => w.length <= 18) ? "w" : ""].filter(Boolean).join(" ");
     return `<td${c ? ` class="${c}"` : ""}>${esc(t)}</td>`;
   };
+  // Tables too wide for a phone or the split view: each row becomes a card with its column names.
+  const wide = {};
+  const table = (cls, caption, heads, rows, cols = "") => {
+    wide[cls] = heads;
+    return `<table class="wide ${cls}"><caption>${caption}</caption>${cols}<thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+  };
+  const cardCss = () => Object.entries(wide).flatMap(([cls, heads]) => heads.map((h, i) => `  .${cls} td:nth-child(${i + 1})::before{content:"${h}"}`)).join("\n");
   const sec = {};
   sec.summary = `<p><strong>${esc(model.output_label)}</strong>. Coverage: ${esc(model.coverage.label)}.</p>`;
   const scope = model.wallet_scope;
@@ -277,21 +284,21 @@ export function toPrintHTML(model) {
   const byWallet = model.positions.some((p) => p.account);
   const byChain = !byWallet || model.positions.some((p) => p.chain);
   const posRows = model.positions.map((p) => `<tr>${td(p.id, "id")}${byWallet ? td(p.account) : ""}${td(p.kind)}${byChain ? td(p.chain) : ""}${td(p.asset)}<td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason).replaceAll("_", "_<wbr>")}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
-  sec.exposure = `<table${byWallet ? ' class="by-wallet"' : ""}><caption>Positions (${esc(model.coverage.label)})</caption><thead><tr><th>ID</th>${byWallet ? "<th>Wallet</th>" : ""}<th>Kind</th>${byChain ? "<th>Chain</th>" : ""}<th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody>${posRows}</tbody></table>
-<table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody>${model.subtotals.map((s) => `<tr><td>${esc(s.section)}</td><td>${esc(s.kind)}</td><td class="num">${v(s.value)}</td><td>${esc(s.coverage.label)}</td></tr>`).join("")}</tbody></table>`;
+  sec.exposure = `${table(byWallet ? "by-wallet" : "positions", `Positions (${esc(model.coverage.label)})`, ["ID", ...(byWallet ? ["Wallet"] : []), "Kind", ...(byChain ? ["Chain"] : []), "Asset", "Status", "Value", "Observed"], posRows)}
+${table("subtotals", "Subtotals with coverage", ["Section", "Kind", "Assessed value", "Coverage"], model.subtotals.map((s) => `<tr><td>${esc(s.section)}</td><td>${esc(s.kind)}</td><td class="num">${v(s.value)}</td><td>${esc(s.coverage.label)}</td></tr>`).join(""))}`;
   const acctRows = model.account_subtotals || [];
   if (model.consolidated_exposure) sec.exposure += `<p>Consolidated assessed holdings ${v(model.consolidated_exposure.holdings)} · known debt ${v(model.consolidated_exposure.debt)}.</p>`;
-  if (acctRows.length) sec.exposure += `<table><caption>By account (accounts are never netted)</caption><thead><tr><th>Account</th><th>Holdings assessed</th><th>Debt assessed</th><th>Coverage</th></tr></thead><tbody>${acctRows.map((a) => `<tr><td>${esc(a.account)}</td><td class="num">${v(a.holdings)}</td><td class="num">${v(a.debt)}</td><td>${esc(a.coverage)}</td></tr>`).join("")}</tbody></table>`;
+  if (acctRows.length) sec.exposure += table("accounts", "By account (accounts are never netted)", ["Account", "Holdings assessed", "Debt assessed", "Coverage"], acctRows.map((a) => `<tr><td>${esc(a.account)}</td><td class="num">${v(a.holdings)}</td><td class="num">${v(a.debt)}</td><td>${esc(a.coverage)}</td></tr>`).join(""));
   if (model.flows) {
     const f = model.flows;
-    sec.exposure += `<table><caption>Flows: what you gave and received (venue legs are detail, not volume)</caption><thead><tr><th>Transaction</th><th>Gave</th><th>Received</th><th>Venue detail</th></tr></thead><tbody>${f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num">${esc(e.gave.amount ?? "withheld")} ${esc(e.gave.asset)}${e.accounts ? `<br>${esc(e.accounts.gave)}` : ""}</td><td class="num">${esc(e.received.amount ?? "withheld")} ${esc(e.received.asset)}${e.accounts ? `<br>${esc(e.accounts.received)}` : ""}</td><td>${e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${esc(e.venue_detail.pool_leg_inputs_total)} — ${esc(e.venue_detail.note)}` : "—"}</td></tr>`).join("") || '<tr><td colspan="4">None</td></tr>'}</tbody></table>
+    sec.exposure += `${table("flows", "Flows: what you gave and received (venue legs are detail, not volume)", ["Transaction", "Gave", "Received", "Venue detail"], f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num">${esc(e.gave.amount ?? "withheld")} ${esc(e.gave.asset)}${e.accounts ? `<br>${esc(e.accounts.gave)}` : ""}</td><td class="num">${esc(e.received.amount ?? "withheld")} ${esc(e.received.asset)}${e.accounts ? `<br>${esc(e.accounts.received)}` : ""}</td><td>${e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${esc(e.venue_detail.pool_leg_inputs_total)} — ${esc(e.venue_detail.note)}` : "—"}</td></tr>`).join("") || '<tr><td colspan="4">None</td></tr>')}
 <p>Internal transfers ${f.counts.internal} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(x.reason)}</li>`).join("")}</ul>` : ""}`;
     sec.exposure += f.costs?.length ? `<ul>${f.costs.map((c) => `<li>Cost <span class="id">${esc(c.ref)}</span>: ${esc(c.amount ?? "withheld")} ${esc(c.asset)} (${esc(c.kind)})</li>`).join("")}</ul>` : "";
   }
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
   const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : m.status)}${td(m.coverage)}</tr>`).join("")).join("");
   const loanColumns = hasAcct ? `<colgroup>${[15, 7, 14, 13, 9, 10, 13, 10, 9].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
-  const scenTable = (caption, list) => `<table${hasAcct ? ' class="scoped-loans"' : ""}><caption>${caption}</caption>${loanColumns}<thead><tr><th>Scenario</th><th>Shock</th>${hasAcct ? "<th>Account</th>" : ""}<th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody>${scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`}</tbody></table>`;
+  const scenTable = (caption, list) => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`, loanColumns);
   sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
   sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
   sec.scenarios += model.scenarios.filter((s) => s.accounts).map((s) => `<p>${esc(s.label)} · ${esc(s.accounts.join(", "))}. ${esc(s.assumptions)}</p>`).join("");
@@ -303,7 +310,7 @@ ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${es
     : "";
   const attached = (section) => (model.attachments || []).filter((a) => a.section === section).map((a) => `<div class="attached"><h3>${esc(a.title)}</h3>
 <p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision${basisNote}</p>
-<table><caption>${esc(a.title)}</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody>${a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join("")}</tbody></table>
+${table("annex", esc(a.title), ["Item", "Value", "State", "Time", "Evidence", "Reason"], a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join(""))}
 ${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
   // R15/R16 sections (#783, #784) attached to the exposure section, after the book's own tables.
   sec.exposure += attached("exposure");
@@ -328,24 +335,19 @@ thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{brea
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{table-layout:fixed;font-size:9pt}
-.scoped-loans td.num{white-space:normal}
-@media screen and (max-width:550px){
-  .scoped-loans,.scoped-loans tbody{display:block}
-  .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans colgroup{display:none}
-  .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
-  .scoped-loans td{display:block;text-align:left}
-  .scoped-loans td::before{display:block;font-weight:600}
-  .scoped-loans td:nth-child(1)::before{content:"Scenario"}.scoped-loans td:nth-child(2)::before{content:"Shock"}
-  .scoped-loans td:nth-child(3)::before{content:"Account"}.scoped-loans td:nth-child(4)::before{content:"Market"}
-  .scoped-loans td:nth-child(5)::before{content:"LTV"}.scoped-loans td:nth-child(6)::before{content:"Health factor"}
-  .scoped-loans td:nth-child(7)::before{content:"Buffer"}.scoped-loans td:nth-child(8)::before{content:"State"}
-  .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
-  .scoped-loans td[colspan]::before{content:none}
+.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
+@media screen and (max-width:700px){
+  .wide,.wide tbody,.wide caption{display:block}
+  .wide thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+  .wide colgroup{display:none}
+  .wide tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
+  .wide td,.wide td.num{display:block;text-align:left;white-space:normal}
+  .wide td::before{display:block;font:600 9pt system-ui,sans-serif}
+${cardCss()}
+  .wide td[colspan]{grid-column:1/-1}.wide td[colspan]::before{content:none}
 }
 .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
-@media print{th,.w{overflow-wrap:normal}.scoped-loans{table-layout:auto}}
+th,.w,.scoped-loans .num{overflow-wrap:normal}
 caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
