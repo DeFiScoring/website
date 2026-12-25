@@ -9,7 +9,7 @@
 // counterpart for the new SPA (T7).
 // ----------------------------------------------------------------------------
 
-import { enrichmentFailed, getCatalogWithMeta, getProtocolEnriched } from '../lib/protocols.js';
+import { enrichmentFailed, getCatalogWithMeta, getProtocolEnriched, needsRetry } from '../lib/protocols.js';
 
 export async function handleProtocols(request, env, baseHeaders = {}) {
   const url = new URL(request.url);
@@ -19,7 +19,7 @@ export async function handleProtocols(request, env, baseHeaders = {}) {
   if (slug) {
     const p = await getProtocolEnriched(slug, env);
     if (!p) return jsonRes({ success: false, error: `unknown protocol: ${slug}` }, 404, baseHeaders);
-    return jsonRes({ success: true, protocol: p }, 200, baseHeaders, enrichmentFailed([p]).length > 0);
+    return jsonRes({ success: true, protocol: p }, 200, baseHeaders, needsRetry(p));
   }
 
   const { protocols, fetched_at, cached } = await getCatalogWithMeta(env, { enrich });
@@ -36,7 +36,7 @@ export async function handleProtocols(request, env, baseHeaders = {}) {
     // Protocols whose upstream read failed; their figures are null, not zero (#198).
     ...(failed.length ? { enrichment_failed: failed } : {}),
     timestamp: new Date().toISOString(),
-  }, 200, baseHeaders, failed.length > 0);
+  }, 200, baseHeaders, enrich && protocols.some(needsRetry));
 }
 
 function jsonRes(data, status, baseHeaders, incomplete = false) {

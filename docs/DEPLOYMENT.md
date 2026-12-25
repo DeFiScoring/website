@@ -1,6 +1,6 @@
 # Production deployment — Cloudflare Worker (unified)
 
-Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Jekyll `_site`, from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
+Production is served by the Cloudflare Worker defined in [`wrangler.jsonc`](../wrangler.jsonc): the API routes and, as its static assets, the Node build's `_site` (`scripts/build-site.mjs --target worker`), from one origin. The one publisher that should change it is [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) on a push to `main`: it tests, builds once, runs `wrangler deploy` with the release stamp, and verifies `/health` and `/release.json` ([`docs/release-publisher.md`](release-publisher.md)).
 
 That is the intended state, not yet the only one. Every path that can publish, its role, current state with dated evidence, retirement gate and rollback owner is in **[`docs/publishers.json`](publishers.json)** (#583, checked by `test/publishers.mjs`, which is not yet in `test/run.mjs` or any workflow, so CI does not run it; its runner line is pending on #200). On 2026-12-14 four paths were active: `deploy.yml`, Cloudflare Workers Builds (a second, unstamped publisher of the same Worker, to be removed under #548), `pages.yml` (Cloudflare Pages project `defiscoring-web` on `pages.dev`, not the apex yet) and the legacy GitHub Pages build. The dated record is [`docs/release-evidence-record-2026-12-14.md`](release-evidence-record-2026-12-14.md).
 
@@ -30,12 +30,12 @@ GitHub's built-in "pages build and deployment" still builds every push to `main`
 
 If the owner keeps it as a fallback instead, it is retired at step R1 of [`docs/pages-migration.md`](pages-migration.md). The [`CNAME`](../CNAME) file has been removed from the repo so GitHub Pages cannot claim the domain on a later build.
 
-## Legacy config files (not used in production)
+## Legacy config files
 
-These files are **not** read by the Cloudflare Worker deploy path:
-
-- [`cloudflare.toml`](../cloudflare.toml) — Cloudflare Pages format; headers here do not ship.
-- [`github.toml`](../github.toml) — GitHub Pages / Netlify-style config.
+`cloudflare.toml` and `github.toml` (Jekyll host configs for Cloudflare Pages
+and GitHub Pages / Netlify, never read by the Worker deploy) were removed with
+Jekyll, Ruby, `Gemfile` and `Gemfile.lock` (#79; owner decision: Jekyll is
+not kept). The static site is built by `scripts/build-site.mjs` only.
 
 Security headers, CORS, and caching are injected by [`worker/index.js`](../worker/index.js) via `applySecurityHeaders` / `finalizeResponse`.
 
@@ -46,10 +46,9 @@ See [`SECRETS.md`](../SECRETS.md). The Worker upload needs `CLOUDFLARE_API_TOKEN
 ## Local development
 
 ```bash
-bundle install --path vendor/bundle
 npm ci
 npm run migrate:local
-bundle exec jekyll build
+node scripts/build-site.mjs --target worker --out _site   # the Worker's assets (wrangler.jsonc build.command)
 npx wrangler dev --local --port 8787
 ```
 

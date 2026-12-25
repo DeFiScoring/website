@@ -151,7 +151,7 @@ export const defaultReference = Object.freeze({
   },
   /** Scope identity, independent of the module's scopeKey. */
   scopeOf(p) { return JSON.stringify([p.protocol, p.account_id, p.scope === "market" ? p.market : null]); },
-  /** Exact per-scope totals for loan-health positions (first claim id wins, as documented in the module). */
+  /** Exact per-scope totals for loan-health positions (claim ids must be unique: LH-08 covers repeats). */
   scopeTotals(positions, { shock = {} } = {}) {
     const seen = new Set(), out = new Map();
     const parse18 = (s) => (typeof s === "string" && /^-?\d+(\.\d{1,18})?$/.test(s) ? qDec(s) : null);
@@ -802,7 +802,7 @@ export const INVARIANTS = Object.freeze([
       const res = sut.scopeHealth(x.positions, { shock: x.shock });
       const keys = new Set(x.positions.map((p) => ref.scopeOf(p)));
       if (res.scopes.length !== keys.size) return fail("scope count differs from distinct protocol/account/market scopes", { got: res.scopes.map((s) => s.scope), want: [...keys] });
-      if (Object.keys(res).sort().join() !== "duplicate_claims,scopes") return fail("an extra (possibly cross-scope) field appeared", Object.keys(res));
+      if (Object.keys(res).sort().join() !== "conflicting_claims,duplicate_claims,scopes,unidentified") return fail("an extra (possibly cross-scope) field appeared", Object.keys(res));
       for (const k of keys) {
         const alone = sut.scopeHealth(x.positions.filter((p) => ref.scopeOf(p) === k), { shock: x.shock }).scopes;
         const inAll = res.scopes.filter((s) => JSON.stringify([s.protocol, s.account_id, s.market]) === k);
@@ -872,7 +872,7 @@ export const INVARIANTS = Object.freeze([
   {
     id: "LH-06", area: "Permutation", sut: "loan-health",
     statement: "scopeHealth is invariant to the order of positions.",
-    applicability: ["claim ids are unique (with a duplicate claim id the first position in input order is counted: order dependent by design)"],
+    applicability: ["claim ids are unique (LH-08 covers repeated ids, also in any order)"],
     units: "-", rounding: "-", fixture: null, known_divergences: [],
     gen: (ctx) => scopesGen(ctx.reference, { shocks: "both" }),
     check(x, sut) {
@@ -901,17 +901,34 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "LH-08", area: "Scope netting", sut: "loan-health",
-    statement: "A claim is counted once: with repeated claim ids the first position in input order wins, later copies (in any scope, with any value) change nothing, and every later copy's claim id is listed in duplicate_claims in input order.",
-    applicability: ["copies are appended after the original, sometimes in another scope or with another value", "portfolioLoans (portfolio ranking and the suppressed cross-scope HF) is outside the injected interface and not covered"],
+    statement: "A claim is counted once, whatever the order: rows that agree on scope, side, value and threshold count once and the repeats are listed in duplicate_claims; when rows with one claim id disagree, every scope any of them names is unknown with no health factor and the id is listed in conflicting_claims. Scopes the repeated claim does not touch are unchanged.",
+    applicability: ["copies are inserted among the originals in a random order, sometimes in another scope or with another value", "portfolioLoans (portfolio ranking and the suppressed cross-scope HF) is outside the injected interface and not covered"],
     units: "USD", rounding: "-", fixture: null, known_divergences: [],
-    gen: (ctx) => G.record({ base: scopesGen(ctx.reference, { shocks: "collateral" }), picks: G.array(G.int(0, 50), { min: 1, max: 3 }), moves: G.array(G.pick([false, true]), { min: 3, max: 3 }), values: G.array(lhValue, { min: 3, max: 3 }) }),
-    check(x, sut) {
+    gen: (ctx) => G.record({ base: scopesGen(ctx.reference, { shocks: "collateral" }), picks: G.array(G.int(0, 50), { min: 1, max: 3 }), moves: G.array(G.pick([false, true]), { min: 3, max: 3 }), values: G.array(lhValue, { min: 3, max: 3 }), exact: G.array(G.pick([false, true]), { min: 3, max: 3 }), at: G.array(G.int(0, 50), { min: 3, max: 3 }) }),
+    check(x, sut, { reference: ref }) {
       const ps = x.base.positions;
       if (!ps.length) return discard("no positions");
-      const copies = x.picks.map((n, i) => ({ ...ps[n % ps.length], value_usd: x.values[i], ...(x.moves[i] ? { account_id: "acct_Z", protocol: "lend-z", scope: "account" } : {}) }));
-      const got = sut.scopeHealth([...ps, ...copies], { shock: x.base.shock }), want = sut.scopeHealth(ps, { shock: x.base.shock });
-      if (!same(got.scopes, want.scopes)) return fail("a repeated claim id changed the result (the first must win)", { copies: copies.map((c) => [c.claim_id, c.value_usd, c.account_id]) });
-      if (!same(got.duplicate_claims, [...want.duplicate_claims, ...copies.map((c) => c.claim_id)])) return fail("duplicate_claims does not list every later copy in input order", { got: got.duplicate_claims });
+      const copies = x.picks.map((n, i) => ({ ...ps[n % ps.length], ...(x.exact[i] ? {} : { value_usd: x.values[i] }), ...(!x.exact[i] && x.moves[i] ? { account_id: "acct_Z", protocol: "lend-z", scope: "account" } : {}) }));
+      const mixed = [...ps];
+      copies.forEach((c, i) => mixed.splice(x.at[i] % (mixed.length + 1), 0, c));
+      const got = sut.scopeHealth(mixed, { shock: x.base.shock }), want = sut.scopeHealth(ps, { shock: x.base.shock });
+      // Written from the rule: two rows agree when they differ in nothing a loan is computed from.
+      const agree = (a, b) => ref.scopeOf(a) === ref.scopeOf(b) && a.side === b.side && qCmp(qDec(a.value_usd), qDec(b.value_usd)) === 0
+        && (a.side === "debt" || qCmp(qDec(a.threshold), qDec(b.threshold)) === 0);
+      const byId = new Map();
+      for (const p of mixed) byId.set(p.claim_id, [...(byId.get(p.claim_id) ?? []), p]);
+      const conflicts = [...byId].filter(([, rows]) => rows.some((r) => !agree(r, rows[0])));
+      const repeats = [...byId].filter(([id, rows]) => rows.length > 1 && !conflicts.some(([c]) => c === id)).flatMap(([id, rows]) => rows.slice(1).map(() => id));
+      const touched = new Set(conflicts.flatMap(([, rows]) => rows.map((r) => ref.scopeOf(r))));
+      if (!same([...got.conflicting_claims].sort(), conflicts.map(([id]) => id).sort())) return fail("conflicting_claims is not the set of ids whose rows disagree", { got: got.conflicting_claims });
+      if (!same([...got.duplicate_claims].sort(), repeats.sort())) return fail("duplicate_claims does not list every exact repeat", { got: got.duplicate_claims });
+      const keyOf = (s) => JSON.stringify([s.protocol, s.account_id, s.market]);
+      const seen = new Set(got.scopes.map(keyOf));
+      for (const k of [...touched, ...want.scopes.map(keyOf)]) if (!seen.has(k)) return fail("a scope named by a row is missing from the result", { scope: k });
+      for (const s of got.scopes) {
+        if (touched.has(keyOf(s))) { if (s.state !== "unknown" || s.health_factor !== null) return fail("a scope with a disputed claim is not unknown", s); }
+        else if (!same(s, want.scopes.find((w) => keyOf(w) === keyOf(s)))) return fail("a repeated claim id changed a scope it does not touch", s);
+      }
       return PASS;
     },
   },
