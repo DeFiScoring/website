@@ -76,7 +76,7 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("B: unpriced, not $100k; total 0; unpriced count 1", r.holdings[0].value === null && r.totalValue === 0 &&
     r.unpricedCount === 1 && /unpriced: 1/.test(html) && !/\$100k/.test(html), { r, html: html.slice(0, 400) });
   check("B: unknown issuer unassigned, not rated (no 540 fallback)", r.holdings[0].profile === null &&
-    /Unassigned \(Fixture Unknown Fund\)/.test(html) && /not rated/.test(html) && !/\b540\b|0\.45/.test(html));
+    /Unassigned \(Fixture Unknown Fund\)/.test(html) && /not scored/.test(html) && !/\b540\b|0\.45/.test(html));
   check("B: score withheld (was 487 D)", r.score === null && r.status === "insufficient" && /Score withheld/.test(html) && noScore(html), r);
 }
 // C: one holding, known issuer, no value

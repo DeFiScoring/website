@@ -145,6 +145,9 @@ export async function handleAdminUserPatch(request, env, userId) {
       principal: auth.user, action: "users.admin_flag", resource: { user_id: userId },
       payload: { is_admin: body.is_admin }, grantId: readStepUpGrant(request, body),
     });
+    // The signature names the admin flag only, so nothing else that changes the
+    // account's access may travel with it.
+    if (su.required && typeof body.suspended === "boolean") return json({ success: false, error: "one_change_per_confirmation" }, 400);
     if (su.required && !su.ok) return json(su.body, su.status);
     if (su.required) stepUp = su;
   }
