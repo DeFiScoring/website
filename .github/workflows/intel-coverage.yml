@@ -11,12 +11,11 @@ name: CI intelligence coverage
 # (test/workflow-guards.mjs), so a non-required job lives here. A red run of
 # this workflow, a suite timing out under coverage included, gates nothing.
 #
-# It needs no secrets. On a pull request, fork ones included, the records are
-# untrusted input: the collector (INT-011, #1079) verifies the digest and the
-# run before anything reads them.
+# It runs on main only (owner decision, 2026-12-24). On pull requests it
+# repeated all of npm test and took about a fifth of the runner time, while the
+# required checks waited in the queue. It needs no secrets.
 
 on:
-  pull_request:
   push:
     branches: [main]
 
