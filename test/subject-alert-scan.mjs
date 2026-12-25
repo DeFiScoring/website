@@ -90,7 +90,7 @@ async function world() {
       }
       const r = await runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: extra.subjects || SUBJECTS,
         as_of: T(d, 12), published_at: extra.published_at || T(d, 12), evaluators: { "stablecoin-risk": evaluator },
-        contextFor: async (s) => ({ class: "stablecoin", coverage: coverage[s.subject_id] ?? 1, sources: 2, history_days: 60 }), ...(extra.revision_of ? { revision_of: extra.revision_of, revision_reason: extra.revision_reason } : {}) });
+        contextFor: async (s) => ({ class: "stablecoin", coverage: coverage[s.subject_id] ?? 1, sources: 2, history_days: 60 }), ...(extra.revision_of ? { revision_of: extra.revision_of, revision_reason: extra.revision_reason, revision: { revision_kind: "data_correction", actor_role: "data_steward" } } : {}) });
       if (r.state !== "published") throw new Error("fixture did not publish: " + JSON.stringify(r));
       return r.snapshot_id;
     },
