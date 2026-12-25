@@ -49,15 +49,15 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
     deps[key] = id;
     return id;
   };
-  const asset = async (key, { chains = ["1"], decision = {}, decide = true } = {}) => {
+  const asset = async (key, { chains = ["1"], decision = {}, decide = true, labels = ["protocol_token"] } = {}) => {
     const id = await mintRegistryId(db, "asset", { random: seeded(`ast:${key}`) });
     ids[key] = id;
     ok(await applyEvent(db, { eventKey: `cw:ast:${key}`, op: "create-asset", reason: "fixture", args: { id, effectiveAt: T0 }, prov: prov(T0, key) }), key);
     for (const c of chains) await deployment(chains.length > 1 ? `${key}@${c}` : key, id, c);
-    ok(await assertLabel(db, { subjectId: id, label: "protocol_token", primary: true, effectiveAt: T0 }, prov(T0, `l:${key}`), { reason: "fixture", eventKey: `cw:l:${key}` }), key);
+    for (const [i, label] of labels.entries()) ok(await assertLabel(db, { subjectId: id, label, primary: i === 0, effectiveAt: T0 }, prov(T0, `l${i || ""}:${key}`), { reason: "fixture", eventKey: `cw:l${i || ""}:${key}` }), key);
     if (decide) {
-      ok(await recordDecision(db, { subject: S(id), decided_at: T - 2 * DAY, decided_by: "job:fixture", class: "protocol_token", chains: chains.map((c) => `eip155:${c}`),
-        result: evaluate({ identity: "resolved", class: "protocol_token", independent_sources: 3, supply_attributable: true, data_age_s: 60, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...decision }) }), key);
+      ok(await recordDecision(db, { subject: S(id), decided_at: T - 2 * DAY, decided_by: "job:fixture", class: labels[0], chains: chains.map((c) => `eip155:${c}`),
+        result: evaluate({ identity: "resolved", class: labels[0], independent_sources: 3, supply_attributable: true, data_age_s: 60, duplicate_of: null, licence_restricted: false, symbol: "TKN", name: "Token", ...decision }) }), key);
     }
     return id;
   };
@@ -111,9 +111,15 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
   await price("restated", "289.5", { observed_at: T - 6 * MIN, supersedes: wrong.obs_id }); await supply("restated", whole(20_000_000)); ranks("restated", "289.5", whole(20_000_000));
   await asset("tie-a"); await asset("tie-b"); for (const k of ["tie-a", "tie-b"]) { await price(k, "280"); await supply(k, whole(20_000_000)); ranks(k, "280", whole(20_000_000)); }
 
+  // Real-world assets have their own cohorts (#171). The primary class decides.
+  await big("rwa", { labels: ["rwa"] }); is("rwa", "excluded", "separate-rwa-cohort");
+  await asset("rwa-no-price", { labels: ["rwa"] }); await supply("rwa-no-price", BIG); is("rwa-no-price", "excluded", "separate-rwa-cohort");
+  await asset("rwa-stablecoin", { labels: ["stablecoin", "rwa"] }); await price("rwa-stablecoin", "1.0004"); await supply("rwa-stablecoin", whole(5_300_000_000)); ranks("rwa-stablecoin", "1.0004", whole(5_300_000_000));
+
   // One value, several representations (#164).
   await asset("wrapper"); await price("wrapper", "310.5"); await supply("wrapper", whole(19_000_000)); await edge("wraps", ids.wrapper, ids["future-price"], "wrap"); is("wrapper", "excluded", "duplicate-representation");
   await big("receipt"); await edge("receipt_of", ids.receipt, ids.duplicated, "receipt"); is("receipt", "excluded", "duplicate-representation");
+  await big("rwa-receipt"); await edge("receipt_of", ids["rwa-receipt"], ids.rwa, "rwa-receipt"); is("rwa-receipt", "excluded", "duplicate-representation");
   await big("wraps-delisted"); await edge("wraps", ids["wraps-delisted"], ids.delisted, "wrapsd"); is("wraps-delisted", "withheld", "unreconciled-representation");
   // Two deployments. The bridged leg is backed by escrow; the whole-asset figure is gross.
   await asset("bridged", { chains: ["1", "10"] }); await price("bridged", "270"); await supply("bridged", whole(25_000_000));

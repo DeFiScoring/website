@@ -255,6 +255,38 @@ function wellFormed(r, action, outcome) {
     (await first("SELECT status FROM subscriptions WHERE user_id = ?", target.id)).status === "active", null);
   await expectRows("POST alert replay (routine, external)", () => call("/api/admin/alerts/deliveries/d_fx/replay", { ...A, method: "POST", body: {} }),
     { status: 200, action: "alert.replay", outcomes: ["intent", "succeeded"] });
+  // #757: a send whose outcome nobody knows is reconciled by a person, never sent again blindly.
+  {
+    const add = (id, status, firedAt) => q("INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, event_id, reason, error_message) VALUES (?, 'r_fx', 'c_fx', ?, ?, ?, '{\"text\":\"tenant text\"}', 'r_fx:0', 'outcome_unknown', 'outcome_unknown:timeout')", id, target.id, firedAt, status).run();
+    const old = Date.now() - 3600_000, path = (id, act) => `/api/admin/alerts/deliveries/${id}/${act}`;
+    const row = (id) => first("SELECT status, reason, error_message, delivered_at FROM alert_deliveries WHERE id = ?", id);
+    await add("d_open", "sending", old); await add("d_open2", "sending", old); await add("d_live", "sending", Date.now());
+    const x = external.length, post = (id, body, act = "reconcile") => call(path(id, act), { ...A, method: "POST", body });
+    const list = (await call("/api/admin/alerts/deliveries?status=sending", A)).json.deliveries;
+    check("uncertain send: the list offers reconciling only once the live send's lease is over", list.length === 3 && list.every((d) => d.can_reconcile === (d.id !== "d_live")), list);
+    const blind = await post("d_open", { reason: "fixture" }, "replay");
+    check("uncertain send: replay is refused", blind.status === 409 && blind.json.error === "outcome_unknown", blind);
+    const h = await head();
+    const refusals = [[await post("d_open", { outcome: "sent", reason: "x" }), 400, "outcome_invalid"], [await post("d_open", { outcome: "toString", reason: "x" }), 400, "outcome_invalid"], [await post("d_open", { outcome: "delivered" }), 400, "reason_required"],
+      [await post("d_live", { outcome: "delivered", reason: "x" }), 409, "still_sending"], [await post("d_fx", { outcome: "delivered", reason: "x" }), 409, "outcome_already_known"], [await post("nope", { outcome: "delivered", reason: "x" }), 404, "delivery_not_found"]];
+    check("reconcile: wrong outcome, no reason, a live send, a known outcome and an unknown id are refused", refusals.every(([r, s, e]) => r.status === s && r.json.error === e), refusals.map(([r]) => [r.status, r.json]));
+    check("reconcile: a refusal changes nothing and writes no audit row", (await row("d_open")).status === "sending" && (await head()) === h, null);
+    breakAudit();
+    const down = await post("d_open", { outcome: "delivered", reason: "x" });
+    healAudit();
+    check("reconcile: without the audit store nothing is recorded", down.status === 503 && (await row("d_open")).status === "sending", down);
+    await expectRows("POST alert reconcile (delivered)", () => post("d_open", { outcome: "delivered", reason: "fixture: receiver log shows it" }),
+      { status: 200, action: "alert.reconcile", outcomes: ["succeeded"], reason: "fixture: receiver log shows it" });
+    const a = await first("SELECT target_id, actor_id, after_json FROM admin_audit_log WHERE action = 'alert.reconcile' ORDER BY chain_seq DESC LIMIT 1");
+    check("reconcile: the audit row names the actor, the delivery and the original event, and no tenant text or destination", a.target_id === "d_open" && !!a.actor_id && JSON.parse(a.after_json).event_id === "r_fx:0" && !/12345|tenant text/.test(JSON.stringify(a)), a);
+    const done = await row("d_open");
+    check("reconcile: delivered becomes sent, with no invented delivery time", done.status === "sent" && done.reason === "confirmed_delivered" && done.delivered_at === null && done.error_message === null, done);
+    const race = await Promise.all([post("d_open2", { outcome: "delivered", reason: "a" }), post("d_open2", { outcome: "not_delivered", reason: "b" })]);
+    const rows = await first("SELECT COUNT(*) AS n FROM admin_audit_log WHERE action = 'alert.reconcile' AND target_id = 'd_open2' AND outcome = 'succeeded'");
+    check("reconcile: two people at once, one outcome and one audit row", race.map((r) => r.status).sort().join() === "200,409" && rows.n === 1, [race.map((r) => r.json), rows]);
+    check("reconcile: nothing was sent", external.length === x, external.slice(x));
+    await q("DELETE FROM alert_deliveries WHERE id IN ('d_open','d_open2','d_live')").run();
+  }
   await expectRows("PATCH lead opt-out (routine)", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "PATCH", body: { optOut: true } }),
     { status: 200, action: "lead.opt_out", outcomes: ["succeeded"] });
   await expectRows("DELETE lead", () => call("/api/admin/leads/lead%40example.test", { ...A, method: "DELETE", body: { reason: "fixture: erasure request" } }),
@@ -272,7 +304,7 @@ function wellFormed(r, action, outcome) {
   // fails here until someone says how it is audited.
   const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "SubsList", "ProviderRegistry",
     "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "LeadsList", "AlertDeliveries", "CorrectionsQueue"];
-  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "CorrectionDecision"];
+  const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "AlertReconcile", "CorrectionDecision"];
   // Committed with commitAudited inside worker/lib (roles, owner, endpoint and credential modules).
   const IN_LIB = ["RoleGrant", "RoleChange", "RoleRevoke", "RoleRevokeAll", "OwnerBootstrap", "RecoveryRequest", "RecoveryVerify", "RecoveryCancel", "RecoveryComplete",
     "NodeRegister", "NodeTransition", "CredentialAdd", "CredentialOperation"];

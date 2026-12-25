@@ -11,12 +11,13 @@ This folder covers the **implemented routes**.
 
 | File | What it is |
 |---|---|
-| `routes.json` | Registry of all 68 implemented routes: workflow, audience, flag, U-IDs with phone/desktop frames, tickets. |
+| `routes.json` | Registry of all 83 implemented routes: workflow, audience, flag, U-IDs with phone/desktop frames, tickets. |
 | `sweep-before.json` | 414 emulated loads on main `76276ffc` (before any S38 change). |
-| `sweep.json` | The same 414 loads on this branch after the fixes. |
+| `sweep.json` | 791 emulated loads on `89ee1cf5` (S08N, 2026-12-23), at the seven widths of #833. `retests` lists the routes loaded again after a fix. |
 | `matrix.md` | Generated route coverage matrix: before and after for each route. The generator fails on an orphan or unswept route. |
 | `prompts.md` | Claude Design prompts for the interfaces with no frame and no owning session. |
-| `screenshots/` | `before.*` / `after.*` pairs for each fixed defect, and `state.*` for observed states. |
+| `failures/` | One screenshot per open failure, named `route.persona.width`: the evidence for each open failure in `docs/validation/ui-release-gate.json`. |
+| `screenshots/` | S38's `before.*`, `after.*` and `state.*` pictures. The repository ignores this folder name, so they were never committed. |
 
 Reproduce:
 
@@ -35,6 +36,19 @@ node scripts/validation/route-coverage-matrix.mjs
 ```bash
 SITE_DIR=dist node test/s38-ui-fixes.cjs
 ```
+
+## Update of 2026-12-23 (DFS-20261223-S08N)
+
+- **Widths.** The sweep now covers 320, 360, 375, 390, 430, 768 and 1440 px. The four added widths load each route once, with its last persona.
+- **Routes.** 83 routes are built. The 15 new ones (methodology pages and `/research/dependencies/`) had no registry row and have one now.
+- **Found at 768 px.** The `/research/` table makes the page scroll sideways. The fix is in open pull requests #1387, #1412 and #1479, so it is recorded here as a failure and not fixed a second time.
+- **Fixed.** The home page has a skip link. The six audit report pages have one main heading instead of two.
+- **Corrected probe.** A page passes the skip-link check when its first Tab stop is already inside `<main>`. The research pages move focus to their heading, so they were reported by mistake.
+- **Result.** No probe fired on 82 of 83 routes.
+
+With `ONLY`, the sweep replaces the results of the matching routes and keeps the rest.
+
+The sections below are the S38 record of 18 December.
 
 ## What was executed and what was not
 

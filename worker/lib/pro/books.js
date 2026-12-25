@@ -1,8 +1,7 @@
 // worker/lib/pro/books.js
 // ----------------------------------------------------------------------------
 // Private client books, mandates, consent receipts and independent approval
-// (#779). D1-backed over the proposed `pro_reports` tables
-// (test/fixtures/pro-reports/proposed-pro-reports.sql until a slot lands).
+// (#779). D1-backed over migrations/0070_pro_reports.sql.
 // Personal Pro reports never touch this module (#774: no mandate needed).
 //
 //   authorizeBook(db, { user_id, book_id, action, now })   → { ok, role, mandate } | { ok:false, status:404|403, reason }

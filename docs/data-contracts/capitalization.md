@@ -13,7 +13,7 @@ Code: `worker/lib/observations.js`. Storage: `migrations/0027_cap_observations.s
 Nothing about a price or a supply is stored today. This section is new.
 - **Prices.** `worker/lib/prices.js` caches bare spot numbers in KV for 60 seconds. The cache keeps no source time and no source name, and once tiers are merged it no longer says which tier answered.
 - **Provider TVL.** `worker/lib/protocols.js` fetches TVL per protocol. A missing or non-numeric upstream value is `tvlUsd: null` with `missing: ["tvl"]`, so "unknown" and "zero" stay distinct (#580). It is not stored.
-- **Provider market cap.** The same provider's `mcap` is read with `llama.mcap || null` in `worker/index.js`. It is passed undated and unsourced, with no supply definition, into the protocol liveness pillar, and it is not stored. It is **not** an input to, a fallback for or a cross-check of `cap_observations`. Using it would have to go through the source hierarchy (#161).
+- **Provider market cap.** The same provider's market cap (`llama.mcap`) is read in `worker/lib/protocol-score.js`. It is passed undated and unsourced, with no supply definition, into the protocol liveness pillar, and it is not stored. It is **not** an input to, a fallback for or a cross-check of `cap_observations`. Using it would have to go through the source hierarchy (#161).
 - **D1.** D1 holds user, alert, billing and wallet-score tables. Before this migration there was no price, supply, capitalization or rank column.
 
 ### Rules
@@ -421,7 +421,7 @@ Numerator and denominator are always stored. A ratio is exact and floored to 6 d
 
 **Remainder.** The uncovered subjects are broken down by `row_status:reason`, using the snapshot's withheld reasons and inclusion decisions. The counts reconcile to the snapshot's `n_*` universe, and `computeCoverage` refuses rows that do not reconcile.
 
-**Immutability.** Rows can be written only for a published snapshot, once, and can never be updated or deleted. A restatement is a new snapshot id with its own rows. Write coverage in the same job that publishes the snapshot, so that a snapshot-addressed ranking read (#166), which carries `coverage_metrics` in its metadata, never changes after the first fetch.
+**Immutability.** Rows can be written only for a published snapshot, once, and can never be updated or deleted. A restatement is a new snapshot id with its own rows. `publishSnapshot` (`worker/lib/publication-gate.js`) writes them right after the snapshot, for a first publication and for a restatement, so that a snapshot-addressed ranking read (#166), which carries `coverage_metrics` in its metadata, never changes after the first fetch.
 
 **Wording.** Coverage is "of the catalogue" or "of the stated reference". It is never "of the market" unless the reference itself is a stated market total. Each API row carries its `wording`.
 
