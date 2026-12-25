@@ -180,6 +180,10 @@ rule (no send without a claim) using its own claim row:
   - The user's `bypass_severity` and the settings of a channel apply. A wallet
     rule is `critical` for `liquidation_risk` and `warning` for the others,
     unless its `severity` setting is one of those.
+  - The quiet hours are read again before sending. If they were made longer
+    meanwhile, held alerts wait for the new end: wallet alerts for at most two
+    days after they fired, then `expired`. Alerts on assets and watchlists wait
+    in the same way, without that limit.
   - Held alerts go out at the end recorded when they were held. Turning quiet
     hours off does not release them earlier.
   - Before sending, the account, the channel and the rule's channels are read

@@ -46,4 +46,5 @@
   says that delivery was not confirmed.
 - Quiet hours now hold wallet alerts too, as the alerts page says. They go out
   together when the quiet hours end, each with its own time. Nothing changes
-  for an account that has set none.
+  for an account that has set none. If the quiet hours
+  are made longer while alerts wait, they wait for the new end.

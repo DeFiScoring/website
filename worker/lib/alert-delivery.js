@@ -243,7 +243,15 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
 
   // Deferred rows whose window has ended go out as digests per channel, at
   // most digest_max_items each, oldest first.
-  const due = [...byId.values()].filter((r) => r.status === STATUS.DEFERRED && r.until <= now);
+  // The quiet hours may have been changed since: a row that is still inside
+  // them waits for their new end.
+  const due = [];
+  for (const r of [...byId.values()]) {
+    if (r.status !== STATUS.DEFERRED || r.until > now) continue;
+    const q = quietState(prefs, r.channel_id, now);
+    if (q.quiet && (SEVERITY[r.severity] ?? 0) < bypass) put({ ...r, until: q.until, timezone: q.timezone, tz_fallback: q.tz_fallback });
+    else due.push(r);
+  }
   const messages = [];
   // A partial policy override that does not name digest_max_items keeps the
   // default cap; only an explicit null means one uncapped digest.

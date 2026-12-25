@@ -423,6 +423,23 @@ function failing(db, match) {
     check("…and after two days it is too late to send it", t.sent.webhook === 0 && (await rows(db)).every((r) => r.reason === "expired"), await rows(db));
   }
   {
+    const { db, env } = await held(), t = transports();
+    await db.prepare("UPDATE alert_preferences SET prefs_json = ?").bind(JSON.stringify({ ...NIGHT, quiet_end: "09:00" })).run();
+    await tickAt(env, t, T(7, 0, 1));
+    check("quiet hours made longer meanwhile: the held alerts wait for the new end", t.sent.webhook === 0 && (await rows(db)).every((r) => r.status === "deferred" && r.until_at === T(9, 0, 1)), await rows(db));
+    await tickAt(env, t, T(9, 0, 1));
+    check("…and then go out once", t.sent.webhook === 1 && (await rows(db)).every((r) => r.status === "sent"));
+    const w = await held(); await w.db.prepare("UPDATE alert_preferences SET prefs_json = ?").bind(JSON.stringify({ timezone: "UTC", quiet_start: "00:00", quiet_end: "23:59" })).run();
+    for (const d of [1, 2, 3]) await tickAt(w.env, t, T(8, 0, d));
+    check("…but not for ever: two days after the alert it is recorded as expired", t.sent.webhook === 1 && (await rows(w.db)).every((r) => r.reason === "expired"), await rows(w.db));
+  }
+  {
+    const w = await quietWorld(NIGHT, { rules: ["r1"] }), t = transports();
+    await tickAt(w.env, t, T(23)); w.db.db.exec("UPDATE alert_deliveries SET payload_json = 'not json' WHERE channel_id = 'ch_telegram'");
+    await tickAt(w.env, t, T(7, 0, 1));
+    check("one channel with a damaged row does not hold up the others", t.sent.webhook === 1 && t.sent.telegram === 0 && (await rows(w.db)).map((r) => r.status).sort().join() === "deferred,sent", await rows(w.db));
+  }
+  {
     const { heldMessage } = await import("../worker/lib/held-alerts.js");
     const many = Array.from({ length: 80 }, (_, i) => ({ rule_id: "r", kind: "score_change", wallet_address: WALLET, reason: "x", snapshot: { note: "<b>&", i }, fired_at: T(23) }));
     const m = heldMessage(many);

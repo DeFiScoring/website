@@ -8,6 +8,9 @@
  *
  * As in the scan, nothing is sent without a claim, and a send with no known
  * outcome is never repeated: a person settles it (admin, reconcile).
+ *
+ * The quiet hours are read again before sending. If they were made longer
+ * meanwhile, the alerts wait for the new end, at most two days in all.
  */
 import { quietState, SEVERITY, DEFAULT_POLICY } from "./alert-delivery.js";
 import { breachSeverity } from "./alert-pipeline.js";
@@ -73,39 +76,52 @@ export async function sendHeld(db, { now, send, known, left = () => Infinity, re
       WHERE d.status = 'deferred' AND d.until_at <= ? GROUP BY d.user_id, d.channel_id ORDER BY MIN(d.until_at) LIMIT ?`).bind(now, MAX_GROUPS + 1).all();
   for (const g of groups.slice(0, MAX_GROUPS)) {
     if (left() < reserve + HELD_MAX_D1 + 1) { out.waiting++; continue; }
-    const { results } = await db.prepare(`SELECT d.id, d.rule_id, d.fired_at, d.until_at, d.payload_json, r.wallet_address, r.channels_json, c.id AS cid, c.kind AS ckind, c.destination, c.secret,
-          c.is_verified AND u.suspended_at IS NULL AS usable
-        FROM alert_deliveries d JOIN alert_rules r ON r.id = d.rule_id JOIN users u ON u.id = d.user_id LEFT JOIN alert_channels c ON c.id = d.channel_id AND c.user_id = d.user_id
-        WHERE d.user_id = ? AND d.channel_id IS ? AND d.status = 'deferred' AND d.until_at <= ? ORDER BY d.fired_at, d.id LIMIT ?`).bind(g.user_id, g.channel_id, now, MAX_ROWS).all();
-    const due = [], dropped = [];
-    for (const r of results) {
-      const named = JSON.parse(r.channels_json || "[]").includes(r.ckind);
-      const why = !r.usable || !named ? "recipient_removed" : now - r.until_at > EXPIRY_MS ? "expired" : null;
-      if (why) dropped.push([r.id, why]); else due.push({ ...r, ...JSON.parse(r.payload_json) });
-    }
-    if (dropped.length) {
-      await db.prepare(`UPDATE alert_deliveries SET status = 'suppressed', reason = (SELECT json_extract(value, '$[1]') FROM json_each(?) WHERE json_extract(value, '$[0]') = alert_deliveries.id)
-          WHERE status = 'deferred' AND id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`).bind(JSON.stringify(dropped), JSON.stringify(dropped)).run();
-      for (const [, why] of dropped) out[why === "expired" ? "expired" : "removed"]++;
-    }
-    if (!due.length) continue;
-
-    // Claim all of them or none: an overlapping tick that holds one sends the message.
-    const ids = JSON.stringify(due.map((r) => r.id)), message_id = "msg_" + sha256Hex(ids).slice(0, 32);
-    const claim = await db.prepare(`UPDATE alert_deliveries SET status = 'sending', claimed_at = ?, message_id = ? WHERE id IN ${IDS} AND status = 'deferred'
-        AND (SELECT COUNT(*) FROM alert_deliveries WHERE id IN ${IDS} AND status = 'deferred') = ?`).bind(now, message_id, ids, ids, due.length).run();
-    if (claim.meta.changes !== due.length) continue;
-    out.messages++;
-    let r;
-    try { r = await send({ id: due[0].cid, kind: due[0].ckind, destination: due[0].destination, secret: due[0].secret }, heldMessage(due), message_id); }
-    catch (e) { r = { ok: false, error: e.message }; }
-    const result = r.ok ? "sent" : known(r) ? "failed" : "unknown";
-    out[result]++;
-    // Unknown stays `sending`, as in the scan. If this write fails, so does a sent one.
-    const patch = { sent: ["sent", "digest", null, now], failed: ["failed", null, r.error || null, null], unknown: ["sending", "outcome_unknown", `outcome_unknown:${String(r.error || "").slice(0, 200)}`, null] }[result];
-    await db.prepare(`UPDATE alert_deliveries SET status = ?, reason = ?, error_message = ?, delivered_at = ? WHERE id IN ${IDS} AND status = 'sending'`).bind(...patch, ids).run()
-      .catch((e) => console.warn("[cron] could not record a held message:", String(e.message).slice(0, 120)));
+    // One channel that cannot be handled does not hold up the others.
+    try { await sendGroup(db, g, { now, send, known }, out); }
+    catch (e) { out.waiting++; console.warn("[cron] a held message could not be sent:", String(e.message).slice(0, 120)); }
   }
   if (groups.length > MAX_GROUPS) out.waiting++;
   return out;
+}
+
+/** The held alerts of one channel: drop, hold again, or claim and send. */
+async function sendGroup(db, g, { now, send, known }, out) {
+  const { results } = await db.prepare(`SELECT d.id, d.rule_id, d.fired_at, d.until_at, d.payload_json, r.wallet_address, r.channels_json, c.id AS cid, c.kind AS ckind, c.destination, c.secret,
+        c.is_verified AND u.suspended_at IS NULL AS usable
+      FROM alert_deliveries d JOIN alert_rules r ON r.id = d.rule_id JOIN users u ON u.id = d.user_id LEFT JOIN alert_channels c ON c.id = d.channel_id AND c.user_id = d.user_id
+      WHERE d.user_id = ? AND d.channel_id IS ? AND d.status = 'deferred' AND d.until_at <= ? ORDER BY d.fired_at, d.id LIMIT ?`).bind(g.user_id, g.channel_id, now, MAX_ROWS).all();
+  const due = [], dropped = [];
+  for (const r of results) {
+    const named = JSON.parse(r.channels_json || "[]").includes(r.ckind);
+    const why = !r.usable || !named ? "recipient_removed" : now - r.until_at > EXPIRY_MS || now - r.fired_at > 2 * EXPIRY_MS ? "expired" : null;
+    if (why) dropped.push([r.id, why]); else due.push({ ...r, ...JSON.parse(r.payload_json) });
+  }
+  if (dropped.length) {
+    await db.prepare(`UPDATE alert_deliveries SET status = 'suppressed', reason = (SELECT json_extract(value, '$[1]') FROM json_each(?) WHERE json_extract(value, '$[0]') = alert_deliveries.id)
+        WHERE status = 'deferred' AND id IN (SELECT json_extract(value, '$[0]') FROM json_each(?))`).bind(JSON.stringify(dropped), JSON.stringify(dropped)).run();
+    for (const [, why] of dropped) out[why === "expired" ? "expired" : "removed"]++;
+  }
+  if (!due.length) return;
+
+  const quiet = quietState(await readPrefs(db, g.user_id) || {}, g.channel_id, now);
+  if (quiet.quiet) {
+    await db.prepare(`UPDATE alert_deliveries SET until_at = ? WHERE id IN ${IDS} AND status = 'deferred'`).bind(quiet.until, JSON.stringify(due.map((r) => r.id))).run();
+    return;
+  }
+
+  // Claim all of them or none: an overlapping tick that holds one sends the message.
+  const ids = JSON.stringify(due.map((r) => r.id)), message_id = "msg_" + sha256Hex(ids).slice(0, 32);
+  const claim = await db.prepare(`UPDATE alert_deliveries SET status = 'sending', claimed_at = ?, message_id = ? WHERE id IN ${IDS} AND status = 'deferred'
+      AND (SELECT COUNT(*) FROM alert_deliveries WHERE id IN ${IDS} AND status = 'deferred') = ?`).bind(now, message_id, ids, ids, due.length).run();
+  if (claim.meta.changes !== due.length) return;
+  out.messages++;
+  let r;
+  try { r = await send({ id: due[0].cid, kind: due[0].ckind, destination: due[0].destination, secret: due[0].secret }, heldMessage(due), message_id); }
+  catch (e) { r = { ok: false, error: e.message }; }
+  const result = r.ok ? "sent" : known(r) ? "failed" : "unknown";
+  out[result]++;
+  // Unknown stays `sending`, as in the scan. If this write fails, so does a sent one.
+  const patch = { sent: ["sent", "digest", null, now], failed: ["failed", null, r.error || null, null], unknown: ["sending", "outcome_unknown", `outcome_unknown:${String(r.error || "").slice(0, 200)}`, null] }[result];
+  await db.prepare(`UPDATE alert_deliveries SET status = ?, reason = ?, error_message = ?, delivered_at = ? WHERE id IN ${IDS} AND status = 'sending'`).bind(...patch, ids).run()
+    .catch((e) => console.warn("[cron] could not record a held message:", String(e.message).slice(0, 120)));
 }

@@ -179,7 +179,11 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   check("quiet hours: nothing is sent during the window", sender.sent.length === 0, sender.sent);
   check("deferred rows say why and until when",
     ledger.all().every((r) => r.status === STATUS.DEFERRED && r.reason === REASON.QUIET_PERIOD && r.until === Z("2026-03-08T11:00:00Z")));
-  await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: NY });
+  // The end moves from 07:00 to 09:00 local time while the alerts wait.
+  await tick(ledger, sender, { now: Z("2026-03-08T11:00:00Z"), prefs: { ...NY, quiet_end: "09:00" } });
+  check("quiet hours made longer meanwhile: still held, until the new end",
+    sender.sent.length === 0 && ledger.all().every((r) => r.status === STATUS.DEFERRED && r.until === Z("2026-03-08T13:00:00Z")), ledger.all());
+  await tick(ledger, sender, { now: Z("2026-03-08T13:00:00Z"), prefs: NY });
   const mail = sender.sent.filter((m) => m.channel_id === "ch_mail");
   check("after the window: one digest per channel listing each deferred event with its original time",
     sender.sent.length === 2 && mail.length === 1 && mail[0].digest &&
