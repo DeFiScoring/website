@@ -77,6 +77,9 @@ export function importSession(text, ctx) {
   };
 }
 
+/** The bridge group of a holding known to use no bridge: part of the total, and never tested against a bridge limit. */
+export const NOT_BRIDGED = "not_bridged";
+
 /**
  * Evaluate one policy on a frozen portfolio.
  * positions: [{ position_id, value (decimal|null), groups: { issuer, custodian, ... }, assessed: bool }]
@@ -89,13 +92,14 @@ export function evaluatePolicy(policy, listed, { at }) {
   const by = policy.scope.group_by;
   const basis = { policy_id: policy.id, policy_version: policy.version, group_by: by, denominator: policy.denominator, at,
     override_expiry_days: policy.override_expiry_days ?? null, required_review: policy.required_review ?? null };
+  const tested = (list) => [...new Set(list.map((p) => p.groups?.[by]).filter((k) => k && !(by === "bridge" && k === NOT_BRIDGED)))].sort();
   const cutoff = Date.parse(at);
   if (!Number.isFinite(cutoff)) return { ...basis, state: "indeterminate", reason: "invalid_cutoff", decisions: [] };
   if (Date.parse(policy.effective_from) > cutoff || (policy.effective_to && Date.parse(policy.effective_to) <= cutoff))
     return { ...basis, state: "not_effective", decisions: [] };
   const { positions, unusable } = checkPositions(listed);
   if (unusable.length) {
-    const keys = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+    const keys = tested(positions);
     return { ...basis, decisions: keys.map((key) => ({ key, state: "indeterminate", reason: unusable[0].reason })), unusable,
       unassessed: [...new Set(unusable.map((u) => u.position_id))] };
   }
@@ -107,7 +111,7 @@ export function evaluatePolicy(policy, listed, { at }) {
   const unattributed = included.filter((p) => !group(p)).reduce((a, p) => a.add(p.value), ZERO);
   const missingCount = positions.filter((p) => p.value == null).length;
   const pct = q(policy.threshold.percent).div(100);
-  const keys = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+  const keys = tested(positions);
   const decisions = keys.map((k) => {
     const num = included.filter((p) => group(p) === k).reduce((a, p) => a.add(p.value), ZERO);
     if (denomKnown.isZero()) return { key: k, state: "indeterminate", reason: "zero_or_unknown_denominator" };

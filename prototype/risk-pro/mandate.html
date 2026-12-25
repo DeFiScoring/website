@@ -1038,6 +1038,7 @@ const currentSection = () => mandateSection;
       }
     };
   }
+  var NOT_BRIDGED = "not_bridged";
   function evaluatePolicy(policy, listed, { at }) {
     const by = policy.scope.group_by;
     const basis = {
@@ -1049,13 +1050,14 @@ const currentSection = () => mandateSection;
       override_expiry_days: policy.override_expiry_days ?? null,
       required_review: policy.required_review ?? null
     };
+    const tested = (list) => [...new Set(list.map((p) => p.groups?.[by]).filter((k) => k && !(by === "bridge" && k === NOT_BRIDGED)))].sort();
     const cutoff = Date.parse(at);
     if (!Number.isFinite(cutoff)) return { ...basis, state: "indeterminate", reason: "invalid_cutoff", decisions: [] };
     if (Date.parse(policy.effective_from) > cutoff || policy.effective_to && Date.parse(policy.effective_to) <= cutoff)
       return { ...basis, state: "not_effective", decisions: [] };
     const { positions, unusable } = checkPositions(listed);
     if (unusable.length) {
-      const keys2 = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+      const keys2 = tested(positions);
       return {
         ...basis,
         decisions: keys2.map((key) => ({ key, state: "indeterminate", reason: unusable[0].reason })),
@@ -1071,7 +1073,7 @@ const currentSection = () => mandateSection;
     const unattributed = included.filter((p) => !group(p)).reduce((a, p) => a.add(p.value), ZERO);
     const missingCount = positions.filter((p) => p.value == null).length;
     const pct = q2(policy.threshold.percent).div(100);
-    const keys = [...new Set(positions.map((p) => p.groups?.[by]).filter(Boolean))].sort();
+    const keys = tested(positions);
     const decisions = keys.map((k) => {
       const num = included.filter((p) => group(p) === k).reduce((a, p) => a.add(p.value), ZERO);
       if (denomKnown.isZero()) return { key: k, state: "indeterminate", reason: "zero_or_unknown_denominator" };

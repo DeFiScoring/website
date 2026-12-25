@@ -43,4 +43,14 @@ Module `worker/lib/pro/policies.js` over migration 0085; test `test/pro-policies
 - **What is not stored:** positions and their values. Only the digest of the frozen portfolio is kept. The group in an exception is stored, because a reviewer must be able to read it.
 - **Account export and deletion.** The owner's export holds the policies, exceptions and history, with other members named by role only. Deleting the account deletes them with the book.
 
+### Holdings from a stored portfolio run
+
+`worker/lib/pro/policy-holdings.js` turns one stored look-through run (#230) into the positions a limit is tested on; test `test/portfolio-policy-qualification.mjs`. The caller reads the run as the portfolio's owner first. No route calls it yet.
+
+- **One row for each look-through leg.** A wrapped or bridged holding counts once, under what it stands for. The same run always gives the same positions digest, so a stored decision can be rebuilt from the run's id. Name `basis.lookthrough_id` and `basis.price_snapshot_id` in the exception's `evidence_ids`.
+- **No value** for a holding that was not read, has no price or has an old price: the limit is then `indeterminate`. `unknown` lists each one with the reason.
+- **What cannot be looked through** keeps its value and is `assessed: false`.
+- **Groups.** `asset`, `issuer`, `custodian` and `bridge` come from the run. One that is not recorded is left out, so both bounds are tested. `oracle` and `market` are not in a run, and those limits are refused with `group_not_recorded_in_run`.
+- **Bridges.** A holding known to use no bridge is in the group `not_bridged`: part of the total, and never tested as a bridge. A holding behind two bridges, or behind one that is not recorded, names no group.
+
 A book with one member cannot put a policy in force, because it has no reviewer. Whether an owner working alone may do so is an owner decision.
