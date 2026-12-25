@@ -682,7 +682,7 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("display fields: the registry ticker, and null with a reason for what is not recorded",
     row(before, w.ranked).ticker === "PL0" && row(before, w.ranked).display_name === null && row(before, w.ranked).null_reasons.display_name === "not-recorded" && !("ticker" in row(before, w.ranked).null_reasons), row(before, w.ranked));
   check("display fields: every null field has a reason and every reason belongs to a null field",
-    before.data.length > 1 && before.data.every((r) => ["ticker", "display_name", "class"].every((f) => (r[f] === null) === (f in r.null_reasons))), before.data.map((r) => r.null_reasons));
+    before.data.length > 1 && before.data.every((r) => ["ticker", "display_name", "class", "chains"].every((f) => (r[f] === null) === (f in r.null_reasons))), before.data.map((r) => r.null_reasons));
   statements = 0; await api(list + "&limit=1", {}, counted);
   check("display fields: the statement count does not grow with the rows", statements === used, { one: statements, all: used });
 
@@ -725,6 +725,11 @@ const T2ID = `rsn:fungible:${iso(T2)}:r1`, T1ID = `rsn:fungible:${iso(T1)}:r1`;
   check("…the filter and its match count are stated; cohort counts are unchanged", fiat.body.meta.coverage.snapshot.filter.matched === 1 && fiat.body.meta.coverage.ranked === whole.body.meta.coverage.ranked && !("filter" in whole.body.meta.coverage.snapshot), fiat.body.meta.coverage);
   check("…with include=withheld the unranked peer is listed too", ids(await g("backing=fiat_backed&include=withheld")) === set(A, D));
   check("class filter: every stablecoin whatever its backing", ids(await g("class=stablecoin")) === set(A, B));
+  // The page builds its chain filter from the rows (#217): both must select the same subjects.
+  const every = (await g("include=all")).body.data;
+  const agree = [];
+  for (const chain of [...new Set(every.flatMap((x) => x.chains))]) agree.push([chain, ids(await g("include=all&chain=" + chain)) === set(...every.filter((x) => x.chains.includes(chain)).map((x) => x.subject.subject_id))]);
+  check("each row's chains are the ones ?chain= selects it by", agree.length >= 2 && agree.every((x) => x[1]), agree);
   check("chain filter, alone and with a class", ids(await g("chain=eip155:1")) === set(A, C) && ids(await g("chain=eip155:1&class=stablecoin")) === A);
   const none = await g("backing=algorithmic");
   check("no match is an empty page of a published snapshot, not none-yet", none.status === 200 && none.body.data.length === 0 && none.body.status !== "none-yet", none.body.status);

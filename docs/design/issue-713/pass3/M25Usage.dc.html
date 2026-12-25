@@ -67,7 +67,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     <sc-if value="{{ denied }}" hint-placeholder-val="{{ false }}">
       <section role="alert" aria-labelledby="dn" style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 20px; display: flex; flex-direction: column; gap: 8px; max-width: 760px">
         <h2 id="dn" style="margin: 0; font-size: 20px">403 · Usage and cost needs financial administration, risk research or auditor</h2>
-        <p style="margin: 0">Support does not include usage or cost data. Nothing was loaded. Refusal logged as AUD-5527.</p>
+        <p style="margin: 0">{{ roleName }} does not include usage or cost data. Nothing was loaded. Refusal logged as AUD-5527.</p>
         <a href="M25Admin.dc.html" style="min-height: 44px; display: inline-flex; align-items: center">Back to the views your role can use</a>
       </section>
     </sc-if>
@@ -93,9 +93,14 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
               </sc-for>
             </tbody>
             <tfoot>
+              <sc-if value="{{ showCostNote }}" hint-placeholder-val="{{ true }}">
               <tr><th scope="row">Known subtotal</th><td>4 priced lines</td><td><br></td><td>{{ subtotal }}</td></tr>
               <tr><th scope="row">Unquoted sources</th><td>2 lines</td><td style="color: #FACC15">Not quoted</td><td style="color: #FACC15">Unavailable · not in subtotal</td></tr>
               <tr><th scope="row">Day total</th><td><br></td><td><br></td><td style="color: #FACC15">Cannot be stated until S-ORC-2 and S-ARCH-1 are quoted</td></tr>
+              </sc-if>
+              <sc-if value="{{ hideCost }}" hint-placeholder-val="{{ false }}">
+              <tr><th scope="row">Cost totals</th><td colspan="3" style="color: #A3A3A3">Hidden for your role</td></tr>
+              </sc-if>
             </tfoot>
           </table>
         </div>
@@ -216,13 +221,13 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2150}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2150},"role":{"editor":"enum","options":["finance","research","auditor","support","publisher"],"default":"finance","label":"Role"}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { role: 'finance', day: '14', scen: 'normal', drafted: false, retried: false }; }
+  constructor(p) { super(p); this.state = { role: (p && p.role) || 'finance', day: '14', scen: 'normal', drafted: false, retried: false }; }
   renderVals() {
     const st = this.state;
     const chip = (on) => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
-    const R = [['finance', 'Financial admin'], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support']];
+    const R = [['finance', 'Financial admin'], ['research', 'Risk research'], ['auditor', 'Auditor'], ['support', 'Support'], ['publisher', 'Publisher']];
     const roles = R.map(([k, label]) => ({ label, ...chip(st.role === k), pick: () => this.setState({ role: k }) }));
     const DY = [['13', '13 Dec'], ['14', '14 Dec'], ['15', '15 Dec to 12:02']];
     const days = DY.map(([k, label]) => ({ label, ...chip(st.day === k), pick: () => this.setState({ day: k, retried: false }) }));
@@ -256,14 +261,14 @@ class Component extends DCLogic {
       return { at, waiting: n === null ? 'No reading' : fmt(n), growth: diff === null ? 'Unknown' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)) };
     });
     const dayLabel = (DY.find(x => x[0] === st.day) || DY[1])[1];
-    const denied = st.role === 'support';
+    const denied = st.role === 'support' || st.role === 'publisher';
     const failing = !denied && st.scen === 'fail' && !st.retried;
     const canDraft = st.role === 'finance' && !st.drafted;
     return {
       roles, days, scens, roleName: (R.find(r => r[0] === st.role) || R[0])[1], denied, failing, ok: !denied && !failing,
       retry: () => this.setState({ retried: true }), dayLabel, partial: st.day === '15',
       costCaption: hide ? 'Risk research sees quantities only; cost fields are hidden, not zero' : 'Quantity × synthetic rate = cost, rounded to cents',
-      lines, showCostNote: !hide, subtotal: hide ? H : money(sub), retries: fmt(d.retries), retryNote: d.rNote, queue,
+      lines, showCostNote: !hide, hideCost: hide, subtotal: hide ? H : money(sub), retries: fmt(d.retries), retryNote: d.rNote, queue,
       draftOff: !canDraft, dBg: canDraft ? '#00F5FF' : '#262626', dFg: canDraft ? '#0A0A0A' : '#C4C4C4',
       dLabel: st.drafted ? 'Draft CC-5 waiting for review' : 'Draft a limit change for review',
       dNote: st.drafted ? 'CC-5 records a proposed daily alert of [NOT SET]. Nothing is applied until a second financial administrator approves.' : (st.role === 'finance' ? 'Creates a draft only; no limit changes now.' : (st.role === 'auditor' ? 'Auditor: read-only.' : 'Only financial administration can draft cost controls.')),

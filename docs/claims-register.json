@@ -1417,6 +1417,58 @@
       "disposition": "descriptive",
       "reason": "Notice that a filter in a shared link was not applied, 'so every asset is listed'. It describes the list on the page, not coverage of the market.",
       "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-097",
+      "class": "coverage",
+      "file": "api.md",
+      "match": "every asset",
+      "count": 1,
+      "lines_at_registration": [
+        1550
+      ],
+      "disposition": "descriptive",
+      "reason": "API reference for the table of published ratings, one row per asset in it. The same paragraph says that an asset without a row was never rated, so it does not claim that the whole market is rated.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-098",
+      "class": "coverage",
+      "file": "assets/js/research-index.js",
+      "match": "All chains",
+      "count": 1,
+      "lines_at_registration": [
+        296
+      ],
+      "disposition": "descriptive",
+      "reason": "Label of the chain filter's empty choice: no chain is filtered out of the listed results. It does not say which chains are covered.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-099",
+      "class": "coverage",
+      "file": "assets/js/research-source.js",
+      "match": "Every token",
+      "count": 1,
+      "lines_at_registration": [
+        264
+      ],
+      "disposition": "descriptive",
+      "reason": "Code comment about reading each token of the dated lists that the page loads. Not shown to a reader and not a statement about the market.",
+      "review_by": "2027-06-15"
+    },
+    {
+      "id": "CR-100",
+      "class": "coverage",
+      "file": "research/index.html",
+      "match": "All chains",
+      "count": 1,
+      "lines_at_registration": [
+        35
+      ],
+      "disposition": "descriptive",
+      "reason": "Label of the chain filter's empty choice: no chain is filtered out of the listed results. It does not say which chains are covered.",
+      "review_by": "2027-06-15"
     }
   ]
 }

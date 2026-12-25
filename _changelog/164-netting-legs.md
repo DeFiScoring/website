@@ -12,4 +12,12 @@ Owner decision (15 Dec 2026): each netted leg records its own amount, so netted 
 - `test/rank-snapshot.mjs`: 14 new checks (148/148). A controlled regression that drops the subtraction fails 6 of them.
 - Docs: `docs/data-contracts/capitalization.md` "Netted rows".
 
-No migration, no change to `test/run.mjs` or `worker/index.js`, and no change to the snapshot hash or the row schema.
+The items above add no migration, no change to `test/run.mjs` or `worker/index.js`, and no change to the snapshot hash or the row schema.
+
+Escrow balances, a later change:
+
+- The balances locked behind bridged tokens have an append-only table
+  (`escrow_observations`, migration 0074), a writer and a reader. The publication
+  gate checks each bridged leg against the balances it cites. The table is empty:
+  no bridge account is approved and nothing collects them, so bridged assets stay
+  unranked.

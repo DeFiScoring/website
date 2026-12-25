@@ -11,12 +11,13 @@
 
 import { contentHash, assertInvariants, loadCitedObservations, persistSnapshot, restateSnapshot } from './rank-snapshot.js';
 import { reconcileSnapshot, explainShadowDiff } from './cohort-selection.js';
+import { loadCitedEscrows, unbackedLegs } from './escrow.js';
 import { withheldRate } from './cohort-expansion.js';
 import { computeCoverage, persistCoverage, ALL_CHAINS } from './coverage.js';
 import { derivedDecision, registerProblems } from './licence-register.js';
 import { parseDecimal } from './cap-math.js';
 
-export const PUBLICATION_GATE_VERSION = '1.0.0';
+export const PUBLICATION_GATE_VERSION = '1.1.0';
 
 /** Where a published rank is served; a cited source must be cleared on each. */
 export const PUBLICATION_CHANNELS = Object.freeze(['page', 'api']);
@@ -49,7 +50,7 @@ export async function rankDigest(rows) {
 /**
  * evaluatePublication({
  *   built,            // buildSnapshot result
- *   observations,     // loadCitedObservations result
+ *   observations,     // loadPublicationObservations result
  *   coverage,         // { chains, legs } from assembleCohort
  *   previous,         // { rows } of the published predecessor, or null for the first snapshot
  *   register,         // source licence register (source-licences/1)
@@ -79,12 +80,16 @@ export async function evaluatePublication({ built, observations, coverage = {}, 
   const rec = reconcileSnapshot({ header, rows, observations });
   if (!rec.ok) fail('reconciliation', 'ranked-rows-do-not-reconcile', { unreconciled: rec.unreconciled.map((u) => ({ subject_id: u.subject_id, reason: u.reason })) });
 
+  // Bridged legs again, from the escrow rows they cite (#164).
+  const unbacked = unbackedLegs(header, rows, observations);
+  if (unbacked.length) fail('reconciliation', 'bridged-supply-not-backed', { legs: unbacked });
+
   // 2. Source rights: each source any ranked row cites, on each channel.
   const cited = new Set();
   for (const r of rows.filter((x) => x.rank != null)) {
     const i = typeof r.inputs === 'string' ? JSON.parse(r.inputs) : r.inputs || {};
     for (const [kind, id] of [['price', i.price_obs_id], ['supply', i.supply_obs_id], ['fx', i.fx_obs_id],
-      ...(i.netted || []).map((e) => ['supply', e.supply_obs_id])]) {
+      ...(i.netted || []).flatMap((e) => [['supply', e.supply_obs_id], ['supply', e.minted_obs_id], ...(e.escrow_obs_ids || []).map((x) => ['escrow', x])])]) {
       const o = id ? observations[kind]?.get(id) : null;
       if (o) cited.add(o.source_id);
     }
@@ -161,6 +166,12 @@ async function publishedBefore(db, header) {
   return { rows: (await db.prepare('SELECT * FROM rank_snapshot_rows WHERE snapshot_id = ?').bind(h.snapshot_id).all()).results || [] };
 }
 
+/** Everything the ranked rows cite: prices, supplies, FX and locked balances. */
+export async function loadPublicationObservations(db, rows) {
+  const cited = await loadCitedObservations(db, rows), { minted, escrow } = await loadCitedEscrows(db, rows);
+  return { ...cited, supply: new Map([...minted, ...cited.supply]), escrow };
+}
+
 /**
  * Publish, or restate with { restates, note }. The cited observations and the
  * previous snapshot are read here, not taken from the caller. A refusal
@@ -173,7 +184,7 @@ async function publishedBefore(db, header) {
 export async function publishSnapshot(db, built, records, { now, restates = null, note = null } = {}) {
   const gate = await evaluatePublication({
     ...records, built, now,
-    observations: await loadCitedObservations(db, built.rows),
+    observations: await loadPublicationObservations(db, built.rows),
     previous: await publishedBefore(db, built.header),
   });
   if (gate.decision !== 'allowed') return { result: 'refused-by-gate', gate };
