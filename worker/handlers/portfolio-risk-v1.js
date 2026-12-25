@@ -95,9 +95,15 @@ async function readRun(request, url, store, user, portfolio_id, kind, now) {
   const send = (body, httpStatus = 200) => respond(body, { httpStatus, noStore: true });
   const query = parseLookthroughQuery(url.searchParams, { now, kind });
   if (!query.ok) return send(lookthroughError(query.code, { now, self, field: query.field }), 400);
-  const historical = query.as_of.explicit && !query.as_of.clamped;
-  const found = await store.latestLookthroughRun(user, portfolio_id, { as_of: new Date(query.as_of.ms).toISOString() });
+  const historical = query.run !== null || (query.as_of.explicit && !query.as_of.clamped);
+  const found = query.run !== null ? await store.pinnedLookthroughRun(user, portfolio_id, query.run)
+    : await store.latestLookthroughRun(user, portfolio_id, { as_of: new Date(query.as_of.ms).toISOString() });
   if (!found.ok) return send(lookthroughError("not_found", { now, self }), 404);
+  // A named run that is not stored is a refusal. Another run never stands in for it.
+  if (query.run !== null) {
+    if (!found.run) return send(lookthroughError("not_found", { now, self, field: "run" }), 404);
+    query.as_of = { ms: Date.parse(found.run.as_of), explicit: true, clamped: false };
+  }
 
   if (!found.run) {
     // Nothing held is a known, empty answer. Holdings without a run are not.

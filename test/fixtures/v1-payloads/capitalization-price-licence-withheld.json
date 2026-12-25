@@ -11,7 +11,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"f9823dcb8e4e8e21fc72797f80e37375\""
+    "etag": "\"5e447a926b517fbf32c94e9a2769a3e2\""
   },
   "body": {
     "data": {
@@ -81,6 +81,8 @@
         "spread_bps": null
       },
       "representations_netted": [],
+      "netting_status": null,
+      "netting_reason": null,
       "netting_policy_version": "1.0.0",
       "fully_diluted_valuation": null,
       "protocol_tvl": null,
@@ -96,7 +98,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": null,
-      "methodology_url": "/docs/data-contracts/capitalization/",
+      "methodology_url": "/methodology/capitalization/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": null
     },
@@ -134,6 +136,8 @@
       "fully_diluted_valuation": "null",
       "fx": "null",
       "netting_policy_version": "string",
+      "netting_reason": "null",
+      "netting_status": "null",
       "null_reasons": {
         "fully_diluted_valuation": "string",
         "fx": "string",

@@ -132,13 +132,15 @@ const minus = (a, legs) => {
  * One deployment: the chosen supply is that leg. Several: the chosen supply
  * is a whole-asset figure (no chain named), and it must agree exactly with
  * the per-chain legs, either as the gross figure (minus the bridged legs) or
- * as the net one. Anything else is unreconciled and carries no supply.
+ * as the net one. Anything else is unreconciled and carries no supply, but
+ * still lists the legs that were excluded, so a withheld row shows them too.
  */
 function rankedSupply(row, whole, legRows) {
-  if (WITHHELD_STATUSES.includes(row.status)) return { unreconciled: row.reasons.join(',') || row.status };
+  const listed = row.excluded.map((e) => ({ deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null }));
+  if (WITHHELD_STATUSES.includes(row.status)) return { unreconciled: row.reasons.join(',') || row.status, netted: listed };
   if (!whole) return {};
   if (sameAmount(tokens(whole), row.counted)) {
-    return { supply: tokens(whole), netted: row.excluded.map((e) => ({ deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null })) };
+    return { supply: tokens(whole), netted: listed };
   }
   const bridged = row.excluded.map((e) => ({ e, o: legRows.get(e.deploymentId) }));
   if (bridged.length && bridged.every((x) => x.o)) {
@@ -150,7 +152,7 @@ function rankedSupply(row, whole, legRows) {
       };
     }
   }
-  return { unreconciled: 'whole-asset-supply-does-not-match-its-legs' };
+  return { unreconciled: 'whole-asset-supply-does-not-match-its-legs', netted: listed };
 }
 
 /**

@@ -60,7 +60,7 @@ export function resolvePublished(root, url) {
   for (const rel of sources(root, excluded(root))) {
     const text = fs.readFileSync(path.join(root, rel), "utf8");
     const fm = /^---\n([\s\S]*?)\n---/.exec(text);
-    const permalink = fm && (/^permalink:\s*(\S+)/m.exec(fm[1]) || [])[1];
+    const permalink = fm && (/^permalink:\s*["']?([^\s"']+)/m.exec(fm[1]) || [])[1];
     if (permalink === want) return { file: rel, text, anchorOk: !anchor || anchorsOf(text).has(anchor) };
   }
   return null;

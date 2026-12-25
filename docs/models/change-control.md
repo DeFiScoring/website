@@ -54,7 +54,7 @@ For a change, the database (not just the code) refuses each transition below unt
    - Items whose label is the same under both versions, including items withheld by both, carry no attribution.
 7. **Post-promotion cycle** (`publishAfterPromotion`). The first publications under a promoted version run the promotion-stage guardrail with the limits declared in its canary plan, on model-caused shares only (`promotionObservations`: items carrying `model_change` attribution, so a market move does not count). A breach records a `promotion` guardrail event and calls `rollback` in the same step, as role `guardrail`. The published snapshot stays readable and is marked withdrawn; the next publication uses the restored version.
 8. **Rollback** (`rollback`). One recorded rollback withdraws the active version (`active → rolled_back`) and restores the version it replaced (`retired → active`). It needs no deploy, and the next publication uses the restored version.
-   - The schema allows `retired → active` only for the version the latest rollback row restores. On main's schema that row can be reused later (a stale rollback): after the restored version is retired again by a newer promotion, a raw insert can reactivate it. The library refuses the edge. `test/fixtures/models/proposed-transition-guards.sql` (proposed migration, slot requested from S03) also requires that no version of the family and class is active and that the restored version has not transitioned since the rollback; the rehearsal below shows the raw insert accepted on main and refused with it.
+   - The schema allows `retired → active` only for the version the latest rollback row restores. Without migration 0046 that row can be reused later (a stale rollback): after the restored version is retired again by a newer promotion, a raw insert can reactivate it. The library refuses the edge. Migration 0046 also requires that no version of the family and class is active and that the restored version has not transitioned since the rollback; the rehearsal below shows the raw insert accepted without it and refused with it.
    - The next publication attributes items exactly as after a promotion, with `cause: "rollback"` and `previous_version_id` naming the **withdrawn** version, so a band reverting after a rollback is not read as a market move.
    - Snapshots produced by the withdrawn version stay readable, and their items show `model_withdrawn: true`. Because that marker can appear after publication, reads by id are cached for five minutes rather than as immutable.
 
@@ -122,7 +122,7 @@ Steps 2–4 are owner actions on live records. The wallet score has no shadow ev
 Shadow evaluations are written to lineage (`model_evaluations`) and the impact report to `model_shadow_runs`; no public read returns either. `test/model-change.mjs` runs a shadow cycle and then reads every `/api/v1/models` path, every GET path in `V1_ROUTES` (through `handleV1`) and the snapshot reads (latest, by id, items, and the shadow evaluation ids used as snapshot ids). None contains a shadow evaluation id, the impact hash or impact fields, and outside the registry listing none names the shadow version. The registry listing shows the shadow version's state and parameter hash only. Whether draft and shadow versions should be listed at all is an owner decision. The lineage reader `lineageChain(evaluation_id)` would return a shadow evaluation if a future route accepted an evaluation id; such a route must check that the id is referenced by a published snapshot item (request to the lineage/snapshot owner).
 
 ## Rollback rehearsal record (2026-12-14)
-Fixture versions only, in-memory D1 (node:sqlite shim), no deployment, no network. It is part of `test/model-change.mjs` (`rehearse()`), run once on main's schema and once with the proposed transition-guard migration applied.
+Fixture versions only, in-memory D1 (node:sqlite shim), no deployment, no network. It is part of `test/model-change.mjs` (`rehearse()`), run once on the schema without migration 0046 and once on the full set.
 
 Command:
 
@@ -149,7 +149,7 @@ Result: 89/89 checks passed. The suite prints the full record as one `REHEARSAL 
 | `publishAfterPromotion` on v3 | breach `band_change_share 0.4 > 0.3`; `promotion` event; rolled back by role `guardrail` in the same step; v3 reads `halted_by_guardrail`; its snapshot marked withdrawn |
 | Next publication | all items on v1, attributed `rollback` of `stablecoin-risk@1.2.0` |
 | Draft v4 as canary | refused `not_in_canary` |
-| v4 promoted (v1 retired), raw `retired → active` for v1 reusing the last rollback row | main schema: **accepted** (gap); proposed migration: **refused**, also after v4 is retired by hand |
+| v4 promoted (v1 retired), raw `retired → active` for v1 reusing the last rollback row | without 0046: **accepted** (gap); with 0046: **refused**, also after v4 is retired by hand |
 | Transition actors | every row names a role |
 
 The limits and fractions are fixture values chosen to exercise the paths; real limits are unset until baseline measurement (#247/#118).

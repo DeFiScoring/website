@@ -1071,6 +1071,7 @@ GET /api/v1/registry/changes?limit=1
     {
       "seq": 1,
       "op": "create-asset",
+      "subject": { "subject_type": "asset", "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6" },
       "subject_id": "ast_4vb8fxxe6d84t6e1fs4614xtr6",
       "reason": "list A",
       "effective_at": "2023-11-14T22:13:20.000Z",
@@ -1266,6 +1267,8 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
     "source_verdict": "agreed",
     "divergent_definitions": { "alternatives": 1, "spread_bps": null },
     "representations_netted": [],
+    "netting_status": null,
+    "netting_reason": null,
     "fully_diluted_valuation": null,
     "protocol_tvl": null,
     "null_reasons": { "protocol_tvl": "not-applicable", "fully_diluted_valuation": "not-recorded", "fx": "not-applicable" }

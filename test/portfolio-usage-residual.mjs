@@ -178,7 +178,6 @@ section("T5 authenticated portfolio endpoints reject cross-tenant identifiers");
 {
   check("T5 a membership change under another tenant is refused as not_found", M.applyChange(book, { op: "join", chain: 1, address: ADDR.N, source: "watched", effective_at: T0, known_at: T0 }, { tenant_id: OTHER, expected_version: book.version }).code === "not_found");
   const db = new D1(path.join(here, "..", "migrations"));
-  db.db.exec(fs.readFileSync(path.join(here, "fixtures/pro-reports/proposed-pro-reports.sql"), "utf8")); // proposed tables, not migrated
   const NOW = "2026-12-16T00:00:00Z";
   await B.createBook(db, { book_id: "bk_a", org_id: "org_a", owner_user_id: "usr_a", kind: "personal", purpose: "personal_review", now: NOW });
   await B.createBook(db, { book_id: "bk_b", org_id: "org_b", owner_user_id: "usr_b", kind: "personal", purpose: "personal_review", now: NOW });

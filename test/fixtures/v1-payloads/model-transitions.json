@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"061edfb2ad323a0fff274ca871d0ed90\""
+    "etag": "\"06b07825ec98e67b8f12cd87f5fb1763\""
   },
   "body": {
     "data": [
@@ -26,7 +26,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": "1",
-      "methodology_url": "/docs/models/registry/",
+      "methodology_url": "/methodology/models/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": null
     },
