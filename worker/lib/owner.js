@@ -327,8 +327,11 @@ export async function requestRecovery(env, { user, kind, subjectOwnerId, recordR
   const subjectOwns = await db.prepare(`SELECT 1 AS x FROM role_assignments WHERE principal_id = ? AND role_id = 'owner' AND status = 'active'`).bind(String(subjectOwnerId)).first();
   if (!subjectOwns) throw new OwnerError("subject_not_owner", 409);
   if (await db.prepare(ACTIVE_OWNER).bind(user.id, now).first()) throw new OwnerError("already_owner", 409);
-  const open = await db.prepare(`SELECT id FROM ${RECOVERY_TABLE} WHERE env = ? AND status IN ('requested','verified')`).bind(env.AUDIT_ENV).first();
-  if (open) throw new OwnerError("recovery_already_open", 409);
+  // One person's request never keeps out another's until a second person has verified it. After an
+  // owner cancelled a request, the same person waits one waiting period before asking again.
+  const mine = await db.prepare(`SELECT status, cancelled_at FROM ${RECOVERY_TABLE} WHERE env = ? AND beneficiary_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1`).bind(env.AUDIT_ENV, user.id).first();
+  if (["requested", "verified"].includes(mine?.status)) throw new OwnerError("recovery_already_open", 409);
+  if (mine?.status === "cancelled" && now < mine.cancelled_at + r.waitMs) throw new OwnerError("recovery_recently_cancelled", 409);
   const id = "rcv_" + newId();
   const earliest = now + r.waitMs;
   const recipients = await privilegedPrincipals(db, now);
@@ -349,7 +352,7 @@ export async function requestRecovery(env, { user, kind, subjectOwnerId, recordR
     ]);
   } catch (e) {
     if (e instanceof AuditError && e.code === "audit_unavailable" &&
-        await db.prepare(`SELECT id FROM ${RECOVERY_TABLE} WHERE env = ? AND status IN ('requested','verified')`).bind(env.AUDIT_ENV).first()) {
+        await db.prepare(`SELECT id FROM ${RECOVERY_TABLE} WHERE env = ? AND beneficiary_id = ? AND status IN ('requested','verified')`).bind(env.AUDIT_ENV, user.id).first()) {
       throw new OwnerError("recovery_already_open", 409);
     }
     throw e;
@@ -384,6 +387,8 @@ export async function verifyRecovery(env, { actor, requestId, recordRef, method,
   if (typeof method === "string" && /mail/i.test(method)) return refuse("email_only_not_sufficient", 403);
   if (!RECOVERY_VERIFICATION_METHODS.includes(method)) return refuse("verification_method_not_accepted", 403);
   if (!validRecordRef(recordRef) || refDigest(recordRef) !== req.record_ref_digest) return refuse("private_record_mismatch", 403);
+  const other = () => db.prepare(`SELECT 1 AS x FROM ${RECOVERY_TABLE} WHERE env = ? AND status = 'verified' AND id <> ?`).bind(req.env, req.id).first();
+  if (await other()) return refuse("recovery_already_verified", 409);
   const row = recoveryAuditRow(env, {
     actor, action: "owner.recovery_verify", targetId: req.id, before: { status: req.status },
     after: { status: "verified", method, verified_by: String(actor.id) }, reason: why, request, now,
@@ -392,7 +397,7 @@ export async function verifyRecovery(env, { actor, requestId, recordRef, method,
     db.prepare(`UPDATE ${RECOVERY_TABLE} SET status = 'verified', verified_by = ?, verified_at = ?, verification_method = ? WHERE id = ? AND status = 'requested'`)
       .bind(String(actor.id), now, method, req.id),
     casGuard(db),
-  ], req.id);
+  ], req.id).catch(async (e) => { throw e.code === "recovery_requested" && await other() ? new OwnerError("recovery_already_verified", 409) : e; });
   return { request_id: req.id, status: "verified" };
 }
 

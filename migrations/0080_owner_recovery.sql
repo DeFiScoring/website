@@ -4,7 +4,8 @@
 -- has no default. Until OWNER_RECOVERY_WAIT_MS is set, every step but cancel
 -- answers 503 recovery_waiting_period_unset.
 --
--- One open request per environment. A request moves requested → verified →
+-- One open request per person, and one verified request per environment: a
+-- request nobody verified must not keep out the real one. A request moves requested → verified →
 -- completed, or to cancelled from either open state. Completed and cancelled
 -- are terminal. The database refuses a completion that is not verified,
 -- comes before the waiting period ends, or is made by the beneficiary.
@@ -38,8 +39,10 @@ CREATE TABLE IF NOT EXISTS owner_recovery_requests (
   CHECK (completed_by IS NULL OR (completed_by <> beneficiary_id AND completed_by <> subject_owner_id))
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_recovery_open ON owner_recovery_requests(env)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_recovery_open ON owner_recovery_requests(env, beneficiary_id)
   WHERE status IN ('requested','verified');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_recovery_verified ON owner_recovery_requests(env)
+  WHERE status = 'verified';
 
 CREATE TRIGGER IF NOT EXISTS trg_owner_recovery_terminal
 BEFORE UPDATE ON owner_recovery_requests

@@ -282,6 +282,8 @@ check("request refused when the beneficiary is already an owner", (await ownerEr
 // R1: requested now; verified; completion before the waiting period ends is refused; the existing owner cancels.
 const privileged = (await db.prepare(`SELECT DISTINCT u.id FROM users u WHERE u.suspended_at IS NULL AND (u.is_admin = 1 OR EXISTS
   (SELECT 1 FROM role_assignments a WHERE a.principal_id = u.id AND a.status = 'active' AND (a.expires_at IS NULL OR a.expires_at > ?)))`).bind(Date.now()).all()).results.map((x) => x.id).sort();
+const clockNow = Date.now;
+Date.now = () => clockNow() - 4 * WAIT;   // the first request happened a while ago
 r = await direct(handleAdminRecoveryRequest, "/x", { cookie: N.cookie, method: "POST", body: { kind: "lost_key", subject_owner_id: survivor.id, record_ref: REF, reason: "fixture: owner key lost" } });
 check("recovery requested by the beneficiary (201)", r.status === 201 && r.json.status === "requested" && r.json.notified === privileged.length, r.json);
 const R1 = r.json.request_id;
@@ -294,7 +296,7 @@ check("notice text carries no credential, wallet, record reference or session",
     x.body.includes("Request: " + R1) && x.body.includes("cannot approve")), notices[0] && notices[0].body);
 const r1Row = await db.prepare("SELECT * FROM owner_recovery_requests WHERE id = ?").bind(R1).first();
 check("the request stores a digest of the record reference, never the reference", r1Row.record_ref_digest.startsWith("sha256:") && !JSON.stringify(r1Row).includes(REF));
-check("a second open request in the same environment is refused", (await ownerErr(() => requestRecovery(env, reqArgs))) === "recovery_already_open");
+check("the same person cannot open a second request", (await ownerErr(() => requestRecovery(env, reqArgs))) === "recovery_already_open");
 r = await direct(handleAdminRecoveryVerify, "/x", { cookie: V.cookie, method: "POST", body: { record_ref: REF, method: "private_record_check", reason: "checked against the private record" } }, R1);
 check("verification by a second owner against the private record", r.status === 200 && r.json.status === "verified", r.json);
 const early = await ownerErr(() => completeRecovery(env, { actor: Vu, requestId: R1, reason: "complete early" }));
@@ -303,6 +305,11 @@ check("… is audited", (await refusals("recovery_waiting")) === 1);
 check("cancel requires an active owner", (await ownerErr(() => cancelRecovery(env, { actor: Nu, requestId: R1, reason: "x" }))) === "forbidden");
 r = await direct(handleAdminRecoveryCancel, "/x", { cookie: survivorAuth.cookie, method: "POST", body: { reason: "fixture: I still hold my key" } }, R1);
 check("the existing owner cancels during the waiting period", r.status === 200 && r.json.status === "cancelled", r.json);
+{
+  const again = (now) => ownerErr(() => requestRecovery(env, { ...reqArgs, now })), t = Date.now();
+  check("after a cancellation the same person waits one waiting period", (await again(t + 1)) === "recovery_recently_cancelled" && (await again(t + WAIT - 5000)) === "recovery_recently_cancelled");
+}
+Date.now = clockNow;
 check("a cancelled request cannot be completed", (await ownerErr(() => completeRecovery(env, { actor: Vu, requestId: R1, reason: "x" }))) === "recovery_cancelled");
 check("database: a closed request cannot change", /recovery_closed/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET reason = 'edited' WHERE id = ?").bind(R1).run()) || ""));
 check("database: a request cannot be deleted", /recovery_closed/.test(await sqlErr(() => db.prepare("DELETE FROM owner_recovery_requests WHERE id = ?").bind(R1).run()) || ""));
@@ -323,7 +330,15 @@ check("the beneficiary cannot verify (and holds no recovery.execute)", (await ow
 check("the subject owner cannot verify", (await ownerErr(() => verifyRecovery(env, { actor: survivorU, requestId: R2, recordRef: REF, method: "private_record_check", reason: "me" }))) === "verifier_is_subject");
 check("a principal without recovery.execute cannot verify", (await ownerErr(() => verifyRecovery(env, { actor: Xu, requestId: R2, recordRef: REF, method: "private_record_check", reason: "x" }))) === "forbidden");
 check("database: the request binding is immutable", /recovery_binding_immutable/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET beneficiary_id = ? WHERE id = ?").bind(X.id, R2).run()) || ""));
-await verifyRecovery(env, { actor: Vu, requestId: R2, recordRef: REF, method: "private_record_check", reason: "checked against the private record" });
+{
+  // Someone else asks first or at the same time: neither request blocks the other until one is verified.
+  const other = await requestRecovery(env, { ...reqArgs, user: Xu, recordRef: OTHER_REF, now: T_REQ + 1 });
+  check("another person's request does not keep this one out", other.status === "requested");
+  await verifyRecovery(env, { actor: Vu, requestId: R2, recordRef: REF, method: "private_record_check", reason: "checked against the private record" });
+  check("only one request can be verified at a time", (await ownerErr(() => verifyRecovery(env, { actor: Vu, requestId: other.request_id, recordRef: OTHER_REF, method: "private_record_check", reason: "checked" }))) === "recovery_already_verified");
+  check("database: a second verified request is refused", /UNIQUE/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET status = 'verified', verified_by = ?, verified_at = 1, verification_method = 'private_record_check' WHERE id = ?").bind(V.id, other.request_id).run()) || ""));
+  await cancelRecovery(env, { actor: Vu, requestId: other.request_id, reason: "fixture: not expected" });
+}
 check("database: completion before the waiting period is refused even if the check is skipped",
   /recovery_not_ready/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET status = 'completed', completed_by = ?, completed_at = ?, assignment_id = 'x' WHERE id = ?").bind(V.id, T_REQ + 1, R2).run()) || ""));
 check("the subject owner cannot complete", (await ownerErr(() => completeRecovery(env, { actor: survivorU, requestId: R2, reason: "x" }))) === "completer_is_subject");

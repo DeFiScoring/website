@@ -17,3 +17,4 @@
 - migration 0080 adds recovery requests and the notices to staff. It changes nobody's access. Recovery still answers 503 until the owner sets its waiting period.
 - Staff can read the recovery notices addressed to them (`GET /api/admin/owner/recovery`, off by default with the other role routes). Nothing is sent by email or message yet.
 - Deleting an account that is named in a recovery request is refused before anything is erased, as it already is for anyone who has held a role. An account's own notices are deleted with it.
+- A recovery request that nobody has verified no longer keeps out another person's request. After an owner cancels one, the same person can ask again only after the waiting period.
