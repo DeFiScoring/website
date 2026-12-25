@@ -17,6 +17,7 @@ import { canonicalJson, paramsHash as hashOf } from './model-registry.js';
 import { isHorizon } from './quantity.js';
 import { applyBatch, attemptIdFor, contentHash, observationKey, BATCH_STATUS } from './ingest-contract.js';
 import { validateEnvelope } from './evidence.js';
+import * as D from './decimal.js';
 import { d1ObservationStore } from './observation-store-d1.js';
 
 export const OBSERVATION_STATUSES = Object.freeze(['observed', 'observed_zero', 'stale', 'partial', 'unavailable', 'insufficient', 'conflicting', 'superseded']);
@@ -143,20 +144,32 @@ export function samplingFor(window_start, window_end, interval_seconds, presentT
   return { interval_seconds, expected: expected.length, present: expected.filter((t) => have.has(t)).length, gaps };
 }
 
+/** The decimal a tolerance was written as (0.29, not the binary number nearest to it), or null when it is not one. */
+function toleranceText(t) {
+  if (typeof t !== 'number' || !(t >= 0 && t < 1e15)) return null;
+  const [, decimals = '', exponent = '0'] = /^\d+(?:\.(\d+))?(?:e-(\d+))?$/.exec(String(t));
+  const places = decimals.length + Number(exponent);
+  return places > 100 ? null : t.toFixed(places);
+}
+
 /**
  * Build a cross-source feature from the observations of one metric.
  *   required_sources: ordered by rank (highest first)
  *   min_sources: how many must be present for a value
- *   tolerance: maximum relative spread (max-min)/|median| before sources disagree
+ *   tolerance: maximum relative spread (max-min)/|median| before sources disagree, a number of zero or
+ *     more; required as soon as two sources are. Compared exactly; a spread equal to it is agreement.
  *   on_disagreement: 'withhold' | 'flag_and_use_higher_rank'
+ * An observation dated after computed_at had not happened yet: it is not used, not even as a fresh one.
  * Pure; returns { feature, input_observation_ids }.
  */
 export function buildCrossSourceFeature(spec, observations) {
   const { subject_type, subject_id, feature_key, definition_version, unit, window_start, window_end, computed_at,
     required_sources, min_sources = 1, tolerance, on_disagreement = 'withhold', sampling } = spec;
+  const limit = toleranceText(tolerance);
+  if (required_sources.length > 1 && limit === null) throw new LineageError('tolerance_required', String(tolerance));
   const usable = new Map();
   for (const o of observations) {
-    if (!required_sources.includes(o.source_id)) continue;
+    if (!required_sources.includes(o.source_id) || Date.parse(o.observed_at) > Date.parse(computed_at)) continue;
     const prev = usable.get(o.source_id);
     if (!prev || o.observed_at > prev.observed_at) usable.set(o.source_id, o);
   }
@@ -175,22 +188,22 @@ export function buildCrossSourceFeature(spec, observations) {
   if (present.length < min_sources) {
     status = 'insufficient';
   } else {
-    const nums = present.map((o) => Number(o.value_text)).sort((a, b) => a - b);
-    const med = nums[Math.floor((nums.length - 1) / 2)];
-    const spread = present.length > 1 ? (nums[nums.length - 1] - nums[0]) / (Math.abs(med) || 1) : 0;
+    const byValue = present.slice().sort((a, b) => D.cmp(a.value_text, b.value_text));
+    const median = byValue[Math.floor((byValue.length - 1) / 2)].value_text;
+    const range = D.sub(byValue[byValue.length - 1].value_text, byValue[0].value_text);
+    const base = D.isZero(median) ? '1' : D.cmp(median, '0') < 0 ? D.neg(median) : median;
     const byRank = present.slice().sort((a, b) => required_sources.indexOf(a.source_id) - required_sources.indexOf(b.source_id));
-    if (present.length > 1 && spread > tolerance) {
+    if (present.length > 1 && D.cmp(range, D.mul(limit, base)) > 0) {
       const resolved = on_disagreement === 'flag_and_use_higher_rank';
       disagreement = {
         values: byRank.map((o) => ({ source_id: o.source_id, value_text: o.value_text })),
-        spread: Number(spread.toFixed(6)), tolerance, rule: on_disagreement, resolution: resolved ? 'resolved' : 'unresolved',
+        spread: Number(D.div(range, base, 6)), tolerance, rule: on_disagreement, resolution: resolved ? 'resolved' : 'unresolved',
       };
       if (resolved) { value_text = byRank[0].value_text; status = missingness.length ? 'partial' : (anyStale ? 'stale' : 'observed'); }
       else status = 'conflicting';
     } else {
       // Lower median, taken from an input string: never a computed float.
-      const pick = present.slice().sort((a, b) => Number(a.value_text) - Number(b.value_text))[Math.floor((present.length - 1) / 2)];
-      value_text = pick.value_text;
+      value_text = median;
       status = missingness.length ? 'partial' : (anyStale ? 'stale' : 'observed');
     }
   }
