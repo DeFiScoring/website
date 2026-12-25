@@ -104,7 +104,7 @@ export async function retrieve(db, r2, { token, format, if_none_match, now }) {
     return { status: 304, headers: { ...NO_STORE, etag }, body: null };
   }
   if (!g.object_key) return { status: 410, headers: { ...NO_STORE }, body: { error: "not_archived" } };
-  const obj = await r2.get(g.object_key);
+  const obj = await r2?.get(g.object_key);
   if (!obj) return { status: 503, headers: { ...NO_STORE }, body: { error: "object_unavailable" } };
   if (sha256Hex(obj.bytes) !== g.sha256) return { status: 503, headers: { ...NO_STORE }, body: { error: "checksum_mismatch" } };
   await receipt(db, g.grant_id, now, "served");
@@ -122,17 +122,21 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
   if (kind === "correction" && !replacement_id) return { ok: false, reason: "replacement_required" };
   const orig = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(artifact_id).first();
   if (!orig) return { ok: false, reason: "not_found" };
+  if (orig.status === "withdrawn") return { ok: false, reason: "already_withdrawn" };
+  if (kind === "correction" && orig.status === "superseded") return { ok: false, reason: "already_replaced" };
   if (kind === "correction") {
     // A correction links to a real, live copy of the same book, never to itself.
     const rep = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(replacement_id).first();
     if (!rep || replacement_id === artifact_id) return { ok: false, reason: "replacement_not_found" };
     if (rep.book_id !== orig.book_id) return { ok: false, reason: "replacement_other_book" };
     if (rep.status === "withdrawn") return { ok: false, reason: "replacement_withdrawn" };
+    // Otherwise two copies could each name the other as the current one.
+    if (rep.status !== "issued") return { ok: false, reason: "replacement_not_current" };
   }
   const grants = (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE artifact_id = ? AND revoked_at IS NULL`).bind(artifact_id).all()).results;
   const stmts = [
     db.prepare(`INSERT INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?,?,?,?)`).bind(correction_id, artifact_id, replacement_id, kind, reason, now),
-    db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = ? WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
+    db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = COALESCE(?, replaced_by) WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
     ...grants.map((g) => db.prepare(`INSERT OR IGNORE INTO pro_notices (notice_id, correction_id, grant_id, state) VALUES (?,?,?, 'pending')`).bind(`nt_${correction_id}_${g.grant_id}`, correction_id, g.grant_id)),
   ];
   if (kind === "withdrawal") stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('artifact', ?, ?)`).bind(artifact_id, now));

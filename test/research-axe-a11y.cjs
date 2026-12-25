@@ -43,6 +43,8 @@ const ROUTES = [
   ["rating-withheld", `/research/rating/?id=${id("FLX")}`],
   ["changelog", "/research/changelog/"],
   ["methodology-hub", "/methodology/models/"],
+  ["methodology-history", "/methodology/history/"],
+  ["methodology-validation", "/methodology/validation/"],
   ["methodology-card", "/methodology/models/protocol-token/"],
 ];
 

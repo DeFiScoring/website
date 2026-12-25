@@ -14,7 +14,8 @@ version }`. Items are frozen. Every change returns a new object at
 `version + 1`.
 
 Types: `evidence_review_due`, `override_expiring`, `correction_request`,
-`reconciliation_finding`, `withheld_missing_fact`, `model_card_review_due`.
+`reconciliation_finding`, `withheld_missing_fact`, `model_card_review_due`,
+`model_monitoring_breach`.
 
 States: `open → claimed → (open | resolved | dismissed)`; `open → resolved |
 dismissed`.

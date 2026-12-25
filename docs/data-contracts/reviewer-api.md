@@ -85,7 +85,7 @@ Parameters arrive as `URLSearchParams`. An unknown or repeated parameter, or a b
 
 | Parameter | Values |
 |---|---|
-| `type` | the six item types |
+| `type` | the seven item types |
 | `state` | `open`, `claimed`, `resolved`, `dismissed`. The default is `open,claimed`. |
 | `subject_id` | one subject |
 | `holder` | `me`, `none` or a user id |
