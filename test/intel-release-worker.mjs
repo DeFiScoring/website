@@ -3,8 +3,8 @@
  *
  * Decisions on the durable logs (knowledge.mjs) -> signed release and notice ->
  * R2 -> the bundled release Worker in local workerd -> HTTP on loopback -> the
- * sync client in its own process, stopped with SIGKILL at every step and at
- * random moments. Throw-away keys, synthetic records and people, no account.
+ * sync client in its own process, stopped with SIGKILL at every step and
+ * before every file operation. Throw-away keys, synthetic records and people, no account.
  *   node --no-warnings test/intel-release-worker.mjs
  */
 import { spawn } from "node:child_process";
@@ -96,12 +96,12 @@ try {
   const url = new URL("/releases/", await mf.ready).href, bucket = await mf.getR2Bucket("INTEL_RELEASES");
   const write = (r, floor) => writeChannel({ bucket, files: r.files, notice: r.notice, keyring, channel: CHANNEL, now: iso(r.at), floor });
   const dir = () => path.join(tmp, `c${n++}`);
-  /** One client process. ms: kill it that long after it started to work. */
-  const client = (d, o = {}, ms = null) => new Promise((resolve) => {
-    const p = spawn(process.execPath, ["--no-warnings", path.join(root, "test/fixtures/intel/release/client.mjs"), JSON.stringify({ root: d, url, keyring, channel: CHANNEL, ...(ms === null ? {} : { ready: true }), ...o })], { env: { PATH: process.env.PATH, INTEL_SYNC_TOKEN: o.token ?? TOKEN }, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "", err = "", timer;
-    p.stdout.on("data", (x) => { out += x; if (ms !== null && !timer && out.includes("ready")) timer = setTimeout(() => p.kill("SIGKILL"), ms); }); p.stderr.on("data", (x) => { err += x; });
-    p.on("close", (code, signal) => { clearTimeout(timer); let r = null; try { r = JSON.parse(out.trim().split("\n").at(-1)); } catch { /* killed */ } resolve({ ...r, signal, err }); });
+  /** One client process. */
+  const client = (d, o = {}) => new Promise((resolve) => {
+    const p = spawn(process.execPath, ["--no-warnings", path.join(root, "test/fixtures/intel/release/client.mjs"), JSON.stringify({ root: d, url, keyring, channel: CHANNEL, ...o })], { env: { PATH: process.env.PATH, INTEL_SYNC_TOKEN: o.token ?? TOKEN }, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "", err = "";
+    p.stdout.on("data", (x) => { out += x; }); p.stderr.on("data", (x) => { err += x; });
+    p.on("close", (code, signal) => { let r = null; try { r = JSON.parse(out.trim().split("\n").at(-1)); } catch { /* killed */ } resolve({ ...r, signal, err }); });
   });
   const ONE = [one.id].join(), BOTH = [one.id, two.id].sort().join();
   const w1 = await write(r1, null);
@@ -144,13 +144,18 @@ try {
     check(`killed at "${step}": it still serves a whole release, and the next run finishes`, before.ids.join() === ONE && dead.signal === "SIGKILL" && during.ids.join() === (step === "cleanup" ? BOTH : ONE) && after.sync?.ok && after.ids.join() === BOTH && !left.length, { before: before.ids, dead: dead.signal, during, after, left });
   }
   {
-    // Not at a step boundary: anywhere, writes included. The same directory is used again and again.
-    let killed = 0, bad = null;
-    for (let round = 0; round < 5 && !bad; round++) {
-      const c = dir(), runs = await Promise.all([0, 4, 9, 15].map(async (ms, i) => { const own = `${c}-${i}`; const x = await client(own, {}, ms + round); const seen = await client(own, { read: true }); const fin = await client(own); return { x, seen, fin }; }));
-      for (const { x, seen, fin } of runs) { if (x.signal === "SIGKILL") killed++; if (!["", BOTH].includes(seen.ids.join()) || fin.ids.join() !== BOTH) bad = { x, seen, fin }; }
+    // Not only at a step: before every single call that changes a file, the lock's included.
+    // From nothing, and as an update of a client that already serves the first release.
+    const put = async (r) => { await bucket.put(PATHS.revocation, r.notice); await bucket.put(PATHS.manifest, r.files.get(PATHS.manifest)); };
+    const served = dir();
+    await put(r1); await client(served); await put(r2);
+    for (const [name, from, whole] of [["a first sync", null, ["", BOTH]], ["an update", served, [ONE, BOTH]]]) {
+      const at = async (k) => { const c = dir(); if (from) fs.cpSync(from, c, { recursive: true }); const x = await client(c, { dieAtWrite: k }), seen = await client(c, { read: true }), fin = await client(c); return { k, killed: x.signal === "SIGKILL", seen, fin }; };
+      const runs = [];
+      while (runs.every((r) => r.killed) && runs.length < 200) runs.push(...await Promise.all([1, 2, 3, 4].map((i) => at(runs.length + i))));
+      const killed = runs.filter((r) => r.killed).length, bad = runs.find(({ seen, fin }) => !whole.includes(seen.ids.join()) || fin.ids.join() !== BOTH);
+      check(`${name} killed before each of its ${killed} file operations: only a whole release is served, and the next run finishes`, killed > 20 && runs.length < 200 && !bad, bad ?? killed);
     }
-    check(`killed at ${killed} other moments: nothing or a whole release is served, and the next run finishes`, killed >= 5 && !bad, bad);
   }
   {
     const c = dir(); await client(c);

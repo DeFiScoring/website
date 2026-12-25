@@ -21,7 +21,7 @@ One `sync()` call runs these steps, in this order:
 
 **One sync at a time.** `sync()` takes an exclusive lock, `sync.lock`, which records the process id; a second sync on the same directory gets `sync-in-progress`. A lock left by a process that no longer exists is taken over, also when its number now belongs to another program: the lock records when its owner started (Linux). Without a start time to compare, a lock is given up after a day. A lock from another container, whose process numbers mean nothing here, holds for an hour. Right before the pointer write, `state.json` is read again: if the high-water mark or the active generation changed since the run began, the run stops with `concurrent-update` and overwrites nothing.
 
-**Interruption.** A crash before any step leaves the previous generation active and verified. The test kills the process before every step. The next run removes leftover staging directories and `state.json.tmp-*` files. Only after `write-pointer` does the new generation serve.
+**Interruption.** A crash before any step leaves the previous generation active and verified. The tests kill the process before every step and before every single file operation. The next run removes leftover staging directories and `state.json.tmp-*` and `sync.lock.tmp-*` files. Only after `write-pointer` does the new generation serve.
 
 ## Release manifest the client accepts
 

@@ -495,7 +495,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
 
   function cleanupStaging() {
     try { for (const n of fs.readdirSync(dirs.staging)) fs.rmSync(path.join(dirs.staging, n), { recursive: true, force: true }); } catch { /* nothing to clean */ }
-    try { for (const n of fs.readdirSync(dirs.root)) if (/^state\.json\.tmp-/.test(n)) fs.rmSync(path.join(dirs.root, n), { force: true }); } catch { /* nothing */ }
+    try { for (const n of fs.readdirSync(dirs.root)) if (/^(?:state\.json|sync\.lock)\.tmp-/.test(n)) fs.rmSync(path.join(dirs.root, n), { force: true }); } catch { /* nothing */ }
   }
   function pruneGenerations(s) {
     const keep = new Set([s.active, ...s.retained].filter(Boolean).map((r) => genDirName(r.generation, r.manifest_sha256)));
@@ -503,11 +503,21 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
   }
 
   const lockFile = path.join(root, "sync.lock");
+  /** Creates the lock complete: a crash half way must not leave an empty one, which nobody could judge. */
+  function createLock(text) {
+    const tmp = path.join(root, `sync.lock.tmp-${randomBytes(6).toString("hex")}`);
+    try {
+      fs.writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+      try { fs.linkSync(tmp, lockFile); } catch (e) {
+        if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(e.code)) throw e;
+        fs.writeFileSync(lockFile, text, { flag: "wx", mode: 0o600 }); // a file system without hard links
+      }
+    } finally { fs.rmSync(tmp, { force: true }); }
+  }
   function acquireLock() {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const fd = fs.openSync(lockFile, "wx", 0o600);
-        try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, start: processStart(process.pid), space: processSpace(), at: Date.now() })); } finally { fs.closeSync(fd); }
+        createLock(JSON.stringify({ pid: process.pid, start: processStart(process.pid), space: processSpace(), at: Date.now() }));
         return true;
       } catch (e) {
         if (e.code !== "EEXIST") return false;
