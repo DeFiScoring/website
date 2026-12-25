@@ -24,9 +24,24 @@ import { resolveCapabilities, can, DEFAULT_FLAGS, DENIAL_REASONS } from "../../a
 import { authorizeBook, transition, activeConsent, recordConsent, revokeConsent, listConsents, consentDigest, CONSENT_TEXT, BOOK_ONLY_CONSENTS } from "../lib/pro/books.js";
 import { createIssueJob, publicJob } from "../lib/pro/issuance.js";
 import { retrieve, history } from "../lib/pro/distribution.js";
+import { opaqueRef } from "../lib/pi-hash.js";
 
 const NO_STORE = { "content-type": "application/json", "cache-control": "no-store, private" };
 const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { ...NO_STORE, ...extra } });
+
+// Optional read-only provider. It is absent in the live router until the
+// verified commentary release gate is enabled and a store is connected.
+async function commentaryCapability(provider, user, digest, now) {
+  const outcome = { account_ref: opaqueRef("acct", user.id), commentary_available: true };
+  if (!/^sha256:[a-f0-9]{64}$/.test(digest || "")) return outcome;
+  let accepted;
+  try { accepted = await provider({ user_id: user.id, revision_digest: digest, now }); } catch { return outcome; }
+  if (accepted?.authorized !== true || accepted.revision_digest !== digest || !Array.isArray(accepted.evidence_ids)
+      || !accepted.evidence_ids.length || !accepted.evidence_ids.every((id) => typeof id === "string")
+      || ![accepted.id, accepted.text, accepted.method, accepted.accepted_receipt].every((s) => typeof s === "string" && s.trim())) return outcome;
+  const { id, text, method, evidence_ids, accepted_receipt } = accepted;
+  return { ...outcome, accepted_commentary: { id, text, method, evidence_ids, accepted_receipt, revision_digest: digest, authorized: true } };
+}
 
 export function flagsOf(env) {
   try { return { ...DEFAULT_FLAGS, ...(env.PRO_REPORT_FLAGS ? JSON.parse(env.PRO_REPORT_FLAGS) : {}) }; }
@@ -161,7 +176,9 @@ export async function handleReportsV2(request, env, deps) {
       book = { id: bookId, kind: "client", owner_id: null, purpose: "client_review" };
     }
     const caps = resolveCapabilities({ account, book, flags, grants: bookId && bookId !== "personal" ? await grantsFor(env, s.user, bookId) : grants, quota: deps.quota || {} });
-    return json({ ...caps, messages: Object.fromEntries(Object.entries(caps.denied).map(([k, v]) => [k, DENIAL_REASONS[v]])) });
+    const commentary = !book && caps.allowed.includes("render_preview") && typeof deps.acceptedReportCommentary === "function"
+      ? await commentaryCapability(deps.acceptedReportCommentary, s.user, url.searchParams.get("revision"), now) : {};
+    return json({ ...caps, ...commentary, messages: Object.fromEntries(Object.entries(caps.denied).map(([k, v]) => [k, DENIAL_REASONS[v]])) });
   }
 
   if (request.method === "POST" && parts.length === 0) {

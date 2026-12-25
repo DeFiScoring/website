@@ -30,9 +30,11 @@ enforces it.
 
 ## Buckets and access
 
-The intelligence system has three private buckets: quarantine, evidence and
-releases (bindings `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES`, per
-#1069 and #1070). This store is used for evidence and releases.
+The design has three private buckets: quarantine, evidence and releases
+(bindings `INTEL_QUARANTINE`, `INTEL_EVIDENCE`, `INTEL_RELEASES`, per #1069 and
+#1070). This store is used for evidence and releases. INT-002 binds only the
+first two today: the owner dropped the release bucket on 2026-12-22 until
+releases are built (INT-027), and `INTEL_RELEASES` stays reserved for it.
 
 - **Quarantine stays with #1084.** The INT-016 store (#1084, session 06) owns quarantine. Reconciliation accepts `quarantine` so it can cover it too.
 - **The module opens nothing.** It has no public-URL, presigned-URL or `r2.dev` code, and a test checks this.

@@ -42,12 +42,15 @@ export function toEnvelope(record) {
 }
 
 function restoreNulls(fields, o) {
-  const out = { ...o };
+  // In the contract's field order, so equal records give equal bytes (and one
+  // digest) however the sender ordered its keys.
+  const out = {};
   for (const [k, f] of Object.entries(fields)) {
-    if (!Object.hasOwn(out, k)) { if (f.nullable) out[k] = null; continue; }
-    if (f.type === "object" && isObject(out[k])) out[k] = restoreNulls(f.fields, out[k]);
+    if (!Object.hasOwn(o, k)) { if (f.nullable) out[k] = null; continue; }
+    out[k] = f.type === "object" && isObject(o[k]) ? restoreNulls(f.fields, o[k]) : o[k];
   }
-  return out;
+  const others = Object.keys(o).filter((k) => !Object.hasOwn(fields, k)).sort();
+  return { ...Object.fromEntries(others.map((k) => [k, o[k]])), ...out };
 }
 
 /** The INT-007 record an envelope came from. Omitted nullable fields are null again. */
