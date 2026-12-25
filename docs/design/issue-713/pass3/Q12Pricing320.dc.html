@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 320px; height: 568px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
@@ -27,7 +27,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ c.fg }}; background: {{ c.bg }}; border: 1px solid {{ c.bd }}">{{ c.label }}</button>
       </sc-for>
     </div>
-    <p role="status" style="margin: 0; font-size: 14px; color: #C4C4C4">{{ statusLine }}</p>
+    <p id="pst" role="status" tabindex="-1" style="margin: 0; font-size: 14px; color: #C4C4C4">{{ statusLine }}</p>
 
     <sc-if value="{{ isBefore }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="bf" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
@@ -118,7 +118,7 @@ class Component extends DCLogic {
     };
     return {
       scen, statusLine: lines[sc], isBefore: sc === 'before', isUnavailable: sc === 'unavailable', showPlans: sc !== 'unavailable' && sc !== 'before',
-      isStale: sc === 'stale', isRecovered: sc === 'recovered', retry: () => this.setState({ sc: 'recovered' }),
+      isStale: sc === 'stale', isRecovered: sc === 'recovered', retry: () => this.setState({ sc: 'recovered' }, () => { const el = document.getElementById('pst'); if (el) el.focus(); }),
       chips, rows, listLabel: a + ' compared with ' + b
     };
   }

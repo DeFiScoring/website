@@ -60,6 +60,7 @@ const call = (env, path, { method = "GET", cookie, origin = ORIGIN, body, auth }
 
 // ---- 2. Signed in: the server decision ---------------------------------------------
 const cookies = {};
+const released = { ...baseEnv, PRO_REPORT_FLAGS: JSON.stringify({ pro_reports: true }) };
 for (const u of ["u-free", "u-pro", "u-lapsed"]) cookies[u] = await cookieFor(baseEnv, u);
 for (const [uid, account] of [["u-free", { id: "u-free", plan: "free", plan_status: "active" }], ["u-pro", { id: "u-pro", plan: "pro", plan_status: "active" }], ["u-lapsed", { id: "u-lapsed", plan: "pro", plan_status: "canceled" }]]) {
   const r = await call(baseEnv, "/api/v2/reports/capabilities", { cookie: cookies[uid] });
@@ -71,13 +72,13 @@ for (const [uid, account] of [["u-free", { id: "u-free", plan: "free", plan_stat
     { status: r.status, got: body.allowed, want: want.allowed });
 }
 {
-  const pro = await (await call(baseEnv, "/api/v2/reports/capabilities", { cookie: cookies["u-pro"] })).json();
-  const free = await (await call(baseEnv, "/api/v2/reports/capabilities", { cookie: cookies["u-free"] })).json();
+  const pro = await (await call(released, "/api/v2/reports/capabilities", { cookie: cookies["u-pro"] })).json();
+  const free = await (await call(released, "/api/v2/reports/capabilities", { cookie: cookies["u-free"] })).json();
   const lapsed = await (await call(baseEnv, "/api/v2/reports/capabilities", { cookie: cookies["u-lapsed"] })).json();
   check("Pro: every personal action allowed; restricted actions feature_disabled", PERSONAL_ACTIONS.every((a) => pro.allowed.includes(a)) && ["sync", "client_review", "sign", "archive", "share"].every((a) => pro.denied[a] === "feature_disabled"));
   check("Free: create denied as plan_required with its message", free.denied.create === "plan_required" && /included in Pro/.test(free.messages.create));
   check("lapsed: create denied as plan_expired", lapsed.denied.create === "plan_expired");
-  check("a plan in the request body or query is ignored", (await (await call(baseEnv, "/api/v2/reports/capabilities?plan=pro", { cookie: cookies["u-free"] })).json()).denied.create === "plan_required");
+  check("a plan in the request body or query is ignored", (await (await call(released, "/api/v2/reports/capabilities?plan=pro", { cookie: cookies["u-free"] })).json()).denied.create === "plan_required");
 }
 {
   // An unreadable subscription is unknown, never Free and never Pro.
