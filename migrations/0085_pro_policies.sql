@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS pro_policy_revisions (
 -- same version in force, one fails.
 CREATE UNIQUE INDEX IF NOT EXISTS uq_pro_policy_successor ON pro_policy_revisions(book_id, policy_id, based_on) WHERE accepted_at IS NOT NULL;
 
--- A revision is never edited. A change is a new revision, and acceptance is recorded once.
+-- A revision starts as a proposal and is never edited. A change is a new
+-- revision, and acceptance is recorded once, by an update.
 CREATE TRIGGER IF NOT EXISTS pro_policy_revisions_fixed BEFORE UPDATE ON pro_policy_revisions
 WHEN OLD.accepted_at IS NOT NULL OR NEW.accepted_at IS NULL
   OR NEW.book_id IS NOT OLD.book_id OR NEW.policy_id IS NOT OLD.policy_id OR NEW.version IS NOT OLD.version OR NEW.based_on IS NOT OLD.based_on
@@ -42,8 +43,7 @@ CREATE TRIGGER IF NOT EXISTS pro_policy_revisions_no_delete BEFORE DELETE ON pro
 WHEN EXISTS (SELECT 1 FROM pro_books b WHERE b.book_id = OLD.book_id AND b.erasing = 0)
 BEGIN SELECT RAISE(ABORT, 'policy_revision_is_fixed'); END;
 CREATE TRIGGER IF NOT EXISTS pro_policy_revisions_no_replace BEFORE INSERT ON pro_policy_revisions
-WHEN EXISTS (SELECT 1 FROM pro_policy_revisions r WHERE r.book_id = NEW.book_id AND r.policy_id = NEW.policy_id
-  AND (r.version = NEW.version OR (r.based_on = NEW.based_on AND r.accepted_at IS NOT NULL AND NEW.accepted_at IS NOT NULL)))
+WHEN NEW.accepted_at IS NOT NULL OR EXISTS (SELECT 1 FROM pro_policy_revisions r WHERE r.book_id = NEW.book_id AND r.policy_id = NEW.policy_id AND r.version = NEW.version)
 BEGIN SELECT RAISE(ABORT, 'policy_revision_is_fixed'); END;
 
 CREATE TABLE IF NOT EXISTS pro_policy_exceptions (

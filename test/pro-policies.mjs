@@ -157,8 +157,9 @@ console.log("an exception");
   const selfRow = await refused(() => db.batch([db.prepare("UPDATE pro_policy_exceptions SET state = 'approved', row_version = 2 WHERE exception_id = 'ex-self'"),
     db.prepare("INSERT INTO pro_policy_exception_events VALUES ('ex-self', 2, 'approved', 'u-analyst', 'reviewer', 'x', ?)").bind(NOW)]));
   check("an approval by the person who asked is refused in the database too, and leaves nothing behind", /refuses this entry/.test(selfRow) && snap() === before, selfRow);
-  const selfPolicy = await run("INSERT INTO pro_policy_revisions VALUES (?, 'other', 1, 0, '{}', 'x', 'u-owner', ?, 'u-owner', ?, 'x', 'y')", book_id, NOW, NOW);
-  check("a revision accepted by its own author is refused in the database too", /CHECK/.test(selfPolicy), selfPolicy);
+  const by = (who) => run("UPDATE pro_policy_revisions SET accepted_by = ?, accepted_at = ?, positions_digest = 'x', dry_run_digest = 'y' WHERE version = 2", who, NOW);
+  const born = await run("INSERT INTO pro_policy_revisions VALUES (?, 'other', 1, 0, '{}', 'x', 'u-owner', ?, 'u-reviewer', ?, 'x', 'y')", book_id, NOW, NOW), own = await by("u-owner");
+  check("a revision cannot be inserted as already accepted, or accepted by its own author, in the database either", /is_fixed/.test(born) && /CHECK/.test(own) && snap() === before, { born, own });
 }
 
 console.log("one book never reads another, and holdings are not stored");
