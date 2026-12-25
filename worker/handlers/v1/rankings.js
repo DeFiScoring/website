@@ -64,7 +64,11 @@ export async function handleV1Rankings(request, env, opts = {}) {
   const fail = (code, message) => respond(errorBody(code, message, { now, self }), { httpStatus: ERROR_CODES[code] });
   if (request.method !== 'GET' && request.method !== 'HEAD') return fail('method_not_allowed', 'read-only API');
   const db = env.HEALTH_DB;
-  const ctx = { db, url, now, self, request, fail, opts, withheld: new Set(opts.withheldFields || []) };
+  const pins = opts.currentSnapshotId ? { ok: true, map: opts.currentSnapshotId } : rollbackPins(env);
+  // An operator set a rollback this Worker cannot read. Serving the newest
+  // snapshot would undo that rollback in silence.
+  if (!pins.ok) return fail('registry_unavailable', 'the current snapshot is not selected; this is not an empty ranking');
+  const ctx = { db, url, now, self, request, fail, opts, pins: pins.map, withheld: new Set(opts.withheldFields || []) };
   try {
     if (!db) throw new Error('no database binding');
     await db.prepare('SELECT 1 FROM rank_snapshots LIMIT 1').first();
@@ -83,6 +87,23 @@ export async function handleV1Rankings(request, env, opts = {}) {
 // Snapshot lookup
 // ---------------------------------------------------------------------------
 
+/**
+ * The rollback setting (#170): RANKING_CURRENT_SNAPSHOTS, a JSON object
+ * { "<cohort>": "<snapshot_id>" }. Unset means "the newest". Anything that is
+ * not such an object, or names an unknown cohort, is { ok: false }.
+ */
+export function rollbackPins(env) {
+  const raw = env?.RANKING_CURRENT_SNAPSHOTS;
+  if (raw == null || String(raw).trim() === '') return { ok: true, map: {} };
+  try {
+    const v = JSON.parse(raw);
+    const ok = v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([c, id]) => COHORTS.has(c) && typeof id === 'string' && id.trim() !== '');
+    if (ok) return { ok: true, map: { ...v } };
+  } catch { /* reported below */ }
+  console.error('[v1 rankings] RANKING_CURRENT_SNAPSHOTS is not { cohort: snapshot_id }; no current ranking is served');
+  return { ok: false };
+}
+
 const header = (db, id) => db.prepare(`SELECT * FROM rank_snapshots WHERE snapshot_id = ? AND status IN ${PUBLIC_STATUSES}`).bind(id).first();
 
 async function snapshotFor(ctx, cohort) {
@@ -93,7 +114,7 @@ async function snapshotFor(ctx, cohort) {
   }
   // Rollback alias (#170): a configured snapshot id for the current read,
   // e.g. the last cohort size that met its gates. Never alters a snapshot.
-  const pinned = ctx.opts.currentSnapshotId?.[cohort];
+  const pinned = ctx.pins[cohort];
   if (pinned && !q.get('as_of') && !q.get('known_at')) {
     const h = await header(ctx.db, pinned);
     return h && h.cohort_id === cohort ? { h, addressed: false, pinned: true } : { none: true };
@@ -487,7 +508,7 @@ async function capRowFor(ctx, subjectId, cohort) {
   // A rollback alias (#170) also selects the snapshot of the default read, so
   // the capitalization read serves the same snapshot as the rankings read; a
   // subject outside the pinned cohort reads as not in that snapshot.
-  if (q.get('snapshot') || q.get('as_of') || q.get('known_at') || ctx.opts.currentSnapshotId?.[cohort]) {
+  if (q.get('snapshot') || q.get('as_of') || q.get('known_at') || ctx.pins[cohort]) {
     const sel = await snapshotFor(ctx, cohort);
     if (sel.bad) return { bad: true };
     if (sel.missing) return { missing: true };
