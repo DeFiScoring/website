@@ -17,9 +17,7 @@
 }
 
 * { box-sizing: border-box; }
-/* Clears the sticky site nav (65px, 69px on a phone) for whatever the browser
-   scrolls to: a section link, a page opened with a hash, the skip link's target
-   and a control reached with the keyboard (#139). */
+/* Section links and focused controls land clear of the sticky nav (69px, #139). */
 html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 
 .ds-body {
@@ -146,11 +144,6 @@ code {
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
   overflow: hidden;
-}
-/* #139: at 390px and 200% text a wide table scrolls inside its own box
-   instead of widening the document. */
-@media (max-width: 760px) {
-  .legal-page table { display: block; max-width: 100%; overflow-x: auto; }
 }
 .legal-page th,
 .legal-page td {
@@ -890,8 +883,7 @@ code {
 .ds-section {
   padding: 96px 0;
   position: relative;
-  /* A linked section brings its own top padding. Its edge may go under the nav,
-     or blank space rather than the heading would follow the bar. */
+  /* Its own top padding may go under the nav, so the heading lands near it. */
   scroll-margin-top: -56px;
 }
 .ds-section--alt {
