@@ -63,7 +63,7 @@ async function focusWithin(locator) {
 async function main() {
   const { build } = await import("../../../../scripts/build-site.mjs");
   const { resolveCapabilities } = await import("../../../../assets/js/pro/capabilities.js");
-  const capabilities = () => resolveCapabilities({ account: { id: "u_plan_fixture", plan: "pro", ai_balance_nano: 0, reviewer_seat: false } });
+  const capabilities = () => resolveCapabilities({ account: { id: "u_plan_fixture", plan: "pro", ai_balance_nano: 0, reviewer_seat: false }, flags: { pro_reports: true } });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "856-plan-"));
   let browser;
   try {

@@ -5659,6 +5659,14 @@
    "pr": 1194,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-entitlement",
+   "test": "test/report-entitlement.mjs",
+   "pr": 1342,
+   "status": "requested",
+   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]
 }
