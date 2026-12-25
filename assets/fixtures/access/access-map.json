@@ -272,6 +272,48 @@
    ]
   },
   {
+   "id": "api.asset-capitalization",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}/capitalization",
+   "issue": "#217",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.asset-capitalization-history",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}/capitalization/history",
+   "issue": "#217",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.asset-corrections",
+   "kind": "api",
+   "route": "GET /api/v1/assets/{id}/corrections",
+   "issue": "#156",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
    "id": "api.entity",
    "kind": "api",
    "route": "GET /api/v1/entities/{id}",
@@ -331,6 +373,20 @@
    "id": "api.rankings",
    "kind": "api",
    "route": "GET /api/v1/rankings/{cohort}",
+   "issue": "#217",
+   "class": "public",
+   "data": "published",
+   "quota_key": "bulk_api.requests.day",
+   "limit_source": "as api.assets",
+   "refusals": [
+    "rate_limited",
+    "quota_exhausted"
+   ]
+  },
+  {
+   "id": "api.ranking-snapshots",
+   "kind": "api",
+   "route": "GET /api/v1/rankings/{cohort}/snapshots",
    "issue": "#217",
    "class": "public",
    "data": "published",

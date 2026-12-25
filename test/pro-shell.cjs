@@ -32,7 +32,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     const server = await H.serve();
     const base = `http://127.0.0.1:${server.address().port}`;
     const api = (u, route) => route.fulfill({ status: 200, contentType: "application/json",
-      body: JSON.stringify(u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" } }) : u.pathname === "/api/auth/me" ? { user: { id: "u1" } } : {}) });
+      body: JSON.stringify(u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } }) : u.pathname === "/api/auth/me" ? { user: { id: "u1" } } : {}) });
     const open = async (url, w, h) => {
       const r = await H.newPage(browser, base, { width: w, height: h, api });
       await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
@@ -116,7 +116,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.page.waitForFunction(() => !/Checking/.test(document.getElementById("tc-rows").textContent));
       const t = await r.page.locator("#tc-rows").innerText();
       ok("trust: no health evidence → every component Unknown, none Operational", !/Operational/.test(t) && (t.match(/Unknown/g) || []).length === 6);
-      ok("trust: current scores paused banner shown when feeds lack evidence", /Current scores are paused/.test(await r.page.locator("#tc-banner").innerText()));
+      const tb = await r.page.locator("#tc-banner").innerText();
+      ok("trust: with no feed evidence the banner says so, and does not claim a pause", /no current health evidence/.test(tb) && !/paused/i.test(tb), tb);
       await r.ctx.route("**/health", (route) => route.fulfill({ status: 200, contentType: "application/json", body: '{"ok":true}' }));
       await r.page.getByRole("button", { name: "Check again" }).click();
       await r.page.waitForFunction(() => /Operational/.test(document.getElementById("tc-rows").textContent));
@@ -135,7 +136,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
           { name: "FOO", chain: "Base", chainId: "base", amount: 10, symbol: "FOO", value_usd: null, price_status: "unpriced", contract: "0xb" }],
         chainSummaries: [{ chain: "arb", chainName: "Arbitrum", error: "alchemy: 429" }] };
       const r = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => route.fulfill({ status: 200, contentType: "application/json",
-        body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" } })
+        body: JSON.stringify(u.pathname === "/api/portfolio" ? PORT : u.pathname === "/api/v2/reports/capabilities" ? caps.resolveCapabilities({ account: { id: "u1", plan: "pro" }, flags: { pro_reports: true } })
           : u.pathname === "/api/auth/me" ? { success: true, user: { id: "u1", primary_wallet: W } }
           : u.pathname === "/api/wallets" ? { success: true, wallets: [{ wallet_address: W, is_primary: true }] } : {}) }) });
       await r.ctx.addInitScript((w) => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); localStorage.setItem("defi.wallet", w); } catch (_) {} }, W);
