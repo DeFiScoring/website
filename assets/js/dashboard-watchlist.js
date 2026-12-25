@@ -44,7 +44,7 @@
 
   // #220: a shown score carries its own as-of. One the API did not date is
   // "date unavailable", never today; a wallet with no score has nothing to date.
-  var METHODOLOGY_URL = "/methodology/#model-versioning";
+  var METHODOLOGY_URL = "/methodology/#wallet-score-300850";
   function scoredCell(entry) {
     if (entry.score == null) return '<td style="color:var(--defi-text-dim)">—</td>';
     var d = entry.scored_at ? new Date(entry.scored_at) : null;
