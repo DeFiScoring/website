@@ -1,0 +1,166 @@
+{
+  "request": {
+    "method": "GET",
+    "url": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/peers"
+  },
+  "handler": "handleV1Compare",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "public, max-age=60, must-revalidate",
+    "etag": "\"2f624958b8afa7e5729ef5b3c0a285e8\""
+  },
+  "body": {
+    "data": {
+      "subject": {
+        "subject_type": "asset",
+        "subject_id": "ast_5nq739atpdgetmqt0shkh58pwb"
+      },
+      "status": "no_peer_group",
+      "reason": "no class is recorded",
+      "peer_group": null,
+      "peers": [],
+      "members_not_ranked": 0,
+      "others": [
+        {
+          "asset_id": "ast_3cy62fav4addjp93b11y6vt57v",
+          "name": null,
+          "symbol": "PL2",
+          "rank": 2,
+          "peer_group_id": null,
+          "peer_group_name": null,
+          "rating_summary": {
+            "status": "not_published",
+            "value": null,
+            "band": null,
+            "withheld_reason": null,
+            "as_of": null,
+            "model_version": null,
+            "snapshot_id": null
+          }
+        },
+        {
+          "asset_id": "ast_5ybmkambz1ehmjathtse1p0cs2",
+          "name": null,
+          "symbol": "PL3",
+          "rank": 3,
+          "peer_group_id": null,
+          "peer_group_name": null,
+          "rating_summary": {
+            "status": "not_published",
+            "value": null,
+            "band": null,
+            "withheld_reason": null,
+            "as_of": null,
+            "model_version": null,
+            "snapshot_id": null
+          }
+        },
+        {
+          "asset_id": "ast_43v2ambmjx7rxzhj7qbg7c5yht",
+          "name": null,
+          "symbol": "PL4",
+          "rank": 4,
+          "peer_group_id": null,
+          "peer_group_name": null,
+          "rating_summary": {
+            "status": "not_published",
+            "value": null,
+            "band": null,
+            "withheld_reason": null,
+            "as_of": null,
+            "model_version": null,
+            "snapshot_id": null
+          }
+        },
+        {
+          "asset_id": "ast_02053gr4j9xgxs3snbjpe9346r",
+          "name": null,
+          "symbol": "PL1",
+          "rank": null,
+          "peer_group_id": null,
+          "peer_group_name": null,
+          "rating_summary": {
+            "status": "not_published",
+            "value": null,
+            "band": null,
+            "withheld_reason": null,
+            "as_of": null,
+            "model_version": null,
+            "snapshot_id": null
+          }
+        }
+      ],
+      "ranking_cohort": "fungible",
+      "ranking_snapshot_id": "rsn:fungible:2026-11-02T00:00:00.000Z:r1",
+      "ratings_status": "read"
+    },
+    "meta": {
+      "as_of": "2026-11-04T00:00:00.000Z",
+      "known_at": "2026-11-04T00:00:00.000Z",
+      "generated_at": "2026-11-04T00:00:00.000Z",
+      "schema_version": "1.0.0-beta",
+      "policy_version": null,
+      "methodology_url": "/methodology/#classification",
+      "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
+      "coverage": null
+    },
+    "status": "populated",
+    "links": {
+      "self": "/api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/peers",
+      "next": null
+    }
+  },
+  "shape": {
+    "data": {
+      "members_not_ranked": "number",
+      "others": [
+        {
+          "asset_id": "string",
+          "name": "null",
+          "peer_group_id": "null",
+          "peer_group_name": "null",
+          "rank": "\"null\"|\"number\"",
+          "rating_summary": {
+            "as_of": "null",
+            "band": "null",
+            "model_version": "null",
+            "snapshot_id": "null",
+            "status": "string",
+            "value": "null",
+            "withheld_reason": "null"
+          },
+          "symbol": "string"
+        }
+      ],
+      "peer_group": "null",
+      "peers": [
+        "empty"
+      ],
+      "ranking_cohort": "string",
+      "ranking_snapshot_id": "string",
+      "ratings_status": "string",
+      "reason": "string",
+      "status": "string",
+      "subject": {
+        "subject_id": "string",
+        "subject_type": "string"
+      }
+    },
+    "links": {
+      "next": "null",
+      "self": "string"
+    },
+    "meta": {
+      "as_of": "string",
+      "coverage": "null",
+      "generated_at": "string",
+      "known_at": "string",
+      "license_notice": "string",
+      "methodology_url": "string",
+      "policy_version": "null",
+      "schema_version": "string"
+    },
+    "status": "string"
+  }
+}
