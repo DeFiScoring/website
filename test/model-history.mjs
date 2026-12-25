@@ -354,7 +354,10 @@ check("the payload is deterministic", JSON.stringify(await historyPayload(db, AR
   const env = { HEALTH_DB: db }, get = async (u) => (await handleV1(new Request("https://defiscoring.test" + u), env, { now: () => Date.parse(T(6)) })).json();
   // A version that ran as a canary and was withdrawn: it rated published items but was never the active one.
   const v3 = await newVersion("1.2.0", { ...P2, bands: P2.bands.map((b) => (b.key === "high" ? { ...b, floor: 57 } : { ...b })) }, T(3));
-  db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) SELECT snapshot_id, subject_type, 'canary-only', NULL, ?, as_of, 'withheld', item_json, evidence_json, item_hash FROM risk_snapshot_items WHERE snapshot_id = ? LIMIT 1").run(v3, s1.snapshot_id);
+  // A complete snapshot takes no more items (0047), so the canary's item gets a one-subject snapshot of its own.
+  const canarySnap = "c".repeat(64), snapCols = db.db.prepare("PRAGMA table_info(risk_snapshots)").all().map((c) => c.name);
+  db.db.prepare(`INSERT INTO risk_snapshots (${snapCols.join(",")}) SELECT ${snapCols.map((c) => ({ snapshot_id: "?", cohort_id: "'canary-cohort'", coverage_json: "json_set(coverage_json, '$.subjects', 1)", predecessor_id: "NULL" }[c] ?? c)).join(",")} FROM risk_snapshots WHERE snapshot_id = ?`).run(canarySnap, s1.snapshot_id);
+  db.db.prepare("INSERT INTO risk_snapshot_items (snapshot_id, subject_type, subject_id, evaluation_id, version_id, as_of, state, item_json, evidence_json, item_hash) SELECT ?, subject_type, 'canary-only', NULL, ?, as_of, 'withheld', item_json, evidence_json, item_hash FROM risk_snapshot_items WHERE snapshot_id = ? LIMIT 1").run(canarySnap, v3, s1.snapshot_id);
   const withV3 = (await get(`/api/v1/models/history?family=${FAM}`)).data;
   check("the route names a version that rated published items without a period, with its dates",
     JSON.stringify(withV3.versions_without_period) === JSON.stringify([{ version_id: v3, version: "1.2.0", class: CLASS, state: "draft", snapshots: 1, first_snapshot_date: "2026-12-02", last_snapshot_date: "2026-12-02" }]), withV3.versions_without_period);
