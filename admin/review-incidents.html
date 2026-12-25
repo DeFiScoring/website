@@ -23,6 +23,7 @@ sitemap: false
   </header>
   <main class="ds-admin__main ds-queue" id="queue-root" tabindex="-1"><p>Loading…</p></main>
   <p class="ds-queue__live" id="queue-live" role="status" aria-live="polite"></p>
+  <script src="{{ '/assets/js/private-page.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script type="module" src="{{ '/assets/js/admin-review-incidents.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 </body>
 </html>
