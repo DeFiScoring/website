@@ -148,7 +148,7 @@ const rounds = async (cp, n) => { let s; for (let i = 0; i < n; i++) s = await c
   const under = bounds({ coll: `${ETH}`, debt: "2500000000" });
   check("liquidation by hand: with less collateral than the debt needs, all of it goes for 2,000 / 1.05 USDC and debt is left", under.limited_by === "collateral_balance" && under.collateral_seized === `${ETH}` && under.debt_repaid === "1904761905" && under.collateral_left === "0" && under.debt_left === "595238095", under);
   const cases = {
-    unsupported_rule_set: bounds({ coll: `${ETH}`, debt: "1700000000" }, { rules: "aave-v3.3" }),
+    unsupported_rule_set: bounds({ coll: `${ETH}`, debt: "1700000000" }, { rules: "aave-v9.9" }),
     liquidation_terms_missing: bounds({ coll: `${ETH}`, debt: "1700000000", terms: {} }),
     unknown_account: bounds({ coll: `${ETH}`, debt: "1700000000" }, { account: "y" }),
     unknown_reserve: bounds({ coll: `${ETH}`, debt: "1700000000" }, { collateral_reserve: "DAI" }),
