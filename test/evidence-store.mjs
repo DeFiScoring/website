@@ -12,6 +12,7 @@ import {
   freezeReplayManifest, verifyReplayManifest, REPLAY_MANIFEST_FORMAT,
 } from "../worker/lib/evidence-store.js";
 import { createFakeR2 } from "./lib/fake-r2.mjs";
+import { createR2EvidenceBucket } from "../worker/lib/evidence-runtime.js";
 import { LICENCE_CLASSES, COMMITTABLE_LICENCE_CLASSES, licenceClassOf, isCommittable } from "../worker/lib/licence-class.js";
 import { STORAGE_CLASS_FOR_LICENCE } from "../validation/lib/pit-archive.js";
 import { createFakeEvidenceManifest } from "./lib/fake-evidence-manifest.mjs";
@@ -47,6 +48,26 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   check("manifest row carries envelope fields, request identity and status", row.evidence_type === "market_feed" && row.source_id === "synthetic_feed" && row.request_identity === "GET feed.synthetic.invalid/v1/price?asset=synthetic-usd" && row.response_status === 200 && row.size === BODY.length, row);
 }
 
+/* ---------- another writer takes the key between head() and put() (#755) ---------- */
+for (const [name, theirs, want] of [["the same bytes", BODY, "stored"], ["different bytes", BODY + " ", "write_failed"]]) {
+  // An R2 binding whose conditional put loses the race: the key exists by then, so R2 returns null.
+  const held = new Map(), enc = new TextEncoder();
+  const r2 = {
+    async head(k) { return held.has(k) ? {} : null; },
+    async get(k) { const v = held.get(k); return v ? { arrayBuffer: async () => v.slice().buffer } : null; },
+    async put(k) { held.set(k, enc.encode(theirs)); return null; },
+    async delete(k) { held.delete(k); },
+  };
+  const s = { bucket: createR2EvidenceBucket(r2), manifest: createFakeEvidenceManifest() };
+  const w = await putObject(s, { body: BODY, request: REQ, envelope: ENV }, { now: NOW });
+  check(`lost create-only race, ${name} at the key → ${want}`, w.state === want && (want === "stored" || w.reason === "object_mismatch"), w);
+  check(`lost create-only race, ${name}: ${want === "stored" ? "one manifest row, and the bytes read back" : "no manifest row"}`,
+    want === "stored" ? s.manifest.all().length === 1 && (await readObject(s, w.ref)).state === READ_STATE.OK : s.manifest.all().length === 0, s.manifest.all());
+  const p = await publishWithEvidence(s, ENV, { body: BODY, request: REQ }, { now: NOW });
+  check(`lost create-only race, ${name}: the value is ${want === "stored" ? "published with its reference" : "withheld as unavailable"}`,
+    want === "stored" ? p.envelope.value === ENV.value && p.envelope.raw_ref === w.ref : p.envelope.status === "unavailable" && p.envelope.value === null && p.envelope.raw_ref === null, p.envelope);
+}
+
 /* ---------- no overwrite or mutation path ---------- */
 {
   const exported = Object.keys(store).filter((k) => typeof store[k] === "function").sort();
@@ -74,13 +95,24 @@ const REQ = { url: "https://feed.synthetic.invalid/v1/price?asset=synthetic-usd"
   check("wallet-scoped responses are not stored in M1", wallet.state === OBJECT_STATE.REJECTED && wallet.reason === "wallet_scoped_not_stored", wallet);
 }
 
+/* ---------- a known secret value, encoded or in the envelope (#1352) ---------- */
+{
+  const s = mk(), known = ["ab+Cd", "9_known=="].join("/"), pct = encodeURIComponent(known);
+  const put = (x) => putObject(s, { body: BODY, request: REQ, envelope: ENV, secrets: [known], ...x }, { now: NOW });
+  const got = [await put({ body: `echo ${pct}` }), await put({ body: JSON.stringify({ m: known }).replaceAll("/", "\\/") }), await put({ envelope: { ...ENV, definition: known } }),
+    await put({ envelope: { ...ENV, definition: pct } }), await put({ request: { ...REQ, url: `https://node.synthetic.invalid/p/${pct}` } })];
+  check("a known secret is refused in a body, an envelope or a request, encoded or not",
+    got.map((r) => r.reason).join() === "credential_in_body,credential_in_body,credential_in_envelope,credential_in_envelope,credential_in_request", got);
+  check("…and nothing is written", s.bucket.keys().length === 0 && s.manifest.all().length === 0, s.bucket.keys());
+}
+
 /* ---------- a key in a URL path echoed by a body or an envelope (#1352) ---------- */
 {
   const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join("");
   const A = "0x" + "1a".repeat(20);
   for (const v of ["v2", "v3"]) {
     const url = (seg) => `https://node.synthetic.invalid/${v}/${seg}`;
-    const texts = (seg) => [JSON.stringify({ url: url(seg) }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\/"), JSON.stringify({ url: url(seg) + "?a=1" }), `error from ${url(seg)} after 3 tries`, url(seg)];
+    const texts = (seg) => [JSON.stringify({ url: url(seg) }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\/"), JSON.stringify({ url: url(seg) + "?a=1" }), JSON.stringify({ url: url(seg) }).replaceAll("/", "\\u002f"), JSON.stringify({ m: JSON.stringify({ to: encodeURIComponent(url(seg)) }) }), `error from ${url(seg)} after 3 tries`, url(seg)];
     const s = mk();
     const bodies = [], envs = [];
     for (const t of texts(K)) {

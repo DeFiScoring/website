@@ -20,9 +20,10 @@ Every class model version, and the #251 baselines, must pass these on recorded o
 | Display currency | `checkCurrencyInvariance` | Everything except declared presentation fields (severity, band, status, reasons, coverage) hashes identically across display currencies and FX tables, and so do cohort ranks. Only `presentation` differs. | Converts an input by display FX |
 | Shocks: direction and bound | `sensitivityTable` + `checkShockResponse` | For price gap, liquidity withdrawal, volatility spike and peg deviation at graded magnitudes: severity is non-decreasing, and \|Δseverity\| ≤ `max_step` × Δmagnitude | Thin depth scored "safe"; step jump on drawdown |
 | Shocks: stored table | `compareSensitivity` | The table (with `table_hash`) is stored with the model version. Drift beyond `tolerance` sets `needs_review`. | Changed response |
-| Hysteresis | `countBandChanges` | ≤ 1 band change for an input oscillating inside the hysteresis width around a band edge | No hysteresis (19 changes in 20 steps) |
+| Hysteresis | `countBandChanges` | ≤ 1 band change for an input oscillating inside the hysteresis width around a band edge | No hysteresis (19 changes in 20 steps). The publication job itself is checked in `test/snapshot.mjs` |
 | Outage, model-input level | `checkOutageFamily` + `OUTAGE_MODES` | For each input and each of timeout, error, empty, malformed, partial and conflicting: the output is never `rated`, never equals the zero-substituted rating, and has a reason naming the input | Zero substitution |
-| Stale quarantine | `checkStaleQuarantine` | On a controlled clock: an input is excluded exactly when age > budget (age = budget is still used) and is listed; coverage never rises with age; the model abstains below the coverage floor and not above it | Keeps aged inputs |
+| Observed with no usable value | `checkOutageFamily` + `IMPOSSIBLE_OBSERVATIONS` | The same rules when an input says `observed` but its value is null, absent, NaN or infinite; a severity is always a finite number or null | NaN passed through; zero substitution |
+| Stale quarantine | `checkStaleQuarantine` | On a controlled clock: an input is excluded exactly when age > budget (age = budget is still used) and is listed; a value with no date, an unreadable date or a future date is excluded too; coverage never rises with age; the model abstains below the coverage floor and not above it | Keeps aged inputs; treats undated values as fresh |
 
 On the #251 baselines:
 - a decision-day gap record makes the subject abstain (`unavailable` / `provider_outage`);

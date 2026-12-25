@@ -36,6 +36,14 @@ function bandOf(sev, prev, { hysteresis = PARAMS.hysteresis } = {}) {
   return raw;
 }
 
+// A gap (no value, no time) is not stale. A value with no known age is.
+function isStale(v, now, budget, defect) {
+  if (v.as_of == null && v.value == null) return false;
+  const age = now - Date.parse(v.as_of ?? NaN);
+  if (defect === "undated_is_fresh") return age > budget;
+  return !(age >= 0 && age <= budget);
+}
+
 export function makeModel(defect = null) {
   return function model(inputs, ctx = {}) {
     const now = ctx.now ? Date.parse(ctx.now) : null;
@@ -45,12 +53,13 @@ export function makeModel(defect = null) {
     for (const [name, w] of Object.entries(PARAMS.weights)) {
       let v = inputs[name];
       if (!v) { reasons.push(`${name}:missing`); continue; }
-      if (defect !== "no_quarantine" && now != null && v.as_of && now - Date.parse(v.as_of) > PARAMS.budgets_ms[name]) {
+      if (defect !== "no_quarantine" && now != null && isStale(v, now, PARAMS.budgets_ms[name], defect)) {
         quarantined.push(name); reasons.push(`${name}:stale`); continue;
       }
-      if (!USABLE.has(v.status) || v.value == null) {
+      const usable = USABLE.has(v.status) && (defect === "nan_passthrough" ? v.value != null : Number.isFinite(v.value));
+      if (!usable) {
         if (defect === "zero_substitute") { v = { ...v, value: 0, status: "observed" }; }
-        else { reasons.push(`${name}:${v.reason || v.status}`); continue; }
+        else { reasons.push(`${name}:${v.reason || (USABLE.has(v.status) ? "no_usable_value" : v.status)}`); continue; }
       }
       if (v.status === "partial") { partial = true; reasons.push(`${name}:partial`); }
       let value = v.value;
@@ -80,6 +89,8 @@ export const broken = Object.freeze({
   no_hysteresis: makeModel("no_hysteresis"),
   non_monotone: makeModel("non_monotone"),
   unbounded: makeModel("unbounded"),
+  nan_passthrough: makeModel("nan_passthrough"),
+  undated_is_fresh: makeModel("undated_is_fresh"),
 });
 
 export const NOW = "2026-03-01T12:00:00.000Z";

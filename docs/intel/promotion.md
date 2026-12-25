@@ -1,7 +1,7 @@
 # Comparative evaluation, promotion and rollback (INT-072)
 
 - **Issue:** DeFiScoring/website#1140, session `DFS-20261219-INT-S24`.
-- **Status:** provisional. Stacked on INT-070 (PR #1199).
+- **Status:** provisional. On main.
 - **Audited commits:** original implementation `681edb54`, independent verification `54db5c99`.
 - **Nature:** internal engineering-intelligence tooling only. It is a pure module with no I/O, no
   network access, no model and no deployment. Promoting means appending an entry to a log value;
@@ -33,14 +33,25 @@ once as plain data and returns `intel.promotion-decision/1`:
   evidence digests, the notice sequence and a digest of its sorted unique revocation targets.
   Changes to the evidence, baseline or revocation targets require approval for the new decision.
 
-Evidence has four parts, each digest-bound (the digest covers every other field) and dated:
+The notice may be an INT-029 payload or the flat form; see `notice-adapter.mjs`. Evidence has four parts, each digest-bound (the digest covers every other field) and dated:
 
 | Part | From | Passes when |
 |---|---|---|
 | `comparison` | INT-067 (PR #1189) | it names this candidate and this baseline, the verdict is `improved`, and both `source_kinds` are `measured` |
-| `qualification` | INT-064 (PR #1185) | at least one mandatory gate is present and every mandatory gate is `passed`; effective decisions require both the installed policy and the evidence to declare `qualified` |
+| `qualification` | INT-064 (PR #1185) | at least one mandatory gate is present and every mandatory gate is `passed`; an effective decision also needs the installed INT-064 contract to be `accepted` and the evidence to declare `qualified` |
 | `negative_tests` | INT-066 (PR #1194) | at least one mandatory test is present and every mandatory test is `passed` |
 | `regression_fixtures` | INT-040 (PR #1177) | at least one fixture, and every verdict is `reproduced`, `open` or `pending` |
+
+### Evidence from the real producers
+
+INT-067, INT-064, INT-066 and INT-040 each have their own report shape. `tools/intel/experience/evidence-adapter.mjs` turns a report into an evidence part, or refuses it with a code:
+
+- `comparisonEvidence` recomputes the INT-067 comparison from its input.
+- `qualificationEvidence` runs INT-064's own `assess()` for the requested level and every level below it.
+- `negativeEvidence` checks the report's digest. A mandatory test that is missing, or that the report calls optional, counts as `not_run`.
+- `fixtureEvidence` needs exactly one replay result for every fixture in the library.
+
+Each part keeps the producer's `source_digest`, which the decision and the log entry carry as `evidence_sources`. The report's subject must be the candidate's digest.
 
 ### Blockers
 
@@ -50,7 +61,7 @@ Evidence has four parts, each digest-bound (the digest covers every other field)
 | `candidate_contains_revoked` | The candidate, one of its lessons, a lesson's source, the adapter's protocol or its training generation is revoked |
 | `evidence_missing` | One of the four evidence parts is absent |
 | `evidence_invalid` | An evidence part's digest does not match its content (edited after digesting), or its list of gates, tests or fixtures is not a list of objects |
-| `evidence_revoked` | An evidence part's digest is in the revocation notice |
+| `evidence_revoked` | An evidence part's digest, or the digest of the report it came from, is in the revocation notice |
 | `evidence_stale` | Evidence older than 90 days (INT-064 `max_age_days`), dated in the future, or the clock is unparseable |
 | `evidence_for_other_candidate` | Evidence names another candidate, or the comparison names another baseline |
 | `comparison_not_measured` | A comparison source is `synthetic` or `mock` |
@@ -65,8 +76,8 @@ Evidence has four parts, each digest-bound (the digest covers every other field)
 | `approval_for_other_decision` | The approval names another decision digest, or the role is not `owner` |
 | `approval_expired` | Outside `approved_at` … `expires_at`, or dated after now |
 | `approver_not_independent` | The approver is empty, or is the builder, the evaluator or the requester (case and surrounding spaces ignored), or one of those three is unknown and so could be the approver |
-| `notice_invalid` | The revocation notice is malformed (for example `revoked` not a list). It fails closed: nothing is promoted under a notice that cannot be read |
-| `contract_provisional` | The installed INT-064 contract or its supplied evidence lacks `qualified` status. A passing decision is eligible for rehearsal only |
+| `notice_invalid` | The revocation notice is malformed (for example `revoked` not a list) or has expired. It fails closed: nothing is promoted under a notice that cannot be read or that a newer one should have replaced |
+| `contract_provisional` | The installed INT-064 contract is not `accepted`, or the evidence does not declare `qualified`. A passing decision is eligible for rehearsal only |
 
 Every blocker except `contract_provisional` makes the decision `blocked`. Today INT-064 keeps its
 contract provisional and its `promote()` refuses, so **no decision made today is effective**.
@@ -136,15 +147,15 @@ later notice omits them.
 
 ## Dependencies
 
-| Issue | Status at audit | Used as |
+| Issue | Status on 2026-12-23 | Used as |
 |---|---|---|
-| INT-070 (#1138) | PR #1199 open (this PR is stacked on it) | generation candidates and `verifyGeneration` |
-| INT-071 (#1139) | PR #1200 open | adapter descriptor shape; no adapter exists |
-| INT-067 (#1135) | PR #1189 open | comparison verdicts and `source_kinds` |
+| INT-070 (#1138) | landed via #1199 | generation candidates and `verifyGeneration` |
+| INT-071 (#1139) | landed via #1200 | adapter descriptor shape; no adapter exists |
+| INT-067 (#1135) | on main | comparison verdicts and `source_kinds` |
 | INT-064 (#1132) | landed via #1185; its contract remains provisional | gates, installed policy status, 90-day evidence age |
-| INT-066 (#1134) | PR #1194 open | negative-test details |
+| INT-066 (#1134) | on main | negative-test details |
 | INT-040 (#1108) | landed via #1177 | regression-fixture verdicts |
-| INT-029 (#1097) | PR #1311 open | minimal notice: `{schema, sequence, issued_at, revoked[]}`; the PR publishes another shape, which is refused as `notice_invalid` until an adapter exists |
+| INT-029 (#1097) | landed via #1311 | the signed notice payload, through `notice-adapter.mjs` |
 
 ## Tests
 
@@ -152,7 +163,11 @@ later notice omits them.
 node --no-warnings --import ./test/lib/net-guard.mjs test/intel-promotion.mjs
 ```
 
-The 107 checks use three synthetic generations built with `consolidate.build` and synthetic
+```bash
+node --no-warnings --import ./test/lib/net-guard.mjs test/intel-promotion-evidence.mjs
+```
+
+The second suite runs the real INT-029, INT-040, INT-064, INT-066 and INT-067 modules on synthetic inputs, through the adapters, to a decision. The first suite's 107 checks use three synthetic generations built with `consolidate.build` and synthetic
 evidence and approvals.
 
 ## Limitations

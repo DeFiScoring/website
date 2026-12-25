@@ -647,8 +647,8 @@ const build = job("build");
 check("deploy.yml: one production concurrency group for every run that can publish; read-only runs get their own",
   /group: \$\{\{ \(github\.ref == 'refs\/heads\/main' && !inputs\.verify_only\) && 'deploy-production' \|\| format\('deploy-readonly-\{0\}', github\.run_id\) \}\}/.test(wf));
 check("deploy.yml: upload runs in the production environment", /environment:\s*\n\s+name: production/.test(upload));
-check("deploy.yml: build needs test, upload needs build (the test gate stays blocking)",
-  /needs: test\b/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
+check("deploy.yml: build needs test and browser, upload needs build (both gates stay blocking)",
+  /needs: \[test, browser\]/.test(build) && /needs: build\b/.test(job("candidate")) && /needs: \[build, candidate\]/.test(upload));
 check("deploy.yml: build is credential-free and runs the PR dry-run gate on the deploy candidate",
   !/secrets\./.test(build) && /CLOUDFLARE_API_TOKEN: ''/.test(build) && /scripts\/check-dryrun\.mjs --run/.test(build) &&
   /release-assets\.mjs manifest/.test(build) && /printf '\{"sha":"%s"\}\\n' "\$GITHUB_SHA" > release\.json/.test(build));
@@ -668,7 +668,8 @@ check("deploy.yml: the rollback target is the release ledger's, from the deploy 
   && /release-ledger\.mjs rollback-target --dir "\$RUNNER_TEMP\/records" --exclude-run "\$GITHUB_RUN_ID"/.test(record)
   && /--github-output "\$GITHUB_OUTPUT"/.test(record) && !/\.conclusion == "success"/.test(record));
 const uses = [...wf.matchAll(/^\s*-?\s*uses:\s*(\S+)/gm)].map((m) => m[1]);
-check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 0 && uses.every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
+// The one exception is a workflow file of this commit, which has no ref to pin.
+check("deploy.yml: every action is pinned to a full commit SHA", uses.length > 1 && uses.filter((u) => u !== "./.github/workflows/tests.yml").every((u) => /@[0-9a-f]{40}$/.test(u)), uses);
 const checkouts = wf.split(/\n\s+- uses: /).filter((s) => s.startsWith("actions/checkout@"));
 check("deploy.yml: every checkout drops the Git credential (persist-credentials: false)",
   checkouts.length >= 5 && checkouts.every((c) => /persist-credentials: false/.test(c.split(/\n\s+- /)[0])), checkouts.length);
@@ -690,8 +691,15 @@ check("deploy.yml: the candidate job runs before production with no token and no
   !/secrets\./.test(candidate) && !/environment:/.test(candidate) && /commits\/main/.test(candidate) && /release-schema-gate\.mjs/.test(candidate));
 check("deploy.yml: a superseded candidate never enters the production environment",
   /needs\.candidate\.outputs\.superseded == ''/.test(upload.split("\n").find((l) => /^\s+if:/.test(l)) || ""));
-check("deploy.yml: the schema gate reads the owner's attestation variable, never a database credential",
-  /READY_THROUGH: \$\{\{ vars\.D1_SCHEMA_READY_THROUGH \}\}/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
+check("deploy.yml: the schema gate reads the reviewed evidence manifest with --require, never a database credential (#550)",
+  /release-schema-gate\.mjs --manifest release\/d1-evidence\.json --require/.test(candidate) && !/D1_SCHEMA_READY_THROUGH/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
+check("deploy.yml: the maximum evidence age is the owner's 7 days unless a variable overrides it (#550, owner 2026-12-24)",
+  (wf.match(/D1_EVIDENCE_MAX_AGE_HOURS: \$\{\{ vars\.D1_EVIDENCE_MAX_AGE_HOURS \|\| '168' \}\}/g) || []).length === 2);
+check("deploy.yml: upload re-checks the same evidence after approval, before anything is uploaded (#550)",
+  /--expect-sha256 "\$EXPECT"/.test(upload) && /EXPECT: \$\{\{ needs\.candidate\.outputs\.evidence_sha256 \}\}/.test(upload)
+  && upload.indexOf("--expect-sha256") < upload.indexOf("release-record.mjs upload"));
+check("deploy.yml: the release record carries the evidence hash and capture time (#550)",
+  /--schema-evidence "\$RUNNER_TEMP\/schema-evidence\.json"/.test(wf) && /evidence_taken_at/.test(wf));
 check("deploy.yml: upload downloads the candidate by immutable artifact id, failing on a digest mismatch",
   /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/.test(upload) && /digest-mismatch: error/.test(upload) && /artifact_id: \$\{\{ steps\.candidate-artifact\.outputs\.artifact-id \}\}/.test(build));
 check("deploy.yml: only the browser INSTALL is retried, never the browser check",
@@ -699,7 +707,9 @@ check("deploy.yml: only the browser INSTALL is retried, never the browser check"
   /run: scripts\/browser-install\.sh chromium\n/.test(build) && /node scripts\/browser-revision\.mjs chromium/.test(build) &&
   !/continue-on-error/.test(build) && /- name: Onboarding and drawer accessibility \(browser\)\n\s+run: node test\/onboarding-a11y\.cjs\n/.test(build));
 check("deploy.yml: the record carries candidate, schema and artifact evidence",
-  /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, build, candidate, upload, verify\]/.test(wf));
+  /--candidate "\$\{\{ needs\.candidate\.result \}\}"/.test(record) && /--schema/.test(record) && /--artifact-id/.test(record) && /needs: \[test, browser, build, candidate, upload, verify\]/.test(wf) &&
+  // A failed browser job is recorded as a failed test gate, not as "skipped".
+  record.includes(`--test "\${{ needs.test.result == 'success' && needs.browser.result || needs.test.result }}"`));
 check("deploy.yml: the release contract fixtures are part of the blocking test job", /node test\/worker-release-contract\.mjs/.test(test));
 check("deploy.yml: the record job passes the ledger's rollback target to finalize as the rollback evidence",
   /--out "\$RUNNER_TEMP\/prior-record\.json"/.test(record) && /--last-verified-record "\$RUNNER_TEMP\/prior-record\.json"/.test(record)

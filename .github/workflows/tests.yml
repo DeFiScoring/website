@@ -27,6 +27,21 @@ on:
   # Pull requests (any base branch) and merge_group, through ci.yml. No
   # secrets are passed in: fork and Dependabot pull requests run as is (#131).
   workflow_call:
+    inputs:
+      # `site` runs only the browser job. deploy.yml uses it, because its own
+      # `test` job already runs the suite. ci.yml never sets it, so a pull
+      # request always runs both jobs (test/validation-evidence.mjs).
+      scope:
+        type: string
+        default: all
+    # The browser job's evidence, for a caller that verifies it (#571).
+    outputs:
+      site_evidence_digest:
+        value: ${{ jobs.jekyll-build.outputs.evidence_digest }}
+      site_evidence_attempt:
+        value: ${{ jobs.jekyll-build.outputs.evidence_attempt }}
+      site_evidence_artifact_id:
+        value: ${{ jobs.jekyll-build.outputs.evidence_artifact_id }}
   push:
     branches: [main]
 
@@ -34,12 +49,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # A deploy's browser run has its own group: a newer push to main must not
+  # cancel a deploy that has started.
+  group: ${{ inputs.scope == 'site' && format('tests-site-{0}', github.run_id) || format('tests-{0}', github.ref) }}
   cancel-in-progress: true
 
 jobs:
   worker-tests:
     name: Worker integration suite
+    if: inputs.scope != 'site'
     runs-on: ubuntu-latest
     # Suites finish inside this window; the extra minutes are the checkout
     # cleanup after the last suite. A 10-minute cap cancelled a green run.
@@ -138,6 +156,15 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # Needs the commits before the newest schema change, which the shallow
+      # checkout does not have. Runs after npm test so the suites above see the
+      # same shallow repository as deploy.yml and pages.yml.
+      - name: Previous Worker on the new schema, this Worker on the previous one (#82)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          git fetch --no-tags --unshallow origin
+          node --no-warnings --import ./test/lib/net-guard.mjs test/worker-schema-compat.mjs
+
       # The #215 node readiness report as an artifact and in the job summary
       # (session 08's request on #200). npm test already gates on the suite;
       # this run only writes the report. The suite checks that neither file
@@ -224,6 +251,10 @@ jobs:
     # fails if the two differ.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      evidence_digest: ${{ steps.evidence.outputs.digest }}
+      evidence_attempt: ${{ steps.evidence.outputs.attempt }}
+      evidence_artifact_id: ${{ steps.evidence-artifact.outputs.artifact-id }}
     # No secret is referenced anywhere in this workflow; this makes the
     # absence explicit for the dry-run, which must work without one.
     env:
@@ -379,6 +410,15 @@ jobs:
       - name: Design network admission test modes (browser, #739)
         run: node test/prototype-713-o24-test-modes.cjs
 
+      - name: Design P15 protocol research boards (browser, #730)
+        run: node test/prototype-713-p15.cjs
+
+      - name: "#713 prototype: way back, empty, failure and recovery states (browser, #713)"
+        run: node test/prototype-713-states.cjs
+
+      - name: "#713 prototype: keyboard focus, links, print and export files (browser, #713)"
+        run: node test/prototype-713-focus.cjs
+
       - name: Design P26 methodology and recovery boards (browser, #741)
         run: node test/prototype-713-t26.cjs
 
@@ -405,6 +445,9 @@ jobs:
 
       - name: Research journey rehearsal, flag on (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
+
+      - name: Navigation, drill-down steps and subject search, flag on (browser, #536)
+        run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/navigation-a11y.cjs
 
       - name: Onboarding on the rehearsal copy (browser, #597)
         run: SITE_DIR="$RUNNER_TEMP/site-research-on" node test/onboarding-a11y.cjs
@@ -449,6 +492,7 @@ jobs:
       # each one ran and passed; a script under continue-on-error would be
       # recorded as `unknown` and refused by the verifier.
       - name: Validation evidence (site and browser checks)
+        id: evidence
         if: ${{ always() && steps.install.outcome == 'success' }}
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
@@ -459,6 +503,7 @@ jobs:
           --prereq "job=$JOB_STATUS"
           --browser-workflow .github/workflows/tests.yml --browser-job jekyll-build --job-status "$JOB_STATUS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: evidence-artifact
         if: ${{ always() && steps.install.outcome == 'success' }}
         with:
           name: validation-evidence-site-${{ github.run_attempt }}
@@ -472,7 +517,7 @@ jobs:
   required:
     name: Tests result
     needs: [worker-tests, jekyll-build]
-    if: always()
+    if: always() && inputs.scope != 'site'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

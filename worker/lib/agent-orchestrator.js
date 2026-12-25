@@ -4,7 +4,7 @@
 // The coordinator, not a model, decides task count, mode and spend. It runs a
 // compiled plan (#862) against one Workers AI binding (a mock in tests):
 //
-//   reserve (#858) → allocate per task → dispatch once → run tasks in plan
+//   entitlement (#856) → reserve (#858) → allocate per task → dispatch once → run tasks in plan
 //   order → verify claims (#864) → editor sees only approved outputs →
 //   price accepted receipts (#857) → settle once (#859)
 //
@@ -113,7 +113,19 @@ export async function runPlan(store, ctx) {
   };
   if (plan.max_calls === 0) return { status: 'deterministic_only', calls: 0, deterministic };
 
-  const res = await ledger.reserve({ key: ctx.quote_key, scope: ctx.scope, now: ctx.now });
+  if (ctx.scope.book_id !== plan.book_id || (ctx.scope.acceptance?.plan_hash && ctx.scope.acceptance.plan_hash !== plan.plan_hash)) {
+    return { status: 'not_reserved', reason: 'quote_for_different_plan', deterministic, calls: 0 };
+  }
+  if (ctx.scope.membership_version !== plan.membership_version) {
+    return { status: 'not_reserved', reason: 'stale_membership', deterministic, calls: 0 };
+  }
+  const scope = { ...ctx.scope, plan_hash: plan.plan_hash };
+  const auth = await ledger.hostedEntitlement(scope);
+  // The ledger refuses a new hold without the decision. It still returns a job
+  // that already started, so a run whose member withdrew can stop and settle.
+  const res = await ledger.reserve({ key: ctx.quote_key, scope: { ...scope, entitlement_ref: auth.ok ? auth.entitlement_ref : undefined }, now: ctx.now });
+  // An unreadable authority is worth a retry; a refusal is not.
+  if (!auth.ok && (!res.ok || auth.code === 'authority_unavailable')) return { status: 'not_reserved', reason: auth.code, deterministic, calls: 0 };
   if (!res.ok) return { status: 'not_reserved', reason: res.code, deterministic, calls: 0 };
   const job = res.job;
   let run = store.runs.get(job.job_id);
@@ -130,6 +142,7 @@ export async function runPlan(store, ctx) {
     if (sourceTask && !readNews()) return { status: 'halted', reason: 'rights_denied', deterministic, calls: 0 };
     return { ...run.settled, resumed: true };
   }
+  run.entitlement_lost = auth.ok ? null : auth.code;
   if (run.running) return { status: 'already_running', deterministic, calls: 0 };
   run.running = true;
   try {
@@ -178,7 +191,8 @@ async function executeRun(run, ctx, readNews) {
     if (!input) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: 'source_lost' }); continue; }
     const pin = checkTaskPin(plan, t.task, { pin: ctx.inputs.pin });
     if (!pin.ok) { run.tasks.set(t.task, { task: t.task, state: 'unavailable', reason: pin.code }); continue; }
-    // The deadline stops new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
+    // These two stop new calls only; reconciling an uncertain attempt above makes no call and is never skipped.
+    if (run.entitlement_lost) { run.halted = 'entitlement_lost'; break; }
     if (timeLeft() <= 0) { run.halted = 'deadline'; break; }
     const request_id = `${run.job_id}:${t.task}`;
     const a = await runAttempt(ctx.binding, { model: t.model, messages: messagesFor(t.prompt_hash, input),
@@ -233,6 +247,7 @@ async function executeRun(run, ctx, readNews) {
   if (editorTask && !run.halted && accepted.length && !run.tasks.has('editor')) {
     if (ctx.currentEpoch() !== run.epoch) run.halted = 'superseded_epoch';
     else if (ctx.signal?.aborted) run.halted = 'canceled';
+    else if (run.entitlement_lost) run.halted = 'entitlement_lost';
     else if (timeLeft() <= 0) run.halted = 'deadline';
   }
   if (editorTask && !run.halted && accepted.length && !run.tasks.has('editor')) {
@@ -254,6 +269,7 @@ async function executeRun(run, ctx, readNews) {
   // Price accepted work and keep all attempts for the wholesale audit.
   if (ctx.signal?.aborted) run.halted ??= 'canceled';
   if (ctx.currentEpoch() !== run.epoch) run.halted ??= 'superseded_epoch';
+  if (run.entitlement_lost) run.halted ??= 'entitlement_lost';
   const acceptedIds = new Set([...run.tasks.values()].filter((x) => x.state === 'accepted').map((x) => x.request_id));
   const billable = supersede(run.receipts).filter((r) => acceptedIds.has(r.request_id)).map((r) => ({ ...r, output_accepted: true }));
   const priced = priceRun(billable, PRICE_BOOK, { qualified_override: ctx.qualified_override === true });

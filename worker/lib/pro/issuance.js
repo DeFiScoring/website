@@ -32,6 +32,9 @@ export const ISSUER_ATTESTATION =
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const unhex = (s) => Uint8Array.from(s.match(/../g) || [], (h) => parseInt(h, 16));
 
+/** Where an archived copy is stored. Account deletion uses the same key. */
+export const issuedObjectKey = (job, format) => `issued/${job.book_id}/${job.job_id}/${format}`;
+
 export async function createIssueJob(db, { org_id, idempotency_key, book_id, review_id, revision_digest, formats, archive, now }) {
   if (!/^[A-Za-z0-9_.:-]{8,128}$/.test(idempotency_key || "")) return { ok: false, status: 400, reason: "idempotency_key_required" };
   const fm = [...new Set(formats || [])].sort();
@@ -89,7 +92,7 @@ export async function processIssueJob(db, job_id, deps) {
     const sha = sha256Hex(bytes);
     let object_key = null;
     if (job.archive) {
-      object_key = `issued/${job.book_id}/${job.job_id}/${f}`;
+      object_key = issuedObjectKey(job, f);
       await deps.r2.put(object_key, bytes, { sha256: sha });
       const head = await deps.r2.head(object_key);
       if (!head) { await setState(db, job_id, "rendering", "failed", { error: "object_missing" }, now); return { ok: false, state: "failed", reason: "object_missing", retryable: job.attempts + 1 < max }; }

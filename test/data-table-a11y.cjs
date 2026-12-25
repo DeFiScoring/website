@@ -32,7 +32,7 @@ const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta n
 <title>Table</title><style>${read("assets/css/research.css")}
 body{margin:16px;font-family:system-ui,sans-serif;background:#15151d;color:#eee}.defi-sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}</style></head>
 <body><main data-defi-view><h1>Demo table</h1><div id="host"></div></main>
-<script>${read("assets/js/state.js")}</script><script>${read("assets/js/data-table.js")}</script>
+<script>${read("assets/js/state.js")}</script><script>${read("assets/js/data-table.js")}</script><script>${read("assets/js/data-table-controls.js")}</script>
 <script>
 window.FX = ${JSON.stringify(FX)};
 window.COLUMNS = [

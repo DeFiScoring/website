@@ -63,6 +63,9 @@ const FIXTURE = {
 const g = buildGraph(memorySnapshot(FIXTURE, "a".repeat(40)));
 {
   check("graph: schema, provisional candidate, commit, parser versions", g.schema === SCHEMA && g.status === "provisional" && g.admission === "candidate" && g.commit === "a".repeat(40) && eq(g.parsers, [PARSER, LIQUID_PARSER]), g.parsers);
+  // A destructured declarator starts at its bracket when the statement has more than one.
+  same("parser: destructuring next to another declarator", syms("const { A, B } = f(), C = 2;\nlet q = 1, [a] = x;\n"),
+    ["const A 1:7-1:20", "const B 1:7-1:20", "const C 1:23-1:27", "let q 2:5-2:9", "let a 2:12-2:18"]);
   check("graph: structurally valid, digest over the content", validateGraph(g).length === 0, validateGraph(g));
   check("graph: every parsed file names its parser and version", g.files["src/app.js"].parser === `${PARSER.name}@${PARSER.version}` && g.files["index.html"].parser === `${LIQUID_PARSER.name}@${LIQUID_PARSER.version}`);
   same("oracle: resolved edges", g.edges.map((e) => `${e.from}:${e.line} ${e.kind} ${e.to}`).sort(), [

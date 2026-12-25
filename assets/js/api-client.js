@@ -55,6 +55,10 @@
     "/api/v1/assets/{id}/capitalization",
     "/api/v1/assets/{id}/capitalization/history",
     "/api/v1/assets/{id}/evidence",
+    "/api/v1/assets/{id}/peers",
+    "/api/v1/compare",
+    "/api/v1/assets/{id}/timeline",
+    "/api/v1/methodology/changes",
     "/api/v1/coverage",
     "/api/v1/assets",
     "/api/v1/assets/{id}",
@@ -62,6 +66,15 @@
     "/api/v1/excluded",
     "/api/v1/entities/{id}",
     "/api/v1/registry/changes",
+    // Model registry reads (#176, #185): v1 envelope.
+    "/api/v1/models",
+    "/api/v1/models/changelog",
+    "/api/v1/models/{id}",
+    "/api/v1/models/{id}/transitions",
+    // Model history, coverage history and revisions (#252): v1 envelope.
+    "/api/v1/models/history",
+    "/api/v1/coverage/history",
+    "/api/v1/revisions",
     // Snapshot reads (#179): own body shape, not the v1 envelope, until S03
     // rules; interpret() reports their 2xx bodies as "schema" today.
     "/api/v1/snapshots/latest",
@@ -76,11 +89,7 @@
   // reads as "this asset does not exist". Each leaves this list when its
   // owner ships it and adds it to ROUTES above.
   var PENDING = {
-    "/api/v1/assets/{id}/timeline": "asset history timeline (#218, S08)",
-    "/api/v1/assets/{id}/peers": "peer groups (#219)",
-    "/api/v1/compare": "comparison with server comparability flags (#219)",
     "/api/v1/ratings/{snapshot_id}": "rating permalinks (#220, S08)",
-    "/api/v1/methodology/changes": "methodology change history (#220, S08)",
     "/api/v1/licences": "licence register (#195)",
     "/api/v1/subjects/{type}/{id}/dependencies": "dependency view (issue 518; library worker/lib/dependency-view.js, route S03)",
     "/api/v1/dependencies/shared": "shared dependencies (issue 518; library worker/lib/dependency-view.js, route S03)",
@@ -280,17 +289,30 @@
       capitalizationHistory: accessor("/api/v1/assets/{id}/capitalization/history", ["id"], null),
       corrections: accessor("/api/v1/assets/{id}/corrections", ["id"], isRec),
       correctionsLog: accessor("/api/v1/corrections", [], null),
+      peers: accessor("/api/v1/assets/{id}/peers", ["id"], function (d) {
+        return isObj(d) && Array.isArray(d.peers) && Array.isArray(d.others) && (d.status === "no_peer_group" || isObj(d.peer_group)) ? null : "no peer list in the body";
+      }),
+      compare: accessor("/api/v1/compare", [], function (d) {
+        return isObj(d) && Array.isArray(d.subjects) && isObj(d.comparability) && typeof d.comparability.comparable === "boolean" && Array.isArray(d.comparability.checks) ? null : "no comparison verdict in the body";
+      }),
+      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], function (d) {
+        return isObj(d) && Array.isArray(d.events) && isObj(d.coverage) && Array.isArray(d.coverage.gaps) ? null : "no event list in the body";
+      }),
       coverage: accessor("/api/v1/coverage", [], null),
       resolve: accessor("/api/v1/resolve", [], null),
       excluded: accessor("/api/v1/excluded", [], isArr),
       entity: accessor("/api/v1/entities/{id}", ["id"], isRec),
       registryChanges: accessor("/api/v1/registry/changes", [], null),
+      models: accessor("/api/v1/models", [], isArr),
+      model: accessor("/api/v1/models/{id}", ["id"], isRec),
+      modelTransitions: accessor("/api/v1/models/{id}/transitions", ["id"], isArr),
+      modelChangelog: accessor("/api/v1/models/changelog", [], isArr),
+      modelHistory: accessor("/api/v1/models/history", [], isRec),
+      coverageHistory: accessor("/api/v1/coverage/history", [], isRec),
+      revisions: accessor("/api/v1/revisions", [], isRec),
       // Pending routes: answer "unserved" until their owners ship them.
-      timeline: accessor("/api/v1/assets/{id}/timeline", ["id"], null),
-      peers: accessor("/api/v1/assets/{id}/peers", ["id"], null),
-      compare: accessor("/api/v1/compare", [], null),
       rating: accessor("/api/v1/ratings/{snapshot_id}", ["snapshot_id"], null),
-      methodologyChanges: accessor("/api/v1/methodology/changes", [], null),
+      methodologyChanges: accessor("/api/v1/methodology/changes", [], function (d) { return isObj(d) && Array.isArray(d.entries) ? null : "no entry list in the body"; }),
       licences: accessor("/api/v1/licences", [], null),
       dependencies: accessor("/api/v1/subjects/{type}/{id}/dependencies", ["type", "id"], isRec),
       sharedDependencies: accessor("/api/v1/dependencies/shared", [], isRec),
@@ -315,7 +337,7 @@
     // route on an old deployment) is not evidence the subject is missing.
     if (httpStatus === 404 && code !== "not_found") kind = "http";
     var ra = hdr("retry-after");
-    return fail(kind, { code: code, httpStatus: httpStatus, message: msg || "HTTP " + httpStatus,
+    return fail(kind, { code: code, httpStatus: httpStatus, details: code ? body.data.error : null, message: msg || "HTTP " + httpStatus,
       retryAfter: ra && /^\d+$/.test(ra) ? Number(ra) : null });
   }
 

@@ -95,12 +95,14 @@ export function pegFeatures(points, { reference_currency, reference_value = 1, t
     // within tolerance on both sides of the peg: |0.995 - 1| is 0.0050000000000000044 in binary floats.
     usable.push({ t, dev: Number(Math.abs(median(prices) / reference_value - 1).toFixed(10)) });
   }
-  const base = { venues, as_of: ts.length ? spelling.get(ts[ts.length - 1]) : null };
+  // The observation window is part of every peg figure: a deviation only means something over a stated window.
+  const win = { start: window.start, end: window.end };
+  const base = { venues, window: win, as_of: ts.length ? spelling.get(ts[ts.length - 1]) : null };
   // Prices that exist but have all aged out of the window are stale, not missing venues (#621):
   // the stale reason must persist as the clock moves on with no new data.
   const earlier = inWin.length ? [] : points.filter((p) => p && !Number.isNaN(ms(p.t)) && ms(p.t) < ms(window.start)).map((p) => p.t).sort((a, b) => ms(a) - ms(b));
   if (as_of && earlier.length) {
-    return { venues, as_of: earlier[earlier.length - 1], state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
+    return { venues, window: win, as_of: earlier[earlier.length - 1], state: 'stale', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
   }
   if (!usable.length) return { ...base, state: conflicted ? 'conflicting' : 'insufficient_venues', max_deviation: null, seconds_beyond_tolerance: null, recovery_seconds: null, episodes: [] };
   if (as_of && ms(as_of) - ms(usable[usable.length - 1].t) > max_age_seconds * 1000) {
@@ -156,10 +158,20 @@ export function reserveEvidence(attestations, { as_of, confidence_age_days, abst
   // An attestation counts only with a source (#189): an unsourced one is not evidence, whatever its date.
   const dated = (attestations || []).filter((a) => a.source && a.date && !Number.isNaN(ms(a.date)) && ms(a.date) <= ms(as_of));
   if (!dated.length) return { state: 'insufficient', reason: 'no_dated_reserve_evidence' };
-  const latest = dated.sort((a, b) => ms(b.date) - ms(a.date))[0];
+  // Ties are broken by source, so input order never decides. Reports on the latest date that state a different
+  // type, period or scope are a conflict, not a pick (the rule class-rwa.js has for same-day findings).
+  const top = Math.max(...dated.map((a) => ms(a.date)));
+  const sameDay = dated.filter((a) => ms(a.date) === top).sort((a, b) => (String(a.source) < String(b.source) ? -1 : 1));
+  const latest = sameDay[0];
+  const conflict = new Set(sameDay.map((a) => JSON.stringify([a.type ?? null, a.period_end ?? null, a.scope ?? null]))).size > 1;
   const age_days = (ms(as_of) - ms(latest.date)) / 86400000;
+  // Reporting period and scope are named, or listed as missing; never assumed to cover all reserves.
+  const period_end = latest.period_end ?? null, scope = latest.scope ?? null;
+  if (conflict && age_days <= abstain_age_days) {
+    return { state: 'conflicting', reason: 'same_date_reports_differ', age_days, sources: [...new Set(sameDay.map((a) => a.source))], as_of: latest.date };
+  }
   return { state: age_days > abstain_age_days ? 'stale' : 'assessed', age_days, latest, confidence_lowered: age_days > confidence_age_days,
-    source: latest.source, as_of: latest.date };
+    period_end, scope, missing: [...(period_end ? [] : ['period_end']), ...(scope ? [] : ['scope'])], source: latest.source, as_of: latest.date };
 }
 
 /** Lowest collateral ratio in the window vs the threshold (crypto-collateralized). */
@@ -248,6 +260,7 @@ export function evaluateStablecoin(d, params, { as_of, hybrid_rules = {} }) {
       severity: !fr.capability ? 0 : used.length ? P.freeze.used_severity : P.freeze.capability_severity });
   }
   if (g.group !== 'fiat_backed' && factOk(d.oracle, as_of)) {
+    features.oracle = { dependencies: [...(d.oracle.dependencies || [])], source: d.oracle.source, as_of: d.oracle.as_of };
     dims.push({ key: 'oracle_dependence', state: 'assessed', as_of: d.oracle.as_of, severity: clamp(P.oracle.severity_per_dependency * (d.oracle.dependencies || []).length) });
   }
   const venues = peg.venues?.length || 0;

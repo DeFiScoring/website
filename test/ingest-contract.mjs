@@ -301,7 +301,7 @@ function walk(dir) {
 // Any write (INSERT / UPDATE / DELETE / REPLACE) into a table whose name
 // contains "observations": observations, price_observations,
 // chain_observations_applied, alert_observations, ...
-const WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?\w*observations\w*["`]?(?=[\s(,;`"]|$)/i;
+const WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?(?:\w*observations\w*|ingest_staging)["`]?(?=[\s(,;`"]|$)/i;
 // A write whose target table is interpolated hides its table from WRITE_RE,
 // so every such file is listed as well.
 const DYNAMIC_WRITE_RE = /\b(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM|REPLACE\s+INTO)\s+["`]?\$\{/i;
@@ -316,6 +316,8 @@ check("lint pattern catches an interpolated table name", DYNAMIC_WRITE_RE.test("
 const ALLOWED_WRITERS = new Map([
   // observations (#197 store adapter behind applyBatch / reconcileReorg)
   [path.join("worker", "lib", "observation-store-d1.js"), WRITE_RE],
+  // ingest_staging, the scheduler's default sink (#144); backfill writes through it
+  [path.join("worker", "handlers", "ingest.js"), WRITE_RE],
   // chain_observations, chain_observations_applied, chain_observations_orphaned (#283 checkpoint store)
   [path.join("worker", "lib", "chain", "checkpoint-store-d1.js"), WRITE_RE],
   // alert_observations (alert rule history)
@@ -348,6 +350,7 @@ const ALLOWED_WRITERS = new Map([
 const isWriter = (src) => WRITE_RE.test(src) || DYNAMIC_WRITE_RE.test(src);
 const offenders = walk("worker").filter((f) => !ALLOWED_WRITERS.has(f) && isWriter(fs.readFileSync(path.join(root, f), "utf8")));
 check("no worker file writes an observations table outside the allowlisted writers", offenders.length === 0, offenders);
+check("the lint covers the staging table too", isWriter("INSERT OR IGNORE INTO ingest_staging (a) VALUES (?)"));
 check("a synthetic offending source is flagged by the lint", isWriter("await db.prepare(`INSERT OR REPLACE INTO price_observations (obs_id) VALUES (?)`).run();")
   && isWriter("db.prepare('UPDATE supply_observations SET status = ? WHERE obs_id = ?')"));
 const stale = [...ALLOWED_WRITERS].filter(([f, re]) => !fs.existsSync(path.join(root, f)) || !re.test(fs.readFileSync(path.join(root, f), "utf8"))).map(([f]) => f);

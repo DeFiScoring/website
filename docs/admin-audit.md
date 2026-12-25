@@ -63,6 +63,7 @@ entries through `presentAuditRow` is requested from the owner of
 | `sub.refund` | `POST /api/admin/subscriptions/{id}/refund` | critical | Stripe |
 | `sub.tier_override` | `PATCH /api/admin/subscriptions/{id}` | critical | — |
 | `alert.replay` | `POST /api/admin/alerts/deliveries/{id}/replay` | routine | email / Telegram / webhook |
+| `alert.reconcile` | `POST /api/admin/alerts/deliveries/{id}/reconcile` | critical | none: records whether a send with no known outcome arrived (#757) |
 | `lead.opt_out` | `PATCH /api/admin/leads/{email}` | routine | — |
 | `lead.delete` | `DELETE /api/admin/leads/{email}` | critical | — |
 | `retention.run` | `POST /api/admin/retention/run` | critical | deletes in statements the handler does not own |
@@ -114,16 +115,13 @@ reference, so occurrences can be correlated without storing the value.
   long-term storage is #114's decision, and the chain must still verify
   afterwards.
 
-## Shared-secret route
+## Shared-secret route (retired)
 
-`POST /api/account/retention/run` (header `X-Admin-Token`) mutates with no
-attributable principal. **Decision: retire it** in favour of the session-gated
-`POST /api/admin/retention/run`, which is audited. The route lives in
-`worker/index.js`, which belongs to S03. Removal is requested from S03 (the
-contract index already lists "retire shared-secret POST
-/api/account/retention/run" as requested). `ADMIN_TOKEN` stays, because
-`/api/intel/*` still uses it. Until the route is removed it is the one
-unattributed mutation path, and it is listed here so it is not forgotten.
+`POST /api/account/retention/run` (header `X-Admin-Token`) pruned data with no
+attributable principal. It is removed; the path answers 404. Use the
+session-gated `POST /api/admin/retention/run`, which is audited. The daily
+prune still runs from the cron. `ADMIN_TOKEN` stays, because `/api/intel/*`
+still uses it.
 
 ## History
 

@@ -105,6 +105,56 @@ const evilCov = renderCoverage({ data: [cov({ cohort: hostile, chain: hostile, m
 check("coverage text is escaped, an unknown status is not a value, URL fields dropped", !/<img/i.test(evilCov) && !HANDLER_IN_TAG(evilCov) && evilCov.includes('data-status="unknown"') && !evilCov.includes(LEAK));
 check("the coverage view renders no control", !CONTROL.test(ch + err + evilCov));
 
+// ---- Local source incident rehearsal (#818) ----------------------------------------------------
+const { createRehearsal, projectCatalog } = await import("../docs/ops/source-operations/rehearsal.js");
+const admission = JSON.parse(fs.readFileSync(new URL("../docs/decisions/cloudflare-network-admission.json", import.meta.url), "utf8"));
+const catalog = projectCatalog(admission);
+check("source operations catalog agrees with all 25 admission decisions and the two isolated test modes",
+  catalog.production.length === 25 && catalog.tests.length === 2
+    && catalog.production.every((row, i) => row.slug === admission.production[i].slug
+      && row.decision === admission.production[i].decision && row.effective === admission.production[i].effective_source
+      && row.publication === "not_published")
+    && catalog.tests.map(r => r.slug).join(",") === admission.test_namespaces.map(r => r.slug).join(","));
+for (const kind of ["fork", "stale"]) {
+  const rehearsal = await createRehearsal(kind);
+  const act = (action, role = "owner", options = {}) => rehearsal.act({ action, role, ...options });
+  check(kind + ": support and expired elevation refuse the freeze",
+    (await act("freeze", "denied")).reason === "role_denied"
+      && (await act("freeze", "owner", { elevation: "expired" })).reason === "elevation_expired");
+  check(kind + ": phone can acknowledge without recording a privileged action",
+    (await act("acknowledge", "operator", { surface: "phone" })).ok
+      && (await act("freeze", "owner", { surface: "phone" })).reason === "desktop_review_required");
+  check(kind + ": early resume and invented enable action are refused",
+    (await act("resume")).reason === "action_out_of_order"
+      && (await act("enable_network")).reason === "unknown_action_or_role");
+  await act("freeze");
+  const [replay, concurrent] = await Promise.all([act("replay"), act("replay")]);
+  const duplicate = await act("replay");
+  check(kind + ": retry keeps the same replay receipt and one candidate",
+    replay.ok && concurrent.reason === "action_in_progress" && duplicate.duplicate
+      && duplicate.state.audit.filter(row => row.action === "replay").length === 1);
+  check(kind + ": only independent approved role can review",
+    (await act("review")).reason === "independent_review_required" && (await act("review", "reviewer")).ok);
+  const result = await act("resume", "reviewer");
+  check(kind + ": closure changes the generation and records redacted, attributable checksum evidence",
+    result.ok && result.state.activeGeneration === 2 && result.state.stage === "closed"
+      && result.state.originalChecksum.length === 64 && result.state.replacementChecksum.length === 64
+      && result.state.originalChecksum !== result.state.replacementChecksum
+      && result.state.report.closable && result.state.report.audit_refs.operator && result.state.report.audit_refs.reviewer
+      && result.state.audit.map(r => r.actor).join(",") === "operator,owner,owner,reviewer,reviewer"
+      && result.state.audit.every(r => /^test-audit-\d+$/.test(r.reference)));
+}
+for (const problem of ["gap", "mismatch"]) {
+  const rehearsal = await createRehearsal("fork", { [problem]: true });
+  await rehearsal.act({ action: "freeze", role: "owner" });
+  const candidate = await rehearsal.act({ action: "replay", role: "owner" });
+  const review = await rehearsal.act({ action: "review", role: "reviewer" });
+  const resume = await rehearsal.act({ action: "resume", role: "reviewer" });
+  check(problem + ": refused recovery keeps publication withheld and generation unchanged",
+    (problem === "gap" ? candidate.reason === "replay_incomplete" : review.reason === "checksum_mismatch")
+      && !resume.ok && resume.state.publication === "withheld" && resume.state.activeGeneration === 1);
+}
+
 // ---- module hygiene ----------------------------------------------------------------------------
 const src = fs.readFileSync(new URL("../assets/js/admin-sources-view.js", import.meta.url), "utf8");
 check("the view module makes no request and imports nothing", !/\bfetch\s*\(|XMLHttpRequest|^\s*import\s/m.test(src));

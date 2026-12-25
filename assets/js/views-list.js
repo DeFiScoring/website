@@ -13,7 +13,7 @@
   var S = root.DefiStatus, A = root.DefiAccess, VS = root.DefiViewState;
   if (!view || !S || !A || !VS) return;
   var body = doc.getElementById("sv-body");
-  var KIND = { index: "Asset index", compare: "Comparison", watchlist: "Asset watchlist", portfolio_exposure: "Portfolio exposure", concentration: "Concentration", incident_queue: "Incident queue" };
+  var KIND = { index: "Asset index", compare: "Comparison", watchlist: "Asset watchlist", portfolio: "Portfolio", portfolio_exposure: "Portfolio exposure", concentration: "Concentration", incident_queue: "Incident queue" };
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function say(m) { S.announce(view, m); }
   async function api(method, path, b) {
@@ -52,18 +52,35 @@
     }
     return "Pinned to " + esc(schema?.pin ? opened?.params[schema.pin.key] : v.pinned_as_of);
   }
-  function row(v) {
-    var href = v.pin_mode === "pinned" && v.retained === false ? null : openHref(v);
-    return '<tr data-view-id="' + esc(v.id) + '"><th scope="row" data-label="Name">' + (href ? '<a href="' + esc(href) + '">' + esc(v.name) + "</a>" : esc(v.name)) + "</th>" +
-      '<td data-label="Screen">' + esc(KIND[v.kind] || v.kind) + "</td>" +
-      '<td data-label="Mode">' + mode(v) + "</td>" +
-      '<td data-label="Changed" data-changes>' + (v.pin_mode === "live" ? '<span class="rs-sub">Checking…</span>' : '<span class="rs-sub">Pinned: does not change</span>') + "</td>" +
-      '<td data-label="Default">' + (v.is_default ? '<strong data-default>Default for ' + esc((KIND[v.kind] || v.kind).toLowerCase()) + "</strong>"
-        : '<button type="button" class="rs-btn rs-btn--small" data-set-default="' + esc(v.id) + '">Make default<span class="defi-sr-only"> for ' + esc((KIND[v.kind] || v.kind).toLowerCase()) + ": " + esc(v.name) + "</span></button>") + "</td>" +
-      '<td data-label="Actions"><details class="aw-menu"><summary>Actions<span class="defi-sr-only"> for ' + esc(v.name) + '</span></summary><div class="aw-menu__body">' +
-        '<form data-rename="' + esc(v.id) + '"><label for="sv-rn-' + esc(v.id) + '">New name</label> <input id="sv-rn-' + esc(v.id) + '" name="name" maxlength="60" required value="' + esc(v.name) + '"> <button class="rs-btn rs-btn--small" type="submit">Rename</button></form>' +
-        '<button type="button" class="rs-btn rs-btn--small" data-duplicate="' + esc(v.id) + '">Duplicate</button>' +
-        '<button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-delete-view="' + esc(v.id) + '">Delete</button></div></details><div data-row-msg></div></td></tr>';
+  function actions(v) {
+    return '<details class="aw-menu"><summary>Actions<span class="defi-sr-only"> for ' + esc(v.name) + '</span></summary><div class="aw-menu__body">' +
+      '<form data-rename="' + esc(v.id) + '"><label for="sv-rn-' + esc(v.id) + '">New name</label> <input id="sv-rn-' + esc(v.id) + '" name="name" maxlength="60" required value="' + esc(v.name) + '"> <button class="rs-btn rs-btn--small" type="submit">Rename</button></form>' +
+      '<button type="button" class="rs-btn rs-btn--small" data-duplicate="' + esc(v.id) + '">Duplicate</button>' +
+      '<button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-delete-view="' + esc(v.id) + '">Delete</button></div></details><div data-row-msg></div>';
+  }
+  // Through the shared table (#535), in the order the API gave.
+  function table(views) {
+    return root.DefiTable.html({
+      id: "sv-table", className: "rs-table sv-table", plain: true, region: false, complete: true, caption: { text: "Your saved views" }, rows: views,
+      rowAttrs: function (v) { return { "data-view-id": v.id }; },
+      columns: [
+        { key: "name", label: "Name", rowHeader: true, cell: function (v) {
+          var href = v.pin_mode === "pinned" && v.retained === false ? null : openHref(v);
+          return href ? '<a href="' + esc(href) + '">' + esc(v.name) + "</a>" : esc(v.name);
+        } },
+        { key: "kind", label: "Screen", cell: function (v) { return esc(KIND[v.kind] || v.kind); } },
+        { key: "mode", label: "Mode", cell: mode },
+        { key: "changes", label: "Changed since last opened", dataLabel: "Changed", attrs: { "data-changes": "" }, cell: function (v) {
+          return v.pin_mode === "live" ? '<span class="rs-sub">Checking…</span>' : '<span class="rs-sub">Pinned: does not change</span>';
+        } },
+        { key: "default", label: "Default", cell: function (v) {
+          var kind = esc((KIND[v.kind] || v.kind).toLowerCase());
+          return v.is_default ? "<strong data-default>Default for " + kind + "</strong>"
+            : '<button type="button" class="rs-btn rs-btn--small" data-set-default="' + esc(v.id) + '">Make default<span class="defi-sr-only"> for ' + kind + ": " + esc(v.name) + "</span></button>";
+        } },
+        { key: "actions", label: "Actions", cell: actions },
+      ],
+    });
   }
 
   async function changes() {
@@ -110,8 +127,7 @@
       say("No saved views.");
       return;
     }
-    body.innerHTML = h + '<table class="rs-table sv-table"><caption>Your saved views</caption><thead><tr><th scope="col">Name</th><th scope="col">Screen</th><th scope="col">Mode</th><th scope="col">Changed since last opened</th><th scope="col">Default</th><th scope="col">Actions</th></tr></thead><tbody>' +
-      state.views.map(row).join("") + "</tbody></table>";
+    body.innerHTML = h + table(state.views);
     say(state.views.length + " saved view" + (state.views.length === 1 ? "" : "s") + ".");
     if (focusSel) { var f = view.querySelector(focusSel); if (f) { if (!f.matches("a,button,input")) f.tabIndex = -1; f.focus(); } }
     changes();
@@ -140,7 +156,10 @@
       write(msg, "Set default", "PATCH", "/" + encodeURIComponent(id), { is_default: true }, '[data-view-id="' + id + '"] [data-default]');
     } else if (t.hasAttribute("data-duplicate")) {
       var v = state.views.find(function (x) { return x.id === t.getAttribute("data-duplicate"); });
-      write(msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: v.params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: v.pinned_as_of || null }, "caption");
+      // A portfolio is pinned by its stored run; the run has its own date.
+      var pin = v.pin_mode === "pinned" && VS.SCHEMAS[v.kind] && VS.SCHEMAS[v.kind].pin, params = Object.assign({}, v.params);
+      if (pin) params[pin.key] = v[pin.stored];
+      write(msg, "Duplicate", "POST", "", { kind: v.kind, name: v.name + " (copy)", params: params, params_schema_version: v.params_schema_version, pin_mode: v.pin_mode, as_of: pin ? null : v.pinned_as_of || null }, "caption");
     } else if (t.hasAttribute("data-delete-view")) {
       if (t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the view."); return; }
       write(msg, "Delete", "DELETE", "/" + encodeURIComponent(t.getAttribute("data-delete-view")), null, "caption");

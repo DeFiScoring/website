@@ -50,7 +50,6 @@ const X = sandbox.window.DefiResearchExport;
 
 // ── a published cohort over collected evidence ───────────────────────────────
 const db = new D1(path.join(root, "migrations"));
-db.db.exec(fs.readFileSync(path.join(root, "test/fixtures/evidence-items/proposed-evidence-items.sql"), "utf8"));
 await setupRegistry(db, root);
 const M = JSON.parse(fs.readFileSync(path.join(root, "docs/models/evidence-manifest.json"), "utf8"));
 const pt = MEMBERS.filter((m) => m.class === "protocol_token");
@@ -64,7 +63,7 @@ async function publish(fresh, asOf, { published_at = asOf, history_days = SYNTHE
   for (const m of pt) cov[m.subject_id] = (await computeAndRecord(db, { subject_type: "asset", subject_id: m.subject_id }, asOf, fopts)).coverage;
   return runPublicationJob(db, { cohort_id: COHORT, familyFor: (c) => FAMILY[c], subjects: MEMBERS.filter((m) => !(drop && m.dropped_in_second)).map((m) => ({ subject_type: "asset", subject_id: m.subject_id })), as_of: asOf, published_at,
     evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days }),
-    ...(revision_of ? { revision_of, revision_reason: "history_days corrected (synthetic)" } : {}) });
+    ...(revision_of ? { revision_of, revision_reason: "history_days corrected (synthetic)", revision: { revision_kind: "data_correction", actor_role: "data_steward" } } : {}) });
 }
 
 // Overrides on tok_full, recorded before the first as-of: one that expired before it, one in force
@@ -170,6 +169,15 @@ const mkt = fullLiq.filter((f) => f.sources.includes("synthetic_market"));
 check("licence: inputs from the display-only source carry no value, an explicit marker and the licence name",
   mkt.length === 3 && mkt.every((f) => f.value === null && f.withheld_under_licence === true && f.source === "synthetic_market" && f.licence === "Synthetic vendor terms (display only)" &&
   f.observations.every((o) => o.value === null && o.withheld_under_licence)), mkt);
+{
+  const all = [...feats({ data: d }), ...feats({ data: d }).flatMap((f) => f.observations), ...d.snapshot.evidence];
+  const held = all.filter((x) => x.withheld_under_licence), shown = all.filter((x) => !x.withheld_under_licence);
+  const zeros = (await db.prepare("SELECT observation_id FROM observations WHERE source_id = 'synthetic_market' AND status = 'observed_zero'").all()).results.map((r) => r.observation_id);
+  check("licence: the fixture withholds a value that is zero", held.some((x) => zeros.includes(x.observation_id || x.id)));
+  check("licence: a withheld value's status never says it was zero", held.every((x) => x.status !== "observed_zero" && x.feature_status !== "observed_zero"),
+    held.filter((x) => x.status === "observed_zero").map((x) => x.key || x.observation_id || x.id));
+  check("licence: a published zero keeps observed_zero", shown.some((x) => x.status === "observed_zero"));
+}
 check("licence: no observation evidence summary from that source is published", d.snapshot.evidence.filter((e) => e.source === "synthetic_market").every((e) => e.summary === null && e.withheld_under_licence));
 const openFull = (await get(path_("tok_full"), { register: OPEN })).body.data;
 check("licence: allowing the source in the register puts its values back (the register decides, not code)",
@@ -389,6 +397,99 @@ check("the route is declared in V1_ROUTES and the dispatcher answers it",
 check("…and through the dispatcher still no outbound request", calls.length === 0, calls);
 check("the dispatcher passes no register, so the endpoint reads the channel register",
   (await (await handleV1(new Request("https://x.test" + path_("tok_full")), { HEALTH_DB: db }, { now: () => NOW })).json()).data.licence_register === chanSources.register_version);
+
+// ── #754: the model behind the current rating is withdrawn ───────────────────
+{
+  const send = (p, headers = {}, method = "GET") => handleV1(new Request("https://x.test" + p, { headers, method }), { HEALTH_DB: db }, { now: () => NOW });
+  const COHORT_Q = `/api/v1/snapshots/latest?cohort=${COHORT}`;
+  const named = path_("tok_full", `?snapshot=${S2.snapshot_id}`), csv = named + "&format=csv";
+  const itemUrl = `/api/v1/snapshots/${S2.snapshot_id}/items/asset/tok_full`;
+  const before = Object.fromEntries(await Promise.all([path_("tok_full"), named, csv, itemUrl, COHORT_Q].map(async (p) => [p, await send(p)])));
+  check("#754 control: before the withdrawal every read is 200, cacheable and has an ETag", Object.values(before).every((r) => r.status === 200 && /public/.test(r.headers.get("cache-control")) && r.headers.get("etag")),
+    Object.entries(before).map(([p, r]) => [p, r.status, r.headers.get("cache-control")]));
+  const version = (await (await send(itemUrl)).json()).item.model_version;
+  // One redacted row per case, from the real dispatcher: ids are aliases, and no body is kept.
+  const table = [];
+  const alias = (id) => (id === S1.snapshot_id ? "A" : id === S2.snapshot_id ? "B" : id ? "other" : null);
+  async function row(id, what, p, { headers = {}, method = "GET", via = send } = {}) {
+    const r = await via(p, headers, method), t = await r.text();
+    let b = null; try { b = JSON.parse(t); } catch { /* no body, or CSV */ }
+    const snap = b?.data?.snapshot ?? b?.snapshot ?? null, err = b?.data?.error ?? b?.error ?? null;
+    table.push({ case: id, what, route: p.split("?")[0].replace(S2.snapshot_id, "{B}").replace(S1.snapshot_id, "{A}"), selector: /snapshot=|snapshots\/snap/.test(p) || p.includes(S2.snapshot_id) ? "named" : "current", method, conditional: !!headers["if-none-match"],
+      http: r.status, cache_control: r.headers.get("cache-control"), etag: !!r.headers.get("etag"), body: t ? (err ? (err.reason ?? err.code ?? err) : "result") : "none",
+      package: alias(snap?.snapshot_id), superseded: b?.data?.superseded_by != null || undefined, withdrawn: snap?.model_withdrawn === true || b?.item?.model_withdrawn === true || undefined });
+  }
+  const tagA = (await send(path_("tok_full", `?snapshot=${S1.snapshot_id}`))).headers.get("etag"), tagB = before[path_("tok_full")].headers.get("etag");
+  await row("R01", "B is current", path_("tok_full"));
+  await row("R02", "B unchanged, revalidated", path_("tok_full"), { headers: { "if-none-match": tagB } });
+  await row("R03", "current read holding A's validator after B's promotion", path_("tok_full"), { headers: { "if-none-match": tagA } });
+  await row("R04", "A by name, superseded", path_("tok_full", `?snapshot=${S1.snapshot_id}`));
+  // The authority record cannot be read: nobody knows whether the rating still stands.
+  const dark = { prepare: (sql) => { if (/FROM model_versions/.test(sql)) throw new Error("D1_ERROR: authority read failed: secret-detail"); return db.prepare(sql); }, batch: (b) => db.batch(b) };
+  const down = (p, headers = {}, method = "GET") => handleV1(new Request("https://x.test" + p, { headers, method }), { HEALTH_DB: dark }, { now: () => NOW });
+  const routes = [path_("tok_full"), named, csv, itemUrl, COHORT_Q, `/api/v1/snapshots/${S2.snapshot_id}`];
+  const outage = [];
+  const isSnap = (p) => p.startsWith("/api/v1/snapshots/");
+  { const err = console.error; console.error = () => {};
+    try {
+      for (const p of routes) for (const [m, h] of [["GET", {}], ["HEAD", {}], ["GET", { "if-none-match": before[p]?.headers.get("etag") || `"${S2.snapshot_id}"` }]]) {
+        let r; try { r = await down(p, h, m); } catch (e) { outage.push([p, m, "threw " + e.message]); continue; }
+        const t = await r.text();
+        if (r.status !== (m === "HEAD" && isSnap(p) ? 405 : 503) || r.status !== 405 && isSnap(p) && !/"snapshots_unavailable"/.test(t) || r.headers.get("cache-control") !== "no-store" || /"severity"|"overall"|secret-detail/.test(t)) outage.push([p, m, Object.keys(h).length, r.status, r.headers.get("cache-control"), t.slice(0, 120)]);
+      }
+    } finally { console.error = err; } }
+  check("#754: while the authority record cannot be read, GET, HEAD and a conditional read of every rating route are 503 no-store (HEAD of a snapshot route stays 405), never 200 or 304, with no value and no error detail", outage.length === 0, outage);
+  check("snapshots: a path that cannot be decoded is 400, not an outage", (await send("/api/v1/snapshots/%E0%A4%A")).status === 400);
+  { const err = console.error; console.error = () => {};
+    try {
+      await row("R05", "authority record unreadable", path_("tok_full"), { via: down });
+      await row("R06", "authority record unreadable, conditional", path_("tok_full"), { via: down, headers: { "if-none-match": tagB } });
+    } finally { console.error = err; } }
+  check("#754: once it can be read again, the same conditional read revalidates", (await send(named, { "if-none-match": before[named].headers.get("etag") })).status === 304);
+
+  // The read only looks at the version's state; the rollback path itself is test/model-change.mjs.
+  db.db.exec("DROP TRIGGER model_versions_state_follows_transition");
+  db.db.prepare("UPDATE model_versions SET state = 'rolled_back' WHERE version_id = ?").run(version);
+
+  await row("R07", "B withdrawn, conditional current read", path_("tok_full"), { headers: { "if-none-match": tagB } });
+  await row("R08", "B withdrawn, HEAD", path_("tok_full"), { method: "HEAD" });
+  await row("R09", "B withdrawn, read by name with its old validator", named, { headers: { "if-none-match": before[named].headers.get("etag") } });
+  await row("R10", "B withdrawn, snapshot item", itemUrl);
+  {
+    const file = path.join(root, "test/fixtures/publication-authority/route-verdicts.json");
+    const text = JSON.stringify({ note: "Real /api/v1 routes over synthetic snapshots A and B (#754). Aliases and outcomes only. Regenerate: node test/v1-evidence.mjs --write", rows: table }, null, 1) + "\n";
+    if (process.argv.includes("--write")) fs.writeFileSync(file, text);
+    check("#754: the committed table of ten serving cases matches the real routes", fs.existsSync(file) && fs.readFileSync(file, "utf8") === text, table);
+    const of = (id) => table.find((r) => r.case === id);
+    check("#754: only the unchanged current package gives a 304", table.filter((r) => r.http === 304).map((r) => r.case).join() === "R02");
+    check("#754: A by name says it is superseded", of("R04").superseded === true && of("R04").package === "A", of("R04"));
+    check("#754: A's validator never confirms a current read of B", of("R03").http === 200 && of("R03").package === "B");
+    check("#754: unreadable or withdrawn cases are never stored and carry no validator that could be confirmed later", ["R05", "R06", "R07", "R08", "R09", "R10"].every((id) => of(id).cache_control === "no-store"), table);
+    check("#754: the table holds no score, subject body or raw snapshot id", !text.includes(S1.snapshot_id) && !text.includes(S2.snapshot_id) && !/severity|overall/.test(text));
+  }
+
+  const cond = (p) => ({ "if-none-match": before[p]?.headers.get("etag") });
+  const now1 = await send(path_("tok_full"), cond(path_("tok_full"))), nb = await now1.json();
+  check("#754: the current read serves no rating: 404 model_withdrawn, no-store, naming the snapshot to read instead", now1.status === 404 && now1.headers.get("cache-control") === "no-store" &&
+    nb.data.error.reason === "model_withdrawn" && nb.data.error.snapshots[0].snapshot_id === S2.snapshot_id && !JSON.stringify(nb).includes('"severity"'), nb);
+  const head = await send(path_("tok_full"), cond(path_("tok_full")), "HEAD");
+  check("#754: HEAD of the current read is 404 too, not 200 or 304", head.status === 404 && head.headers.get("cache-control") === "no-store", head.status);
+  const hist = await send(named), hb = await hist.json();
+  check("#754: the named snapshot still answers, marked withdrawn, and is not stored", hist.status === 200 && hb.data.snapshot.model_withdrawn === true && hist.headers.get("cache-control") === "no-store", hist.headers.get("cache-control"));
+  check("#754: neither the old nor the new ETag of the named snapshot gives a 304, in JSON or CSV", (await Promise.all([
+    send(named, cond(named)), send(named, { "if-none-match": hist.headers.get("etag") }), send(csv, cond(csv)),
+    send(csv, { "if-none-match": (await send(csv)).headers.get("etag") })])).every((r) => r.status === 200 && r.headers.get("cache-control") === "no-store"));
+  const csvText = await (await send(csv)).text(), jsonFile = await (await send(named + "&format=json")).json();
+  check("#754: the CSV and JSON files name the withdrawal themselves", /^"?snapshot"?,[^\n]*model_withdrawn"?,"?true/m.test(csvText) && jsonFile.snapshot.model_withdrawn === true, [csvText.split("\n").slice(0, 9), jsonFile.snapshot]);
+  const rebuilt = await send(itemUrl + "/reconstruct", { "if-none-match": `"${S2.snapshot_id}"` }), rb = await rebuilt.json();
+  check("#754: a reconstruction of a withdrawn rating is marked, no-store and has no ETag", rebuilt.status === 200 && rb.model_withdrawn === true && rebuilt.headers.get("cache-control") === "no-store" && !rebuilt.headers.get("etag"), [rebuilt.status, rb.model_withdrawn, rebuilt.headers.get("cache-control")]);
+  const it = await send(itemUrl), ib = await it.json(), latest = await send(COHORT_Q), lb = await latest.json(), whole = await send(`/api/v1/snapshots/${S2.snapshot_id}`);
+  check("#754: snapshot and item by id are no-store without an ETag, and the item is marked", [it, whole].every((r) => r.status === 200 && r.headers.get("cache-control") === "no-store" && !r.headers.get("etag")) && ib.item.model_withdrawn === true);
+  check("#754: snapshots/latest names the withdrawn version and is not stored", lb.withdrawn_versions.includes(version) && latest.headers.get("cache-control") === "no-store" && !latest.headers.get("etag"), lb);
+  check("#754: latest is not 'withdrawn' while other model versions in the cohort stand", lb.snapshot.model_versions.length > 1 && lb.status !== "withdrawn", [lb.status, lb.snapshot.model_versions]);
+  db.db.exec("UPDATE model_versions SET state = 'rolled_back'");
+  check("#754: once every version is withdrawn, latest says withdrawn", (await (await send(COHORT_Q)).json()).status === "withdrawn");
+}
 globalThis.fetch = realFetch;
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall v1 evidence checks passed");

@@ -29,7 +29,8 @@ export const UNSUPPORTED = Object.freeze({ enterprise_sso: "disabled", regional_
  */
 export function guard(store, principal, { now, audit }) {
   const deny = (status, error) => ({ status, body: { error } });
-  const allowed = (rec) => rec && rec.tenant_id === principal.tenant_id && !rec.deleted;
+  // No tenant on the principal matches nothing, a record without a tenant included.
+  const allowed = (rec) => rec && principal.tenant_id != null && rec.tenant_id === principal.tenant_id && !rec.deleted;
   const adminOk = () => principal.roles?.includes("tenant_admin") && principal.access_review_valid_until && Date.parse(principal.access_review_valid_until) > Date.parse(now);
   if (!CHANNELS.includes(principal.channel)) return { read: () => deny(400, "unknown_channel"), list: () => deny(400, "unknown_channel"), count: () => deny(400, "unknown_channel") };
   const log = (action, id, outcome) => audit?.push({ at: now, actor: principal.user_id, tenant: principal.tenant_id, channel: principal.channel, action, target: outcome === "allowed" ? id : "redacted", outcome });
@@ -43,10 +44,14 @@ export function guard(store, principal, { now, audit }) {
       return { status: 200, body: { id: rec.id, kind: rec.kind, file_name: rec.file_name ?? null } };
     },
     list() {
+      if (principal.channel === "admin" && !adminOk()) { log("list", null, "denied"); return deny(403, "access_review_required"); }
       const rows = [...store.values()].filter((r) => allowed(r) && (!r.restricted || (principal.roles ?? []).includes("restricted_reader")));
       return { status: 200, body: { items: rows.map((r) => ({ id: r.id, kind: r.kind })) } };
     },
-    count() { return { status: 200, body: { count: this.list().body.items.length } }; },
+    count() {
+      const r = this.list();
+      return r.status === 200 ? { status: 200, body: { count: r.body.items.length } } : r;
+    },
   };
 }
 
@@ -86,15 +91,17 @@ export async function rotate(keyring, records, newKid) {
 /**
  * Restore an older snapshot, then re-apply the deletion and restriction list
  * kept outside the snapshot. A deleted record never reappears, and a
- * restricted record stays restricted.
+ * restricted record stays restricted. A kind this version does not know
+ * restricts the record: it was put on the list to limit access.
  */
 export function restoreSnapshot(snapshot, restrictions) {
   const m = new Map(snapshot.map((r) => [r.id, { ...r }]));
   for (const x of restrictions) {
     const r = m.get(x.id);
     if (!r) continue;
+    if (r.deleted) continue;
     if (x.kind === "deleted") m.set(x.id, { id: r.id, tenant_id: r.tenant_id, deleted: true, envelope: null });
-    if (x.kind === "restricted") m.set(x.id, { ...r, restricted: true });
+    else m.set(x.id, { ...r, restricted: true });
   }
   return m;
 }

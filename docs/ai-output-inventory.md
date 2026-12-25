@@ -10,9 +10,9 @@ When that happens, update the JSON and this page in the same change. Verified at
 ## Call sites
 | Id | Handler | Route | Model-originated values shown to users | Rule |
 |---|---|---|---|---|
-| profile | `handleProfile` (`worker/index.js`) | `POST /api/profile` | `riskProfile`, `recommendations[].riskLevel` | Relabel as narrative; no default on failure; not advice |
-| audit | `handleAudit` (`worker/index.js`) | `POST /api/audit` | `safetyScore` and three sub-scores (0–100) | Remove the numbers; keep findings, summary and tags as narrative; state truncation in the text |
-| chatbot | `handleChatbotMessage` (`worker/index.js`) | `POST /api/chatbot/message` | `finalReport.riskProfile`, `riskLevel`, and in the RWA chatbot `overallPortfolioScore` | Relabel the profile as narrative; remove the AI score; typed module inputs (#120) |
+| profile | `handleProfile` (`worker/handlers/profile.js`) | `POST /api/profile` | `riskProfile`, `recommendations[].riskLevel` | Relabel as narrative; no default on failure; not advice |
+| audit | `handleAudit` (`worker/handlers/contract-review.js`) | `POST /api/audit` | `safetyScore` and three sub-scores (0–100) | Remove the numbers; keep findings, summary and tags as narrative; state truncation in the text |
+| chatbot | `handleChatbotMessage` (`worker/handlers/chatbot.js`) | `POST /api/chatbot/message` | `finalReport.riskProfile`, `riskLevel`, and in the RWA chatbot `overallPortfolioScore` | Relabel the profile as narrative; remove the AI score; typed module inputs (#120) |
 | explain | `handleScoreExplanation` (`worker/handlers/explain.js`) | `GET /api/score-explanation` | none (narrates persisted numbers) | Keep; add language-model id, prompt version, generated-at and input hash |
 
 None of the four responses carries a prompt version today. The audit, profile and explain cache keys omit the language-model id and the prompt version.
@@ -28,11 +28,11 @@ None of the four responses carries a prompt version today. The audit, profile an
 ## Open defects (recorded by content; each must disappear when fixed)
 | Id | Where | Acceptance it fails |
 |---|---|---|
-| profile_default_moderate | `worker/index.js` | Unparseable output must be `unavailable`; today it returns `riskProfile: "Moderate"` with `success: true` |
-| audit_model_score | `worker/index.js` | The prompt asks the model for `safetyScore` 0–100 |
-| audit_cache_unversioned | `worker/index.js` | The audit cache key omits model and prompt version (30-day TTL) |
+| profile_default_moderate | `worker/handlers/profile.js` | Unparseable output must be `unavailable`; today it returns `riskProfile: "Moderate"` with `success: true` |
+| audit_model_score | `worker/handlers/contract-review.js` | The prompt asks the model for `safetyScore` 0–100 |
+| audit_cache_unversioned | `worker/handlers/contract-review.js` | The audit cache key omits model and prompt version (30-day TTL) |
 | auditor_band_from_model | `assets/js/ai-auditor.js` | Bands are derived from a model number |
 | rwa_chatbot_ai_score_chip | `assets/js/rwa-chatbot.js` | An "AI score" chip is rendered |
 | explain_cache_no_llm_version | `worker/handlers/explain.js` | The cache key omits the language-model id and prompt version |
 
-The fix replaces each handler's parse step with `generateNarrative` from `worker/lib/ai-narrative.js`, following `docs/models/ai-narrative-contract.md`. It needs #200 coordination for `worker/index.js`, and #120 for the chatbot's typed inputs.
+The fix replaces each handler's parse step with `generateNarrative` from `worker/lib/ai-narrative.js`, following `docs/models/ai-narrative-contract.md`. It needs #200 coordination, and #120 for the chatbot's typed inputs.

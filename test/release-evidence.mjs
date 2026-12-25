@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, readZipEntry, collectRecords, recordMismatch, staticIdentity, workerIdentity, probeServed, observeSchedule, legacyPages,
          listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, FETCH_STATES, FAIL_ON,
-         isoTimeMs, scheduleFindings, scheduleCheck, scheduleSummaryMarkdown, SCHEDULE_FAIL_ON, secondPublisherBuilds, readSecondPublisher, readCheckRuns } from "../scripts/release-evidence.mjs";
+         isoTimeMs, scheduleFindings, scheduleCheck, scheduleSummaryMarkdown, SCHEDULE_FAIL_ON, secondPublisherBuilds, readSecondPublisher, readCheckRuns, readBranchPolicy } from "../scripts/release-evidence.mjs";
 import { buildLedger, identifyPublisher } from "../scripts/release-ledger.mjs";
 import { buildRecord } from "../scripts/release-record.mjs";
 import { smokeRecord } from "../scripts/smoke.mjs";
@@ -1081,6 +1081,9 @@ check("CLI report: offline, exit 0, writes evidence.json with the rate-limited r
 
 // The CLI's own GitHub and site paths, offline: a preloaded fetch stub
 // answers api.github.com and the site from a fixture map.
+// The command line reads the real clock, and 14 quiet days change its answer: the last Pages build
+// stays 5 days old whenever this runs. (With a fixed date this suite failed from 2026-12-24 00:40:52 UTC.)
+const daysAgo = (days, minutes = 0) => new Date(Date.now() - days * 864e5 - minutes * 6e4).toISOString().replace(/\.\d+Z$/, "Z");
 const routes = {
   "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&per_page=50": { status: 200, json: { workflow_runs: [
     { id: 1, run_attempt: 1, head_sha: M, event: "push", conclusion: "success", created_at: "2026-12-09T10:00:00Z" },
@@ -1091,8 +1094,8 @@ const routes = {
   "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100": { status: 200, json: { workflow_runs: [] } },
   "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100": { status: 200, json: { workflow_runs: prOnly } },
   "/repos/o/n/actions/workflows?per_page=100": { status: 200, json: { workflows: [{ id: 77, path: "dynamic/pages/pages-build-deployment" }] } },
-  "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:00Z" }] } },
-  "/repos/o/n/actions/workflows/77/runs?per_page=100": { status: 200, json: { workflow_runs: [{ created_at: "2026-12-10T00:40:52Z", conclusion: "success", head_sha: M }] } },
+  "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: daysAgo(5, 1) }] } },
+  "/repos/o/n/actions/workflows/77/runs?per_page=100": { status: 200, json: { workflow_runs: [{ created_at: daysAgo(5), conclusion: "success", head_sha: M }] } },
   "SITE/release.json": { status: 200, json: { sha: M }, headers: { "x-github-request-id": "AB:CD" } },
   "SITE/health": { status: 200, json: { ok: true, release: M } },
   "SITE/": { status: 200, body: "<html>", headers: { "content-type": "text/html" } },
@@ -1520,6 +1523,46 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
     check("#548 control: total_count equal to the runs read is ok", whole.state === "ok" && whole.check_runs.length === 1, whole);
   }
   check("#548 control: a report not asked to read check runs says 'not read' and adds nothing", plain.second_publisher === null && row(summaryMarkdown(plain), "Second publisher") === "| Second publisher | not read |" && !codes(plain).some((c) => c.startsWith("second-publisher")));
+}
+
+// ---------------------------------------------------------------- the protection of main (#549)
+{
+  const policy = { schema: 1, branch: "main", require_pull_request: true, required_checks: [{ name: "CI verdict", integration_id: 15368 }], not_required: [],
+                   strict_up_to_date: { value: true }, block_force_pushes: true, restrict_deletions: true, merge_queue: { enabled: false } };
+  const rulesOk = [{ type: "deletion" }, { type: "non_fast_forward" }, { type: "pull_request", parameters: {} },
+                   { type: "required_status_checks", parameters: { strict_required_status_checks_policy: true, required_status_checks: [{ context: "CI verdict", integration_id: 15368 }] } }];
+  const ok = (json) => ({ status: 200, headers: {}, json });
+  const guarded = ok({ protected: true, protection: { enabled: false } }), open = ok({ protected: false, protection: { enabled: false } });
+  const read = async (branch, rules) => { const calls = [];
+    const p = await readBranchPolicy({ api: async (u) => { calls.push(u); return u.includes("/rules/") ? rules : branch; }, repo: "o/n", policy }); return { p, calls }; };
+  const report = async (branchPolicy) => { const a = await att(site()); const L = buildLedger([goodA, goodM]); L.serving = identifyPublisher(L, a, listed(R1, R2));
+    return buildEvidence({ attestation: a, ledger: L, fetchReport: listed(R1, R2), records: [goodA, goodM], schedule: observeSchedule([{ event: "schedule", head_branch: "main", created_at: "2026-12-10T11:23:00Z", conclusion: "success" }], { now: NOW }),
+      legacy: legacyPages([], { now: NOW }), branchPolicy, now: NOW }); };
+  let { p, calls } = await read(guarded, ok(rulesOk));
+  E = await report(p);
+  check("#549 the live settings match the policy: the row says so, no finding, still verified; two read-only paths",
+    E.verdict === "verified" && !codes(E).length && row(summaryMarkdown(E), "Branch policy") === "| Branch policy | `main` matches the recorded policy |"
+    && calls.sort().join() === "/repos/o/n/branches/main,/repos/o/n/rules/branches/main?per_page=100", { f: E.findings, calls });
+  ({ p } = await read(open, ok([])));
+  E = await report(p);
+  check("#549 protected: false and no rule: branch-policy-differs (attention) names main-unprotected",
+    E.verdict === "attention" && sev(E, "branch-policy-differs") === "attention" && E.findings.some((f) => f.message.startsWith("main: main-unprotected")) && /differs: main-unprotected/.test(row(summaryMarkdown(E), "Branch policy")), E.findings);
+  ({ p } = await read(guarded, ok(rulesOk.map((r) => (r.type === "required_status_checks" ? { ...r, parameters: { ...r.parameters, required_status_checks: [{ context: "CI verdict", integration_id: 999 }] } } : r)))));
+  E = await report(p);
+  check("#549 the required check pinned to another app: attention, naming the wrong producer", E.verdict === "attention" && /required-check-wrong-producer:CI verdict/.test(finding(E, "branch-policy-differs")), E.findings);
+  for (const [name, bad] of [["403", { status: 403, headers: {} }], ["no answer", { error: "socket hang up" }], ["not JSON", { status: 200, headers: {}, json: null, body: "<html>" }]]) {
+    ({ p } = await read(bad, bad));
+    E = await report(p);
+    check(`#549 settings that cannot be read (${name}): branch-policy-unread (unknown), never a match`,
+      E.verdict === "unknown" && codes(E).every((c) => c === "branch-policy-unread") && !/matches/.test(row(summaryMarkdown(E), "Branch policy")), E.findings);
+  }
+  ({ p } = await read(guarded, { status: 500, headers: {} }));
+  E = await report(p);
+  check("#549 only the rules unread: the report names them and does not claim a match", codes(E).includes("branch-policy-unread") && /rules-unreadable/.test(finding(E, "branch-policy-unread")) && E.verdict !== "verified", E.findings);
+  E = await report(null);
+  check("#549 control: not asked to read the policy: 'not read', no finding", E.branch_policy === null && row(summaryMarkdown(E), "Branch policy") === "| Branch policy | not read |" && !codes(E).length);
+  const wf = fs.readFileSync(new URL("../.github/workflows/attest.yml", import.meta.url), "utf8");
+  check("#549 the scheduled attestation asks for the branch policy", /release-evidence\.mjs report[\s\S]*?--branch-policy[\s\S]*?--fail-on/.test(wf.slice(wf.indexOf("  attest:"), wf.indexOf("  settle:"))));
 }
 
 // A verified release that did not stay (#548): what the attestations saw within 30 minutes of its upload.

@@ -18,7 +18,8 @@
  *     and replaced by an explicit marker. The licence register decides
  *     which sources; nothing here names one;
  *   - CSV cells that a spreadsheet would read as a formula are neutralised;
- *   - an older snapshot is exported as itself, marked superseded.
+ *   - an older snapshot is exported as itself, marked superseded;
+ *   - a rating from a withdrawn model version says so in the file (#754).
  */
 (function (root) {
   "use strict";
@@ -112,6 +113,9 @@
       coverage: measure(g.coverage, "share of rating weight backed by usable inputs", derived("observed")),
       reason_codes: g.withheld_reason ? [g.withheld_reason] : g.status === "pending_review" ? ["pending_review"] : [],
     };
+    // #525: the condition travels with every rating state; a snapshot that does not carry the field says so.
+    var cc = s.critical_condition;
+    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
     if (rated) rating.value = measure(g.value, SEV, derived("observed"));
     if (!rated) rating.missing_inputs = missing;
     return {
@@ -120,7 +124,7 @@
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
       subject: { subject_type: a.subject_type || "asset", asset_id: a.asset_id, name: a.name, symbol: a.symbol, classes: a.classes || [], issuer: a.issuer || null },
       snapshot: { snapshot_id: snapId, as_of: s.as_of, model_version: model, model_card_url: "/methodology/#model-versioning",
-        aggregation: s.aggregation, superseded_by: ans.superseded_by || null },
+        aggregation: s.aggregation, superseded_by: ans.superseded_by || null, model_withdrawn: s.model_withdrawn === true },
       capitalization: {
         value: measure(s.cap_usd, "USD", { status: s.cap_status, reason: s.cap_status === "observed" ? undefined : (s.rank_reason || "budget_exceeded"),
           observed_at: s.cap_as_of || null, source: "computed: price x circulating supply" }),
@@ -156,6 +160,7 @@
     push("subject", x.subject.asset_id, "classes", x.subject.classes.join(" "));
     push("snapshot", sid, "as_of", x.snapshot.as_of);
     push("snapshot", sid, "superseded_by", x.snapshot.superseded_by ? x.snapshot.superseded_by.snapshot_id : "");
+    if (x.snapshot.model_withdrawn) push("snapshot", sid, "model_withdrawn", "true");
     // The file's own identity travels in both formats: a CSV read alone still says what it is.
     push("export", "file", "export_version", x.export_version);
     push("export", "file", "demo", x.demo ? "true" : "false");
@@ -171,6 +176,9 @@
     push("rating", "overall", "band", x.rating.band || "");
     push("rating", "overall", "coverage", x.rating.coverage);
     push("rating", "overall", "confidence", x.rating.confidence || "");
+    push("rating", "overall", "critical_condition_state", x.rating.critical_condition.state);
+    x.rating.critical_condition.codes.forEach(function (c) { push("rating", "overall", "critical_condition_code", c); });
+    push("rating", "overall", "critical_condition_text", x.rating.critical_condition.text);
     x.rating.reason_codes.forEach(function (c) { push("rating", "overall", "reason_code", c); });
     (x.rating.missing_inputs || []).forEach(function (m) { R.push(row("rating", m.dimension, "missing_input", m.input, "", m.status, m.reason, "", "")); });
     x.dimensions.forEach(function (d) {
@@ -218,7 +226,7 @@
   // as-of. A rating with no value exports its status and reason, never a number.
   var COHORT_COLUMNS = ["snapshot_id", "cohort", "as_of", "rank", "rank_status", "rank_reason", "asset_id", "name", "symbol", "classes",
     "cap_usd", "cap_unit", "cap_status", "cap_as_of", "rating_status", "rating_lifecycle", "rating_value", "rating_unit", "band",
-    "reason", "confidence", "coverage", "rating_as_of", "model_version"];
+    "reason", "confidence", "coverage", "rating_as_of", "model_version", "demo"];
   function str(v) { return v == null ? "" : String(v); }
   function cohortRows(ans, rows) {
     var s = ans.snapshot;
@@ -233,11 +241,16 @@
         rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
         reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
         confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
+        // On every row: a filtered or re-saved sheet must still say the figures are invented.
+        demo: String(!!ans.demo),
       };
     });
   }
+  // An NFT cohort holds an indicative value (#172). Its columns are named for
+  // it, so the file never carries one under a capitalization heading.
+  function column(ans, c) { return ans.measure ? c.replace(/^cap_usd$/, ans.measure.key + "_usd").replace(/^cap_/, ans.measure.key + "_") : c; }
   function cohortCSV(ans, rows) {
-    return [COHORT_COLUMNS.map(csvCell).join(",")].concat(cohortRows(ans, rows).map(function (r) {
+    return [COHORT_COLUMNS.map(function (c) { return csvCell(column(ans, c)); }).join(",")].concat(cohortRows(ans, rows).map(function (r) {
       return COHORT_COLUMNS.map(function (c) { return csvCell(r[c]); }).join(",");
     })).join("\r\n") + "\r\n";
   }
@@ -247,7 +260,8 @@
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
       snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null,
         universe_count: s.universe_count == null ? null : s.universe_count, coverage: s.coverage || null },
-      filters: filters || {}, rows: cohortRows(ans, rows) }, null, 2) + "\n";
+      filters: filters || {}, rows: cohortRows(ans, rows).map(function (r) {
+        var o = {}; Object.keys(r).forEach(function (k) { o[column(ans, k)] = r[k]; }); return o; }) }, null, 2) + "\n";
   }
   function cohortFileName(ans, ext) {
     var s = ans.snapshot;
@@ -263,8 +277,12 @@
       " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
       (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
       (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
+      // Live: the API's own file, built by this module on the server with the licence register applied.
+      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
+        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
+      }).join(" ") + "</p></section>" :
       '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
-      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>";
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
   }
 
   function download(name, type, text) {

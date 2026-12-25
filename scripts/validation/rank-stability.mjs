@@ -13,7 +13,7 @@
  */
 import { sha256 } from './walk-forward.mjs';
 
-export const RANK_STABILITY_VERSION = '0.1.0';
+export const RANK_STABILITY_VERSION = '0.2.0';
 const ms = (t) => Date.parse(t);
 
 /**
@@ -37,7 +37,7 @@ function supplyAt(cohort, id, date, { kind, published_at }) {
   return recs.length ? recs[recs.length - 1].amount : null;
 }
 
-/** Ranking at a date. Ties share the same rank (competition ranking), broken by nothing. */
+/** Ranking at a date. Equal caps get distinct ranks, id ascending (the #165 tie policy). */
 export function rankAt(cohort, date, { supply_kind = 'circulating', published_at = null, price_date = null } = {}) {
   const mem = membershipAt(cohort, date);
   const rows = [], unrankable = [], history = [];
@@ -55,14 +55,17 @@ export function rankAt(cohort, date, { supply_kind = 'circulating', published_at
     rows.push({ id: m.id, cap: Number((price * sup).toPrecision(15)) });
   }
   rows.sort((a, b) => b.cap - a.cap || (a.id < b.id ? -1 : 1));
-  let rank = 0, prev = null;
-  rows.forEach((r, i) => { if (r.cap !== prev) rank = i + 1; r.rank = rank; prev = r.cap; });
+  rows.forEach((r, i) => { r.rank = i + 1; });
   return { date, supply_kind, published_at, ranked: rows, unrankable, history, label: 'informational_capitalisation_ranking' };
 }
 
-/** Rank reversals, turnover (top-k membership change) and unrankable share between two rankings. */
+/**
+ * Rank reversals, turnover (top-k membership change) and unrankable share
+ * between two rankings. A reversal compares caps, not ranks: the id order of
+ * two equal caps is a convention, so leaving a tie reverses nothing.
+ */
 export function stability(a, b, { top_k = 3 } = {}) {
-  const ra = new Map(a.ranked.map((r) => [r.id, r.rank])), rb = new Map(b.ranked.map((r) => [r.id, r.rank]));
+  const ra = new Map(a.ranked.map((r) => [r.id, r.cap])), rb = new Map(b.ranked.map((r) => [r.id, r.cap]));
   const common = [...ra.keys()].filter((k) => rb.has(k));
   let reversals = 0;
   for (let i = 0; i < common.length; i++) for (let j = i + 1; j < common.length; j++) {

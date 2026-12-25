@@ -58,12 +58,22 @@
 //    `release-displaced`, and with --second-publisher the commits' check
 //    runs are read for another publisher's production builds.
 //
+// 7. Whether the published ranking is right (#759): with --ranking-journey,
+//    the verdict of evaluateJourney() (worker/lib/reliability/ranking-journey.js)
+//    is read. A hold, an unusable file, or a verdict about another revision
+//    than the one served is a finding, and ends the report with exit 1.
+//
+// 8. Whether `main` is still protected as agreed (#549): with --branch-policy,
+//    what the GitHub API reports for the branch is compared with
+//    docs/branch-policy.json. Read-only; it changes no setting.
+//
 //   node scripts/release-evidence.mjs collect --repo o/n [--workflow deploy.yml] [--branch main]
 //        [--limit 50] --dir records --report fetch-report.json
 //   node scripts/release-evidence.mjs report --attestation attestation.json --ledger ledger.json
 //        --fetch-report fetch-report.json [--base https://…] [--repo o/n] [--out evidence.json]
 //        [--max-age-hours 2] [--max-skew-minutes 5] [--history 30] [--fail-on code,code]
 //        [--run-id <the run the report is in; default $GITHUB_RUN_ID>] [--second-publisher]
+//        [--branch-policy] [--ranking-journey <verdict.json>]
 //   node scripts/release-evidence.mjs schedule --repo o/n [--workflow attest.yml] [--branch main]
 //        [--fail-on overdue,gap,unknown,not-observed] [--max-gap-intervals 3] [--every-hours 1] [--out schedule.json]
 //
@@ -78,6 +88,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { consecutiveUnverified, publicationOrder, recordKey, timeMs } from "./release-record.mjs";
 import { readWorker } from "./attest.mjs";
+import { compare as compareBranchPolicy, readPolicy } from "./branch-policy.mjs";
 
 export const FETCH_STATES = ["present", "absent", "expired", "unreadable", "mismatched", "permission-denied", "rate-limited", "not-found", "fetch-failed"];
 export const KNOWN_GAPS = new Set(["absent", "expired"]);
@@ -373,6 +384,21 @@ export async function readSecondPublisher({ api, repo, commits = [], ledger = nu
   return { reads };
 }
 
+// ---------------------------------------------------------------- branch policy (#549)
+// The two reads scripts/branch-policy.mjs compares with the recorded policy.
+// `rules/branches/{b}` needs no more than read access. A failed read is passed
+// on as an error body, which `compare` reports as `unknown`, never as matching.
+export async function readBranchPolicy({ api, repo, policy, branch = policy?.branch ?? "main" }) {
+  const read = async (p) => {
+    const r = (await api(p)) ?? { error: "API returned nothing" };
+    if (classifyHttp(r) === "ok" && r.json != null) return r.json;
+    return { status: String(r.status ?? "no answer"), message: r.error ?? (classifyHttp(r) === "ok" ? "the answer is not JSON" : `HTTP ${r.status}`) };
+  };
+  const b = encodeURIComponent(branch);
+  const [branchJson, rules] = await Promise.all([read(`/repos/${repo}/branches/${b}`), read(`/repos/${repo}/rules/branches/${b}?per_page=100`)]);
+  return { branch, findings: compareBranchPolicy({ policy, branch: branchJson, rules }) };
+}
+
 // ---------------------------------------------------------------- workflow observations
 const hoursBetween = (a, b) => (Date.parse(b) - Date.parse(a)) / 3600e3;
 const tenth = (h) => Math.round(h * 10) / 10;
@@ -587,6 +613,28 @@ function retirement(last, pushes, { now, quietDays }) {
            retirement_evidence: quiet && window.length > 0 ? "met" : quiet ? "quiet-without-pushes" : "not-met" };
 }
 
+// ---------------------------------------------------------------- ranking journey
+// The findings of a seeded ranking journey (#759). `verdict` is undefined when
+// no journey was asked for, which adds nothing and is shown as "not run".
+// null, or a file that does not hold one consistent verdict, is `unknown`:
+// it is never read as a pass.
+export function rankingJourneyFindings(verdict, { servedRevision = null } = {}) {
+  if (verdict === undefined) return [];
+  const usable = verdict && typeof verdict.pass === "boolean" && Array.isArray(verdict.holds) && Array.isArray(verdict.route_verdicts) && verdict.route_verdicts.length > 0
+    && verdict.pass === (verdict.holds.length === 0) && verdict.identities?.observed && verdict.identities?.expected;
+  if (!usable) return [{ code: "ranking-journey-unread", severity: "unknown", message: "the ranking journey verdict is missing or not usable, so the published ranking was not checked" }];
+  const out = [];
+  if (!verdict.pass) {
+    const reasons = [...new Set(verdict.holds.map((h) => String(h?.reason)))].sort();
+    const release = verdict.holds.some((h) => h?.expected_response?.effect === "hold_release");
+    out.push({ code: "ranking-journey-held", severity: "attention", message: `${release ? "hold the release" : "hold publication"}: ${reasons.join(", ")} (docs/ops/semantic-release-hold.md)` });
+  }
+  const judged = verdict.identities.observed.release_revision ?? null;
+  if (!servedRevision || !judged) out.push({ code: "ranking-journey-unmatched", severity: "unknown", message: "the revision of the ranking journey cannot be compared with the one served" });
+  else if (judged !== servedRevision) out.push({ code: "ranking-journey-other-revision", severity: "attention", message: `the ranking journey read ${judged.slice(0, 12)}, production serves ${servedRevision.slice(0, 12)}` });
+  return out;
+}
+
 // ---------------------------------------------------------------- evidence
 // The rollback target is the newest verified ledger entry. It is only
 // "confirmed" if no deploy run after it went unread: a record that could
@@ -595,9 +643,9 @@ function retirement(last, pushes, { now, quietDays }) {
 // The verdict is `verified` only when the release production serves is itself
 // verified (#584); a confirmed rollback target never stands in for that.
 export function buildEvidence({ attestation = null, ledger = null, fetchReport = null, records = [], staticId = null, workerId = null,
-                                schedule = null, history = null, legacy = null, secondPublisher = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
+                                schedule = null, history = null, legacy = null, secondPublisher = null, branchPolicy = null, now = new Date().toISOString(), maxAgeHours = 2, maxSkewMinutes = 5,
                                 maxConsecutiveUnreachable = 3, maxConsecutiveUnverified = 2, displacementWindowMinutes = 30,
-                                staticPublisher = "worker", pagesFetchReport = null }) {
+                                staticPublisher = "worker", pagesFetchReport = null, rankingJourney = undefined }) {
   const findings = [];
   const add = (code, severity, message) => findings.push({ code, severity, message });
 
@@ -1048,7 +1096,17 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     }
   }
 
+  // The protection of main (#549). A difference from the recorded policy is
+  // `attention`; a setting that could not be read is `unknown`.
+  for (const f of branchPolicy?.findings ?? []) {
+    const detail = f.detail == null ? "" : ` (${typeof f.detail === "string" ? f.detail : JSON.stringify(f.detail)})`;
+    if (f.level === "attention") add("branch-policy-differs", "attention", `${branchPolicy.branch}: ${f.code}${detail}: the live settings differ from docs/branch-policy.json`);
+    else add("branch-policy-unread", "unknown", `${branchPolicy.branch}: ${f.code}${detail}: whether the settings match docs/branch-policy.json is not known`);
+  }
+
   if (legacy && !legacy.quiet) add("legacy-pages-building", "attention", `pages-build-deployment ran ${legacy.runs_last_30d} time(s) in 30 days, last ${legacy.last_run_at} (${legacy.last_conclusion})`);
+
+  findings.push(...rankingJourneyFindings(rankingJourney, { servedRevision: production.worker }));
 
   // `servedVerified` is a condition in its own right, not only a finding above.
   const verified = production.freshness === "fresh" && attestation.state === "match" && serving?.publisher === "github-actions" && servedVerified && staticVerified
@@ -1057,9 +1115,10 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
   return { schema: 1, generated_at: now, verdict, production, worker_identity: workerId, static_identity: staticId, publisher: serving,
            serving_version: servingVersion, static_publisher: staticPublisher, static_release: staticRelease, records: coverage, rollback, uncertain_uploads: uncertain, schedule, observations, smoke,
            second_publisher: secondPublisher ? { reads: (secondPublisher.reads ?? []).map((r) => ({ commit: r.commit, state: r.state, detail: r.detail ?? null, builds: (r.builds ?? []).length })), builds: publisherBuilds } : null,
+           branch_policy: branchPolicy,
            displacements: displaced.map(({ entry: e, o, other }) => ({ run_id: e.run_id ?? null, commit: e.commit, version_id: e.version_id ?? null, published_at: e.published_at,
              observed_at: o.at, observed_run_id: o.run_id, observed_state: o.state, observed_commit: other ?? null, offset_minutes: o.observation?.offset_minutes ?? null })),
-           legacy_pages: legacy, findings };
+           legacy_pages: legacy, ...(rankingJourney === undefined ? {} : { ranking_journey: rankingJourney }), findings };
 }
 
 // The version row: what the ledger has on record for the served commit. It is
@@ -1104,12 +1163,27 @@ function secondPublisherCell(p) {
     : unread.length ? "no build on the commits read" : "none");
   return parts.join("; ");
 }
+// The branch-policy row (#549): "matches" only when both reads worked and nothing differs.
+function branchPolicyCell(p) {
+  if (!p) return "not read";
+  if (!p.findings.length) return `\`${p.branch}\` matches the recorded policy`;
+  return p.findings.map((f) => `${f.level === "attention" ? "differs" : "unknown"}: ${f.code}`).join("; ");
+}
 function observationsCell(o) {
   if (!o) return "—";
   const good = o.last_good_observation_at
     ? `last good ${o.last_good_observation_at} (${o.last_good_state}, ${o.last_good_run_id == null ? "this attestation" : `run ${o.last_good_run_id}`})`
     : `no good observation${o.history ? ` in ${o.history.runs_read} earlier run(s) read` : " on record"}`;
   return `last attempt ${o.last_attempt_at ?? "—"} (${o.last_attempt_state ?? "none"}); ${good}${o.consecutive_unreachable ? `; ${o.consecutive_unreachable} unreachable in a row` : ""}`;
+}
+
+// The ranking journey row (#759). Always labelled synthetic: it is a seeded
+// check, never an observation of a reader's request.
+function rankingJourneyCell(e) {
+  if (!("ranking_journey" in e)) return "not run";
+  if (e.findings.some((f) => f.code === "ranking-journey-unread")) return "unread";
+  const v = e.ranking_journey;
+  return `${v.pass ? "passed" : `held (${v.holds.length} hold(s))`}, ${v.route_verdicts.length} route(s), synthetic, seeded clock ${v.seeded_clock?.now ?? "—"}`;
 }
 
 export function summaryMarkdown(e) {
@@ -1131,7 +1205,9 @@ export function summaryMarkdown(e) {
     `| Observations | ${observationsCell(e.observations)} |`,
     `| Smoke streak | ${e.smoke ? `${e.smoke.consecutive_unverified} published-unverified in a row (${e.smoke.records_read} record(s) read)` : "—"} |`,
     `| Second publisher | ${secondPublisherCell(e.second_publisher)} |`,
+    `| Branch policy | ${branchPolicyCell(e.branch_policy)} |`,
     `| Legacy GitHub Pages | ${e.legacy_pages ? (e.legacy_pages.quiet ? "quiet" : `building: ${e.legacy_pages.runs_last_30d} run(s) in 30 d, last ${e.legacy_pages.last_run_at}`) : "—"} |`,
+    `| Ranking journey | ${rankingJourneyCell(e)} |`,
     "", ...e.findings.map((f) => `- **${f.severity}** \`${f.code}\`: ${f.message}`), "",
   ].join("\n");
 }
@@ -1228,7 +1304,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const attestation = readJson(arg("--attestation"));
     const records = arg("--dir") && fs.existsSync(arg("--dir"))
       ? fs.readdirSync(arg("--dir")).filter((f) => f.endsWith(".json")).map((f) => readJson(path.join(arg("--dir"), f))).filter(Boolean) : [];
-    let staticId = null, workerId = null, schedule = null, history = null, legacy = null, secondPublisher = null;
+    let staticId = null, workerId = null, schedule = null, history = null, legacy = null, secondPublisher = null, branchPolicy = null;
     // --second-publisher (#548): read the check runs of the served commits and
     // of main's head for another publisher's builds. Needs --repo, and
     // `checks: read` where the token's permissions are listed.
@@ -1236,6 +1312,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!repo) { console.error("usage: release-evidence.mjs report … --second-publisher needs --repo <o/n>"); process.exit(2); }
       secondPublisher = await readSecondPublisher({ api: ghApi(), repo, ledger,
         commits: [attestation?.worker?.sha, attestation?.site?.sha, attestation?.main] });
+    }
+    // --branch-policy (#549): compare the protection of main with the policy.
+    if (process.argv.includes("--branch-policy")) {
+      if (!repo) { console.error("usage: release-evidence.mjs report … --branch-policy needs --repo <o/n>"); process.exit(2); }
+      branchPolicy = await readBranchPolicy({ api: ghApi(), repo, policy: readPolicy(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")) });
     }
     if (arg("--base")) {
       const probe = await probeServed({ base: arg("--base") });
@@ -1268,15 +1349,21 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       console.error("usage: release-evidence.mjs report … [--static-publisher worker|pages] [--pages-fetch-report <file>]"); process.exit(2);
     }
     const pagesFetchReport = readJson(arg("--pages-fetch-report"));
-    const ev = buildEvidence({ attestation, ledger, fetchReport, records, staticId, workerId, schedule, history, legacy, secondPublisher,
-                               maxAgeHours, maxSkewMinutes, staticPublisher, pagesFetchReport });
+    // --ranking-journey (#759): with no value it is a usage error, not a check that never runs.
+    const journeyArg = process.argv.includes("--ranking-journey") ? arg("--ranking-journey", "") : null;
+    if (journeyArg !== null && (!journeyArg || journeyArg.startsWith("--"))) {
+      console.error("usage: release-evidence.mjs report … [--ranking-journey <verdict.json>]"); process.exit(2);
+    }
+    const rankingJourney = journeyArg === null ? undefined : readJson(journeyArg);
+    const ev = buildEvidence({ attestation, ledger, fetchReport, records, staticId, workerId, schedule, history, legacy, secondPublisher, branchPolicy,
+                               maxAgeHours, maxSkewMinutes, staticPublisher, pagesFetchReport, rankingJourney });
     const md = summaryMarkdown(ev);
     console.log(md);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
     if (arg("--out")) fs.writeFileSync(arg("--out"), JSON.stringify(ev, null, 2) + "\n");
     // The warning names what keeps the verdict from `verified`: `info` findings do not.
     if (ev.verdict !== "verified") console.log(`::warning::release evidence is ${ev.verdict}: ${ev.findings.filter((f) => f.severity !== "info").map((f) => f.code).join(", ")}`);
-    const failing = ev.findings.filter((f) => failOn.includes(f.code) && f.severity !== "info");
+    const failing = ev.findings.filter((f) => (failOn.includes(f.code) || f.code.startsWith("ranking-journey-")) && f.severity !== "info");
     for (const f of failing) console.log(`::error::${f.code}: ${f.message}`);
     process.exit(failing.length ? 1 : 0);
   }

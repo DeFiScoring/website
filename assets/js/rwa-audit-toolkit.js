@@ -165,12 +165,15 @@
 
   // -------- UI ----------------------------------------------------------
   let lastStatus = "";
-  function setStatus(html, accent) {
+  // The message is announced (role="status"); the summary tables are not read out with it.
+  function setStatus(html, accent, summary) {
     const el = document.getElementById("audit-toolkit-status");
     if (!el) return;
     lastStatus = html;
     el.innerHTML = html;
     el.style.color = accent || "var(--defi-text-dim)";
+    const box = document.getElementById("audit-toolkit-summary");
+    if (box) box.innerHTML = summary || "";
   }
 
   async function generate(format) {
@@ -181,12 +184,23 @@
     setStatus("Generating report…");
     try {
       const snap = gatherSnapshot();
-      if (format === "pdf" || format === "all") generatePdf(snap);
-      if (format === "csv" || format === "all") generateCsv(snap);
-      if (format === "json" || format === "all") generateJson(snap);
+      // In the full report one format can fail (the PDF library is loaded from a
+      // CDN) without losing the others. A single format that fails is an error.
+      const writers = { pdf: generatePdf, csv: generateCsv, json: generateJson };
+      const done = [];
+      let failure = "";
+      (format === "all" ? ["pdf", "csv", "json"] : [format]).forEach((f) => {
+        try { writers[f](snap); done.push(f.toUpperCase()); }
+        catch (err) {
+          if (format !== "all") throw err;
+          console.warn("[audit-toolkit] " + f + " failed:", err);
+          failure += " " + f.toUpperCase() + " not downloaded: " + String(err && err.message || err).replace(/[<>&]/g, "");
+        }
+      });
+      if (!done.length) throw new Error(failure.trim());
       logEvent(snap);
-      const fileLabel = format === "all" ? "PDF + CSV + JSON" : format.toUpperCase();
-      setStatus("Downloaded " + fileLabel + ":" + Lib.toHtmlSummary(snap), snap.watermark ? "#f5b042" : "#2bd4a4");
+      setStatus("Downloaded " + done.join(" + ") + "." + (failure ? " ⚠️" + failure : ""),
+        snap.watermark || failure ? "#f5b042" : "#2bd4a4", Lib.toHtmlSummary(snap));
       return snap;
     } catch (err) {
       console.warn("[audit-toolkit] generate failed:", err);
@@ -222,7 +236,8 @@
           <button id="audit-btn-csv"  class="defi-btn defi-btn--ghost"   type="button" style="font-size:13px">CSV only</button>
           <button id="audit-btn-json" class="defi-btn defi-btn--ghost"   type="button" style="font-size:13px">JSON only</button>
         </div>
-        <div id="audit-toolkit-status" style="font-size:12px;color:var(--defi-text-dim);min-height:18px">${lastStatus || "Waiting for modules to report… export is enabled once they settle."}</div>
+        <div id="audit-toolkit-status" role="status" style="font-size:12px;color:var(--defi-text-dim);min-height:18px">${lastStatus || "Waiting for modules to report… export is enabled once they settle."}</div>
+        <div id="audit-toolkit-summary" style="font-size:12px;margin-top:10px"></div>
         <div style="margin-top:22px;padding-top:18px;border-top:1px solid rgba(148,163,184,.1);font-size:11px;color:var(--defi-text-dim);line-height:1.6;max-width:560px;margin-left:auto;margin-right:auto">
           Every export carries the schema version, each module's status, source, model and date, the composite and how many
           modules it includes, and the holdings with unpriced items listed and excluded from totals. With no wallet

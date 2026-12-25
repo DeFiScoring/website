@@ -10,13 +10,16 @@
  *              it applies the API's filter, sort and pagination to the fixture
  *              so the page code is the same in both modes. Every answer is
  *              marked demo, and the pages label it so.
- *   "live"     GET /api/v1/rankings/{cohort} (contract in #217, owned by
- *              #111/#110). Off until those ship: enable with
- *              window.DEFI_RESEARCH_LIVE = true. Nothing else changes.
+ *   "live"     the public read API, through research-live.js and
+ *              api-client.js, which are loaded only in this mode. Off by
+ *              default: enable with window.DEFI_RESEARCH_LIVE = true. The two
+ *              modes never mix: live mode reads no fixture.
  *
  * Answer shape (both modes):
  *   { ok: true, snapshot, rows, total, page, pages, cohorts, snapshots, demo }
  *   { ok: false, reason: "unavailable"|"not-found", message, lastGood? }
+ * A live answer can add notices (what this view cannot show) and unsupported
+ * (filters the source cannot apply).
  */
 (function (root) {
   "use strict";
@@ -106,43 +109,67 @@
       return { ok: false, reason: "unavailable", message: "The snapshot could not be loaded (" + e.message + ").",
         lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null };
     }
-    var all = (data.rows || []).filter(function (r) { return matches(r, q); });
-    var sorted = sortRows(all, SORTS.indexOf(q.sort) >= 0 ? q.sort : "rank");
-    var pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
-    var page = Math.min(Math.max(1, q.page || 1), pages);
-    return {
+    return Object.assign(pageOf(data.rows || [], q), {
       ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
-      rows: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-      total: sorted.length, unfiltered: (data.rows || []).length, page: page, pages: pages,
       latest: date === cohort.snapshots[0], snapshots: cohort.snapshots,
       requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
       cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
-    };
+    });
+  }
+
+  // One page of a complete snapshot, filtered and sorted. Both modes use it,
+  // and only on every row of the snapshot, never on one page of a longer list.
+  // asPublished: the rows already are in rank order, so rank keeps that order.
+  function pageOf(rows, q, asPublished) {
+    var sort = SORTS.indexOf(q.sort) >= 0 ? q.sort : "rank", kept = rows.filter(function (r) { return matches(r, q); });
+    var sorted = asPublished && sort === "rank" ? kept : sortRows(kept, sort);
+    var pages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+    var page = Math.min(Math.max(1, q.page || 1), pages);
+    return { rows: sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: sorted.length, unfiltered: rows.length, page: page, pages: pages };
   }
 
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }).sort(); }
 
   // ---- Live API ---------------------------------------------------------------
 
-  async function liveRankings(q) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    var p = new URLSearchParams();
-    ["as_of", "band", "status", "sort", "q"].forEach(function (k) { if (q[k]) p.set(k, q[k]); });
-    if (q.cls) p.set("class", q.cls);
-    if (q.page > 1) p.set("page", String(q.page));
-    try {
-      var j = await getJson(base + "/api/v1/rankings/" + encodeURIComponent(q.cohort) + "?" + p.toString());
-      return Object.assign({ ok: true, demo: !!(j.snapshot && j.snapshot.demo) }, j);
-    } catch (e) {
-      return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rankings service did not answer (" + e.message + ")." };
-    }
+  // research-live.js and the API client are fetched on the first live read, so
+  // the demo build does not carry them. If they do not load, the answer is
+  // "unavailable", never a fixture.
+  var liveP = null;
+  function script(src) {
+    return new Promise(function (resolve, reject) {
+      var el = document.createElement("script");
+      el.src = src; el.onload = resolve;
+      el.onerror = function () { el.remove(); reject(new Error(src.split("/").pop() + " did not load")); };
+      document.head.appendChild(el);
+    });
+  }
+  // The export builder, fetched on the first export so a page view does not
+  // carry it. Null when it does not load; the next press tries again.
+  function exporter() {
+    return (root.DefiResearchExport ? Promise.resolve() : script("/assets/js/research-export.js"))
+      .then(function () { return root.DefiResearchExport || null; }, function () { return null; });
+  }
+  function liveSource() {
+    if (!liveP) liveP = (async function () {
+      if (!root.DefiApi) await script("/assets/js/api-client.js");
+      if (!root.DefiResearchLive) await script("/assets/js/research-live.js");
+      return root.DefiResearchLive.create({ api: root.DefiApi.create({ mode: "live", base: root.DEFI_API_BASE || "" }), base: root.DEFI_API_BASE || "", toolkit: { page: pageOf } });
+    })().catch(function (e) { liveP = null; throw e; });
+    return liveP;
+  }
+  function fromLive(name) {
+    var args = [].slice.call(arguments, 1);
+    return liveSource().then(function (L) { return L[name].apply(L, args); }).catch(function (e) {
+      return { ok: false, reason: "unavailable", message: "The read API client could not be used (" + e.message + ")." };
+    });
   }
 
   // q: { cohort, as_of, cls, band, status, q, sort, page }
   function rankings(q) {
     q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
-    return live() ? liveRankings(q) : fixtureRankings(q).catch(function (e) {
+    return live() ? fromLive("rankings", q) : fixtureRankings(q).catch(function (e) {
       return { ok: false, reason: "unavailable", message: "The demo snapshot index could not be loaded (" + e.message + ")." };
     });
   }
@@ -196,26 +223,13 @@
       superseded_by: newer ? { snapshot_id: newer.snapshot_id, as_of: newer.as_of } : null };
   }
 
-  async function liveAsset(id, asOf) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    var q = asOf ? "?as_of=" + encodeURIComponent(asOf) : "";
-    try {
-      var parts = await Promise.all([
-        getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + q),
-        getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/timeline"),
-      ]);
-      return Object.assign({ ok: true, demo: false }, parts[0], { timeline: parts[1] });
-    } catch (e) {
-      return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The asset service did not answer (" + e.message + ")." };
-    }
-  }
-
-  function asset(id, asOf) { return live() ? liveAsset(id, asOf) : fixtureAsset(id, asOf); }
+  function asset(id, asOf) { return live() ? fromLive("asset", id, asOf) : fixtureAsset(id, asOf); }
 
   // Every asset that carries this ticker in the latest snapshot of each
   // cohort. A ticker is an attribute, never an identifier (#149): the page
   // lists the matches rather than choosing one.
   async function bySymbol(symbol) {
+    if (live()) return liveSource().then(function (L) { return L.bySymbol(symbol); });
     var sym = norm(symbol);
     var man = await manifest();
     var out = [];
@@ -294,7 +308,7 @@
         status: "ok", asset_id: a.asset.asset_id, name: a.asset.name, symbol: a.asset.symbol, classes: a.asset.classes,
         subject_type: a.asset.subject_type, peer_group: g ? { id: g.id, name: g.name } : null,
         rank: s.rank, rank_status: s.rank_status, rank_reason: s.rank_reason, cap_usd: s.cap_usd, cap_as_of: s.cap_as_of,
-        rating: s.rating, model_version: s.model_version, snapshot_as_of: s.as_of,
+        rating: s.rating, critical_condition: s.critical_condition, model_version: s.model_version, snapshot_as_of: s.as_of,
         evidence_observed_at: newest, evidence_age_days: newest ? ageDays(newest, s.as_of) : null,
         dimensions: (s.dimensions || []).map(function (d) {
           return { key: d.key, label: d.label, value: d.severity, unit: "severity 0–100", direction: "higher_is_more_risk", status: d.status, reason: d.reason || null };
@@ -327,37 +341,23 @@
       comparability: { comparable: checks.length > 0 && checks.every(function (c) { return c.ok; }), checks: checks } };
   }
 
-  async function liveCompare(ids, asOf) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    try {
-      var j = await getJson(base + "/api/v1/compare?ids=" + encodeURIComponent(ids.join(",")) + (asOf ? "&as_of=" + encodeURIComponent(asOf) : ""));
-      return Object.assign({ ok: true, demo: false }, j);
-    } catch (e) {
-      return { ok: false, reason: "unavailable", message: "The comparison service did not answer (" + e.message + ")." };
-    }
-  }
-  async function livePeers(id, asOf) {
-    var base = (root.DEFI_API_BASE || "").replace(/\/$/, "");
-    try {
-      return Object.assign({ ok: true }, await getJson(base + "/api/v1/assets/" + encodeURIComponent(id) + "/peers" + (asOf ? "?as_of=" + encodeURIComponent(asOf) : "")));
-    } catch (e) { return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." }; }
-  }
   function compare(ids, asOf) {
-    return (live() ? liveCompare(ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
+    return (live() ? fromLive("compare", ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
       return { ok: false, reason: "unavailable", message: "The comparison could not be loaded (" + e.message + ")." };
     });
   }
   function peers(id, asOf) {
-    return (live() ? livePeers(id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
+    return (live() ? fromLive("peers", id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
       return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." };
     });
   }
 
   // Licence register (#195 stand-in): which sources may be redistributed in an
-  // export. Live mode reads the API's register when #195 publishes one.
+  // export. The read API does not serve the register; its own export applies it.
   var licP = null;
   function licences() {
-    if (!licP) licP = getJson(live() ? (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/licences" : FIXTURES + "licences.json")
+    if (live()) return fromLive("licences");
+    if (!licP) licP = getJson(FIXTURES + "licences.json")
       .then(function (j) { return { ok: true, register: j }; })
       .catch(function (e) { licP = null; return { ok: false, reason: "unavailable", message: "The licence register could not be loaded (" + e.message + ")." }; });
     return licP;
@@ -365,34 +365,24 @@
 
   // ---- Methodology changelog and rating permalinks (#220) --------------------
   // changelog({ type }) → { ok, entries (newest first), types, demo }
-  //   live: GET /api/v1/methodology/changes?type=
   // rating(id, snapshotId) → { ok, asset, snapshot, superseded_by, corrections,
   //   changelog (entries for its model version or naming the asset), demo }
-  //   live: GET /api/v1/ratings/{snapshot_id}?asset_id= (provisional, #220)
   var CL_TYPES = ["model", "data-source", "coverage", "policy", "correction"];
   async function changelog(q) {
     q = q || {};
+    if (live()) return fromLive("changelog", q);
     try {
-      var j = live()
-        ? await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/methodology/changes" + (q.type ? "?type=" + encodeURIComponent(q.type) : ""))
-        : await getJson(FIXTURES + "changelog.json");
+      var j = await getJson(FIXTURES + "changelog.json");
       var all = (j.entries || []).slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; });
       var entries = q.type ? all.filter(function (e) { return e.type === q.type; }) : all;
-      return { ok: true, demo: !live(), entries: entries, total: all.length, types: CL_TYPES };
+      return { ok: true, demo: true, entries: entries, total: all.length, types: CL_TYPES };
     } catch (e) {
       return { ok: false, reason: "unavailable", message: "The changelog could not be loaded (" + e.message + ")." };
     }
   }
   async function rating(id, snapshotId) {
+    if (live()) return fromLive("rating", id, snapshotId);
     if (!ID_RE.test(id || "")) return { ok: false, reason: "not-found", message: id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier." };
-    if (live()) {
-      try {
-        return Object.assign({ ok: true, demo: false }, await getJson((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/ratings/" +
-          encodeURIComponent(snapshotId) + "?asset_id=" + encodeURIComponent(id)));
-      } catch (e) {
-        return { ok: false, reason: e.status === 404 ? "not-found" : "unavailable", message: "The rating service did not answer (" + e.message + ")." };
-      }
-    }
     var d;
     try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
     catch (e) {
@@ -441,5 +431,5 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, licences: licences, exporter: exporter, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

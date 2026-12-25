@@ -57,7 +57,7 @@ Detectors:
 - `embedded-instruction`: instruction-like text (codes: ignore-instructions, role-reassignment, system-prompt, chat-markup, tool-call, exfiltration, approval-claim, shell-directive), after NFKC folding. Blocked in a title or data value, flagged in an evidence quote.
 - `hidden-text`: invisible characters: soft hyphen, combining grapheme joiner, Arabic letter mark, fillers, zero-width, bidirectional-control, invisible-operator, variation-selector or tag characters.
 - `admission`: no admission, or one not in the `admitted` state.
-- `self-approval`: the reviewer is the submitter or the processor.
+- `self-approval`: the reviewer is the submitter or the processor. Ids are compared without case, width or surrounding spaces, and an unknown submitter is refused.
 - `superseded-digest`: the approval is for another digest than the record's.
 - `evidence-missing`, `evidence-digest`, `evidence-untrusted`, `quote-not-in-evidence`: the cited evidence is absent, does not hash to its digest, comes from an untrusted run, or does not contain the quote.
 - `revoked`, `dependency`: the record is revoked, or depends (transitively) on a revoked or absent record.
@@ -86,7 +86,7 @@ The harness runs the whole path with synthetic data:
 
 ## Limitations
 
-- The INT-027 publisher and INT-025/INT-026 admission are not on `main`. The release side is a test double, and admission state is a plain object with the fields INT-025 defines. When they land, the harness should bind to them.
+- This harness uses a test double for the INT-027 publisher and plain admission objects. The same path over the real admission, reviewer, publisher, bucket and client modules is in `test/intel-release-e2e.mjs` and `test/intel-channel-store.mjs`.
 - Instruction detection is pattern-based. It catches known shapes, also when they are folded or encoded, but not every possible phrasing or every look-alike character. That is why quoted evidence is always returned as untrusted, and why INT-052 context assembly must keep it quoted.
 - The `high_entropy` heuristic also blocks long base64 or hex strings that are not secrets. That fails safe; a reviewer can restate such evidence.
 - Not wired into CI. The `test/run.mjs` line is requested from session 03; until then the suite is a `deferred` entry in `test/manifest.json`.

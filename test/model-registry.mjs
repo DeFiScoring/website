@@ -12,6 +12,7 @@ import {
   RegistryError, LOOKUP_TO_REASON, ROLE_PATTERN, LIVE_LEGACY_FAMILIES,
 } from "../worker/lib/model-registry.js";
 import { LEGACY_PROTOCOL_MODEL } from "../worker/lib/legacy-additive.js";
+import { migrationsWithout } from "./lib/migrations-without.mjs";
 import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { SCORE_MODEL_VERSION, PILLAR_WEIGHTS, BANDS } from "../worker/lib/score.js";
 import { REFERENCE_BANDS, REASON_CODES } from "../worker/lib/asset-bands.js";
@@ -264,8 +265,8 @@ check("LEGACY_PROTOCOL_MODEL (legacy-additive.js) names a version registerLegacy
   ids.includes(`${LEGACY_PROTOCOL_MODEL.family_id}@${LEGACY_PROTOCOL_MODEL.version}`) &&
   (await resolveForEvaluation(db, { family_id: LEGACY_PROTOCOL_MODEL.family_id, class_label: "_protocol", subject_type: "protocol" })).version_id === `${LEGACY_PROTOCOL_MODEL.family_id}@${LEGACY_PROTOCOL_MODEL.version}`, LEGACY_PROTOCOL_MODEL);
 const pw = protocol.params.pillar_weights;
-const routerSrc = fs.readFileSync(path.join(root, "worker/index.js"), "utf8");
-check("worker/index.js states the registered protocol composite weights", routerSrc.includes(`S = ${pw.trust}*Trust + ${pw.liveness}*Liveness + ${pw.security}*Security`), pw);
+const scoreSrc = fs.readFileSync(path.join(root, "worker/handlers/protocol-score.js"), "utf8");
+check("worker/handlers/protocol-score.js states the registered protocol composite weights", scoreSrc.includes(`S = ${pw.trust}*Trust + ${pw.liveness}*Liveness + ${pw.security}*Security`), pw);
 
 // ── 8. version uniqueness and format ───────────────────────────────────────
 const db3 = new D1(path.join(root, "migrations"));
@@ -314,24 +315,22 @@ check("…nor draft → shadow without an approved review",
 check("the refused legacy change left the family with no active wallet version (abstain, not a silent switch)",
   (await resolveForEvaluation(db3, { family_id: "wallet-credit", class_label: "_wallet", subject_type: "wallet" })).status === "no_active_version");
 {
-  // Same probe against the proposed schema guard (test/fixtures/models/proposed-transition-guards.sql), raw SQL.
-  const sql = fs.readFileSync(path.join(root, "test/fixtures/models/proposed-transition-guards.sql"), "utf8");
+  // Same probe against the schema guard (migration 0046), raw SQL.
   let before = null, after = null;
   const raw = (d) => { try { d.db.prepare("INSERT INTO model_transitions (version_id,from_state,to_state,actor_role,reason,at) VALUES (?,?,?,?,?,?)").run(w27.version_id, "draft", "active", "migration", "raw bypass", T0); return "accepted"; } catch (e) { return e.message; } };
-  const d4 = new D1(path.join(root, "migrations"));
+  const d4 = new D1(migrationsWithout(root, "0046_model_transition_guards.sql"));
   await registerLegacyModels(d4, T0);
   await registerVersion(d4, { family_id: "wallet-credit", version: "2027.01", class_label: "_wallet", subject_types: ["wallet"], params: { ...wallet.params, source: "fixture change" }, author_role: "maintainer" }, T0);
   d4.db.exec(`INSERT INTO model_transitions (version_id,from_state,to_state,actor_role,reason,at) VALUES ('wallet-credit@2026.11','active','retired','model_owner','probe','${T0}'); UPDATE model_versions SET state='retired' WHERE version_id='wallet-credit@2026.11';`);
   before = raw(d4);
   const d5 = new D1(path.join(root, "migrations"));
-  d5.db.exec(sql);
   await registerLegacyModels(d5, T0);
-  check("proposed schema guard: the first legacy registration still goes draft → active", (await resolveForEvaluation(d5, { family_id: "wallet-credit", class_label: "_wallet", subject_type: "wallet" })).status === "found");
+  check("schema guard (0046): the first legacy registration still goes draft → active", (await resolveForEvaluation(d5, { family_id: "wallet-credit", class_label: "_wallet", subject_type: "wallet" })).status === "found");
   await registerVersion(d5, { family_id: "wallet-credit", version: "2027.01", class_label: "_wallet", subject_types: ["wallet"], params: { ...wallet.params, source: "fixture change" }, author_role: "maintainer" }, T0);
   d5.db.exec(`INSERT INTO model_transitions (version_id,from_state,to_state,actor_role,reason,at) VALUES ('wallet-credit@2026.11','active','retired','model_owner','probe','${T0}'); UPDATE model_versions SET state='retired' WHERE version_id='wallet-credit@2026.11';`);
   after = raw(d5);
-  check("on main's schema a raw legacy draft → active is accepted (the gap the proposed migration closes)", before === "accepted", before);
-  check("with the proposed migration the same raw insert is refused by the database", /not an allowed transition/.test(after || ""), after);
+  check("without 0046 a raw legacy draft → active is accepted (the gap it closes)", before === "accepted", before);
+  check("with 0046 the same raw insert is refused by the database", /not an allowed transition/.test(after || ""), after);
 }
 
 // ── 11. GET /api/v1/models handler (module only; V1_ROUTES entry requested from S03) ──

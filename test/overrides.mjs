@@ -3,6 +3,7 @@
  * Standalone: `node test/overrides.mjs`.
  */
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
@@ -103,7 +104,7 @@ const raw = (cols, d = db) => { try { d.db.prepare(`INSERT INTO risk_overrides (
   VALUES (@override_id,@subject_type,@subject_id,@kind,@dimension_key,@min_severity,@reason_code,@reason_text,@evidence_refs_json,@actor_role,@approval_ref,@starts_at,@expires_at,@review_by,@created_at)`).run(
   { override_id: "ovr_raw", subject_type: "asset", subject_id: "x", kind: "withhold", dimension_key: null, min_severity: null, reason_code: "material_incident", reason_text: "r",
     evidence_refs_json: '["e"]', actor_role: "a", approval_ref: "p", starts_at: T(0), expires_at: T(1), review_by: T(0), created_at: T(0), ...cols }); return null; } catch (e) { return e.message; } };
-check("the schema refuses a missing expiry", /NOT NULL/.test(raw({ expires_at: null }) || ""));
+check("the schema refuses a missing expiry", /NOT NULL|override_dates_invalid/.test(raw({ expires_at: null }) || ""));
 check("the schema refuses an empty evidence list", /CHECK/.test(raw({ evidence_refs_json: "[]" }) || ""));
 check("the schema refuses an unknown reason code", /CHECK/.test(raw({ override_id: "ovr_raw_rc", reason_code: "made_up" }) || ""));
 check("the schema refuses a blank reason", /CHECK/.test(raw({ reason_text: "  " }) || ""));
@@ -135,6 +136,9 @@ check("#184 A1: nothing was written by the refused creates", db.db.prepare("SELE
 // never apply (fail closed), and the console names why.
 const RAW_DATES = [["never", { expires_at: "never" }], ["empty", { expires_at: "" }], ["start", { starts_at: "unknown" }], ["review", { review_by: "n/a" }]];
 const dR = new D1(path.join(root, "migrations")); // its own database, so the console and history checks below see only the cohort's overrides
+// Migration 0048 refuses these rows. The library must still fail closed on rows
+// from before it, so its date trigger is dropped in this database only.
+dR.db.exec("DROP TRIGGER risk_overrides_dates_parse");
 const stored = [];
 for (const [tag, over] of RAW_DATES) {
   const id = `ovr_rawdate_${tag}`;
@@ -142,7 +146,7 @@ for (const [tag, over] of RAW_DATES) {
   stored.push(msg === null);
   dR.db.prepare("INSERT INTO risk_override_audit (override_id, record_hash, actor_role, at) VALUES (?,?,?,?)").run(id, "c".repeat(64), "risk_reviewer", T(0));
 }
-check("#184 A1: the 0034 schema stores rows with expires_at 'never' or '', or an unparseable start or review-by (documented gap; S03 trigger requested)", stored.every(Boolean), stored);
+check("#184 A1: the 0034 schema stores rows with expires_at 'never' or '', or an unparseable start or review-by (the gap migration 0048 closes)", stored.every(Boolean), stored);
 const atTimes = [T(0, 12), T(1, 12), T(20), "2099-01-01T00:00:00Z"];
 const inForce = [];
 for (const t of atTimes) inForce.push((await activeOverrides(dR, SUBJECTS[24], t)).length);
@@ -159,16 +163,14 @@ check("#184 A1: the evaluation instant may be epoch ms or a Date, read the same 
     return overrideState(row, at) === want && overrideState(row, Date.parse(at)) === want && overrideState(row, new Date(at)) === want; }));
 check("#184 A1: a row with readable dates is still in force (control)", !overrideDatesInvalid({ starts_at: T(0), expires_at: T(1), review_by: T(0) }) &&
   overrideDatesInvalid({ starts_at: T(0), expires_at: "never", review_by: T(0) }) && overrideDatesInvalid({ starts_at: T(0), expires_at: "", review_by: T(0) }));
-// The proposed D1 trigger (S03 migration request on #200), run here against a copy of the schema.
-const PROPOSED_TRIGGER = fs.readFileSync(path.join(root, "test/fixtures/overrides/proposed-override-dates-trigger.sql"), "utf8");
+// The same rule in the schema (migration 0048).
 const dT = new D1(path.join(root, "migrations"));
-dT.db.exec(PROPOSED_TRIGGER);
 const rawT = (cols) => { try { dT.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at)
   VALUES (@override_id,'asset','x','withhold','material_incident','r','["e"]','a','p',@starts_at,@expires_at,@review_by,@created_at)`).run({ override_id: "ovr_t", starts_at: T(0), expires_at: T(1), review_by: T(0), created_at: T(0), ...cols }); return null; } catch (e) { return e.message; } };
-check("#184 A1: with the proposed trigger the schema refuses expires_at 'never' and '', and an unparseable start or review-by",
+check("#184 A1: with migration 0048 the schema refuses expires_at 'never' and '', and an unparseable start or review-by",
   ["never", ""].every((v) => /override_dates_invalid/.test(rawT({ override_id: `ovr_t_${v || "empty"}`, expires_at: v }) || "")) &&
   /override_dates_invalid/.test(rawT({ override_id: "ovr_t_s", starts_at: "x" }) || "") && /override_dates_invalid/.test(rawT({ override_id: "ovr_t_r", review_by: "x" }) || ""));
-check("#184 A1: with the proposed trigger a well-formed row is still stored", rawT({ override_id: "ovr_t_ok" }) === null);
+check("#184 A1: with migration 0048 a well-formed row is still stored", rawT({ override_id: "ovr_t_ok" }) === null);
 
 // ── fail closed: no audit row → not applied ────────────────────────────────
 const failing = new Proxy(db, { get(t, k) {
@@ -289,7 +291,8 @@ const re1 = await rerun(1);
 check("S05-N42: re-running the day-1 cutoff after the withhold expired still applies it (it was in force then) and yields the original snapshot",
   re1.snapshot_id === s1.snapshot.snapshot_id && re1.created === false, re1);
 const revErr = await err(() => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin", subjects: SUBJECTS,
-  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)" }));
+  as_of: T(3, 12), published_at: T(5, 2), evaluators: EVAL, contextFor, revision_of: s3.snapshot.snapshot_id, revision_reason: "no input changed (synthetic)",
+  revision: { revision_kind: "data_correction", actor_role: "data_steward" } }));
 check("S05-N43: a revision whose content equals the original is refused, and the original is not marked superseded",
   revErr?.code === "revision_without_change" && !(await getSnapshot(db, s3.snapshot.snapshot_id)).snapshot.superseded, { code: revErr?.code, msg: revErr?.message });
 const s4 = await publish(4);
@@ -365,11 +368,11 @@ check("#184: the review-queue adapter yields one request per expiring or expired
   !rq.some((x) => x.links.override_id === cap.override_id) && !rq.some((x) => x.subject_id === SUBJECTS[7].subject_id), rq.map((x) => [x.subject_id, x.reason]));
 
 // ── #525: critical conditions on reviewed overrides ────────────────────────
-const PROPOSED = fs.readFileSync(path.join(root, "test/fixtures/overrides/proposed-override-conditions.sql"), "utf8");
-const withConditions = () => { const d = new D1(path.join(root, "migrations")); d.db.exec(PROPOSED); return d; };
-const sqlCodes = PROPOSED.match(/condition_code IN \(([^)]*)\)/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1));
-check("#525: the proposed column's code list equals the library vocabulary", JSON.stringify(sqlCodes) === JSON.stringify([...CONDITION_CODES]), sqlCodes);
-const sqlTypes = PROPOSED.match(/condition_evidence_type IN \(([^)]*)\)/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1)).sort();
+const PROPOSED = fs.readFileSync(path.join(root, "migrations/0048_override_conditions.sql"), "utf8");
+const withConditions = () => new D1(path.join(root, "migrations"));
+const sqlCodes = PROPOSED.match(/condition_code NOT IN \(([^)]*)\)/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1));
+check("#525: migration 0048's code list equals the library vocabulary", JSON.stringify(sqlCodes) === JSON.stringify([...CONDITION_CODES]), sqlCodes);
+const sqlTypes = PROPOSED.match(/condition_evidence_type NOT IN \(([^)]*)\)/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1)).sort();
 const libTypes = [...new Set(CRITICAL_CONDITIONS.flatMap((c) => c.confirming_evidence))].sort();
 check("#525: every confirming evidence type is a #194 type, the schema allows exactly those, and none is a computation or vendor feed",
   libTypes.every((t) => TYPE_NAMES.includes(t)) && JSON.stringify(sqlTypes) === JSON.stringify(libTypes) && !libTypes.some((t) => ["derived", "market_feed", "protocol_aggregate"].includes(t)), { libTypes, sqlTypes });
@@ -384,18 +387,22 @@ check("#525: a code outside the vocabulary cannot be stored (library)", override
 check("#525: an evidence type that cannot confirm the condition is refused", overrideProblems(base(cond({ condition_evidence_type: "derived" })), { max_seconds: MAX }).includes("condition_evidence_type_cannot_confirm"));
 check("#525: the confirming evidence must be one of the override's cited references", overrideProblems(base(cond({ condition_evidence_ref: "evidence:other" })), { max_seconds: MAX }).includes("condition_evidence_ref_not_cited"));
 
-// Without the proposed columns a condition is refused, never silently dropped.
-const noCol = await err(() => createOverride(db, base({ ...SUBJECTS[20], ...cond() }), { max_seconds: MAX, at: T(0) }));
-check("#525: on today's schema a condition is refused (condition_storage_unavailable) and nothing is written",
-  noCol?.code === "condition_storage_unavailable" && !(await db.prepare("SELECT 1 FROM risk_overrides WHERE subject_id = ?").bind(SUBJECTS[20].subject_id).first()), noCol?.message);
+// Before migration 0048 a condition is refused, never silently dropped.
+const before48 = fs.mkdtempSync(path.join(os.tmpdir(), "overrides-before-0048-"));
+for (const f of fs.readdirSync(path.join(root, "migrations")).filter((f) => f !== "0048_override_conditions.sql")) fs.copyFileSync(path.join(root, "migrations", f), path.join(before48, f));
+const oldDb = new D1(before48);
+fs.rmSync(before48, { recursive: true });
+const noCol = await err(() => createOverride(oldDb, base({ ...SUBJECTS[20], ...cond() }), { max_seconds: MAX, at: T(0), evidence: async () => [] }));
+check("#525: before migration 0048 a condition is refused (condition_storage_unavailable) and nothing is written",
+  noCol?.code === "condition_storage_unavailable" && !(await oldDb.prepare("SELECT 1 FROM risk_overrides WHERE subject_id = ?").bind(SUBJECTS[20].subject_id).first()), noCol?.message);
 
 const dA = withConditions(), dB = withConditions();
 await setupModel(dA); await setupModel(dB);
 const rawC = (d, cols) => { try { d.db.prepare(`INSERT INTO risk_overrides (override_id, subject_type, subject_id, kind, reason_code, reason_text, evidence_refs_json, actor_role, approval_ref, starts_at, expires_at, review_by, created_at, condition_code, condition_evidence_type, condition_evidence_ref, conditions_version)
   VALUES (@override_id,'asset','x','withhold','material_incident','r',@refs,'a','p',@s,@e,@s,@s,@condition_code,@condition_evidence_type,@condition_evidence_ref,@conditions_version)`).run(
   { override_id: "ovr_rawc", refs: '["e1"]', s: T(0), e: T(1), condition_code: "insolvency", condition_evidence_type: "issuer_disclosure", condition_evidence_ref: "e1", conditions_version: CONDITIONS_VERSION, ...cols }); return null; } catch (e) { return e.message; } };
-check("#525: the schema refuses a code outside the vocabulary", /CHECK/.test(rawC(dA, { condition_code: "rug_pull" }) || ""));
-check("#525: the schema refuses an evidence type outside the confirming list", /CHECK/.test(rawC(dA, { condition_evidence_type: "derived" }) || ""));
+check("#525: the schema refuses a code outside the vocabulary", /outside the vocabulary/.test(rawC(dA, { condition_code: "rug_pull" }) || ""));
+check("#525: the schema refuses an evidence type outside the confirming list", /outside the vocabulary/.test(rawC(dA, { condition_evidence_type: "derived" }) || ""));
 check("#525: the schema refuses a condition whose evidence reference is not cited, or a partial condition",
   /condition needs/.test(rawC(dA, { condition_evidence_ref: "e2" }) || "") && /condition needs/.test(rawC(dA, { conditions_version: null }) || ""));
 check("#525: the schema accepts a complete condition", rawC(dA, { override_id: "ovr_rawc_ok" }) === null);

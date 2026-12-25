@@ -29,6 +29,7 @@ const P = JSON.parse(raw);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const sb = { window: {} };
 vm.createContext(sb);
+vm.runInContext(readFileSync(path.join(ROOT, "assets/js/data-table.js"), "utf8"), sb); // the page loads it first (#535)
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/reviewer-incident.js"), "utf8"), sb);
 const V = sb.window.DefiReviewerIncident;
 const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/&(?:#39|amp|quot);/g, (entity) => ({ "&#39;": "'", "&amp;": "&", "&quot;": '"' })[entity]).replace(/\s+/g, " ").trim();
@@ -82,7 +83,7 @@ const eh = V.form(open, { code: "", reason: "kept text" }, { code: "Choose a dis
 ok("form errors: summary with links to the fields, fields marked, entries kept", /id="ri-errsum"/.test(eh) && eh.includes('href="#ri-codes"') && eh.includes('href="#ri-reason"') &&
   /id="ri-codes"[^>]*aria-invalid="true"/.test(eh) && /aria-describedby="ri-reason-err"/.test(eh) && eh.includes(">kept text</textarea>"));
 
-ok("header: subject links to its public asset page, status and version", /href="\/research\/asset\/\?id=ast_stab1"/.test(V.header(inc)) && /Dispositioned \(version 3\)/.test(text(V.header(inc))));
+ok("header: subject links to its public asset page at the date the incident opened (#536), status and version", /href="\/research\/asset\/\?id=ast_stab1&amp;as_of=2026-12-10"/.test(V.header(inc)) && /Dispositioned \(version 3\)/.test(text(V.header(inc))));
 const x = clone(inc); x.attribution.method = "<img src=x onerror=1>"; x.subject = '"><script>1</script>';
 ok("escaping: method and subject", !V.attribution(x.attribution).includes("<img") && !V.header(x).includes("<script") && V.header(x).includes("&lt;script&gt;"));
 

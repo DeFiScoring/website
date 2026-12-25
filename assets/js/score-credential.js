@@ -100,7 +100,10 @@
    * hatched when estimated. "72% live data" never told anyone WHICH part of
    * their score was a guess; this does, and names it underneath.
    */
+  // No pillars means no answer (a refusal or an outage), not "0 of 0 read" or
+  // "0 / 100" (#1043, #138): both blocks stay empty and the headline says why.
   function coverageHtml(factors, coverage, scored) {
+    if (!factors.length) return "";
     var segs = factors.map(function (f) {
       var src = B.sourceFor(f.real, f.value != null);
       return '<span class="defi-cov__seg' + (src.key === "observed" ? " is-live" : "") +
@@ -141,6 +144,7 @@
   }
 
   function contributionHtml(factors) {
+    if (!factors.length) return "";
     var max = factors.reduce(function (m, f) { return Math.max(m, f.weight || 0); }, 1);
     var total = factors.reduce(function (s, f) { return s + contribution(f); }, 0);
     var rows = factors.map(function (f) {

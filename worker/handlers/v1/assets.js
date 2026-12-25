@@ -5,7 +5,7 @@
 // handleV1Directory(request, env, opts) answers:
 //   GET /api/v1/assets                 catalogue list (filters, cursor, as_of)
 //   GET /api/v1/assets/{id}            one subject; tombstones are 200, never 404
-//   GET /api/v1/resolve                ?chain=&address= | ?provider=&provider_id= | ?ticker=
+//   GET /api/v1/resolve                ?chain=&address= | ?provider=&provider_id= | ?ticker= | ?name= | ?address=
 //   GET /api/v1/excluded               excluded and unranked queue with reasons
 //   GET /api/v1/entities/{id}          issuer / custodian and its linked assets
 //   GET /api/v1/registry/changes       public change feed (?since=, cursor)
@@ -18,10 +18,10 @@
 // coordinated follow-up through #200.
 // ----------------------------------------------------------------------------
 
-import { parseId, isCanonicalId, canonicalPath, PARSE_STATUS } from '../../lib/ids.js';
+import { parseId, isCanonicalId, canonicalPath, normalizeDeployment, PARSE_STATUS } from '../../lib/ids.js';
 import { registryAvailable, relationshipsAsOf, _internals as R } from '../../lib/registry.js';
-import { resolveAsset, resolveContract, resolveTicker, publishedDeployments } from '../../lib/registry-lifecycle.js';
-import { labelsAsOf, facetsAsOf, classify } from '../../lib/classification.js';
+import { resolveAsset, resolveContract, resolveTicker, publishedDeployments, assetStatusFrom } from '../../lib/registry-lifecycle.js';
+import { labelsAsOf, facetsAsOf, classify, METHODOLOGY_URL as CLASSIFICATION_URL } from '../../lib/classification.js';
 import { decisionAt, decisionsAt, inclusionQueue, POLICY_V1, POLICY_URL } from '../../lib/inclusion.js';
 import { subjectMarker, POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 import {
@@ -35,6 +35,8 @@ const PREFIX = '/api/v1';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const SUBJECT_TYPE = { fungible: 'asset', nft_collection: 'nft_collection' };
+// Subject type of a canonical id, by its kind (#156). An id of another kind keeps its own name.
+const KIND_SUBJECT = { collection: 'nft_collection' };
 // Inclusion decision → item status.
 const DECISION_STATUS = { included: 'active', unranked: 'unranked', excluded: 'excluded', pending: 'pending' };
 
@@ -142,18 +144,20 @@ function withhold(ctx, item) {
 // the catalogue (see docs/data-contracts/read-api-v1.md, measured cost).
 async function prefetch(ctx) {
   const b = R.asOfBinds(ctx.asOf, ctx.knownAt);
-  const [names, labels, deps, decisions] = await Promise.all([
+  const [names, labels, deps, events, decisions] = await Promise.all([
     all(ctx.db, `SELECT * FROM registry_names WHERE state <> 'disputed' AND ${R.AS_OF_SQL} ORDER BY subject_id, recorded_at DESC, id DESC`, ...b),
     all(ctx.db, `SELECT * FROM registry_labels WHERE ${R.AS_OF_SQL} ORDER BY subject_id, id`, ...b),
     all(ctx.db, `SELECT * FROM registry_deployments WHERE provisional = 0 AND status <> 'withdrawn' AND ${R.AS_OF_SQL}
       ORDER BY asset_id, valid_from, id`, ...b),
+    all(ctx.db, `SELECT row_ref, after_json, evidence_locator FROM registry_events
+      WHERE table_name = 'registry_assets' AND recorded_at <= ? ORDER BY id`, ctx.knownAt),
     decisionsAt(ctx.db, ctx.asOf),
   ]);
   const group = (rows, key) => { const m = new Map(); for (const r of rows) { const k = r[key]; if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
-  return { names: group(names, 'subject_id'), labels: group(labels, 'subject_id'), deps: group(deps, 'asset_id'), decisions };
+  return { names: group(names, 'subject_id'), labels: group(labels, 'subject_id'), deps: group(deps, 'asset_id'), events: group(events, 'row_ref'), decisions };
 }
 
-async function summarize(ctx, asset, { detail = false, pre = null } = {}) {
+async function summarize(ctx, asset, { detail = false, pre = null, lifecycle } = {}) {
   const subject = { subject_type: SUBJECT_TYPE[asset.asset_kind], subject_id: asset.id };
   let names, labels, deps, decision;
   if (pre) {
@@ -162,6 +166,9 @@ async function summarize(ctx, asset, { detail = false, pre = null } = {}) {
     names = { ticker: pick('ticker'), display_name: pick('display_name'), legal_name: pick('legal_name') };
     labels = { classification: classify(pre.labels.get(asset.id) || []) };
     deps = pre.deps.get(asset.id) || [];
+    // The lifecycle state that held at as_of, as known at known_at. The row's
+    // own status column is the current one, so it is never read here.
+    lifecycle = assetStatusFrom(pre.events.get(asset.id) || [], asset, ctx.asOf).status;
     decision = pre.decisions.get(`${subject.subject_type}|${subject.subject_id}`) || null;
   } else {
     [names, labels, deps, decision] = await Promise.all([
@@ -170,7 +177,6 @@ async function summarize(ctx, asset, { detail = false, pre = null } = {}) {
     ]);
   }
   const cls = labels.classification || classify([]);
-  const lifecycle = asset.status;
   const status = lifecycle === 'delisted' ? 'delisted' : decision ? DECISION_STATUS[decision.decision] : 'pending';
   const ticker = nullable(names.ticker?.value ?? null, 'not-recorded');
   const display = nullable(names.display_name?.value ?? null, 'not-recorded');
@@ -205,12 +211,13 @@ async function summarize(ctx, asset, { detail = false, pre = null } = {}) {
     item.issuer = issuer ? { id: issuer.to_id, canonical_path: canonicalPath(issuer.to_id, { api: true }) } : null;
     if (!issuer) item.null_reasons.issuer = 'not-recorded';
     item.control_facets = facets.facets;
+    item.classification_url = CLASSIFICATION_URL; // #151: what the classes and facets mean
     item.relationships = rels.relationships.map((r) => ({
       kind: r.kind, from: r.from_id, to: r.to_id, ratio: r.ratio ?? null, valid_from: iso(r.valid_from), valid_to: iso(r.valid_to),
     }));
     // Corrections (#158): none | correction-open | disputed, and the policy link.
     try {
-      item.corrections = { marker: await subjectMarker(ctx.db, asset.id), policy_url: CORRECTIONS_POLICY_URL,
+      item.corrections = { marker: await subjectMarker(ctx.db, asset.id, T(ctx)), policy_url: CORRECTIONS_POLICY_URL,
         log: `${canonicalPath(asset.id, { api: true })}/corrections` };
     } catch {
       item.corrections = null; // tables absent on an older schema
@@ -308,7 +315,7 @@ async function getAsset(ctx, raw) {
       provenance: [],
     };
   } else {
-    data = await summarize(ctx, r.asset, { detail: true });
+    data = await summarize(ctx, r.asset, { detail: true, lifecycle: r.lifecycle });
     if (r.status === 'resolved-historical') data.resolution = 'resolved-historical';
   }
   const body = envelope({
@@ -316,6 +323,50 @@ async function getAsset(ctx, raw) {
     now: ctx.now, policyVersion: POLICY_V1.version, self: ctx.self,
   });
   return respond(body, { explicitAsOf: ctx.explicitAsOf, request: ctx.request });
+}
+
+// Kinds with a by-id read under /api/v1. A protocol has none, so its candidate
+// carries canonical_path null and not a link that would answer 404.
+const READABLE = new Set(['asset', 'collection', 'entity']);
+const MAX_CANDIDATES = 50;
+
+/**
+ * Subjects of any kind (asset, collection, entity, protocol) that carried this
+ * exact name at as_of: display or legal name, ignoring ASCII case. A name is
+ * not an identifier, so several matches are ambiguous and none is preferred.
+ */
+async function resolveName(ctx, name) {
+  const rows = await all(ctx.db, `SELECT DISTINCT subject_id FROM registry_names
+    WHERE name_kind IN ('display_name', 'legal_name') AND value = ? COLLATE NOCASE AND state <> 'disputed' AND ${R.AS_OF_SQL}
+    ORDER BY subject_id LIMIT ?`, name.trim(), ...R.asOfBinds(ctx.asOf, ctx.knownAt), MAX_CANDIDATES);
+  return pickOne(rows.map((x) => x.subject_id));
+}
+
+function pickOne(ids) {
+  return { status: ids.length === 0 ? 'not-found' : ids.length > 1 ? 'ambiguous' : 'resolved', id: ids.length === 1 ? ids[0] : null, candidates: ids };
+}
+
+/**
+ * An EVM address with no chain. The same address can be a different contract on
+ * every chain, so each match names its chain and two assets are ambiguous.
+ * Each match then follows the same rules as a chain+address read.
+ */
+async function resolveBareAddress(ctx, address, standard) {
+  const n = normalizeDeployment({ chainNamespace: 'eip155', chainReference: '1', assetNamespace: standard, assetReference: address });
+  if (n.status !== PARSE_STATUS.valid || standard === 'slip44') return { invalid: true };
+  const rows = await all(ctx.db, `SELECT chain_reference FROM registry_deployments
+    WHERE chain_namespace = 'eip155' AND asset_namespace = ? AND asset_reference = ? AND recorded_at <= ? ORDER BY natural_key LIMIT ?`,
+  n.parts.assetNamespace, n.parts.assetReference, ctx.knownAt, MAX_CANDIDATES);
+  const hits = (await Promise.all(rows.map(async (d) => ({
+    chain: `eip155:${d.chain_reference}`,
+    r: await resolveContract(ctx.db, { ...n.parts, chainReference: d.chain_reference }, T(ctx)),
+  })))).filter((h) => ['resolved', 'resolved-historical', 'tombstoned'].includes(h.r.status));
+  const ids = [...new Set(hits.map((h) => h.r.assetId))].sort();
+  const extra = new Map(ids.map((id) => [id, { matches: hits.filter((h) => h.r.assetId === id).map((h) => ({ chain: h.chain, resolution: h.r.status })) }]));
+  if (ids.length !== 1) return { ...pickOne(ids), extra };
+  // One asset: a deployment still in force answers before a retired one.
+  const best = ['resolved', 'resolved-historical', 'tombstoned'].map((s) => hits.find((h) => h.r.status === s)).find(Boolean);
+  return { ...best.r, id: ids[0], candidates: ids, extra };
 }
 
 async function resolve(ctx) {
@@ -341,12 +392,21 @@ async function resolve(ctx) {
     r = await resolveTicker(ctx.db, q.get('ticker'), T(ctx));
     // A ticker never yields one guess when several match.
     if (r.status === 'ambiguous') r.id = null;
+  } else if (q.get('name')) {
+    by = 'name';
+    r = await resolveName(ctx, q.get('name'));
+  } else if (q.get('address')) {
+    by = 'address';
+    r = await resolveBareAddress(ctx, q.get('address'), q.get('standard') || 'erc20');
+    if (r.invalid) return ctx.fail('invalid_parameter', 'address is not valid for this standard; give chain+address');
   } else {
-    return ctx.fail('invalid_parameter', 'give chain+address, provider+provider_id, or ticker');
+    return ctx.fail('invalid_parameter', 'give chain+address, address, provider+provider_id, ticker or name');
   }
   const data = {
     by, resolution: r.status, subject_id: r.status === 'ambiguous' ? null : (r.id ?? null),
-    candidates: (r.candidates || []).map((id) => ({ id, canonical_path: canonicalPath(id, { api: true }) })),
+    candidates: (r.candidates || []).map((id) => ({
+      id, canonical_path: READABLE.has(parseId(id).kind) ? canonicalPath(id, { api: true }) : null, ...(r.extra?.get(id) || {}),
+    })),
     tombstone: r.tombstone ? { reason: r.tombstone.reason, effective_at: iso(r.tombstone.effective_at), successor: r.tombstone.successor ?? null } : null,
   };
   const body = envelope({ data, status: 'populated', asOf: ctx.asOf, knownAt: ctx.knownAt, now: ctx.now, self: ctx.self });
@@ -394,6 +454,12 @@ async function getEntity(ctx, raw) {
   return respond(body, { explicitAsOf: ctx.explicitAsOf, request: ctx.request });
 }
 
+/** { subject_type, subject_id } of a canonical registry id, or null when it is not one. */
+function subjectOfId(id) {
+  const p = parseId(id);
+  return p.status === PARSE_STATUS.valid ? { subject_type: KIND_SUBJECT[p.kind] ?? p.kind, subject_id: p.id } : null;
+}
+
 async function changes(ctx) {
   const q = ctx.url.searchParams;
   const lim = limitOf(ctx);
@@ -414,7 +480,7 @@ async function changes(ctx) {
   const data = page.map((e) => {
     const after = e.after_json ? JSON.parse(e.after_json) : {};
     return {
-      seq: e.id, op: e.op, subject_id: e.subject_id, reason: e.reason,
+      seq: e.id, op: e.op, subject: subjectOfId(e.subject_id), subject_id: e.subject_id, reason: e.reason,
       effective_at: iso(after.effective_at ?? after.valid_from ?? e.observed_at), recorded_at: iso(e.recorded_at),
       evidence_locator: e.evidence_locator,
     };
