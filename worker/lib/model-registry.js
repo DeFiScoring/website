@@ -23,7 +23,7 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { bandTableProblems, aggregationProblems } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
 import { governanceCutover } from './model-monitoring.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
@@ -458,5 +458,9 @@ export async function getModelPublic(db, version_id) {
   ).bind(version_id).all();
   const published = m.legacy || m.effective.from !== null;
   return { ...m, params: published ? JSON.parse(row.params_json) : null,
-    ...(published ? {} : { params_withheld: 'never_active' }), transitions: results };
+    ...(published ? {} : { params_withheld: 'never_active' }),
+    // The reasons a rating can be withheld for, and the label shown then (#178). Asset severity models only:
+    // the legacy wallet and protocol models withhold under their own rules.
+    ...(m.quantity === 'risk_severity' && !m.legacy ? { abstention_contract: ABSTENTION_CONTRACT } : {}),
+    transitions: results };
 }

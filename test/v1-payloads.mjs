@@ -24,7 +24,7 @@ import pages from "../functions-src/pages-router.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { createEntity, addRelationship } from "../worker/lib/registry.js";
-import { recordDecision, evaluate, decisionAt } from "../worker/lib/inclusion.js";
+import { recordDecision, evaluate, decisionAt, REASONS as INCLUSION_REASONS } from "../worker/lib/inclusion.js";
 import { appendPrice, appendSupply, latestPrice, latestSupply } from "../worker/lib/observations.js";
 import { registerLegacyModels } from "../worker/lib/model-registry.js";
 import { selectCohort } from "../worker/lib/cohort-selection.js";
@@ -373,6 +373,8 @@ for (const [name, p] of Object.entries(A)) {
     rankingRow: ["rankings"].flatMap((n) => rowsOf(n, (d) => d)),
     capitalizationDetail: ["capitalization", "capitalization-withheld", "capitalization-price-licence-withheld"].flatMap((n) => rowsOf(n, (d) => d)),
     historyPoint: ["capitalization-history"].flatMap((n) => rowsOf(n, (d) => d)),
+    excludedEntry: rowsOf("excluded", (d) => d),
+    registryChange: rowsOf("registry-changes", (d) => d),
     correctionEntry: [...rowsOf("corrections-log", (d) => d), ...rowsOf("asset-corrections", (d) => d.entries)],
   };
   // #157: directory items (list and detail). Every field the schema lets be
@@ -433,6 +435,11 @@ for (const [name, p] of Object.entries(A)) {
     ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = null; }, "a null lifecycle"],
     ["directoryItem", KINDS.directoryItem[0], (y) => { delete y.lifecycle; }, "a missing lifecycle"],
     ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = "hidden"; }, "an unknown lifecycle"],
+    ["excludedEntry", KINDS.excludedEntry[0], (y) => { y.reasons = ["because"]; }, "a reason code the policy does not have"],
+    ["excludedEntry", KINDS.excludedEntry[0], (y) => { y.status = "included"; }, "an included subject"],
+    ["excludedEntry", KINDS.excludedEntry[0], (y) => { y.decided_at = null; }, "a decision without a date"],
+    ["registryChange", KINDS.registryChange[0], (y) => { delete y.subject; }, "a missing subject"],
+    ["registryChange", KINDS.registryChange[0], (y) => { y.recorded_by = "steward:x"; }, "who recorded it"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.reporter_contact = "x@example.invalid"; }, "reporter contact published"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { delete y.subject; }, "a missing subject"],
@@ -461,6 +468,10 @@ for (const [name, p] of Object.entries(A)) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify([...b].sort());
   check("schema (#166): rankStatus = ROW_STATUS plus not-catalogued", same(en("rankStatus"), [...Object.values(ROW_STATUS), "not-catalogued"]), en("rankStatus"));
   check("schema (#166): capValue.cap_status = CAP_STATUS", same(en("capValue", "cap_status"), Object.values(CAP_STATUS)), en("capValue", "cap_status"));
+  check("schema (#157): excludedEntry reasons = the inclusion policy's, status = the decisions the queue lists",
+    JSON.stringify(D.excludedEntry.properties.reasons.items.enum.slice().sort()) === JSON.stringify(Object.values(INCLUSION_REASONS).sort()) && same(en("excludedEntry", "status"), ["excluded", "unranked"]));
+  check("subject (#156): every registry change names the subject its flat subject_id names", KINDS.registryChange.length > 0
+    && KINDS.registryChange.every((e) => e.subject.subject_id === e.subject_id && e.subject.subject_type === "asset"));
   check("schema (#166): correctionEntry state, field, reporter_kind and reason_category = corrections.js",
     same(en("correctionEntry", "state"), STATES) && same(en("correctionEntry", "field"), FIELDS) &&
     same(en("correctionEntry", "reporter_kind"), REPORTER_KINDS) && same(en("correctionEntry", "reason_category"), REASON_CATEGORIES));

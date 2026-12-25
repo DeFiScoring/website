@@ -563,6 +563,52 @@ const metric = (run, m) => run.results.find((r) => r.metric === m);
   }
 }
 
+/* ---------- holdings with debt (#231, #519) ---------- */
+{
+  // Whole cents as integers, no code from worker/lib: the loss is taken on the
+  // collateral, the debt stays as it is.
+  const A1 = "ast_lev1", B1 = "ast_lev2", cents = (n) => (n < 0n ? "-" : "") + String((n < 0n ? -n : n) / 100n) + "." + String((n < 0n ? -n : n) % 100n).padStart(2, "0");
+  let seed = 231519; const rnd = (n) => { seed = (seed * 48271) % 2147483647; return Math.floor((seed / 2147483647) * n); };
+  const leg = (id, asset, value, lending) => ({ position_id: id, path: [asset], underlying_id: asset, direct: true, value, status: "observed", unit: "USD", ...(lending ? { lending } : {}) });
+  const request = (extra) => ({ template_version: 1, subject: { type: "portfolio", id: "p" }, as_of: "2026-06-01T00:00:00Z", ...extra });
+  const metric = (r, m) => r.run.results.find((x) => x.metric === m)?.value;
+  const price = (legs, f) => runShockScenario(request({ template_id: "price_shock", parameters: { direction: "down", magnitude: f, asset_ids: [A1] } }), { legs });
+  const peg = (legs, f) => runScenario(request({ template_id: "peg_loss", parameters: { asset_id: A1, discount: f } }), { legs });
+  const wrong = [];
+  let withDebt = 0;
+  for (let k = 0; k < 400; k++) {
+    let total = 0n, moved = 0n; const legs = [];
+    for (let i = 0; i <= rnd(5); i++) {
+      const mine = rnd(3) > 0, c = BigInt(rnd(1e8)), d = rnd(2) ? BigInt(rnd(1e8)) : 0n, loan = rnd(3) > 0, net = loan ? c - d : c;
+      legs.push(leg("p" + i, mine ? A1 : B1, cents(net), loan ? { collateral_value: cents(c), debt_value: cents(d), liquidation_threshold: "0.8" } : null));
+      total += net; if (mine) { moved += c; if (loan && d) withDebt++; }
+    }
+    const pct = BigInt(rnd(101)), f = cents(pct), loss = moved * pct; // in hundredths of a cent
+    const want = (n) => D.div(String(n), "10000", 8);
+    for (const [name, r] of [["price", price(legs, f)], ["peg", peg(legs, f)]]) {
+      if (!legs.some((l) => l.underlying_id === A1)) continue;
+      const after = metric(r, "total_exposure_after");
+      if (D.cmp(metric(r, "value_change"), want(-loss)) !== 0 || (after != null && D.cmp(after, want(total * 100n - loss)) !== 0)) wrong.push([name, legs, f, metric(r, "value_change"), want(-loss)]);
+    }
+  }
+  check(`debt: 400 portfolios, ${withDebt} shocked loans: the loss is on the collateral, exactly, in both templates`, withDebt > 100 && !wrong.length, wrong[0]);
+
+  const loan = [leg("loan", A1, "100", { collateral_value: "1000", debt_value: "900", liquidation_threshold: "0.95" })];
+  const one = price(loan, "0.2"), two = peg(loan, "0.2");
+  check("debt: 1,000 of collateral against 900 of debt loses 200 in a 20% fall, not 20, and ends at -100", metric(one, "value_change") === "-200" && metric(one, "total_exposure_after") === "-100" && metric(two, "value_change") === "-200", one);
+  check("debt: the run says that debt was held constant and shows the amount that moved", [one, two].every((r) => r.run.assumptions.filter((a) => a.key === "debt_held_constant").length === 1 && r.run.affected[0].shocked_value === "1000" && r.run.affected[0].value === "100"));
+  check("debt: a share of a negative total is not defined, never a number", two.run.results.find((x) => x.metric === "concentration_share_after").status === "not_defined");
+  const off = [leg("bad", A1, "100", { collateral_value: "1000", debt_value: "800" }), leg("ok", A1, "50")];
+  check("debt: a loan whose fields do not add up is left out by name, and the run is partial", [price(off, "0.2"), peg(off, "0.2")].every((r) => r.run.status === "partial" && metric(r, "value_change") === "-10" && r.run.excluded[0].reason === "lending_fields_do_not_reconcile"));
+  check("debt: alone, such a loan gives no figure", peg(off.slice(0, 1), "0.2").error === "insufficient_inputs");
+  const both = runComposite(request({ shocks: [{ template_id: "price_shock", template_version: 1, parameters: { direction: "down", magnitude: "0.2", asset_ids: [A1] } }, { template_id: "peg_loss", template_version: 1, parameters: { asset_id: A1, discount: "0.5" } }] }), { legs: loan });
+  check("debt: a composite run takes the same loss, once", metric(both, "value_change") === "-200" && both.run.conservation.holds && both.run.assumptions.filter((a) => a.key === "debt_held_constant").length === 1, both);
+  const plain = [leg("spot", A1, "100")];
+  check("no debt: nothing is added to the run", !JSON.stringify([price(plain, "0.2"), peg(plain, "0.2")]).match(/debt_held_constant|shocked_value/));
+  const found = breachSearch(request({ template_id: "price_shock", parameters: { direction: "down", asset_ids: [A1] } }), { legs: loan }, { parameter: "magnitude", metric: "total_exposure_after", comparator: "lte", limit: "0", tolerance: "0.0001" });
+  check("debt: the search finds the fall that wipes out the position: about 10%, not 100%", found.ok && found.search.status === "breach_found" && D.cmp(found.search.value, "0.1") >= 0 && D.cmp(found.search.value, "0.1001") <= 0, found);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

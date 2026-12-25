@@ -107,6 +107,24 @@ const case2 = (over = {}) => ({
   const m2 = measureOutcomes(f, { payroll: { status: "paid", paid_at: D(1, 20), due_at: D(1, 17) }, debt: { status: "short", due_at: D(3, 17) } });
   check("late settlement is its own count; a predicted shortfall that was short is correct", m2.late_settlement.join() === "payroll" && m2.correct.join() === "debt" && m2.false_coverage.length === 0);
 }
+// Inputs that cannot be read (#783): never counted as money, never dropped from what is owed.
+{
+  const bills = (o = {}) => [{ id: "payroll", category: "payroll", amount: "100", due_at: D(1, 17), ...o }];
+  const one = (s, b = bills()) => allocate({ currency: "USD", sources: [{ id: "s", kind: "cash", amount: "100", ...s }], bills: b });
+  const refused = (s, reason) => { const r = one(s); return bill(r, "payroll").shortfall === "100" && bill(r, "payroll").status === "short" && r.excluded_sources.length === 1 && r.excluded_sources[0].reason === reason; };
+  check("a receipt whose bank credit date reads 'pending' is not settled cash", refused({ kind: "receipt", bank_credit_at: "pending" }, "invalid_date"));
+  check("a source with an unreadable date pays nothing", refused({ available_at: "next week" }, "invalid_date"));
+  check("a negative fee, a negative amount and a reversed range pay nothing",
+    refused({ amount: "50", fee: "-50" }, "invalid_amount") && refused({ amount: "-5" }, "invalid_amount") && refused({ amount: { low: "100", high: "0" } }, "invalid_amount") && refused({ amount: "a lot" }, "invalid_amount"));
+  check("a source stated in another currency pays nothing; the same currency still pays", refused({ currency: "JPY" }, "other_currency") && bill(one({ currency: "USD" }), "payroll").shortfall === "0");
+  const both = allocate({ currency: "USD", sources: [{ id: "s", kind: "cash", amount: "100" }, { id: "s", kind: "cash", amount: "x" }], bills: bills() });
+  check("a second, readable listing of the same source does not rescue it", bill(both, "payroll").shortfall === "100" && both.excluded_sources.length === 1, both.excluded_sources);
+  const throws = (b) => { try { one({}, b); return null; } catch (e) { return e.message; } };
+  check("a bill with no due date, an unreadable one or an unreadable amount refuses the calendar and names the bill",
+    [{ due_at: undefined }, { due_at: "soon" }, { cutoff_at: "soon" }, { amount: "-5" }, { amount: null }].every((o) => /^bill payroll: /.test(throws(bills(o)))));
+  check("two bills with one id refuse the calendar", /own id/.test(throws([...bills(), ...bills()])));
+  check("a known range and an unknown amount are still allowed", bill(one({ amount: { low: "0", high: "100" } }), "payroll").status === "unresolved_bound" && one({ amount: null }).excluded_sources.length === 0);
+}
 // Shared resources and repeated ids (#766): never counted twice, never order-dependent.
 {
   const debt = (amount) => [{ id: "debt", category: "debt", amount, due_at: D(3, 17) }];
@@ -121,6 +139,73 @@ const case2 = (over = {}) => ({
   check("one id listed with two amounts is refused in either order", both.every((x) => bill(x, "debt").covered === "0" && x.excluded_sources.length === 1 && x.excluded_sources[0].reason === "conflicting_source_id"), both.map((x) => x.excluded_sources));
   const same = allocate({ ...base, sources: [cash("50000"), { amount: "50000", kind: "cash", id: "cash_x" }], resources: undefined });
   check("the same listing repeated counts once", bill(same, "debt").covered === "50000" && same.excluded_sources[0]?.reason === "duplicate_source_id", same.excluded_sources);
+}
+// Facilities: a claim backs one loan once, and only the bills it falls due in time for.
+{
+  const claim = (id, amount, at, over = {}) => ({ id, kind: "claim", reviewed: true, amount, available_at: at, ...over });
+  const fac = (id, secured_by, limit = "500", over = {}) => ({ id, kind: "facility", limit, secured_by, ...over });
+  const due = (id, amount, day) => ({ id, category: "ops", amount, due_at: D(day, 17) });
+  const run = (sources, bills) => allocate({ currency: "USD", sources, bills });
+  const covered = (r) => r.bills.map((b) => b.covered).join();
+  const early = run([claim("c1", "100", D(1)), claim("c2", "200", D(9)), fac("f", ["c1", "c2"])], [due("b1", "100", 2), due("b2", "100", 2), due("b3", "100", 10)]);
+  check("two early bills share the one claim due by then; the later claim pays only the later bill", covered(early) === "100,0,100", early.bills);
+  check("a claim named twice by one facility backs it once", covered(run([claim("c", "100", D(1)), fac("f", ["c", "c"])], [due("b", "200", 5)])) === "100");
+  const two = [["f1", "f2"], ["f2", "f1"]].map((ids) => run([...ids.map((id) => fac(id, ["c"])), claim("c", "100", D(1))], [due("b", "200", 5)]));
+  check("a claim pledged to two facilities backs neither, and says so", two.every((r) => covered(r) === "0" && r.excluded_sources[0].reason === "pledged_to_several_facilities"), two.map((r) => r.excluded_sources));
+  const un = run([claim("c", "100", D(1), { reviewed: false }), fac("f", ["c"])], [due("b", "100", 5)]);
+  check("an unreviewed claim cannot back a facility", covered(un) === "0" && un.excluded_sources[0].reason === "unreviewed_claim", un);
+  check("nor can a claim listed with two amounts", covered(run([claim("c", "100", D(1)), claim("c", "900", D(1)), fac("f", ["c"])], [due("b", "100", 5)])) === "0");
+  const range = run([claim("c", { low: "50", high: "100" }, D(1)), fac("f", ["c"])], [due("b", "100", 5)]).bills[0];
+  check("a claim known only as a range gives the bill a range", range.shortfall_range.low === "0" && range.shortfall_range.high === "50" && range.status === "unresolved_bound", range);
+  const unk = run([{ id: "x", kind: "cash", amount: null }], [due("b", "100", 5)]).bills[0];
+  check("an unknown cash amount leaves the gap unresolved between nothing and all of it, not certain", unk.shortfall_range.low === "0" && unk.shortfall_range.high === "100" && unk.status === "unresolved_bound", unk);
+}
+
+// Independent oracle. What a set of bills can draw is, for each shared pool, the
+// lesser of its cap and its members' amounts; for each facility, the lesser of
+// its limit and the claims due in time. Coverage is feasible exactly when no set
+// of bills needs more than it can draw, so the best cover of the next bill is
+// the tightest of those limits. No flow algorithm is involved.
+{
+  let seed = 766;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const pick = (xs) => xs[rnd(xs.length)];
+  let bad = null, facilities = 0, tight = 0;
+  for (let run = 0; run < 600 && !bad; run++) {
+    const sources = [], pool = 20 + rnd(80), cats = ["ops", "payroll"];
+    for (let i = 0; i < 1 + rnd(4); i++) sources.push({ id: `s${i}`, kind: "cash", amount: String(rnd(90)), available_at: D(1 + rnd(5)), ...(rnd(3) ? {} : { uses: [pick(cats)] }), ...(rnd(3) ? {} : { resource_id: "q" }) });
+    for (let f = 0; f < rnd(3); f++) {
+      const ids = Array.from({ length: 1 + rnd(3) }, (_, k) => `c${f}${k}`);
+      for (const id of ids) sources.push({ id, kind: "claim", reviewed: true, amount: String(rnd(90)), available_at: D(1 + rnd(6)) });
+      sources.push({ id: `f${f}`, kind: "facility", limit: String(rnd(150)), secured_by: ids, ...(rnd(3) ? {} : { uses: [pick(cats)] }), ...(rnd(4) ? {} : { resource_id: "q" }) }); facilities++;
+    }
+    const bills = Array.from({ length: 1 + rnd(4) }, (_, i) => ({ id: `b${i}`, category: pick(cats), amount: String(1 + rnd(120)), due_at: D(1 + rnd(7), 17) }));
+    const got = allocate({ currency: "USD", sources: [...sources].sort(() => rnd(3) - 1), bills, resources: { q: { cap: String(pool) } } });
+    const ordered = [...bills].sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at) || (a.id < b.id ? -1 : 1));
+    const serves = (s, b) => (!s.uses || s.uses.includes(b.category)) && (!s.available_at || Date.parse(s.available_at) <= Date.parse(b.due_at));
+    const draw = (set) => {
+      let free = 0, shared = 0;
+      for (const s of sources) {
+        if (s.kind === "claim") continue;
+        const amount = s.kind === "cash" ? (set.some((b) => serves(s, b)) ? Number(s.amount) : 0)
+          : Math.min(Number(s.limit), s.secured_by.map((id) => sources.find((c) => c.id === id)).filter((c) => set.some((b) => serves(s, b) && serves(c, b))).reduce((a, c) => a + Number(c.amount), 0));
+        if (s.resource_id) shared += amount; else free += amount;
+      }
+      return free + Math.min(pool, shared);
+    };
+    const want = [];
+    ordered.forEach((b, j) => {
+      let best = Number(b.amount);
+      for (let mask = 0; mask < 1 << j; mask++) {
+        const prior = want.map((_, k) => k).filter((k) => mask & (1 << k));
+        best = Math.min(best, draw([...prior.map((k) => ordered[k]), b]) - prior.reduce((a, k) => a + want[k], 0));
+      }
+      if (best < Number(b.amount)) tight++;
+      want.push(best);
+    });
+    if (got.bills.some((b, j) => b.id !== ordered[j].id || Number(b.covered) !== want[j] || b.sources.reduce((a, x) => a + Number(x.amount), 0) !== want[j])) bad = { run, want, got: got.bills, sources, bills };
+  }
+  check(`coverage equals the independent formula in 600 generated treasuries (${facilities} facilities, ${tight} short bills)`, !bad, bad);
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

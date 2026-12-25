@@ -12,8 +12,9 @@ import { recordArtifact, gateFor, recordGateEvent, classReadiness, ARTIFACTS } f
 import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, getSnapshot, currentSnapshot, reconstruct } from "../worker/lib/snapshot.js";
-import { bandFor, REFERENCE_BANDS, BAND_LABELS } from "../worker/lib/asset-bands.js";
+import { bandFor, REFERENCE_BANDS, BAND_LABELS, ABSTENTION_CONTRACT, REASON_CODES } from "../worker/lib/asset-bands.js";
 import { handleSnapshots } from "../worker/handlers/snapshots.js";
+import { migrationsWithout } from "./lib/migrations-without.mjs";
 import { handleV1Models } from "../worker/handlers/v1/models.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { featuresAsOf, decideFor } from "../worker/lib/snapshot.js";
@@ -175,6 +176,13 @@ check("shadow outputs appear in no public endpoint and no snapshot item", !lates
   const md = JSON.parse(bodies[`/api/v1/models/${v2e}`]).data;
   check("the parameter document of a version that was never active is withheld, with its hash still shown",
     md.params === null && md.params_withheld === "never_active" && /^[0-9a-f]{64}$/.test(md.params_hash), md);
+  check("#178: the model read lists every abstention code, state and the absent label, for a version whose parameters are withheld too",
+    JSON.stringify(md.abstention_contract) === JSON.stringify(ABSTENTION_CONTRACT) && md.abstention_contract.reasons.length === REASON_CODES.length, md.abstention_contract);
+  {
+    const active = JSON.parse(await (await handleV1Models(new Request(`https://x/api/v1/models/${encodeURIComponent(v1)}`), { HEALTH_DB: db }, { now: () => Date.parse(T(2, 7)) })).text()).data;
+    check("#178: a version that has been active shows direction, horizon, band table and onboarding thresholds with their effective date",
+      active.params.direction === "higher_is_more_risk" && active.params.horizon === "P30D" && active.params.bands.length === 5 && typeof active.params.onboarding.effective_from === "string" && !!active.abstention_contract, active.params);
+  }
   check("the registry shows the shadow version's state and hash only (no evaluations, no impact)", md.state === "shadow" && !("evaluations" in md) && !("impact" in md) && md.transitions.every((t) => t.actor_role === "model_owner"), md);
 }
 check("running shadow publishes nothing new", (await currentSnapshot(db, COHORT, T(2, 7))).snapshot.snapshot_id !== undefined &&
@@ -411,12 +419,11 @@ check("errors are typed", (await throwsCode(() => promote(db, { version_id: "nop
 // canaried from its recorded plan (guardrails on the excess over control), promoted,
 // published with the promotion-stage guardrail → rolled back → next publication.
 // Then v3, whose promotion-stage guardrail breaches and rolls back by itself.
-// Run once on main's schema and once with the proposed transition-guard migration.
-const PROPOSED = fs.readFileSync(path.join(root, "test/fixtures/models/proposed-transition-guards.sql"), "utf8");
+// Run once on the schema without migration 0046 and once on the full set.
+const BEFORE_0046 = migrationsWithout(root, "0046_model_transition_guards.sql");
 const sha = (x) => bytesToHex(sha256(new TextEncoder().encode(x)));
-async function rehearse(label, { proposed }) {
-  const d = new D1(path.join(root, "migrations"));
-  if (proposed) d.db.exec(PROPOSED);
+async function rehearse(label, dir) {
+  const d = new D1(dir);
   const R = { label };
   await registerFamily(d, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
   const nv = async (version, params, at) => {
@@ -545,8 +552,8 @@ async function rehearse(label, { proposed }) {
   R.transitions_attributable = d.db.prepare("SELECT actor_role FROM model_transitions").all().every((t) => /^[a-z][a-z0-9_]{0,47}$/.test(t.actor_role));
   return R;
 }
-const R1 = await rehearse("main schema", { proposed: false });
-const R2 = await rehearse("proposed transition guards", { proposed: true });
+const R1 = await rehearse("before 0046", BEFORE_0046);
+const R2 = await rehearse("with 0046", path.join(root, "migrations"));
 console.log("REHEARSAL " + JSON.stringify([R1, R2]));
 for (const R of [R1, R2]) {
   const L = `[${R.label}]`;
@@ -568,8 +575,8 @@ for (const R of [R1, R2]) {
     R.promotion_guardrail.v3_state === "halted_by_guardrail" && R.promotion_guardrail.v3_snapshot_marked && R.promotion_guardrail.rollback_actor === "guardrail", R.promotion_guardrail);
   check(`${L} every transition in the rehearsal names a role`, R.transitions_attributable);
 }
-check("[main schema] a stale rollback row can still be reused by raw SQL (the gap)", R1.stale_rollback_after_v4_retired === "accepted", R1);
-check("[proposed transition guards] a stale rollback row is refused while another version is active and after it is retired",
+check("[before 0046] a stale rollback row can still be reused by raw SQL (the gap)", R1.stale_rollback_after_v4_retired === "accepted", R1);
+check("[with 0046] a stale rollback row is refused while another version is active and after it is retired",
   R2.stale_rollback_while_v4_active === "refused" && R2.stale_rollback_after_v4_retired === "refused", R2);
 
 const fails = results.filter((r) => !r.ok).length;

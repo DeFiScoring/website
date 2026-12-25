@@ -1,6 +1,6 @@
 # Cohort assembly and the publication gate
 
-Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.0.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
+Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.1.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
 
 Nothing calls these modules in production. There is no route, no cron entry and no migration. The scheduled job belongs to #109.
 
@@ -9,7 +9,7 @@ Nothing calls these modules in production. There is no route, no cron entry and 
 1. `readUniverse(db, { at, knownAt })` reads the registry, inclusion decisions, observations and open disputes. It decides nothing and runs a fixed number of statements.
 2. `assembleCohort(universe, options)` is pure. It applies the source policy, the netting rules and the selection, and returns the declared input of `buildSnapshot`.
 3. `buildSnapshot` ranks and hashes.
-4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`.
+4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
 
 No other Worker module may import `persistSnapshot` or `restateSnapshot`. The test enforces this.
 
@@ -38,7 +38,7 @@ The publication time must be kept as `published_at` of the snapshot; it is the `
 | A correction request that a steward marked `disputed` is open | `withheld`, `under-correction` |
 | A chosen source without a publishable licence class | `withheld`, `licence-restricted` |
 | Sources disagree beyond tolerance, or one contradicts itself | `withheld`, `conflicting-sources` |
-| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which |
+| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which. `inputs.netted` still lists the excluded legs, without amounts, because nothing was subtracted |
 | An input is older than its freshness budget or `max_observation_age_s` | `withheld`, `stale-input` |
 | No price, or no attributable circulating supply | `withheld`, `no-price` or `no-attributable-supply` |
 
