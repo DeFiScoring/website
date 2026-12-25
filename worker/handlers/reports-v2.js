@@ -64,7 +64,7 @@ export async function accountFor(env, user, nowMs = Date.now()) {
     if (ended && (row.status === "past_due" || row.cancel_at_period_end)) return { id: user.id, plan: row.tier, plan_status: "expired" };
     return { id: user.id, plan: row.tier, plan_status: row.status };
   } catch {
-    return { id: user.id, plan: null, plan_status: null };
+    return { id: user.id, plan: null, plan_status: null, unreadable: true };
   }
 }
 
@@ -75,26 +75,28 @@ export async function accountFor(env, user, nowMs = Date.now()) {
  *   sync            an active `sync` consent receipt, matched the same way
  *   client_mandate  with a book: a current role on it. Without: env.PRO_CLIENT_BOOK_ACCOUNTS (JSON array; unset = nobody)
  *   recipient_share an active `client_share` consent receipt for exactly this book
- * A read failure grants nothing. Each receipt is read only while its flag is
+ * A read failure grants nothing and sets `unreadable`: the answer is unknown,
+ * so a caller says so and does not record a refusal. Each receipt is read only while its flag is
  * on: with `report_issuance` or `report_sync` off the action is refused as
  * feature_disabled before any grant is looked at, so the lookup could not
  * change a decision (and its table may not be migrated yet).
  */
 export async function grantsFor(env, user, book_id = null, now = new Date().toISOString()) {
-  let issuance = false;
+  let issuance = false, unreadable = false;
   try { issuance = JSON.parse(env.PRO_ISSUANCE_ACCOUNTS || "[]").includes(user.id); } catch { issuance = false; }
   const flags = flagsOf(env);
   const consented = async (scope) => {
-    try { return await activeConsent(env.HEALTH_DB, { user_id: user.id, scope, book_id }); } catch { return false; }
+    try { return await activeConsent(env.HEALTH_DB, { user_id: user.id, scope, book_id }); } catch { unreadable = true; return false; }
   };
   const grants = { issuance, archive_consent: flags.report_issuance ? await consented("archive") : false };
   if (flags.report_sync) grants.sync = await consented("sync");
   // Client work: on one book, a current role; to open a new book, the owner's account list.
   if (flags.client_books) {
-    if (book_id) grants.client_mandate = (await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id, action: "read", now }).catch(() => ({}))).ok === true;
+    if (book_id) grants.client_mandate = (await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id, action: "read", now }).catch(() => { unreadable = true; return {}; })).ok === true;
     else try { grants.client_mandate = JSON.parse(env.PRO_CLIENT_BOOK_ACCOUNTS || "[]").includes(user.id); } catch { grants.client_mandate = false; }
   }
   if (flags.report_sharing && book_id) grants.recipient_share = await consented("client_share");
+  if (unreadable) grants.unreadable = true;
   return grants;
 }
 
@@ -206,6 +208,7 @@ export async function handleReportsV2(request, env, deps) {
     if (rv.state !== "approved") return json({ error: "approval_required", state: rv.state }, 409);
     // Grants come from server-side records; `archive: true` in the body is a request, not consent.
     const g = await grantsFor(env, s.user, body.book_id);
+    if (g.unreadable || account.unreadable) return json({ error: "reports_unavailable" }, 503);
     const ctx = { account, flags, grants: g, quota: deps.quota || {} };
     for (const action of body.archive ? ["sign", "archive"] : ["sign"]) {
       const c = can(ctx, action);
@@ -262,6 +265,8 @@ export function issueRecheck(env, now) {
     const a = await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id: job.book_id, action: "issue", now });
     if (!a.ok) return { ok: false, reason: a.reason };
     const ctx = { account: await accountFor(env, user, Date.parse(now)), flags: flagsOf(env), grants: await grantsFor(env, user, job.book_id, now), quota: ACCEPTED };
+    // Unknown is not refused: the queue delivers the job again.
+    if (ctx.account.unreadable || ctx.grants.unreadable) throw new Error("permission_unreadable");
     for (const action of job.archive ? ["sign", "archive"] : ["sign"]) {
       const c = can(ctx, action);
       if (!c.ok) return { ok: false, reason: c.reason };

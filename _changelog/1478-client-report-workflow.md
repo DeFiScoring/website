@@ -13,3 +13,5 @@ Issuing a copy is now safe to run from a queue: one delivery works on a job at a
 time, crashed attempts count toward the limit, and a withdrawal also removes the
 file already stored. Reading and writing the real private bucket works; it did
 not before. No queue, bucket, key or renderer is connected.
+- Fixed: when a plan, consent or role could not be read, the recurring run paused the schedule with a false reason,
+  and a queued report was refused. Both now try again, and the routes answer 503. No schedule was affected: the run is not switched on.
