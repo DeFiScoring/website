@@ -24,7 +24,7 @@ import pages from "../functions-src/pages-router.js";
 import { handleV1, V1_ROUTES } from "../worker/handlers/v1/index.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { createEntity, addRelationship } from "../worker/lib/registry.js";
-import { recordDecision, evaluate, decisionAt } from "../worker/lib/inclusion.js";
+import { recordDecision, evaluate, decisionAt, REASONS as INCLUSION_REASONS } from "../worker/lib/inclusion.js";
 import { appendPrice, appendSupply, latestPrice, latestSupply } from "../worker/lib/observations.js";
 import { registerLegacyModels } from "../worker/lib/model-registry.js";
 import { selectCohort } from "../worker/lib/cohort-selection.js";
@@ -150,6 +150,22 @@ function requests(w) {
     g("coverage", "/api/v1/coverage?cohort=fungible"),
     // #222: this world publishes no risk snapshot, so the evidence read is the typed not-found with the resolver hint.
     g("asset-evidence-unknown", `/api/v1/assets/${w.ranked}/evidence`),
+    // #219: no class is recorded in this world, so there is no peer group and nothing is comparable.
+    g("asset-peers", `/api/v1/assets/${w.ranked}/peers`),
+    { ...g("asset-peers-unavailable", `/api/v1/assets/${w.ranked}/peers`), broken: true },
+    g("compare", `/api/v1/compare?ids=${w.ranked},${w.withheld},${w.tomb}`),
+    { ...g("compare-unavailable", `/api/v1/compare?ids=${w.ranked},${w.withheld}`), broken: true },
+    // #217: no risk snapshot in this world, so there is no rating yet.
+    g("ratings-none-yet", "/api/v1/ratings"),
+    { ...g("ratings-unavailable", "/api/v1/ratings"), broken: true },
+    // #218: registry events and an accepted correction; this world publishes no risk snapshot.
+    g("asset-timeline", `/api/v1/assets/${w.B}/timeline`),
+    g("asset-timeline-tombstoned", `/api/v1/assets/${w.tomb}/timeline`),
+    { ...g("asset-timeline-unavailable", `/api/v1/assets/${w.ranked}/timeline`), broken: true },
+    // #220: this world holds legacy models only, put into use without a change note.
+    g("methodology-changes", "/api/v1/methodology/changes"),
+    g("methodology-changes-empty", "/api/v1/methodology/changes?type=policy"),
+    { ...g("methodology-changes-unavailable", "/api/v1/methodology/changes"), broken: true },
     { ...g("asset-evidence-unavailable", `/api/v1/assets/${w.ranked}/evidence`), broken: true },
     g("unknown-route", "/api/v1/nothing"),
     // Model registry reads (#176, #185).
@@ -360,6 +376,8 @@ for (const [name, p] of Object.entries(A)) {
     rankingRow: ["rankings"].flatMap((n) => rowsOf(n, (d) => d)),
     capitalizationDetail: ["capitalization", "capitalization-withheld", "capitalization-price-licence-withheld"].flatMap((n) => rowsOf(n, (d) => d)),
     historyPoint: ["capitalization-history"].flatMap((n) => rowsOf(n, (d) => d)),
+    excludedEntry: rowsOf("excluded", (d) => d),
+    registryChange: rowsOf("registry-changes", (d) => d),
     correctionEntry: [...rowsOf("corrections-log", (d) => d), ...rowsOf("asset-corrections", (d) => d.entries)],
   };
   // #157: directory items (list and detail). Every field the schema lets be
@@ -420,6 +438,11 @@ for (const [name, p] of Object.entries(A)) {
     ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = null; }, "a null lifecycle"],
     ["directoryItem", KINDS.directoryItem[0], (y) => { delete y.lifecycle; }, "a missing lifecycle"],
     ["directoryItem", KINDS.directoryItem[0], (y) => { y.lifecycle = "hidden"; }, "an unknown lifecycle"],
+    ["excludedEntry", KINDS.excludedEntry[0], (y) => { y.reasons = ["because"]; }, "a reason code the policy does not have"],
+    ["excludedEntry", KINDS.excludedEntry[0], (y) => { y.status = "included"; }, "an included subject"],
+    ["excludedEntry", KINDS.excludedEntry[0], (y) => { y.decided_at = null; }, "a decision without a date"],
+    ["registryChange", KINDS.registryChange[0], (y) => { delete y.subject; }, "a missing subject"],
+    ["registryChange", KINDS.registryChange[0], (y) => { y.recorded_by = "steward:x"; }, "who recorded it"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.reporter_contact = "x@example.invalid"; }, "reporter contact published"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { y.state = "approved"; }, "unknown state"],
     ["correctionEntry", KINDS.correctionEntry[0], (y) => { delete y.subject; }, "a missing subject"],
@@ -448,6 +471,10 @@ for (const [name, p] of Object.entries(A)) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify([...b].sort());
   check("schema (#166): rankStatus = ROW_STATUS plus not-catalogued", same(en("rankStatus"), [...Object.values(ROW_STATUS), "not-catalogued"]), en("rankStatus"));
   check("schema (#166): capValue.cap_status = CAP_STATUS", same(en("capValue", "cap_status"), Object.values(CAP_STATUS)), en("capValue", "cap_status"));
+  check("schema (#157): excludedEntry reasons = the inclusion policy's, status = the decisions the queue lists",
+    JSON.stringify(D.excludedEntry.properties.reasons.items.enum.slice().sort()) === JSON.stringify(Object.values(INCLUSION_REASONS).sort()) && same(en("excludedEntry", "status"), ["excluded", "unranked"]));
+  check("subject (#156): every registry change names the subject its flat subject_id names", KINDS.registryChange.length > 0
+    && KINDS.registryChange.every((e) => e.subject.subject_id === e.subject_id && e.subject.subject_type === "asset"));
   check("schema (#166): correctionEntry state, field, reporter_kind and reason_category = corrections.js",
     same(en("correctionEntry", "state"), STATES) && same(en("correctionEntry", "field"), FIELDS) &&
     same(en("correctionEntry", "reporter_kind"), REPORTER_KINDS) && same(en("correctionEntry", "reason_category"), REASON_CATEGORIES));

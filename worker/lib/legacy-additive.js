@@ -27,8 +27,8 @@
  * `{ type, id }`. A slug with no current mapping gets no `subject`.
  *
  * Served (#180): GET /api/wallet-score returns walletAdditive(body), and the
- * /api/score/{slug} route passes its body through serveProtocolAdditive at
- * serve time. Stored copies (score cache, last-good, abstention cache) are the
+ * /api/score/{slug} route passes its body, slug and database through
+ * serveLegacyProtocol at serve time. Stored copies (score cache, last-good, abstention cache) are the
  * handler's own payload, without these keys, so a replay never meets a clash.
  * POST /api/health-score is not wired: its future waits on #173.
  * Asset risk severity never appears here (it lives only under /api/v1).

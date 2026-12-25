@@ -10,6 +10,8 @@
  *     screens use, so the server and the page cannot disagree on a filter.
  *   - A pinned view names a published risk snapshot. A date with none is
  *     refused with the nearest kept date; nothing is substituted.
+ *   - A pinned portfolio view names one stored look-through run of the
+ *     caller's own portfolio (migration 0066). No other run stands in for it.
  *   - Quota key `saved_views.count`. With no configured limit a save is
  *     refused. The count, the name check and the insert are one statement.
  *   - "What changed" is computed from two published snapshots. When either is
@@ -17,6 +19,7 @@
  */
 
 import "../../assets/js/view-state.js";
+import { D1PortfolioStore } from "./portfolio-store-d1.js";
 
 const VS = globalThis.DefiViewState;
 
@@ -82,12 +85,15 @@ export function validateView(body) {
 
   const migrated = VS.migrate(b.kind, given, version);
   const params = { ...migrated.params };
-  let as_of = null;
+  let as_of = null, run = null;
   if (datePinned(schema)) {
     // The pin is stored in its own column, never inside the filters.
     as_of = b.as_of ?? params.as_of ?? null;
     delete params.as_of;
-  } else if (schema.pin) delete params[schema.pin.key];
+  } else if (schema.pin) {
+    run = params[schema.pin.key] ?? null;
+    delete params[schema.pin.key];
+  }
   // canonical() looks filters up on a plain object, so a name such as
   // "constructor" would reach Object.prototype. Those are unknown filters.
   const inherited = Object.keys(params).filter((k) => k in schema.keys && !Object.hasOwn(schema.keys, k));
@@ -99,11 +105,15 @@ export function validateView(body) {
   if (JSON.stringify(c.params).length > MAX_PARAMS_BYTES) return fail("invalid_params", 400, { fields: ["params"] });
 
   if (pin_mode === "pinned") {
-    // No portfolio run is stored yet, and the other screens show live work.
-    if (!datePinned(schema)) return fail("not_pinnable", 400, { field: "pin_mode", reason: "This screen has no stored snapshot to pin." });
-    if (typeof as_of !== "string" || !DATE.test(as_of) || iso(Date.parse(as_of) || 0).slice(0, 10) !== as_of) return fail("invalid_params", 400, { fields: ["as_of"] });
+    if (schema.pin) {
+      // A stored run has its own date and depth.
+      const fields = [...(typeof run === "string" && schema.keys[schema.pin.key].pattern.test(run) ? [] : [schema.pin.key]),
+        ...(c.params.id ? [] : ["id"]), ...["as_of", "depth"].filter((k) => k in c.params || (k === "as_of" && b.as_of != null))];
+      if (fields.length) return fail("invalid_params", 400, { fields });
+    } else if (!datePinned(schema)) return fail("not_pinnable", 400, { field: "pin_mode", reason: "This screen has no stored snapshot to pin." });
+    else if (typeof as_of !== "string" || !DATE.test(as_of) || iso(Date.parse(as_of) || 0).slice(0, 10) !== as_of) return fail("invalid_params", 400, { fields: ["as_of"] });
   }
-  return { ok: true, view: { kind: b.kind, name, params: c.params, params_schema_version: schema.version, pin_mode, as_of: pin_mode === "pinned" ? as_of : null },
+  return { ok: true, view: { kind: b.kind, name, params: c.params, params_schema_version: schema.version, pin_mode, as_of: pin_mode === "pinned" ? as_of : null, run: pin_mode === "pinned" ? run : null },
     notes: migrated.notes, dropped };
 }
 
@@ -149,16 +159,28 @@ export class D1SavedViews {
       ORDER BY as_of DESC, published_at DESC, rowid DESC LIMIT 1`).bind(cohort, day).first();
   }
 
+  /** The caller's stored run a portfolio view names, or null. No table (0066 not applied) means no run. */
+  async #run(userId, portfolioId, lookthroughId) {
+    try {
+      const r = await new D1PortfolioStore(this.db).pinnedLookthroughRun(userId, portfolioId, lookthroughId);
+      return r.ok ? r.run : null;
+    } catch (e) {
+      if (/no such table/i.test(String(e?.message))) return null;
+      throw e;
+    }
+  }
+
   /* ---------- views ---------- */
 
-  async #out(rows) {
+  async #out(userId, rows) {
     const views = rows.map((r) => ({
       id: r.id, kind: r.kind, name: r.name, params: JSON.parse(r.params_json), params_schema_version: r.params_schema_version,
       pin_mode: r.pin_mode, pinned_as_of: r.pinned_as_of, pinned_snapshot_id: r.pinned_snapshot_id,
       retained: true, nearest_retained_as_of: null, is_default: r.is_default === 1,
       last_opened_at: iso(r.last_opened_at), created_at: iso(r.created_at),
     }));
-    const pinned = views.filter((v) => v.pin_mode === "pinned");
+    for (const v of views) if (v.pin_mode === "pinned" && schemaOf(v.kind)?.pin) v.retained = !!(await this.#run(userId, v.params.id, v.pinned_snapshot_id));
+    const pinned = views.filter((v) => v.pin_mode === "pinned" && !schemaOf(v.kind)?.pin);
     if (pinned.length) {
       const dates = await this.#dates(pinned.map((v) => this.#cohort(v)));
       for (const v of pinned) {
@@ -176,7 +198,7 @@ export class D1SavedViews {
   async list(userId, kind = null) {
     const { results } = await this.db.prepare(`SELECT ${COLS} FROM saved_views WHERE user_id = ?1 AND (?2 IS NULL OR kind = ?2)
       ORDER BY created_at, id`).bind(userId, kind).all();
-    return this.#out(results || []);
+    return this.#out(userId, results || []);
   }
 
   async create(userId, body, limit) {
@@ -185,7 +207,11 @@ export class D1SavedViews {
     if (!Number.isInteger(limit) || limit < 0) return fail("quota_not_configured", 503, { key: QUOTA_KEY });
     const w = v.view;
     let snapshot_id = null;
-    if (w.pin_mode === "pinned") {
+    if (w.run) {
+      const run = await this.#run(userId, w.params.id, w.run);
+      if (!run) return fail("snapshot_not_retained", 410, { run: w.run, nearest_retained_as_of: null });
+      snapshot_id = w.run; w.as_of = run.as_of.slice(0, 10);
+    } else if (w.pin_mode === "pinned") {
       const cohort = this.#cohort(w), hit = await this.#snapshotOn(cohort, w.as_of);
       if (!hit) return fail("snapshot_not_retained", 410, { as_of: w.as_of, nearest_retained_as_of: D1SavedViews.#nearest(await this.#dates([cohort]), cohort, w.as_of) });
       snapshot_id = hit.snapshot_id;
@@ -200,7 +226,7 @@ export class D1SavedViews {
       const used = await this.used(userId);
       return used >= limit ? fail("limit_reached", 402, { key: QUOTA_KEY, used, limit }) : fail("name_taken", 409, { field: "name" });
     }
-    const [view] = await this.#out([await this.#row(userId, id)]);
+    const [view] = await this.#out(userId, [await this.#row(userId, id)]);
     return { ok: true, ...view, notes: v.notes, dropped: v.dropped };
   }
 
@@ -235,7 +261,7 @@ export class D1SavedViews {
     }
     const after = await this.#row(userId, id);
     if (!after) return notFound();
-    const [view] = await this.#out([after]);
+    const [view] = await this.#out(userId, [after]);
     return { ok: true, ...view };
   }
 

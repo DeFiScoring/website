@@ -14,6 +14,7 @@
 // passes a gate.
 
 import crypto from "node:crypto";
+import { utcMs } from "../lib/utc-time.mjs";
 
 export const ASSESSMENT_SCHEMA = "intel.qualification-assessment.v1";
 export const NEGATIVE_SCHEMA = "intel.negative-tests.v1";
@@ -22,13 +23,13 @@ export const Z95 = 1.959964;
 export const REASONS = Object.freeze([
   // gate outcomes
   "passed", "missing", "below_threshold", "above_maximum", "insufficient_denominator", "not_approved",
-  "negative_test_failed", "negative_test_not_run", "insufficient_windows", "window_failed",
+  "negative_test_failed", "negative_test_not_run", "insufficient_windows", "window_failed", "windows_not_distinct",
   // evidence rejections
   "digest_mismatch", "mock_evidence", "unknown_source_kind", "wrong_subject", "wrong_gate", "stale_evidence",
   "future_evidence", "evaluator_not_independent", "heldout_missing", "heldout_contaminated", "heldout_not_registered",
   "malformed_evidence", "report_schema", "negative_suite_unconfigured",
   // promotion refusals
-  "contract_provisional", "skip_level", "not_next_level", "level_not_qualified", "lower_level_not_qualified", "already_at_level",
+  "contract_provisional", "skip_level", "not_next_level", "level_not_qualified", "lower_level_not_qualified", "already_at_level", "assessment_contract_mismatch",
 ]);
 
 const canonical = (v) => Array.isArray(v) ? "[" + v.map(canonical).join(",") + "]"
@@ -51,12 +52,15 @@ const TEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const validTestId = (id) => typeof id === "string" && TEST_ID.test(id);
 
 function timestampRejection(value, assessmentTime, maxAgeDays) {
-  const at = Date.parse(value), now = Date.parse(assessmentTime);
+  const at = utcMs(value), now = utcMs(assessmentTime);
   if (!Number.isFinite(at) || !Number.isFinite(now)) return "malformed_evidence";
   if (at > now) return "future_evidence";
   if (now - at > maxAgeDays * 86400000) return "stale_evidence";
   return null;
 }
+
+const identity = (x) => typeof x === "string" && x.trim() !== "";
+const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 /** Common evidence checks. Returns a rejection reason or null. */
 function rejectEvidence(gate, e, ctx) {
@@ -70,7 +74,9 @@ function rejectEvidence(gate, e, ctx) {
   const time = timestampRejection(e.measured_at, ctx.now, ev.max_age_days);
   if (time) return time;
   // The party who measured must be neither the operator of the subject nor the subject itself.
-  if (!e.evaluator || !e.operator || e.evaluator === e.operator || e.evaluator === ctx.subject || ctx.operators?.includes(e.evaluator)) return "evaluator_not_independent";
+  // Identities are compared without case, as INT-067 does.
+  if (!identity(e.evaluator) || !identity(e.operator)
+    || [e.operator, ctx.subject, ...(ctx.operators ?? [])].some((x) => same(x, e.evaluator))) return "evaluator_not_independent";
   if (gate.heldout_required) {
     const h = e.heldout;
     if (!h || typeof h.dataset_digest !== "string") return "heldout_missing";
@@ -113,7 +119,8 @@ export function evaluateGate(gate, e, ctx) {
       return wilson(k, n)[1] <= gate.max ? out("pass", "passed", m) : out("fail", "above_maximum", m);
     }
     case "attestation":
-      return e.approved === true && typeof e.approved_by === "string" && e.approved_by !== e.operator && typeof e.reference === "string" && e.reference
+      return e.approved === true && identity(e.approved_by) && !same(e.approved_by, e.operator) && !same(e.approved_by, ctx.subject)
+        && !(ctx.operators ?? []).some((x) => same(x, e.approved_by)) && typeof e.reference === "string" && e.reference
         ? out("pass", "passed") : out("fail", "not_approved");
     case "negative_suite": {
       const rep = e.report;
@@ -142,6 +149,18 @@ export function evaluateGate(gate, e, ctx) {
       const w = Array.isArray(e.windows) ? e.windows : [];
       const per = w.map((x) => ({ ...measured(x.successes, x.n), ok: Number.isInteger(x.n) && x.n >= gate.min_n && wilson(x.successes, x.n)?.[0] >= gate.threshold }));
       const m = { windows: per, min_windows: gate.min_windows, threshold: gate.threshold, min_n: gate.min_n };
+      // Each window is its own measured run over its own time, inside the evidence age limit.
+      const ev = ctx.contract.evidence, spans = [], runs = new Set();
+      for (const x of w) {
+        const from = utcMs(x?.started_at), to = utcMs(x?.ended_at);
+        if (!/^[0-9a-f]{64}$/.test(x?.run_digest ?? "") || !Number.isFinite(from) || !(to > from)) return out("rejected", "malformed_evidence", m);
+        if (!ev.accepted_source_kinds.includes(x.source_kind)) return out("rejected", ev.rejected_source_kinds.includes(x.source_kind) ? "mock_evidence" : "unknown_source_kind", m);
+        const time = timestampRejection(x.ended_at, ctx.now, ev.max_age_days);
+        if (time) return out("rejected", time, m);
+        spans.push([from, to]); runs.add(x.run_digest);
+      }
+      spans.sort((a, b) => a[0] - b[0]);
+      if (runs.size !== w.length || spans.some((s, i) => i && s[0] < spans[i - 1][1])) return out("rejected", "windows_not_distinct", m);
       if (w.length < gate.min_windows) return out("fail", "insufficient_windows", m);
       if (per.some((x) => !x.ok)) return out("fail", "window_failed", m);
       return out("pass", "passed", m);
@@ -184,15 +203,17 @@ export function assess({ contract, subject, evidence = {}, now, datasets = new S
     if (status === "qualified" || status === "measured") measuredLevel = L.level; else below = false;
     levels.push({ level: L.level, name: L.name, status, reason, gates });
   }
-  const body = { schema: ASSESSMENT_SCHEMA, contract: { schema: contract.schema, status: contract.status }, subject, assessed_at: now, qualified_level: qualifiedLevel, measured_level: measuredLevel, levels };
+  const body = { schema: ASSESSMENT_SCHEMA, contract: { schema: contract.schema, status: contract.status, digest: sha256(canonical(contract)) }, subject, assessed_at: now, qualified_level: qualifiedLevel, measured_level: measuredLevel, levels };
   return { ...body, digest: sha256(canonical(body)) };
 }
 
 /**
  * Promotion by one level. current: a level id or null (nothing yet).
+ * The assessment must be of this subject, under exactly this contract, and no
+ * older at `now` than the evidence may be.
  * Returns { ok, reason, from, to }. Never promotes on a provisional contract.
  */
-export function promote({ contract, assessment, current, target }) {
+export function promote({ contract, assessment, current, target, subject, now }) {
   const ids = contract.levels.map((l) => l.level);
   const ci = current === null ? -1 : ids.indexOf(current), ti = ids.indexOf(target);
   const res = (ok, reason) => ({ ok, reason, from: current, to: ok ? target : current });
@@ -201,6 +222,10 @@ export function promote({ contract, assessment, current, target }) {
   if (ti <= ci) return res(false, "already_at_level");
   if (ti > ci + 1) return res(false, "skip_level");
   if (!assessment || assessment.digest !== sha256(canonical({ ...assessment, digest: undefined }))) return res(false, "level_not_qualified");
+  if (assessment.contract?.digest !== sha256(canonical(contract))) return res(false, "assessment_contract_mismatch");
+  if (typeof subject !== "string" || assessment.subject !== subject) return res(false, "wrong_subject");
+  const time = timestampRejection(assessment.assessed_at, now, contract.evidence.max_age_days);
+  if (time) return res(false, time);
   const lv = assessment.levels.find((l) => l.level === target);
   if (!lv || lv.status !== "qualified") return res(false, lv?.reason === "lower_level_not_qualified" ? "lower_level_not_qualified" : "level_not_qualified");
   return res(true, "passed");

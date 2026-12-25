@@ -7,13 +7,13 @@ Module: `assets/js/pro/capabilities.js`. The UI, the plan comparison (`assets/js
 | Group | Actions | Decided by |
 |---|---|---|
 | Public | `public_read`, `rwa_local_export` | Unchanged current rules. Allowed for everyone, anonymous included. |
-| Personal | `create`, `edit`, `local_save`, `reopen`, `render_preview`, `export_pdf`, `export_csv`, `export_json` | The plan's `personal_reports` (Pro, Plus, Enterprise), book ownership, and source use `personal`. **Never** a seat count or an AI balance. |
+| Personal | `create`, `edit`, `local_save`, `reopen`, `render_preview`, `export_pdf`, `export_csv`, `export_json` | The `pro_reports` switch, then the plan's `personal_reports` (Pro, Plus, Enterprise), book ownership, and source use `personal`. **Never** a seat count or an AI balance. |
 | Restricted | `sync`, `client_review`, `sign`, `archive`, `share` | Each needs its own flag (all off by default), its own grant, good standing and, when metered, a readable quota counter. A plan purchase never grants one. |
 
 Denial reasons are typed:
 
 - `not_authenticated`
-- `plan_required`, `plan_expired`, `plan_unknown`
+- `plan_required`, `plan_required_pdf`, `plan_expired`, `plan_unknown`
 - `membership_revoked`, `not_book_owner`
 - `purpose_not_permitted`, `source_restricted`
 - `grant_missing`, `feature_disabled`
@@ -21,11 +21,13 @@ Denial reasons are typed:
 
 **Inheritance and activation.** Plus and Enterprise inherit the personal actions from Pro. Restricted actions are inherited by no plan. Each is activated by its flag in `env.PRO_REPORT_FLAGS` (JSON: `report_sync`, `client_books`, `report_issuance`, `report_sharing`, `consent_center`, all `false`) and by a per-account grant. Allowances in `PLAN_CATALOG[plan].allowances` stay `null` (not offered) until the owner approves values.
 
-**Lapse between preview and download.** A revision whose digest was previewed while the account was entitled (`authorized_local`) can still be reopened and exported locally after a lapse, or while the plan is unknown. Nothing new starts. A quota counter that cannot be read gives `quota_unknown`; no remaining amount is ever invented.
+**The `pro_reports` switch (#1019).** Off by default. While it is off the answer matches the published pricing table: `export_pdf` for Plus and Enterprise, `plan_required_pdf` for other plans, and `feature_disabled` for every other personal action. The rule lives in `assets/js/pro/personal-report-rights.js`; see [entitlements](entitlements.md).
+
+**Lapse between preview and download.** A revision whose digest was previewed while the account was entitled (`authorized_local`) can still be reopened and exported locally after a lapse or a downgrade, while the plan is unknown, or after `pro_reports` is turned back off. Nothing new starts. A quota counter that cannot be read gives `quota_unknown`; no remaining amount is ever invented.
 
 ## Routes
 
-Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the CSRF guard (`test/reports-v2-route.mjs`). Every response is `no-store`. While a route's flag is off it answers `404 feature_disabled` before any `pro_*` query, so the routes are safe to serve before the storage migration below has a slot.
+Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the CSRF guard (`test/reports-v2-route.mjs`). Every response is `no-store`. While a route's flag is off it answers `404 feature_disabled` before any `pro_*` query, so the routes are safe to serve before the storage migration below is applied.
 
 | Route | Flag | Auth | Notes |
 |---|---|---|---|
@@ -39,9 +41,11 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is rechecked on every request, `If-None-Match` included. Expired, revoked, withdrawn or wrong format all return the same `404` with no body and no ETag. |
 | `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | Returns the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
-## Storage (proposed migration `pro_reports`)
+The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
 
-The SQL is `test/fixtures/pro-reports/proposed-pro-reports.sql`. Its slot is requested on #200 and it moves to `migrations/` once allocated.
+## Storage (`migrations/0070_pro_reports.sql`)
+
+The tables stay empty while the restricted flags are off.
 
 | Table | Purpose |
 |---|---|
@@ -54,6 +58,23 @@ The SQL is `test/fixtures/pro-reports/proposed-pro-reports.sql`. Its slot is req
 | `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent. |
 
 Personal reports (#774–#778) need **none** of these tables.
+
+**The database refuses these, whatever the code asks** (`test/pro-storage.mjs`):
+
+- An issued copy cannot change its bytes' digest, revision, manifest, signature, key or issue time. A correction issues a new copy.
+- A withdrawn copy, a revoked link, a revoked role or a withdrawn consent cannot be reopened. New access is a new row.
+- Approval history and the revocation log cannot be updated, deleted or replaced. Approval history can be deleted only while its whole book is being erased.
+
+**Account export** returns the member's own books with their reviews, issued copies, corrections and links, plus the member's access to other books, consents and schedules. It leaves out link digests, file locations, signatures and other members' ids.
+
+**Account deletion** removes the member's own books and everything in them, the archived files first. If a file cannot be removed, nothing is deleted and the member can retry. In another owner's book, only the member's access and consents are removed.
+
+Two things stay, both as opaque ids. How long to keep them is an **owner decision**:
+
+1. The approval record in another owner's book still names the id of a reviewer who deleted their account. Recommended: keep it, because the owner relies on that record.
+2. The revocation log stays whole, because a restore needs it to keep access closed (#751). A correction's reason is part of its entry, so a reason must not name a person.
+
+Before a queue consumer is connected for issuance, it must also handle a job that stores a file while its book is being deleted. Today no consumer is connected.
 
 ## Review states (#779)
 

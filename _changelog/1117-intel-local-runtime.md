@@ -1,6 +1,7 @@
 ## Unreleased — Internal intelligence: local model runtime abstraction (#1117)
 
 - `tools/intel/runtime/runtime.mjs` defines a provider-neutral local inference interface. It covers capability negotiation, cancellation and deadlines through `AbortSignal`, output validation and structured error codes. `generate()` never throws and never returns provider error text.
+- JSON output that repeats an object key is refused, because a reader and the parser could take different values.
 - Inference is local only:
   - in-process or loopback providers;
   - a remote provider needs an unexpired approval record naming it, and is used only when a request names it;

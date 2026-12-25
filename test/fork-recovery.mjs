@@ -45,6 +45,12 @@ const headers = (bs) => bs.map(({ number, hash, parentHash }) => ({ number, hash
   const deep = makeChain(101, { forkAt: 10 });
   const unk = classifyFork({ stored: headers(ours).slice(50), incoming: deep[100], source: src(deep), finalized: 0 });
   check("a fork older than the held ancestry → unknown_ancestor (quarantine)", unk.kind === "unknown_ancestor" && unk.reason === "beyond_held_ancestry", unk);
+  // A header can be announced by number and parent only. At a height not held it
+  // must not pass for a block already held (undefined === undefined).
+  const bare = ({ number, parentHash }) => ({ number, parentHash });
+  const noHash = classifyFork({ stored: headers(ours), incoming: bare(theirs[100]), source: src(theirs), finalized: 90 });
+  check("a new header announced without a hash still finds the reorg below it", noHash.kind === "shallow_reorg" && noHash.ancestor === 96 && noHash.replaced.length === 3, noHash);
+  check("and still finds a conflict with finality", classifyFork({ stored: headers(ours), incoming: bare(theirs[100]), source: src(theirs), finalized: 98 }).kind === "finalized_conflict");
   const holes = { header: (n) => (n < 99 ? null : theirs[n]) };
   check("a source that cannot answer the ancestry walk → unknown_ancestor", classifyFork({ stored: headers(ours), incoming: theirs[100], source: holes, finalized: 0 }).kind === "unknown_ancestor");
   check("no new header for 3 polls → source_stall", classifyFork({ stored: headers(ours), incoming: null, source: src(ours), finalized: 0, stalledFor: 3 }).kind === "source_stall");
@@ -142,6 +148,60 @@ function source({ maxSpan = 128, gapAt = null, bigBlock = null, historyFrom = 0,
   check("and the same generation digest", await generationDigest(part, project(part)) === await generationDigest(chain, cleanProj));
   const forward = { next: 1000 };
   check("the backfill checkpoint object is not the forward checkpoint", cp !== forward && forward.next === 1000);
+}
+
+// ---- forks at or below the tip, and inputs that must not pass ----
+{
+  const ours = makeChain(100), held = headers(ours), tip = 99;
+  const at = (forkAt, incoming, finalized, stored = held) => {
+    const theirs = makeChain(101, { forkAt });
+    return { theirs, f: classifyFork({ stored, incoming: theirs[incoming], source: src(theirs), finalized }) };
+  };
+  const same = at(tip, tip, 90);
+  check("a competing block at the tip's own height → shallow_reorg of one block", same.f.kind === "shallow_reorg" && same.f.ancestor === 98 && same.f.replaced.length === 1
+    && same.f.replaced[0].old_hash === ours[tip].hash && same.f.replaced[0].new_hash === same.theirs[tip].hash, same.f);
+  const lagging = classifyFork({ stored: held, incoming: same.theirs[tip], source: src(same.theirs.slice(0, tip)), finalized: 90 });
+  check("the incoming header names its own block's new hash even before the source lists it", lagging.kind === "shallow_reorg" && lagging.replaced[0].new_hash === same.theirs[tip].hash, lagging);
+  check("the same block below finality → finalized_conflict", at(tip, tip, tip).f.kind === "finalized_conflict");
+  const mid = at(95, 97, 90);
+  check("a new header below our tip retracts every held block above the ancestor", mid.f.replaced.map((r) => r.number).join() === "95,96,97,98,99" && mid.f.replaced.every((r) => r.new_hash === mid.theirs[r.number].hash), mid.f);
+  check("a header we already hold, seen again → none", classifyFork({ stored: held, incoming: ours[97], source: src(ours), finalized: 90 }).kind === "none");
+  const stray = classifyFork({ stored: held, incoming: { number: 100, hash: h("stray"), parentHash: h("nowhere") }, source: src(ours), finalized: 90 });
+  check("a header whose parent the source does not have → quarantine, not none", stray.kind === "unknown_ancestor" && stray.reason === "incoming_parent_not_in_source_view", stray);
+  const hole = at(90, 100, 80, held.filter((b) => b.number !== 94)).f;
+  check("a missing held header → quarantine, not an exception", hole.kind === "unknown_ancestor" && hole.reason === "held_header_missing" && hole.at === 94, hole);
+  check("a quarantine with no recorded raiser cannot be released", releaseReview({ kind: "finalized_conflict" }, { reviewer: "operator-1", decision: "release" }).released === false);
+
+  const { theirs, f } = at(95, 100, 90);
+  const state = { generation: 1, blocks: ours };
+  const mixed = makeChain(101, { forkAt: 95, branch: "c" });
+  const torn = await rebuild({ state, fork: f, fetchBlock: (n) => (n < 98 ? theirs[n] : mixed[n]) });
+  check("a rebuild that reads two branches is refused at the break", !torn.complete && torn.reason === "unlinked_branch" && torn.at === 98, torn);
+  const candidate = await rebuild({ state, fork: f, fetchBlock: (n) => theirs[n] });
+  const go = { candidate, independentDigest: candidate.digest, receipts: ["s"], requiredShards: ["s"], authorityEpoch: 4, currentEpoch: 4 };
+  check("a candidate planned on an older generation cannot be activated", activate({ ...go, state: { generation: 2 } }).reason === "stale_candidate" && activate({ ...go, state }).switched);
+  check("missing authority epochs do not count as equal", activate({ ...go, state, authorityEpoch: undefined, currentEpoch: undefined }).reason === "authority_epoch_stale");
+
+  const ranged = (edit) => runRange({ from: 0, to: 49, fetchRange: async (a, b) => ({ ok: true, blocks: edit(ours.slice(a, b + 1)) }) });
+  const short = await ranged((bs) => bs.filter((b) => b.number !== 30));
+  check("an ok answer that omits a block stops at that block", short.status === "stopped" && short.reason === "unresolved_gap" && short.at === 30 && short.recovered === 0 && short.checkpoint.next === 0, short);
+  check("an ok answer with a repeated block stops too", (await ranged((bs) => [...bs, bs[3]])).at === 3);
+  check("an ok answer with a block outside the range stops too", (await ranged((bs) => [...bs, ours[70]])).at === 70);
+  // The source moves to another branch between two pages, inside one, and during an interruption.
+  const other = makeChain(300, { forkAt: 150 }), mainline = makeChain(300);
+  const pick = (cut) => async (a, b) => ({ ok: true, blocks: Array.from({ length: b - a + 1 }, (_, i) => (a + i < cut ? mainline : other)[a + i]) });
+  const across = await runRange({ from: 0, to: 299, fetchRange: pick(256) });
+  check("two pages of different branches stop at the break and keep the good page", across.reason === "unlinked_branch" && across.at === 256 && across.checkpoint.next === 256 && across.recovered === 256, across);
+  const inside = await runRange({ from: 0, to: 299, fetchRange: pick(200) });
+  check("one page that holds two branches is refused whole", inside.reason === "unlinked_branch" && inside.at === 200 && inside.checkpoint.next === 128, inside);
+  const saved = { next: 256, hash: mainline[255].hash };
+  check("a resume onto another branch is refused", (await runRange({ from: 0, to: 299, fetchRange: pick(0), checkpoint: { ...saved } })).reason === "unlinked_branch"
+    && (await runRange({ from: 0, to: 299, fetchRange: pick(300), checkpoint: { ...saved } })).status === "complete");
+  check("a resume that cannot say which branch it was on is refused", (await runRange({ from: 0, to: 299, fetchRange: pick(300), checkpoint: { next: 256 } })).reason === "checkpoint_without_hash");
+  const torn2 = await runRange({ from: 200, to: 200, filters: ["x", "y"], fetchRange: async (a, b, f) => (f === "all" ? { ok: false, error: "block_too_large" } : { ok: true, blocks: [(f === "x" ? mainline : other)[a]] }) });
+  check("a split block whose parts come from two branches is refused", torn2.reason === "unlinked_branch" && torn2.at === 200, torn2);
+  check("a block with no hash is refused", (await ranged((bs) => bs.map((b) => (b.number === 9 ? { ...b, hash: null } : b)))).at === 9);
+  check("a full answer still completes", (await ranged((bs) => bs)).status === "complete");
 }
 
 const failed = results.filter((x) => !x).length;

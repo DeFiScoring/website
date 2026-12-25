@@ -62,7 +62,7 @@
       h += S.block("empty", { title: "Changelog", detail: "No " + (LABEL[cur] || cur).toLowerCase() + " change has been recorded. " + ans.total + " other change" + (ans.total === 1 ? " is" : "s are") + " listed under All changes.",
         action: { label: "All changes", href: "/research/changelog/" } });
     } else {
-      h += '<p class="rs-sub" data-count>' + ans.entries.length + " of " + ans.total + " changes" + (cur ? " · " + esc(LABEL[cur]) : "") + ", newest first</p>" +
+      h += '<p class="rs-sub" data-count>' + ans.entries.length + " of " + (ans.older ? "the latest " : "") + ans.total + " changes" + (cur ? " · " + esc(LABEL[cur]) : "") + ", newest first</p>" +
         '<ol class="rl-list" reversed>' + ans.entries.map(entry).join("") + "</ol>";
     }
     body.innerHTML = h;

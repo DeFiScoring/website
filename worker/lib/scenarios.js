@@ -175,6 +175,7 @@ export function runScenario(request, inputs, { templates = TEMPLATES } = {}) {
     template: run.template, subject: run.subject, as_of: run.as_of, horizon,
     parameters: params, thresholds: request.thresholds || {}, inputs: inputIds,
     legs, evidence: inputs.evidence || {},
+    ...(run.assumptions.some((a) => a.key === DEBT_HELD_CONSTANT.key) ? { leverage: DEBT_HELD_CONSTANT.key } : {}),
   })))).slice(0, 32);
   return { ok: true, run };
 }
@@ -264,6 +265,25 @@ const inDenominator = (l) => l.value != null && (VALUED.has(l.status) || l.statu
 const affectedRow = (l) => ({ position_id: l.position_id, path: [...l.path], direct: !!l.direct, value: l.value ?? null, status: l.status });
 const excludedRow = (l) => ({ position_id: l.position_id, path: [...l.path], status: l.status, reason: l.value == null ? "no_value" : "status_not_valued" });
 
+/**
+ * The amount a price move acts on. A leg's value is net, so for a lending
+ * position the move acts on the whole collateral while the debt stays as it is,
+ * the same rule as oracle_interruption. Taking the net value would understate
+ * the loss by the leverage. null: the lending fields do not add up to the
+ * leg's value, so the amount is not known.
+ */
+export function shockedValue(l) {
+  if (!l.lending) return l.value;
+  const { collateral_value: c, debt_value: d } = l.lending;
+  if (!D.isDecimal(c) || !D.isDecimal(d) || D.cmp(c, "0") < 0 || D.cmp(d, "0") < 0 || D.cmp(D.sub(c, d), l.value) !== 0) return null;
+  return D.isZero(d) ? l.value : c;
+}
+export const isLeveraged = (l) => l.value != null && shockedValue(l) != null && D.cmp(shockedValue(l), l.value) !== 0;
+/** Added to a run that shocks a leveraged leg; such a run's id covers it. */
+export const DEBT_HELD_CONSTANT = Object.freeze({ key: "debt_held_constant", value: "true", unit: "flag",
+  source: "lending positions: the shock moves the collateral; the debt asset is not recorded, so its value does not move" });
+const lendingUnusable = (l) => ({ ...excludedRow(l), reason: "lending_fields_do_not_reconcile" });
+
 function partition(legs, match) {
   const hit = legs.filter(match);
   return { valued: hit.filter(isValued), excluded: hit.filter((l) => !isValued(l)) };
@@ -306,23 +326,31 @@ function sortRows(rows) { return rows.sort((a, b) => legKey(a) < legKey(b) ? -1 
 
 function pegLoss(params, legs, _evidence, thresholds) {
   const target = params.asset_id;
-  const { valued, excluded } = partition(legs, (l) => underlying(l) === target);
-  if (!valued.length && !excluded.length) return notApplicable();
+  const hit = partition(legs, (l) => underlying(l) === target), { excluded } = hit;
+  const valued = hit.valued.filter((l) => shockedValue(l) != null), unusable = hit.valued.filter((l) => shockedValue(l) == null);
+  if (!hit.valued.length && !excluded.length) return notApplicable();
   if (!valued.length) {
     return fail("insufficient_inputs", 422, {
-      missing: excluded.map((l) => ({ evidence: "value", position_id: l.position_id, path: l.path, status: l.status })),
+      missing: [...excluded.map((l) => ({ evidence: "value", position_id: l.position_id, path: l.path, status: l.status })),
+        ...unusable.map((l) => ({ evidence: "lending", position_id: l.position_id, path: l.path, status: l.status }))],
     });
   }
   const affected = D.sum(valued.map((l) => l.value));
+  const shocked = D.sum(valued.map(shockedValue));              // collateral, not net, for a lending leg
   const total = totalValued(legs);
   const d = params.discount;
-  const loss = (x) => D.mul(affected, x);                       // positive amount lost
+  const loss = (x) => D.mul(shocked, x);                        // positive amount lost
   const change = (x) => D.neg(loss(x));
   // Shares are undefined, not zero, when the valued total (or the total left
   // after the loss) is zero: a sole zero-valued holding, or a 100% discount on
   // a portfolio held wholly in the shocked asset (#567).
   const shareBefore = ratio(affected, total, SHARE_SCALE);
-  const shareAfter = (x) => ratio(D.sub(affected, loss(x)), D.sub(total, loss(x)), SHARE_SCALE);
+  const leveraged = valued.some(isLeveraged);
+  // With debt, a loss can exceed what is held; a share of nothing or less is not defined.
+  const shareAfter = (x) => {
+    const left = D.sub(affected, loss(x)), all = D.sub(total, loss(x));
+    return leveraged && (D.cmp(left, "0") < 0 || D.cmp(all, "0") <= 0) ? null : ratio(left, all, SHARE_SCALE);
+  };
   const basis = `discount ${d.low}–${d.high} (stated parameter range)`;
   const results = [
     exactResult("affected_exposure", "USD", affected),
@@ -333,7 +361,7 @@ function pegLoss(params, legs, _evidence, thresholds) {
       : exactResult("concentration_share_before", "fraction of valued exposure", shareBefore),
     shareResult("concentration_share_after", "fraction of valued exposure",
       shareAfter(d.value), shareAfter(d.high), shareAfter(d.low), basis,
-      "zero_valued_exposure: nothing valued is left after the loss"),
+      leveraged ? "zero_valued_exposure: the loss leaves no positive net value" : "zero_valued_exposure: nothing valued is left after the loss"),
   ];
   const breaches = [];
   if (thresholds.concentration_share != null && shareBefore != null && D.cmp(shareBefore, thresholds.concentration_share) > 0) {
@@ -341,8 +369,10 @@ function pegLoss(params, legs, _evidence, thresholds) {
   }
   return {
     // Zero affected exposure is not an error and not a computed loss.
-    ok: true, status: excluded.length ? "partial" : D.isZero(affected) ? "not_applicable" : "computed", results,
-    affected: sortRows(valued.map(affectedRow)), excluded: sortRows(excluded.map(excludedRow)), breaches,
+    ok: true, status: excluded.length || unusable.length ? "partial" : D.isZero(shocked) ? "not_applicable" : "computed", results,
+    affected: sortRows(valued.map((l) => ({ ...affectedRow(l), ...(isLeveraged(l) ? { shocked_value: shockedValue(l) } : {}) }))),
+    excluded: sortRows([...excluded.map(excludedRow), ...unusable.map(lendingUnusable)]), breaches,
+    assumptions: leveraged ? [{ ...DEBT_HELD_CONSTANT }] : [],
   };
 }
 
