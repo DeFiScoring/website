@@ -6918,7 +6918,8 @@
       "design_test": "Untested",
       "frames": {
         "phone": [
-          "M25Phone"
+          "M25Phone",
+          "M25Review"
         ],
         "desktop": [
           "M25Registry"

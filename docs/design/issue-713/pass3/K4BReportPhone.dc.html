@@ -132,7 +132,7 @@ html,body{background:#fff!important}
               <span style="font-size: 14px; color: {{ noteFg }}">{{ noteText }}</span>
             </div>
             </sc-if>
-            <div style="font-size: 12px; color: #525252">EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18 · hf-demo.1 · 1 of 3 positions assessed</div>
+            <div style="font-size: 12px; color: #525252">EX-104 · block 24,000,000 · 12:00:00 UTC · observed 12:00:18 · hf-demo.1 · {{ fullCount }}</div>
           </article>
           <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">
             <strong style="font-size: 15px; color: #F5F5F5">{{ redTitle }}</strong>
@@ -159,14 +159,14 @@ html,body{background:#fff!important}
           <div role="img" aria-label="{{ pageAria }}" style="flex: none; width: {{ pw }}; height: {{ ph }}; background: #FFFFFF; border-radius: 2px; box-sizing: border-box; padding: {{ pm }}; display: flex">
             <div style="flex: 1; border: 1px dashed #A3A3A3; display: flex; flex-direction: column; justify-content: space-between; padding: 4px">
               <span style="font-size: 9px; color: #525252; line-height: 1.2">Book North · Draft</span>
-              <span style="font-size: 8px; color: #525252; line-height: 1.2">EX-104 · hf-demo.1 · 1 of 3 positions assessed</span>
+              <sc-if value="{{ rendered }}" hint-placeholder-val="{{ false }}"><span style="font-size: 8px; color: #525252; line-height: 1.2">EX-104 · hf-demo.1 · {{ footCount }}</span></sc-if>
             </div>
           </div>
           <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: #C4C4C4">
             <strong style="font-size: 15px; color: #F5F5F5">{{ paperName }}</strong>
             <span>{{ paperDims }}</span>
             <span>{{ paperMargin }}</span>
-            <span>Footer on every page: EX-104 · hf-demo.1 · 1 of 3 positions assessed · page n of {{ pageCount }}</span>
+            <sc-if value="{{ rendered }}" hint-placeholder-val="{{ false }}"><span>Footer on every page: EX-104 · hf-demo.1 · {{ footCount }} · page n of {{ pageCount }}</span></sc-if>
           </div>
         </div>
         <div id="job-now" role="status" tabindex="-1" style="background: {{ jobBg }}; border: 1px solid {{ jobBd }}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
@@ -271,7 +271,7 @@ class Component extends DCLogic {
       rex: ['Restricted exceptions-only', 'Coverage exceptions and evidence only', 'Viewer-safe · no values beyond exceptions', ['Coverage exceptions', 'Evidence appendix']],
       hq: ['Book North quarterly · house', 'Analyst 2 · edited 10 Dec 2026 · logo [LOGO NOT SET]', 'Draft only · same limits as Full assessment', ['Executive summary', 'Exposure', 'Stress', 'Alerts', 'Coverage exceptions', 'Analyst note', 'Evidence appendix']]
     };
-    const card = (k) => { const on = s.tpl === k, off = denied && k !== 'rex', t = T[k]; return { name: t[0], sections: t[1], status: off ? 'Not available to the Viewer role' : t[2], stFg: off ? '#A3A3A3' : (k === 'full' || k === 'hq' ? '#FDE68A' : '#C4C4C4'), nameFg: off ? '#A3A3A3' : '#F5F5F5', on: on ? 'true' : 'false', off, bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#333333', pick: () => this.setState({ tpl: k, picked: true, copy: k === 'cli' ? 'red' : s.copy }) }; };
+    const card = (k) => { const on = s.tpl === k, off = denied && k !== 'rex', hold = stale && (k === 'exc' || k === 'cli'), t = T[k]; return { name: t[0], sections: t[1], status: off ? 'Not available to the Viewer role' : (hold ? 'Not issuable now · needs a new read of P-01' : t[2]), stFg: off ? '#A3A3A3' : (hold || k === 'full' || k === 'hq' ? '#FDE68A' : '#C4C4C4'), nameFg: off ? '#A3A3A3' : '#F5F5F5', on: on ? 'true' : 'false', off, bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#333333', pick: () => this.setState({ tpl: k, picked: true, copy: k === 'cli' ? 'red' : s.copy }) }; };
     const builtins = ['exc', 'full', 'cli', 'rex'].map(card);
     const houseOk = !empty && !(failed && !s.tplBack);
     const house = houseOk ? [card('hq')] : [];
@@ -296,16 +296,18 @@ class Component extends DCLogic {
     const redRules = red ? [{ t: (denied ? 'Client ID' : 'Client ID C-017') + ' → Client [REDACTED]' }, { t: 'Wallet address → reference W1' }, { t: 'Analyst note → withheld' }, { t: 'Kept: position IDs, values, EX-104, hf-demo.1' }] : [{ t: 'Author copy: nothing redacted. Never sent or printed as the client copy.' }, { t: denied ? '' : 'Switch back to the client copy before export.' }];
     if (redFail) redRules.unshift({ t: 'Check failed: 1 field could not be classified (analyst note free text). Issue is blocked until you decide.' });
     // printed pages: the selected sections only, always as the redacted client copy
+    // A stale read leaves no position with a current value, so the count says what is true now and what was.
+    const footCount = stale ? '0 of 3 currently assessed' : '1 of 3 positions assessed', fullCount = stale ? '0 of 3 positions currently assessed · 1 of 3 at 12:00:00 UTC' : '1 of 3 positions assessed';
     const wh = (v) => stale ? 'Withheld' : v;
     const head = { isHead: true, sub: 'Client copy · redacted · Research prototype · simulated data', t: 'Book North · ' + tpl[0], sub2: 'Client [REDACTED] · as of EX-104 · USD · logo [LOGO NOT SET]', sub3: 'Version: draft d1 · not issued · no client access or expiry' };
     const run = { isPara: true, h: 'Book North · ' + tpl[0] + ' · continued', t: 'Client [REDACTED] · as of EX-104' };
     const stamp = { isStamp: true, t: 'Stale at 12:02:00 UTC · no newer observation · P-01 values withheld' };
     const top = (a, b, c) => ({ a, b, c });
     const PRT = {
-      'Executive summary': { isPara: true, t: stale ? 'P-01 was last observed at HF 1.25 at 12:00:00 UTC; with no newer read by 12:02:00 its current value is withheld. P-02 could not be assessed. P-03 is excluded. 1 of 3 positions assessed.' : 'P-01 is above its liquidation threshold now (HF 1.25) and has less room at −15% (HF 1.0625). P-02 could not be assessed. P-03 is excluded. 1 of 3 positions assessed.' },
-      'Exposure': { isTable: true, h: 'Exposure · 1 of 3 positions assessed', top: top('Position', 'Health factor', 'Status'), body: [top('P-01', wh('1.25'), stale ? 'Stale · last seen 12:00:00' : 'Provisional · LTV 64%'), top('P-02', 'Unavailable', 'No oracle price · not 0'), top('P-03 · Base', 'Excluded', 'Unsupported · listed'), top('Known debt', wh('USD 8,000'), stale ? 'Last seen 12:00:00' : 'P-01 only')] },
+      'Executive summary': { isPara: true, t: stale ? 'P-01 was last observed at HF 1.25 at 12:00:00 UTC; with no newer read by 12:02:00 its current value is withheld. P-02 could not be assessed. P-03 is excluded. ' + fullCount + '.' : 'P-01 is above its liquidation threshold now (HF 1.25) and has less room at −15% (HF 1.0625). P-02 could not be assessed. P-03 is excluded. 1 of 3 positions assessed.' },
+      'Exposure': { isTable: true, h: 'Exposure · ' + footCount, top: top('Position', 'Health factor', 'Status'), body: [top('P-01', wh('1.25'), stale ? 'Stale · last seen 12:00:00' : 'Provisional · LTV 64%'), top('P-02', 'Unavailable', 'No oracle price · not 0'), top('P-03 · Base', 'Excluded', 'Unsupported · listed'), top('Known debt', wh('USD 8,000'), stale ? 'Last seen 12:00:00' : 'P-01 only')] },
       'Stress': { isTable: true, h: 'Stress · P-01 · illustrative, no fees or interest', top: top('Collateral', 'USD', 'Health factor'), body: [top('Now', wh('12,500'), wh('1.25')), top('−15%', wh('10,625'), wh('1.0625 · less room')), top('−20%', wh('10,000'), wh('1.00 · at threshold')), top('−25%', wh('9,375'), wh('0.9375 · below 1.00'))] },
-      'Alerts': { isPara: true, t: 'INC-7 review open on P-01 (−15% case under the 1.10 review line). INC-8 monitoring interrupted for P-02 while the oracle price is missing.' },
+      'Alerts': { isPara: true, t: (stale ? 'INC-7 review open on P-01. EX-104 stale since 12:02:00 UTC; at 12:00:00 the −15% case was under the 1.10 review line.' : 'INC-7 review open on P-01 (−15% case under the 1.10 review line).') + ' INC-8 monitoring interrupted for P-02 while the oracle price is missing.' },
       'Coverage exceptions': { isPara: true, t: 'P-02 · Ethereum / Aave V3 Core · oracle price missing since 11:58:00 UTC: unavailable, not counted as 0. P-03 · Base: unsupported in research mode, excluded and listed separately.' },
       'Analyst note': { isPara: true, t: 'Withheld from the client copy.' },
       'Methodology': { isPara: true, t: 'HF = collateral × liquidation threshold ÷ debt. ' + (stale ? 'Example from the last read at 12:00:00 UTC, not a current value: ' : '') + '12,500 × 0.80 ÷ 8,000 = 1.25. Scenarios move collateral only.' },
@@ -329,7 +331,7 @@ class Component extends DCLogic {
     const render = () => this.setState(setJob('done1'), toJob);
     const retry = () => this.setState({ ...setJob('done2'), sc: sc === 'failed' ? 'recovered' : sc }, toJob);
     const whyNot = denied ? 'The Viewer role cannot print layouts for Book North. Ask Reviewer 1 for access.' : (noSec ? 'Nothing to print. Every section is off in this draft.' : 'Not rendered. Open Print job and render ' + tpl[0] + ' on ' + s.paper + ' first.');
-    const sheets = rendered ? split.map((names, i) => ({ blocks: [i ? run : head].concat(stale ? [stamp] : [], names.map(n => ({ h: n, ...PRT[n] }))), foot1: 'EX-104 · block 24,000,000 · hf-demo.1 · 1 of 3 positions assessed', foot2: 'Draft d1 · Research prototype · simulated data · page ' + (i + 1) + ' of ' + pageCount })) : [{ blocks: [{ isMsg: true, t: whyNot }], foot1: '', foot2: 'Research prototype · simulated data' }];
+    const sheets = rendered ? split.map((names, i) => ({ blocks: [i ? run : head].concat(stale ? [stamp] : [], names.map(n => ({ h: n, ...PRT[n] }))), foot1: 'EX-104 · block 24,000,000 · hf-demo.1 · ' + footCount, foot2: 'Draft d1 · Research prototype · simulated data · page ' + (i + 1) + ' of ' + pageCount })) : [{ blocks: [{ isMsg: true, t: whyNot }], foot1: '', foot2: 'Research prototype · simulated data' }];
     // primary per view
     let pl = 'Preview report', pa = () => this.setState({ view: 'preview' }, () => this.focusId('rp')), poff = false, pn = 'Opens the redacted client copy of ' + tpl[0] + '.';
     if (view === 'preview') { pl = 'Render print layout'; pa = () => this.setState({ view: 'print' }, () => this.focusId('pj')); poff = redFail || noSec || denied; pn = redFail ? 'Blocked until the unclassified note is handled.' : (noSec ? 'Pick a template with sections first.' : (denied ? 'Viewer role: preview only.' : 'Next: check A4 or Letter page breaks.')); }
@@ -353,21 +355,21 @@ class Component extends DCLogic {
     const withP1 = rows.some(r => r[0] === 'P-01');
     const exportScope = tpl[0] + ': ' + rows.slice(1).map(r => r[0]).join(', ') + (withP1 ? '. Stress and text sections are in print only.' : ' only, with no P-01 values. Text sections are in print only.');
     const csv = 'Research prototype - simulated data - ' + tpl[0] + '\n' + rows.map(r => r.join(',')).join('\n');
-    const json = JSON.stringify({ label: 'Research prototype - simulated data', book: 'Book North', template: tpl[0], redacted: true, evidence: 'EX-104', assessed: '1 of 3 positions', positions: rows.slice(1).map(r => ({ id: r[0], status: r[1], health_factor: r[2] ? Number(r[2]) : null, debt_usd: r[3] ? Number(r[3]) : null, reason: r[4] || null })) }, null, 2);
+    const json = JSON.stringify({ label: 'Research prototype - simulated data', book: 'Book North', template: tpl[0], redacted: true, evidence: 'EX-104', assessed: stale ? fullCount : '1 of 3 positions', positions: rows.slice(1).map(r => ({ id: r[0], status: r[1], health_factor: r[2] ? Number(r[2]) : null, debt_usd: r[3] ? Number(r[3]) : null, reason: r[4] || null })) }, null, 2);
     return {
       headLine: (denied ? '' : 'C-017 · ') + 'Research prototype · simulated data', badge: denied ? 'Viewer' : (recovered ? 'Draft d1 · recovered' : 'Draft d1'), tabs, scen,
       primary: pa, primaryLabel: pl, primaryOff: poff, primaryNote: pn, primFg: poff ? '#A3A3A3' : '#0A0A0A', primBg: poff ? 'transparent' : '#00F5FF', primBd: poff ? '1px solid #3A3A3A' : '0',
       hasBanner: !!B, banner: B ? B[0] : '', banBg: B ? B[1][0] : '', banBd: B ? B[1][1] : '', banFg: B ? B[1][2] : '',
       vTpl: view === 'templates', vPrev: view === 'preview', vPrint: view === 'print',
       builtins, house, houseList: houseOk, houseMsg: !houseOk, houseText, hmBg: hm[0], hmBd: hm[1], hmFg: hm[2],
-      tplName: tpl[0], copies, noSections: sectionsOn.length === 0, hasSections: sectionsOn.length > 0,
+      tplName: tpl[0], footCount, fullCount, copies, noSections: sectionsOn.length === 0, hasSections: sectionsOn.length > 0,
       clientLine: red ? 'Client [REDACTED] · Book North · period to 15 Dec 2026' : 'Client C-017 · Book North · period to 15 Dec 2026',
       addr, canShowFull: !red, toggleFull: () => this.setState({ full: !s.full }), fullExpanded: s.full ? 'true' : 'false', fullLabel: s.full ? 'Show short value' : 'Show full value',
       lines, hasNote: has('Analyst note'), noteText, noteFg: red || redFail ? '#525252' : '#141414', redTitle: red ? 'Redacted in this copy' : 'Author copy · unredacted', redRules: redRules.filter(r => r.t), redFail, keepWithheld: () => this.setState({ kept: true }, () => this.focusId('ban')),
       canRetryTpl: failed && view === 'templates' && !s.tplBack, retryTpl: () => this.setState({ tplBack: true }, () => this.focusId('ban')),
       consents, consentText, canRecord: lapsed && !denied, recordDenied: lapsed && denied, recordConsent: () => this.setState({ consent: 'rec' }, () => this.focusId('consent-now')), arcWhy,
       papers, pw: pA4 ? '105px' : '108px', ph: pA4 ? '149px' : '140px', pm: pA4 ? '10px' : '13px',
-      pageAria: pA4 ? 'A4 page outline, 210 by 297 millimetres, 20 millimetre margins, footer at the bottom' : 'Letter page outline, 8.5 by 11 inches, 1 inch margins, footer at the bottom',
+      pageAria: (pA4 ? 'A4 page outline, 210 by 297 millimetres, 20 millimetre margins' : 'Letter page outline, 8.5 by 11 inches, 1 inch margins') + (rendered ? ', footer at the bottom' : ''), rendered,
       paperName: pA4 ? 'A4 · portrait' : 'Letter · portrait', paperDims: pA4 ? '210 × 297 mm' : '8.5 × 11 in (215.9 × 279.4 mm)', paperMargin: pA4 ? 'Margins 20 mm on all sides' : 'Margins 1 in (25.4 mm) on all sides',
       canExport: !denied && !noSec, exportNone: !denied && noSec, exportScope, pageCount, sheets, paperCls: 'paper ' + (pA4 ? 'a4' : 'letter'), arcGates: [
         { st: recOk ? 'Met' : 'Not met', fg: recOk ? '#C4C4C4' : '#FACC15', t: 'Client consent for ' + (denied ? 'this client' : 'C-017') + consentGate },

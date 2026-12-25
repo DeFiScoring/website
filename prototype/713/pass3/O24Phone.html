@@ -53,7 +53,7 @@ class Component extends DCLogic {
       : TABS.map(([k, label]) => ({ label, ...chip(sc === k), pick: () => (k === 'denied' ? pick({ sc: k, back: sc }) : set({ sc: k, sel: null, note: '' })) }));
     const I = { warn: 'M12 3 L22 20 H2 Z M12 10 V14 M12 17 V17.5', check: 'M5 12 L10 17 L19 7', eye: 'M2 12 C5 6 19 6 22 12 C19 18 5 18 2 12 Z M12 10 A2 2 0 1 0 12.01 10' };
     const SEV = { breach: ['Breach now', '#F87171', I.warn], review: ['Needs review', '#FACC15', I.eye], warning: ['Warning', '#FACC15', I.warn], resolved: ['Resolved', '#C4C4C4', I.check] };
-    // Resolved alerts say what is true now; what was wrong keeps its words, dated as when it was raised
+    // Resolved alerts say what is true now; what was wrong keeps its words and its time
     const NOW = sc === 'gap' ? { 'AL-1': 'Blocks have arrived again since 12:03:30. Ethereum is still not published: incident SI-0412 froze publication at 12:03:10. The blocks that never arrived are tracked in AL-4.' }
       : { 'AL-1': 'Blocks arrive again, and publication resumed at 12:21:40 UTC.', 'AL-4': 'All 16 blocks are in place, and publication resumed at 12:21:40 UTC with stage C of incident SI-0412.', 'AL-2': 'Accepted messages are processed. The 6 rejected messages were reviewed and stay held; none were published.', 'AL-3': 'EX-104 replaced EX-103, and its block is now finalized.' };
     const AL = {
@@ -78,6 +78,8 @@ class Component extends DCLogic {
         [['Current head', '24,000,019'], ['Finalized height', '23,999,955'], ['Missing', '24,000,001 to 24,000,016 · 16 blocks'], ['Ingest queue', 'Oldest message 4 s']],
         'Backfill needs a bounded replay in the reviewed desktop flow.']
     };
+    // the clock each alert's figures were read at; what was wrong with AL-1 and AL-4 is worded as it was when raised
+    const READ = { 'AL-1': '12:02:30', 'AL-2': '12:02:30', 'AL-3': '12:02:30', 'AL-4': '12:04:00' }, asRaised = { 'AL-1': 1, 'AL-4': 1 };
     const S = {
       stalled: { t: '12:02:30', list: ['AL-1', 'AL-2', 'AL-3'], facts: [['Publication', 'Suppressed since 12:02:00 · freshness rule', 1], ['Heights', 'Head 24,000,000 · finalized 23,999,936'], ['Ingest queue', 'Empty since 12:00:19'], ['Storage', 'Healthy · no new writes since 12:00:18']] },
       gap: { t: '12:04:00', list: ['AL-4', 'AL-2', 'AL-3', 'AL-1'], resolved: { 'AL-1': 'Freshness restored at 12:03:30' }, facts: [['Publication', 'Frozen by SI-0412 since 12:03:10', 1], ['Heights', 'Head 24,000,019 · finalized 23,999,955'], ['Ingest queue', 'Oldest message 4 s'], ['Storage', 'Healthy · writes resumed 12:03:30']] },
@@ -112,8 +114,8 @@ class Component extends DCLogic {
       listTitle: s.list.length ? (sc === 'recovered' ? 'Alerts · all resolved' : 'Open alerts') : 'No open alerts',
       none: !s.list.length, noneText: 'Nothing needs attention at 12:31:00 UTC. The 24 blocked candidates are policy, not alerts. This is a status, not a promise about what happens next.',
       alerts, hasSel: !!a,
-      dSev: sv[0], dFg: sv[1], dIcon: sv[2], dId: selId || '', dTitle: a ? a[1] : '', dWrong: a ? a[3] : '', dWorks: a ? (r ? NOW[selId] : a[4]) : '', dWrongK: r ? 'What was wrong (when raised)' : 'What is wrong', dWorksK: r ? 'What is true now' : 'What still works',
-      dNums: a ? a[5].map(([k, v]) => ({ k: r ? k + ' (when raised)' : k, v })) : [], dNext: a ? (r ? r + '. ' + (ak ? 'The record and its acknowledgment stay in history.' : 'Nobody acknowledged this alert on the phone. The record stays in history.') : a[6]) : '',
+      dSev: sv[0], dFg: sv[1], dIcon: sv[2], dId: selId || '', dTitle: a ? a[1] : '', dWrong: a ? a[3] : '', dWorks: a ? (r ? NOW[selId] : a[4]) : '', dWrongK: r ? 'What was wrong (' + (asRaised[selId] ? 'when raised' : 'at ' + READ[selId]) + ')' : 'What is wrong', dWorksK: r ? 'What is true now' : 'What still works',
+      dNums: a ? a[5].map(([k, v]) => ({ k: r ? k + ' (at ' + READ[selId] + ')' : k, v })) : [], dNext: a ? (r ? r + '. ' + (ak ? 'The record and its acknowledgment stay in history.' : 'Nobody acknowledged this alert on the phone. The record stays in history.') : a[6]) : '',
       canAckRow: !!a && !r, acked: !!ak, ackOff,
       ackLabel: ak ? 'Acknowledged at ' + ak : (offline ? 'Acknowledge unavailable offline' : 'Acknowledge ' + (selId || '')),
       ackBg: ackOff ? '#262626' : '#00F5FF', ackFg: ackOff ? '#C4C4C4' : '#0A0A0A',

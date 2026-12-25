@@ -97,7 +97,7 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass2/Tablet | — | default only |
 | pass3/A23Desk | U007 U008 U170 U171 U172 U173 U174 U175 | question=q2, question=q3, question=q4, question=q5, question=q6, question=q7, processing=external |
 | pass3/A23Phone | U007 U008 U170 U171 U172 U173 U174 U175 | scenario=answer, scenario=excluded, scenario=down, scenario=conflict, scenario=stale, scenario=advice, scenario=withdrawn |
-| pass3/B21Desk | U154 U155 U156 U157 U158 U159 U160 U161 | default only |
+| pass3/B21Desk | U154 U155 U156 U157 U158 U159 U160 U161 | role=analyst |
 | pass3/B21Phone | U154 U155 U156 U157 U158 U159 U160 U161 | scenario=pay, scenario=susp, scenario=rec, scenario=renew, scenario=cancel, scenario=none, scenario=err, scenario=stale, scenario=denied |
 | pass3/C16Depeg | U120 U121 U122 U123 U124 | scenario=stale, scenario=recovered, scenario=failed, scenario=empty, scenario=unsupported |
 | pass3/C16Desk | U117 U118 U119 U121 U123 | scenario=stale, scenario=recovered, scenario=oracle, scenario=depth, scenario=unsupported, scenario=denied, scenario=empty |
@@ -115,7 +115,7 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | pass3/M25Admin | U027 U028 U029 U030 U031 U033 U193 U194 U202 | default only |
 | pass3/M25Phone | U027 U028 U029 U030 U031 U033 U186 U190 U192 U193 U194 U202 | default only |
 | pass3/M25Registry | U186 U187 U188 U189 U190 U191 | default only |
-| pass3/M25Review | U186 U187 U188 U189 U190 U191 | scenario=self, scenario=blocked, scenario=backtests, scenario=cohorts, scenario=exceptions, scenario=rollback, scenario=rollback-self, scenario=empty, scenario=loading, scenario=stale, scenario=offline, scenario=error, scenario=denied |
+| pass3/M25Review | U186 U187 U188 U189 U190 U191 | scenario=self, scenario=blocked, scenario=backtests, scenario=cohorts, scenario=exceptions, scenario=rollback, scenario=rollback-self, scenario=empty, scenario=loading, scenario=stale, scenario=offline, scenario=error, scenario=denied, role=pub1, role=pub2, role=research, role=auditor |
 | pass3/M25Usage | U192 | default only |
 | pass3/Main | — | default only |
 | pass3/O24Desk | U032 U176 U177 U178 U179 U180 U181 U182 U183 U184 U185 | clock=normal, clock=stalled, clock=restored, role=auditor, role=none |
@@ -337,7 +337,7 @@ Only `pass2/Tablet` is a product screen; the others are hubs and traceability ta
 | U187 | Publisher | *area:* Governance | Backtests | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U188 | Publisher | *area:* Governance | Validation cohorts | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U189 | Publisher | *area:* Governance | Model exceptions | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
-| U190 | Publisher | *area:* Governance | Release approval | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
+| U190 | Publisher | *area:* Governance | Release approval | [M25Phone](../../../prototype/713/pass3/M25Phone.html), [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U191 | Publisher | *area:* Governance | Rollback | [M25Review](../../../prototype/713/pass3/M25Review.html) | [M25Registry](../../../prototype/713/pass3/M25Registry.html) | phone and desktop |
 | U192 | Publisher | *area:* Governance | Credit usage and cost controls | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Usage](../../../prototype/713/pass3/M25Usage.html) | phone and desktop |
 | U193 | Publisher | *area:* Governance | Admin roles | [M25Phone](../../../prototype/713/pass3/M25Phone.html) | [M25Admin](../../../prototype/713/pass3/M25Admin.html) | phone and desktop |

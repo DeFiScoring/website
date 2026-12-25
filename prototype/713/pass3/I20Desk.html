@@ -89,6 +89,8 @@ class Component extends DCLogic {
     const siOn = step === 'code' && st.siErr ? 'wrong' : step;
     const siStates = [['form', 'Sign in'], ['wrong', 'Wrong code'], ['paused', 'Paused'], ['offline', 'Offline']].map(([k, label]) => ({ label, ...chip(siOn === k), pick: () => this.setState({ ...this.siState(k) }) }));
     const RCODES = ['TEST-0001-AAAA', 'TEST-0002-BBBB', 'TEST-0003-CCCC', 'TEST-0004-DDDD'];
+    // a recovery code belongs to one address
+    const siKey = st.siEmail.trim().toLowerCase() + ' ' + st.siRec;
     const siVals = {
       settings: !signin, sSignin: signin, siStates,
       h1: signin ? 'Account access' : 'Settings · account, team and privacy',
@@ -115,8 +117,8 @@ class Component extends DCLogic {
       siResend: () => this.setState({ siResent: true, siCode: '', siErr: '' }), siResendLabel: st.siResent ? 'New code sent 12:30:52 UTC' : 'Send a new code',
       siRec: st.siRec, onSiRec: (e) => this.setState({ siRec: e.target.value.trim().toUpperCase() }),
       siUseRec: () => {
-        if (RCODES.indexOf(st.siRec) < 0 || st.siUsed.indexOf(st.siRec) >= 0) { this.setState({ siErr: 'That code is not valid or was already used.' }); return; }
-        go('enroll', { siTries: 0, siUsed: st.siUsed.concat([st.siRec]), siMsg: 'Recovery code accepted. That code no longer works. Add a new passkey next.' });
+        if (RCODES.indexOf(st.siRec) < 0 || st.siUsed.indexOf(siKey) >= 0) { this.setState({ siErr: 'That code is not valid or was already used.' }); return; }
+        go('enroll', { siTries: 0, siUsed: st.siUsed.concat([siKey]), siMsg: 'Recovery code accepted. That code no longer works. Add a new passkey next.' });
       },
       siAddPk: () => go('in', { siMsg: 'Passkey added on this device.' }), siSkip: () => go('in', { siMsg: 'No passkey was added. You can sign in with an email code.' })
     };
@@ -189,7 +191,7 @@ class Component extends DCLogic {
       this.setState({ n: n1, invMsg: 'Invite sent to ' + st.invEmail + ' as ' + st.invRole + '. It expires in [INVITE WINDOW].', invFg: '#E5E5E5', invites: st.invites.concat(['INV-' + (32 + st.invites.length) + ' · ' + st.invEmail + ' · ' + st.invRole + ' · sent ' + t + ' UTC']) });
     };
     // receipts
-    const RC = [['CR-201', 'Storage', 'Watchlists, reports and preferences stored on DeFi Scoring servers for your account.', 'Granted 2 Dec 2026 · recipient DeFi Scoring · until you withdraw or delete the account'], ['CR-202', 'Assisted analysis', 'Book aggregates for Book North sent to the research assistant to explain figures. No credit or trading decisions.', 'Granted 3 Dec 2026 · recipient assistant service · expires 3 Mar 2027'], ['CR-203', 'Connected app', 'Grant G-07: an external AI client reads ratings for the C-017 aggregate, read only.', 'Granted 9 Dec 2026 · withdrawn 15 Dec 12:06:00 UTC by the owner'], ['CR-204', 'Sharing', 'Secure link LK-118-2: R-118 d2 to Client contact 1.', 'Granted 15 Dec 12:05:00 UTC · expires 22 Dec 2026 12:00 UTC']];
+    const RC = [['CR-201', 'Storage', 'Watchlists, reports and preferences stored on DeFi Scoring servers for your account.', 'Granted 2 Dec 2026 · recipient DeFi Scoring · until you withdraw or delete the account'], ['CR-202', 'Assisted analysis', 'Book aggregates for Book North sent to the research assistant to explain figures. No credit or trading decisions.', 'Granted 3 Dec 2026 · recipient assistant service · expires 3 Mar 2027'], ['CR-203', 'Connected app', 'Grant G-07: an external AI client reads public ratings, the C-017 aggregate, scenario runs on P-01 and the evidence they cite, read only.', 'Granted 9 Dec 2026 · withdrawn 15 Dec 12:06:00 UTC by the owner'], ['CR-204', 'Sharing', 'Secure link LK-118-2: R-118 d2 to Client contact 1.', 'Granted 15 Dec 12:05:00 UTC · expires 22 Dec 2026 12:00 UTC']];
     const pre = { 'CR-203': '12:06:00 UTC' };
     let receipts = [];
     // a grant for the organization that somebody else withdrew has ended for everyone; who did it, when, and their receipt stay theirs

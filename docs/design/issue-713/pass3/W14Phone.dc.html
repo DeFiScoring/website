@@ -296,7 +296,7 @@ class Component extends DCLogic {
       ['a2', 'sUSD-B', 'Aave V3 Core pool', 'a11e', '0.00 left', 'Used up · 0', 'fin', 'Granted 1,000.00 on 2 Dec 2026 · used the same day', '0.00 remaining of 1,000.00: a real zero, the allowance was used up by the repayment.', 'Lending pool · registry label', false],
       ['a3', 'sUSD-B', 'DX-1 router', 'd01', 'Unlimited', 'Unlimited', 'warn', 'Granted 5 May 2025 · last used 14 Aug 2025', 'Unlimited (the maximum value).', 'Synthetic DEX router · registry label · upgradeable proxy', true],
       ['a4', 'STK-1', 'Unlabelled contract', 'beef', '250.0000 STK-1', 'Active · unused', 'ok', 'Granted 20 Sep 2025 · never used', '250.0000 STK-1, never used.', 'No label · deployed 19 Sep 2025 · source not matched in this prototype', true],
-      ['a5', 'sUSD-B', 'BRG-1 gateway', 'b01', '0 · revoked', 'Revoked', 'fin', 'Revoked by this wallet 30 Nov 2026 · block 23,892,000', '0 after revocation; it was unlimited before.', 'Synthetic bridge gateway · registry label', false],
+      ['a5', 'sUSD-B', 'BRG-1 gateway', 'b01', '0 · revoked', 'Revoked', 'fin', 'Last used 12 Nov 2026 · revoked by this wallet 30 Nov 2026 · block 23,892,000', '0 after revocation; it was unlimited before.', 'Synthetic bridge gateway · registry label', false],
       ['a6', 'rTK-9 · rebasing', 'DX-1 router', 'd01', 'Unavailable', 'Unsupported token', 'warn', 'Allowance cannot be read reliably for this token', 'Unavailable. rTK-9 rebases, so its allowance cannot be read reliably. It is not shown as 0 or as unlimited.', 'Synthetic DEX router · registry label', false]
     ];
     const byTok = st.group === 'token';
@@ -317,7 +317,7 @@ class Component extends DCLogic {
     const wal = [
       mk('w1', 'Linked · Ethereum', 'Main borrowing · W-1', A('c0017'), 'Owner confirmed', 'ok', ['Ownership confirmed on 4 Nov 2026 by a signed message (simulated record). Counts as 1 linked wallet.', 'Label "Main borrowing" is private to you.']),
       mk('w2', 'Watched · Ethereum', 'Book North P-02 · W-2', A('c0018'), 'Watch only', 'fin', ['Watching a public address needs no proof of ownership.', 'P-02 oracle price missing since 11:58:00 UTC: its health factor is unavailable, not zero.']),
-      mk('w3', 'Watched · Base', 'Base experiment · W-3', A('c0019'), 'Unsupported chain', 'uns', ['Base is unsupported in research mode. P-03 is listed and excluded, never counted as zero.', 'Ownership not confirmed: proof needs a wallet signature.'], Object.assign({ hasAct: true, act: 'Confirm ownership · not available here', actWhy: 'This prototype never asks for a signature.' }, deniedNote))
+      mk('w3', 'Watched · Base', 'Base experiment · W-3', A('b0003'), 'Unsupported chain', 'uns', ['Base is unsupported in research mode. P-03 is listed and excluded, never counted as zero.', 'Ownership not confirmed: proof needs a wallet signature.'], Object.assign({ hasAct: true, act: 'Confirm ownership · not available here', actWhy: 'This prototype never asks for a signature.' }, deniedNote))
     ];
 
     let scanMsg = st.note === 'again' ? 'Ready for another address. W-1 is unchanged.' : '', scanTone = 'n', linked = false;
@@ -329,7 +329,7 @@ class Component extends DCLogic {
         const l = v.toLowerCase();
         if (l.endsWith('c0017')) { linked = true; scanMsg = 'W-1 · ' + (gapN ? 'at least ' : '') + (entries - gapN) + ' timeline entries' + (gapN ? ', plus 1 gap that is not indexed,' : sc === 'missing' ? ', governance votes unknown,' : '') + ' and 6 allowances on Ethereum' + (old ? ' (allowances dated 12:00:00 UTC)' : '') + '. ' + (sc === 'stale' ? 'P-01 health factor withheld: nothing newer than 12:00:00 UTC.' : 'P-01 health factor 1.25 (observed, provisional).') + ' Already linked. No second link was created.'; }
         else if (l.endsWith('c0018')) { scanMsg = 'W-2 · P-02 health factor unavailable: oracle price missing since 11:58:00 UTC.'; scanTone = 'w'; }
-        else if (l.endsWith('c0019')) scanMsg = 'No Ethereum activity. This address is used on Base, which is unsupported in research mode.';
+        else if (l.endsWith('b0003')) scanMsg = 'No Ethereum activity. This address is used on Base, which is unsupported in research mode.';
         else scanMsg = 'No Ethereum history found for this address (observed). Not scored, and not a zero score.';
       } else if (/^(bc1|[13]|T)[A-Za-z0-9]{20,}$/.test(v)) { scanMsg = 'This looks like a non-Ethereum address. Other chains are unsupported in research mode.'; scanTone = 'w'; }
       else { scanMsg = 'Not a valid Ethereum address: expected 0x followed by 40 hexadecimal characters.'; scanTone = 'w'; }

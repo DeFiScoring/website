@@ -207,13 +207,13 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <div id="out19" tabindex="-1" aria-live="polite" style="font-size: 14px; color: #E5E5E5">{{ outcome }}</div>
             <sc-if value="{{ conflictOn }}" hint-placeholder-val="{{ false }}">
               <div role="alert" style="display: flex; flex-wrap: wrap; gap: 10px; align-items: center; background: #1C1A0C; border: 1px solid #6B5A0A; color: #FDE68A; border-radius: 6px; padding: 10px 12px">
-                <span style="flex: 1 1 320px">Not applied. Reviewer 3 requested changes on this item at 12:01:25 UTC, before your action.{{ keptLine }}</span>
+                <span style="flex: 1 1 320px">Not applied. Reviewer 3 requested changes on this item at {{ theirAt }}, before your action.{{ keptLine }}</span>
                 <button type="button" onClick="{{ reload }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 14px; color: #F5F5F5; background: transparent; border: 1px solid #6B5A0A; border-radius: 4px; cursor: pointer">Reload item and see their comment</button>
               </div>
             </sc-if>
             <sc-if value="{{ theirOn }}" hint-placeholder-val="{{ false }}">
               <div id="their19" tabindex="-1" style="border: 1px solid #3A3A3A; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
-                <h4 style="margin: 0; font-size: 14px">Reviewer 3’s comment · 12:01:25 UTC · sent to {{ d.prep }}</h4>
+                <h4 style="margin: 0; font-size: 14px">Reviewer 3’s comment · {{ theirAt }} · sent to {{ d.prep }}</h4>
                 <p style="margin: 0; color: #E5E5E5">{{ theirText }}</p>
               </div>
             </sc-if>
@@ -246,7 +246,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <tr><th scope="row">Rejected</th><td>Reviewer reason, required</td><td>Not exported, kept in history</td><td>Preparer may start a new draft</td></tr>
             <tr><th scope="row">Escalated</th><td>Reviewer sends to [ESCALATION OWNER]</td><td>Item locked for disposition</td><td>Owner decides within [SLA HOURS]</td></tr>
             <tr><th scope="row">Stale live value</th><td>12:02:00, no observation after 12:00:00</td><td>Live result withheld; dated snapshot still reviewable</td><td>Report says "as of 12:00:00 UTC"</td></tr>
-            <tr><th scope="row">Evidence unavailable</th><td>Consent expired (Book Ridge)</td><td>Values Unavailable, age Unavailable, approve disabled</td><td>Escalate or reject; renew consent outside the room</td></tr>
+            <tr><th scope="row">Evidence unavailable</th><td>Consent expired (Book Ridge)</td><td>Values Unavailable, age Unavailable, approve disabled</td><td>Request changes, escalate or reject; renew consent outside the room</td></tr>
             <tr><th scope="row">Queue unavailable</th><td>Queue request fails</td><td>No stale ordering is shown</td><td>Retry</td></tr>
             <tr><th scope="row">Conflict</th><td>Another reviewer acted first</td><td>Action not applied, draft comment kept</td><td>Reload item: their comment beside your draft</td></tr>
             <tr><th scope="row">Empty</th><td>Nothing waiting</td><td>Count of today's dispositions</td><td>Open the library</td></tr>
@@ -289,7 +289,7 @@ class Component extends DCLogic {
     const ITEMS = [
       { id: 'RV-21', title: 'Exceptions-only draft', book: 'Book North · C-017', report: 'R-118 d2', ap: 'Approve R-118 d2', mf: 'MF-118-2', sev: 'High', rank: 3, at: 0, clients: 1, prep: 'Analyst 2',
         why: 'P-01 falls below the review line 1.10 at −15%; P-02 has no current price',
-        before: 'R-117 · 14 Dec 2026 12:00 UTC · finalized · EX-097', after: 'EX-104 · 15 Dec 2026 12:00:00 UTC · observed provisional',
+        before: 'R-117 · 14 Dec 2026 12:00 UTC · finalized · EX-090', after: 'EX-104 · 15 Dec 2026 12:00:00 UTC · observed provisional',
         ev: [E('P-01 collateral', 'USD 13,100', 'USD 12,500', '−4.6% · less room'), E('P-01 debt', 'USD 8,000', 'USD 8,000', 'Unchanged'), E('P-01 LTV', '61.1%', '64.0%', 'Higher · less room'), E('P-01 health factor', '1.31', '1.25', 'Lower · less room'), E('P-02 health factor', '1.43', 'Unavailable', 'Oracle price missing since 11:58:00 UTC · not counted as 0', true), E('P-03 on Base', 'Excluded', 'Excluded', 'Unsupported in research mode · listed separately', true), E('Positions computable', '2 of 3', '1 of 3', 'Count of positions, not a share of value')],
         inp: [E('Collateral price, P-01', 'index 1.0000', 'index 0.9542', 'Observed fall of 4.6%'), E('sUSD-E price, P-02 debt', 'Observed', 'Unavailable', 'Input missing since 11:58:00 UTC', true), E('Block', '23,992,800', '24,000,000', '7,200 blocks later'), E('Liquidation threshold', '80%', '80%', 'Unchanged'), E('Model', 'hf-demo.1', 'hf-demo.1', 'Unchanged'), E('Fees and interest', 'Not modelled', 'Not modelled', 'Illustrative scenario')] },
       { id: 'RV-23', title: 'Correction · EX-103 retracted', book: 'Book North C-017 and Book Harbor C-021', report: 'R-118 d1 superseded by d2', ap: 'Approve correction notice', mf: 'MF-COR-07', sev: 'Medium', rank: 2, at: 40, clients: 2, prep: 'Analyst 2',
@@ -324,7 +324,8 @@ class Component extends DCLogic {
     const noteKey = me + ' ' + d.id, noteDraft = st.noteDrafts[noteKey] || '';
     const comment = st.comments[d.id] || '';
     const setComment = (v) => ({ ...st.comments, [d.id]: v });
-    const assignee = st.assign[d.id] || 'Reviewer 1';
+    const moves = st.assign[d.id] || [];
+    const assignee = moves.length ? moves[moves.length - 1].to : 'Reviewer 1';
     const disp = st.disp[d.id];
     const ownDraft = d.prep === me;
     const blockedEv = d.at === null;
@@ -341,6 +342,9 @@ class Component extends DCLogic {
     const fd = FD[F] || ['', '', ''];
     const RES = { changes: 'Changes requested · returned to ' + d.prep, reject: 'Rejected · not exported', escalate: 'Escalated to [ESCALATION OWNER]' };
     const tclock = stale ? '12:02:05' : '12:01:30';
+    const dispAt = disp ? disp.split(' at ').pop() : '';
+    // The state chips can move the clock back; an action is never dated before the last one on the same item.
+    const actAt = moves.concat(notes).map(x => x.t).concat(dispAt, tclock + ' UTC').sort().pop();
     const R3 = 'Changes requested by Reviewer 3';
     const THEIRS = {
       'RV-21': 'Put the P-02 gap on page 1, before the P-01 scenario rows: its debt has had no price since 11:58:00 UTC.',
@@ -349,17 +353,21 @@ class Component extends DCLogic {
       'RV-22': 'Say which price moved the H-01 health factor from 1.64 to 1.62.'
     };
     const theirOn = !!disp && disp.indexOf(R3) === 0;
+    // Reviewer 3 acts after the last move or note on the item, never before it.
+    const theirAt = theirOn ? dispAt : moves.concat(notes).map(x => x.t).concat('12:01:25 UTC').sort().pop();
     const doDisp = (k) => {
       if (st.scen === 'conflict') { this.setState({ conflict: true, form: k === 'approve' ? '' : F }); return; }
-      const v = k === 'approve' ? 'Approved by Reviewer 1 at ' + tclock + ' UTC' : RES[k] + ' at ' + tclock + ' UTC';
+      const v = k === 'approve' ? 'Approved by Reviewer 1 at ' + actAt : RES[k] + ' at ' + actAt;
       this.setState({ disp: { ...st.disp, [d.id]: v }, form: '', comments: setComment('') }, () => this.focusId('out19'));
     };
+    // Activity keeps the time each thing happened, oldest first.
     const act0 = [{ t: '12:00:45 UTC', text: d.title + ' (' + d.report + ') prepared by ' + d.prep }, { t: '12:00:50 UTC', text: 'Submitted for final review, assigned to Reviewer 1' }];
     if (d.id === 'RV-23') act0.unshift({ t: '12:00:40 UTC', text: 'EX-103 retracted, superseded by EX-104' });
-    if (st.assign[d.id]) act0.push({ t: tclock + ' UTC', text: 'Reassigned to ' + assignee });
-    if (theirOn) act0.push({ t: '12:01:25 UTC', text: 'Changes requested by Reviewer 3: ' + THEIRS[d.id] });
-    else if (disp) act0.push({ t: tclock + ' UTC', text: disp });
-    if (disp && disp.indexOf('Approved') === 0) act0.push({ t: tclock + ' UTC', text: 'Manifest ' + d.mf + ' signed with KEY-2026-A · version frozen' });
+    moves.forEach(m => act0.push({ t: m.t, text: 'Reassigned to ' + m.to }));
+    if (theirOn) act0.push({ t: theirAt, text: 'Changes requested by Reviewer 3: ' + THEIRS[d.id] });
+    else if (disp) act0.push({ t: dispAt, text: disp });
+    if (disp && disp.indexOf('Approved') === 0) act0.push({ t: dispAt, text: 'Manifest ' + d.mf + ' signed with KEY-2026-A · version frozen' });
+    act0.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
     let banner = '';
     if (stale) banner = 'Live value withheld at 12:02:00 UTC: no observation newer than 12:00:00 UTC. You can still review and approve the dated snapshot; the report will say "as of 12:00:00 UTC", never "current".';
     if (role === 'viewer') banner = '';
@@ -378,9 +386,9 @@ class Component extends DCLogic {
       sorts, queue, d, dState, dStFg: blockedEv && !disp ? W : '#E5E5E5', dStBd: blockedEv && !disp ? '#6B5A0A' : '#3A3A3A',
       tabs, tabEvidence: st.tab === 'evidence', tabInputs: st.tab === 'inputs', tabNotes: st.tab === 'notes', tabActivity: st.tab === 'activity',
       notes, noNotes: notes.length === 0, noteDraft, onNote: (e) => this.setState({ noteDrafts: { ...st.noteDrafts, [noteKey]: e.target.value } }), noteEmpty: noteDraft.trim().length === 0,
-      addNote: () => { if (!noteDraft.trim()) return; this.setState({ notes: { ...st.notes, [d.id]: notes.concat([{ who: me, t: tclock + ' UTC', text: noteDraft.trim() }]) }, noteDrafts: { ...st.noteDrafts, [noteKey]: '' } }, () => this.focusId('note19')); },
+      addNote: () => { if (!noteDraft.trim()) return; this.setState({ notes: { ...st.notes, [d.id]: notes.concat([{ who: me, t: actAt, text: noteDraft.trim() }]) }, noteDrafts: { ...st.noteDrafts, [noteKey]: '' } }, () => this.focusId('note19')); },
       activity: act0,
-      assignee, onAssign: (e) => this.setState({ assign: { ...st.assign, [d.id]: e.target.value } }), cannotAssign: role !== 'reviewer' || !!disp, prepOption: d.prep + ' (preparer, not eligible)',
+      assignee, onAssign: (e) => this.setState({ assign: { ...st.assign, [d.id]: moves.concat([{ t: actAt, to: e.target.value }]) } }), cannotAssign: role !== 'reviewer' || !!disp, prepOption: d.prep + ' (preparer, not eligible)',
       assignNote: role === 'reviewer' ? 'The preparer cannot be chosen. Reassigning is recorded in Activity.' : 'Only a final reviewer can reassign. The preparer is never eligible.',
       lockNote, noApprove, apBg: noApprove ? '#262626' : '#00F5FF', apFg: noApprove ? '#C4C4C4' : '#0A0A0A', approveLabel: blockedEv ? 'Nothing to approve' : (isApproved ? 'Approved' : d.ap),
       approve: () => doDisp('approve'), acts, formOpen: !!F && canAct, formLabel: fd[0], formHint: fd[1], formSubmit: fd[2],
@@ -388,9 +396,9 @@ class Component extends DCLogic {
       submitForm: () => { if (comment.trim()) doDisp(F); }, closeForm: () => this.setState({ form: '', comments: setComment('') }, () => this.focusId('act19-' + F)),
       outcome: disp ? disp + (isApproved ? '. Version frozen; manifest ' + d.mf + ' signed with KEY-2026-A.' : '.') : '',
       conflictOn: st.conflict, keptLine: comment.trim() ? ' Your draft comment is kept.' : '',
-      reload: () => this.setState({ conflict: false, form: '', scen: 'normal', disp: { ...st.disp, [d.id]: R3 + ' at 12:01:25 UTC' } }, () => this.focusId('their19')),
-      theirOn, theirText: theirOn ? THEIRS[d.id] : '', mineOn: theirOn && role === 'reviewer' && !!comment.trim(),
-      draftToNote: () => this.setState({ tab: 'notes', notes: { ...st.notes, [d.id]: notes.concat([{ who: me, t: tclock + ' UTC', text: comment.trim() }]) }, comments: setComment('') }, () => this.focusId('nl19')),
+      reload: () => this.setState({ conflict: false, form: '', scen: 'normal', disp: { ...st.disp, [d.id]: R3 + ' at ' + theirAt } }, () => this.focusId('their19')),
+      theirOn, theirAt, theirText: theirOn ? THEIRS[d.id] : '', mineOn: theirOn && role === 'reviewer' && !!comment.trim(),
+      draftToNote: () => this.setState({ tab: 'notes', notes: { ...st.notes, [d.id]: notes.concat([{ who: me, t: actAt, text: comment.trim() }]) }, comments: setComment('') }, () => this.focusId('nl19')),
       approvedOn: isApproved
     };
   }

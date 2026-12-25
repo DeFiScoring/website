@@ -107,9 +107,9 @@ a:focus-visible,button:focus-visible,[tabindex]:focus-visible{outline:2px solid 
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"step":{"editor":"enum","options":["open","retracted","oracle","stale","offline","recovered"],"default":"open"},"$preview":{"width":430,"height":932}}'>
+<script type="text/x-dc" data-dc-script data-props='{"step":{"editor":"enum","options":["open","retracted","oracle","stale","offline","recovered","updated"],"default":"open"},"$preview":{"width":430,"height":932}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { st: null, before: false, updated: false, issued: false }; }
+  constructor(p) { super(p); const done = this.props.step === 'updated'; /* ?step=updated: back from a report already on the new read */ this.state = { st: done ? 'recovered' : null, before: false, updated: done, issued: false }; }
   renderVals() {
     const s = this.state, st = s.st || (this.props.step ?? 'open'), before = s.before;
     const ST = [['open', '12:00:18 open'], ['retracted', '12:00:40 EX-103'], ['oracle', '12:01:10 feed fails'], ['stale', '12:02:00 stale'], ['offline', '12:02:40 offline'], ['recovered', '12:03:30 back']];
@@ -143,7 +143,7 @@ class Component extends DCLogic {
     return {
       steps, vers, clock, isBefore: before,
       banTitle: BN[0], banText: BN[1], banBg: BN[2][0], banBd: BN[2][1], banFg: BN[2][2],
-      canRefresh: st === 'recovered' && !s.updated, refresh: () => this.setState({ updated: true }, focusId('bn')), reportHref: 'Q12Report390.dc.html?scenario=' + rep,
+      canRefresh: st === 'recovered' && !s.updated, refresh: () => this.setState({ updated: true }, focusId('bn')), reportHref: 'Q12Report390.dc.html?scenario=' + rep + '&from=' + (st === 'recovered' && s.updated ? 'updated' : st),
       badge: hfFresh ? 'Observed · provisional' : (st === 'offline' ? 'Offline · dated' : (st === 'oracle' ? 'Unavailable' : 'Stale')),
       badgeFg: hfFresh ? '#C4C4C4' : '#FACC15', badgeBd: hfFresh ? '#737373' : '#6B5A0A',
       hfBig: hfFresh ? 'HF 1.25' : 'Current HF withheld', hfFg: hfFresh ? '#F5F5F5' : '#FACC15',

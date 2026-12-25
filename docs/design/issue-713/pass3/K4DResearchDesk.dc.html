@@ -320,6 +320,8 @@ class Component extends DCLogic {
     const svKey = denied ? 'm3' : empty ? 'new' : 'a2';
     const sv = Object.assign({ selA: 'SC-1', nameDraft: null, noteDraft: null, editMsg: '', deleted: null, removed: [], added: false, edits: {} }, st.saved[svKey]);
     const setSv = (v, then) => this.setState({ saved: Object.assign({}, st.saved, { [svKey]: Object.assign({}, sv, v) }) }, then);
+    // A save message describes the sync state it was made in, so it goes when that state changes.
+    const noMsg = () => Object.fromEntries(Object.entries(st.saved).map(([k, v]) => [k, Object.assign({}, v, { editMsg: '' })]));
     // Month-end prices are the ones the research index shows for the same peer and date.
     const BASE = [
       { id: 'SC-1', name: 'Staking receipts · 15 Dec 12:00', asof: '15 Dec 2026 12:00:00 UTC', note: 'Check the sSTK-B pool oracle gap (3.00%) before the client call.',
@@ -422,8 +424,8 @@ class Component extends DCLogic {
     const handTo = ans && ans.h ? ans.h : '';
     return {
       clock, who: out ? 'signed out' : denied ? 'Member 3' : reviewer ? 'Reviewer 1' : 'Analyst 2',
-      scs: SC.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ sc: k, fixed: false, rMsg: '' }) }, chip(sc === k))),
-      bnBg: B[bk][1][0], bnBd: B[bk][1][1], bnFg: B[bk][1][2], bnIcon: B[bk][1][3], banner: empty && list.length ? 'New account and a new subject RWA-TB2: 1 comparison saved, no documents registered, nothing to cite.' : B[bk][0], canRetry: unav, retry: () => this.setState({ fixed: true, rMsg: '' }, focusOn('bn')),
+      scs: SC.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ sc: k, fixed: false, rMsg: '', saved: noMsg() }) }, chip(sc === k))),
+      bnBg: B[bk][1][0], bnBd: B[bk][1][1], bnFg: B[bk][1][2], bnIcon: B[bk][1][3], banner: empty && list.length ? 'New account and a new subject RWA-TB2: 1 comparison saved, no documents registered, nothing to cite.' : B[bk][0], canRetry: unav, retry: () => this.setState({ fixed: true, rMsg: '', saved: noMsg() }, focusOn('bn')),
       syncLine, syncFg, aPrivate: denied, aEmpty: list.length === 0 && !denied, aEmptyText: sv.removed.length ? 'Nothing saved.' : 'No saved comparisons yet. Compare 2 to 4 peers in the research index, then save the comparison here with a name and a note.',
       saved, canSave: canSaveNew, saveOff: false, saveBg: '#00F5FF', saveHint: 'Adds SC-4 from the index: sSTK-A and sSTK-C at 15 Dec 2026 12:00:00 UTC.' + (out ? ' Saved on this device only.' : ''),
       saveNew: () => setSv({ added: true, removed: sv.removed.filter(x => x !== 'SC-4'), edits: Object.assign({}, sv.edits, { 'SC-4': {} }), selA: 'SC-4', nameDraft: null, noteDraft: null, editMsg: 'Saved as SC-4. Give it a name.', deleted: null }, focusOn('selH')),

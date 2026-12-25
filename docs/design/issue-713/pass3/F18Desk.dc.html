@@ -33,7 +33,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
       <a href="F18Phone.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Phone exposure list</a>
       <a href="F18Import.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Manual entry and CSV import</a>
-      <a href="S17Dossier.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">RWA-TB1 dossier · C-017 · 1–15 Dec</a>
+      <a href="{{ dossierHref }}" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">RWA-TB1 dossier · C-017 · 1–15 Dec</a>
     </nav>
     <div role="group" aria-label="Scenario" style="display: flex; flex-wrap: wrap; gap: 6px; align-items: center">
       <span style="font-size: 13px; color: #A3A3A3; margin-right: 4px">State</span>
@@ -169,7 +169,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
         </sc-for>
       </div>
       <table class="t" style="width: 100%; border-collapse: separate; border-spacing: 0; overflow: clip; font-size: 14px"><caption style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap">IP-v3 compared with {{ pvName }}</caption>
-        <thead><tr><th scope="col" style="width: 34%">Rule</th><th scope="col" style="width: 22%">IP-v3 · in force</th><th scope="col" style="width: 22%">{{ pvName }}</th><th scope="col" style="width: 22%">Change</th></tr></thead>
+        <thead><tr><th scope="col" style="width: 34%">Rule</th><th scope="col" style="width: 22%">{{ v3Name }}</th><th scope="col" style="width: 22%">{{ pvName }}</th><th scope="col" style="width: 22%">Change</th></tr></thead>
         <tbody>
           <sc-for list="{{ pdiff }}" as="d" hint-placeholder-count="5">
             <tr><th scope="row" style="font-weight: 500">{{ d.k }}</th><td>{{ d.a }}</td><td style="color: {{ d.fg }}">{{ d.b }}</td><td style="color: {{ d.fg }}">{{ d.c }}</td></tr>
@@ -283,7 +283,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{ou
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"scenario":"normal","$preview":{"width":1440,"height":3300}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { sc: this.props.scenario ?? 'normal', fixed: false, grp: 'oracle', view: 'heat', owners: { o: 'Risk lead 1', i: 'Manager 1', c: 'Manager 1', r: 'Manager 1', h: 'Risk lead 1' }, ownerMsg: '', pv: 'v4', v4: { o: '60', i: '80', c: '95', r: '20', h: '1.15', u: '' }, v4own: {}, rule: 'h', submitted: '', newSb: [], sb: 'SB-2 v2', a: '-20', r: '-2', saved: '' }; }
+  constructor(p) { super(p); this.state = { sc: this.props.scenario ?? 'normal', fixed: false, grp: 'oracle', view: 'heat', owners: { o: 'Risk lead 1', i: 'Manager 1', c: 'Manager 1', r: 'Manager 1', h: 'Risk lead 1' }, ownerMsg: '', pv: 'v4', v4: { o: '60', i: '80', c: '95', r: '20', h: '1.15', u: '' }, v4own: {}, rule: 'h', submitted: '', sent: null, newSb: [], sb: 'SB-2 v2', a: '-20', r: '-2', saved: '' }; }
   renderVals() {
     const st = this.state;
     const SC = [['normal', 'Current'], ['stale', 'Stale at 12:02'], ['unavail', 'Price unavailable'], ['denied', 'Viewer · denied'], ['empty', 'Empty book']];
@@ -295,10 +295,12 @@ class Component extends DCLogic {
     const at = n => (stale ? '12:02:' + ['05', '10', '15'][n] : rec ? '12:01:' + ['45', '50', '55'][n] : unav ? '12:01:' + ['25', '30', '35'][n] : '12:00:' + ['40', '45', '50'][n]) + ' UTC';
     // Where each item's figure comes from: a record to open, or the reason there is none.
     const NOEV = { 'H-2': stale ? 'No evidence record for H-2: last OF-3 price 12:00:00 UTC' : unav ? 'No evidence for H-2: the OF-3 price read failed at 12:01:00 UTC' : 'No evidence record for H-2: it uses the W-4 balance at block 24,000,000 and the OF-3 price at ' + (rec ? '12:01:40' : '12:00:00') + ' UTC', 'P-03': 'No evidence for P-03: Base is not read', 'H-3': 'No evidence for H-3: the asset is unmatched', 'P-02 debt': 'No evidence for P-02’s debt: no sUSD-E price since 11:58:00 UTC' };
+    // The dossier opens in the role this board is in, so a viewer is not handed the analyst view.
+    const dossierHref = 'S17Dossier.dc.html' + (denied ? '?scenario=denied' : '');
     const evOf = (ids, what) => {
       const ev = [], add = (t, href) => ev.push({ label: 'Evidence ' + t, name: 'Evidence ' + t + ' for ' + what, href });
       if (ids.includes('P-01') || ids.includes('P-02')) add('EX-104' + (stale ? ' · dated 12:00:00 UTC' : ''), 'https://claude.ai/artifact/WwbTwofCwtJLwZpPW23py2#artboard-P06_1440');
-      if (ids.includes('H-1')) add('RWA-TB1 dossier', 'S17Dossier.dc.html');
+      if (ids.includes('H-1')) add('RWA-TB1 dossier', dossierHref);
       return { ev, noEv: ids.map(x => NOEV[x]).filter(Boolean).join('. ') };
     };
     const chip = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
@@ -383,8 +385,10 @@ class Component extends DCLogic {
       const oc = pk === 'v4' && own4(k) !== ownIn(k), bb = PV[pk][1][k], ch = v3[k] !== bb || oc;
       return { key: k, k: RN[k], a: v3[k] + (oc && k !== 'u' ? ' · owner ' + ownIn(k) : ''), b: bb + (oc && own4(k) ? ' · owner ' + own4(k) : ''), c: !ch ? 'Same' : pk !== 'v4' ? 'Changed in IP-v3' : k === 'u' ? (bb === '[NOT SET]' ? 'Limit not set yet' : 'New limit proposed') : 'Proposed change', fg: ch ? '#A855F7' : '#C4C4C4' };
     });
-    const pdiff = diff(pvk);
-    const badRules = Object.keys(RN).filter(k => bad4(k)), nCh = diff('v4').filter(d => d.c !== 'Same' && d.b !== '[NOT SET]').length;
+    // What was submitted is a record: later changes to IP-v3 owners do not rewrite it.
+    const v4Rows = st.sent || diff('v4');
+    const pdiff = pvk === 'v4' ? v4Rows : diff(pvk);
+    const badRules = Object.keys(RN).filter(k => bad4(k)), nCh = v4Rows.filter(d => d.c !== 'Same' && d.b !== '[NOT SET]').length;
     const rk = RN[st.rule] ? st.rule : 'h';
     const cantSubmit = denied || !!st.submitted || badRules.length > 0 || nCh === 0;
     // Every saved version is its own entry, so an earlier one can still be opened.
@@ -424,19 +428,19 @@ class Component extends DCLogic {
       clock: stale ? '12:02:00' : rec ? '12:01:40' : unav ? '12:01:20' : '12:00:18', roleLine: denied ? 'Viewer 4 · read-only' : 'Manager 1', bookName: empty ? 'Book East · C-030' : 'Book North · C-017',
       scs: SC.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ sc: k, fixed: false, ownerMsg: '', saved: '' }) }, chip(k === sc))),
       banner: b[0], bnBg: b[1][0], bnBd: b[1][1], bnFg: b[1][2], bnIcon: b[1][3], canRetry: unav, retry: () => this.setState({ fixed: true }, () => focusId('bn')),
-      isEmpty: empty, hasBook: !empty, toNorth: () => this.setState({ sc: 'normal' }, () => focusId('bn')), totals, grossNum: f(gross),
+      dossierHref, isEmpty: empty, hasBook: !empty, toNorth: () => this.setState({ sc: 'normal' }, () => focusId('bn')), totals, grossNum: f(gross),
       grpName: G.find(g => g[0] === gk)[1], groups: G.map(([k, label]) => Object.assign({ label, pick: () => this.setState({ grp: k }) }, chip(k === gk))),
       views: [['heat', 'Heatmap'], ['list', 'Plain list']].map(([k, label]) => Object.assign({ label, pick: () => this.setState({ view: k }) }, chip(st.view === k))),
       isHeat: st.view !== 'list', isList: st.view === 'list', cells,
       wrapUsd: p01 ? 'USD 12,500' : 'Withheld · stale', cats, catSum, grossTxt: 'USD ' + f(gross),
       measuredAt: stale ? '12:02:00 UTC · not evaluated' : (rec ? '12:01:40' : unav ? '12:01:20' : '12:00:18') + ' UTC', limits, denied, ownerMsg: denied ? 'Owners can be changed by the Manager role only.' : (st.ownerMsg || 'Each limit has one named owner. A change is logged and needs the new owner to acknowledge.'),
-      pvs: [['v2', 'IP-v2 · previous'], ['v4', st.submitted ? 'IP-v4 · in review' : 'IP-v4 · draft']].map(([k, label]) => Object.assign({ label, pick: () => this.setState({ pv: k }) }, chip(k === pvk))), pvName: PV[pvk][0], pdiff,
+      pvs: [['v2', 'IP-v2 · previous'], ['v4', st.submitted ? 'IP-v4 · in review' : 'IP-v4 · draft']].map(([k, label]) => Object.assign({ label, pick: () => this.setState({ pv: k }) }, chip(k === pvk))), pvName: PV[pvk][0], v3Name: pvk === 'v4' && st.submitted ? 'IP-v3 · as at submission ' + st.submitted : 'IP-v3 · in force', pdiff,
       cantSubmit, subFg: cantSubmit ? '#A3A3A3' : '#F5F5F5', subLabel: st.submitted ? 'IP-v4 submitted' : denied ? 'Submit IP-v4 · needs Manager role' : 'Submit IP-v4 for review',
       canEditV4: pvk === 'v4' && !denied && !st.submitted, ruleOpts: Object.keys(RN).map(k => ({ k, label: RN[k] + (k === 'u' ? ' (new limit)' : ''), sel: k === rk })), onRule: e => this.setState({ rule: e.target.value }),
       v4ValLabel: rk === 'h' ? 'New limit, at least' : rk === 'u' ? 'New limit, at most (items)' : 'New limit, at most (%)', v4Val: st.v4[rk], onV4Val: e => this.setState({ v4: Object.assign({}, st.v4, { [rk]: e.target.value }) }),
       v4OwnOpts: (rk === 'u' ? [''] : []).concat(OWN).map(v => ({ v, label: v || 'No owner yet', sel: v === own4(rk) })), onV4Own: e => this.setState({ v4own: Object.assign({}, st.v4own, { [rk]: e.target.value }) }),
       v4Msg: bad4(rk) ? RN[rk] + ': ' + bad4(rk) + '.' : RN[rk] + ' in draft IP-v4: ' + lim4(rk) + ', owner ' + (own4(rk) || '[NOT SET]') + '. IP-v3 stays in force until Reviewer 1 approves.', v4Fg: bad4(rk) ? '#FACC15' : '#C4C4C4',
-      subMsg: st.submitted ? 'Sent to Reviewer 1 at ' + st.submitted + ' with ' + nCh + (nCh === 1 ? ' change' : ' changes') + '. IP-v3 stays in force until IP-v4 is approved; nothing else changes.' : denied ? 'A draft has no effect on limits.' : badRules.length ? 'Fix ' + badRules.map(k => RN[k]).join(', ') + ' before submitting.' : nCh === 0 ? 'IP-v4 matches IP-v3, so there is nothing to submit.' : 'A draft has no effect on limits.', submitV4: () => { if (!cantSubmit) this.setState({ submitted: at(1) }, () => focusId('subMsg')); },
+      subMsg: st.submitted ? 'Sent to Reviewer 1 at ' + st.submitted + ' with ' + nCh + (nCh === 1 ? ' change' : ' changes') + '. IP-v3 stays in force until IP-v4 is approved; nothing else changes.' : denied ? 'A draft has no effect on limits.' : badRules.length ? 'Fix ' + badRules.map(k => RN[k]).join(', ') + ' before submitting.' : nCh === 0 ? 'IP-v4 matches IP-v3, so there is nothing to submit.' : 'A draft has no effect on limits.', submitV4: () => { if (!cantSubmit) this.setState({ submitted: at(1), sent: v4Rows }, () => focusId('subMsg')); },
       sbs: S.map(x => { const on = x === cur; return { name: x.sb + ' · ' + sName(x), meta: 'v' + x.v + ' · ' + x.by, on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#111111', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ sb: sKey(x), a: String(x.a), r: String(x.r), saved: '' }) }; }),
       shA: st.a, shR: st.r, onA: e => this.setState({ a: e.target.value, saved: '' }), onR: e => this.setState({ r: e.target.value, saved: '' }),
       shMsg: valid ? 'Both shocks apply at once: sSTK-A ' + (A > 0 ? '+' : '') + A + '%, RWA-TB1 NAV ' + (R > 0 ? '+' : '') + R + '%.' : 'Enter each change as a number from −100 to 100, for example -15. Results are hidden until both are valid.', shFg: valid ? '#C4C4C4' : '#FACC15',

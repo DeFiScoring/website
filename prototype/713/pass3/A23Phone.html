@@ -38,7 +38,7 @@ html{scroll-padding-top:64px}
 class Component extends DCLogic {
   constructor(p) {
     super(p);
-    this.state = { sc: null, q: 0, edit: false, ans: {}, cons: null, ho: [], ev: null, full: false, ch: null, why: null, note: '', sent: [], chLog: [], chMsg: '', pn: '', seen: 0, retried: false, fixed: false, rechecked: false };
+    this.state = { sc: null, q: 0, edit: false, ans: {}, cons: null, ho: [], ev: null, full: false, ch: null, why: null, note: '', sent: [], chLog: [], chMsg: '', pn: '', seen: 0, retried: false, cnAt: null, rechecked: false };
   }
   // The two sheets are modal: Tab stays inside, Escape closes, and focus goes back to the button that opened them
   componentDidMount() {
@@ -61,7 +61,7 @@ class Component extends DCLogic {
     const sc = st.sc || this.props.scenario || 'start';
     // The first times a failure and a correction were shown stay with those records when their scene is left.
     const set = (o) => this.setState('sc' in o ? { ...o, ...(sc === 'conflict' && st.conD == null ? { conD: dCon } : {}), ...(sc === 'down' && st.downD == null ? { downD: dDown } : {}) } : o);
-    const reset = { ev: null, ch: null, why: null, chMsg: '', pn: '', retried: false, fixed: false, rechecked: false };
+    const reset = { ev: null, ch: null, why: null, chMsg: '', pn: '', retried: false, rechecked: false };
     const T = (h, m, s) => h * 3600 + m * 60 + s;
     const p2 = (n) => String(n).padStart(2, '0');
     const fmt = (s) => p2(Math.floor(s / 3600)) + ':' + p2(Math.floor((s % 3600) / 60)) + ':' + p2(s % 60);
@@ -174,6 +174,9 @@ class Component extends DCLogic {
       : (cancelled ? hLast.id + ' was cancelled before review; Reviewer 1 did not open it.' : 'No handoff was sent to a person.');
     const advT = handed ? hLast.at : (cancelled ? hLast.x : T(12, 3, 30));
     const askDown = drop === 'all' ? 'Explain the three results.' : 'Explain the ' + drop + ' result.';
+    // CN-7 is published after every challenge already sent on its sentence, and then keeps that time
+    const w20 = st.chLog.filter(c => c[0] === 'w20'), w20Last = Math.max(0, ...w20.map(c => c[1]));
+    const cnAt = st.cnAt != null ? st.cnAt : Math.max(T(12, 7, 10) + dCon, w20Last ? w20Last + 60 : 0);
     const S = {
       answer: () => book
         ? (() => { const d = dropAnswer(); return { ...d, t: tAns, ask: 'What changes if collateral drops ' + D3.ask + '?', lines: d.lines.concat(late), primary: ['Open evidence EX-104', evBtn('EX-104')], acts: answerActs }; })()
@@ -182,9 +185,10 @@ class Component extends DCLogic {
       down: () => st.retried
         ? { t: Math.max(T(12, 1, 25) + dDown, from(T(12, 1, 25))), ask: askDown, status: 'Explanation restored at ' + fmt(T(12, 1, 25) + dDown) + ' UTC after a retry.', ...dropAnswer(), primary: ['Open evidence EX-104', evBtn('EX-104')] }
         : { t: Math.max(T(12, 1, 10) + dDown, from(T(12, 1, 10))), ask: askDown, label: 'No AI text · inference unavailable', warnLbl: true, banner: ['The assistant’s inference service did not respond at ' + fmt(T(12, 1, 10) + dDown) + ' UTC.', W, I.warn], lines: ['These figures come from the scenario engine, which does not depend on the AI. No explanation was generated and nothing was written in its place.'], ...(drop === 'all' ? { all: true } : { rows: D3.rows, tHead: drop }), tNote: D3.note, primary: ['Retry explanation', () => { set({ retried: true }); toStatus(); }] },
-      conflict: () => st.fixed
-        ? { t: Math.max(T(12, 7, 10) + dCon, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'Corrected · reviewed by Reviewer 1', banner: ['Correction CN-7 published at ' + fmt(T(12, 7, 10) + dCon) + ' UTC.', N, I.redo], lines: ['At −20%, P-01 is at threshold: health factor 1.00, with no weighted collateral above debt.', dated], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', logTitle: 'Correction history', log: [[fmt(T(12, 1, 40) + dCon), 'Automatic check withheld a sentence that contradicted the computed result'], ...st.chLog.filter(c => c[0] === 'w20').map(c => [fmt(c[1]), 'You challenged the withheld sentence · ' + c[2] + ' · reason: ' + c[3].toLowerCase()]), [fmt(T(12, 7, 10) + dCon), 'Reviewer 1 published CN-7. The withheld sentence stays in history, marked retracted.']] }
-        : { t: Math.max(T(12, 1, 40) + dCon, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'AI draft · 1 sentence withheld', warnLbl: true, banner: ['One AI sentence contradicted the computed result and was withheld.', W, I.warn], lines: ['Computed result: health factor 1.00, at threshold, with no weighted collateral above debt.'], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', claims: claimList(['w20']), primary: ['Show the reviewed correction', () => { set({ fixed: true, ev: null, ch: null, chMsg: '' }); toAns(); }] },
+      // Once CN-7 is published the scene stays corrected, also when it is opened again
+      conflict: () => st.cnAt != null
+        ? { t: Math.max(cnAt, w20Last, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'Corrected · reviewed by Reviewer 1', banner: ['Correction CN-7 published at ' + fmt(cnAt) + ' UTC.', N, I.redo], lines: ['At −20%, P-01 is at threshold: health factor 1.00, with no weighted collateral above debt.', dated], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', logTitle: 'Correction history', log: [[T(12, 1, 40) + dCon, 'Automatic check withheld a sentence that contradicted the computed result'], ...w20.map(c => [c[1], 'You challenged the withheld sentence · ' + c[2] + ' · reason: ' + c[3].toLowerCase()]), [cnAt, 'Reviewer 1 published CN-7. The withheld sentence stays in history, marked retracted.']].sort((x, y) => x[0] - y[0]).map(([t, what]) => [fmt(t), what]) }
+        : { t: Math.max(T(12, 1, 40) + dCon, from(T(12, 1, 40))), ask: 'What about a 20% drop?', label: 'AI draft · 1 sentence withheld', warnLbl: true, banner: ['One AI sentence contradicted the computed result and was withheld.', W, I.warn], lines: ['Computed result: health factor 1.00, at threshold, with no weighted collateral above debt.'], rows: rows20, tHead: '−20%', tNote: 'At threshold. Health factor 1.25 → 1.00 · no room left in this scenario.', claims: claimList(['w20']), primary: ['Show the reviewed correction', () => { set({ cnAt, ev: null, ch: null, chMsg: '' }); toAns(); }] },
       stale: () => ({ t: (st.rechecked ? T(12, 2, 30) : T(12, 2, 0)) + dSt, ask: 'What is P-01’s health factor right now?', banner: ['Current figure withheld · no observation newer than 12:00:00 UTC.', W, I.clock], lines: ['At ' + fmt(T(12, 2, 0) + dSt) + ' the live result is suppressed because no newer observation exists, so there is no current health factor to give.', 'Last observed: 1.25 at 12:00:00 UTC (EX-104, provisional). It is a dated value, not the current one.'], status: st.rechecked ? 'Checked again at ' + fmt(T(12, 2, 30) + dSt) + ' UTC · still no newer observation. The figure stays withheld.' : '', primary: ['Check again', () => { set({ rechecked: true }); toStatus(); }], acts: [go('Open evidence EX-104', evBtn('EX-104'))], foot: 'Live figures return only when a newer block is read.' }),
       advice: () => ({ t: from(advT), asked: hLast ? advT : 0, ask: 'Should I add collateral to P-01 or move to another protocol?', banner: ['This needs a person.', N, I.person], lines: ['I can’t recommend a project, judge eligibility or suggest a transaction. A person can review your situation and reply.'], pkg: true,
         primary: handed ? ['Sent to Reviewer 1', () => {}, true] : [cancelled ? 'Ask a person again' : 'Ask a person', () => { set({ ho: st.ho.concat([{ id: 'HR-' + (23 + st.ho.length), stress: D3.stress, at: Math.max(from(advT) + 1, hLast ? hLast.x + 30 : 0) }]) }); toStatus(); }],

@@ -89,7 +89,7 @@ class Component extends DCLogic {
         : add('Only a key in its grace period is left', nm(k) + ' still works until ' + k.until + '. After that every ' + envName + ' call gets 401 unless you create a new key.', 1));
       gone.forEach(k => add(nm(k) + ' revoked', nm(k) + ' was revoked at ' + k.at + ' UTC. Calls with it now get 401 key_revoked.' + (live.length ? ' ' + nm(live[0]) + (/not used yet|New key/.test(live[0].meta + live[0].name) ? ' is active.' : ' keeps working.') : ''), 1));
       if (!prd && s.retried) add('Keys and deliveries healthy', 'evt_sbx_0412 was delivered on the 12:05:10 UTC retry.');
-      if (!says.length) add('Keys and deliveries healthy', 'One active sandbox key. Usage is below both alert thresholds.');
+      if (!says.length) add(dels.length ? 'Keys and deliveries healthy' : 'Keys healthy', 'One active ' + envName + ' key. Usage is below both alert thresholds.');
       else if (list.length && !old.length && !gone.length && live.length && prd) add('', nm(live[0]) + ' is active.');
     }
     const st = { title: says[0].title, lines: says.map(x => x.line), ...(says.some(x => x.warn) ? { bg: '#1C1A0C', bd: '#6B5A0A', tc: W, lc: '#FDE68A' } : { bg: '#141414', bd: '#333333', tc: '#F5F5F5', lc: '#E5E5E5' }) };

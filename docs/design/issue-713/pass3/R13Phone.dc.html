@@ -308,7 +308,7 @@ class Component extends DCLogic {
       if (it.cov === 'unsup') return { st: 'none' };
       if (it.fr === 'ended' && t >= 2) return { st: 'delisted' };
       if (t === 3) {
-        if (it.fr === 'unavail') return { st: 'unavail', s: it.S };
+        if (it.fr === 'unavail') return { st: 'unavail', s: live === 'withheld' ? null : it.S };
         if (it.fr === 'stale') return { st: 'stale' };
         if (live === 'withheld') return { st: 'withheld' };
         if (s.partial && it.cls === 'Vault share') return { st: 'part', p: it.P };
@@ -335,7 +335,7 @@ class Component extends DCLogic {
     const pMeta = (it, h) => ({ part: 'block time 12:00:00 · observed 12:00:18 UTC', prov: 'block time 12:00:00 · observed 12:00:18 UTC', dated: 'dated 12:00:00 UTC', withheld: 'none newer than 12:00:00 UTC', stale: 'last ' + it.x + ' UTC', unavail: 'missing since 11:58:00 UTC', none: it.chain, delisted: 'since 28 Nov 2026' })[h.st];
     const capLine = (it, h, c) => c != null ? 'Market cap $' + fmt(c) : (h.st === 'delisted' ? 'No market cap · delisted 28 Nov 2026' : (h.st === 'withheld' || h.st === 'stale' ? 'Market cap withheld · ' : 'Market cap not computed · ') + reason(it, h));
     const supOf = (it, h) => it.cov === 'unsup' ? 'Supply not read · unsupported chain' : h.st === 'delisted' ? 'No current supply · delisted' : h.s == null ? (it.sup === 'none' || h.st === 'part' ? 'Supply unavailable · no read' : 'Supply withheld · stale') : 'Supply ' + fmt(h.s) + (it.sup === 'issuer' ? ' · issuer-reported, not measured' : ' · measured onchain');
-    const missOf = (it) => { const m = []; if (it.fr === 'unavail') m.push('price since 11:58:00 UTC'); if (it.fr === 'stale') m.push('price and supply after ' + it.x + ' UTC'); if (it.fr === 'fresh' && live === 'withheld') m.push('any observation after 12:00:00 UTC'); if (s.partial && it.cls === 'Vault share') m.push('supply read at 12:00:18 UTC'); if (it.sup === 'issuer') m.push('independently measured supply'); if (it.sup === 'none') m.push('supply read'); if (it.x === 'gapOct') m.push('supply on 31 Oct 2026 (past gap)'); return m.join(' · '); };
+    const missOf = (it) => { const m = []; if (it.fr === 'unavail') m.push('price since 11:58:00 UTC' + (live === 'withheld' ? ' · supply after 12:00:00 UTC' : '')); if (it.fr === 'stale') m.push('price and supply after ' + it.x + ' UTC'); if (it.fr === 'fresh' && live === 'withheld') m.push('any observation after 12:00:00 UTC'); if (s.partial && it.cls === 'Vault share') m.push('supply read at 12:00:18 UTC'); if (it.sup === 'issuer') m.push('independently measured supply'); if (it.sup === 'none') m.push('supply read'); if (it.x === 'gapOct') m.push('supply on 31 Oct 2026 (past gap)'); return m.join(' · '); };
     const noteOf = (it) => ({ 'sSTK-A': 'Issued by synthetic liquid-staking protocol LS-1.', 'sSTK-B': 'A pool oracle differs from this reference price: see protocol research.', 'sVLT-D': 'The 30 Nov 2026 supply was corrected on 2 Dec 2026.' })[it.code] || '';
     const frKey = (it) => (s.partial && it.fr === 'fresh' && it.cls === 'Vault share') ? 'unavail' : (it.fr === 'fresh' && live === 'withheld') ? 'stale' : it.fr;
     const GROUPS = [
@@ -374,7 +374,7 @@ class Component extends DCLogic {
         mcap: capLine(it, h, c), capDate: c != null ? (h.st === 'dated' ? 'Market cap dated 12:00:00 UTC snapshot · not live' : 'Market cap as of 15 Dec 2026 12:00:00 UTC block time') : '', supply: supOf(it, h), supFg: (h.s != null && it.sup === 'm') ? '#C4C4C4' : (it.cov === 'unsup' || gone ? N : '#FDE68A'), cFg: c != null ? F : (it.cov === 'unsup' || gone ? N : '#FDE68A'),
         rank: rk ? 'Rank ' + rk + ' of ' + t3.n + ' ranked' : (it.cov === 'unsup' ? 'Unranked · nothing computed' : 'Unranked · ' + reason(it, h)), status: ST[h.st], sFg: stFg(h.st), icon: stIcon(h.st), miss: missOf(it), note: noteOf(it),
         bd: on ? '#A855F7' : '#262626', canAdd: !gone, isGone: gone, on: on ? 'true' : 'false', addLabel: 'Compare ' + it.code,
-        tFg: on ? '#0A0A0A' : '#F5F5F5', tBg: on ? '#E5E5E5' : 'transparent', tBd: on ? '#E5E5E5' : '#3A3A3A', toggle: toggleSel(it), open: () => go(this.preset('delisted'), 'gone13') };
+        tFg: on ? '#0A0A0A' : '#F5F5F5', tBg: on ? '#E5E5E5' : 'transparent', tBd: on ? '#E5E5E5' : '#3A3A3A', toggle: toggleSel(it), open: () => go({ view: 'delisted', scen: 'delisted', shareOpen: false, msg: '' }, 'gone13') };
     });
     const cat = { r: 0, sup: 0, pr: 0, un: 0, de: 0 };
     items.forEach((it) => { const c = cap(it, hist(it, 3)); if (it.cov === 'unsup') cat.un++; else if (it.fr === 'ended') cat.de++; else if (it.sup !== 'm') cat.sup++; else if (c == null) cat.pr++; else cat.r++; });

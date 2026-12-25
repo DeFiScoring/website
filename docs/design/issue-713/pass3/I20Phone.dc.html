@@ -87,7 +87,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex="-1"]:focus-v
     </sc-if>
 
     <sc-if value="{{ sRecover }}" hint-placeholder-val="{{ false }}">
-      <p style="margin: 0">Use one of your saved recovery codes, or ask your organization owner to reset sign-in.</p>
+      <p style="margin: 0">For <strong>{{ email }}</strong>. Use one of your saved recovery codes, or ask your organization owner to reset sign-in.</p>
       <label for="rv20" style="font-size: 16px">Recovery code</label>
       <input id="rv20" autocomplete="off" value="{{ rec }}" onChange="{{ onRec }}" aria-describedby="rvh20" aria-invalid="{{ recBad }}" style="min-height: 48px; box-sizing: border-box; font: inherit; font-size: 16px; font-family: ui-monospace, Menlo, monospace; color: #F5F5F5; background: #111; border: 1px solid {{ recBd }}; border-radius: 6px; padding: 0 12px; margin-top: -6px">
       <div id="rvh20" aria-live="polite" style="font-size: 14px; color: {{ recHintFg }}; margin-top: -6px">{{ recHint }}</div>
@@ -134,6 +134,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex="-1"]:focus-v
       <p style="margin: 0">You are now a Client viewer for Book North. The screen you were on is not available to this role, so we did not return you to it.</p>
       <p id="dd20" tabindex="-1" style="margin: 0; color: #C4C4C4">{{ deniedDraft }}</p>
       <a href="V19Phone.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; border-radius: 6px; text-decoration: none; font-weight: 600; color: #0A0A0A; background: #00F5FF">Open reports shared with you</a>
+      <button type="button" onClick="{{ copyNote }}" disabled="{{ noDraft }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: {{ copyFg }}; background: transparent">Copy the local note</button>
+      <div aria-live="polite" style="font-size: 14px; color: #C4C4C4">{{ copyMsg }}</div>
       <button type="button" onClick="{{ discard }}" disabled="{{ noDraft }}" style="min-height: 44px; font: inherit; font-size: 15px; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: transparent">{{ discardLabel }}</button>
     </sc-if>
 
@@ -156,67 +158,88 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex="-1"]:focus-v
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { step: 'signin', email: 'member-017@example.invalid', emailTried: false, code: '', tries: 0, codeErr: '', resent: false, ret: false, pk: false, showCodes: false, rec: '', recErr: '', used: [], back: false, asked: false, synced: false, discarded: false, first: true }; }
+  // held is the address whose session was interrupted; only that person goes back to the last screen and sees the draft
+  // denied is the address whose role changed since then: that person is refused the last screen however they sign in
+  // acc keeps what belongs to one address: passkey, recovery codes used, wrong tries and requests
+  constructor(p) { super(p); this.state = { step: 'signin', email: 'member-017@example.invalid', emailTried: false, code: '', codeErr: '', ret: false, held: '', denied: '', acc: {}, rec: '', recErr: '', back: false, synced: false, discarded: false, ...this.stored() }; }
+  // the draft is on this device, so a reload keeps it and still names nothing on screen
+  stored() { try { return JSON.parse(sessionStorage.getItem('i20phone-draft')) || {}; } catch (e) { return {}; } }
+  store() { const s = this.state; try { if (s.held || s.synced || s.discarded) sessionStorage.setItem('i20phone-draft', JSON.stringify({ held: s.held, denied: s.denied, synced: s.synced, discarded: s.discarded })); } catch (e) { /* no storage here: the draft lasts as long as the page */ } }
   renderVals() {
     const st = this.state;
+    this.store();
+    const OWNER = 'member-017@example.invalid';
+    const me = st.email.trim().toLowerCase();
+    const A = { pk: false, used: [], tries: 0, asked: false, first: true, resent: false, showCodes: false, ...(st.acc[me] || {}) };
+    const acc = (x) => ({ acc: { ...st.acc, [me]: { ...A, ...x } } });
+    // is the person signing in now the one whose session was interrupted
+    const mine = !!st.held && st.held === me;
+    const refused = mine && st.denied === me;
     const T = [['signin', 'Sign in'], ['code', 'Code'], ['enroll', 'Enroll'], ['recover', 'Recovery'], ['expired', 'Expired'], ['returned', 'Returned'], ['denied', 'Role changed'], ['locked', 'Locked'], ['offline', 'Offline']];
     const focus = (id) => () => { const h = document.getElementById(id); if (h) h.focus(); };
     // a step in the flow moves focus to the new heading; the prototype chips keep it
-    const go = (step, extra) => this.setState({ step, back: false, ...(extra || {}) }, focus('h20'));
-    const tabs = T.map(([k, label]) => { const on = st.step === k; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ step: k, back: false, code: '', codeErr: '', rec: '', recErr: '', ret: k === 'code' ? st.ret : (k === 'returned' || k === 'denied' || k === 'offline') }) }; });
+    const go = (step, extra) => this.setState({ step, back: false, copyMsg: '', ...(extra || {}) }, focus('h20'));
+    const tabs = T.map(([k, label]) => { const on = st.step === k; return { label, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ step: k, back: false, copyMsg: '', code: '', codeErr: '', rec: '', recErr: '', ret: k === 'returned',
+      // these four show the interrupted session, so they show the person it belongs to
+      ...(k === 'expired' || k === 'returned' || k === 'denied' || k === 'offline' ? { email: OWNER, emailTried: false, pkMsg: false } : {}), ...(k === 'expired' || k === 'returned' || k === 'denied' || k === 'offline' ? { held: OWNER, denied: k === 'denied' ? OWNER : '' } : {}) }) }; });
+    // where a finished sign-in ends: the last screen for its own person if the role still allows it, the first screen for anyone else
+    const land = (x) => go(refused ? 'denied' : 'returned', { ret: mine && !refused, ...(x || {}) });
+    const NOTE = 'Check P-02 oracle again at 12:05.';
     const titles = { signin: 'Sign in', code: 'Check your email', enroll: 'Secure this account', recover: 'Recover access', expired: 'Session ended', returned: 'Welcome back', denied: 'Access changed', locked: 'Sign-in paused', offline: 'Offline' };
     const clocks = { expired: '12:31:00 UTC', returned: '12:33:05 UTC', denied: '12:33:05 UTC', offline: '12:32:00 UTC' };
     // signing in again after an ended session or a lost connection happens later than a first sign-in
-    const at = st.ret ? ['12:32:30', '12:32:40', '12:32:50'] : ['12:30:40', '12:30:52', '12:30:58'];
+    const at = st.held ? ['12:32:30', '12:32:40', '12:32:50'] : ['12:30:40', '12:30:52', '12:30:58'];
     const kept = !st.synced && !st.discarded;
-    const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.email);
+    const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(st.email.trim());
     const emailBad = st.emailTried && !emailOk;
     const W = '#FDE68A';
     const warnB = { bBg: '#1C1A0C', bBd: '#6B5A0A', bFg: W }, neuB = { bBg: '#141414', bBd: '#3A3A3A', bFg: '#E5E5E5' };
     const I = { warn: 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z', info: 'M12 16v-4m0-4h.01M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', off: 'M1 1l22 22M16.7 11.1A11 11 0 0 1 19 12.6M5 12.6a11 11 0 0 1 5.2-2.5M8.5 16.1a5 5 0 0 1 7 0M12 20h.01', ok: 'M20 6 9 17l-5-5', dev: 'M7 2h10v20H7zM11 18h2' };
     let banner = '', B = neuB, bIcon = I.info;
-    if (st.step === 'code' && st.ret) banner = 'After sign-in and a role check you go back to your last screen. Only screens inside DeFi Scoring are allowed as a return target.';
-    if (st.step === 'signin' && st.back) banner = 'Connection is back. Sign in to return to your last screen.' + (kept ? ' Your unsent draft is still on this device, not synced.' : '');
+    if (st.step === 'code' && mine && !refused) banner = 'After sign-in and a role check you go back to your last screen. Only screens inside DeFi Scoring are allowed as a return target.';
+    if (st.step === 'signin' && st.back) banner = !mine || refused ? 'Connection is back. Sign in to continue.' : 'Connection is back. Sign in to return to your last screen.' + (kept ? ' Your unsent draft is still on this device, not synced.' : '');
     if (st.step === 'expired') { banner = 'Signed out for inactivity. Nothing you saved was lost.'; B = warnB; bIcon = I.warn; }
     if (st.step === 'locked') { banner = 'Too many attempts. This is a pause, not a closed account.'; B = warnB; bIcon = I.warn; }
     if (st.step === 'offline') { banner = 'You are offline. Changes stay on this device until you reconnect.'; B = warnB; bIcon = I.off; }
     if (st.step === 'denied') { banner = 'Signed in, but your role is now Client viewer.'; B = warnB; bIcon = I.warn; }
     if (st.step === 'recover' && st.recErr === 'ok') { banner = 'Recovery code accepted. That code no longer works. Add a new passkey next.'; bIcon = I.ok; }
     const codes = ['TEST-0001-AAAA', 'TEST-0002-BBBB', 'TEST-0003-CCCC', 'TEST-0004-DDDD'];
-    const left = codes.filter(c => st.used.indexOf(c) < 0);
+    const left = codes.filter(c => A.used.indexOf(c) < 0);
     const codeBad = !!st.codeErr;
     const recBad = !!st.recErr && st.recErr !== 'ok';
     return {
       title: titles[st.step], clock: 'clock ' + (clocks[st.step] || at[0] + ' UTC'), tabs,
       banner, bBg: B.bBg, bBd: B.bBd, bFg: B.bFg, bIcon,
       sSignin: st.step === 'signin', sCode: st.step === 'code', sEnroll: st.step === 'enroll', sRecover: st.step === 'recover', sExpired: st.step === 'expired', sReturned: st.step === 'returned' && st.ret, sFresh: st.step === 'returned' && !st.ret, sDenied: st.step === 'denied', sLocked: st.step === 'locked', sOffline: st.step === 'offline',
-      email: st.email, onEmail: (e) => this.setState({ email: e.target.value }), emailBad: emailBad ? 'true' : 'false', emailBd: emailBad ? '#FACC15' : '#3A3A3A',
+      email: st.email, onEmail: (e) => this.setState({ email: e.target.value, pkMsg: false }), emailBad: emailBad ? 'true' : 'false', emailBd: emailBad ? '#FACC15' : '#3A3A3A',
       emailHint: emailBad ? 'Enter an address like name@example.invalid. Nothing was sent.' : 'Synthetic address. In this prototype no message is sent.', emailHintFg: emailBad ? W : '#A3A3A3',
       sendCode: () => { if (!emailOk) { this.setState({ emailTried: true }); return; } go('code', { emailTried: false, code: '', codeErr: '' }); },
-      usePasskey: () => { if (st.pk) go('returned'); else this.setState({ pkMsg: true }); },
-      pkMsg: st.pkMsg && !st.pk ? 'No passkey on this device yet. Sign in with a code first, then add one.' : '',
-      passkeyLabel: st.pk ? 'Sign in with your passkey' : 'Use a passkey (none on this device yet)',
-      goRecover: () => go('recover', { rec: '', recErr: '' }),
+      usePasskey: () => { if (A.pk) land(); else this.setState({ pkMsg: true }); },
+      pkMsg: st.pkMsg && !A.pk ? 'No passkey for this address on this device yet. Sign in with a code first, then add one.' : '',
+      passkeyLabel: A.pk ? 'Sign in with your passkey' : 'Use a passkey (none on this device yet)',
+      goRecover: () => { if (st.step === 'signin' && !emailOk) { this.setState({ emailTried: true }); return; } go('recover', { rec: '', recErr: '', emailTried: false }); },
       code: st.code, onCode: (e) => this.setState({ code: e.target.value.replace(/\s/g, '') }), codeBad: codeBad ? 'true' : 'false', codeBd: codeBad ? '#FACC15' : '#3A3A3A',
       codeHint: st.codeErr || 'Six digits. Spaces are ignored.', codeHintFg: codeBad ? W : '#A3A3A3',
       checkCode: () => {
-        if (st.code === '246810') { go(st.ret ? 'returned' : (st.first ? 'enroll' : 'returned'), { codeErr: '', tries: 0, first: false }); return; }
-        const t = st.tries + 1;
-        if (t >= 5) { go('locked', { tries: t, codeErr: '' }); return; }
-        this.setState({ tries: t, codeErr: (st.code ? 'That code does not match. ' : 'Enter the 6-digit code. ') + (5 - t) + ' tries left.' });
+        if (st.code === '246810') { const x = { codeErr: '', ...acc({ tries: 0, first: false }) }; if (!mine && A.first) go('enroll', x); else land(x); return; }
+        const t = A.tries + 1;
+        if (t >= 5) { go('locked', { ...acc({ tries: t }), codeErr: '' }); return; }
+        this.setState({ ...acc({ tries: t }), codeErr: (st.code ? 'That code does not match. ' : 'Enter the 6-digit code. ') + (5 - t) + ' tries left.' });
       },
-      resend: () => this.setState({ resent: true, code: '', codeErr: '' }), resendLabel: st.resent ? 'New code sent ' + at[1] + ' UTC' : 'Send a new code',
-      addPasskey: () => this.setState({ pk: true }, focus('fe20')), pkDone: st.pk, pkBg: st.pk ? '#262626' : '#00F5FF', pkFg: st.pk ? '#C4C4C4' : '#0A0A0A', pkLabel: st.pk ? 'Passkey added · this phone' : 'Add a passkey',
-      recCodes: codes.map(c => (st.showCodes ? c : '••••-••••-••••') + (st.used.indexOf(c) < 0 ? '' : ' · used')), toggleCodes: () => this.setState({ showCodes: !st.showCodes }), codesExp: st.showCodes ? 'true' : 'false', codesLabel: st.showCodes ? 'Hide codes' : 'Show codes',
-      finishEnroll: () => go('returned'), finishLabel: st.pk ? 'Done' : 'Not now, continue',
+      resend: () => this.setState({ ...acc({ resent: true }), code: '', codeErr: '' }), resendLabel: A.resent ? 'New code sent ' + at[1] + ' UTC' : 'Send a new code',
+      addPasskey: () => this.setState(acc({ pk: true }), focus('fe20')), pkDone: A.pk, pkBg: A.pk ? '#262626' : '#00F5FF', pkFg: A.pk ? '#C4C4C4' : '#0A0A0A', pkLabel: A.pk ? 'Passkey added · this phone' : 'Add a passkey',
+      recCodes: codes.map(c => (A.showCodes ? c : '••••-••••-••••') + (A.used.indexOf(c) < 0 ? '' : ' · used')), toggleCodes: () => this.setState(acc({ showCodes: !A.showCodes })), codesExp: A.showCodes ? 'true' : 'false', codesLabel: A.showCodes ? 'Hide codes' : 'Show codes',
+      finishEnroll: () => land(acc({ showCodes: false })), finishLabel: A.pk ? 'Done' : 'Not now, continue',
       rec: st.rec, onRec: (e) => this.setState({ rec: e.target.value.trim().toUpperCase() }), recBad: recBad ? 'true' : 'false', recBd: recBad ? '#FACC15' : '#3A3A3A',
       recHint: recBad ? st.recErr : (st.recErr === 'ok' ? 'Accepted.' : (left.length ? 'Prototype code: ' + left[0] + '. Each code works once.' : 'All four codes have been used. Ask your organization owner below.')), recHintFg: recBad ? W : '#A3A3A3',
-      useRec: () => { if (st.recErr === 'ok') { go('enroll'); return; } if (left.indexOf(st.rec) >= 0) this.setState({ recErr: 'ok', pk: false, used: st.used.concat([st.rec]) }, focus('bn20')); else this.setState({ recErr: 'That code is not valid or was already used.' }); },
-      askOwner: () => this.setState({ asked: at[2] }, focus('as20')), asked: !!st.asked, askLine: 'Request sent to the Owner at ' + st.asked + ' UTC. Nothing changes until the Owner acts.', askLabel: st.asked ? 'Request sent' : 'Ask the Owner to reset sign-in',
-      signBack: () => go('code', { ret: true, code: '', codeErr: '' }), discard: () => { if (!st.synced) this.setState({ discarded: true }, focus(st.step === 'denied' ? 'dd20' : 'dl20')); }, noDraft: !kept, discardLabel: st.discarded ? 'Local draft deleted from this device' : st.synced ? 'No local draft to delete' : 'Delete the local draft',
-      draftLine: st.discarded ? 'The unsent draft was deleted from this device.' : (st.synced ? 'No unsent draft is kept on this device.' : 'An unsent draft is kept on this device only. It was not synced.'), draftText: st.discarded ? 'No draft: you deleted it from this device before signing in.' : '"Check P-02 oracle again at 12:05."', deniedDraft: st.discarded ? 'Your unsent note was deleted from this device. Nothing was uploaded.' : st.synced ? 'No unsent note is kept on this device. It was saved to the team notes before your role changed.' : 'Your unsent note stays on this device only. It was not uploaded and nobody else can see it. You can copy it or delete it.', noSync: !kept, offlineDraft: kept ? 'Your unsent draft is kept on this device and stays "Not synced" until you are back.' : 'No unsent draft is kept on this device.', recBtn: st.recErr === 'ok' ? 'Continue to add a passkey' : 'Recover access',
+      useRec: () => { if (st.recErr === 'ok') { go('enroll'); return; } if (left.indexOf(st.rec) >= 0) this.setState({ recErr: 'ok', ...acc({ pk: false, tries: 0, first: false, used: A.used.concat([st.rec]) }) }, focus('bn20')); else this.setState({ recErr: 'That code is not valid or was already used.' }); },
+      askOwner: () => this.setState(acc({ asked: at[2] }), focus('as20')), asked: !!A.asked, askLine: 'Request sent to the Owner at ' + A.asked + ' UTC. Nothing changes until the Owner acts.', askLabel: A.asked ? 'Request sent' : 'Ask the Owner to reset sign-in',
+      signBack: () => go('code', { code: '', codeErr: '' }), discard: () => { if (!st.synced) this.setState({ discarded: true, copyMsg: '' }, focus(st.step === 'denied' ? 'dd20' : 'dl20')); }, noDraft: !kept, copyFg: kept ? '#F5F5F5' : '#A3A3A3', copyMsg: st.copyMsg || '',
+      // the refused person gets their own words without the screen they were on being shown
+      copyNote: () => { const no = () => this.setState({ copyMsg: 'The browser blocked the copy. The note is still on this device.' }); try { navigator.clipboard.writeText(NOTE).then(() => this.setState({ copyMsg: 'Note copied.' }), no); } catch (e) { no(); } }, discardLabel: st.discarded ? 'Local draft deleted from this device' : st.synced ? 'No local draft to delete' : 'Delete the local draft',
+      draftLine: st.discarded ? 'The unsent draft was deleted from this device.' : (st.synced ? 'No unsent draft is kept on this device.' : 'An unsent draft is kept on this device only. It was not synced.'), draftText: st.discarded ? 'No draft: you deleted it from this device before signing in.' : '"' + NOTE + '"', deniedDraft: st.discarded ? 'Your unsent note was deleted from this device. Nothing was uploaded.' : st.synced ? 'No unsent note is kept on this device. It was saved to the team notes before your role changed.' : 'Your unsent note stays on this device only. It was not uploaded and nobody else can see it. You can copy it or delete it.', noSync: !kept, offlineDraft: kept ? 'Your unsent draft is kept on this device and stays "Not synced" until you are back.' : 'No unsent draft is kept on this device.', recBtn: st.recErr === 'ok' ? 'Continue to add a passkey' : 'Recover access',
       syncLine: st.discarded ? 'Nothing to sync' : st.synced ? 'Synced at 12:33:10 UTC · visible to Reviewer 1 and Analyst 2' : 'Restored from this device · local only, not synced', syncFg: st.synced ? '#E5E5E5' : W, syncIcon: st.synced ? I.ok : I.dev,
-      sync: () => this.setState({ synced: true }, focus('sy20')), synced: st.synced, syncLabel: st.synced ? 'Synced' : 'Save to the team notes',
+      sync: () => this.setState({ synced: true, held: '' }, focus('sy20')), synced: st.synced, syncLabel: st.synced ? 'Synced' : 'Save to the team notes',
       retryNet: () => go('signin', { back: true })
     };
   }

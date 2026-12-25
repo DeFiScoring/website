@@ -68,7 +68,7 @@ class Component extends DCLogic {
     else if (disp) lockNote = 'Disposed. The version is kept and the action is logged in Activity.';
     const canAct = !analyst && !viewer && !disp && !s.conflict;
     const F = { changes: ['What should the preparer change? (required)', 'Returns the draft to ' + x.prep + '. The version is kept and the request is logged in Activity.', 'Send back to ' + x.prep], reject: ['Why is this rejected? (required)', 'Rejected drafts are not exported and stay in history.', 'Reject draft'], escalate: ['What should [ESCALATION OWNER] decide? (required)', 'The item is locked until the owner decides within [SLA HOURS].', 'Escalate'] };
-    const acts = [['changes', 'Request changes'], ['reject', 'Reject'], ['escalate', 'Escalate']].map(([k, label]) => { const on = s.form === k; return { label, on: on ? 'true' : 'false', off: !canAct || (blocked && k === 'changes'), bg: on ? '#E5E5E5' : 'transparent', fg: on ? '#0A0A0A' : '#E5E5E5', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ form: on ? '' : k, tried: false }) }; });
+    const acts = [['changes', 'Request changes'], ['reject', 'Reject'], ['escalate', 'Escalate']].map(([k, label]) => { const on = s.form === k; return { label, on: on ? 'true' : 'false', off: !canAct, bg: on ? '#E5E5E5' : 'transparent', fg: on ? '#0A0A0A' : '#E5E5E5', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ form: on ? '' : k, tried: false }) }; });
     const fd = F[s.form] || ['', '', ''];
     // An unsent comment belongs to one item, so it neither follows the reviewer nor gets lost.
     const comment = s.comments[x.id] || '', setComment = v => ({ ...s.comments, [x.id]: v });
@@ -84,7 +84,7 @@ class Component extends DCLogic {
     let outcome = '', ob = ['#141414', '#3A3A3A', '#F5F5F5'];
     if (s.conflict) { outcome = 'Not applied. Reviewer 3 requested changes on ' + x.id + ' at 12:01:25 UTC, before your action. Your comment is kept: "' + comment.trim() + '"'; ob = ['#1C1A0C', '#6B5A0A', W]; }
     else if (disp) outcome = disp + '.';
-    const dState = disp ? disp.split(' · ')[0] : (blocked ? 'Blocked · evidence unavailable. Request changes is off; reject or escalate.' : (stale ? 'Waiting final review · dated snapshot as of 12:00:00 UTC' : 'Waiting final review'));
+    const dState = disp ? disp.split(' · ')[0] : (blocked ? 'Blocked · evidence unavailable. Approval is off; request changes, reject or escalate.' : (stale ? 'Waiting final review · dated snapshot as of 12:00:00 UTC' : 'Waiting final review'));
     const apLine = blocked ? 'Nothing to approve: no evidence was read for Book Ridge.' : 'You would approve: ' + x.book + ' · ' + x.ap + ' · prepared by ' + x.prep + (stale ? ' · as of 12:00:00 UTC, never labelled current' : '') + '.';
     const qNotice = viewer ? ['The review room is internal', 'Client viewers see approved reports through their own secure link. Queue items, private notes and review comments are not available to this role.', 'V19Phone.dc.html', 'Open the recipient view', false] : (s.scen === 'failed' ? ['Queue unavailable', 'The queue did not load at 12:01:20 UTC. Nothing is shown rather than an out-of-date order. No dispositions were lost.', 'V19Desk.dc.html', 'Open the review room on desktop', true] : (s.scen === 'empty' ? ['Nothing is waiting for review', 'All items are disposed. Today: 3 approved, 1 changes requested, 0 rejected.', 'V19Library.dc.html', 'Open the export library', false] : null));
 
