@@ -1,6 +1,6 @@
 # Owner decisions waiting: start here
 
-Prepared 2026-12-23 by Session 16, extended the same day by Session 08. Seven separate decisions, one card each. Nothing below is approved unless it says so.
+Prepared 2026-12-23 by Session 16, extended by Session 08 on 2026-12-23 and 2026-12-25. Seven separate decisions, one card each. Nothing below is approved unless it says so.
 
 | # | Decision | State | Recommendation | Card |
 |---|---|---|---|---|
@@ -25,7 +25,9 @@ None of these recommendations is legal advice.
 | Contact and incident wording for the trust page | Two of the blanks on #541 |
 | One rounding rule for health factors: ties to even (0.1596) or ties up (0.1597). Recommended: ties to even, which the API and reports already use | The last open question on #797 |
 | Whether the daily API limit counts per customer or per key. Recommended: per customer. Today a second key brings a second allowance | The last owner decision on #798 |
-| The landing order #1342, #1344, #1438, #1464, with one owner for each shared file | The first criterion of #1025 |
+| "The file owners proposed in `docs/contract-index.json` are confirmed". Only DeFiScoring/website#1438 is still to land | The first criterion of #1025 |
+| Whether answers from the research assistant stay in fixed wording, or an approved Workers AI model may draft them. Recommended: fixed wording until the human ratings of #804 exist | Which version of #806 is finished first |
+| Who receives a challenge to an assistant answer | Lets the last part of #806 be built |
 
 ## Related cards that are not in the seven
 

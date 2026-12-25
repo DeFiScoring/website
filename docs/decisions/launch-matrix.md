@@ -68,3 +68,17 @@ Seven rows cite a pull request that shows as merged but went into another branch
 Session 15 has claimed recovery of #868 to #870 and #872 on issue #200. The #860 to #864 and #866 work has no claimant.
 
 Found in the news rows on this pass: a loan reachable only through a held vault share was left out of the affected holdings while coverage read complete. The fix comes with this update (#855).
+
+## Reconciliation, 2026-12-25
+
+Checked again against `main` at `bab31889`. All 15 rows are still pending the owner, and every feature is still off. This replaces the "on `main`?" answers of 2026-12-23 for the rows below; the other rows have not changed.
+
+| Decision | Is the cited work on `main` now? | What is still missing |
+|---|---|---|
+| Core portfolio | Yes. The #871 rehearsal arrived with [the multi-wallet reports](https://github.com/DeFiScoring/website/pull/1337) | Physical phones, the participant study and #850 |
+| Personal Pro report | Yes, including PDF and CSV parity | The answer to D2, and physical phones |
+| Workers AI 20b and 120b | Yes. Plans, runs and claim checks (#862 to #864) are verified and closed. The held-out study is on `main` with scripted outputs only | A live run the owner approves, two adjudicators and the paid gate |
+| Billing settlement and scheduled review | The code is on `main`, with nothing routed or charged | Vendor receipts, settlement terms, a recovery trial and price acceptance |
+| ChatGPT, Claude, local MCP and offline file | No. The recovered work is in [an open pull request](https://github.com/DeFiScoring/website/pull/1438) that merges cleanly | That merge, then a test account per host and a reviewer per channel |
+
+The research assistant page (#806) has no row, because it calls no model and is off. If the owner wants a separate decision for it, a row must be added before its flag is turned on.
