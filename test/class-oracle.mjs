@@ -125,6 +125,8 @@ add("reserve_evidence", "unsourced-fresh-does-not-hide-stale-sourced", { as_of: 
 const win = { start: iso(T0 - 30 * D), end: iso(T0) };
 add("collateral_feature", "breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 20 * D), ratio: 1.8, source: "s" }, { t: iso(T0 - 10 * D), ratio: 1.4, source: "s" }, { t: iso(T0 - 5 * D), ratio: 1.3, source: "s" }] });
 add("collateral_feature", "boundary-at-threshold-is-not-breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 1 * D), ratio: 1.5, source: "s" }] });
+for (const [name, row] of [["no-ratio", { t: iso(T0 - 2 * D), source: "s" }], ["zero-ratio", { t: iso(T0 - 2 * D), ratio: 0, source: "s" }], ["no-time", { ratio: 1.2, source: "s" }]])
+  add("collateral_feature", `neg-unreadable-row-${name}`, { window: win, threshold: 1.5, series: [{ t: iso(T0 - 3 * D), ratio: 1.9, source: "s" }, row] });
 add("collateral_feature", "neg-outside-window", { window: win, threshold: 1.5, series: [{ t: iso(T0 + D), ratio: 1.0, source: "s" }] });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const att = []; for (let k = 0; k < ri(0, 4); k++) att.push({ date: iso(T0 - ri(-10, 200) * D), ...(k % 3 !== 2 ? { source: `test-attestation-${k}` } : {}) });

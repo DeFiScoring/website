@@ -582,6 +582,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-sidebar { width: 200px; }
   .defi-content { padding: 22px 20px; }
   .defi-topbar { padding: 16px 20px; flex-wrap: wrap; gap: 12px; }
+  .defi-topbar__actions { max-width: 100%; flex-wrap: wrap; }
   .defi-topbar__actions { flex-wrap: wrap; max-width: 100%; }
 }
 

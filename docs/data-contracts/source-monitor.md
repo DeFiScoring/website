@@ -139,6 +139,8 @@ Moving between alerting states updates the incident without notifying again. `de
 
 `feedMonitorStatus(env, { plan, now, freshness })` returns the per-source rows from stored results, for the admin health view.
 
+A source in the plan may name a `component`, `price_feeds` or `chain_reads`. The public status read uses it ([`public-status.md`](public-status.md), #820).
+
 ## Probe budget
 
 Each probe attempt counts against the source's rate budget, so the worst case counts every retry (`max_attempts`). The suite asserts that every count fits its budget. The monitor's budgets below are a **share** of each vendor's published free-tier limit, leaving the rest for ingestion. They are provisional until the registers (#195/#204) set the real sources and keys.

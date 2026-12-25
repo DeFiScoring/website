@@ -26,7 +26,7 @@ import {
   MANIFEST_SCHEMA, REPORT_SCHEMA, MemoryR2, BackupError, canonicalJson, sha256, manifestHash, createBackup, verifyBundle,
   restoreBackup, verifyRestore, checkIsolatedTarget, productionIdentifiers, parseJsonc, bundleFiles, readBundle, exportTable,
 } from "../tools/intel/lib/backup.js";
-import { buildSynthetic, freshTarget, resolveSchema, TABLES, TARGET, SOURCE, CREATED_AT, BUCKETS } from "../scripts/intel-backup-rehearsal.mjs";
+import { buildSynthetic, freshTarget, quarantineReadable, resolveSchema, TABLES, TARGET, SOURCE, CREATED_AT, BUCKETS } from "../scripts/intel-backup-rehearsal.mjs";
 import { D1 } from "./d1.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -75,7 +75,7 @@ function bypassTriggers(db, table, fn) {
   for (const t of trg) db.exec(`DROP TRIGGER "${t.name}"`);
   try { fn(); } finally { for (const t of trg) db.exec(t.sql); }
 }
-const objOf = (m, bucket) => m.r2.objects.find((o) => o.bucket === bucket);
+const objOf = (m, bucket) => m.r2.objects.find((o) => o.bucket === bucket && o.key.startsWith("sha256/"));
 
 const { src, b } = await backupOf();
 const pin = b.manifest.manifest_sha256;
@@ -84,10 +84,10 @@ const totalRows = Object.values(srcCounts).reduce((a, n) => a + n, 0);
 
 /* ---------- positive round trip ---------- */
 {
-  check("backup: manifest carries schema intel-backup-manifest/1 and a valid self-hash", b.manifest.schema === MANIFEST_SCHEMA && manifestHash(b.manifest) === pin && /^[0-9a-f]{64}$/.test(pin));
-  check("backup: all 14 INT-019 and INT-021 ei_* tables, with the source's row counts", b.manifest.d1.tables.length === 14 && b.manifest.d1.tables.every((t) => t.name.startsWith("ei_") && t.row_count === srcCounts[t.name]) && srcCounts.ei_artifacts === 6, srcCounts);
-  check("backup: buckets evidence, quarantine and releases; six objects keyed sha256/<digest>", b.manifest.r2.buckets.join() === BUCKETS.join() && b.manifest.r2.object_count === 6 && b.manifest.r2.objects.every((o) => o.key === `sha256/${o.sha256}`));
-  check("backup: the same bytes in two buckets are two entries and one bundle file", b.manifest.r2.objects.filter((o) => o.sha256 === objOf(b.manifest, "quarantine").sha256).length === 2 && [...b.files.keys()].filter((p) => p.startsWith("r2/")).length === 5);
+  check("backup: manifest carries schema intel-backup-manifest/2 and a valid self-hash", b.manifest.schema === MANIFEST_SCHEMA && manifestHash(b.manifest) === pin && /^[0-9a-f]{64}$/.test(pin));
+  check("backup: all 30 ei_* tables of the canonical migrations, with the source's row counts", b.manifest.d1.tables.length === 30 && b.manifest.d1.tables.every((t) => t.name.startsWith("ei_") && t.row_count === srcCounts[t.name]) && srcCounts.ei_artifacts === 6, srcCounts);
+  check("backup: buckets evidence, quarantine and releases; six objects keyed sha256/<digest> and one quarantined batch", b.manifest.r2.buckets.join() === BUCKETS.join() && b.manifest.r2.object_count === 7 && b.manifest.r2.objects.filter((o) => o.key === `sha256/${o.sha256}`).length === 6 && b.manifest.r2.objects.some((o) => o.bucket === "quarantine" && o.key === `quarantine/sha256/${o.sha256}` && o.metadata.custom.digest));
+  check("backup: the same bytes in two buckets are two entries and one bundle file", b.manifest.r2.objects.filter((o) => o.sha256 === objOf(b.manifest, "quarantine").sha256).length === 2 && [...b.files.keys()].filter((p) => p.startsWith("r2/")).length === 6);
   check("backup: every table digest is sha256 of its JSONL bytes", b.manifest.d1.tables.every((t) => sha256(b.files.get(t.file)) === t.sha256 && b.files.get(t.file).length === t.bytes));
   check("backup: every object file hashes to its digest", b.manifest.r2.objects.every((o) => sha256(b.files.get(`r2/objects/${o.sha256}`)) === o.sha256));
   check("backup: no error or warning findings on the clean synthetic source", b.findings.every((f) => f.severity === "info"), b.findings);
@@ -96,11 +96,19 @@ const totalRows = Object.values(srcCounts).reduce((a, n) => a + n, 0);
   check("bundle: verifies clean with the pinned manifest hash", vb.ok && vb.schema === REPORT_SCHEMA && vb.summary.rows === totalRows, vb);
   const t = freshTarget();
   const rep = await restoreBackup(copyBundle(b), { db: t.db, r2: t.r2, target: TARGET, expectedManifestSha256: pin });
-  check("restore: synthetic restore verifies counts, hashes and references", rep.ok && rep.summary.restored === true && rep.summary.rows === totalRows && rep.summary.objects === 6, rep);
-  // 6 artifacts × 2 refs + 3 provenance + 3 evidence + 2 candidates + 1 release + 2 register manifests + 2 register sheets
-  check("restore: 25 reference values checked (artifact key+digest+size, provenance, evidence, candidate, release, register digests)", rep.findings.some((f) => f.code === "references_checked" && f.count === 25), rep.findings.filter((f) => f.severity === "info"));
+  check("restore: synthetic restore verifies counts, hashes and references", rep.ok && rep.summary.restored === true && rep.summary.rows === totalRows && rep.summary.objects === 7, rep);
+  // 6 artifacts × 2 refs + 3 provenance + 3 evidence + 2 candidates + 1 release + 2 register manifests + 2 register sheets + 4 quarantine (one of them removed by retention)
+  check("restore: 29 reference values checked (artifact key+digest+size, provenance, evidence, candidate, release, register digests)", rep.findings.some((f) => f.code === "references_checked" && f.count === 29), rep.findings.filter((f) => f.severity === "info"));
   check("restore: every ei_artifacts row has its object at sha256/<digest> in its bucket", t.db.prepare("SELECT bucket, object_key, digest FROM ei_artifacts").all().every((r) => t.r2[r.bucket].map.has(r.object_key) && sha256(t.r2[r.bucket].map.get(r.object_key).bytes) === r.digest));
   check("restore: PRAGMA foreign_key_check is clean (provenance, evidence, candidates, decisions, releases resolve)", t.db.prepare("PRAGMA foreign_key_check").all().length === 0);
+  check("restore: a quarantined batch is readable through INT-016 again (its metadata came back)", (await quarantineReadable(t)).ok, await quarantineReadable(t));
+  {
+    const m = freshTarget();
+    await restoreBackup(copyBundle(b), { db: m.db, r2: m.r2, target: TARGET, expectedManifestSha256: pin });
+    [...m.r2.quarantine.map].find(([k]) => k.startsWith("quarantine/"))[1].customMetadata = {};
+    const lost = await verifyRestore(b.manifest, { db: m.db, r2: m.r2, expectedManifestSha256: pin });
+    check("restore: a restored object without its metadata is an error, and the quarantine refuses to read it", !lost.ok && lost.findings.some((f) => f.code === "object_metadata_mismatch") && (await quarantineReadable(m)).reasons.join() === "metadata_mismatch", lost.findings);
+  }
   check("restore: AUTOINCREMENT counter restored (ei_provenance 10, above the highest id 3)", Number(t.db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ei_provenance'").get().seq) === 10);
   let blocked = false;
   try { t.db.prepare("UPDATE ei_artifacts SET media_type = 'x' WHERE bucket = 'evidence'").run(); } catch (e) { blocked = /immutable/.test(e.message); }
@@ -212,7 +220,7 @@ const DEC = "d1/ei_admission_decisions.jsonl";
 }
 {
   const x = copyBundle(b);
-  x.manifest.schema = "intel-backup-manifest/2";
+  x.manifest.schema = "intel-backup-manifest/1";
   x.manifest.manifest_sha256 = manifestHash(x.manifest);
   await refusedUntouched(x, "wrong schema version (re-hashed)", ["manifest_schema_unsupported"]);
 }
@@ -446,7 +454,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
   const s2 = await buildSynthetic();
   await s2.r2.evidence.put("sha256/" + sha256("orphan"), "orphan");
   const ok = await createBackup({ db: s2.db, r2: s2.r2, tables: TABLES, createdAt: CREATED_AT, source: SOURCE, orphans: "warn" });
-  check("source: with orphans: warn, the orphan is a warning and is still backed up", ok.findings.some((f) => f.code === "object_orphan" && f.severity === "warning") && ok.manifest.r2.object_count === 7);
+  check("source: with orphans: warn, the orphan is a warning and is still backed up", ok.findings.some((f) => f.code === "object_orphan" && f.severity === "warning") && ok.manifest.r2.object_count === 8);
 }
 {
   const s = await buildSynthetic();
@@ -485,7 +493,7 @@ async function backupError(fn) { try { await fn(); return null; } catch (e) { re
 {
   const files = bundleFiles(b);
   const back = readBundle(files);
-  check("bundle files: manifest.json + d1/*.jsonl + r2/objects/<sha256> round-trip", files.has("manifest.json") && canonicalJson(back.manifest) === canonicalJson(b.manifest) && verifyBundle(back, { expectedManifestSha256: pin }).ok && files.size === 1 + 14 + 5);
+  check("bundle files: manifest.json + d1/*.jsonl + r2/objects/<sha256> round-trip", files.has("manifest.json") && canonicalJson(back.manifest) === canonicalJson(b.manifest) && verifyBundle(back, { expectedManifestSha256: pin }).ok && files.size === 1 + 30 + 6);
   const contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/backup.v1.json"), "utf8"));
   const lib = fs.readFileSync(path.join(root, "tools/intel/lib/backup.js"), "utf8");
   const used = [...new Set([...lib.matchAll(/(?:finding|BackupError)\("([a-z0-9_]+)"/g)].map((m) => m[1]))].sort();
