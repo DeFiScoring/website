@@ -62,18 +62,10 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
     });
   }
-  function toast(msg, kind) {
-    var el = document.createElement("div");
-    el.className = "defi-toast defi-toast--" + (kind || "ok");
-    el.textContent = msg;
-    document.body.appendChild(el);
-    requestAnimationFrame(function () { el.classList.add("is-show"); });
-    setTimeout(function () {
-      el.classList.remove("is-show");
-      setTimeout(function () { el.remove(); }, 320);
-    }, 4200);
-  }
+  function toast(msg, kind) { window.DefiToast(msg, kind); }
+  function capitalise(s) { return s ? s[0].toUpperCase() + s.slice(1) : ""; }
 
+  // Never rejects: no answer at all is __status 0.
   function api(path, opts) {
     opts = opts || {};
     return fetch(WORKER + path, Object.assign({
@@ -83,7 +75,50 @@
       return r.json().then(function (j) { j.__status = r.status; return j; }).catch(function () {
         return { success: false, error: "non_json_response", __status: r.status };
       });
-    });
+    }, function () { return { success: false, error: "no_answer", __status: 0 }; });
+  }
+
+  /* ---------- why a change was not made, in words ---------- */
+
+  // whyNot(r, "the rule", "added"). The code stays in the console. No answer
+  // is not a refusal: the change may have reached the server.
+  function whyNot(r, what, done) {
+    console.warn("[alerts]", r.__status, r.error, r.reason || "");
+    if (!r.__status) return "No answer from DeFi Scoring, so we can't tell whether " + what + " was " + done + ". Check your connection and try again.";
+    return capitalise(what) + " was not " + done + (r.__status === 401
+      ? " because your session has ended. Sign in again first."
+      : " because of a problem on our side. Try again in a few minutes.");
+  }
+  // The plan does not allow it: too many already, or not part of the plan.
+  // null when that is not the reason.
+  function planLimit(r, things, feature) {
+    var plan = capitalise(r.current_tier);
+    if (r.error === "channel_limit_reached" || r.error === "alert_limit_reached") {
+      return "Your " + plan + " plan includes " + r.limit + " " + things + " and you have " + r.current + ", so nothing was added. " +
+        "Remove one to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
+    }
+    if (r.error !== "upgrade_required") return null;
+    return feature + " are part of the " + capitalise(r.required_tier) + " plan. You are on " + plan + ", so nothing was added.";
+  }
+  // validateWebhookUrl()'s reasons in worker/lib/webhook.js; any other one is
+  // an address that is not complete.
+  var WEBHOOK_REASON = {
+    url_too_long: "it is longer than 500 characters",
+    https_required: "it does not start with https://",
+    credentials_not_allowed: "it contains a user name or password",
+    port_not_allowed: "it uses a port other than 443",
+    ip_literal_not_allowed: "it uses an IP address, not a domain name",
+    private_ip_not_allowed: "it points to a private network",
+    single_label_host_not_allowed: "it has no public domain name",
+    reserved_host_not_allowed: "it has no public domain name",
+  };
+  // What is wrong with a destination, or null when it is not the problem.
+  function badDestination(r) {
+    if (r.error === "invalid_email") return "That is not an email address, so nothing was added.";
+    if (r.error === "invalid_telegram_chat_id") return "A Telegram chat ID is a whole number, such as 123456789. Nothing was added.";
+    if (r.error === "invalid_webhook_url") return "Nothing was added. That webhook URL can't be used: " + (WEBHOOK_REASON[r.reason] || "it is not a complete web address") + ".";
+    if (r.error === "invalid_destination") return "Enter where the alerts should go, in 500 characters or fewer. Nothing was added.";
+    return null;
   }
 
   /* ---------- channel form ---------- */
@@ -92,6 +127,8 @@
   // two-way `email ? ✉️ : ✈️`, so a webhook rendered as a Telegram plane.
   var CHANNEL_ICON = { email: "\u2709\uFE0F", telegram: "\u2708\uFE0F", webhook: "\u2693" };
   function channelIcon(kind) { return CHANNEL_ICON[kind] || "\u2022"; }
+  var CHANNEL_NAME = { email: "Email", telegram: "Telegram", webhook: "Webhook" };
+  function channelName(kind) { return CHANNEL_NAME[kind] || words(kind); }
 
   function showChannelForm(show) {
     $("#channel-form").style.display = show ? "" : "none";
@@ -134,48 +171,30 @@
     });
     btn.disabled = false;
     if (!r.success) {
-      if (r.error === "channel_limit_reached") {
-        toast("Channel limit reached for your tier — upgrade for more.", "warn");
-      } else if (r.error === "upgrade_required") {
-        // The worker gates webhook channels to Plus and answers 402 with the
-        // tier it wanted. Say which plan, rather than echoing an error code.
-        toast("Webhook delivery is a " + (r.required_tier || "Plus") + " feature — you're on " +
-              (r.current_tier || "a lower tier") + ".", "warn");
-      } else if (r.error === "invalid_webhook_url") {
-        // `reason` distinguishes "not https" from "resolves to a private
-        // address", which is the difference between a typo and a blocked host.
-        toast("That webhook URL was rejected: " + (r.reason || "invalid URL") + ".", "bad");
-      } else {
-        toast("Couldn't add channel: " + r.error, "bad");
-      }
+      var bad = badDestination(r);
+      (bad ? $("#channel-destination") : btn).focus();
+      var limit = planLimit(r, "delivery channels", kind === "webhook" ? "Webhook channels" : "Alerts");
+      toast(bad || limit || whyNot(r, "the channel", "added"), limit ? "warn" : "bad");
       return;
     }
     $("#channel-destination").value = "";
     $("#channel-label").value = "";
     showChannelForm(false);
-    if (kind === "email") {
-      toast("Verification email sent — check your inbox.", "ok");
-    } else if (kind === "webhook") {
-      // The signing secret is returned once and never again — the column
-      // holds it but no endpoint reads it back. Show it in a panel the user
-      // has to dismiss, not a toast that disappears on a timer.
-      showWebhookSecret(r.secret, r.secret_notice);
-    } else {
-      // Telegram channels are auto-marked as verified once the bot receives
-      // /start with the right chat id; we surface the verification token so
-      // power users can verify manually if needed.
-      toast("Telegram channel created. Send /start to the bot to verify.", "ok");
-    }
+    $("#channel-new-btn").focus();
+    // The signing secret is returned once and never again: the column holds it
+    // but no endpoint reads it back. It gets a panel the user has to dismiss,
+    // not a message that disappears on a timer.
+    if (r.secret) showWebhookSecret(r.secret, r.secret_notice);
+    toast(channelName(kind) + " channel added. It is pending: no alerts are sent to it until it is verified." +
+      (r.secret ? " Copy its signing secret now, it is shown only once." : ""), "ok");
     await renderChannels();
   }
 
   // A secret shown once needs somewhere it cannot be missed. Rendered inline
-  // above the channel table and dismissed by hand, because a 4-second toast
-  // is not a place to publish a credential the user cannot recover.
+  // above the channel table and dismissed by hand, because a message that
+  // times out is not a place to publish a credential the user cannot recover.
   function showWebhookSecret(secret, notice) {
-    if (!secret) { toast("Webhook channel created.", "ok"); return; }
     var host = $("#webhook-secret");
-    if (!host) { toast("Webhook created. Signing secret: " + secret, "ok"); return; }
     host.innerHTML =
       '<div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center;gap:12px">' +
         "<span>Webhook signing secret</span>" +
@@ -188,6 +207,7 @@
       'border:1px solid var(--defi-border);font-family:var(--defi-font-mono);font-size:12.5px;' +
       'word-break:break-all;color:var(--defi-accent)">' + escapeHtml(secret) + "</code>";
     host.style.display = "";
+    host.focus();
   }
 
   // A failed load is not an empty list (#1043). Before this, a 401 after the
@@ -218,10 +238,20 @@
     return true;
   }
 
+  // The rows on show, for the actions of each one.
+  var channels = [], rules = [];
+  function byId(list, id) { return list.find(function (x) { return String(x.id) === id; }); }
+  // After a row is gone: the button of the row now in its place, or of the
+  // one before it, or the button that adds a new one.
+  function focusAfterRemoval(kind, index) {
+    var left = $$("[data-" + kind + "-del]");
+    (left[Math.min(index, left.length - 1)] || $("#" + kind + "-new-btn")).focus();
+  }
+
   async function renderChannels() {
     var r = await api("/api/alerts/channels");
     if (showLoadFailure("channels", r)) return [];
-    var rows = r.channels || [];
+    var rows = channels = r.channels || [];
     var tbody = $("#channels-tbody");
     if (!rows.length) {
       $("#channels-empty").style.display = "";
@@ -235,15 +265,14 @@
       var status = c.is_verified
         ? '<span style="color:var(--defi-good)">✓ Verified</span>'
         : '<span style="color:var(--defi-warn)">Pending</span>';
-      var icon = channelIcon(c.kind);
       return (
-        "<tr>" +
-          "<td>" + icon + " " + escapeHtml(c.kind) + "</td>" +
-          "<td><code>" + escapeHtml(c.destination) + "</code>" +
+        '<tr role="row">' +
+          '<td role="cell" data-label="Type" style="white-space:nowrap"><span aria-hidden="true">' + channelIcon(c.kind) + "</span> " + escapeHtml(channelName(c.kind)) + "</td>" +
+          '<td role="cell" data-label="Destination" style="overflow-wrap:anywhere"><code>' + escapeHtml(c.destination) + "</code>" +
           (c.label ? ' <span style="color:var(--defi-text-dim);font-size:12px">· ' + escapeHtml(c.label) + "</span>" : "") + "</td>" +
-          "<td>" + status + "</td>" +
-          "<td style=\"color:var(--defi-text-dim);font-size:12px\">" + fmtDate(c.created_at) + "</td>" +
-          '<td><button class="defi-btn defi-btn--ghost" data-channel-del="' + c.id + '">Remove</button></td>' +
+          '<td role="cell" data-label="Status" style="white-space:nowrap">' + status + "</td>" +
+          '<td role="cell" data-label="Added" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(c.created_at) + "</td>" +
+          '<td role="cell"><button type="button" class="defi-btn defi-btn--ghost" data-channel-del="' + escapeHtml(c.id) + '" aria-label="Remove ' + escapeHtml(c.destination) + '">Remove</button></td>' +
         "</tr>"
       );
     }).join("");
@@ -261,12 +290,16 @@
   }
 
   async function deleteChannel(id) {
+    var c = byId(channels, id), index = channels.indexOf(c);
     await yieldToPaint();
-    if (!window.confirm("Remove this channel? Rules using it will fall back to your other channels.")) return;
+    if (!window.confirm("Remove " + c.destination + "? Alerts will no longer be sent there. " +
+        "A rule that is sent nowhere else stays on, but you will not hear from it.")) return;
     var r = await api("/api/alerts/channels/" + encodeURIComponent(id), { method: "DELETE" });
-    if (!r.success) { toast("Couldn't remove: " + r.error, "bad"); return; }
-    toast("Channel removed.", "ok");
+    // Already gone (removed in another tab) is what was asked for.
+    if (!r.success && r.error !== "channel_not_found") { toast(whyNot(r, "the channel", "removed"), "bad"); return; }
     await renderChannels();
+    focusAfterRemoval("channel", index);
+    toast(channelName(c.kind) + " channel removed.", "ok");
   }
 
   /* ---------- rule form ---------- */
@@ -303,13 +336,14 @@
       box.innerHTML = chans.map(function (c, i) {
         var disabled = !c.is_verified;
         return (
-          '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:' +
+          // A destination is shown as it was typed, and a long URL wraps.
+          '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere;color:' +
           (disabled ? 'var(--defi-text-muted)' : 'var(--defi-text)') + '">' +
             '<input type="checkbox" data-channel-kind="' + c.kind + '" ' +
               (i === 0 && !disabled ? "checked" : "") + (disabled ? " disabled" : "") + ">" +
-            channelIcon(c.kind) + " " + escapeHtml(c.destination) +
+            '<span><span aria-hidden="true">' + channelIcon(c.kind) + "</span> " + escapeHtml(c.destination) +
             (disabled ? ' <span style="font-size:10px;color:var(--defi-warn)">(unverified)</span>' : "") +
-          '</label>'
+          "</span></label>"
         );
       }).join("");
     }
@@ -387,15 +421,17 @@
     });
     btn.disabled = false;
     if (!r.success) {
-      if (r.error === "alert_limit_reached") {
-        toast("Rule limit reached on your tier — upgrade to add more.", "warn");
-      } else {
-        toast("Couldn't add rule: " + r.error, "bad");
-      }
+      btn.focus();
+      var limit = planLimit(r, "alert rules", "Alerts");
+      toast(limit ||
+        (r.error === "wallet_not_linked_to_user" ? "That wallet is no longer linked to your account, so the rule was not added. Link it again first."
+        : r.error === "invalid_price_params" ? "The rule was not added. Enter a price above 0 and the token's contract address."
+        : whyNot(r, "the rule", "added")), limit ? "warn" : "bad");
       return;
     }
     showRuleForm(false);
-    toast("Rule created.", "ok");
+    $("#rule-new-btn").focus();
+    toast("Rule added and turned on.", "ok");
     await renderRules();
   }
 
@@ -404,13 +440,27 @@
     // Old rules may carry the pre-fix param names (lt/drop/gte) — render
     // both rather than showing "undefined" for rules created before the
     // rename. The evaluator itself falls back to its defaults for those.
-    if (kind === "health_factor")     return "&lt; " + (params.threshold ?? params.lt ?? 1.5);
+    if (kind === "health_factor")     return "< " + (params.threshold ?? params.lt ?? 1.5);
     if (kind === "score_change")      return "−" + (params.delta ?? params.drop ?? 50) + " pts";
-    if (kind === "liquidation_risk")  return "HF &lt; " + (params.threshold ?? 1.1);
+    if (kind === "liquidation_risk")  return "HF < " + (params.threshold ?? 1.1);
     if (kind === "approval_change")   return "any new risky approval";
-    if (kind === "price")             return (params.direction === "above" ? "&gt;" : "&lt;") + " $" + params.threshold;
-    if (kind === "protocol_event")    return escapeHtml(params.protocol || "");
+    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold;
+    if (kind === "protocol_event")    return params.protocol || "";
     return JSON.stringify(params);
+  }
+
+  // Which rule, for the name of its controls and for messages about it:
+  // "health factor below 1.3 for 0x1111…1111".
+  function ruleName(rl) {
+    var p = rl.params || {}, side = p.direction === "above" ? "above " : "below ";
+    var what = {
+      health_factor:    "health factor " + side + (p.threshold ?? p.lt ?? 1.5),
+      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
+      liquidation_risk: "liquidation risk, health factor below " + (p.threshold ?? 1.1),
+      approval_change:  "any new risky approval",
+      price:            "token price " + side + "$" + p.threshold,
+    }[rl.kind] || words(rl.kind);
+    return what + " for " + fmtAddr(rl.wallet_address);
   }
 
   // What the evaluator last actually read, per kind, from `last_value`.
@@ -447,7 +497,7 @@
   async function renderRules() {
     var r = await api("/api/alerts/rules");
     if (showLoadFailure("rules", r)) return;
-    var rows = r.rules || [];
+    var rows = rules = r.rules || [];
     var tbody = $("#rules-tbody");
     if (!rows.length) {
       $("#rules-empty").style.display = "";
@@ -466,42 +516,64 @@
         ? '<div style="margin-top:4px;font-size:11px;color:var(--defi-warn)">Cooling down' +
           (rl.next_eligible_at ? " · next " + fmtDate(rl.next_eligible_at) : "") + "</div>"
         : "";
+      var name = escapeHtml(ruleName(rl));
       return (
-        "<tr>" +
-          "<td><code>" + fmtAddr(rl.wallet_address) + "</code></td>" +
-          "<td>" + escapeHtml(KIND_LABELS[rl.kind] || rl.kind) + "</td>" +
-          "<td>" + describeParams(rl.kind, rl.params) + "</td>" +
-          '<td style="font-family:var(--defi-font-mono);font-size:12px;color:' +
+        '<tr role="row">' +
+          '<td role="cell" data-label="Wallet" style="white-space:nowrap"><code>' + escapeHtml(fmtAddr(rl.wallet_address)) + "</code></td>" +
+          '<td role="cell" data-label="Trigger">' + escapeHtml(KIND_LABELS[rl.kind] || rl.kind) + "</td>" +
+          '<td role="cell" data-label="Threshold">' + escapeHtml(describeParams(rl.kind, rl.params)) + "</td>" +
+          '<td role="cell" data-label="Now" style="font-family:var(--defi-font-mono);font-size:12px;color:' +
             (reading ? "var(--defi-good)" : "var(--defi-text-muted)") + '">' +
             (reading ? escapeHtml(reading) : "not evaluated yet") + "</td>" +
-          "<td>" + (rl.channels || []).map(channelIcon).join(" ") + "</td>" +
-          '<td><label class="defi-switch"><input type="checkbox" data-rule-toggle="' + rl.id + '" ' +
-            (rl.is_active ? "checked" : "") + "></label>" + cooling + "</td>" +
-          "<td style=\"color:var(--defi-text-dim);font-size:12px\">" + fmtDate(rl.last_fired_at) +
+          '<td role="cell" data-label="Channels">' + escapeHtml((rl.channels || []).map(channelName).join(", ")) + "</td>" +
+          '<td role="cell" data-label="Active"><label class="defi-switch"><input type="checkbox" role="switch" data-rule-toggle="' + escapeHtml(rl.id) + '" ' +
+            'aria-label="Rule active: ' + name + '"' + (rl.is_active ? " checked" : "") + '><span aria-hidden="true"></span></label>' + cooling + "</td>" +
+          '<td role="cell" data-label="Last fired" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(rl.last_fired_at) +
             // Separating "last fired" from "last checked" is the difference
             // between a rule that is quiet and a rule that is not running.
             '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">checked ' +
             fmtDate(rl.updated_at) + "</div></td>" +
-          '<td><button class="defi-btn defi-btn--ghost" data-rule-del="' + rl.id + '">Remove</button></td>' +
+          '<td role="cell"><button type="button" class="defi-btn defi-btn--ghost" data-rule-del="' + escapeHtml(rl.id) + '" aria-label="Remove rule: ' + name + '">Remove</button></td>' +
         "</tr>"
       );
     }).join("");
   }
 
-  async function toggleRule(id, isActive) {
-    var r = await api("/api/alerts/rules/" + encodeURIComponent(id), {
-      method: "PUT", body: JSON.stringify({ is_active: !!isActive }),
+  // The switch moves at once and goes back when the change was not saved.
+  async function toggleRule(input) {
+    var rl = byId(rules, input.dataset.ruleToggle), on = input.checked;
+    input.setAttribute("aria-disabled", "true"); // until this one is answered
+    var r = await api("/api/alerts/rules/" + encodeURIComponent(rl.id), {
+      method: "PUT", body: JSON.stringify({ is_active: on }),
     });
-    if (!r.success) toast("Couldn't update: " + r.error, "bad");
+    input.removeAttribute("aria-disabled");
+    if (r.success) {
+      rl.is_active = on;
+      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + ".", "ok");
+      return;
+    }
+    input.checked = !on;
+    if (r.error === "rule_not_found") {
+      var index = rules.indexOf(rl);
+      await renderRules();
+      focusAfterRemoval("rule", index);
+      toast("That rule was already removed, so there is nothing to turn " + (on ? "on." : "off."), "bad");
+    } else if (r.error === "wallet_not_linked_to_user") {
+      toast("The rule is still off, because " + fmtAddr(rl.wallet_address) + " is no longer linked to your account. Link it again first.", "bad");
+    } else {
+      toast(whyNot(r, "the rule", on ? "turned on" : "turned off"), "bad");
+    }
   }
 
   async function deleteRule(id) {
+    var rl = byId(rules, id), index = rules.indexOf(rl);
     await yieldToPaint();
-    if (!window.confirm("Delete this rule?")) return;
+    if (!window.confirm("Remove this rule? " + capitalise(ruleName(rl)) + ".")) return;
     var r = await api("/api/alerts/rules/" + encodeURIComponent(id), { method: "DELETE" });
-    if (!r.success) { toast("Couldn't delete: " + r.error, "bad"); return; }
-    toast("Rule deleted.", "ok");
+    if (!r.success && r.error !== "rule_not_found") { toast(whyNot(r, "the rule", "removed"), "bad"); return; }
     await renderRules();
+    focusAfterRemoval("rule", index);
+    toast("Rule removed: " + ruleName(rl) + ".", "ok");
   }
 
   /* ---------- deliveries ---------- */
@@ -585,12 +657,15 @@
         // Clear the node as well as hiding it — the secret should not sit in
         // the DOM after the user says they have it.
         if (host) { host.innerHTML = ""; host.style.display = "none"; }
+        $("#channel-new-btn").focus();
         return;
       }
+      // One change of a switch at a time.
+      if (ev.target.matches("[data-rule-toggle][aria-disabled]")) ev.preventDefault();
     });
     document.addEventListener("change", function (ev) {
       var t = ev.target.closest("[data-rule-toggle]");
-      if (t) toggleRule(t.dataset.ruleToggle, t.checked);
+      if (t) toggleRule(t);
     });
 
     window.DefiAuth.subscribe(applyAuthState);

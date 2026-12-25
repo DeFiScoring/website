@@ -37,18 +37,20 @@ sitemap: false
          channel is created. The signing secret is returned by that one
          response and by nothing else, so it needs a surface the user
          dismisses rather than one that times out. -->
-    <div id="webhook-secret" class="defi-card" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
+    <div id="webhook-secret" class="defi-card" role="group" aria-label="Webhook signing secret" tabindex="-1" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
 
     <div id="channels-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="channels-empty" class="defi-empty" style="display:none">
       No delivery channels yet. Add an email address, a Telegram chat ID, or a webhook endpoint.
     </div>
-    <table class="defi-table" id="channels-table" style="display:none">
-      <thead>
-        <tr><th>Type</th><th>Destination</th><th>Status</th><th>Added</th><th></th></tr>
-      </thead>
-      <tbody id="channels-tbody"></tbody>
-    </table>
+    <div class="defi-cards-box">
+      <table class="defi-table" id="channels-table" role="table" aria-label="Delivery channels" style="display:none">
+        <thead role="rowgroup">
+          <tr role="row"><th role="columnheader">Type</th><th role="columnheader">Destination</th><th role="columnheader">Status</th><th role="columnheader">Added</th><th role="columnheader" aria-label="Actions"></th></tr>
+        </thead>
+        <tbody id="channels-tbody" role="rowgroup"></tbody>
+      </table>
+    </div>
 
     <!-- inline "new channel" form -->
     <form id="channel-form" class="defi-form-row" style="display:none;margin-top:14px">
@@ -65,11 +67,11 @@ sitemap: false
           <option value="webhook">Webhook (Plus)</option>
         </select>
       </div>
-      <div class="defi-form-group" style="flex:2">
+      <div class="defi-form-group" style="flex:2;min-width:180px">
         <label for="channel-destination" id="channel-destination-label">Email address</label>
         <input class="defi-input" id="channel-destination" placeholder="you@example.com" required>
       </div>
-      <div class="defi-form-group" style="flex:1">
+      <div class="defi-form-group" style="flex:1;min-width:180px">
         <label for="channel-label">Label (optional)</label>
         <input class="defi-input" id="channel-label" placeholder="Personal">
       </div>
@@ -109,12 +111,14 @@ sitemap: false
     <div id="rules-empty" class="defi-empty" style="display:none">
       No rules configured yet. Add a rule above to start monitoring.
     </div>
-    <table class="defi-table" id="rules-table" style="display:none">
-      <thead>
-        <tr><th>Wallet</th><th>Trigger</th><th>Threshold</th><th>Now</th><th>Channels</th><th>Active</th><th>Last fired</th><th></th></tr>
-      </thead>
-      <tbody id="rules-tbody"></tbody>
-    </table>
+    <div class="defi-cards-box">
+      <table class="defi-table" id="rules-table" role="table" aria-label="Alert rules" style="display:none">
+        <thead role="rowgroup">
+          <tr role="row"><th role="columnheader">Wallet</th><th role="columnheader">Trigger</th><th role="columnheader">Threshold</th><th role="columnheader">Now</th><th role="columnheader">Channels</th><th role="columnheader">Active</th><th role="columnheader">Last fired</th><th role="columnheader" aria-label="Actions"></th></tr>
+        </thead>
+        <tbody id="rules-tbody" role="rowgroup"></tbody>
+      </table>
+    </div>
 
     <form id="rule-form" class="defi-form-row" style="display:none;margin-top:14px;flex-wrap:wrap">
       <div class="defi-form-group" style="flex:1.4;min-width:240px">

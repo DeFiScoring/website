@@ -187,6 +187,20 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   check("webhook channel needs Plus (Pro gets 402)",
     proAttempt.status === 402 && proAttempt.json.required_tier === "plus", proAttempt.json);
 
+  // The Alerts page says these answers in words: a full plan, a channel that
+  // is still pending, and a row that another tab has removed already.
+  const pair = [];
+  for (const n of [1, 2]) pair.push((await call("POST", "/api/alerts/channels", { kind: "email", destination: `ops${n}@example.test` })).json.id);
+  const third = await call("POST", "/api/alerts/channels", { kind: "email", destination: "ops3@example.test" });
+  check("a third channel on Pro is refused with the plan, its limit and the count",
+    third.status === 402 && third.json.error === "channel_limit_reached" && third.json.current_tier === "pro" && third.json.limit === 2 && third.json.current === 2, third.json);
+  const fresh = (await call("GET", "/api/alerts/channels")).json.channels;
+  check("a new channel is not verified", fresh.length === 2 && fresh.every((c) => c.is_verified === 0), fresh);
+  for (const id of pair) await call("DELETE", "/api/alerts/channels/" + id);
+  const gone = [await call("DELETE", "/api/alerts/channels/" + pair[0]), await call("DELETE", "/api/alerts/rules/none"), await call("PUT", "/api/alerts/rules/none", { is_active: true })];
+  check("a channel or rule that is gone already is named as such",
+    gone.map((r) => r.status + " " + r.json.error).join() === "404 channel_not_found,404 rule_not_found,404 rule_not_found", gone.map((r) => r.json));
+
   await setTier(env, wallet, "plus");
 
   const badUrl = await call("POST", "/api/alerts/channels", {

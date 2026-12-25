@@ -859,6 +859,26 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-cards-box .defi-btn { min-height: 44px; }
 }
 
+/* ---------- On/off switch ----------
+   A checkbox with role="switch" and an empty span beside it for the word, so
+   the state never rests on colour alone. The label's padding makes the target
+   44px high without moving what is around it. */
+.defi-switch { display: inline-flex; align-items: center; gap: 8px; margin: -10px 0; padding: 10px 0; cursor: pointer; }
+.defi-switch input {
+  appearance: none; flex: none; position: relative; width: 44px; height: 24px; margin: 0;
+  border: 1px solid var(--defi-text-dim); border-radius: 999px; background: var(--defi-bg-3); cursor: inherit;
+}
+.defi-switch input::before {
+  content: ""; position: absolute; top: 3px; left: 3px;
+  border: 8px solid var(--defi-text-dim); border-radius: 50%; transition: transform 200ms ease;
+}
+.defi-switch input:checked { background: var(--defi-accent); border-color: var(--defi-accent); }
+.defi-switch input:checked::before { border-color: var(--defi-bg); transform: translateX(20px); }
+.defi-switch input:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
+.defi-switch span::after { content: "Off"; }
+.defi-switch input:checked + span::after { content: "On"; }
+@media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
+
 /* ---------- Bottom Live Market strip ---------- */
 .defi-market-strip {
   position: fixed; left: 0; right: 0; bottom: 0;

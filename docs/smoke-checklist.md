@@ -105,6 +105,10 @@ regressed.
 - Create a rule; the table renders `last_value`, `updated_at`, and the
   cooling-down state. A rule that is armed, matching and still silent is the
   state that confuses people most, so it must not read as "not firing".
+- Turn a rule off and on again. Its switch reads **Off**, then **On**, and a
+  message at the bottom of the screen names the rule each time.
+- At 390px every channel and rule is a card, with the switch and Remove in
+  view. Nothing scrolls sideways.
 
 `/dashboard/watchlist/`:
 
