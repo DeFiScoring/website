@@ -49,36 +49,29 @@ function firstFailure(order) {
   }
 }
 // file → the earlier files it cannot be applied without, including what
-// those need. Found by leaving earlier files out one at a time, latest
-// first; a file something kept already needs is not tried. Then the earlier
-// files that cannot be applied after it are added (below).
-//
-// Trying latest first means the files before the one left out are always the
-// full history. One database holds that history with a savepoint before each
-// file, so a try goes back to its savepoint and applies only the files after
-// it, not the whole history again.
+// those need. Found by leaving earlier files out, latest first: a whole block
+// at once, and in halves when the file cannot be applied without the block, so
+// the many files nothing needs cost a few databases, not one each. A file that
+// something kept outside the block needs is not tried. Then the earlier files
+// that cannot be applied after it are added (below).
 function prerequisites() {
   const needs = {};
-  const db = new DatabaseSync(":memory:");
-  const applies = (order) => { try { for (const f of order) db.exec(sql[f]); return true; } catch { return false; } };
-  let depth = 0; // db holds files[0..depth), with savepoint s<i> before file i
-  const goTo = (i) => {
-    if (i < depth) { db.exec(`ROLLBACK TO s${i}`); db.exec(`RELEASE s${i}`); depth = i; }
-    for (; depth < i; depth++) { db.exec(`SAVEPOINT s${depth}`); db.exec(sql[files[depth]]); }
-  };
-  try {
-    for (const [at, f] of files.entries()) {
-      let kept = files.slice(0, at);
-      for (const e of [...kept].reverse()) {
-        if (kept.some((x) => needs[x].includes(e))) continue;
-        goTo(files.indexOf(e));
-        db.exec("SAVEPOINT attempt");
-        if (applies([...kept.slice(kept.indexOf(e) + 1), f])) kept = kept.filter((x) => x !== e);
-        db.exec("ROLLBACK TO attempt"); db.exec("RELEASE attempt");
-      }
-      needs[f] = kept;
-    }
-  } finally { db.close(); }
+  for (const f of files) {
+    let kept = files.slice(0, files.indexOf(f));
+    const leaveOut = (block) => {
+      const out = new Set(block.filter((e) => !kept.some((x) => !block.includes(x) && needs[x].includes(e))));
+      if (!out.size) return;
+      const without = kept.filter((x) => !out.has(x));
+      if (!firstFailure([...without, f])) kept = without;
+      const rest = block.filter((e) => kept.includes(e));
+      if (block.length === 1 || !rest.length) return;
+      const half = Math.floor(rest.length / 2);
+      leaveOut(rest.slice(half));
+      if (half) leaveOut(rest.slice(0, half).filter((e) => kept.includes(e)));
+    };
+    if (kept.length) leaveOut(kept);
+    needs[f] = kept;
+  }
   // An earlier file can also be needed first because it cannot be applied
   // after this one: 0015 rebuilds users, which SQLite refuses once 0031's
   // triggers on role_assignments name users. Applied after the file (and
