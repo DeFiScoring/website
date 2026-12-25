@@ -5,3 +5,8 @@
   for it. The first browser job was close to its 20-minute limit.
 - `test/research-live-a11y.cjs` waits for the empty changelog message instead of
   reading the page while it loads.
+- The replay of past failures (`test/intel-regression-fixtures.mjs`) runs in the
+  same job, which fetches the full history for it.
+- `test/workerd-runtime.mjs` waits for the Worker's log lines before it reads
+  them. The unknown-cron check failed when a line came late, and the "no job
+  threw" check could pass too early.
