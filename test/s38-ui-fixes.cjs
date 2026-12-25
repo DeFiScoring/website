@@ -522,6 +522,31 @@ function contrastOf(sel) {
       ok(`#1043 Back /research/watchlists/, ${signedIn ? "signed in" : "signed out"}: ${signedIn ? "loads again" : "stays as it was"}`, (await page.evaluate(() => window.keptInMemory === true)) === !signedIn);
       await ctx.close();
     });
+    // Two tabs of one browser: the account changes in the second while the first
+    // is open. The first may not keep the earlier person's data, nor save for them.
+    for (const route of ["/dashboard/watchlist/", "/research/watchlists/"]) for (const then of ["signs out", "someone else signs in", "the same person signs in again"]) jobs.push(async () => {
+      let name = "firstperson"; const label = `#1043 two tabs ${route}, ${then}`;
+      const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
+        if (u.pathname === "/api/auth/logout") { name = null; return json(r, 200, { success: true }); }
+        if (!name) return json(r, 401, { success: false });
+        if (u.pathname === "/api/auth/me") return json(r, 200, { ...ME.admin, user: { ...ME.admin.user, id: name } });
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
+        return json(r, 200, LIST(name)[u.pathname] || { success: true });
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      const other = await ctx.newPage();
+      await other.goto(base + "/account/"); await other.waitForTimeout(600);
+      await page.goto(base + route); await page.waitForTimeout(1200);
+      await page.evaluate(() => { window.sameDocument = true; });
+      if (then === "signs out") await other.evaluate(() => window.DefiAuth.signOut());
+      else { name = then === "someone else signs in" ? "secondperson" : null; if (!name) { await other.evaluate(() => window.DefiAuth.refresh()); name = "firstperson"; } await other.goto(base + "/account/"); }
+      await page.waitForTimeout(1800);
+      const kept = await page.evaluate(() => window.sameDocument === true), text = await page.evaluate(() => document.body.innerText);
+      if (then === "the same person signs in again") ok(`${label}: the page is left alone`, kept);
+      else ok(`${label}: the page starts again without the first person's data`, !kept && !text.includes("firstperson"), [kept, text.slice(0, 200)]);
+      if (then === "signs out") ok(`${label}: no account id is left in the browser`, (await page.evaluate(() => localStorage.getItem("defi_session_user"))) === null);
+      await ctx.close();
+    });
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 
