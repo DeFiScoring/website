@@ -75,6 +75,14 @@ const PRO_REPORT_DELETES = [
   ["pro_books", "DELETE FROM pro_books WHERE owner_user_id = ?1"],
 ];
 
+// Policies and limit exceptions of those books (migration 0085, #827).
+const inUserExceptions = `exception_id IN (SELECT exception_id FROM pro_policy_exceptions WHERE ${inUserBooks})`;
+const PRO_POLICY_DELETES = [
+  ["pro_policy_exception_events", `DELETE FROM pro_policy_exception_events WHERE ${inUserExceptions}`],
+  ["pro_policy_exceptions", `DELETE FROM pro_policy_exceptions WHERE ${inUserBooks}`],
+  ["pro_policy_revisions", `DELETE FROM pro_policy_revisions WHERE ${inUserBooks}`],
+];
+
 /** Remove the archived copies of the member's books. Throws when a file may be left behind. */
 async function eraseIssuedFiles(db, r2, userId) {
   const { results } = await db.prepare(`SELECT job_id, book_id, formats FROM pro_issue_jobs WHERE archive = 1 AND ${inUserBooks}`).bind(userId).all();
@@ -85,14 +93,14 @@ async function eraseIssuedFiles(db, r2, userId) {
 }
 
 /**
- * Delete migration 0060, 0064, 0066, 0069, 0070 and 0072 data atomically before the route revokes
+ * Delete migration 0060, 0064, 0066, 0069, 0070, 0072 and 0085 data atomically before the route revokes
  * the session. Each migration is checked on its own, so an installation that
  * has one and still awaits another can delete accounts. Archived report files
  * go first: while one cannot be removed, the account stays so its owner can retry.
  */
 export async function eraseAccountRiskData(db, userId, { r2 = null } = {}) {
   const present = [];
-  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_REPORT_DELETES]) {
+  for (const group of [ACCOUNT_RISK_DELETES, SAVED_VIEW_DELETES, RISK_RUN_DELETES, PORTFOLIO_VIEW_DELETES, REPORT_RECORD_DELETES, PRO_POLICY_DELETES, PRO_REPORT_DELETES]) {
     const schema = await db.prepare(
       `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (${group.map(() => "?").join(", ")})`,
     ).bind(...group.map(([table]) => table)).first();
