@@ -401,9 +401,9 @@
 
   function describeParams(kind, params) {
     if (!params) return "";
-    // Old rules may carry the pre-fix param names (lt/drop/gte) — render
-    // both rather than showing "undefined" for rules created before the
-    // rename. The evaluator itself falls back to its defaults for those.
+    // Old rules may carry the first names of two settings (lt, drop). The
+    // evaluator reads them too (worker/lib/alerts.js namedParams), so what is
+    // shown here is the value the rule fires at.
     if (kind === "health_factor")     return "&lt; " + (params.threshold ?? params.lt ?? 1.5);
     if (kind === "score_change")      return "−" + (params.delta ?? params.drop ?? 50) + " pts";
     if (kind === "liquidation_risk")  return "HF &lt; " + (params.threshold ?? 1.1);

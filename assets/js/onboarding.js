@@ -483,15 +483,17 @@
     var resultEl = document.getElementById("ob-alert-result");
     btn.disabled = true; btn.textContent = "Creating…";
 
-    // Best-effort: ensure the user has at least one email channel. If not,
-    // we surface a hint pointing them to the alerts page rather than asking
-    // for an email here (keeps the modal simple).
+    // Mail goes to a confirmed address only (handlers/cron.js). Without one the
+    // rule could not reach anyone, so none is made here and the Alerts page, where
+    // an address is added and confirmed, is the next step.
     var chans = await api("/api/alerts/channels");
-    var emailChan = (chans && chans.channels || []).find(function (c) { return c.kind === "email"; });
-    if (!emailChan) {
+    var emails = (chans.channels || []).filter(function (c) { return c.kind === "email"; });
+    if (!emails.some(function (c) { return c.is_verified; })) {
       resultEl.innerHTML =
         '<div style="color:var(--defi-warn);font-size:13px">' +
-        'No email channel set up yet. We\'ll save the rule once you add one on the ' +
+        (!chans.success ? "Your alert settings could not be read, so no rule was made. Try again, or make it on the " :
+          emails.length ? "Your alert email address is not confirmed yet, so no rule was made. Confirm it, then make the rule on the " :
+          "There is no email address for alerts yet, so no rule was made. Add one, then make the rule on the ") +
         '<a href="/dashboard/alerts/" style="color:var(--defi-accent)">Alerts page</a>.' +
         '</div>';
       btn.disabled = false; btn.textContent = "Create rule →";
@@ -503,7 +505,7 @@
       body: JSON.stringify({
         wallet_address: snap.primaryWallet,
         kind: "health_factor",
-        params: { lt: 1.3 },
+        params: { threshold: 1.3, direction: "below" },
         channels: ["email"],
         cooldown_secs: 3600,
       }),
