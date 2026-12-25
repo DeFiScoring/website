@@ -70,6 +70,8 @@ class TtlKV {
 }
 const W = "0x00000000000000000000000000000000000000c2";
 const down = new Set();
+let lending = "empty";   // how the lending pools answer: "empty" (no position), "error", "short" (one word where six belong),
+// "morpho" (only Morpho's discovery fails), "many" (nine Morpho markets, all repaid) or "bare" (a Compound debt with no collateral)
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input) => {
   const u = String(input?.url || input);
@@ -80,6 +82,17 @@ globalThis.fetch = async (input) => {
     const q = url.searchParams, a = q.get("action"), addr = (q.get("address") || "").toLowerCase();
     if (a === "txlist" && addr === W) return J({ status: "1", message: "OK", result: [{ to: "0x" + "1".repeat(40), timeStamp: String(Math.floor(clock / 1000) - 400 * 86400), isError: "0" }] });
     if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: "1000000000000000000" });
+    // The lending pools answer, with no position. An unanswered call is a failed input, not an empty one.
+    if (a === "eth_call" && lending === "error") return J({ jsonrpc: "2.0", id: 1, error: { message: "rate limited" } });
+    if (a === "getLogs" && lending === "morpho") return J({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
+    if (a === "getLogs" && lending === "many" && q.get("chainid") === "1") return J({ status: "1", message: "OK", result: Array.from({ length: 9 }, (_, i) => ({ topics: [q.get("topic0"), "0x" + String(i + 1).repeat(64), q.get("topic2")] })) });
+    if (a === "eth_call" && lending === "short") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64) });
+    if (a === "eth_call" && lending === "bare" && q.get("chainid") === "1") {   // a debt of 5 at price 1, two empty collateral slots
+      const w = (v) => BigInt(v).toString(16).padStart(64, "0"), hex = { "0xdc4abafd": w(2n ** 256n - 5_000000n), "0x374c49b4": w(5_000000), "0xe7dad6bd": w(7), "0x41976e09": w(10n ** 8n), "0xa46fe83b": w(2),
+        "0xc8c7fe6b": w(0) + w(8) + w(9) + w(10n ** 18n) + w(8n * 10n ** 17n) + w(8n * 10n ** 17n) + w(0) }[q.get("data").slice(0, 10)];
+      if (hex) return J({ jsonrpc: "2.0", id: 1, result: "0x" + hex });
+    }
+    if (a === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     if (q.get("module") === "account") return J({ status: "0", message: "No transactions found", result: [] });
     return J({ status: "0", message: "No records found", result: [] });
   }
@@ -144,6 +157,28 @@ const a2 = await tick();
 check("recovery: observed again, the same score as before the outage, persisted", s2.status === "observed" && s2.score === s0.score &&
   (await rows()).length === 2, { s2: s2.score, s0: s0.score, rows: await rows() });
 check("recovery: score_change silent (no −50 back-fire)", !a2.fire, a2);
+
+// Lending reads only: everything else answers. A failed read must not be scored, stored or served as "no debt" (#124).
+const defi = async () => (await worker.fetch(new Request(`https://defiscoring.com/api/defi?wallet=${W}&tier=1`, { headers: { "CF-Connecting-IP": "198.51.100." + (++ip % 250) } }),
+  env, { waitUntil() {}, passThroughOnException() {} })).json();
+{
+  const before = (await rows()).length, h0 = (await defi()).healthSummary;
+  check("lending answered: band no-debt, complete", h0?.band === "no-debt" && h0.complete === true, h0);
+  for (const [mode, want] of [["morpho", ["morpho-blue:read"]], ["error", ["aave-v3:read", "spark:read", "compound-v3:read"]], ["short", ["aave-v3:read", "spark:read"]]]) {
+    lending = mode; clock += 60e3;
+    const s = await score(), h = (await defi()).healthSummary, got = (s.inputs_failed || []).filter((x) => x.input === "defi" && x.chain === "ethereum").map((x) => x.source);
+    check(`lending ${mode}: the score is partial, names the read and is not stored`, s.status === "partial" && want.every((x) => got.includes(x)) && (await rows()).length === before, { status: s.status, got });
+    check(`lending ${mode}: /api/defi says unknown, never no-debt`, h?.band === "unknown" && h.complete === false, h);
+  }
+  lending = "many"; clock += 60e3;
+  const many = (await defi()).healthSummary;
+  check("more Morpho markets than one scan reads: not complete", many?.complete === false, many);
+  lending = "bare"; clock += 60e3;
+  const bare = (await defi()).healthSummary;
+  check("a debt with no health factor is unknown, never no-debt, though every read answered", bare?.band === "unknown" && bare.complete === true, bare);
+  lending = "empty"; clock += 60e3;
+  check("lending recovered: observed and stored again", (await score()).status === "observed" && (await rows()).length === before + 1);
+}
 
 Date.now = realNow;
 const failed = results.filter((r) => !r.ok).length;
