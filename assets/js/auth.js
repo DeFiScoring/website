@@ -299,11 +299,16 @@
   async function recheck(always) {
     if (rechecking || !state.ready || !(always || state.expired)) return;
     rechecking = true;
+    var was = state.user && state.user.id;
     try {
       // A failing server says nothing about the session, and on an ended page
       // a 401 is no news: neither may redraw anything.
       var r = await api("/api/auth/me");
       if (r.success || (always && r.__status === 401)) await refresh();
+      // The page kept in memory still shows what the earlier person saw, and
+      // most pages draw that only once: load it again for whoever is here now.
+      // After refresh(), so that the new page starts from their wallet.
+      if (always && was && (r.__status === 401 || (r.success && r.user && r.user.id !== was))) global.location.reload();
     } catch (e) { /* offline: the page keeps what it said */ } finally { rechecking = false; }
   }
   global.addEventListener("pageshow", function (e) { if (e.persisted) recheck(true); });
