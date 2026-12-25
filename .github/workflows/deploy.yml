@@ -321,7 +321,9 @@ jobs:
   # left a "production: success → https://defiscoring.com" deployment for a
   # commit that was never uploaded.)
   #   - head check: the commit is still main's head (else `superseded`);
-  #   - D1 schema readiness: no migration above the owner's attestation
+  #   - D1 schema evidence (#550): the reviewed manifest release/d1-evidence.json
+  #     names this database, is younger than D1_EVIDENCE_MAX_AGE_HOURS, and
+  #     records every candidate migration byte for byte with readiness `ready`
   #     (scripts/release-schema-gate.mjs; docs/release-publisher.md §7).
   candidate:
     needs: build
@@ -331,6 +333,9 @@ jobs:
     outputs:
       superseded: ${{ steps.head.outputs.superseded }}
       schema: ${{ steps.schema.outputs.state }}
+      evidence_sha256: ${{ steps.schema.outputs.evidence_sha256 }}
+      evidence_taken_at: ${{ steps.schema.outputs.evidence_taken_at }}
+      evidence_json: ${{ steps.schema.outputs.evidence_json }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -349,16 +354,21 @@ jobs:
             echo "::notice::main is at $head; $GITHUB_SHA is superseded and will not enter production"
             echo "superseded=$head" >> "$GITHUB_OUTPUT"
           fi
-      - name: D1 schema readiness (owner attestation)
+      - name: D1 schema evidence (#550)
         id: schema
         if: steps.head.outputs.superseded == ''
         env:
-          READY_THROUGH: ${{ vars.D1_SCHEMA_READY_THROUGH }}
+          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '168' }}
         run: |
           set +e
-          node scripts/release-schema-gate.mjs --ready-through "$READY_THROUGH" --json "$RUNNER_TEMP/schema.json" --summary
+          node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --candidate-commit "$GITHUB_SHA" --json "$RUNNER_TEMP/schema.json" --summary
           code=$?
           echo "state=$(node -p 'require(process.argv[1]).state' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
+          echo "evidence_sha256=$(node -p 'require(process.argv[1]).evidence?.sha256 ?? ""' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
+          echo "evidence_taken_at=$(node -p 'require(process.argv[1]).evidence?.taken_at ?? ""' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
+          # The release record's schema_evidence: state, sha256, capture time,
+          # expected schema revision and the candidate commit judged.
+          echo "evidence_json=$(node -p 'const r = require(process.argv[1]); JSON.stringify({ state: r.state, evidence: r.evidence })' "$RUNNER_TEMP/schema.json")" >> "$GITHUB_OUTPUT"
           exit $code
 
   upload:
@@ -428,6 +438,20 @@ jobs:
           node scripts/release-assets.mjs verify --manifest release-manifest.json --sha "$GITHUB_SHA" \
             --site _site --bundle "$RUNNER_TEMP/bundle" --config wrangler.release.jsonc \
             --expect-site "$EXPECT_SITE" --expect-bundle "$EXPECT_BUNDLE"
+
+      # #550: evaluated again here, after any environment approval and before
+      # anything is uploaded. Evidence that aged past the maximum, or changed,
+      # while the run waited for approval stops the upload. It runs after the
+      # artifact is verified, so the schema evidence and the release artifact
+      # (release-manifest.json) must name the same candidate commit
+      # (`other-candidate` otherwise).
+      - name: D1 schema evidence, re-checked after approval (#550)
+        env:
+          D1_EVIDENCE_MAX_AGE_HOURS: ${{ vars.D1_EVIDENCE_MAX_AGE_HOURS || '168' }}
+          EXPECT: ${{ needs.candidate.outputs.evidence_sha256 }}
+        run: >
+          node scripts/release-schema-gate.mjs --manifest release/d1-evidence.json --require --expect-sha256 "$EXPECT"
+          --candidate-commit "$GITHUB_SHA" --artifact-manifest release-manifest.json --summary
 
       # Stale-run guard again, as late as possible (main can move while this
       # job waits for the environment). Only main's current
@@ -575,8 +599,11 @@ jobs:
           node scripts/release-ledger.mjs rollback-target --dir "$RUNNER_TEMP/records" --exclude-run "$GITHUB_RUN_ID" \
             --out "$RUNNER_TEMP/prior-record.json" --github-output "$GITHUB_OUTPUT"
       - name: Release record and end state
+        env:
+          EVIDENCE: ${{ needs.candidate.outputs.evidence_json }}
         run: >
-          node scripts/release-record.mjs finalize --dir "$RUNNER_TEMP/release"
+          printf '%s' "$EVIDENCE" > "$RUNNER_TEMP/schema-evidence.json" &&
+          node scripts/release-record.mjs finalize --schema-evidence "$RUNNER_TEMP/schema-evidence.json" --dir "$RUNNER_TEMP/release"
           --commit "$RELEASE_COMMIT" --event "$GITHUB_EVENT_NAME"
           --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
           --test "${{ needs.test.result == 'success' && needs.browser.result || needs.test.result }}" --build "${{ needs.build.result }}"

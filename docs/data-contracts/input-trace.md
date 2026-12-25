@@ -18,7 +18,7 @@ Owner: #258.
 | `intended_endpoint_id` | The endpoint the revision chose first for this key. It differs from `endpoint_id` exactly when the read fell back |
 | `fallback_reason`, `attempts[]` | Why the first choice did not serve, and every attempt made |
 | `op`, `request`, `block` {number, hash} | The typed read, pinned to a block |
-| `checkpoint` {number, hash} | The verified checkpoint. Published inputs must be at or below it; otherwise the record is refused with `beyond_verified_checkpoint`. |
+| `checkpoint` {number, hash} | The verified checkpoint. Published inputs must be at or below it; otherwise the record is refused with `beyond_verified_checkpoint`. At the checkpoint's own height the hashes must match (`checkpoint_hash_mismatch`). |
 | `value_digest` | `sha256` of the canonical value. The record never holds the raw value. |
 
 The record holds no URL, credential or locator.
@@ -56,7 +56,7 @@ When the intended endpoint is down and the standby's head is below the verified 
 ## Planning views (#244)
 
 - **`dependentsOf(records, diffContent(active, planned), { chainId })`:** the inputs served by an endpoint that a planned revision removes, or whose traffic or version it changes. Records from other chains are excluded.
-- **`ownerAdapterGaps(registry, inUse)`:** for each (chain, capability), the verified endpoints from designated-owner providers and from third parties. `gap: true` means the read has no owner-node adapter yet.
+- **`ownerAdapterGaps(registry, inUse)`:** for each (chain, capability), the verified endpoints from designated-owner providers and from third parties. Retired and quarantined endpoints do not count. `gap: true` means the read has no owner-node adapter yet.
 
 ## Not yet covered
 

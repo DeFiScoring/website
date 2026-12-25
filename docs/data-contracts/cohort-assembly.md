@@ -1,6 +1,6 @@
 # Cohort assembly and the publication gate
 
-Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.0.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
+Issues: #165, #169, #170 (and the inputs of #153, #161, #164, #167). Code: `worker/lib/cohort-assembly.js` (`COHORT_ASSEMBLY_VERSION` 1.1.0) and `worker/lib/publication-gate.js` (`PUBLICATION_GATE_VERSION` 1.0.0). Test: `node test/cohort-reconstruction.mjs`, on a synthetic catalogue.
 
 Nothing calls these modules in production. There is no route, no cron entry and no migration. The scheduled job belongs to #109.
 
@@ -9,7 +9,7 @@ Nothing calls these modules in production. There is no route, no cron entry and 
 1. `readUniverse(db, { at, knownAt })` reads the registry, inclusion decisions, observations and open disputes. It decides nothing and runs a fixed number of statements.
 2. `assembleCohort(universe, options)` is pure. It applies the source policy, the netting rules and the selection, and returns the declared input of `buildSnapshot`.
 3. `buildSnapshot` ranks and hashes.
-4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`.
+4. `publishSnapshot(db, built, records, { now })` evaluates the gate and writes only if it allows. To correct a published snapshot, pass `restates` and `note`. It then stores the snapshot's coverage rows (#167). `records.coverage.references` holds the reference totals; without one, the capitalization share stays `not-available`. If the coverage write fails, the call throws. Run the same publication again: the snapshot is a no-op and only the missing rows are written.
 
 No other Worker module may import `persistSnapshot` or `restateSnapshot`. The test enforces this.
 
@@ -34,10 +34,11 @@ The publication time must be kept as `published_at` of the snapshot; it is the `
 | No inclusion decision | `pending` |
 | Excluded or unranked by policy | `excluded`, with the policy's reason |
 | Included, and a wrapper, receipt or bridged copy of another asset with evidence | `excluded`, `duplicate-representation`; `inputs.represents` names the other asset |
+| Included, with primary class `rwa` | `excluded`, `separate-rwa-cohort`, with or without usable inputs. It is ranked only in the RWA cohorts (#171); owner decision, 2026-12-23. A stablecoin that also carries the `rwa` label is ranked here, once |
 | A correction request that a steward marked `disputed` is open | `withheld`, `under-correction` |
 | A chosen source without a publishable licence class | `withheld`, `licence-restricted` |
 | Sources disagree beyond tolerance, or one contradicts itself | `withheld`, `conflicting-sources` |
-| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which |
+| Backing, escrow or legs do not reconcile | `withheld`, `unreconciled-representation`; `inputs.netting_reason` says which. `inputs.netted` still lists the excluded legs, without amounts, because nothing was subtracted |
 | An input is older than its freshness budget or `max_observation_age_s` | `withheld`, `stale-input` |
 | No price, or no attributable circulating supply | `withheld`, `no-price` or `no-attributable-supply` |
 
@@ -51,7 +52,9 @@ An open correction request that no steward has marked disputed does not withhold
 - **Several deployments.** A figure that names a chain is one leg and never stands for the whole. The whole-asset figure must agree exactly with the legs. It may be the net figure (equal to the native legs) or the gross one (the bridged legs are then subtracted as amounted entries under the #164 contract).
 - A missing leg, two deployments on one chain, a mismatch or a missing escrow figure withholds the row.
 
-**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. A slot for that table has to be requested on #200.
+**The rule stays strict** (owner decision, 2026-12-23): a source's whole-asset figure never replaces a missing leg or escrow balance.
+
+**Known gap.** No table stores escrow balances, so `escrows` is an argument. Until they are stored, every asset with a bridged deployment is withheld. The proposed table and reader are in [escrow-observations.md](escrow-observations.md).
 
 ## The gate
 
