@@ -5,6 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { recordObservation, observationsAsOf, buildCrossSourceFeature, recordFeature } from "../worker/lib/lineage.js";
+import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { registerFamily, registerVersion, transition, registerLegacyModels } from "../worker/lib/model-registry.js";
 import {
   ARTIFACTS, CLASS_TRACKS, CARD_HEADINGS, BANNED_CARD_WORDS, NEGATIVE_FIXTURE_KINDS,
@@ -261,6 +263,11 @@ check("gate events and artifacts are append-only", evUpd && artDel);
     for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T0, gate: gateFor(db) });
     await recordGateEvent(db, label, "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T0 });
     const cases = { ...Object.fromEntries(art.exclusions.items.map((e) => [e.id, set.run(set.cases[e.id] ?? {})])), clean: set.run(set.clean), unlisted: { subject_state: "excluded", reason: "a_reason_the_card_does_not_list" }, none_given: null };
+    // The rated subject needs a stored input: a rating that names none is refused (#179).
+    const S = { subject_type: "asset", subject_id: "clean" }, M = { ...S, metric_key: "price_usd" };
+    await recordObservation(db, { ...M, unit: "USD", source_id: "feed_a", source_class: "market_feed", evidence: syntheticEvidence("market_feed", "synthetic/clean"), value_text: "1", status: "observed", observed_at: T0, ingested_at: T0 });
+    const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key: "price_consensus", definition_version: "1", unit: "USD", window_start: T0, window_end: T0, computed_at: T0, required_sources: ["feed_a"] }, await observationsAsOf(db, M, T0));
+    await recordFeature(db, feature, input_observation_ids);
     const p = await runPublicationJob(db, { cohort_id: "exclusions", family_id: "x-risk", class_label: label, as_of: T0, published_at: T0,
       subjects: Object.keys(cases).map((id) => ({ subject_type: "asset", subject_id: id })), evaluators: { "x-risk": () => params.dimensions.required.map((key) => ({ key, state: "assessed", severity: 10, as_of: T0 })) },
       contextFor: async (s) => ({ class: label, coverage: 1, sources: 2, history_days: 10, facts: exclusionFacts(cases[s.subject_id]) }) });
