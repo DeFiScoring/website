@@ -69,6 +69,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | a liquidation without `receive_a_token` | `liquidation_mode_unstated` | the collateral reserve is withheld |
 | two executed changes of one reserve at the same block and log index | `ambiguous_rule_order` | the reserve is withheld; otherwise the later log is in force |
 | an index or price older than a limit in the manifest's `limits` | `stale_index`, `stale_price` | the reserve is withheld |
+| a price that does not say its block, with or without a limit | `missing_reserve_price` | the reserve is withheld; the price may be newer than the cutoff or of any age |
 
 **Age of inputs.** Interest accrued after the last index event is not in the balances, so a debt is understated by that much. `freshness` reports how many blocks old each reserve's index and price are at the cutoff. The manifest may set `limits.index_lag_blocks` and `limits.oracle_lag_blocks`. Without them nothing is refused for age, because no limit has been approved.
 
@@ -187,6 +188,8 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 
 **Look-ahead and labels.**
 - Events after the cutoff are excluded, and so is anything that became available after it (c11, c12).
+- A position with no opening time is excluded as `opening_time_unknown`.
+- An event with no time is not dropped. The position is `unresolved` (`event_time_unknown`), unless a dated liquidation was seen. If the undated event is a liquidation too, the residual debt is unknown.
 - A label revision is kept in two forms: the historical choice as known at the cutoff, and the restated one.
 - When reviewers disagree on the latest revision, the label is `disputed`.
 

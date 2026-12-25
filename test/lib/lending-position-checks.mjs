@@ -136,6 +136,11 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
     const lim = (limits) => run({ ...clone(raw), limits });
     check("#790 the age of the last index and price is always reported", good.freshness.reserves.USDC.index_lag_blocks === 200 && good.freshness.reserves.USDC.oracle_lag_blocks === 10 && good.freshness.limits.index_lag_blocks === null, good.freshness);
     check("#790 an index or price older than the manifest's own limit is refused", has(lim({ index_lag_blocks: 199 }), "stale_index") && has(lim({ oracle_lag_blocks: 4 }), "stale_price") && lim({ index_lag_blocks: 200, oracle_lag_blocks: 10 }).status === "complete");
+    for (const [name, block] of [["no block", undefined], ["a null block", null], ["a block that is not a number", "unknown"]]) for (const limits of [undefined, { oracle_lag_blocks: 100 }]) {
+      const p = clone(raw); p.limits = limits; p.oracle_rounds.USDC.block = block;
+      const x = run(p);
+      check(`#790 a price with ${name} is not a price at the cutoff${limits ? ", also under an age limit" : ""}`, x.status !== "complete" && has(x, "missing_reserve_price") && x.aggregates.reserves.USDC.withheld && x.aggregates.accounts["acct-1"].withheld && !x.reasons.some((r) => r.code === "missing_reserve_price" && r.at.reserve !== "USDC"), [x.status, x.reasons]);
+    }
     const g = clone(raw), x1 = g.governance.find((v) => v.type === "execution");
     g.governance.push({ ...x1, id: "gov-x2", lt_bps: 7000 });
     check("#790 two rule changes at one log position have no order, so the reserve is withheld", has(run(g), "ambiguous_rule_order") && run(g).aggregates.reserves.WETH.withheld, run(g).reasons);

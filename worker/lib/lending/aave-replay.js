@@ -223,7 +223,9 @@ export function replay(sealed) {
   const priced = {};
   for (const r of Object.keys(m.reserves)) {
     const o = m.oracle_rounds?.[r];
-    if (!o || o.price == null || o.block > m.cutoff.block) { priced[r] = null; continue; }
+    // Without a block the price may be newer than the cutoff, or any age: null
+    // compares as 0, so the test below must ask for a real block first.
+    if (!o || o.price == null || !Number.isInteger(o.block) || o.block > m.cutoff.block) { priced[r] = null; continue; }
     // Zero or below is a failed feed, not a worthless asset: as a price it
     // would erase the debt of that reserve and report no health factor at all.
     const price = big(o.price);
