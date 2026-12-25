@@ -254,3 +254,37 @@ The suite makes 75 checks on synthetic data: five skills, a 120-task held-out re
 - **The contract drift check and the CLI.**
 
 I ran the suite against 20 hand-made mutants; every one was caught.
+
+## The whole cycle, checked (`intel.improvement-cycle.v1`)
+
+The sections above are separate tools. `checkCycle()` in `tools/intel/eval/cycle.mjs` checks that the pieces somebody presents belong together and support the claim "this correction closed that gap". It stops at the first stage that does not hold.
+
+| Stage | Must hold |
+|---|---|
+| gap | The gap is in an INT-068 result that is derived again here, its citation is true, and the report behind it came from measured runs |
+| evaluation | The version with the gap was measured **again after discovery**. No held-out task of that skill was removed or changed |
+| correction | An INT-063 receipt passed in the real sandbox, for the patch the new version was built from. The patch author did not verify it, write its checks or evaluate the result |
+| measurement | The comparison is recomputed from the runs. The skill improved; the held-out set and every other skill did not regress |
+| closure | The INT-068 criterion no longer reports the skill |
+| promotion | INT-064 `assess()` and `promote()` are run on the evidence |
+
+**Why a new baseline.** The run that revealed the gap was picked because it was bad. Compared with it, the next run looks better by chance alone. The cycle therefore refuses that run as its baseline (`baseline_is_discovery_run`).
+
+**Outcomes:** `refused`, `gap_open` (better, but the criterion still holds), `gap_closed`, `promotion_eligible`. The qualification contract on `main` is provisional, so nothing can reach `promotion_eligible` today.
+
+**The record** cites each piece by digest. Its `admission` is always `candidate`: it admits no knowledge and changes no level. Admission stays with INT-023, and submission of the patch with INT-065.
+
+**Host functions.**
+- `revoked(digest)` is asked for each piece. Anything but `false` stops the cycle (Session 09 owns the revocation list).
+- `resolveBuild(subject)` says which patch and version a build came from. The module cannot check that answer.
+
+**Limits.**
+- Only `regressed_skill` and `failing_skill` gaps can be closed by measurement. Missing or stale knowledge needs an admission.
+- A correction is a patch. Replacing a model revision is not covered.
+- The measured skill was chosen before the new runs. The "no other skill regressed" check is not corrected for multiple comparisons, so it can refuse a good correction by chance.
+
+```bash
+node test/intel-improvement-cycle.mjs
+```
+
+60 checks on synthetic runs. Removing any one of 32 guards fails a check, except two that only repeat another guard. The correction in the suite is a real patch to a throwaway repository, verified in the sandbox where user namespaces work. No model or specialist was measured.
