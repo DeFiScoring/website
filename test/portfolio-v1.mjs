@@ -11,6 +11,7 @@ import { handleStripeWebhook } from "../worker/handlers/billing.js";
 import { signSessionToken } from "../worker/lib/auth.js";
 import { D1MembershipStore } from "../worker/lib/membership-store-d1.js";
 import { D1PortfolioViewStore, MAX_PENDING_JOBS } from "../worker/lib/portfolio-view-store-d1.js";
+import { D1SharedObservationStore } from "../worker/lib/shared-observation-store-d1.js";
 import { syncPlanMembership } from "../worker/lib/plan-membership-sync.js";
 import { CEILINGS } from "../worker/handlers/portfolio-v1.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
@@ -265,6 +266,54 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   check("the account export holds the jobs and every sealed version", dump.includes(job) && dump.includes(s1.view_hash) && dump.includes(corr.view_hash));
   await eraseAccountRiskData(w.db, "usr_a");
   check("account deletion removes them", w.n("portfolio_view_jobs") === 0 && w.n("portfolio_views") === 0);
+}
+
+/* ---------- a member change keeps the plan hold and the alert lane (#1024, #848) ---------- */
+{
+  const w = world({ linked: ["a1", "a2", "a3"], watched: ["d1", "d2"], tier: "plus" });
+  const pf = await w.create();
+  let v = 0;
+  for (const h of ["a1", "a2", "a3"]) v = (await w.join(pf, h, "linked", v)).body.version;
+  v = (await w.join(pf, "d1", "watched", v)).body.version;
+  const observed = () => w.all("SELECT DISTINCT account_id FROM shared_observation_subscriptions ORDER BY account_id").map((r) => r.account_id.slice(-2)).join();
+  const lanes = () => w.all("SELECT lane, COUNT(*) AS n FROM shared_observation_jobs WHERE active = 1 GROUP BY lane ORDER BY lane").map((r) => `${r.lane}:${r.n}`).join();
+  await new D1SharedObservationStore(w.db, w.membership, { clock: () => clock }).syncBook("usr_a", pf, { alerting: true });
+  check("before: every wallet is read in the alert lane", observed() === "a1,a2,a3,d1" && lanes() === "risk_alert:4", [observed(), lanes()]);
+  const edit = (body) => w.call("POST", `/portfolios/${pf}/members`, { chain: 1, ...body }, { v });
+  let r = await edit({ op: "correct", address: W("d1"), source: "watched", purpose: "report" }); v = r.body.version;
+  check("a member change leaves the reads in the alert lane", r.status === 200 && lanes() === "risk_alert:4", lanes());
+  r = await edit({ op: "join", address: W("d2"), source: "watched" }); v = r.body.version;
+  check("a wallet that joins an alerting portfolio is read in the alert lane", r.status === 200 && lanes() === "risk_alert:5", lanes());
+
+  w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+  await syncPlanMembership({ HEALTH_DB: w.db, ...ON }, "usr_a");
+  check("over the plan and nothing chosen: only the watched wallets are read", observed() === "d1,d2", observed());
+  const after = [];
+  for (const body of [{ op: "correct", address: W("d1"), source: "watched", purpose: "monitor" }, { op: "correct", address: W("a1"), source: "linked", include: false }, { op: "remove", address: W("d2") }, { op: "join", address: W("d2"), source: "watched" }]) {
+    clock += MIN;
+    r = await edit(body); v = r.body.version ?? v;
+    after.push([body.op, r.status, observed()]);
+  }
+  check("no edit starts reading a linked wallet before the choice is made", after.every(([, s, o]) => s === 200 && !o.includes("a")), after);
+  clock += MIN;
+  const undo = await w.call("POST", `/portfolios/${pf}/members/revert`, { seq: v }, { v }); v = undo.body.version ?? v;
+  check("neither does undoing a change", undo.status === 200 && !observed().includes("a"), [undo.status, undo.body, observed()]);
+  check("an edit chooses nothing for the account", (await w.call("GET", "/portfolio-capacity")).body.selection_required === true);
+  check("the wallets still read stay in the alert lane", /^risk_alert:\d+$/.test(lanes()), lanes());
+
+  // The plan ran out with no event: the edit is the first thing to notice.
+  const q = world({ linked: ["a1", "a2"], watched: ["d1"], tier: "plus" });
+  const p2 = await q.create();
+  await q.join(p2, "a1", "linked", 0); await q.join(p2, "a2", "linked", 1);
+  q.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+  const late = await q.join(p2, "d1", "watched", 2);
+  check("an edit after a plan ran out unnoticed applies the hold", late.status === 200 && q.all("SELECT account_id FROM shared_observation_subscriptions").map((x) => x.account_id.slice(-2)).join() === "d1", late.body);
+
+  // The change is stored even when the plan cannot be applied afterwards.
+  const f = world({ linked: ["a1"] }), p3 = await f.create();
+  f.db.db.exec("CREATE TRIGGER fail_index BEFORE INSERT ON shared_observation_subscriptions BEGIN SELECT RAISE(ABORT, 'index down'); END");
+  const kept = await f.join(p3, "a1", "linked", 0);
+  check("a failed index update does not undo or refuse the change", kept.status === 200 && kept.body.version === 1 && f.n("portfolio_membership_events") === 1, kept.body);
 }
 
 /* ---------- plan changes (#1024) ---------- */

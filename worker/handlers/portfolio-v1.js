@@ -248,15 +248,18 @@ async function revert(c) {
 }
 
 /**
- * After a stored change: rebuild the observation index under the account's plan,
- * then answer with the members. The plan is applied here too, because a rebuild
- * without it would observe wallets that are held until the user chooses.
+ * After a stored change: apply the plan and rebuild the observation index, then
+ * answer with the members. Through the plan, never syncBook alone: that would
+ * read wallets held back by the plan and drop the portfolio's alert lane.
  */
 async function written(c, r) {
   if (!r.ok) return refused(r);
   // The change is stored. If the index cannot follow now, the next change,
   // plan event or snapshot request rebuilds it.
-  try { await applyPlanToPortfolios(c.db, c.user, { clock: c.clock }); } catch (e) { console.error("portfolio index sync failed:", e?.name || "Error"); }
+  try {
+    const p = await applyPlanToPortfolios(c.db, c.user, { clock: c.clock });
+    if (!p.ok && p.error !== "selection_required") console.error("portfolio plan sync refused:", p.error);
+  } catch (e) { console.error("portfolio index sync failed:", e?.name || "Error"); }
   const { ok, book } = await c.membership.loadBook(c.user, c.id);
   if (!ok) return refuse("not_found", 404);   // deleted meanwhile
   return json({ ok: true, version: book.version, members: memberList(book) }, 200, etag(book.version));
