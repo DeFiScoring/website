@@ -105,6 +105,37 @@ check("the first version of a class is promoted with a changelog entry", (await 
 await recordGateEvent(db, CLASS, "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
 check("with a review record it becomes active", (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "active");
 {
+  // Two ways around that rule: a family that calls itself outside the gate, and a version that claims to be older than the cutover.
+  const refused = async (f) => { try { await f(); return null; } catch (x) { return x; } };
+  const outside = (d, family_id, at) => registerFamily(d, { family_id, quantity: "risk_severity", description: "synthetic", outside_gate: 1 }, at);
+  const draft = (d, family_id, at, version = "1.0.0") => registerVersion(d, { family_id, version, class_label: CLASS, subject_types: ["asset"], params: { ...PARAMS, hysteresis: 7 }, author_role: "risk_research" }, at);
+  const activate = (d, id, at) => transition(d, id, "active", { actor_role: "model_owner", reason: "fixture", at });
+  await outside(db, "side-door", T(0, 2));
+  const side = (await draft(db, "side-door", T(0, 2), "legacy-2026")).version_id;
+  const e = await refused(() => activate(db, side, T(0, 2)));
+  check("after the cutover a new family registered outside the gate cannot go from draft to active",
+    e?.code === "change_control_required" && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(side).first()).state === "draft", e?.message);
+  const back = await refused(() => draft(db, FAM, T(-1), "8.0.0"));
+  check("a rated version registered after the cutover cannot carry an earlier date, which would exempt it from review and validation",
+    back?.code === "registration_backdated" && !(await db.prepare("SELECT 1 FROM model_versions WHERE version_id = ?").bind(`${FAM}@8.0.0`).first()), back?.message);
+  check("…whatever its family: promote() applies the same exemption outside the gate", (await refused(() => draft(db, "side-door", T(-1), "legacy-2025")))?.code === "registration_backdated");
+  check("…nor a date that cannot be read", (await refused(() => draft(db, FAM, "yesterday", "8.0.0")))?.code === "registration_backdated");
+
+  // A cutover recorded today for a later day: versions registered in between are really older than it.
+  const ahead = fresh();
+  await registerFamily(ahead, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+  ahead.db.prepare("INSERT INTO model_governance_cutover (cutover_id, cutover_at, actor_role, reason, recorded_at) VALUES (1, ?, 'model_owner', 'fixture cutover', ?)").run(T(10), T(5));
+  check("a version registered between the recording and a later cutover date is accepted; one dated before the recording is not",
+    (await refused(() => draft(ahead, FAM, T(6)))) === null && (await refused(() => draft(ahead, FAM, T(4), "2.0.0")))?.code === "registration_backdated");
+
+  // Unchanged: the legacy models, and everything while no cutover is recorded.
+  check("the legacy models can still be registered after the cutover", (await refused(() => registerLegacyModels(db, T(0, 3)))) === null);
+  const open = fresh();
+  await outside(open, "side-door", T(0));
+  check("without a cutover an outside-gate family still activates directly, and any date is accepted",
+    (await refused(async () => activate(open, (await draft(open, "side-door", T(-9), "legacy-2026")).version_id, T(0)))) === null);
+}
+{
   const v9 = await newVersion("9.0.0", T(0, 1), { card: "" });
   await M.recordVersionReview(db, REVIEW(v9), { at: T(0, 1) });
   const miss = await M.activationMissing(db, v9, { cutover_at });

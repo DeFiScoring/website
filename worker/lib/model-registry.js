@@ -25,7 +25,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { containsCredential } from './evidence.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
 import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
-import { governanceCutover } from './model-monitoring.js';
+import { governanceCutover, cutoverRecord } from './model-monitoring.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -262,6 +262,12 @@ export async function registerVersion(db, v, at = nowIso()) {
   if (typeof v.version !== 'string' || !(legacy ? LEGACY_VERSION : SEMVER).test(v.version)) {
     throw new RegistryError('bad_version', `${v.version}: ${legacy ? 'legacy label' : 'semantic version'} expected`);
   }
+  // Versions older than the governance cutover are exempt from its rules (#526), so a version registered
+  // after the cutover was recorded cannot carry an earlier date.
+  const cutover = await cutoverRecord(db);
+  if (cutover && !(Date.parse(at) >= Math.min(Date.parse(cutover.cutover_at), Date.parse(cutover.recorded_at)))) {
+    throw new RegistryError('registration_backdated', `${v.family_id}@${v.version}: dated ${at}, before the recorded governance cutover`);
+  }
   assertRole(v.author_role, 'author_role');
   if (v.reviewer_role != null) assertRole(v.reviewer_role, 'reviewer_role');
   const params_json = canonicalJson(v.params);
@@ -317,7 +323,9 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
     if (other) throw new RegistryError('active_exists', `${other.version_id} is active for ${row.family_id}/${row.class_label}; retire or roll it back first`);
     // Once the governance cutover (#526) is recorded, promote() is the only way a rated model becomes active: it holds
     // every activation rule and writes the changelog entry. A second path would have to repeat them, and would fall behind.
-    if (row.outside_gate !== 1 && await governanceCutover(db)) {
+    // The registered legacy models are the only exception: a new family cannot leave the rules by calling itself outside the gate.
+    const legacyModel = LEGACY_MODELS.some((m) => m.family.family_id === row.family_id);
+    if (!legacyModel && await governanceCutover(db)) {
       throw new RegistryError('change_control_required', `${version_id} ${edge}: after the governance cutover a version becomes active only through promote()`);
     }
   }
