@@ -60,6 +60,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/audits/` | dashboard | not in the access map | protocol | sidebar, Reference |
 | `/dashboard/custody-por/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/exports/` | dashboard | not in the access map | report | none yet: waits for `REPORT_RECORDS_ENABLED` (#234) |
 | `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring (hidden until `pro_shell`) |
 | `/dashboard/inbox/` | dashboard | not in the access map | alert | sidebar, Wallet Scoring (hidden until `pro_shell`) |
 | `/dashboard/issuer-due-diligence/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
