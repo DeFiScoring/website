@@ -13,6 +13,7 @@
 // ----------------------------------------------------------------------------
 
 export const CADENCES = Object.freeze(["weekly", "monthly", "quarterly"]);
+export const PERIOD_KEY = /^\d{4}-(?:W\d{2}|Q[1-4]|\d{2})$/;
 
 function localParts(ms, tz) {
   const f = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -74,12 +75,16 @@ export async function createSchedule(db, { schedule_id, book_id, owner_user_id, 
   return { ok: true };
 }
 
-/** One bounded pass over active schedules. */
+/**
+ * One bounded pass over active schedules after `after`. `next` is where the
+ * following pass starts, or null at the end of the list.
+ */
 const CLAIM_TTL_MS = 10 * 60e3;
 
-export async function tick(db, { now, permitted, createDraft, limit = 50 }) {
-  const out = { created: 0, existing: 0, paused: 0, failed: 0 };
-  const rows = (await db.prepare(`SELECT * FROM pro_schedules WHERE state = 'active' ORDER BY schedule_id LIMIT ?`).bind(limit).all()).results;
+export async function tick(db, { now, permitted, createDraft, limit = 50, after = "" }) {
+  const out = { created: 0, existing: 0, paused: 0, failed: 0, next: null };
+  const rows = (await db.prepare(`SELECT * FROM pro_schedules WHERE state = 'active' AND schedule_id > ? ORDER BY schedule_id LIMIT ?`).bind(after, limit).all()).results;
+  if (rows.length === limit) out.next = rows.at(-1).schedule_id;
   for (const s of rows) {
     const per = periodOf(now, s.cadence, s.tz);
     const perm = await permitted(s);
