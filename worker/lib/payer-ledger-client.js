@@ -18,6 +18,7 @@ export function payerLedgerClient(namespace, payer) {
   }
 
   return {
+    hostedEntitlement: (scope) => call('hosted_entitlement', { scope }),
     reserve: (args) => call('reserve', args),
     allocate: (key, tasks) => call('allocate', { key, tasks }),
     dispatch: (key, now) => call('dispatch', { key, now }),
