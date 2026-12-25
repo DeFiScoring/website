@@ -2508,7 +2508,7 @@
    "id": "reliability-restore-fencing",
    "owner_issue": 755,
    "status": "merged",
-   "doc": "docs/data-contracts/reliability-reconciliation.md"
+   "doc": "docs/data-contracts/recovery-fence.md"
   },
   {
    "id": "reliability-version-compat",

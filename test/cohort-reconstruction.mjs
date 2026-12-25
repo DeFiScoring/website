@@ -15,6 +15,7 @@ import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
 import { evaluatePublication, publishSnapshot, loadPublicationObservations, rankDigest, UNSET_NUMERIC_GATES, NUMERIC_GATES } from "../worker/lib/publication-gate.js";
 import { buildSnapshot, persistSnapshot, loadSnapshot, loadCitedObservations, replaySnapshot, explainRankChanges } from "../worker/lib/rank-snapshot.js";
 import { reconcileSnapshot, explainShadowDiff } from "../worker/lib/cohort-selection.js";
+import { createControlRecord } from "../worker/lib/recovery-fence.js";
 import { computeCoverage, coverageSeries, ALL_CHAINS } from "../worker/lib/coverage.js";
 import { UNSET_GATES } from "../worker/lib/cohort-expansion.js";
 import { SOURCE_POLICY_V1, uncalibrated } from "../worker/lib/source-policy.js";
@@ -51,6 +52,7 @@ function oracle(truth, size) {
 const digestOf = (top) => createHash("sha256").update(top.map((x, i) => `${i + 1}\tasset\t${x.id}\t${x.s}\n`).join("")).digest("hex");
 const ranked = (b) => b.rows.filter((r) => r.rank !== null).map((r) => ({ id: r.subject_id, s: r.cap_value }));
 
+const control = createControlRecord(); // the recovery record a publication must pass (#755)
 const w = await cohortWorld();
 const { db, ids, truth, options } = w;
 const assemble = async ({ at = T, knownAt = PUB, ...o } = {}) => {
@@ -190,7 +192,7 @@ for (const [name, o, want] of one) { const g = await gate(o); check(`gate: ${nam
 }
 {
   const count = async () => (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots").first()).n;
-  const no = await publishSnapshot(db, c25.b, { ...full, approval: null }, { now: NOW });
+  const no = await publishSnapshot(db, c25.b, { ...full, approval: null }, { now: NOW, control });
   check("publish: refused without approval, nothing written", no.result === "refused-by-gate" && await count() === 0, no);
 }
 // Only the gate may write a snapshot from Worker code.
@@ -207,13 +209,13 @@ async function buildLost() {
   const at = assembleCohort(await readUniverse(w2.db, { at: T, knownAt: PUB }), w2.options), b = await buildSnapshot(at.input), rec = await records(b, at);
   const broken = { prepare: (sql) => { if (/INSERT INTO coverage_metrics/.test(sql)) throw new Error("fixture: write refused"); return w2.db.prepare(sql); }, batch: (x) => w2.db.batch(x) };
   let threw = false;
-  try { await publishSnapshot(broken, b, rec, { now: NOW }); } catch { threw = true; }
-  const before = await counts(), again = await publishSnapshot(w2.db, b, rec, { now: NOW });
+  try { await publishSnapshot(broken, b, rec, { now: NOW, control }); } catch { threw = true; }
+  const before = await counts(), again = await publishSnapshot(w2.db, b, rec, { now: NOW, control });
   return { threw, before, again: { result: again.result, coverage: again.coverage }, after: await counts() };
 }
 
 /* ------------------------------------- published, then history moves on */
-const p1 = await publishSnapshot(db, c25.b, full, { now: NOW });
+const p1 = await publishSnapshot(db, c25.b, full, { now: NOW, control });
 check("publish: with every record present the snapshot is stored as published", p1.result === "applied" && p1.status === "published", p1);
 {
   const { a, b } = c25, stored = await loadSnapshot(db, p1.snapshot_id);
@@ -293,12 +295,12 @@ const now2 = await assemble({ knownAt: LATER });
 }
 {
   const NOW2 = iso(LATER);
-  const over = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2 });
+  const over = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, control });
   check("a different build cannot overwrite a published snapshot", over.result === "rejected-conflict", over);
-  const stale = await publishSnapshot(db, now2.b, full, { now: NOW2, restates: p1.snapshot_id, note: "test-correction" });
+  const stale = await publishSnapshot(db, now2.b, full, { now: NOW2, control, restates: p1.snapshot_id, note: "test-correction" });
   check("restatement: the first snapshot's approval and reconstruction do not carry over", stale.result === "refused-by-gate"
     && reasons(stale.gate).includes("owner-approval:other-snapshot") && reasons(stale.gate).includes("reconstruction:other-snapshot"), stale);
-  const r = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, restates: p1.snapshot_id, note: "test-correction" });
+  const r = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, control, restates: p1.snapshot_id, note: "test-correction" });
   check("restatement: the new revision has its own coverage rows, and the first keeps its own", r.coverage === "applied" && (await coverageSeries(db, { snapshotId: r.snapshot_id })).length > 0
     && (await coverageSeries(db, { snapshotId: p1.snapshot_id })).length > 0, r.coverage);
   check("restatement: published as a new revision with its own records", r.result === "applied" && r.supersedes === p1.snapshot_id, r);

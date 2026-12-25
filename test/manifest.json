@@ -398,7 +398,7 @@
   {"id": "reliability-coverage", "file": "test/reliability-coverage.mjs", "lane": "runner", "prerequisites": [], "owner": "#753", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "reliability-ranking-journey", "file": "test/reliability-ranking-journey.mjs", "lane": "runner", "prerequisites": [], "owner": "#759", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "reliability-release-gate", "file": "test/reliability-release-gate.mjs", "lane": "runner", "prerequisites": [], "owner": "#759", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
-  {"id": "reliability-restore", "file": "test/reliability-restore.mjs", "lane": "runner", "prerequisites": [], "owner": "#755", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
+  {"id": "reliability-restore", "file": "test/reliability-restore.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#755", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "reliability-verify-259", "file": "test/reliability-verify-259.mjs", "lane": "runner", "prerequisites": [], "owner": "#259", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "reliability-verify-e", "file": "test/reliability-verify-e.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#753", "exit": {"code": 0, "total": "count"}, "budget_s": 120, "timeout_s": 120},
   {"id": "reliability-versions", "file": "test/reliability-versions.mjs", "lane": "runner", "prerequisites": [], "owner": "#756", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
