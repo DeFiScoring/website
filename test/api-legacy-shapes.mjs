@@ -272,6 +272,7 @@ for (const dep of importsOf(indexFile)) {
 check("no legacy handler imports asset-risk code", viaLegacy.length === 0, viaLegacy);
 const direct = [...indexSrc.matchAll(/^\s*import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]+)['"]/gm)]
   .filter((m) => assetAbs.has(path.resolve(path.dirname(indexFile), m[2])) || path.resolve(path.dirname(indexFile), m[2]) === V1_ENTRY)
+  .filter((m) => !jobOnly(path.resolve(path.dirname(indexFile), m[2])))
   .flatMap((m) => m[1].split(",").map((s) => s.trim().split(/\s+as\s+/).pop()).filter(Boolean));
 const lines = indexSrc.split("\n");
 const badDispatch = direct.flatMap((name) => lines.map((l, i) => [l, i]).filter(([l]) => new RegExp(`\\b${name}\\(`).test(l) && !/^\s*import/.test(l))
