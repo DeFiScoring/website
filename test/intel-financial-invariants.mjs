@@ -88,7 +88,7 @@ const MUTANTS = [
   { id: "R03", area: "Applicability", file: PM_FILE, before: '&& basis === "observed") return', after: '&& basis === "historical") return' },
   { id: "R04", area: "Shock", file: PM_FILE, before: "(shocks.lt_bps ?? l.lt_bps)", after: "(l.lt_bps ?? shocks.lt_bps)" },
   { id: "R05", area: "Shock", file: PM_FILE, before: 'if (cmp(cShock, "0") < 0 ||', after: 'if (cmp(cShock, "0") <= 0 ||' },
-  { id: "R06", area: "Bounds", file: PM_FILE, before: "l.lt_bps <= 10_000))", after: "l.lt_bps < 10_000))" },
+  { id: "R06", area: "Bounds", file: PM_FILE, before: "v >= 0 && v <= 10_000", after: "v >= 0 && v < 10_000" },
   { id: "R07", area: "Bounds", file: PM_FILE, before: 'cmp(l.amount, "0") < 0)', after: 'cmp(l.amount, "0") <= 0)' },
   { id: "R08", area: "Protocol rounding", file: PM_FILE, before: "return (value * bps + PERCENT / 2n) / PERCENT;", after: "return (value * bps) / PERCENT;" },
   { id: "R09", area: "Protocol rounding", file: PM_FILE, before: "wBase / cBase;", after: "(wBase + cBase - 1n) / cBase;" },
@@ -350,7 +350,7 @@ async function fullSuite() {
     const noCol = pm([leg("c", "collateral", "0"), leg("d", "debt", "1")]);
     check("adversarial: zero collateral → LTV undefined, HF 0, below", noCol.ltv.defined === false && noCol.health_factor.exact === "0/1" && noCol.relation === "below");
     let dust; try { dust = pm([leg("c", "collateral", "100"), leg("d", "debt", "0.000000001")]); } catch (e) { dust = e; }
-    check("adversarial: KNOWN DIVERGENCE DIV-004 — dust debt (< 1e-8 base) makes positionMeasures throw RangeError (recorded, not fixed here)", dust instanceof RangeError, String(dust));
+    check("adversarial: dust debt (< 1e-8 base) keeps the exact HF and has no protocol-rounded one", dust.outcome === "computed" && dust.health_factor.exact === "80000000000/1" && dust.health_factor.protocol_wad === null && dust.health_factor.protocol_reason === "debt_below_base_unit", String(dust));
     const lhDust = scopeHealth([lhPos("c", "a", "collateral", "1", { threshold: "1" }), lhPos("d", "a", "debt", "0.000000000000000001")]).scopes[0];
     check("adversarial: loan-health dust debt (1e-18) is exact: HF 1e18, healthy", lhDust.state === "healthy", lhDust);
     const lh19 = scopeHealth([lhPos("c", "a", "collateral", "1.0000000000000000001"), lhPos("d", "a", "debt", "1")]).scopes[0];

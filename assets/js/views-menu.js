@@ -1,6 +1,6 @@
 /* DeFi Scoring – views-menu.js
  *
- * The "Views" menu on the asset index and compare screens (#233). A
+ * The "Views" menu on the asset index, compare and portfolio screens (#233). A
  * <details> in the screen header: saved views for this screen, "Save current
  * view" (live or pinned to the snapshot on screen), and "Copy link", which
  * works without an account because the URL is the view.
@@ -14,13 +14,19 @@
  * (if any) is applied by replacing the URL, and the screen says so.
  *
  *   DefiViewsMenu.mount(viewEl, { kind, slot })
+ * A portfolio is pinned to one stored run, not a date: the page puts the run
+ * it shows in data-run and its date in data-as-of.
  * Needs DefiViewState, DefiStatus, DefiAccess.
  */
 (function (root) {
   "use strict";
   var VS = root.DefiViewState, S = root.DefiStatus, A = root.DefiAccess;
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  var KIND = { index: "asset index", compare: "comparison" };
+  var KIND = { index: "asset index", compare: "comparison", portfolio: "portfolio" };
+  function byRun(kind) { return !!(VS.SCHEMAS[kind].pin); }
+  function pinWord(kind) { return byRun(kind) ? "stored run" : "snapshot"; }
+  // The same filters without the pin.
+  function unpin(kind, params) { var p = Object.assign({}, params); delete p.as_of; if (byRun(kind)) delete p[VS.SCHEMAS[kind].pin.key]; return p; }
 
   async function api(method, path, body) {
     try {
@@ -33,9 +39,9 @@
   }
   function withView(h, id) { return h + (h.indexOf("?") >= 0 ? "&" : "?") + "view=" + encodeURIComponent(id); }
   function currentParams(kind) { return VS.fromSearch(kind, root.location.search); }
-  function pinLabel(v) {
+  function pinLabel(kind, v) {
     if (v.pin_mode !== "pinned") return "Live";
-    return v.retained === false ? "Pinned snapshot " + v.pinned_as_of + " no longer kept" : "Pinned to " + v.pinned_as_of;
+    return v.retained === false ? "Pinned " + pinWord(kind) + " " + v.pinned_as_of + " no longer kept" : "Pinned to " + v.pinned_as_of;
   }
 
   function mount(view, opts) {
@@ -72,17 +78,17 @@
       if (r.status === 401) return A.html(r, { feature: "Saving views" }).replace("Sign in to use this", "Sign in to save views") + copyBlock();
       if (!r.ok || !Array.isArray(r.body.views)) return '<p class="rs-sub" data-vw-state="unavailable">Saved views are not available right now. The link below still opens exactly this screen.</p>' + copyBlock();
       var views = r.body.views, q = r.body.quota;
-      var asOf = view.dataset.asOf || "";
+      var asOf = byRun(kind) && !view.dataset.run ? "" : view.dataset.asOf || "";
       var h = views.length ? '<ul class="vw-list">' + views.map(function (v) {
         return '<li><button type="button" class="vw-open" data-vw-open="' + esc(v.id) + '"' + (v.id === viewId ? ' aria-current="true"' : "") + ">" + esc(v.name) + "</button> " +
-          '<span class="rs-sub" style="display:inline">' + esc(pinLabel(v)) + (v.is_default ? " · default" : "") + "</span></li>";
+          '<span class="rs-sub" style="display:inline">' + esc(pinLabel(kind, v)) + (v.is_default ? " · default" : "") + "</span></li>";
       }).join("") + "</ul>" : '<p class="rs-sub" data-vw-empty>No saved views for the ' + esc(KIND[kind]) + " yet.</p>";
       h += '<div data-vw-notice></div>';
       var refusal = A.quotaRefusal(q, "saved_views.count", "Saved views");
       h += refusal ? refusal
         : '<form data-vw-save><fieldset><legend>Save current view</legend><label for="vw-name-' + kind + '">Name</label> <input id="vw-name-' + kind + '" name="name" maxlength="60" required>' +
-          '<div class="vw-pin"><label><input type="radio" name="pin" value="live" checked> Live: always the latest snapshot</label>' +
-          '<label><input type="radio" name="pin" value="pinned"' + (asOf ? "" : " disabled") + "> Pinned to the snapshot of " + esc(asOf || "(loading)") + "</label></div>" +
+          '<div class="vw-pin"><label><input type="radio" name="pin" value="live" checked> Live: always the latest ' + (byRun(kind) ? "data" : "snapshot") + '</label>' +
+          '<label><input type="radio" name="pin" value="pinned"' + (asOf ? "" : " disabled") + "> " + (byRun(kind) && !asOf ? "Pinned: open a stored run first" : "Pinned to the " + pinWord(kind) + " of " + esc(asOf || "(loading)")) + "</label></div>" +
           '<button type="submit" class="rs-btn rs-btn--small">Save view</button></fieldset><div data-vw-msg></div></form>';
       return h + copyBlock() + '<p><a href="/research/views/">All saved views</a></p>';
     }
@@ -100,8 +106,9 @@
         banner.innerHTML = '<p role="status" data-banner="invalid-pin">' + esc(o.notes.join(" ")) + "</p>";
         return;
       }
-      if (v.pin_mode === "pinned" && !modified) {
-        var latest = Object.assign({}, o.params); delete latest.as_of;
+      // The portfolio page names its pinned run itself.
+      if (v.pin_mode === "pinned" && !modified && !byRun(kind)) {
+        var latest = unpin(kind, o.params);
         banner.innerHTML = '<div class="rs-historical" data-banner="pinned"><strong>Pinned view.</strong> “' + esc(v.name) + "” shows the snapshot of " + esc(v.pinned_as_of) +
           '. <a href="' + esc(withView(VS.href(kind, latest), v.id)) + '" data-vw-latest>See the latest snapshot</a></div>';
       }
@@ -110,16 +117,16 @@
       });
     }
 
-    function latestOf(v) { var p = Object.assign({}, VS.open(kind, v).params); delete p.as_of; return p; }
+    function latestOf(v) { return unpin(kind, VS.open(kind, v).params); }
 
     function openView(id) {
       var v = cache.body.views.find(function (x) { return x.id === id; }), n = box.querySelector("[data-vw-notice]");
       if (v.pin_mode === "pinned" && v.retained === false) {
         var near = Object.assign({}, VS.open(kind, v).params, { as_of: v.nearest_retained_as_of });
-        n.innerHTML = '<div class="rs-historical" data-banner="not-retained" role="alert" tabindex="-1"><strong>The pinned snapshot is no longer kept.</strong> “' + esc(v.name) + "” was pinned to " + esc(v.pinned_as_of) +
+        n.innerHTML = '<div class="rs-historical" data-banner="not-retained" role="alert" tabindex="-1"><strong>The pinned ' + pinWord(kind) + ' is no longer kept.</strong> “' + esc(v.name) + "” was pinned to " + esc(v.pinned_as_of) +
           ", which is not retained." + (v.nearest_retained_as_of ? ' <a href="' + esc(withView(VS.href(kind, near), v.id)) + '" data-vw-nearest>Open the nearest kept snapshot, ' + esc(v.nearest_retained_as_of) + "</a>"
             // No kept snapshot named: the latest is still a usable next step, labelled as such (S06-22).
-            : ' <a href="' + esc(withView(VS.href(kind, latestOf(v)), v.id)) + '" data-vw-latest>Open the same filters on the latest snapshot</a>') + "</div>";
+            : ' <a href="' + esc(withView(VS.href(kind, latestOf(v)), v.id)) + '" data-vw-latest>Open the same filters on the latest ' + (byRun(kind) ? "data" : "snapshot") + '</a>') + "</div>";
         (n.querySelector("a[data-vw-nearest], a[data-vw-latest]") || n.querySelector("[data-banner]")).focus();
         return;
       }
@@ -161,8 +168,11 @@
       var f = e.target, msg = f.querySelector("[data-vw-msg]"), name = f.elements.name.value.trim(), pin = f.querySelector('input[name="pin"]:checked').value;
       if (!name) return;
       var c = VS.canonical(kind, currentParams(kind)), p = Object.assign({}, c.params);
-      if (pin === "live") delete p.as_of;
-      var r = await api("POST", "", { kind: kind, name: name, params: p, params_schema_version: VS.SCHEMAS[kind].version, pin_mode: pin, as_of: pin === "pinned" ? (p.as_of || view.dataset.asOf) : null });
+      var asOf = pin === "pinned" && !byRun(kind) ? (p.as_of || view.dataset.asOf) : null;
+      if (pin === "live") p = unpin(kind, p);
+      // A stored run has its own date and depth.
+      else if (byRun(kind)) { p = unpin(kind, p); delete p.depth; p[VS.SCHEMAS[kind].pin.key] = view.dataset.run; }
+      var r = await api("POST", "", { kind: kind, name: name, params: p, params_schema_version: VS.SCHEMAS[kind].version, pin_mode: pin, as_of: asOf });
       if (r.ok) {
         cache = null;
         var id = r.body.id;

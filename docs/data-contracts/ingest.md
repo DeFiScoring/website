@@ -128,6 +128,14 @@ Contract: `async write(env, { source, partition, observations, runId, now, page 
 
 An unknown sink id refuses the source; it is never defaulted to `staging`. Refused sources are listed in the tick result as `refused: [{ source, reason: "unknown_sink:<id>" }]`. A tick where every source was refused is `skipped: "all_refused"`, not `"no_sources"`, so the misconfiguration stays visible.
 
+A sink may also return `dead_letters: <count>`. A page with dead letters makes its cycle `partial` with the reason `dead_letters`, so the last complete as-of does not move.
+
+### The contract sink
+
+`"sink": "contract"` (`worker/lib/ingest-contract-sink.js`) writes each page through `applyBatch()` (#197) into `observations`. The adapter must supply a #194 envelope per observation (`envelope`), or name an unreadable record (`malformed`). A row with neither is a `missing_envelope` dead letter, and one whose envelope names another source is `source_mismatch`. A page of chain rows also retires rows of the blocks it replaces, which costs one more read of the table per chain. A page costs one D1 read per observation plus one, and one atomic batch. No source uses it yet; the fixture adapter supplies no envelopes.
+
+### The market sink
+
 This is the hook #162 (#354, Session 04) needs. Its #160 writer (natural-key dedupe, restatements by `supersedes`, no zeros) registers as a sink, and #144's single scheduler drives it. No change to `worker/index.js` or `wrangler.jsonc` is needed for that.
 
 ### Market sources (#162 on #144)

@@ -691,8 +691,15 @@ check("deploy.yml: the candidate job runs before production with no token and no
   !/secrets\./.test(candidate) && !/environment:/.test(candidate) && /commits\/main/.test(candidate) && /release-schema-gate\.mjs/.test(candidate));
 check("deploy.yml: a superseded candidate never enters the production environment",
   /needs\.candidate\.outputs\.superseded == ''/.test(upload.split("\n").find((l) => /^\s+if:/.test(l)) || ""));
-check("deploy.yml: the schema gate reads the owner's attestation variable, never a database credential",
-  /READY_THROUGH: \$\{\{ vars\.D1_SCHEMA_READY_THROUGH \}\}/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
+check("deploy.yml: the schema gate reads the reviewed evidence manifest with --require, never a database credential (#550)",
+  /release-schema-gate\.mjs --manifest release\/d1-evidence\.json --require/.test(candidate) && !/D1_SCHEMA_READY_THROUGH/.test(candidate) && !/d1 (execute|migrations)/.test(wf));
+check("deploy.yml: the maximum evidence age is the owner's 7 days unless a variable overrides it (#550, owner 2026-12-24)",
+  (wf.match(/D1_EVIDENCE_MAX_AGE_HOURS: \$\{\{ vars\.D1_EVIDENCE_MAX_AGE_HOURS \|\| '168' \}\}/g) || []).length === 2);
+check("deploy.yml: upload re-checks the same evidence after approval, before anything is uploaded (#550)",
+  /--expect-sha256 "\$EXPECT"/.test(upload) && /EXPECT: \$\{\{ needs\.candidate\.outputs\.evidence_sha256 \}\}/.test(upload)
+  && upload.indexOf("--expect-sha256") < upload.indexOf("release-record.mjs upload"));
+check("deploy.yml: the release record carries the evidence hash and capture time (#550)",
+  /--schema-evidence "\$RUNNER_TEMP\/schema-evidence\.json"/.test(wf) && /evidence_taken_at/.test(wf));
 check("deploy.yml: upload downloads the candidate by immutable artifact id, failing on a digest mismatch",
   /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/.test(upload) && /digest-mismatch: error/.test(upload) && /artifact_id: \$\{\{ steps\.candidate-artifact\.outputs\.artifact-id \}\}/.test(build));
 check("deploy.yml: only the browser INSTALL is retried, never the browser check",

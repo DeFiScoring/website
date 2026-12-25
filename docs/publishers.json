@@ -42,7 +42,7 @@
       },
       "retirement_gate": "Not retired. Only its static half (the Worker's `assets` binding and Jekyll `build.command`) is retired, at docs/pages-migration.md step R2, after the Cloudflare Pages cutover and a rehearsed failback",
       "rollback_owner": "repository owner (Cloudflare dashboard Deployments, or `wrangler rollback <version-id>`; docs/release-publisher.md §6)",
-      "owner_action": "Move CLOUDFLARE_API_TOKEN into the `production` environment, restrict it to main, protect main (#78); set D1_SCHEMA_READY_THROUGH after migrating (#126)",
+      "owner_action": "Move CLOUDFLARE_API_TOKEN into the `production` environment, restrict it to main, protect main (#78); commit release/d1-evidence.json through a reviewed pull request after migrating (#550)",
       "issues": [548, 78, 126, 132]
     },
     {

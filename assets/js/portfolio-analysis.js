@@ -374,6 +374,41 @@
     }).join("") + "</ul><p>" + create + ' <a href="/research/alerts/rule/">All your threshold alerts</a></p>';
   }
 
+  // A saved view pinned to one stored run (#233). Only that run is read: when
+  // it cannot be, the page says so and offers current data as a link.
+  async function pinnedRun() {
+    var current = new URLSearchParams(q), run = q.get("run");
+    ["run", "view", "as_of"].forEach(function (k) { current.delete(k); });
+    var href = "/research/portfolio/?" + current.toString();
+    S.render(body, "loading", { title: "Portfolio analysis", view: view });
+    var r = /^lkt_[0-9a-f]{32}$/.test(run) ? await get("/api/v1/portfolios/" + encodeURIComponent(id) + "/concentration?by=underlying&run=" + run) : { ok: false, status: 400, body: {} };
+    body.removeAttribute("aria-busy");
+    if (r.status === 401) {
+      body.innerHTML = A.html(r, { feature: "Portfolio analysis" });
+      say("Sign in to see your portfolio.");
+      return;
+    }
+    var d = r.body.data || {};
+    if (!r.ok || !d.run || d.lookthrough_id !== run || !Array.isArray(d.rows)) {
+      var gone = r.status === 404 && d.error && d.error.field === "run";
+      body.innerHTML = S.block("unavailable", {
+        title: "Pinned portfolio run unavailable",
+        missing: gone ? "This run is no longer stored for this portfolio. No other run is shown in its place." : "This screen cannot load the saved run.",
+        action: { label: "Open current portfolio analysis", href: href }
+      });
+      say("Pinned portfolio run unavailable.");
+      return;
+    }
+    var a = { concentration: { underlying: d }, inputs: { as_of: d.run.as_of, base_currency: d.run.currency }, provenance: {} };
+    body.innerHTML = '<div class="pf-historical" data-pinned-run="' + esc(run) + '"><strong>Pinned view.</strong> This is one stored run, dated ' + esc(day(d.run.as_of)) +
+      ". Its figures do not change, and they are not today's. " + '<a href="' + esc(href) + '">See current data</a></div>' +
+      (q.get("scenario") ? '<p data-scenario-not-run>The scenario saved with this view is not run on a pinned run.</p>' : "") +
+      concentration(a, labelsOf(a));
+    view.dataset.run = run;
+    view.dataset.asOf = String(d.run.as_of).slice(0, 10);
+    say("Pinned portfolio run of " + day(d.run.as_of) + " loaded.");
+  }
+
   async function load() {
     if (!id) {
       body.removeAttribute("aria-busy");
@@ -381,20 +416,7 @@
       say("No portfolio chosen.");
       return;
     }
-    if (q.has("run")) {
-      var current = new URLSearchParams(q);
-      current.delete("run");
-      current.delete("view");
-      current.delete("as_of");
-      body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("unavailable", {
-        title: "Pinned portfolio run unavailable",
-        missing: "This screen cannot load the saved run.",
-        action: { label: "Open current portfolio analysis", href: "/research/portfolio/?" + current.toString() }
-      });
-      say("Pinned portfolio run unavailable.");
-      return;
-    }
+    if (q.has("run")) return pinnedRun();
     S.render(body, "loading", { title: "Portfolio analysis", view: view });
     var pass = new URLSearchParams();
     ["scenario", "asset_id", "discount", "as_of", "depth"].forEach(function (k) { if (q.get(k)) pass.set(k, q.get(k)); });
@@ -437,4 +459,5 @@
     rules();
   }
   load();
+  if (id && root.DefiViewsMenu) root.DefiViewsMenu.mount(view, { kind: "portfolio", slot: doc.getElementById("vw-slot") });
 })(typeof window !== "undefined" ? window : globalThis);
