@@ -25,6 +25,7 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { containsCredential } from './evidence.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
 import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
+import { governanceCutover } from './model-monitoring.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -314,6 +315,11 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
       "SELECT version_id FROM model_versions WHERE family_id = ? AND class_label = ? AND state = 'active' AND version_id <> ?",
     ).bind(row.family_id, row.class_label, version_id).first();
     if (other) throw new RegistryError('active_exists', `${other.version_id} is active for ${row.family_id}/${row.class_label}; retire or roll it back first`);
+    // Once the governance cutover (#526) is recorded, promote() is the only way a rated model becomes active: it holds
+    // every activation rule and writes the changelog entry. A second path would have to repeat them, and would fall behind.
+    if (row.outside_gate !== 1 && await governanceCutover(db)) {
+      throw new RegistryError('change_control_required', `${version_id} ${edge}: after the governance cutover a version becomes active only through promote()`);
+    }
   }
   await db.batch([
     db.prepare('INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?,?,?,?,?,?)')

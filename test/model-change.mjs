@@ -316,6 +316,20 @@ const v4 = await newVersion("1.3.0", { ...PARAMS, hysteresis: 2 }, T(8));
 await reviewChange(db, { version_id: v4, previous_version_id: v1, fixtures: { positive: 1 }, decision: "rejected", reviewer_role: "model_reviewer", reason: "impact not justified", at: T(8) });
 check("a rejected change is retired and reads as rejected", (await candidateState(db, v4)) === "rejected");
 
+// #186: a shadow run applies each version's own exclusions, as publication does
+{
+  const v5 = await newVersion("1.3.5-exclusion", { ...PARAMS, hysteresis: 7 }, T(8));
+  await recordArtifact(db, v5, "exclusions", { items: [{ id: "routed_elsewhere", description: "Wrapped representations (synthetic).", reason_code: "subject_model_mismatch", match: { field: "form", equals: "wrapped" } }] },
+    { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(8) });
+  await reviewChange(db, { version_id: v5, previous_version_id: v1, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed", at: T(8) });
+  await transition(db, v5, "shadow", { actor_role: "model_owner", reason: "shadow", at: T(8) });
+  const facts = async (x) => ({ ...(await contextFor(x)), facts: { form: x.subject_id === SUBJECTS[0].subject_id ? "wrapped" : "native" } });
+  const imp = await runShadow(db, { version_id: v5, cycles: [asOf4], subjects: SUBJECTS, contextFor: facts, evaluators: EVAL, at: T(8, 1) });
+  check("#186: a subject only the candidate excludes is reported in the shadow run as withheld with the exclusion's reason code, and no other subject is",
+    imp.abstention_changes.length === 1 && imp.abstention_changes[0].subject_id === SUBJECTS[0].subject_id && imp.abstention_changes[0].to === "withheld" && imp.abstention_changes[0].reasons[0] === "subject_model_mismatch", imp.abstention_changes);
+  await transition(db, v5, "retired", { actor_role: "model_owner", reason: "fixture done", at: T(8, 2) });
+}
+
 // S05-081: an approval is bound to the revision it reviewed
 {
   const toCanary = async (vid, at) => {
@@ -541,7 +555,7 @@ async function rehearse(label, dir) {
   R.promotion_guardrail.rollback_actor = rbReason.actor_role;
 
   // Stale rollback row: v4 promoted (v1 retired), then a raw retired → active for v1 reusing the last rollback row.
-  const v4 = await nv("1.3.0", { ...PARAMS, hysteresis: 3 }, T(8));
+  const v4 = await nv("1.3.0", { ...PARAMS, hysteresis: 7 }, T(8));
   R.not_canary_cycle = await throwsCode(() => publishCanaryCycle(d, { version_id: v4, publish: base(T(7, 12)), at: T(8) }));
   await toCanary(v4, v1, T(8), { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, 0.4);
   await promote(d, { version_id: v4, changelog: { what: "Hysteresis 3.", why: "Rehearsal.", expected_effect: "Fewer flips." }, actor_role: "model_owner", at: T(9) });
