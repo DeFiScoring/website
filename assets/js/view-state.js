@@ -144,7 +144,7 @@
     // Review queue (#235): the keys match parseItemQuery. A work queue is not
     // a snapshot. Its page is not built, so a saved view has no link yet.
     review_queue: {
-      path: null, version: 1, pin: null, pinnable: false, screen: "not built (#235)",
+      path: null, version: 1, pin: null, pinnable: false, screen: "not built yet",
       keys: {
         type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
           "reconciliation_finding", "withheld_missing_fact", "model_card_review_due", "model_monitoring_breach"] },
