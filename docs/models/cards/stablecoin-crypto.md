@@ -18,6 +18,8 @@ How severe is the evidence that this token may fail to hold its stated reference
 - **redemption**: who may redeem (anyone, verified holders, institutions only) and any suspension overlapping the window (maximum severity). Carries its source and as-of.
 - **freeze_controls** (optional): whether an admin freeze capability exists and whether it was used in the window. Carries its source and as-of.
 
+- **Incomplete records:** an unknown freeze capability, unrecorded freeze events or a missing suspension history is `insufficient`; none of them reads as "none". So is an event or suspension without a time, a collateral row without a readable ratio, and a missing oracle list. A price point that cannot be read counts for no venue and lowers confidence.
+
 ## Required and optional inputs
 Required: peg_stress, collateral, redemption. Optional: freeze_controls, oracle_dependence. If a required dimension is insufficient, stale or conflicting, the overall rating is withheld with that reason, while assessed dimensions can still be shown (`partially_assessed`). Optional dimensions only enrich the view.
 
@@ -62,3 +64,4 @@ Implementation check, not validation: `reserveEvidence`, `collateralFeature` and
 - 2026-12-18 (documentation only, version unchanged): `pegFeatures` added to the calculation oracle. Three registered divergences on #189: gap time credited to the wrong episode, venue spread compared in binary floats, timestamps grouped by spelling (DFS-20261218-S13).
 - 2026-12-18 (0.1.0-draft, behaviour fix, DFS-20261218-S13, #189): `pegFeatures` puts each coverage gap in the episode that is open once the observation before it is read, so a gap after a depeg's first observation counts toward that episode and a gap after recovery does not. The venue spread is rounded to 10 dp before the limit check, as deviation already is. Observations are grouped by instant, not by timestamp spelling. Thresholds stay null; no output was published.
 - 2026-12-23 (0.1.0-draft, additive fields, #189): peg results state their window; reserve evidence shows period, scope and what is missing; oracle dependencies are shown with source and as-of. No severity changes. Thresholds stay null; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix, #189): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.

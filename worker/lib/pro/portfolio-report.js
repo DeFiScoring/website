@@ -20,6 +20,7 @@
 import { hashOf, opaqueRef } from "../pi-hash.js";
 import { lookThroughClaims } from "../../../assets/js/pro/exposure.js";
 import { snapshotAt } from "../portfolio-membership.js";
+import { scopedLabel } from "../../../assets/js/pro/revision.js";
 
 export const BRIDGE_VERSION = "portfolio-report/1";
 
@@ -85,7 +86,7 @@ export function reportInputFromPortfolio(args) {
   // Accounts: opaque ref plus the owner's alias, in a stable order.
   const sorted = [...members].sort();
   const aliases = args.aliases || {};
-  const acct = new Map(sorted.map((a, i) => [a, { ref: ref("acct", a), label: aliases[a] || `Account ${i + 1}` }]));
+  const acct = new Map(sorted.map((a, i) => [a, { ref: ref("acct", a), label: scopedLabel(aliases[a], `Account ${i + 1}`) }]));
 
   // Evidence: one record per sealed partition that was read.
   const evidence = [];
@@ -173,13 +174,28 @@ export function reportInputFromPortfolio(args) {
     missing_partitions: view.missing.map((m) => ({ kind: m.kind, ref: m.kind === "wallet" ? (acct.get(m.key)?.ref || ref("acct", m.key)) : ref(m.kind, m.key), reason: m.reason })),
   };
 
+  const walletReads = new Map(view.partitions.filter((p) => p.kind === "wallet").map((p) => [p.key, p]));
+  const anyPositions = new Set(positions.map((p) => p.account_id));
+  const nonExcluded = new Set(positions.filter((p) => p.status !== "excluded").map((p) => p.account_id));
+  const assessed = new Set(positions.filter((p) => p.status === "assessed").map((p) => p.account_id));
+  const scope = sorted.map((id) => {
+    const read = walletReads.get(id);
+    const account = acct.get(id);
+    const explicitlyExcluded = anyPositions.has(account.ref) && !nonExcluded.has(account.ref);
+    const unsupported = read?.reason === "unsupported_chain" && !assessed.has(account.ref);
+    return { ...account, state: (explicitlyExcluded || unsupported) ? "excluded" : !read || read.state === "unread" ? "unread" : "included" };
+  });
+
   let flows;
   if (args.flows) {
     const r = args.flows.result;
+    const members = new Set(scope.filter((a) => a.state !== "excluded").map((a) => a.ref));
+    if (r.economic.some((tx) => tx.accounts && [tx.accounts.gave, tx.accounts.received].some((a) => a !== null && !members.has(a)))) return refuse("flow_account_outside_scope");
     flows = {
       manifest_hash: r.manifest_hash, branch: r.branch ? ref("branch", r.branch) : null,
       economic: r.economic.map((e) => ({ id: ref("tx", e.route_id), kind: e.kind, gave: { asset: e.gave.asset_id, amount: e.gave.amount },
         received: { asset: e.received.asset_id, amount: e.received.amount }, hops: e.hops, pool_leg_inputs_total: e.pool_leg_inputs_total,
+        ...(e.accounts ? { accounts: { gave: e.accounts.gave, received: e.accounts.received } } : {}),
         // Same opaque form as the movement refs below, so each link resolves against the manifest (#852).
         evidence: (e.evidence || []).map((x) => ref("mv", x)) })),
       costs: (r.costs || []).map((c) => ({ ref: ref("mv", c.ref), kind: c.kind, asset: c.asset_id, amount: c.amount })),
@@ -205,6 +221,7 @@ export function reportInputFromPortfolio(args) {
     scenarios: args.scenarios || [],
     notes: args.notes || [],
     sources,
+    wallet_scope: scope,
     ...(flows ? { flows } : {}),
   };
   return { ok: true, input, accounts: [...acct.values()], duplicates, lookthrough };

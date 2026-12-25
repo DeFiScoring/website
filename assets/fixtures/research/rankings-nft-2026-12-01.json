@@ -5,19 +5,26 @@
   "as_of": "2026-12-01T00:00:00Z",
   "demo": true,
   "universe_count": 4,
-  "universe_note": "All 4 NFT collections in the demo catalogue, by floor-price capitalization",
+  "universe_note": "All 4 NFT collections in the demo catalogue, by indicative value (floor price \u00d7 eligible supply)",
   "catalogue_count": 4,
-  "tie_policy": "Ranks are distinct; equal capitalization is ordered by asset ID, ascending (1, 2, 3, 4).",
+  "tie_policy": "Ranks are distinct; equal value is ordered by asset ID, ascending (1, 2, 3, 4).",
   "tie_policy_url": "/methodology/#ranking",
   "coverage": {
    "entities_rated": 3,
    "entities_total": 4,
-   "cap_weighted": "0.454",
-   "note": "Rated share of the universe by count and by capitalization, as published with the snapshot"
+   "cap_weighted": "0.452",
+   "note": "Rated share of the universe by count and by indicative value, as published with the snapshot"
   },
   "model_version": "asset-2026.12-demo",
   "freshness_budget_hours": 24,
-  "corrections": []
+  "corrections": [],
+  "measure": {
+   "key": "indicative_value",
+   "label": "Indicative value (USD)",
+   "short": "Indicative value",
+   "noun": "indicative value",
+   "note": "Indicative (floor \u00d7 eligible supply), not market cap"
+  }
  },
  "rows": [
   {
@@ -26,6 +33,9 @@
    "symbol": "GLYPH",
    "classes": [
     "nft"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "184000000",
    "cap_as_of": "2026-11-28T00:00:00Z",
@@ -54,6 +64,9 @@
    "classes": [
     "nft"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "92000000",
    "cap_as_of": "2026-12-01T00:00:00Z",
    "rank": 2,
@@ -81,6 +94,9 @@
    "classes": [
     "nft"
    ],
+   "chains": [
+    "eip155:990001"
+   ],
    "cap_usd": "41000000",
    "cap_as_of": "2026-12-01T00:00:00Z",
    "rank": 3,
@@ -107,6 +123,9 @@
    "symbol": "QWD",
    "classes": [
     "nft"
+   ],
+   "chains": [
+    "eip155:990001"
    ],
    "cap_usd": "18500000",
    "cap_as_of": "2026-12-01T00:00:00Z",
