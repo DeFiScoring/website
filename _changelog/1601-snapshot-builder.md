@@ -1,4 +1,4 @@
-## Unreleased — rank snapshot builder job and an immutable copy of each published snapshot (#165)
+## Unreleased — rank snapshot builder job and an immutable copy of each published snapshot (#1601, #165)
 
 `main` could build, check and publish a rank snapshot, but no job did it, and a published snapshot existed only in the database. Nothing is published by this change: the job is off, its declaration is empty and no cron line starts it.
 
