@@ -171,13 +171,13 @@ Every value is read locally. A value that is not a plain version string is `null
 
 ## Workflow
 
-Coverage runs in its own workflow, `.github/workflows/intel-coverage.yml` ("CI intelligence coverage / Coverage records (not required)"), on every pull request and every push to `main`. It runs `npm test` with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1` and uploads the records as `ci-intel-coverage-<attempt>`, kept 14 days.
+Coverage runs in its own workflow, `.github/workflows/intel-coverage.yml` ("CI intelligence coverage / Coverage records (not required)"), on every push to `main`. It does not run on pull requests (owner decision, 2026-12-24): there it repeated the whole suite and took about a fifth of the runner time. It runs `npm test` with `CI_INTEL_JSONL` and `CI_INTEL_COVERAGE=1` and uploads the records as `ci-intel-coverage-<attempt>`, kept 14 days.
 
 The owner chose this over turning coverage on in the gating job:
 - **`tests.yml` is unchanged.** The "Worker integration suite" keeps its timings and its `timeout_s` margins.
 - **It cannot be part of `tests.yml`.** `test/workflow-guards.mjs` requires "Tests result" to need every job of that workflow, so a non-required job must live elsewhere.
 - **It gates nothing.** `.github/ci-verdict.json` lists the workflow under `uncovered`, with its reason, so the CI verdict does not read it. A red run, for example a suite timing out under coverage, blocks no merge.
-- **No secrets, read-only.** On fork pull requests the records are untrusted input for the collector (INT-011).
+- **No secrets, read-only.** The collector (INT-011) still treats the records as untrusted input.
 
 ## Measured on this repository
 

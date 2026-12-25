@@ -128,6 +128,7 @@ import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } fro
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
 import { handleAdminBackfill } from "./handlers/admin/backfill.js";
+import { handleAdminGovernance } from "./handlers/admin/governance.js";
 import { handleAdminConsoleRead } from "./handlers/admin/console-read.js";
 import { handleV1 } from "./handlers/v1/index.js";
 import { handleReportsV2 } from "./handlers/reports-v2.js";
@@ -474,11 +475,11 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname === "/health") {
       return json({
         ok: true,
-        // The commit this worker was deployed from (deploy.yml passes it as
-        // --var RELEASE_SHA). Liveness alone cannot tell a fresh release from
-        // the previous one still answering; scripts/smoke.mjs compares this.
-        // null on a deploy that did not set it.
+        // The commit this worker was deployed from (deploy.yml's RELEASE_SHA)
+        // and its Cloudflare version id (#585): liveness alone cannot tell a
+        // fresh release from the previous one. null where the deploy set none.
         release: env.RELEASE_SHA || null,
+        version: env.CF_VERSION_METADATA?.id || null,
         bindings: {
           AI: !!env.AI,
           PROFILE_CACHE: !!env.PROFILE_CACHE,
@@ -950,6 +951,11 @@ async function dispatch(request, env, peekedAddr) {
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/challenge") return handleAdminStepUpChallenge(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/verify") return handleAdminStepUpVerify(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/cancel") return handleAdminStepUpCancel(request, env);
+    // Staff roles, owner ceremony and recovery (#239, #240, #243): off by default.
+    if (url.pathname.startsWith("/api/admin/roles") || url.pathname.startsWith("/api/admin/owner/")) {
+      const res = await handleAdminGovernance(request, env, url, { rateLimit: (r) => rateLimit(r, env, "/api/admin/governance", 30, 60) });
+      if (res) return res;
+    }
     if (url.pathname === "/api/admin/users" && request.method === "GET") {
       return handleAdminUsersList(request, env, url);
     }
