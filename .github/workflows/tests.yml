@@ -50,14 +50,19 @@ permissions:
 
 concurrency:
   # A deploy's browser run has its own group: a newer push to main must not
-  # cancel a deploy that has started.
-  group: ${{ inputs.scope == 'site' && format('tests-site-{0}', github.run_id) || format('tests-{0}', github.ref) }}
+  # cancel a deploy that has started. So has each pull request run: its jobs
+  # below are cancelled one by one, so that "Tests result", which runs always(),
+  # cannot hold up the next run while it waits for a runner (#571).
+  group: ${{ inputs.scope == 'site' && format('tests-site-{0}', github.run_id) || github.event_name == 'push' && format('tests-{0}', github.ref) || format('tests-run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
   worker-tests:
     name: Worker integration suite
     if: inputs.scope != 'site'
+    concurrency:
+      group: worker-tests-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     # Suites finish inside this window; the extra minutes are the checkout
     # cleanup after the last suite. A 10-minute cap cancelled a green run.
@@ -248,6 +253,9 @@ jobs:
   # browser tests then reuse that _site/ (test/lib/site-dir.cjs).
   site-build:
     name: Site build, deploy dry-run and browser checks
+    concurrency:
+      group: ${{ inputs.scope == 'site' && format('site-build-{0}', github.run_id) || format('site-build-{0}', github.ref) }}
+      cancel-in-progress: true
     # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
     # fails if the two differ.
     runs-on: ubuntu-24.04
