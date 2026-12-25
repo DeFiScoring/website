@@ -4,9 +4,8 @@
 //   Otherwise dist/: `npm run build` (scripts/build-site.mjs, the Node build).
 //   If dist/ has not been built, _site/: the Worker's assets directory, which
 //   wrangler's build.command fills. On CI the site job builds _site/ through
-//   `wrangler deploy --dry-run`; once the Jekyll retirement patch is applied
-//   (docs/handoffs/2026-12-15/S02R-jekyll-retirement.patch) that is the Node
-//   build's worker target too, so both defaults are the same Node output.
+//   `wrangler deploy --dry-run`, with the Node build's worker target, so both
+//   defaults are the same Node output (Jekyll was retired in #79).
 "use strict";
 
 const fs = require("node:fs");

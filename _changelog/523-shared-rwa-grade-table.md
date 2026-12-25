@@ -16,3 +16,5 @@
   formula (`defi-onchain.js`) shown under the wallet band names; it is
   removed. The scan now also finds linear score-scale remaps and inline
   weighted composites, so such a formula cannot come back unlisted.
+- The portfolio alignment labels and sentences read one table. No label or
+  sentence changes for any value.

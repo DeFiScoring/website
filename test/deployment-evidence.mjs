@@ -192,6 +192,19 @@ check("signer independence: reviewed statement with reviewer and date; computed 
   check("limitation statement says a result does not show a protocol is safe", /does not show that a protocol is safe/.test(LIMITATION_STATEMENT));
 }
 
+// ── one source, one time, two answers; abbreviated commits ──────────────────
+{
+  const as_of = "2026-12-01T00:00:00Z";
+  const a = obs(), b = obs({ value: 0 }), later = obs({ value: 60, observed_at: "2026-11-10T00:00:00Z", recorded_at: "2026-11-11T00:00:00Z" });
+  const both = [controlState([a, b], { as_of }), controlState([b, a], { as_of })];
+  check("a source that gives two values for the same time is conflicting, in either order", both.every((s) => s.state === "conflicting" && s.reason === "source_disagrees_with_itself"), both);
+  check("the same reading recorded twice is one reading", controlState([a, { ...a }], { as_of }).state === "value");
+  check("a later reading from that source settles it", [[a, b, later], [later, b, a], [a, later, b]].every((l) => controlState(l, { as_of }).value === 60));
+  const dep = deployment({ implementation_commit: "1a2b3c4d5e6f7a8b" });
+  check("an abbreviated audited commit is the same commit, also after a dated implementation change", correspondence(audit(), dep).state === "matches", correspondence(audit(), dep));
+  check("fewer than seven characters never match", correspondence(audit({ audited_commit: "1a2b3c" }), dep).state === "changed-since");
+}
+
 // ── audit count is never safety evidence ───────────────────────────────────
 const AUDIT_COUNT_RE = /audit(s)?_?(count|total|number|num)|num_?audits|n_?audits|audits_claimed|audit_?score|auditcount/i;
 function keysDeep(v, out = []) {

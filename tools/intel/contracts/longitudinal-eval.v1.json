@@ -48,6 +48,8 @@
     "interval": "Wilson score, z = 1.959964 (same as INT-064)",
     "test": "exact two-sided sign test on fixed vs broken tasks",
     "verdict_split": "heldout",
+    "naive_comparability": "equivalent cohorts and identical scored task membership",
+    "series_order": "UTC instant, then run ID and digest",
     "kinds": {
       "improvement": "subject versions differ",
       "drift": "same subject version re-run"
@@ -70,6 +72,7 @@
     "cohort_malformed",
     "cohort_digest_mismatch",
     "cohort_duplicate_task",
+    "cohort_duplicate_content",
     "run_malformed",
     "run_digest_mismatch",
     "run_cohort_mismatch",
@@ -79,7 +82,9 @@
     "run_incomplete",
     "evaluator_not_independent",
     "version_not_bumped",
-    "subject_kind_mismatch"
+    "subject_kind_mismatch",
+    "same_run",
+    "run_order"
   ],
   "reproduce_codes": [
     "report_malformed",

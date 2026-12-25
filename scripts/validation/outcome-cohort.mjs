@@ -238,6 +238,12 @@ export function descriptiveBounds(balance) {
   return { low: balance.event / n, high: (balance.event + balance.unknown) / n, n };
 }
 
+/** When the earliest eligible episode opened. Rows carry the horizon end, so the opening is that less the horizon. */
+function firstOpening(plan, ledger) {
+  const opened = ledger.rows.filter((r) => r.eligible).map((r) => ms(r.horizon_end) - plan.horizon_days * DAY);
+  return opened.length ? new Date(Math.min(...opened)).toISOString() : plan.data_end;
+}
+
 /**
  * The published cohort report. Below the registered support rule it returns
  * descriptive bounds and a blocked calibration decision, never a rate.
@@ -266,16 +272,19 @@ export function cohortReport(plan, ledger, adjudication, { sealed = null } = {})
     .map(([id, label]) => ({ id, final: label, ledger: rowById.get(id)?.eligible ? rowById.get(id).outcome : 'not_eligible' }))
     .sort((x, y) => (x.id < y.id ? -1 : 1));
   const supported = indep >= minEv && adjudication?.status === 'adjudicated' && unreconciled.length === 0 && !plan_changed && adjudicated_early.length === 0 && !!sealed;
-  const cell = calibrationCell({ events: indep, subjects_at_risk: ledger.balance.event + ledger.balance.non_event, horizon: `P${plan.horizon_days}D`, min_events: minEv });
+  const cell = calibrationCell({ events: indep, subjects_at_risk: ledger.balance.event + ledger.balance.non_event, horizon: `P${plan.horizon_days}D`, min_events: minEv,
+    data_range: { start: firstOpening(plan, ledger), end: plan.data_end } });
   // `eligible_for_review` opens a review; it does not publish a rate. The
   // probability stays withheld until that review is approved (#899 review).
-  const reviewCell = { status: cell.status, horizon: cell.horizon, counts: cell.counts, probability: null, probability_withheld: 'pending_calibration_review' };
+  const reviewCell = { status: cell.status, horizon: cell.horizon, data_range: cell.data_range, counts: cell.counts, probability: null, probability_withheld: 'pending_calibration_review' };
   // Observed-only means no synthetic and no unresolved rows (#899 review).
   const empirical = observedOnly.eligible > 0 && byClass.synthetic.eligible === 0 && byClass.unresolved.eligible === 0;
   return {
     contract: COHORT_CONTRACT_VERSION,
     outcomes_version: OUTCOMES_VERSION,
     study_id: plan.study_id,
+    // Every figure below, the descriptive bounds included, covers this range and horizon.
+    horizon: cell.horizon, data_range: cell.data_range,
     plan_hash: contentHash(plan),
     sealed_plan_hash: sealed?.plan_hash ?? null,
     registration: { sealed: !!sealed, plan_changed, adjudicated_before_registration: adjudicated_early },

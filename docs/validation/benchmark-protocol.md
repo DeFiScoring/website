@@ -1,4 +1,4 @@
-# Peer-product comparison protocol (`benchmark-protocol/1-draft`, #253)
+# Peer-product comparison protocol (`benchmark-protocol/2-draft`, #253)
 
 Status: **draft protocol; no collection has taken place.** Nothing in this repository is a finding about any real product.
 Implementation: `validation/lib/benchmark.js`. Rehearsal: `test/validation-benchmark.mjs` on `validation/fixtures/benchmark/` (synthetic products only).
@@ -22,6 +22,7 @@ Order of work:
 - **Selection:** peers are chosen by written criteria, recorded with the date. Candidates come from the roadmap's research anchors, but their contents are not asserted.
 - **Terms review:** before any collection, each product's terms are read and recorded as `{recorded_at, permitted: [criteria]}`.
 - **Permitted methods:** signed-out pages, published methodology, and public APIs within their stated terms. No scraping where terms forbid it, no credential sharing, no automated load beyond the terms, and no paid access unless the owner decides to buy it (an owner decision outside this plan).
+- **Terms read too late:** the review must be dated before the collection. A review on the same day needs a time. Otherwise every cell is **not assessed** (`terms_review_not_before_collection`).
 - **No terms review on record:** every cell for that product is **not assessed** (`no_terms_review`).
 - **Criterion not permitted by the terms:** that cell is **not assessed** (`terms_do_not_permit`).
 - **This product:** assessed under the same protocol, by a reviewer who did not build the feature where possible. Own-product evidence comes from #252.
@@ -39,13 +40,15 @@ Order of work:
 
 **Rules fixed before collection:** `horizon_hours` and `min_events`. `min_events` is **pending baseline measurement**; while it is null, no precision is reported. The rules are part of the hashed table, so changing one changes `table_hash`.
 
+**Nothing to measure:** an empty sample or no warnings is `insufficient_data`. An observation dated after the collection counts as undated.
+
 **Cell states:** `assessed` (value plus `evidence_ref`), `not_assessed` (terms or access), `not_applicable`, `insufficient_data`, `disputed`.
 
 ## 4. Repeatability
 
 - **Evidence:** dated evidence captures are retained privately, where terms allow. Every assessed cell cites its `evidence_ref`.
 - **Collection record:** a step list or script per product and criterion.
-- **Two raters:** two independent raters complete the rubric items for criteria 2 and 4. Agreement is reported. Each disagreement is kept and resolved by the recorded rule: the **most conservative** label, pending a third review.
+- **Two raters:** two independent raters complete the rubric items for criteria 2 and 4. Agreement is reported. Each disagreement is kept and resolved by the recorded rule: the **most conservative** label, pending a third review. In the table the cell is `disputed`, with no value, until a third person has labelled every disputed item (`rater_reviews`).
 - **Reproducibility:** re-running the scorer on the same frozen cohort and retained evidence reproduces `table_hash` byte-for-byte.
 - **Re-run:** a scheduled re-run uses a new collection date and a new table. Earlier tables are kept.
 
@@ -56,12 +59,14 @@ A comparison is publishable only if all of the following hold. Otherwise it stay
 - the cohort hash and date are shown;
 - limitations are stated;
 - every cell is shown, including not-assessed and unfavourable ones;
-- a terms review is on record for every product;
-- legal/terms review and the designated owner's approval are recorded.
+- a terms review is on record for every product, dated before its collection;
+- two raters labelled criteria 2 and 4;
+- the text passes `publishedTextProblems`: it names the cohort date and manifest hash, repeats each limitation, and has no superiority claim and no guarantee;
+- legal/terms review and the designated owner's approval are recorded. The approval names the `table_hash` it covers and is dated after the collection.
 
 Published text names the cohort date and limitations, contains no superiority claim beyond the measured cells, and contains no guarantee. Out of scope: marketing copy, any ranking of products, and any statement beyond what was observed on the collection date.
 
-**Site-copy guard:** `lintComparativeClaims` flags comparative statements about other products ("more accurate than other …", "unlike competitors", "the only risk platform …"). A flagged statement must carry a comparison-record link, written `[comparison: cmp_<id>]` or `data-comparison-record="cmp_<id>"`. The rehearsal test runs the lint over every published `.html`/`.md` page; current copy has no such claim.
+**Site-copy guard:** `lintComparativeClaims` flags comparative statements about other products ("more accurate than other …", "unlike competitors", "the only risk platform …"). A flagged statement must carry a comparison-record link, written `[comparison: cmp_<id>]` or `data-comparison-record="cmp_<id>"`. The id must be a complete entry in `docs/validation/comparison-records.json`, which is empty until the first approved publication. The rehearsal test runs the lint over every published `.html`/`.md` page; current copy has no such claim.
 
 ## 6. Rehearsal (synthetic)
 

@@ -145,6 +145,35 @@ const A = "ast_a1", B = "ast_b1", C = "ast_c1";
     risky.length > 0 && risky.every((x) => /\b(no|not|none|nothing|never|before any)\b/i.test(x)), risky.filter((x) => !/\b(no|not|none|nothing|never|before any)\b/i.test(x)));
 }
 
+/* ---------- arrival order, and a separate reference ---------- */
+{
+  const S = "ast_s", M = "ast_m", V = "ast_v", Z = "ast_z";
+  const edge = (from, to, kind, amount) => ({ from, to, kind, state: "current", exposure: { amount } });
+  const late = { edges: [edge(V, S, "wraps", "10"), edge(M, S, "bridged_from", "5"), edge(V, M, "receipt_of", "1000"), edge(Z, V, "collateralised_by", "7")] };
+  const rules = { wraps: rule("0.9", "0", 8), bridged_from: rule("1", "0", 0), receipt_of: rule("0.5", "0", 0), collateralised_by: rule("1", "0", 0) };
+  const at = (node, max_steps) => propagate(late, { node: S, stress: "1" }, rules, { max_steps, depth_evidence: { [V]: { value: "100" } } }).result;
+  const r = at(S, 20), of = (x, n) => x.subjects.find((s) => s.node === n);
+  check("a stronger arrival still under way does not hide an earlier one: V at step 2, its dependent at step 3; the higher stress 0.9 still arrives",
+    eq([V, Z].map((n) => [of(r, n).step, of(r, n).stress_level]), [[2, "0.9"], [3, "0.9"]]), r.subjects);
+  check("with the run stopped at step 5 the dependent is still reached, at the stress that arrived by then",
+    eq([V, Z].map((n) => of(at(S, 5), n)?.stress_level), ["0.5", "0.5"]), at(S, 5).subjects);
+  const f = r.vector.liquidity_shortfall.by_node[0];
+  check("forced exit stresses each link's own amount: max(10 × 0.9, 1000 × 0.5) = 500, not 1000 × 0.9 = 900", f.forced_exit === "500" && f.shortfall === "400", f);
+
+  // scripts/oracle/propagation_oracle.py lists every path instead of keeping a queue. Frozen.
+  const { cases } = JSON.parse(readFileSync(new URL("./fixtures/stress-propagation-oracle.json", import.meta.url), "utf8"));
+  const off = cases.filter((c) => {
+    const names = Object.keys(c.expected);
+    const g = { edges: c.edges.map((e) => ({ ...e, state: "current", exposure: e.exposure == null ? null : { amount: e.exposure } })) };
+    const got = propagate(g, { node: "n0", stress: c.stress }, c.rules, { max_steps: c.max_steps, max_depth: 50, min_increment: "0.000001",
+      depth_evidence: Object.fromEntries(names.map((n) => [n, { value: "0" }])) }).result;
+    const exits = Object.fromEntries(got.vector.liquidity_shortfall.by_node.map((x) => [x.node, x.forced_exit]));
+    return !eq(got.subjects.map((s) => [s.node, s.stress_level, s.step, s.depth === 1, s.value, exits[s.node] ?? null]),
+      names.map((n) => { const e = c.expected[n]; return [n, e.stress, e.step, e.direct, e.value, e.forced_exit]; }));
+  });
+  check(`stress, first step, direct or indirect, value and forced exit agree exactly with the path-listing reference on ${cases.length} graphs`, cases.length === 80 && !off.length, off[0]);
+}
+
 /* ---------- entry conditions ---------- */
 {
   const ec = entryConditions({ view: CHAIN, cohort_ids: [W, VAULT], replay_episodes: null, protocol_gate_passed: null, calibration_met: null });

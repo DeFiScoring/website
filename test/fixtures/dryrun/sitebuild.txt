@@ -1,6 +1,18 @@
 
- ⛅️ wrangler 4.173.1
-────────────────────
+ ⛅️ wrangler 4.176.0 (update available 4.177.0)
+───────────────────────────────────────────────
+▲ [WARNING] USE `cf`, THE CLOUDFLARE CLI
+
+  `cf` 1.0 is now Cloudflare's recommended default CLI.
+  Use it alongside Wrangler for account and platform resource tasks, and find commands in plain language.
+  For Workers, `cf` offers typed configuration and reusable builds.
+
+  Global install (`npm install -g cf@latest`) or read-only migration preview (`npx cf migrate --dry-run`).
+  Each option requires explicit user approval before running or installing `cf` or changing the project.
+  Read the docs at https://developers.cloudflare.com/cf/
+  Set WRANGLER_HIDE_BANNER=true to hide the Wrangler banner.
+
+
 [custom build] Running: exit 3
 ✘ [ERROR] k [Error]: Process exited with non-zero status (3)
 
@@ -8,4 +20,3 @@
 
 
 ✘ [ERROR] Running custom build `exit 3` failed. There are likely more logs from your build command above.
-

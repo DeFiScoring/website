@@ -137,6 +137,16 @@ const outText = JSON.stringify([r1, r2, r3, r4, r5, r6]).split(r1.disclaimer).jo
 const spec = fs.readFileSync(new URL("../docs/models/classes/stablecoin/reserve-ladder.md", import.meta.url), "utf8").replace(/## Wording[\s\S]*?(?=\n## |$)/, "");
 check("no forecast, prediction, expected-loss or probability wording outside the disclaimer", !/forecast|predict|expected loss|probabilit|likelihood/i.test(outText + spec));
 
+{
+  // A claim waiting in the queue is not claimed a second time (#515).
+  const deep = assessLadder([disc([["t0_same_day", "50"], ["t1_week", "150"]])], OPTS);
+  const all = runRedemption({ subject: SUBJ, as_of: AS_OF, supply: "100", parameters: { demand_fraction: "1", horizon_periods: "3", haircuts: { t1_week: "0" } } }, deep);
+  check("run: when everyone asks at once and half is paid, only the other half is still due",
+    all.periods.map((p) => [p.new_demand, p.due, p.met, p.unmet].join()).join(" ") === "100,100,50,50 0,50,50,0 0,0,0,0", all.periods);
+  const gated = runRedemption({ subject: SUBJ, as_of: AS_OF, supply: "100", parameters: { demand_fraction: "0.3", horizon_periods: "12", gate_from_period: 1 } }, deep);
+  check("run: behind a gate the queue grows to the whole supply and stops there", gated.periods.at(-1).unmet === "100" && gated.periods.at(-1).new_demand === "0", gated.periods.map((p) => p.unmet));
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
 if (failed.length) process.exit(1);

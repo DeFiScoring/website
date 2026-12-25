@@ -3,6 +3,7 @@
   "taken_at": "2026-12-14",
   "files": {
     "account-login.js": 1,
+    "admin-console-read.js": 1,
     "admin-nodes.js": 1,
     "admin.js": 1,
     "ai-auditor.js": 1,
@@ -52,6 +53,7 @@
   },
   "reasons": {
     "account-login.js": "credentialed",
+    "admin-console-read.js": "credentialed",
     "admin-nodes.js": "credentialed",
     "admin.js": "credentialed",
     "ai-auditor.js": "mutating",
@@ -68,7 +70,7 @@
     "data-aggregation.js": "external_or_static",
     "defi-onchain.js": "legacy_unversioned",
     "gas-tracker.js": "legacy_unversioned",
-    "health-score.js": "mutating",
+    "health-score.js": "legacy_unversioned",
     "market-data-logger.js": "mutating",
     "onboarding.js": "credentialed",
     "portfolio-analysis.js": "credentialed",

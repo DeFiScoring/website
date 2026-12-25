@@ -177,36 +177,25 @@ export async function consumeQuota(env, userId, tier, quotaKey, amount = 1) {
   const now = Date.now();
   const windowMs = WINDOW_MS[windowFor(quotaKey)];
 
+  // Count and refuse in one statement: two requests that read before either
+  // writes would both pass. No row comes back when the limit would be passed.
   const row = await env.HEALTH_DB.prepare(
+    `INSERT INTO tier_quotas (user_id, quota_key, used, window_start, window_end)
+     SELECT ?1, ?2, ?3, ?4, ?5 WHERE ?3 <= ?6
+     ON CONFLICT(user_id, quota_key) DO UPDATE SET
+       used         = CASE WHEN tier_quotas.window_end <= ?4 THEN ?3 ELSE tier_quotas.used + ?3 END,
+       window_start = CASE WHEN tier_quotas.window_end <= ?4 THEN ?4 ELSE tier_quotas.window_start END,
+       window_end   = CASE WHEN tier_quotas.window_end <= ?4 THEN ?5 ELSE tier_quotas.window_end END
+     WHERE tier_quotas.window_end <= ?4 OR tier_quotas.used + ?3 <= ?6
+     RETURNING used, window_end`
+  ).bind(userId, quotaKey, amount, now, now + windowMs, limit).first();
+  if (row) return { ok: true, used: row.used, limit, retry_at: row.window_end };
+
+  const cur = await env.HEALTH_DB.prepare(
     "SELECT used, window_end FROM tier_quotas WHERE user_id = ? AND quota_key = ?"
   ).bind(userId, quotaKey).first();
-
-  let used = 0;
-  let windowEnd = now + windowMs;
-  if (row) {
-    if (row.window_end > now) {
-      used = row.used;
-      windowEnd = row.window_end;
-    } // else: window expired, reset
-  }
-
-  if (used + amount > limit) {
-    return { ok: false, used, limit, retry_at: windowEnd };
-  }
-
-  const newUsed = used + amount;
-  await env.HEALTH_DB.prepare(
-    `INSERT INTO tier_quotas (user_id, quota_key, used, window_start, window_end)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, quota_key) DO UPDATE SET
-       used = excluded.used,
-       window_start = CASE WHEN tier_quotas.window_end <= excluded.window_start
-                            THEN excluded.window_start ELSE tier_quotas.window_start END,
-       window_end   = CASE WHEN tier_quotas.window_end <= excluded.window_start
-                            THEN excluded.window_end ELSE tier_quotas.window_end END`
-  ).bind(userId, quotaKey, newUsed, now, windowEnd).run();
-
-  return { ok: true, used: newUsed, limit, retry_at: windowEnd };
+  const open = cur && cur.window_end > now;
+  return { ok: false, used: open ? cur.used : 0, limit, retry_at: open ? cur.window_end : now + windowMs };
 }
 
 export function tiersPublicCatalog() {

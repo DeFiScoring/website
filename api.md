@@ -833,7 +833,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/assets/{id}/evidence` | The evidence of one asset in one published risk snapshot. The synthetic registry below has no risk snapshot, so the example is the unknown-subject answer. |
 | `GET /api/v1/coverage` | Entity and cap-weighted coverage. Filter by `cohort` or `snapshot`, plus `chain`, `metric`, and `from`/`to` for a time range. `scope=crosswalk` gives instead, per provider and chain, how many registered deployments are mapped. |
 | `GET /api/v1/models` | Every registered model version: family, version, class, quantity, state, parameter hash, card and effective dates. |
-| `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. |
+| `GET /api/v1/models/{id}` | One version, with its parameters and state history. The id is `<family>@<version>`. A version that has never been active shows its parameter hash, and `params` is null with `params_withheld`. An asset severity model also lists the reasons a rating can be withheld for, in `abstention_contract`. |
 | `GET /api/v1/models/{id}/transitions` | The state history alone. Roles and reasons, no names. |
 | `GET /api/v1/models/changelog` | Promoted versions of one `family`, newest first. |
 | `GET /api/v1/models/history` | For one `family`: the periods in which each version was active. |
@@ -1542,6 +1542,26 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/evidence
     }
   },
   "status": "error"
+}
+```
+
+### Ratings
+
+The published rating of every asset, one row each, in identifier order. `value` is risk severity from 0 to 100, and higher means more risk. A row without a figure has a `withheld_reason`. An asset without a row was never rated. Page with `limit` and `cursor`; add `as_of` for a past date.
+
+```http
+GET /api/v1/ratings
+```
+
+```json
+// 200
+{
+  "data": [],
+  "meta": {
+    "coverage": { "scope": "published-ratings", "assets": 0, "rated": 0, "snapshots": [] }
+  },
+  "status": "none-yet",
+  "links": { "self": "/api/v1/ratings", "next": null }
 }
 ```
 

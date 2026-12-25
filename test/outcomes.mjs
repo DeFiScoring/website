@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   OUTCOME_DEFINITIONS, pendingThresholds, labelPegLoss, labelDrawdown, labelRedemptionSuspension,
-  labelLiquidityShock, warningMetrics, calibrationCell, labellerAgreement, dedupeWarnings,
+  labelLiquidityShock, warningMetrics, calibrationCell, labellerAgreement, dedupeWarnings, definitionsHash, OUTCOMES_VERSION,
 } from "../scripts/validation/outcomes.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -127,13 +127,26 @@ check("pre-coverage event is censored and does not satisfy the minimum", pre.cou
 const noEvents = warningMetrics({ warnings: [], events: [], horizon_seconds: H, data_range: { start: t(0), end: t(50) }, min_events: 0 });
 check("no covered events cannot yield a rate even at a fixture minimum of zero", noEvents.status === "insufficient_events" && noEvents.rates === null);
 
+const RANGE = { start: "2026-01-01T00:00:00Z", end: "2026-06-30T00:00:00Z" };
 // ── calibration rule ────────────────────────────────────────────────────────
-check("calibration: below the minimum, no probability is shown", calibrationCell({ events: 4, subjects_at_risk: 200, horizon: "P30D", min_events: 30 }).probability === null);
-const cal = calibrationCell({ events: 40, subjects_at_risk: 400, horizon: "P30D", min_events: 30 });
+check("calibration: below the minimum, no probability is shown", calibrationCell({ events: 4, subjects_at_risk: 200, horizon: "P30D", data_range: RANGE, min_events: 30 }).probability === null);
+const cal = calibrationCell({ events: 40, subjects_at_risk: 400, horizon: "P30D", data_range: RANGE, min_events: 30 });
 check("calibration: above the minimum, a frequency with its horizon and counts", cal.probability === 0.1 && cal.horizon === "P30D" && /not a forecast/.test(cal.note));
 let threw = false;
-try { calibrationCell({ events: 40, subjects_at_risk: 400, min_events: 30 }); } catch { threw = true; }
+try { calibrationCell({ events: 40, subjects_at_risk: 400, data_range: RANGE, min_events: 30 }); } catch { threw = true; }
 check("calibration: a cell without a horizon is refused", threw);
+{
+  const cell = (o) => { try { return calibrationCell({ events: 1, subjects_at_risk: 2, horizon: "P30D", data_range: RANGE, min_events: 1, ...o }); } catch (e) { return e.message; } };
+  check("calibration: the data range is carried whether or not a probability is shown", [cell({}), cell({ min_events: 5 })].every((c) => c.data_range.start === "2026-01-01T00:00:00.000Z" && c.data_range.end === "2026-06-30T00:00:00.000Z"));
+  check("calibration: a cell with no data range, or one that ends before it starts, is refused", cell({ data_range: undefined }) === "data_range_required" && cell({ data_range: { start: RANGE.end, end: RANGE.start } }) === "data_range_required");
+  check("calibration: the exact minimum is enough and one fewer is not", cell({ events: 2, min_events: 2 }).probability === 1 && cell({ events: 1, min_events: 2 }).probability === null);
+  check("calibration: more events than subjects is refused, never a probability above one", cell({ events: 3 }) === "invalid_counts" && cell({ events: 1.5 }) === "invalid_counts");
+  check("calibration: no subjects or no events gives counts only, never NaN or a zero probability", cell({ events: 0, subjects_at_risk: 0, min_events: 0 }).probability === null && cell({ events: 0, min_events: 0 }).probability === null);
+}
+// The version is typed by hand. When this fails, raise OUTCOMES_VERSION and pin the new pair.
+check("definitions are pinned to their version by hash", OUTCOMES_VERSION === "0.1.2-draft" && definitionsHash() === "sha256:904c0298d13225883a424fad7ced81637289b335493fa021e88cbf96cf4f79ca", definitionsHash());
+check("changing one threshold, or one word, changes the hash", (() => { const d = structuredClone(OUTCOME_DEFINITIONS); d.peg_loss.threshold.deviation = 0.01; const e = structuredClone(OUTCOME_DEFINITIONS); e.peg_loss.horizon = "P31D"; return new Set([definitionsHash(), definitionsHash(d), definitionsHash(e)]).size === 3; })());
+check("every outcome states source, threshold, duration, horizon, classes and exclusions", Object.values(OUTCOME_DEFINITIONS).every((d) => d.source && d.threshold && d.duration && d.horizon && d.classes.length && d.exclusions.length));
 
 // ── labeller agreement ──────────────────────────────────────────────────────
 const agr = labellerAgreement({ e1: "confirmed", e2: "candidate", e3: "confirmed" }, { e1: "confirmed", e2: "confirmed", e3: "confirmed" });
