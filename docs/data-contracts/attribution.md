@@ -34,6 +34,9 @@ At `as_of`, a record applies to a participant only if all of these hold:
 If the applying records name one entity, the participant joins it exactly once: agreeing sources and repeated evidence do not create additional weight or members. Applied evidence references are retained separately from the once-counted holding. If they name two or more, the participant is unattributed with `conflicting_attribution`, its candidate entities are listed, and the measurement state is `conflicting`.
 
 ## Unattributed weight
+
+A holding with a missing, negative or non-numeric weight makes the measurement `insufficient` (`weight_unreadable`): the participant may be the largest one, so it is never skipped. A weight of zero holds nothing and is skipped.
+
 Weight from a participant whose attribution is missing, not valid at `as_of`, not `current`, of an excluded method, below the confidence floor or conflicting is **unattributed**. Each such participant is listed with its weight and one reason: `no_attribution`, `not_valid_at_as_of`, `status_not_current`, `method_excluded`, `below_confidence_floor` or `conflicting_attribution`. If several filters apply, the reason is the last filter that removed the final candidate, taken in that order.
 
 Unattributed weight stays in the denominator. It is never merged into the largest holder and never dropped. Every metric is reported under two scenarios, the bounds of #513:

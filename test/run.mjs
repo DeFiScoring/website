@@ -573,6 +573,7 @@ const SUITES = [
   ["intel-promotion-evidence", "promotion over the real evaluation and registry modules (#1140)"],
   ["class-oracle", "independent calculation oracle for the class library, in Python (#186)"],
   ["network-oracle", "independent oracle for network profiles, in Python (#514)"],
+  ["market-quality-oracle", "independent oracle for the return-series builder, in Python (#512)"],
   ["cohort-reconstruction", "cohort assembly, independent reconstruction, replay and publication gate (#169)"],
   ["e2e-usage-connectors", "usage and connector rehearsal on synthetic accounts (#843)"],
   ["integration-pi-s36", "seams between the portfolio intelligence features (#843)"],
