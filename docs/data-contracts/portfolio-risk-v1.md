@@ -64,6 +64,11 @@ corrected snapshot gets its own run; the earlier run still opens with `?run=`.
 For such a run, `positions_changed_since` is true after a wallet change, a
 corrected snapshot, or a recorded holding added, replaced or removed.
 
+`worker/lib/portfolio-alert-source.js` reads the stored runs as a dated series for
+the two portfolio alert metrics, one point per date and the corrected run where
+there are two. A run with an unread holding or an old price is a gap: it neither
+raises nor clears an alert. The alert scan (#227) does not read it yet.
+
 `test/portfolio-qualification.mjs` runs the whole path through the routes, and
 checks the totals of 1,500 random portfolios against exact fractions.
 

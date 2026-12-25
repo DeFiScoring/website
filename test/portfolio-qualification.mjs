@@ -19,6 +19,8 @@ import { collectAccountExport } from "../worker/lib/account-export.js";
 import { eraseAccountRiskData } from "../worker/lib/account-delete.js";
 import { D1PortfolioStore } from "../worker/lib/portfolio-store-d1.js";
 import { lookThrough } from "../worker/lib/lookthrough.js";
+import { availabilityFrom, dryRun, metricCatalogue, observe, validateRule } from "../worker/lib/alert-rules-v1.js";
+import { portfolioCurrent, portfolioHistory, portfolioSeriesRecorded } from "../worker/lib/portfolio-alert-source.js";
 import { recordViewRun, sealAndRecord, viewRows } from "../worker/lib/portfolio-view-run.js";
 
 const results = [];
@@ -238,6 +240,40 @@ const totals = (r) => r.body.meta.coverage;
   check("a holding recorded after the cutoff is not counted in it, and the run says the portfolio changed", s.ok && by.pos_late === "unavailable" && r.body.data.run.positions_changed_since === true, [by, r.body.data.run]);
   w.run("DELETE FROM portfolio_positions WHERE position_id IN ('pos_late', 'pos_other')");
   check("so does one that was removed since", (await w.call("GET", `/portfolios/${pf}/lookthrough`)).body.data.run.positions_changed_since === true);
+}
+
+/* ---------- risk changes and alerts ---------- */
+{
+  const w = world({ linked: ["a1"], watched: [] });
+  const pf = await w.create(); await w.join(pf, "a1", "linked", 0); w.file(pf, "pos_g", GOV, "0", { chain: "base" }); w.file(pf, "pos_s", STB, "0", { chain: "base" });
+  check("with no stored run, portfolio alerts are not offered and nothing is observed", !(await portfolioSeriesRecorded(w.db)) && (await portfolioCurrent(w.db, "usr_a", pf)).reason === "portfolio_series_not_recorded");
+  const day = async (rows, mutate = (x) => x, o = {}) => {
+    clock += HOUR;
+    const job = await w.snap(pf), at = Date.parse(job.cutoff);
+    const reads = (r) => mutate([wallet(acct("a1"), at, r), ...[STB, GOV].flatMap((x) => [market(x, at, "1"), token(x, at)])], at);
+    await w.seal(job.job_id, reads(rows));
+    if (o.fix) { clock += MIN; await w.seal(job.job_id, reads(o.fix), { correction: true }); }
+  };
+  const mix = (stb, gov) => [{ asset_id: STB, quantity: stb }, { asset_id: GOV, quantity: gov }];
+  await day(mix("40", "60"));                                         // 60 %
+  await day(mix("20", "80"));                                         // exactly 80 %
+  await day(mix("19.999999999", "80.000000001"));                     // just over
+  await day(mix("50", "50"), (x) => x.filter((r) => r.kind !== "wallet"));  // wallet not read
+  await day(mix("50", "50"), (x, at) => x.map((r) => (r.kind === "market" ? { ...r, observed_at: at - DAY - 1 } : r)));  // old prices
+  await day(mix("10", "90"), undefined, { fix: mix("50", "50") });     // 90 %, corrected to 50 %
+  const offered = metricCatalogue("portfolio", availabilityFrom({ portfolioSeries: await portfolioSeriesRecorded(w.db) }));
+  const v = validateRule({ subject_type: "portfolio", subject_id: pf, metric: "portfolio.top_concentration", comparator: "above", trigger: 80, clear: 70 }, { catalogue: offered });
+  const h = await portfolioHistory(w.db, "usr_a", pf), seen = h.map((x) => observe(v.rule, x.state, Date.parse(x.at)));
+  check("the dated series holds one point per cutoff, oldest first, with the corrected figure", v.ok && eq(seen.map((o) => [o.status, o.value]), [["observed", 60], ["observed", 80], ["observed", 80.000000001], ["unavailable", null], ["stale", null], ["observed", 50]]), seen);
+  const replay = dryRun(v.rule, h), breach = replay.events.filter((e) => e.type === "breached"), clear = replay.events.filter((e) => e.type === "cleared");
+  check("the rule fires once, and unread wallets or old prices never clear it", breach.length === 1 && clear.length === 1 && clear[0].at === h[5].at && replay.gaps.length === 2, replay);
+  check("another account observes nothing for this portfolio", (await portfolioHistory(w.db, "usr_b", pf)).length === 0 && (await portfolioCurrent(w.db, "usr_b", pf)).state === null);
+  await day([{ asset_id: STB, quantity: "1" }, { asset_id: null, quantity: "9" }]);
+  const cur = await portfolioCurrent(w.db, "usr_a", pf);
+  // Two empty file rows, one priced wallet row and one unknown token.
+  check("a token nobody can identify counts in the unpriced share", observe({ subject_type: "portfolio", metric: "portfolio.unpriced_share" }, cur.state, 0).value === 25, cur);
+  await day([]);
+  check("a portfolio read as empty has no largest exposure, not a share of zero", observe(v.rule, (await portfolioCurrent(w.db, "usr_a", pf)).state, 0).status === "insufficient");
 }
 
 /* ---------- plan change ---------- */
