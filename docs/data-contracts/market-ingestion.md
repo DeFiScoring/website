@@ -109,6 +109,9 @@ requested.
   - in `job_runs`: `subrequests_used`;
   - in `job_runs.detail` (JSON): `rows_read`, `rows_written`, `wall_ms`
     and `raw_stored`.
+
+  The shared scheduler (`runScheduledIngest`) writes the same record. A sink
+  that does not count its reads leaves `rows_read` as `null`.
 - **Separate failure domain.** `scheduledMarketIngest()` never throws. A
   programming error inside the run is recorded as a `failed` run and logged,
   and the caller continues with re-scoring and alert scanning.
@@ -148,14 +151,23 @@ with more digits than a double holds. Regenerate it with
 `node test/fixtures/ingest-market/generate.mjs` only if the reference shape
 changes.
 
+## Which subjects are asked for
+
+`registrySubjects()` (`worker/lib/ingest-subjects.js`) reads the inclusion
+decision in force (#153) and each provider's own id for the subject (#154):
+
+- `included` and `unranked` subjects are asked for. An unranked subject may
+  only lack data. `excluded`, `pending` and undecided subjects are not.
+- A disputed mapping, or two current ids for one subject, is left out and
+  returned under `skipped` with the reason. No id is ever guessed.
+- A failed read throws, so it cannot look like an empty, finished cycle.
+
 ## Not here yet
 
-- **Wiring.** A branch in `scheduled()` and a cron trigger, both via #200,
-  plus the acceptance test that the existing scheduled suites pass with a
-  forced ingestion failure. Until the wiring exists, the test covers
-  isolation at the `scheduledMarketIngest` boundary.
-- **Subjects.** Reading the eligible list from the registry (#153 inclusion
-  decisions, #154 provider mappings) is injected as `listSubjects`.
+- **Registration.** The scheduler and its cron exist and are off
+  (`INGEST_ENABLED`), and no market source is registered. When ingestion
+  throws, alert scanning and re-scoring still run
+  (`test/cron-completion.mjs`).
 - **FX ingestion and queue consumption.** These come once #114 introduces
   Queues.
 - **A read-only live-source monitor.** It will not be a merge check (#83).
