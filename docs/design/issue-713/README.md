@@ -43,6 +43,17 @@ screen reader runs by people. A link walk shows every phone screen can be reache
 hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;
 the register resolves them against those folders.
 
+### Way back, empty, failure and recovery for prompts 01 to 11 (24 Dec 2026)
+
+57 entries (prompts 01 to 11) had no recorded way back, empty, failure or recovery state. Each of the
+228 cells was checked against the rendered boards: 176 were already drawn, 8 cannot occur (the cell
+says why) and 44 were missing. The 44 are now drawn, and `Coverage3` records all 228. The new states
+open from a board's own state control, from `?scenario=…` or by pressing the button named in
+`test/fixtures/prototype-713-states.json`; `test/prototype-713-states.cjs` checks them in CI.
+After an edit to `Coverage3`, also run `node scripts/validation/ui-release-gate.mjs --write`, which
+builds the release gate map from it.
+`pass4/A07` also stops showing Book North's report and figures under Book Ridge after a switch.
+
 ### Closing the remaining frames (19 Dec 2026)
 
 An audit of the 57 open entries against every board on main found 48 already covered by `pass4/` or
@@ -140,6 +151,27 @@ Known limits:
 - Device, screen-reader, zoom and connectivity tests were not run. The prompt 12 boards mark them
   as untested, and the audit is a static review of the source.
 - Some phone body text is 15 px where the rule is 16 px.
+
+Review of the prompt 12 to 26 boards, 24 Dec 2026 (prompt 15 was reviewed earlier): 79 distinct
+problems, 21 high, 55 medium and 3 low. All are fixed and have cases in
+`test/prototype-713-states.cjs` or `test/prototype-713-focus.cjs`.
+
+- Decided by the owner, 24 Dec 2026: Member 3 does not see reserve and custody figures. Document IDs
+  and dates stay listed (`K4DResearchDesk`, `S17Dossier`, `S17Phone`).
+- Decided by the owner, 24 Dec 2026: P-01 reads as live at block 24,000,012 although the price of its debt asset,
+  sUSD-B, is still dated 12:00:00 UTC. Every board that shows it live states that date (`C16Depeg`, `C16Desk`,
+  `C16Phone`, `W14Desk`, `W14Phone`).
+
+Choices made while fixing the medium findings, not yet confirmed by the owner:
+
+- W-1's score counts only what W-1 holds: USD 14,200, of which 88.0% is P-01. The scoring rule takes 50 points off
+  above 80% in one position, so the score is 565, 551 or 562 (Poor) instead of 629, 615 or 626 (Fair).
+- A model release or rollback can be approved on the phone (`M25Review`) by a second, permitted publisher.
+- hf-demo.1 has been active since 14 Nov 2026 and hf-demo.0 is retired. hf-demo.2 changes the freshness limit only.
+- EX-103 was retracted at 12:00:40 UTC. EX-104 is observed and provisional. Some pass 4 boards (`A07*`, `D10Phone`,
+  `G22Life`, `V19Review`) still label it finalized.
+- Rules nobody has decided stay as placeholders, such as viewer seat use, `[REPORT ACCESS TERM]`,
+  `[PERSONAL REPORT TERM]` and `[CONSENT TERM]`.
 
 ## Unresolved product decisions
 

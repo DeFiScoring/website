@@ -339,6 +339,118 @@ check("dryRun is pure and needs no database", dryRun(spec("x")).estimated_calls 
   check("the default spec in this suite has no problems", specProblems(spec("ok"), { adapters: ADAPTERS }).length === 0);
 }
 
+/* ---------- 8. the contract sink: backfill through applyBatch (#197) ---------- */
+{
+  const iso = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
+  const BASE = { licence_id: "synthetic-v1", raw_ref: null, status: "observed", source_id: "hist-src", locator: "fixture:backfill" };
+  // One chain row per page (block 1000 + n), plus one market row.
+  const chainRow = (n, alt = "", value = String(100 + n)) => ({ envelope: { ...BASE, evidence_type: "chain_state", sub_kind: "account_balance", subject_id: "synthetic-a",
+    dataset: "native_balance", chain_id: 1, block_number: 1000 + n, block_hash: hashOf(1000 + n, alt), finality: "latest", observed_at: iso(T - (11 - n) * DAY), unit: "wei", value } });
+  const marketRow = (n, value = `${200 + n}.00`) => ({ envelope: { ...BASE, evidence_type: "market_feed", sub_kind: "spot_price", subject_id: "synthetic-b",
+    dataset: "price_usd", observed_at: iso(T - (11 - n) * DAY), unit: "USD", value } });
+  let calls, body;
+  const page = (n, observations, alt = "", parentAlt = alt) => ({ status: "ok", observations, nextCursor: n < 10 ? String(n + 1) : null, asOf: T - (11 - n) * DAY, subrequests: 1,
+    block: { number: 1000 + n, hash: hashOf(1000 + n, alt), parent_hash: hashOf(999 + n, parentAlt) } });
+  const clean = (n) => page(n, [chainRow(n), marketRow(n)]);
+  const env1 = { env: { id: "env", costPerPage: 1, async fetchObservations(_s, _p, cursor) { const n = Number(cursor); calls[n] = (calls[n] || 0) + 1; return body(n, calls[n]); } } };
+  const start = async (env, id, extra = {}) => { calls = {}; await planBackfill(env, spec(id, { adapter: "env", sink: "contract", ...extra }), { now: T, adapters: env1 }); await controlBackfill(env, id, "start"); };
+  const run = async (env, id, { from = T, sinks, max = 30 } = {}) => {
+    for (let i = 0; i < max && (await backfillReport(env, id)).status === "running"; i++) await quiet(() => runBackfillTick(env, { adapters: env1, budget: 100, now: from + i * LEASE, owner: `c${i}`, ...(sinks ? { sinks } : {}) }));
+    return backfillReport(env, id);
+  };
+  const dump = (env) => exportRows(env, "hist-src", { sink: "contract" });
+  const staged = async (env) => (await env.HEALTH_DB.prepare("SELECT COUNT(*) AS n FROM ingest_staging").first()).n;
+
+  body = clean;
+  const envC = envOf();
+  await start(envC, "c1");
+  const c1 = await run(envC, "c1"), want = await dump(envC);
+  check("8: a contract backfill stores every page in observations and nothing in staging", c1.status === "completed" && c1.rows === 20 && JSON.parse(want).length === 20 && await staged(envC) === 0, c1);
+  await start(envC, "c2");
+  const c2 = await run(envC, "c2", { from: T + DAY });
+  check("8: the whole backfill run again leaves the export byte-equal", c2.status === "completed" && c2.rows === 0 && await dump(envC) === want, c2);
+
+  const { contract } = (await import("../worker/handlers/ingest.js")).SINKS;
+  let lose = true;
+  const lossy = { contract: { ...contract, async write(e, a) { const w = await contract.write(e, a); if (a.page.cursor === "4" && lose) { lose = false; throw new Error("acknowledgement lost"); } return w; } } };
+  const envL = envOf();
+  await start(envL, "lost");
+  const l = await run(envL, "lost", { sinks: lossy });
+  check("8: a page stored before its acknowledgement was lost is read again and not stored twice", !lose && calls[4] === 2 && l.status === "completed" && await dump(envL) === want, { calls, l });
+
+  body = (n) => (n === 2 ? page(n, [chainRow(n), marketRow(n, "999.00")]) : clean(n));
+  await start(envC, "c3");
+  await run(envC, "c3", { from: T + 2 * DAY });
+  const f3 = await backfillFindings(envC, "c3");
+  check("8: a restated value is a second revision, and findings list both in ingestion order",
+    f3.findings.length === 1 && f3.findings[0].kind === "restated" && f3.findings[0].revisions.map((r) => r.value).join() === "202.00,999.00"
+      && f3.findings[0].revisions[0].ingested_at < f3.findings[0].revisions[1].ingested_at, f3);
+
+  body = (n) => (n === 3 ? page(n, [chainRow(n), { malformed: { reason: "malformed_record", detail: "row 2" } }]) : clean(n));
+  const envD = envOf();
+  await start(envD, "bad");
+  const d = await run(envD, "bad"), fd = await backfillFindings(envD, "bad");
+  check("8: a malformed record is a dead letter; the backfill never reads as cleanly completed",
+    d.status === "completed_with_gaps" && d.rows === 19 && d.partitions[0].dead_letters === 1 && fd.findings.length === 1 && fd.findings[0].kind === "dead_letter" && fd.findings[0].records === 1, { d, fd });
+
+  // Blocks 1003 and 1004 are replaced after page 4 was stored: page 5 no longer fits.
+  let forked = false;
+  body = (n, count) => {
+    if (n === 5 && !forked) { forked = true; return page(n, [chainRow(n), marketRow(n)], "", "f"); }
+    if (forked && (n === 3 || n === 4)) return page(n, [chainRow(n, "f", String(500 + n)), marketRow(n)], "f", n === 3 ? "" : "f");
+    if (n === 5) return page(n, [chainRow(n), marketRow(n)], "", "f");
+    return clean(n);
+  };
+  const envR = envOf();
+  await start(envR, "reorg");
+  const rr = await run(envR, "reorg"), once = await dump(envR);
+  const chain = JSON.parse(once).filter((r) => r.unit === "wei");
+  const at = (n) => chain.filter((r) => JSON.parse(r.envelope_json).block_number === 1000 + n).map((r) => `${r.value_text}:${r.state}`).sort().join();
+  check("8: a reorganisation keeps the replaced rows, marked orphaned, and applies each replacement once",
+    rr.status === "completed" && rr.partitions[0].rewinds === 1 && chain.length === 12 && at(3) === "103:orphaned,503:current" && at(4) === "104:orphaned,504:current" && at(2) === "102:current" && at(5) === "105:current",
+    { rr, at: [2, 3, 4, 5].map(at) });
+  const fr = await backfillFindings(envR, "reorg");
+  check("8: findings list the orphaned rows with their reason", fr.findings.length === 2 && fr.findings.every((x) => x.kind === "orphaned" && /^reorg:/.test(x.reason)), fr);
+  await start(envR, "reorg2");
+  await run(envR, "reorg2", { from: T + DAY });
+  check("8: replaying the re-read chain changes nothing", await dump(envR) === once);
+
+  // The chain leaves the original branch at 1003 and then returns to it.
+  let phase = 0;
+  body = (n) => {
+    if (n === 5 && phase === 0) { phase = 1; return page(n, [chainRow(n, "f")], "f"); }
+    if (n === 5 && phase === 1) { phase = 2; return clean(n); }
+    if (phase === 1 && (n === 3 || n === 4)) return page(n, [chainRow(n, "f", String(500 + n)), marketRow(n)], "f", n === 3 ? "" : "f");
+    return clean(n);
+  };
+  const states = async (env, n) => JSON.parse(await dump(env)).filter((r) => r.unit === "wei" && JSON.parse(r.envelope_json).block_number === 1000 + n).map((r) => `${r.value_text}:${r.state}`).sort().join();
+  const envB = envOf();
+  await start(envB, "flip");
+  const fl = await run(envB, "flip");
+  check("8: a chain that returns to its first branch has those rows current again, and the fork's orphaned",
+    fl.status === "completed" && fl.partitions[0].rewinds === 2 && await states(envB, 3) === "103:current,103:orphaned,503:orphaned" && await states(envB, 4) === "104:current,104:orphaned,504:orphaned", { fl, at: [await states(envB, 3), await states(envB, 4)] });
+
+  // The replacement of block 1004 carries no chain observation at all.
+  let gone = false;
+  body = (n) => {
+    if (n === 5 && !gone) { gone = true; return page(n, [chainRow(n)], "", "f"); }
+    if (gone && n === 4) return page(n, [], "f", "");
+    if (n === 5) return page(n, [chainRow(n)], "", "f");
+    return clean(n);
+  };
+  const envE = envOf();
+  await start(envE, "empty");
+  const em = await run(envE, "empty");
+  check("8: a replaced block with no observations still retires the old row", em.status === "completed" && await states(envE, 4) === "104:orphaned" && await states(envE, 3) === "103:current", { em, at: await states(envE, 4) });
+
+  check("8: an unknown sink is refused when planning", ["nope", "constructor", ""].every((sink) => specProblems(spec("x", { sink }), { adapters: ADAPTERS }).includes("unknown_sink")));
+  body = clean;
+  const envU = envOf();
+  await start(envU, "gone");
+  const u = await runBackfillTick(envU, { adapters: env1, budget: 100, now: T, sinks: { staging: contract } });
+  check("8: a plan whose sink no longer exists makes no call and writes nowhere", u.plans[0].error === "unknown_sink" && Object.keys(calls).length === 0 && await staged(envU) === 0 && await dump(envU) === "[]", u);
+}
+
 const failed = results.filter((r) => !r.ok);
 console.log(`\n${results.length - failed.length}/${results.length} backfill checks passed`);
 process.exit(failed.length ? 1 : 0);

@@ -107,6 +107,17 @@ const asOf = iso(T0);
 add("reserve_evidence", "fresh", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 10 * D), source: "test-attestation-a" }, { date: iso(T0 - 40 * D), source: "test-attestation-b" }] });
 add("reserve_evidence", "boundary-exactly-abstain-age", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - 90 * D), source: "test-attestation-a" }] });
 add("reserve_evidence", "future-dated-ignored", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 + D), source: "test-attestation-a" }, { date: iso(T0 - 100 * D), source: "test-attestation-b" }] });
+{
+  const lim = { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90 };
+  const rep = (source, over = {}, days = 10) => ({ date: iso(T0 - days * D), source, type: "audit", period_end: iso(T0 - 20 * D), scope: "holdings", ...over });
+  add("reserve_evidence", "same-date-agree", { ...lim, attestations: [rep("test-b"), rep("test-a")] });
+  add("reserve_evidence", "same-date-type-differs", { ...lim, attestations: [rep("test-a"), rep("test-b", { type: "self_reported" })] });
+  add("reserve_evidence", "same-date-type-differs-reversed", { ...lim, attestations: [rep("test-b", { type: "self_reported" }), rep("test-a")] });
+  add("reserve_evidence", "same-date-scope-differs", { ...lim, attestations: [rep("test-a"), rep("test-b", { scope: undefined })] });
+  add("reserve_evidence", "older-difference-is-no-conflict", { ...lim, attestations: [rep("test-a"), rep("test-b", { type: "self_reported" }, 11)] });
+  add("reserve_evidence", "conflict-at-exact-abstain-age", { ...lim, attestations: [rep("test-a", {}, 90), rep("test-b", { type: "self_reported" }, 90)] });
+  add("reserve_evidence", "conflict-past-abstain-age-is-stale", { ...lim, attestations: [rep("test-a", {}, 91), rep("test-b", { type: "self_reported" }, 91)] });
+}
 add("reserve_evidence", "neg-unset", { as_of: asOf, confidence_age_days: null, abstain_age_days: 90, attestations: [] });
 add("reserve_evidence", "neg-none-dated", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: null, source: "test-attestation-a" }] });
 add("reserve_evidence", "neg-unsourced", { as_of: asOf, confidence_age_days: 30, abstain_age_days: 90, attestations: [{ date: iso(T0 - D) }] });
@@ -114,6 +125,8 @@ add("reserve_evidence", "unsourced-fresh-does-not-hide-stale-sourced", { as_of: 
 const win = { start: iso(T0 - 30 * D), end: iso(T0) };
 add("collateral_feature", "breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 20 * D), ratio: 1.8, source: "s" }, { t: iso(T0 - 10 * D), ratio: 1.4, source: "s" }, { t: iso(T0 - 5 * D), ratio: 1.3, source: "s" }] });
 add("collateral_feature", "boundary-at-threshold-is-not-breach", { window: win, threshold: 1.5, series: [{ t: iso(T0 - 1 * D), ratio: 1.5, source: "s" }] });
+for (const [name, row] of [["no-ratio", { t: iso(T0 - 2 * D), source: "s" }], ["zero-ratio", { t: iso(T0 - 2 * D), ratio: 0, source: "s" }], ["no-time", { ratio: 1.2, source: "s" }]])
+  add("collateral_feature", `neg-unreadable-row-${name}`, { window: win, threshold: 1.5, series: [{ t: iso(T0 - 3 * D), ratio: 1.9, source: "s" }, row] });
 add("collateral_feature", "neg-outside-window", { window: win, threshold: 1.5, series: [{ t: iso(T0 + D), ratio: 1.0, source: "s" }] });
 for (let i = 0; i < RANDOM_PER_FN; i++) {
   const att = []; for (let k = 0; k < ri(0, 4); k++) att.push({ date: iso(T0 - ri(-10, 200) * D), ...(k % 3 !== 2 ? { source: `test-attestation-${k}` } : {}) });

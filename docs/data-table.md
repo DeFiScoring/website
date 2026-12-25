@@ -44,7 +44,7 @@ spec = {
   caption: { title, asOf, denominator, note },   or { text } for a caption the screen words itself
   columns: [{
     key, label,
-    quantity: "usd"|"percent"|"severity"|"count"|"number",  (formatted by fmt)
+    quantity: "usd"|"money"|"percent"|"severity"|"count"|"number",  (formatted by fmt)
     unit,                            shown after "number" values
     value(row) -> raw value          defaults to row[key]; null = missing
     status(row) -> null | { state, text, reason }   a status cell instead of a value
@@ -84,7 +84,7 @@ The `html` values above are written as given: the screen escapes them. Every oth
 
 | Rule | Where enforced |
 |---|---|
-| One formatter per quantity: `fmt(v, "usd" \| "percent" \| "severity" \| "count" \| "number", unit)`. USD keeps every digit of the API's decimal string. Missing → `null` → a status cell, never `0`. | `test/data-table.mjs` ("same fixture value renders identically on three tables") |
+| One formatter per quantity: `fmt(v, "usd" \| "money" \| "percent" \| "severity" \| "count" \| "number", unit)`. See "Figures" below. Missing → `null` → a status cell, never `0`. | `test/data-table.mjs` ("same fixture value renders identically on three tables") |
 | A paged table (`complete !== true`) is never sorted or filtered in the browser. Only columns with `serverSort` are sortable there, and they call the screen's `onSort`. | `test/data-table.mjs`, `test/data-table-a11y.cjs` ("shuffled API page renders as given") |
 | A complete table sorts client-side. Missing, withheld and unavailable values go last in both directions, and ties keep API order. | both tests |
 | The caption carries the title, as-of (UTC) and "showing N of denominator". Column headers are `th[scope=col]`, and the identifying column is `th[scope=row]`. | `test/data-table.mjs` |
@@ -94,6 +94,20 @@ The `html` values above are written as given: the screen escapes them. Every oth
 | "Download these rows" is JSON holding the displayed rows, visible columns and order. It carries as_of, filters, model_version, snapshot_id and page, and `demo: true` plus a `-demo` filename for demo rows. Null values carry `<key>_status`. Whether a download is recorded in export history is decided under #234; spreadsheet formats are out of scope. | both tests |
 | A wide table scrolls inside a focusable region named by its caption, never the page. With `stickyHeader` the header stays visible; with `pinFirst` the row-header column holds the region's left edge. | `test/data-table-a11y.cjs` at 1280px, 390px and 200% zoom |
 | No new table markup outside the module. The baseline may only shrink. | `test/table-markup-baseline.mjs`, `test/fixtures/table-markup-baseline.json` |
+
+## Figures
+
+Money is formatted from the decimal string, without floating-point arithmetic. A negative figure uses a true minus sign (−) before the currency sign.
+
+| Quantity | For | Rule | Example |
+|---|---|---|---|
+| `usd` | a published size: capitalization, FDV | every digit the API sent; one decimal gains a second | `"1234.5"` → `$1,234.50`, `"4999999999"` → `$4,999,999,999` |
+| `money` | a computed holding value | rounded to the cent, always two decimals; `unit` is the currency | `"1760.2495"` → `$1,760.25`, `"12.5"`, `EUR` → `12.50 EUR` |
+| `percent` | a fraction 0–1 | one decimal; `.0` is left out | `"0.8578"` → `85.8%`, `1` → `100%` |
+
+The portfolio analysis screen has no formatter of its own: it uses `money` and `percent`.
+
+`money` and `round` are in `assets/js/table-money.js`. Load it after `data-table.js` on a page that shows computed amounts. Other pages do not load it, so they stay inside their page-weight budgets.
 
 ## Interaction cost baseline (no limit set)
 

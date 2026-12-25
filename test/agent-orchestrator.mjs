@@ -1,3 +1,4 @@
+import { fixturePayerLedger } from "./fixtures/hosted-authorization.mjs";
 import { SOURCES as NEWS_SOURCES } from '../assets/js/pro/news-samples.js';
 import { reviewedNews } from './fixtures/portfolio/agent-news.mjs';
 // #862 frozen plan, #863 orchestrator with a mock Workers AI binding, #864 claim verification. Synthetic only.
@@ -47,13 +48,13 @@ function mock({ outputs = good, usage = { prompt_tokens: 2000, completion_tokens
   }, lookup(id) { return b.log.get(id) || null; } };
   return b;
 }
-const mkLedger = () => new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
+const mkLedger = () => fixturePayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n });
 // Explicit price acceptance (worker/lib/price-acceptance.js, #984): fixtures accept exactly the scope they reserve,
 // unless a test passes its own `acceptance` (null for none).
 const accepted = (s) => ("acceptance" in s ? s : { ...s, acceptance: { kind: "quote", ref: "fixture-quote", member_id: s.member_id, book_id: s.book_id,
   max_nano: String(s.max_nano), rate_revision: s.rate_revision, tariff_revision: s.tariff_revision, accepted_at: 0, expires_at: Number.MAX_SAFE_INTEGER } });
 const scope = (o = {}) => accepted({ member_id: "m1", book_id: "book_north", tariff_revision: "t5", rate_revision: PRICE_BOOK.revision, policy_version: "pol-3", membership_version: 7, current_membership_version: 7,
-  permission: true, quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
+  quote_expires_at: NOW + 600_000, period: "2026-12", max_nano: 22_950_000n, plan_hash: "p", ...o });
 const inputs = { pin, portfolio_measures: { hf: { "acct-A": "1.25", "acct-B": "0.8" } }, reconciled_ledger: { net: "17.4" }, dated_claims: [{ id: "c1", source: "src-1" }, { id: "c2", source: "src-3" }] };
 const news = reviewedNews(view, inputs.dated_claims);
 const planFor = (o, context = news) => A.compilePlan({ view, consent_version: 3, model: M20, scenario: "collateral −15%", available: { trace: true }, ...o }, context).plan;
@@ -97,9 +98,11 @@ console.log("#858 asynchronous payer authority and dispatch");
 const unavailableBinding = mock();
 const unavailableRun = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, ledger: payerLedgerClient(null, "pay_1"), binding: unavailableBinding }));
 check("unavailable payer authority fails before model dispatch", unavailableRun.reason === "authority_unavailable" && unavailableBinding.calls.length === 0, unavailableRun);
+const remoteOf = (l) => ({ hostedEntitlement: async (s) => l.hostedEntitlement(s), reserve: async (a) => l.reserve(a), allocate: async (k, t) => l.allocate(k, t), dispatch: async (k) => l.dispatch(k), settle: async (k, p, n) => l.settle(k, p, n), markUncertain: async (k) => l.markUncertain(k) });
 const authorityLedger = mkLedger();
 let omitSettlementReply = true;
 const remote = {
+  hostedEntitlement: async (s) => authorityLedger.hostedEntitlement(s),
   reserve: async (args) => authorityLedger.reserve(args),
   allocate: async (key, tasks) => authorityLedger.allocate(key, tasks),
   dispatch: async (key) => authorityLedger.dispatch(key),
@@ -126,6 +129,21 @@ finishModel({ choices: [{ message: { content: JSON.stringify(good.portfolio) }, 
 const pending = await running;
 const recovered = await O.runPlan(asyncStore, asyncContext);
 check("a lost settlement reply retries the same capture without repeating the model call", pending.status === "settlement_pending" && recovered.charge?.charged_nano === 2_525_000n && gated.calls.length === 1 && authorityLedger.journal.filter((entry) => entry.kind === "capture").length === 1, { pending, recovered });
+
+{
+  // A member withdraws while the panel is running: no further call, no charge, no hold left open.
+  let record = { account_kind: "pro", flag: true, hosted_opt_in: true, policy_version: "pol-3", version: 1 };
+  const ledger = new PayerLedger({ payer_id: "pay_1", period: "2026-12", caps: { payer: 100_000_000n, members: { m1: 60_000_000n }, books: { book_north: 100_000_000n } }, policy_version: "pol-3", tariff_multiplier: 5n }, { readHostedAuthority: () => record });
+  const store = O.emptyRunStore(), binding = mock({ behaviour: { portfolio: () => new Promise(() => {}) } });
+  const ctx = base({ current_view: cv, ledger: remoteOf(ledger), binding });
+  const before = await O.runPlan(store, ctx);
+  const calls = binding.calls.length;
+  record = { ...record, hosted_opt_in: false, version: 2 };
+  const fresh = await O.runPlan(store, { ...ctx, quote_key: "q2" });
+  const after = await O.runPlan(store, ctx);
+  check("a withdrawal stops a new run, and a run in progress makes no further call and closes its hold",
+    fresh.reason === "separate_opt_in_required" && binding.calls.length === calls && before.status === "uncertain" && after.reason === "entitlement_lost" && after.charge.charged_nano === 0n && ledger.committed() === 0n && ledger.reconcile().ok, { before, fresh, after, committed: String(ledger.committed()) });
+}
 
 console.log("#863 forbidden output, envelope, epoch");
 const evil = await O.runPlan(O.emptyRunStore(), base({ plan: single, current_view: cv, binding: mock({ outputs: { ...good, portfolio: { claims: [], actions: [{ transfer: "all" }] } } }) }));

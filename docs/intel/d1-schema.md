@@ -42,6 +42,31 @@ Migration 0003 (INT-021, #1089) adds the Master Register tables:
 
 All of them are append-only or immutable. See `docs/intel/master-register.md`.
 
+Migration 0004 adds the ingest pipeline's shared state. Its adapters are in
+`tools/intel/lib/d1-stores.mjs`; the pipeline is in [pipeline.md](pipeline.md).
+
+| Table | Contents | Rules |
+|---|---|---|
+| `ei_quota_counters` | Requests and bytes per reviewer window (INT-006); ingest counts in the bucket | Expired windows may be deleted. |
+| `ei_quarantine_removals` | Why retention removed a quarantined object (INT-006) | Append-only. |
+| `ei_retention_holds` | Legal holds on one digest (INT-006) | A hold may be released once, never deleted. |
+| `ei_upkeep` | Where the walk over the quarantine bucket got to | A cursor; freely updated. |
+| `ei_quarantine_parts` | Which part of which collection a stored batch is | Append-only. |
+| `ei_quarantine_objects`, `ei_quarantine_provenance`, `ei_quarantine_incidents` | The quarantine manifest (INT-016) | Append-only. |
+| `ei_queue_messages` | Message ids seen, each bound to one unit of work (INT-017) | The binding never changes. Never deleted. |
+| `ei_queue_effects` | One row per unit of work and its state | `done` is final. Deleted only if it was never claimed. |
+| `ei_queue_replays` | Reviewer replays, at most three per unit | Can only be marked undone, once. |
+| `ei_queue_attempts`, `ei_queue_findings`, `ei_queue_audit` | Attempts, reconciliation findings and the replay audit | Append-only. |
+| `ei_queue_dead_letters` | Messages that will not be processed | A replayed record never changes. Never deleted. |
+
+Migration 0005 adds `ei_event_log`: the ordered event logs from which the
+crosswalk, rights, admission and reviewer-authorization libraries rebuild their
+state, one stream each (`tools/intel/lib/event-log.mjs`). Each event is chained to
+the one before it, only the next position can be written, and a save on a stale
+view is refused so the decision is made again. A cut-off end is found only by
+comparing with a head recorded elsewhere, such as a signed release or a backup
+manifest. Nothing writes to it yet: no reviewer tool exists.
+
 The role names follow INT-004 (#1072, `tools/intel/contracts/identities.v1.json`
 in PR #1142). The schema records roles and ids only. It holds no credentials.
 

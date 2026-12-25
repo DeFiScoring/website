@@ -122,7 +122,7 @@
       // band() and the Worker's exposure flag); the browser types no cut-off.
       row.className = "defi-scanner__row" + (e.high_risk === true ? " defi-scanner__row--high" : "");
       const band = typeof e.score === "number" && e.band ? e.band : "unknown";
-      const statusLabel = band === "green" ? "Healthy" : band === "yellow" ? "Watch" : band === "red" ? "High risk" : "No score";
+      const statusLabel = band === "green" ? "Healthy" : band === "yellow" ? "Watch" : band === "red" ? "High risk" : "Not scored";
       row.innerHTML =
         '<div class="defi-scanner__proto">' + escapeHtml(e.name || e.slug) +
           '<span class="defi-scanner__proto-cat">' + escapeHtml(e.category || "uncategorized") + '</span></div>' +
@@ -205,7 +205,9 @@
     });
   }
 
-  if (document.readyState === "loading") {
+  // Deferred scripts run while readyState is "interactive": wait for all of
+  // them, because wallet-connect.js can come after this one.
+  if (document.readyState !== "complete") {
     document.addEventListener("DOMContentLoaded", init);
   } else {
     init();

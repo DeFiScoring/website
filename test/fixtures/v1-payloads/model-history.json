@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"2b5444bd6849cf1c68fd7b5788f979be\""
+    "etag": "\"d07ec05d13e3b9dd219916006b719545\""
   },
   "body": {
     "data": {
@@ -49,7 +49,7 @@
       "generated_at": "2026-11-04T00:00:00.000Z",
       "schema_version": "1.0.0-beta",
       "policy_version": "1",
-      "methodology_url": "/docs/data-contracts/model-history-api/",
+      "methodology_url": "/methodology/models/",
       "license_notice": "Directory data is published for reference. Fields withheld under a source licence are null with reason \"licence\".",
       "coverage": null
     },

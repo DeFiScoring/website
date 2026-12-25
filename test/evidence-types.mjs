@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
   EVIDENCE_TAXONOMY_VERSION, EVIDENCE_TYPES, TYPE_NAMES, CALL_SITES, COMMON_REQUIRED, COMMON_OPTIONAL,
-  validateEnvelope, independent, containsCredential, safeLocator,
+  validateEnvelope, independent, containsCredential, containsSecretValue, safeLocator,
 } from "../worker/lib/evidence.js";
 import { fieldPermitted, CHANNELS, PERMIT_REASON, REDISTRIBUTION_CLASSES } from "../worker/lib/licence-class.js";
 import { callSitesInSource, scanCallSites } from "../scripts/outbound-call-sites.mjs";
@@ -228,6 +228,31 @@ check("a secret-named JSON field holding 0x-hex or <redacted> is not a credentia
   }
   check("containsCredential does not flag a short or already masked /v2/ or /v3/ segment in a text",
     ["/v2/api", "/v3/simple/price", "/v2/<key>", "/v3/<redacted>"].every((p) => !containsCredential(JSON.stringify({ url: `https://node.example.invalid${p}?a=1` }))));
+}
+/* ---------- boundaries found by an independent check (#1352) ---------- */
+{
+  const K = ["SYNTHETIC", "path", "KEY-0123_456789"].join(""), A = "0x" + "1a".repeat(20), H = "https://node.example.invalid";
+  const HOLDS = {
+    "a path key after a double slash": `${H}/v2//${K}`, "a token in a URL fragment": `${H}/cb#access_token=${K}`,
+    "a header kept as a pair": JSON.stringify(["x-api-key", K]), "a key field holding a list": JSON.stringify({ apiKey: [K] }),
+    "a setting as NAME=value": `ALCHEMY_API_KEY=${K}`, "a setting as name: value": `api_key: ${K}`,
+  };
+  for (const [what, t] of Object.entries(HOLDS)) check(`containsCredential detects ${what}, also inside JSON`, containsCredential(t) && containsCredential(JSON.stringify({ m: t })), t);
+  const PROSE = ["The api key is missing.", "api_key: required", "password: see the runbook-for-operators", JSON.stringify(["password", "username"]), `api_key: ${A}`,
+    JSON.stringify(["x-api-key", A]), `${H}/v2//${A}`, `${H}/page#token-list`, JSON.stringify({ apiKey: ["<redacted>"] })];
+  check("prose about keys, field names, addresses and redacted values are not credentials", PROSE.every((t) => !containsCredential(t)), PROSE.filter((t) => containsCredential(t)));
+
+  const known = ["ab+Cd", "9_known=="].join("/");
+  const enc = [known, encodeURIComponent(known), encodeURIComponent(encodeURIComponent(known)), JSON.stringify({ m: known }).replaceAll("/", "\\/"), JSON.stringify(JSON.stringify({ m: known }))];
+  check("containsSecretValue finds a known value as written and encoded", enc.every((t) => containsSecretValue(`x ${t} y`, [known])), enc);
+  check("containsSecretValue ignores short, missing and absent values", !containsSecretValue("abc", ["abc"]) && !containsSecretValue("abc", undefined) && !containsSecretValue("abc", [null, ""]) && !containsSecretValue("other", [known]) && !containsSecretValue(null, [known]));
+
+  const urls = [`/v2/${K}`, `/v2/${K}.json`, `/v2//${K}`, `/v3/%53${K.slice(1)}`, `/nft/v3/${K}/getNFTs`, `/v2/${K}/x/v2/${K}`, `/x?clientSecret=${K}`, `/x?passwd=${K}`, `/x?api_key=${K}`, `/x?accessToken=${K}`];
+  const leaked = urls.filter((u) => safeLocator("GET", H + u).includes(K.slice(1)));
+  check("safeLocator keeps no key in any path or parameter form", leaked.length === 0, leaked);
+  check("safeLocator still tells two addresses, two pages and two files apart",
+    safeLocator("GET", `${H}/v2/${A}?page=1`) === `GET node.example.invalid/v2/${A}?page=1` && safeLocator("GET", `${H}/v2/${A}`) !== safeLocator("GET", `${H}/v2/0x${"2b".repeat(20)}`)
+    && safeLocator("GET", `${H}/x?monkey=1`) === "GET node.example.invalid/x?monkey=1");
 }
 /* ---------- the same credentials under one or more layers of encoding (#1352) ---------- */
 {
