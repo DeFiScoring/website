@@ -183,6 +183,7 @@
   {"id": "ha-controller", "file": "test/ha-controller.mjs", "lane": "runner", "prerequisites": [], "owner": "#425", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "health-baseline", "file": "test/health-baseline.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#616", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "heldout-eval", "file": "test/heldout-eval.mjs", "lane": "runner", "prerequisites": [], "owner": "#866", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "heldout-evidence-eval", "file": "test/heldout-evidence-eval.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#866", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
   {"id": "history-selectors", "file": "test/history-selectors.mjs", "lane": "runner", "prerequisites": [], "owner": "#746", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
   {"id": "history-selectors-oracle", "file": "test/history-selectors-oracle.mjs", "lane": "runner", "prerequisites": [], "owner": "#746", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
   {"id": "https-rpc-adapter", "file": "test/https-rpc-adapter.mjs", "lane": "runner", "prerequisites": [], "owner": "#398", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},

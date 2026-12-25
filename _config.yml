@@ -146,6 +146,7 @@ exclude:
   - validation
   - tools
   - wrangler.jsonc
+  - wrangler.analysis-workflow.jsonc
   - cloudflare.toml
   - netlify.toml
   - github.toml

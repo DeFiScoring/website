@@ -2,9 +2,9 @@
 // ----------------------------------------------------------------------------
 // The Reports page (/dashboard/reports/, #743, #776–#778). Library, composer,
 // preview and local export over the shared modules. Report content never
-// leaves the browser: the only request is GET /api/v2/reports/capabilities
-// (no report data in it), and if that is unavailable the page says so and
-// keeps local work usable.
+// leaves the browser. Capabilities are read from GET /api/v2/reports/capabilities.
+// Only an optional commentary permission check sends the frozen revision digest.
+// Capability errors retain the authorized local report workflow.
 //
 // Hand-off contract for deep links: another page writes a revision input to
 // sessionStorage["defiscoring.pro.handoff"] = { schema: "report-handoff/1", view, input }
@@ -27,13 +27,16 @@ const root = $("#pro-reports");
 const live = $("#pro-live");
 const say = (t) => { live.textContent = ""; setTimeout(() => (live.textContent = t), 30); };
 
-const state = { caps: null, account: null, lib: null, draft: null, revision: null, layout: null, model: null, mode: "current", audience: "owner", currency: "USD", authorized: new Set() };
+const state = { caps: null, account: null, lib: null, draft: null, revision: null, layout: null, model: null, mode: "current", audience: "owner", currency: "USD", authorized: new Set(),
+  accepted: null, includeCommentary: false, commentaryAvailable: false };
+let frameReady;
 
 /* ---------------- capabilities ---------------- */
 
-async function loadCapabilities() {
+async function loadCapabilities(revisionDigest) {
   try {
-    const res = await fetch("/api/v2/reports/capabilities", { credentials: "include", headers: { accept: "application/json" } });
+    const endpoint = "/api/v2/reports/capabilities" + (revisionDigest ? `?revision=${encodeURIComponent(revisionDigest)}` : "");
+    const res = await fetch(endpoint, { credentials: "include", headers: { accept: "application/json" } });
     if (res.status === 401) return { signedIn: false, caps: resolveCapabilities({}) };
     if (!res.ok) throw new Error(String(res.status));
     const caps = await res.json();
@@ -100,8 +103,16 @@ function renderLibrary() {
 
 function freeze() {
   const input = state.draft.input || SAMPLE_INPUT;
-  const r = buildRevision({ ...JSON.parse(JSON.stringify(input)), sections: state.layout.sections, scenarios: state.draft.scenarios?.length ? state.draft.scenarios : input.scenarios, mode: state.mode, parent_revision: state.draft.parent_revision || null });
-  if (!r.ok) { say(`Cannot freeze this report: ${r.error}`); return false; }
+  const r = buildRevision({ ...JSON.parse(JSON.stringify(input)), sections: state.layout.sections, scenarios: state.draft.scenarios?.length ? state.draft.scenarios : input.scenarios, mode: state.mode, parent_revision: state.draft.parent_revision || input.parent_revision || null });
+  if (!r.ok) {
+    state.revision = null;
+    state.model = null;
+    renderPreview();
+    const why = `This report cannot be built: ${r.error.replace(/_/g, " ")}${r.field ? ` (${r.field})` : ""}. Nothing was changed.`;
+    $("#pro-preview").innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" id="pr-freeze-error">${esc(why)}</p>`;
+    say(why);
+    return false;
+  }
   state.revision = r.revision;
   return true;
 }
@@ -112,12 +123,13 @@ function renderComposer() {
   if (!state.draft) { el.innerHTML = ""; el.hidden = true; return; }
   el.hidden = false;
   const L = state.layout;
-  el.innerHTML = `<h2 class="pr-h" id="pr-comp-h">${esc(state.draft.name)}</h2>
+  el.innerHTML = `<h2 class="pr-h" id="pr-comp-h" tabindex="-1">${esc(state.draft.name)}</h2>
   <p class="pr-muted">${state.draft.input ? "" : esc(SAMPLE_LABEL) + " · "}Cutoff ${esc((state.draft.input || SAMPLE_INPUT).cutoff)}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
   <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pr-preview-btn">Preview report</button>
   <button type="button" class="pr-btn" id="pr-save">Save draft</button><button type="button" class="pr-btn" id="pr-dup">Duplicate</button>
   <button type="button" class="pr-btn" id="pr-discard">Discard…</button><button type="button" class="pr-btn" id="pr-close">Back to library</button></div>
   <div id="pr-save-status" role="status" class="pr-muted"></div>
+  <div id="pr-wallet-summary"></div>
   <fieldset class="pr-fieldset"><legend>Report settings</legend>
    <label class="pr-label" for="pr-title">Title (optional)</label><input id="pr-title" class="pr-input" value="${esc(L.settings.title)}" maxlength="140">
    <label class="pr-label" for="pr-period">Period label</label><input id="pr-period" class="pr-input" value="${esc(L.settings.period)}" maxlength="40">
@@ -167,14 +179,23 @@ function bindComposer() {
 }
 
 function doPreview(announce = true) {
-  const deny = () => { $("#pro-preview").innerHTML = `<p class="pr-warn" role="alert">${esc(DENIAL_REASONS[state.caps.denied.render_preview] || "Preview is not available.")}</p>`; };
+  const deny = () => {
+    state.model = null;
+    renderWalletSummary();
+    $("#pro-preview").innerHTML = `<p class="pr-warn" role="alert">${esc(DENIAL_REASONS[state.caps.denied.render_preview] || "Preview is not available.")}</p>`;
+  };
   if (!allowed("render_preview") && !preservedLocal()) {
     if (!freeze()) return;
     if (!savedAuthorized()) { state.revision = null; return deny(); }
   } else if (!freeze()) return;
+  projectPreview(announce);
+}
+
+function projectPreview(announce) {
   const template = TEMPLATES.find((t) => t.id === state.draft.template_id);
   const output_mode = state.draft.output_mode === "exceptions_only" ? "exceptions_only" : template?.output_mode;
   const m = previewModel(state.revision, state.layout, { output_mode, audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [],
+    commentary: state.accepted, include_commentary: state.includeCommentary,
     ...(state.resumed ? { freshnessAt: new Date().toISOString() } : {}) });
   state.model = withCurrentNewsRights(m);
   if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);
@@ -197,6 +218,7 @@ function withCurrentNewsRights(model) {
 function renderPreview() {
   const el = $("#pro-preview");
   const m = state.model;
+  renderWalletSummary();
   if (!m) { el.innerHTML = `<p class="pr-muted">Open or start a report to see its preview here.</p>`; return; }
   if (m.status === "choose_historical_or_refresh") {
     el.innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" role="alert">${esc(m.message)}</p>
@@ -209,13 +231,58 @@ function renderPreview() {
   el.innerHTML = `<h2 class="pr-h">Preview</h2>
   <p class="pr-mode pr-mode--${esc(m.output_mode)}"><strong>${esc(m.output_label)}</strong></p>
   <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(m.cutoff)} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
+  ${m.parent_revision ? `<p class="pr-muted">Previous revision <code>${esc(m.parent_revision)}</code></p>` : ""}
   ${m.freshness ? `<p class="${m.freshness.status === "stale" ? "pr-warn" : "pr-muted"}" id="pr-freshness" role="status" data-freshness="${esc(m.freshness.status)}">${esc(m.freshness.message)}</p>` : ""}
   <div class="pr-actions" role="group" aria-label="Export">
    ${["pdf", "csv", "json"].map((f) => `<button type="button" class="pr-btn" data-export="${f}" ${canExport(f) ? "" : "disabled"}>${f.toUpperCase()}</button>`).join("")}
   </div><div id="pr-export-status" role="status" class="pr-muted"></div>
   <iframe id="pr-doc" title="Report preview, ${esc(m.output_label)}" class="pr-doc" sandbox="allow-modals allow-same-origin"></iframe>`;
-  $("#pr-doc").srcdoc = toPrintHTML(m);
+  const frame = $("#pr-doc");
+  frameReady = new Promise((ready) => frame.addEventListener("load", ready, { once: true }));
+  frame.srcdoc = toPrintHTML(m);
   root.querySelectorAll("[data-export]").forEach((b) => (b.onclick = () => doExport(b.dataset.export)));
+}
+
+function renderWalletSummary() {
+  const el = $("#pr-wallet-summary");
+  if (!el) return;
+  const m = state.model;
+  if (!m?.wallet_scope) { el.replaceChildren(); return; }
+  const { accounts, counts } = m.wallet_scope;
+  const breaches = m.scenarios.find((s) => s.id === "baseline")?.markets.filter((row) => row.breach) ?? [];
+  const prior = state.commentaryAvailable && m.status === "ready" && m.audience === "owner" && allowed("render_preview");
+  el.innerHTML = `<section class="pr-scope" aria-labelledby="pr-scope-title">
+    <h3 class="pr-h3" id="pr-scope-title">Frozen wallet scope</h3>
+    <p class="pr-muted">${counts.included} included · ${counts.excluded} excluded · ${counts.unread} unread</p>
+    <ul class="pr-wallets">${accounts.map((a) => `<li>${esc(a.alias)} · ${esc(a.state)}</li>`).join("")}</ul>
+    ${m.coverage.excluded ? `<p class="pr-muted">${m.coverage.excluded} excluded ${m.coverage.excluded === 1 ? "position" : "positions"}</p>` : ""}
+    ${breaches.map((row) => `<p class="pr-warn">${esc(row.account || row.market)} below threshold · health factor ${esc(row.health_factor_display)}</p>`).join("")}
+    ${prior ? `<label class="pr-check"><input type="checkbox" id="pr-prior-ai"${state.includeCommentary ? " checked" : ""}> Include prior AI commentary</label>` : ""}
+  </section>`;
+  const toggle = $("#pr-prior-ai");
+  if (toggle) toggle.onchange = async () => {
+    const checked = toggle.checked;
+    if (checked) {
+      toggle.disabled = true;
+      if (!await refreshCommentary(m)) return;
+    }
+    state.includeCommentary = checked && !!state.accepted;
+    projectPreview(false);
+    ($("#pr-prior-ai") || $("#pr-preview-btn"))?.focus();
+    say(checked ? (state.model?.commentary ? "Prior authorized commentary included." : "Prior commentary is unavailable.") : "Prior commentary removed. Portfolio figures stay the same.");
+  };
+}
+
+// A current account-bound capabilities response authorizes optional text.
+// The draft stores neither the commentary nor its authorization.
+async function refreshCommentary(model) {
+  const current = await loadCapabilities(model.revision_digest);
+  if (state.model !== model) return false;
+  const entitled = current.signedIn && !current.unknown && current.accountId && current.accountId === state.account
+    && current.caps.allowed.includes("render_preview");
+  state.accepted = entitled ? current.caps.accepted_commentary || null : null;
+  if (!state.accepted) state.includeCommentary = false;
+  return true;
 }
 
 /* ---------------- export ---------------- */
@@ -235,22 +302,31 @@ function browserDownload(name, mime, text) {
 }
 
 async function doExport(fmt) {
+  let commentaryNotice = "";
+  if (state.model?.commentary) {
+    if (!await refreshCommentary(state.model)) return;
+    projectPreview(false);
+    if (!state.model.commentary) commentaryNotice = " Prior commentary authorization could not be confirmed, so it was omitted.";
+  }
   const m = withCurrentNewsRights(state.model);
   if (m !== state.model && JSON.stringify(m.attachments) !== JSON.stringify(state.model.attachments)) {
     state.model = m;
     renderPreview();
     if (fmt === "pdf") {
-      $("#pr-export-status").textContent = "Source permissions changed. The preview is updated and ready to print.";
+      $("#pr-export-status").textContent = "Source permissions changed. The preview is updated and ready to print." + commentaryNotice;
       return;
     }
   }
   const st = $("#pr-export-status");
+  if (!m || !st) return;
   if (fmt === "pdf") {
+    await frameReady;
+    if (state.model !== m) return;
     const frame = $("#pr-doc");
     try {
       if (!frame?.contentWindow || typeof frame.contentWindow.print !== "function") throw new Error("no print");
       frame.contentWindow.focus(); frame.contentWindow.print();
-      st.textContent = "Print dialog opened. Choose “Save as PDF”. If nothing appeared, use the on-screen preview or download the JSON.";
+      st.textContent = "Print dialog opened. Choose “Save as PDF”. If nothing appeared, use the on-screen preview or download the JSON." + commentaryNotice;
     } catch {
       st.textContent = "Printing is not available here. The on-screen preview above is the same document; you can also download CSV or JSON.";
     }
@@ -259,10 +335,10 @@ async function doExport(fmt) {
   const text = fmt === "csv" ? toCSV(m) : toJSON(m);
   const r = await deliver({ download: browserDownload }, { name: filenameFor(m, fmt), mime: fmt === "csv" ? "text/csv;charset=utf-8" : "application/json", text });
   if (r.delivered) {
-    st.textContent = `Downloaded ${filenameFor(m, fmt)}.`;
+    st.textContent = `Downloaded ${filenameFor(m, fmt)}.` + commentaryNotice;
     if (state.draft.id && state.lib) { state.draft = { ...state.draft, status: "exported", revision_digest: m.revision_digest }; state.lib.save(state.draft); }
   } else if (r.outcome === "requested") {
-    st.textContent = `Download requested for ${filenameFor(m, fmt)}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.`;
+    st.textContent = `Download requested for ${filenameFor(m, fmt)}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.` + commentaryNotice;
   } else {
     st.textContent = "The download did not start. Your draft is unchanged. Retry, or read the on-screen preview.";
   }
@@ -290,14 +366,21 @@ function startDraft(template, handoff) {
   const d = draftFromView(view, { template });
   d.input = handoff?.input || null;
   state.draft = d; state.layout = defaultLayout(d.layout.sections); state.layout = setNotes(state.layout, d.layout.notes_enabled);
+  if (d.input?.wallet_scope && d.input.scenarios?.length && state.layout.sections.includes("loans") && !state.layout.sections.includes("scenarios")) {
+    state.layout.sections.splice(state.layout.sections.indexOf("loans") + 1, 0, "scenarios");
+  }
+  state.includeCommentary = false;
   state.model = null; state.revision = null; state.mode = "current"; state.resumed = false;
-  renderComposer(); renderPreview();
+  renderComposer();
+  if (d.input?.wallet_scope) doPreview(false);
+  else renderPreview();
   $("#pr-comp-h")?.focus();
 }
 function openDraft(id) {
   const d = state.lib.get(id);
   if (!d) return say("That draft is no longer available");
   state.draft = d; state.layout = normalizeLayout(d.layout || {});
+  state.includeCommentary = false;
   state.model = null; state.revision = null; state.resumed = true;
   renderComposer(); doPreview(false);
   $("#pr-comp-h")?.focus();
@@ -314,6 +397,8 @@ async function boot() {
     return;
   }
   const uid = (await accountId()) || "this-device";
+  state.account = c.accountId || null;
+  state.commentaryAvailable = !!state.account && c.caps.commentary_available === true;
   let storage = null;
   try { storage = window.localStorage; storage.getItem("probe"); } catch { storage = null; }
   state.lib = createLibrary({ storage, accountId: uid });
