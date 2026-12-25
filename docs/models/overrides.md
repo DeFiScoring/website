@@ -57,14 +57,14 @@ Every item an override touches carries `overrides: [{ override_id, kind, reason_
 An override may also name a critical condition (`condition_code`, with its confirming evidence type and a cited evidence reference). The marker then carries `condition_code`, `conditions_version` and `review_by`; markers of overrides without a condition are unchanged. A condition changes no severity, band or legacy value. Vocabulary, states and storage: [critical-conditions.md](critical-conditions.md).
 
 ## Exports and the review queue
-- `overrideExportFields(item)` gives an export row (JSON or CSV) `overridden`, `override_ids`, `override_kinds`, `override_reason_codes`, `override_expires_at` and the critical-condition fields. The test checks 100% of affected items across three publications. The export builders (`worker/lib/risk-cohort.js` evidence export and the research export page) do not call it yet.
+- `overrideExportFields(item)` gives an export row (JSON or CSV) `overridden`, `override_ids`, `override_kinds`, `override_reason_codes`, `override_expires_at` and the critical-condition fields. The test checks 100% of affected items across three publications. The cohort evidence export (`worker/lib/risk-cohort.js`) calls it.
+- The asset evidence file (`assets/js/research-export.js`, JSON and CSV, from the page and from `/api/v1/assets/{id}/evidence?format=`) lists each marker with its kind, reason code, expiry and, for a cap, the dimension and minimum severity. `rating.overrides.state` is `applied`, `none`, or `not_reported` when the snapshot does not carry the field.
 - `toReviewQueueOverrides(listOverrides(...))` maps the console list to the shape the review queue's `overrideExpiryRequests` reads (`id`, `subject_id`, `active`, `expires_at` in ms). Expired overrides stay in the feed so the queue can report that they expired; revoked and unaudited ones do not.
 
 ## Not in this slice
 - Source documentation and `/api/v1/sources`, and evidence items with stance and counterevidence (#184 items 1–3). These build on the evidence envelope (#194, session 12) and the evidence route (#222).
 - Excluding an observation or a source.
 - Roles and approval workflow (#117) and the review-queue UI (#116).
-- Wiring the export fields into the export builders (see above).
 - The audit `at` time is still supplied by the caller.
 
 History: 2026-12-16, unparseable dates fail closed and the proposed date trigger (#184 A1). 2026-12-14, evidence resolution, the swappable audit store with audited revocation, export fields and the review-queue adapter (#184); critical conditions (#525).

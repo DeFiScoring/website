@@ -12,8 +12,9 @@
 //   node scripts/release-gates.mjs bundle.json [--now ISO] [--pretty] [--candidate <sha>]
 //   (--candidate emits the fail-closed release-gate-artifact/1, see candidateArtifact)
 //
-// Gate states (#246): pass | fail | not_applicable (only while the gate's
-// feature flag is off) | waived (named role, reason, expiry, audit ref; an
+// Gate states (#246): pass | fail | not_applicable (only while the bundle says
+// the gate's feature flag is off; a flag it does not state is an error) |
+// waived (named role, reason, expiry, and the audit row that recorded it; an
 // expired waiver fails) | error (evaluation error; blocks like fail).
 //
 // The six gates and their source-of-truth issues:
@@ -391,7 +392,25 @@ const contractEvaluators = {
 };
 
 // ── report ─────────────────────────────────────────────────────────────────
-function applyWaiver(key, failures, waivers, nowMs) {
+// The waiver's audit row, from bundle.waiver_audit: a reference alone proves
+// nothing. The row must record this waiver, for this gate, with the same terms.
+export const waiverScope = (gate) => `release_gate:${gate}`;
+function waiverAuditProblems(w, audit, nowMs) {
+  if (!nonEmpty(w.audit_ref)) return ["not written to the audit log"];
+  const rows = (Array.isArray(audit) ? audit : []).filter((r) => r?.id === w.audit_ref);
+  if (rows.length !== 1) return [`audit row ${w.audit_ref}: ${rows.length} found (exactly one required)`];
+  const a = rows[0], bad = [];
+  if (a.committed !== true) bad.push("was not committed");
+  if (a.scope !== waiverScope(w.gate)) bad.push(`is for ${a.scope ?? "(no scope)"}`);
+  for (const k of ["actor", "reason"]) if (a[k] !== w[k]) bad.push(`records a different ${k}`);
+  for (const k of ["role", "expires_at"]) if (a.after?.[k] !== w[k]) bad.push(`records a different ${k}`);
+  const at = isoMs(a.at);
+  if (at === null) bad.push("has no valid timestamp");
+  else if (at > nowMs) bad.push("is dated after the evaluation");
+  return bad.map((b) => `audit row ${w.audit_ref} ${b}`);
+}
+
+function applyWaiver(key, waivers, audit, nowMs) {
   const ws = (waivers || []).filter((w) => w.gate === key);
   if (!ws.length) return { status: "fail" };
   const notes = [];
@@ -400,7 +419,7 @@ function applyWaiver(key, failures, waivers, nowMs) {
     if (!WAIVER_ROLES.includes(w.role)) bad.push(`role ${w.role ?? "(none)"} may not waive`);
     if (!nonEmpty(w.actor)) bad.push("no named actor");
     if (!nonEmpty(w.reason)) bad.push("no reason");
-    if (!nonEmpty(w.audit_ref)) bad.push("not written to the audit log");
+    bad.push(...waiverAuditProblems(w, audit, nowMs));
     const exp = isoMs(w.expires_at);
     if (exp === null) bad.push("no expiry");
     else if (exp <= nowMs) bad.push(`expired ${w.expires_at}`);
@@ -432,7 +451,9 @@ export function evaluate(bundle, { now } = {}) {
   for (const g of GATES) {
     const ev = bundle.gates?.[g.key];
     let out;
-    if (g.flag && flags[g.flag] !== true) {
+    if (g.flag && typeof flags[g.flag] !== "boolean") {
+      out = { status: "error", failures: [`the bundle does not say whether feature flag ${g.flag} is on or off`], source: g.issue };
+    } else if (g.flag && flags[g.flag] === false) {
       out = { status: "not_applicable", reason: `feature flag ${g.flag} is off`, source: g.issue };
     } else if (ev === undefined || ev === null) {
       out = { status: "error", failures: [g.flag ? `flag ${g.flag} is on but no evidence was supplied` : "no evidence supplied"], source: g.issue };
@@ -440,7 +461,7 @@ export function evaluate(bundle, { now } = {}) {
       try {
         const failures = evaluators[g.key](ev, nowMs);
         out = failures.length
-          ? { ...applyWaiver(g.key, failures, bundle.waivers, nowMs), failures, source: g.issue }
+          ? { ...applyWaiver(g.key, bundle.waivers, bundle.waiver_audit, nowMs), failures, source: g.issue }
           : { status: "pass", source: g.issue };
       } catch (err) {
         out = { status: "error", failures: [`evaluator threw: ${err.message}`], source: g.issue };

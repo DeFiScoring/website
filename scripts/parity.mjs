@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Old-vs-new output parity: Jekyll's _site/ (the baseline) against dist/.
+// Output parity of two site builds: the Worker's _site/ against the Pages
+// dist/. The baseline was Jekyll's output until Jekyll was retired (#79);
+// tests.yml now compares the two targets of scripts/build-site.mjs.
 //
 //   node scripts/parity.mjs [--old _site] [--new dist] [--json report.json]
 //
@@ -28,7 +30,7 @@ const OLD = arg("--old", "_site"), NEW = arg("--new", "dist");
 
 // The reviewed differences between the two file lists, and nothing else
 // (#555). Both builds publish exactly what scripts/publish-manifest.json
-// allows: the Jekyll baseline excludes docs/, SECRETS.md, threat_model.md,
+// allows: the builds exclude docs/, SECRETS.md, threat_model.md,
 // AUDIT.md, CHANGELOG.md and package(-lock).json in _config.yml, so none of
 // them is "dropped on purpose" any more, and one reappearing in _site fails
 // here as unexplained. A top-level entry only one build may publish is listed
@@ -37,7 +39,7 @@ const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const entry = (t) => new RegExp(`^${escape(t)}(/|$)`);
 export const INTENTIONALLY_DROPPED = (MANIFEST.only_worker || []).map(entry);
 export const INTENTIONALLY_ADDED = [
-  /^release\.json$/,          // identifies the build to the canary (only deploy runs stamp _site)
+  /^release\.json$/,          // identifies the build to the canary; a baseline without a stamp is accepted
   ...(MANIFEST.only_pages || []).map(entry), // _worker.js, the Pages router
   /^_routes\.json$/, /^_headers$/, /^_redirects$/, // Pages platform files
 ];
@@ -75,7 +77,7 @@ export const REQUIRED_ROUTES = [
 //   3. JSON rendered from a template: the named top-level fields of the named
 //      files; every other byte of those files is compared
 export const BUILD_TIME_ELEMENTS = { "feed.xml": ["updated"], "sitemap.xml": ["lastmod"] };
-export const GENERATED_JSON_FIELDS = { "assets/data/protocols.json": ["generated_at"] };
+export const GENERATED_JSON_FIELDS = { "assets/data/protocols.json": ["generated_at"], "release.json": ["built_at"] };
 
 const ISO = String.raw`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:[+-]\d\d:\d\d|Z)`;
 

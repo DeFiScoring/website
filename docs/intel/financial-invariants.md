@@ -210,9 +210,9 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | LH-03 | Scope netting | one result per (protocol, account, isolated market); each scope equals itself computed alone; no cross-scope field | unique claim ids; scope identity from the reference | — |
 | LH-04 | Shock | a deeper collateral shock never raises a scope's HF or improves its state; under any shock, gross, weighted and debt totals are the reference's to the cent | the deepened asset is not held as debt; collateral and debt shocks; no missing price | — |
 | LH-05 | Display rounding | 4-place HF and 2-place deficit/buffer within half a step (plus 18-place resolution) of exact; breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000; a deficit only when breached, a buffer only when at_threshold or healthy | no missing price; debt > 0; half the cases on the boundary | — |
-| LH-06 | Permutation | `scopeHealth` is invariant to position order | unique claim ids (LH-08 covers duplicates) | — |
+| LH-06 | Permutation | `scopeHealth` is invariant to position order | unique claim ids (LH-08 covers repeated ids) | — |
 | LH-07 | Applicability | missing price or threshold ⇒ scope `unknown`, no HF, every missing input counted; other scopes unaffected | missing = `null`, more than 18 places, or no threshold | — |
-| LH-08 | Scope netting | with repeated claim ids the first position wins, later copies (any scope, any value) change nothing and are listed in `duplicate_claims` in order | copies appended after the original | — |
+| LH-08 | Scope netting | rows with one claim id that agree count once, in any order, and are listed in `duplicate_claims`; when they disagree, every scope they name is `unknown` and the id is in `conflicting_claims`; other scopes are unchanged | copies placed at random among the originals, sometimes with another scope or value | — |
 | DEC-01 | Decimal rounding | `div(a, b, s)` is a/b rounded half even | b ≠ 0; s in [0, 20] | — |
 | DEC-02 | Decimal rounding | `add`, `sub`, `mul` exact; `cmp` is the sign; `round` half even; `normalize` canonical | canonical decimal strings | — |
 
@@ -304,6 +304,8 @@ R23, R27, R28, R30 and R31 survived that version):
 | R12 | Liquidation boundary | position-math.js | relation from 8-place rounded values | PM-04 |
 | R13 | Scaling | position-math.js | ratios not reduced | PM-05 |
 | R14 | Scope netting | loan-health.js | duplicate claims counted again | LH-08 |
+| R14b | Scope netting | loan-health.js | a disputed claim keeps its values | LH-08 |
+| R14c | Scope netting | loan-health.js | the first of two disagreeing rows wins | LH-08 |
 | R15 | Liquidation boundary | loan-health.js | HF division rounds half up | LH-01 |
 | R16 | Rounding direction | loan-health.js | debt truncated to 17 places | LH-02 |
 | R17 | Shock | loan-health.js | weighted collateral from the unshocked value | LH-04 |
