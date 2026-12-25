@@ -597,6 +597,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0083",
+   "file": "0083_ha_controller_state.sql",
+   "status": "main",
+   "owner_issue": 259,
+   "note": "claimed by DFS-20261223-S08N on #200 (issuecomment-8067262920); ha_routes, ha_drains, ha_drain_events: durable state of the replica controller; additive, nothing in the Worker writes it yet",
+   "sha256": "9a818b6118ebb928b0962ca98449c836d108da75950d799e716fb8f097950a3f"
   }
  ],
  "tables": [
@@ -1559,6 +1567,24 @@
    "name": "report_record_events",
    "owner_issue": 234,
    "migration": "0072",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_routes",
+   "owner_issue": 259,
+   "migration": "0083",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_drains",
+   "owner_issue": 259,
+   "migration": "0083",
+   "status": "implemented"
+  },
+  {
+   "name": "ha_drain_events",
+   "owner_issue": 259,
+   "migration": "0083",
    "status": "implemented"
   },
   {
