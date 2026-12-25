@@ -11,7 +11,7 @@
 
 import { Q } from "./liquidation-journal.js";
 
-export const PERFORMANCE_LEDGER_VERSION = "performance-ledger/2";
+export const PERFORMANCE_LEDGER_VERSION = "performance-ledger/3";
 const q = Q.of, ZERO = q(0), ONE = q(1);
 // Searched growth factors per period: a loss of all but a millionth, to a million times.
 const GROWTH_MIN = q("1/1000000"), GROWTH_MAX = q("1000000");
@@ -20,6 +20,9 @@ const GROWTH_MIN = q("1/1000000"), GROWTH_MAX = q("1000000");
  * Time-weighted and investor results from sub-period valuations.
  * periods: [{ start_value, end_value, flow_after }] where flow_after is the
  * external contribution (+) or withdrawal (−) at the end of that sub-period.
+ * A flow left out means there was none; `null` means it is not known, which
+ * withholds the result. A stated start_value must equal the value the last
+ * sub-period closed at: a difference is money that moved and was not recorded.
  */
 export function returns({ opening, periods }) {
   let twr = ONE, value = q(opening), contributed = q(opening);
@@ -28,8 +31,9 @@ export function returns({ opening, periods }) {
   if (value.cmp(0) < 0) withheld.push("negative_value");
   if (value.isZero()) withheld.push("zero_starting_capital");
   for (const p of periods) {
-    if (p.end_value == null) { withheld.push("missing_flow_mark"); break; }
+    if (p.end_value == null || p.flow_after === null) { withheld.push("missing_flow_mark"); break; }
     const start = value;
+    if (p.start_value != null && q(p.start_value).cmp(start) !== 0) { withheld.push("unrecorded_flow"); break; }
     if (start.isZero()) { withheld.push("zero_starting_capital"); break; }
     if (q(p.end_value).cmp(0) < 0 || q(p.end_value).add(p.flow_after ?? "0").cmp(0) < 0) { withheld.push("negative_value"); break; }
     twr = twr.mul(q(p.end_value).div(start));
@@ -48,6 +52,7 @@ export function pathFromReturns(opening, steps) {
   for (const s of steps) {
     if (s.r != null) { const end = v.mul(ONE.add(s.r)); periods.push({ start_value: v.toString(), end_value: end.toString(), flow_after: "0" }); v = end; }
     else if (s.flow != null) { periods[periods.length - 1].flow_after = q(periods[periods.length - 1].flow_after).add(s.flow).toString(); v = v.add(s.flow); }
+    else throw new TypeError("each step needs a return or a flow");
   }
   return { opening: q(opening).toString(), periods };
 }
@@ -212,6 +217,7 @@ export function flowMatchedBenchmark({ opening, basket, marks, flows_after = [] 
     if (m?.[asset] == null) return { withheld: ["missing_benchmark_price:" + asset + "@" + j] };
     if (q(m[asset]).cmp(0) <= 0) return { withheld: ["invalid_benchmark_price:" + asset + "@" + j] };
   }
+  if (flows_after.some((f) => f === null)) return { withheld: ["missing_flow_mark"] };
   const valueAt = (units, m) => w.reduce((a, [asset]) => a.add(units[asset].mul(m[asset])), ZERO);
   const buy = (units, amount, m) => { for (const [asset, wt] of w) units[asset] = units[asset].add(q(amount).mul(wt).div(m[asset])); };
   const units = Object.fromEntries(w.map(([a]) => [a, ZERO]));
@@ -219,11 +225,15 @@ export function flowMatchedBenchmark({ opening, basket, marks, flows_after = [] 
   const periods = [];
   let flow0 = q(flows_after[0] ?? "0");
   if (!flow0.isZero()) buy(units, flow0, marks[0]);
+  // A withdrawal is sold at the basket weights. After prices have moved that can
+  // be more of one asset than is held, and a hold benchmark never sells short.
+  const short = () => w.some(([asset]) => units[asset].cmp(0) < 0);
   let contributedExtra = flow0;
   for (let j = 1; j < marks.length; j++) {
     const start = valueAt(units, marks[j - 1]), end = valueAt(units, marks[j]);
     const f = q(flows_after[j] ?? "0");
     if (!f.isZero()) buy(units, f, marks[j]);
+    if (short()) return { withheld: ["benchmark_would_be_short"] };
     periods.push({ start_value: start.toString(), end_value: end.toString(), flow_after: f.toString() });
   }
   const opening0 = q(opening).add(contributedExtra);
