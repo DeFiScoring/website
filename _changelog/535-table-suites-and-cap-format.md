@@ -20,3 +20,10 @@ which now line up with their numbers.
 - On phones, tables that cannot be sorted no longer show an empty "Sort by"
   label: watchlists, saved views, the asset evidence table and the dependency
   explorer. The dependency explorer's browser suite follows the shared markup.
+- The portfolio analysis screen uses the shared table formatter. It no longer
+  has its own.
+- An amount with one decimal shows two in every table: `$1,234.50`, not
+  `$1,234.5`.
+- Negative amounts use a true minus sign everywhere: `−$1,234.50`.
+- Whole percentages on the portfolio screen drop the `.0`: `100%`, not
+  `100.0%`.

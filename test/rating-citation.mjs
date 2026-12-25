@@ -15,6 +15,7 @@
 //   - no new copy claims accuracy, a guarantee or a prediction.
 import fs from "node:fs";
 import path from "node:path";
+import { resolvePublished } from "./lib/published-url.mjs";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -130,13 +131,11 @@ check("lint catches an uncited rating (mutation)", citable({ ...rated, model_ver
 const RENDERERS = {
   "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
   "asset-watchlist.js": "citation",
-  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
+  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
   "research-export.js": "export",
 };
-// Known gaps, each with its follow-up. dashboard-watchlist.js shows each
-// watched wallet's latest score; it is being edited in open PR #917, so its
-// citation is a follow-up after that lands.
-const KNOWN_GAPS = { "dashboard-watchlist.js": "follow-up after PR #917: as-of label and /methodology/ link on the latest-score column" };
+// Known gaps, each with its follow-up.
+const KNOWN_GAPS = {};
 // Checked and not a rating renderer: lists watched items, shows no score.
 const NOT_RENDERERS = { "watchlist.js": /\bscore\b|\/100|as_of/i };
 const cites = {
@@ -219,6 +218,15 @@ check("dashboard-score: an unreadable updated_at is 'date unavailable', not 'Inv
 const n4 = stubNode(); drawUpdatedFor(n4)({ updated_at: null }, false);
 check("dashboard-score: no score shown, no citation", n4.text === "", n4.text);
 check("dashboard-score: the breakdown rows carry the score's as-of and model for the modal", /data-factor-as-of/.test(dsSrc) && /drawFactors\(data\.factors, data\)/.test(dsSrc));
+
+// dashboard-watchlist.js: each watched wallet's latest score.
+const wlSrc = js("dashboard-watchlist.js");
+const scoredCell = new Function(`var esc = String; ${functionSource(wlSrc, "scoredCell")}; return scoredCell;`)();
+check("watched wallets: a score is dated by its own scored_at", /data-as-of="2026-12-09T12:00:00\.000Z"/.test(scoredCell({ score: 640, scored_at: "2026-12-09T12:00:00.000Z" })));
+check("watched wallets: a score without a readable date says 'date unavailable', never today's date or 'Invalid Date'",
+  [null, undefined, "garbage"].every((t) => { const h = scoredCell({ score: 640, scored_at: t }); return /date unavailable/.test(h) && noToday(h) && !/Invalid/.test(h); }));
+check("watched wallets: a wallet with no score has no as-of", !/data-as-of/.test(scoredCell({ score: null, scored_at: "2026-12-09T12:00:00.000Z" })));
+check("watched wallets: the scale is stated and links the methodology", /wallet score from 300 to 850/.test(wlSrc) && resolvePublished(root, /METHODOLOGY_URL = "([^"]+)"/.exec(wlSrc)[1])?.anchorOk);
 
 // score-breakdown.js modal citation.
 const sbBox = { window: {}, document: { addEventListener() {} } };

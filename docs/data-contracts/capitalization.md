@@ -185,6 +185,8 @@ Nothing about a price or a supply is stored today. This section is new.
 | `idx_fdv_obs_subject` | `fdv_observations` | subject_type, subject_id, effective_at | Per-subject history and as-of reads. |
 | `idx_price_obs_supersedes` | `price_observations` | supersedes | Is this row superseded or restated? |
 | `idx_supply_obs_supersedes` | `supply_observations` | supersedes | Is this row superseded or restated? |
+| `idx_escrow_obs_latest` | `escrow_observations` | bridged_deployment_id, escrow_account, observed_at | Newest balance per bridged leg and account as of T ([contract](escrow-observations.md)). |
+| `idx_escrow_obs_supersedes` | `escrow_observations` | supersedes | Is this row restated? |
 | `idx_fx_obs_supersedes` | `fx_observations` | supersedes | Is this row superseded or restated? |
 | `idx_tvl_obs_supersedes` | `tvl_observations` | supersedes | Is this row superseded or restated? |
 | `idx_cap_obs_supersedes` | `cap_observations` | supersedes | Is this row superseded or restated? |
@@ -200,6 +202,7 @@ The numbers are to be set after the baseline measurement (#114).
 |---|---|---|
 | `price_observations` | hot (D1), raw evidence in archive | The raw payload is kept immutably in object storage (#114) and referenced by `evidence_locator` / `evidence_hash`. |
 | `supply_observations` | hot (D1), raw evidence in archive | Same as above. |
+| `escrow_observations` | hot (D1), raw evidence in archive | Same as above. Empty. Not yet in the set that `test/archive-retention.mjs` checks. |
 | `fx_observations` | hot (D1), raw evidence in archive | One row per pair and date per source. Coordinates with #73. |
 | `tvl_observations` | hot (D1), raw evidence in archive | Same as above. |
 | `cap_observations` | hot (D1) | Must stay as long as any published snapshot (#165) cites it. |
@@ -421,7 +424,7 @@ Numerator and denominator are always stored. A ratio is exact and floored to 6 d
 
 **Remainder.** The uncovered subjects are broken down by `row_status:reason`, using the snapshot's withheld reasons and inclusion decisions. The counts reconcile to the snapshot's `n_*` universe, and `computeCoverage` refuses rows that do not reconcile.
 
-**Immutability.** Rows can be written only for a published snapshot, once, and can never be updated or deleted. A restatement is a new snapshot id with its own rows. Write coverage in the same job that publishes the snapshot, so that a snapshot-addressed ranking read (#166), which carries `coverage_metrics` in its metadata, never changes after the first fetch.
+**Immutability.** Rows can be written only for a published snapshot, once, and can never be updated or deleted. A restatement is a new snapshot id with its own rows. `publishSnapshot` (`worker/lib/publication-gate.js`) writes them right after the snapshot, for a first publication and for a restatement, so that a snapshot-addressed ranking read (#166), which carries `coverage_metrics` in its metadata, never changes after the first fetch.
 
 **Wording.** Coverage is "of the catalogue" or "of the stated reference". It is never "of the market" unless the reference itself is a stated market total. Each API row carries its `wording`.
 

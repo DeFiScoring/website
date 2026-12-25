@@ -23,12 +23,12 @@ const PAYER = 'payer-fixture';
 const STORAGE = 'analysis-studio-fixture/1';
 const FLOW = { net: '17.4', internal_transfers: '200' };
 const POSITIONS = [
-  { claim_id: 'collateral-a', account_id: 'P-01', protocol: 'Aave V3 Core', side: 'collateral', asset_id: 'COL', value_usd: '12500', threshold: '0.8' },
-  { claim_id: 'debt-a', account_id: 'P-01', protocol: 'Aave V3 Core', side: 'debt', asset_id: 'USD', value_usd: '8000' },
-  { claim_id: 'collateral-b', account_id: 'P-02', protocol: 'Aave V3 Core', side: 'collateral', asset_id: 'COL', value_usd: '1000', threshold: '0.8' },
-  { claim_id: 'debt-b', account_id: 'P-02', protocol: 'Aave V3 Core', side: 'debt', asset_id: 'USD', value_usd: '1000' },
-  { claim_id: 'collateral-c', account_id: 'P-03', protocol: 'Aave V3 Core', side: 'collateral', asset_id: 'UNKNOWN', value_usd: null, threshold: '0.8' },
-  { claim_id: 'debt-c', account_id: 'P-03', protocol: 'Aave V3 Core', side: 'debt', asset_id: 'USD', value_usd: '500' },
+  { claim_id: 'collateral-a', account_id: 'P-01', protocol: 'Aave V3 Core', scope: 'account', side: 'collateral', asset_id: 'COL', value_usd: '12500', threshold: '0.8' },
+  { claim_id: 'debt-a', account_id: 'P-01', protocol: 'Aave V3 Core', scope: 'account', side: 'debt', asset_id: 'USD', value_usd: '8000' },
+  { claim_id: 'collateral-b', account_id: 'P-02', protocol: 'Aave V3 Core', scope: 'account', side: 'collateral', asset_id: 'COL', value_usd: '1000', threshold: '0.8' },
+  { claim_id: 'debt-b', account_id: 'P-02', protocol: 'Aave V3 Core', scope: 'account', side: 'debt', asset_id: 'USD', value_usd: '1000' },
+  { claim_id: 'collateral-c', account_id: 'P-03', protocol: 'Aave V3 Core', scope: 'account', side: 'collateral', asset_id: 'UNKNOWN', value_usd: null, threshold: '0.8' },
+  { claim_id: 'debt-c', account_id: 'P-03', protocol: 'Aave V3 Core', scope: 'account', side: 'debt', asset_id: 'USD', value_usd: '500' },
 ];
 const viewFor = (entry, revision) => ({ book_id: BOOK, view_hash: hashOf({ book: BOOK, entry, revision }), membership_version: 7,
   policy_revision: 'fixture-policy', cutoff: CUTOFF, status: 'complete' });

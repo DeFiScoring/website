@@ -190,7 +190,7 @@ export function reportInputFromPortfolio(args) {
   if (args.flows) {
     const r = args.flows.result;
     const members = new Set(scope.filter((a) => a.state !== "excluded").map((a) => a.ref));
-    if (r.economic.some((tx) => tx.accounts && (!members.has(tx.accounts.gave) || !members.has(tx.accounts.received)))) return refuse("flow_account_outside_scope");
+    if (r.economic.some((tx) => tx.accounts && [tx.accounts.gave, tx.accounts.received].some((a) => a !== null && !members.has(a)))) return refuse("flow_account_outside_scope");
     flows = {
       manifest_hash: r.manifest_hash, branch: r.branch ? ref("branch", r.branch) : null,
       economic: r.economic.map((e) => ({ id: ref("tx", e.route_id), kind: e.kind, gave: { asset: e.gave.asset_id, amount: e.gave.amount },

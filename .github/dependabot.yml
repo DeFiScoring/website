@@ -12,7 +12,8 @@
 #
 # test/dependabot-config.mjs checks this file against the repository: each
 # ecosystem has its manifests, Wrangler and Playwright stay out of groups, and
-# the bundler entry exists only while something still runs Bundler.
+# no bundler entry exists while nothing runs Bundler (Jekyll and its Gemfile
+# were retired together with that entry, #79).
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -51,23 +52,5 @@ updates:
       default-days: 5
     groups:
       actions-minor-and-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-
-  # Transitional. Bundler is still run by the Jekyll build in wrangler.jsonc
-  # (build.command), the deploy and Tests dry-run jobs, and, while #86 lands,
-  # the Jekyll baseline for scripts/parity.mjs. Remove this entry together with
-  # Gemfile and Gemfile.lock in the PR that removes the last of them;
-  # test/dependabot-config.mjs fails until both happen together.
-  - package-ecosystem: "bundler"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    cooldown:
-      default-days: 5
-      semver-major-days: 14
-    groups:
-      bundler-minor-and-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]

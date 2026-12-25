@@ -405,7 +405,7 @@ function flowsOf(f, walletScope) {
   for (const e of f.economic || []) {
     if (!OPAQUE.test(e.id || "")) return { ok: false, error: "invalid_flow_id" };
     if (!isDecimal(e.gave?.amount) || !isDecimal(e.received?.amount)) return { ok: false, error: "flow_amount_not_decimal" };
-    if (e.accounts && (!accounts.has(e.accounts.gave) || !accounts.has(e.accounts.received))) return { ok: false, error: "flow_account_outside_scope" };
+    if (e.accounts && [e.accounts.gave, e.accounts.received].some((a) => a !== null && !accounts.has(a))) return { ok: false, error: "flow_account_outside_scope" };
     tx.push({ id: e.id, kind: e.kind || "swap", gave: { asset: String(e.gave.asset), amount: dec.norm(e.gave.amount) },
       received: { asset: String(e.received.asset), amount: dec.norm(e.received.amount) }, hops: e.hops ?? null,
       ...(e.accounts ? { accounts: { gave: e.accounts.gave, received: e.accounts.received } } : {}),

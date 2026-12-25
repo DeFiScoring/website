@@ -109,6 +109,13 @@ if (!fs.existsSync(wfPath) || !fs.existsSync(cmpPath)) {
     cell.comparisons.every((c) => /bootstrap/.test(c.interval.method) && c.interval.seed === 7)
     && JSON.stringify(cmp.compareToBaselines(entries, s, fixtureModel, baselines, { min_events: 3, min_subjects: 10, resamples: 200, seed: 7 })) === JSON.stringify(comparison));
   check("comparison: statements are historical and make no forecast", cell.comparisons.every((c) => /historical evaluation/.test(c.statement)));
+  // The report itself carries the three baselines (#251), not only a separate comparison.
+  const full = wf.runWalkForward(entries, { ...s, baselines, comparison: { min_events: 3, min_subjects: 10, resamples: 200, seed: 7 } });
+  check("report: the three real baselines are embedded side by side with intervals, equal to a separate comparison",
+    full.baselines.status === "compared" && full.publishable === true && JSON.stringify(full.baselines.cells) === JSON.stringify(comparison.cells) &&
+    full.baselines.cells[0].comparisons.length === 3 && full.baselines.cells[0].comparisons.every((c) => c.interval.low !== null && c.interval.high !== null));
+  check("report: without baselines it says they are missing and is not publishable", report.baselines.status === "missing" && report.publishable === false);
+  check("report: adding baselines changes no model cell", JSON.stringify(full.folds) === JSON.stringify(report.folds) && full.report_version !== report.report_version);
   console.log("INFO  integrated run: " + cell.comparisons.map((c) => `${c.baseline} paired=${c.paired_decisions} diff=${c.difference == null ? "n/a" : c.difference.toFixed(3)} [${c.interval.low?.toFixed(3)}, ${c.interval.high?.toFixed(3)}] advantage=${c.advantage}`).join(" | ") + "  (synthetic; not a finding)");
   check(`events placed on day ${EVENT_DAY} for the worst quarter of planted outcomes`, eventSubjects.size === 14);
 }

@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compare, describe } from "./longitudinal.mjs";
+import { parseUnambiguous } from "../lib/unambiguous-json.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const [cmd, ...files] = process.argv.slice(2);
@@ -20,7 +21,7 @@ if (cmd === "--write-contract") {
 }
 if (cmd !== "compare" || files.length < 3) { process.stderr.write("usage: longitudinal-cli.mjs compare <baseline> <candidate> <cohort> [<cohort>] | --write-contract\n"); process.exit(2); }
 let docs;
-try { docs = files.map((f) => JSON.parse(fs.readFileSync(f, "utf8"))); } catch { process.stdout.write(JSON.stringify({ ok: false, code: "unreadable" }) + "\n"); process.exit(1); }
+try { docs = files.map((f) => parseUnambiguous(fs.readFileSync(f, "utf8"))); } catch { process.stdout.write(JSON.stringify({ ok: false, code: "unreadable" }) + "\n"); process.exit(1); }
 const [a, b, ...cs] = docs;
 const out = compare(a, b, { cohorts: new Map(cs.map((c) => [c?.digest, c])) });
 process.stdout.write(JSON.stringify(out, null, 2) + "\n");

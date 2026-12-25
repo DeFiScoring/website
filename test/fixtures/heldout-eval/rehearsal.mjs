@@ -40,7 +40,7 @@ export function templateResponse(row) {
       break;
     }
     case 'lending_liquidity': {
-      const positions = e.positions.map((p, i) => ({ claim_id: `lot-${i}`, account_id: p.account, protocol: 'synthetic lending', side: p.side,
+      const positions = e.positions.map((p, i) => ({ claim_id: `lot-${i}`, account_id: p.account, protocol: 'synthetic lending', scope: 'account', side: p.side,
         asset_id: p.side === 'debt' ? 'USD' : 'fixture-collateral', threshold: p.threshold, value_usd: p.usd }));
       const scope = portfolioLoans(positions).scopes.find((s) => s.scope === `synthetic lending|${e.account}|account`);
       answer = scope.health_factor == null ? null : normalize(scope.health_factor);

@@ -143,6 +143,8 @@ export function previewModel(revision, layout, opts = {}) {
     .map((p) => [p.account_id, scopedLabel(p.account_label, scopedLabel(p.account_id, "Wallet"))]));
   for (const a of revision.wallet_scope?.accounts || []) accountLabel.set(a.ref, a.label);
   distinctLabels(accountLabel);
+  // Null is recorded when several wallets moved the asset together.
+  const flowWallet = (ref) => (ref === null ? "More than one wallet" : accountLabel.get(ref));
   const withheldFigures = revision.state === "withheld";
   // A hidden value must not be readable from a total, a loan figure or a flow.
   const hideValues = withheldFigures || restricted.has("value");
@@ -206,7 +208,7 @@ export function previewModel(revision, layout, opts = {}) {
   // Flows: what the member gave and received. Venue totals stay detail.
   const flows = revision.flows && !withheldFigures ? {
     economic: revision.flows.economic.map((e) => ({ id: e.id, kind: e.kind, gave: e.gave, received: e.received, hops: e.hops, venue_detail: e.venue_detail, evidence: e.evidence || [],
-      ...(e.accounts ? { accounts: { gave: accountLabel.get(e.accounts.gave), received: accountLabel.get(e.accounts.received) } } : {}) })),
+      ...(e.accounts ? { accounts: { gave: flowWallet(e.accounts.gave), received: flowWallet(e.accounts.received) } } : {}) })),
     costs: revision.flows.costs || [],
     counts: revision.flows.counts, unresolved: revision.flows.unresolved, quarantine: revision.flows.quarantine,
   } : null;

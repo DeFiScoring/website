@@ -56,7 +56,7 @@ export const PROBE_FIELDS = Object.freeze(["platform", "arch", "os_release", "cp
 export const PROFILE_FIELDS = Object.freeze(["schema", "platform", "arch", "os_major", "cpu", "memory", "gpus", "backends", "unknowns"]);
 
 export const REFUSAL_REASONS = Object.freeze([
-  "platform-unknown", "arch-unknown", "cpu-unknown", "memory-missing", "memory-inconsistent", "memory-below-minimum",
+  "platform-unknown", "arch-unknown", "cpu-unknown", "memory-missing", "memory-inconsistent", "memory-limit-unknown", "memory-below-minimum",
 ]);
 export const UNKNOWN_CODES = Object.freeze([
   "os-release-unparsed", "cpu-model-withheld", "gpu-report-unparseable", "gpu-report-kind-unknown", "gpu-inconsistent",
@@ -156,9 +156,12 @@ export function buildProfile(probe) {
   const available = isBytes(p.available_memory_bytes) ? p.available_memory_bytes : null;
   let limit_source = "os";
   if (p.cgroup_memory_limit_bytes !== undefined && p.cgroup_memory_limit_bytes !== null) {
-    if (isBytes(p.cgroup_memory_limit_bytes) && p.cgroup_memory_limit_bytes > 0) {
-      if (total !== null && p.cgroup_memory_limit_bytes < total) { total = p.cgroup_memory_limit_bytes; limit_source = "cgroup"; }
-    } else unknowns.push("cgroup-limit-invalid");
+    /* A limit above physical memory does not bind (cgroup v1 writes "no limit"
+     * as a huge number). A limit that cannot be read may bind, so the budget is
+     * refused rather than taken from the host. */
+    if (Number.isFinite(p.cgroup_memory_limit_bytes) && p.cgroup_memory_limit_bytes >= 1) {
+      if (total !== null && p.cgroup_memory_limit_bytes < total) { total = Math.floor(p.cgroup_memory_limit_bytes); limit_source = "cgroup"; }
+    } else { unknowns.push("cgroup-limit-invalid"); limit_source = "unknown"; }
   }
   const unified = family === "apple-silicon";
 
@@ -201,6 +204,7 @@ export function computeBudget(profile) {
   const { total_bytes: total, available_bytes: avail } = profile.memory;
   if (total === null || avail === null || total === 0) reasons.push("memory-missing");
   else if (avail > total && profile.memory.limit_source === "os") reasons.push("memory-inconsistent");
+  if (profile.memory.limit_source === "unknown") reasons.push("memory-limit-unknown");
   if (reasons.length) return refused(reasons);
 
   const effectiveAvail = Math.min(avail, total);

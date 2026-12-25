@@ -218,6 +218,7 @@ for (const f of footerPages) {
 const UNLINKED = {
   "/dashboard/client-reports/": { reason: "client reports: opened from the Reports page once client_books is on (#779)", from: ["dashboard/reports.html"] },
   "/dashboard/report-periods/": { reason: "compares saved reports: opened from the Reports page (#782)", from: ["dashboard/reports.html"] },
+  "/dashboard/exports/": { reason: "saved exports: its routes answer only once REPORT_RECORDS_ENABLED is set, so nothing links to it until then (#234)", from: [] },
   "/dashboard/market-intel/": { reason: "usage telemetry, linked from the wallet bar's operator entry, not a reader task", from: ["_includes/dashboard/wallet-bar.html"] },
   "/dashboard/states-gallery/": { reason: "design review gallery of #138 states; noindex, never in the sidebar", from: [] },
   "/research/asset/": { reason: "subject page: needs an asset, so it is opened from the subject search, the asset index, a comparison, a watchlist or a portfolio", from: ["assets/js/subject-search.js", "assets/js/research-index.js", "assets/js/research-compare.js", "assets/js/asset-watchlist.js", "assets/js/portfolio-analysis.js"] },
