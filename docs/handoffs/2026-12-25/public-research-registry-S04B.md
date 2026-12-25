@@ -12,6 +12,7 @@ owner asked for that merge. All evidence is synthetic, from Chromium on Linux wi
 | #1653 | #151, #230, #235 | The three `published-links` failures | CI; runner line on #200 |
 | #1657 | #195, #169, #170 | One eligibility answer per data provider; `scripts/ranking-readiness.mjs` for 25, 50 and 100 assets | #1601 first; runner line on #200 |
 | #1658 | closes #164 | The API lists every part that is not counted, and names what a wrapper stands for | CI |
+| #1675 | #114, #166 | A ranked value withheld by a licence is withheld on the ranking and history too, not only the detail | CI |
 
 ## Second-reader results
 
@@ -21,7 +22,8 @@ owner asked for that merge. All evidence is synthetic, from Chromium on Linux wi
 - **Browser suites:** 53 runs, 48 passed first time. Three of the other five were set up wrongly here: two needed a build with their flag on, one a browser path. All three pass when set up right. `perf-baseline` counts one icon that only this container's older browser downloads; CI passes it. The fifth is real: see #1510 below.
 - **#1510** fails once merged with current `main`: its route map lacks `/dashboard/portfolios/`. The one-row fix is tested and posted there.
 - **#1556** is atomic for one request. Two requests about one asset could still both be accepted; #1651 closes that.
-- **#1601, #1639, #1640:** no defect found.
+- **#1601, #1502, #1544, #1639, #1640:** no defect found.
+- **Left for #195:** if only the price is withheld, market value divided by supply gives it back. The licence mapping must name the ranked value too.
 
 ## Corrections to #1641
 
