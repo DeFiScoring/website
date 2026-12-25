@@ -124,6 +124,7 @@ const SUITES = [
   ["ingest-outbox", "ingestion outbox in simulation: fenced lease, crash matrix, one logical effect, watermarks, release pointer, DLQ receipts (#788)"],
   ["lending-pilot", "lending pilot fixtures: Aave replay, alert comparison, cohort study, Morpho look-through, topology (#712, #785-#796)"],
   ["lending-fail-closed", "lending pilot: finality across a restart, contradictory records, liquidation boundary, decision gate; own oracles (#712, #789, #790, #832)"],
+  ["lending-aave-versions", "Aave V3 rules per contract version: eMode, isolation, stable debt, rounding, liquidation; vectors from the compiled contracts (#790)"],
   ["network-admission", "25 network admission decisions: strict opt-in policy, requested/effective source and reason, #258 default unchanged (#785)"],
   ["position-math", "exact LTV, health factor and buffer: protocol and display rounding, scenario boundaries, BigInt reference (#791)"],
   ["qualification-gaps", "qualification gap-fills: escaped view cells, missing ranges, conflicting duplicates as fork signals, affected projections (#785, #788, #789)"],
