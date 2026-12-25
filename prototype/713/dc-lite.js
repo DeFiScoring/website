@@ -201,13 +201,36 @@
     scrollStops();
   }
 
-  // A scroll area is a tab stop only while it has something to scroll, in either direction.
+  // A scroll area is a tab stop only while it has something to scroll, in either direction,
+  // and it has a name, because a screen reader announces it when it takes focus.
   function scrollStops() {
-    document.querySelectorAll(".p713-wide, #dc-root [role=region]").forEach(function (el) {
+    document.querySelectorAll('.p713-wide, #dc-root [role=region], #dc-root [style*="overflow"]').forEach(function (el) {
+      if (textLike(el)) return;
       var cs = getComputedStyle(el), x = /auto|scroll/.test(cs.overflowX), y = /auto|scroll/.test(cs.overflowY);
       if (!x && !y) return; // not a scroll area: leave its tabindex alone
-      if ((x && el.scrollWidth > el.clientWidth + 1) || (y && el.scrollHeight > el.clientHeight + 1)) el.setAttribute("tabindex", "0"); else el.removeAttribute("tabindex");
+      if ((x && el.scrollWidth > el.clientWidth + 1) || (y && el.scrollHeight > el.clientHeight + 1)) { el.setAttribute("tabindex", "0"); nameArea(el); } else el.removeAttribute("tabindex");
     });
+  }
+
+  // A board's own name wins. Otherwise one table lends its caption, or the heading above it;
+  // anything longer is the body of the screen and takes the page title.
+  function nameArea(el) {
+    if (el.localName === "main") return;
+    if (el.hasAttribute("aria-label") || el.hasAttribute("aria-labelledby")) { if (!el.hasAttribute("role") && /^(div|pre)$/.test(el.localName)) el.setAttribute("role", "group"); return; }
+    var tables = el.querySelectorAll("table"), text = function (n) { return n ? n.textContent.replace(/\s+/g, " ").trim() : ""; }, name = "";
+    var one = tables.length === 1 && !el.querySelector("h1,h2,h3"), body = el.querySelectorAll("h1,h2,h3").length > 1;
+    if (one) name = text(tables[0].caption);
+    if (!name && !body) {
+      name = text(el.querySelector("h1,h2,h3"));
+      for (var p = el; !name && p && p.id !== "dc-root"; p = p.parentElement)
+        for (var b = p.previousElementSibling; !name && b; b = b.previousElementSibling) {
+          var hs = b.matches("h1,h2,h3,h4") ? [b] : b.querySelectorAll("h1,h2,h3,h4");
+          name = text(hs[hs.length - 1]);
+        }
+    }
+    if (!name) name = (text(document.querySelector("#dc-root h1")) || document.title) + ", content";
+    if (!el.hasAttribute("role")) el.setAttribute("role", one ? "region" : "group");
+    el.setAttribute("aria-label", name);
   }
 
   // A board with pageQuery() names its own state; keep it in the address so that

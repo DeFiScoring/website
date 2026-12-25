@@ -850,7 +850,9 @@
       "design_test": "Untested",
       "frames": {
         "phone": [],
-        "desktop": []
+        "desktop": [
+          "T26Status"
+        ]
       },
       "capability": "member",
       "owner": "#721",
@@ -1094,8 +1096,12 @@
       "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
-        "desktop": []
+        "phone": [
+          "../pass4/A07Phone"
+        ],
+        "desktop": [
+          "../pass4/A07Desk"
+        ]
       },
       "capability": "advisor",
       "owner": "#723",
@@ -1162,8 +1168,12 @@
       "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
-        "desktop": []
+        "phone": [
+          "../pass4/A07Phone"
+        ],
+        "desktop": [
+          "../pass4/A07Desk"
+        ]
       },
       "capability": "advisor",
       "owner": "#723",
@@ -1233,8 +1243,14 @@
       "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
-        "desktop": []
+        "phone": [
+          "../pass4/A07Phone",
+          "K4CReviewPhone"
+        ],
+        "desktop": [
+          "../pass4/A07Desk",
+          "V19Desk"
+        ]
       },
       "capability": "advisor",
       "owner": "#723",
@@ -1266,8 +1282,12 @@
       "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
-        "desktop": []
+        "phone": [
+          "../pass4/A07Phone"
+        ],
+        "desktop": [
+          "../pass4/A07Desk"
+        ]
       },
       "capability": "advisor",
       "owner": "#723",
@@ -1979,7 +1999,8 @@
           "../pass4/D10Phone"
         ],
         "desktop": [
-          "G22Embed"
+          "G22Embed",
+          "T26Methods"
         ]
       },
       "capability": "developer",
@@ -2012,8 +2033,12 @@
       "design_status": "Designed · phone and desktop",
       "design_test": "Untested",
       "frames": {
-        "phone": [],
-        "desktop": []
+        "phone": [
+          "K4CPlansDevPhone"
+        ],
+        "desktop": [
+          "G22Embed"
+        ]
       },
       "capability": "developer",
       "owner": "#726",
@@ -2194,7 +2219,8 @@
           "../pass4/M11Phone"
         ],
         "desktop": [
-          "../pass4/M11Desk"
+          "../pass4/M11Desk",
+          "K4CSetupDesk"
         ]
       },
       "capability": "developer",
@@ -6897,7 +6923,8 @@
       "design_test": "Untested",
       "frames": {
         "phone": [
-          "M25Phone"
+          "M25Phone",
+          "M25Review"
         ],
         "desktop": [
           "M25Registry"

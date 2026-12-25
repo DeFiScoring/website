@@ -26,7 +26,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     <h1 style="margin: 0; font-size: 30px; letter-spacing: -0.02em">Depeg incident and look-through · Book North</h1>
     <div style="display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px">
       <span style="color: #C084FC; border: 1px dashed #A855F7; border-radius: 4px; padding: 2px 8px">Proposed: depeg incident view · look-through map · bridge legs</span>
-      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">OF-1 also prices sUSD-E, the debt of P-02 · 1 of 3 positions computable</span>
+      <span style="color: #C4C4C4; border: 1px solid #3A3A3A; border-radius: 4px; padding: 2px 8px">OF-1 also prices sUSD-E, the debt of P-02 · {{ posCount }}</span>
     </div>
     <nav aria-label="Related boards" style="display: flex; flex-wrap: wrap; gap: 8px">
       <a href="Main.dc.html" style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
@@ -39,7 +39,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 12px; cursor: pointer; color: {{ s.fg }}; background: {{ s.bg }}; border: 1px solid {{ s.bd }}">{{ s.label }}</button>
       </sc-for>
     </div>
-    <div role="status" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
+    <div role="status" id="bn" tabindex="-1" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none"><path d="{{ bnIcon }}"></path></svg>
       <span style="flex: 1 1 400px; min-width: 0">{{ banner }}</span>
       <sc-if value="{{ canRetry }}" hint-placeholder-val="{{ false }}">
@@ -144,7 +144,7 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
         <tbody style="color: #C4C4C4">
           <tr><th scope="row" style="color: #F5F5F5">Under peg · observed</th><td>Two market sources below 0.9900 since 11:41:00</td><td>Median unit price, time under peg, redemption status</td><td>Both sources at or above 0.9900</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Unavailable</th><td>OF-1 silent for sUSD-G and sUSD-E since 11:58:00</td><td>Oracle row "Unavailable"; P-02 owes sUSD-E, so its HF is unavailable, not zero</td><td>OF-1 answers (12:02:30 in Recovered)</td></tr>
-          <tr><th scope="row" style="color: #F5F5F5">Stale</th><td>12:02:00, nothing newer than 12:00:00</td><td>Time under peg "at least 19 min"; values dated</td><td>Newer readings</td></tr>
+          <tr><th scope="row" style="color: #F5F5F5">Stale</th><td>12:02:00, nothing newer than 12:00:00</td><td>Time under peg "at least 19 min"; both assets and the look-through rates withheld or dated</td><td>Newer readings of the same asset; one not re-read stays dated</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Failure</th><td>DX-6 read fails</td><td>Under peg "unconfirmed": one source is not enough</td><td>Retry the read</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Empty</th><td>sUSD-B selected</td><td>"No open incident" with the readings that show it</td><td>None needed</td></tr>
           <tr><th scope="row" style="color: #F5F5F5">Unsupported</th><td>ST-2 strategy and bridge remote legs on Base</td><td>Reported, listed, not counted; no inferred balance</td><td>None in research mode</td></tr>
@@ -202,6 +202,7 @@ class Component extends DCLogic {
   }
   renderVals() {
     const st = this.state;
+    const focusBn = () => { const el = document.getElementById('bn'); if (el) el.focus(); };
     const K = ['obs', 'stale', 'recovered', 'failed', 'empty', 'unsupported'];
     const NM = ['Observed incident', 'Stale readings', 'Recovered', 'Source failed', 'No incident · sUSD-B', 'Unsupported legs'];
     const sc = K[st.sc], isA = st.asset === 'a';
@@ -209,7 +210,7 @@ class Component extends DCLogic {
     const B = {
       obs: ['sUSD-G under peg since 11:41:00 on two market sources. OF-1 has given no valid price since 11:58:00 for sUSD-G, or for sUSD-E, which P-02 owes, so P-02 has no health factor. Onchain redemption paused since 11:52:00.', 1, 'warn'],
       stale: ['12:02:00 · no reading newer than 12:00:00. Time under peg is at least 19 minutes; current values are withheld and shown dated.', 1, 'warn'],
-      recovered: ['New readings at 12:02:30: OF-1 answers again for sUSD-G (0.9520) and sUSD-E (1.0001). sUSD-G is still under peg; P-02 HF can be computed again once the evidence is recorded.', 0, 'check'],
+      recovered: ['New readings at 12:02:30: OF-1 answers again for sUSD-G (0.9520) and sUSD-E (1.0001). sUSD-G is still under peg; P-02 HF can be computed again once the evidence is recorded. sUSD-B and the look-through rates were not re-read, except the sSTK-A redemption rate (block 24,000,012): they stay withheld, dated 12:00:00. P-01 stays live at block 24,000,012 with its sUSD-B debt priced at 12:00:00 UTC.', 0, 'check'],
       failed: ['DX-6 read failed at 12:01:00. With one market source the under-peg state is unconfirmed; it is not reported as at peg.', 1, 'warn'],
       empty: ['sUSD-B · no open incident. All three sources read between 0.9900 and 1.0100 at 12:00:00.', 0, 'info'],
       unsupported: ['ST-2 (15% of vSH-1) and the remote legs of BRG-1 are on Base: reported, listed and not counted. No destination balance is inferred.', 0, 'minus']
@@ -219,27 +220,28 @@ class Component extends DCLogic {
     const tn = { ok: ['#C4C4C4', 'transparent', '#333333'], warn: ['#FDE68A', '#1C1A0C', '#6B5A0A'], uns: ['#C4C4C4', 'transparent', '#333333'] };
     const S = (name, kind, v, t, status, k, fg) => ({ name, kind, v, t, status, sFg: tn[k][0], sBg: tn[k][1], sBd: tn[k][2], fg: fg || '#F5F5F5' });
     const rec = sc === 'recovered', fail = sc === 'failed', stale = sc === 'stale';
+    const old = stale || rec; // sUSD-B and the look-through rates have no reading after 12:00:00
     let src;
-    const bSt = stale ? 'Stale · dated' : 'Observed', bK = stale ? 'warn' : 'ok';
-    if (!isA) src = [S('OF-1', 'Oracle', '1.0000', '12:00:00', bSt, bK), S('DX-5', 'Pool · Ethereum', '1.0002', '12:00:00', bSt, bK), S('DX-6', 'Pool · Ethereum', '0.9998', '12:00:00', bSt, bK), S('Issuer IS-2', 'Statement', '1.0000', '09:00:00', 'Claim · not verified', 'uns', '#C4C4C4')];
+    const bSt = old ? 'Stale · dated' : 'Observed', bK = old ? 'warn' : 'ok';
+    if (!isA) src = [S('OF-1', 'Oracle', '1.0000', '12:00:00', bSt, bK), S('DX-5', 'Pool · Ethereum', '1.0002', '12:00:00', bSt, bK), fail ? S('DX-6', 'Pool · Ethereum', 'Unavailable', '12:01:00', 'Read failed', 'warn', '#FACC15') : S('DX-6', 'Pool · Ethereum', '0.9998', '12:00:00', bSt, bK), S('Issuer IS-2', 'Statement', '1.0000', '09:00:00', 'Claim · not verified', 'uns', '#C4C4C4')];
     else src = [
       rec ? S('OF-1', 'Oracle', '0.9520', '12:02:30', 'Observed again', 'ok') : S('OF-1', 'Oracle', 'Unavailable', 'Since 11:58:00', 'No valid answer', 'warn', '#FACC15'),
       S('DX-5', 'Pool · Ethereum', rec ? '0.9530' : '0.9512', rec ? '12:02:24' : '12:00:00', stale ? 'Stale · dated' : 'Observed', stale ? 'warn' : 'ok'),
       fail ? S('DX-6', 'Pool · Ethereum', 'Unavailable', '12:01:00', 'Read failed', 'warn', '#FACC15') : S('DX-6', 'Pool · Ethereum', rec ? '0.9510' : '0.9488', rec ? '12:02:24' : '12:00:00', stale ? 'Stale · dated' : 'Observed', stale ? 'warn' : 'ok'),
       S('Issuer IS-2', 'Statement', '1.0000', '11:50:00', 'Claim · not verified', 'uns', '#C4C4C4')
     ];
-    const unit = !isA ? '1.0000' : stale ? 'Withheld · stale' : fail ? '0.9512 · one source' : rec ? '0.9520' : '0.9500';
-    const unitSub = !isA ? 'Median of DX-5 and DX-6 at 12:00:00. Within the 0.9900–1.0100 band.' : stale ? 'Last median 0.9500 at 12:00:00, kept as dated history.' : fail ? 'DX-5 only. A median needs two market sources, so the incident is unconfirmed.' : rec ? 'Median of DX-5 0.9530 and DX-6 0.9510 at 12:02:24 · 4.80% under peg.' : 'Median of DX-5 0.9512 and DX-6 0.9488 at 12:00:00 · 5.00% under peg.';
+    const unit = !isA ? (old ? 'Withheld · stale' : fail ? '1.0002 · one source' : '1.0000') : stale ? 'Withheld · stale' : fail ? '0.9512 · one source' : rec ? '0.9520' : '0.9500';
+    const unitSub = !isA ? (old ? 'Last median 1.0000 at 12:00:00, kept as dated history. No reading of sUSD-B since.' : fail ? 'DX-5 only, at 12:00:00. A median needs two market sources, so the peg is unconfirmed.' : 'Median of DX-5 and DX-6 at 12:00:00. Within the 0.9900–1.0100 band.') : stale ? 'Last median 0.9500 at 12:00:00, kept as dated history.' : fail ? 'DX-5 only. A median needs two market sources, so the incident is unconfirmed.' : rec ? 'Median of DX-5 0.9530 and DX-6 0.9510 at 12:02:24 · 4.80% under peg.' : 'Median of DX-5 0.9512 and DX-6 0.9488 at 12:00:00 · 5.00% under peg.';
     const W = (k, v, warn) => ({ k, v, fg: warn ? '#FACC15' : '#F5F5F5' });
     const facts = isA ? [
       W('Time under peg', stale ? 'At least 19 min · since 11:41:00' : fail ? 'Unconfirmed after 12:00:00 · 19 min confirmed' : rec ? '21 min 30 s at 12:02:30' : '19 min at 12:00:00', stale || fail),
       W('Conversion rate', 'Redeem 1 sUSD-G for 1.0000 sUSD-B by contract', false),
-      W('Redeemability', 'Onchain redemption paused since 11:52:00', true),
+      W('Redeemability', 'Onchain redemption paused since 11:52:00' + (old ? ' · not re-read after 12:00:00' : ''), true),
       W('Issuer IS-2 states', '1.0000 · a claim, not verified', false),
       W('Lending positions in Book North', 'P-01 and P-02 hold sSTK-A, not sUSD-G', false),
       W('Also priced by OF-1', 'sUSD-E, the debt of P-02 (600 sUSD-E) · ' + (rec ? '1.0001 at 12:02:30 · pending new evidence' : 'Unavailable since 11:58:00'), !rec)
     ] : [
-      W('Time under peg', 'None', false), W('Conversion rate', 'Redeemable 1:1 · open', false), W('Redeemability', 'Open · last redemption 11:31:00', false), W('Holders in Book North', 'W-1 holds 1,700.00 sUSD-B', false), W('Positions using it', 'Debt asset of P-01', false)
+      W('Time under peg', old ? 'Unknown since 12:00:00 · none up to then' : fail ? 'Unconfirmed after 12:00:00 · none up to then' : 'None', old || fail), W('Conversion rate', old ? 'Current rate withheld · 1:1 at 12:00:00' : 'Redeemable 1:1 · open', old), W('Redeemability', old ? 'Current status withheld · last redemption 11:31:00' : 'Open · last redemption 11:31:00', old), W('Holders in Book North', 'W-1 holds 1,700.00 sUSD-B' + (old ? ' · dated 12:00:00' : ''), false), W('Positions using it', 'Debt asset of P-01' + (rec ? ' · P-01 is live and uses the 12:00:00 UTC price' : ''), false)
     ];
     const X = (m) => (60 + m * 18).toFixed(1), Y = (v) => (20 + (1.01 - v) / 0.07 * 170).toFixed(1);
     const tm = [0, 5, 10, 15, 20, 22, 25, 28, 30];
@@ -252,28 +254,28 @@ class Component extends DCLogic {
     const pOf = pts(of, [X(27.8) + ',' + Y(0.9930)]);
     const look = st.look;
     const LK = {
-      vsh: { top: 'vSH-1 · vault VLT-1. Share price 1.0412 by vault accounting, which counts sUSD-G at par. Look-through value: ' + (!rec ? 'Unavailable while sUSD-G has no oracle price.' : 'computable again for sUSD-G and sUSD-B (85%) once the 12:02:30 evidence is recorded; ST-2 (15%) stays not counted.'), parts: [
-        { name: 'sUSD-G', share: '60%', note: 'Under peg; oracle OF-1 ' + (rec ? 'answered at 12:02:30' : 'unavailable since 11:58:00'), fg: '#FDE68A', bs: 'solid', bd: '#6B5A0A' },
-        { name: 'sUSD-B', share: '25%', note: 'At peg · observed', fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
+      vsh: { top: 'vSH-1 · vault VLT-1. Share price 1.0412 by vault accounting, which counts sUSD-G at par. Look-through value: ' + (!rec ? 'Unavailable while sUSD-G has no oracle price.' : 'still not computed. sUSD-G (60%) has a price again at 12:02:30, but sUSD-B (25%) was not re-read after 12:00:00; ST-2 (15%) stays not counted.') + (old ? ' The share price was not re-read after 12:00:00.' : ''), parts: [
+        { name: 'sUSD-G', share: '60%', note: (stale ? 'Under peg at 12:00:00' : fail ? 'Under-peg state unconfirmed' : 'Under peg') + '; oracle OF-1 ' + (rec ? 'answered at 12:02:30' : 'unavailable since 11:58:00'), fg: '#FDE68A', bs: 'solid', bd: '#6B5A0A' },
+        { name: 'sUSD-B', share: '25%', note: old ? 'Current value withheld · at peg when last read, 12:00:00' : fail ? 'Peg unconfirmed: the DX-6 read failed' : 'At peg · observed', fg: old || fail ? '#FDE68A' : '#C4C4C4', bs: 'solid', bd: old || fail ? '#6B5A0A' : '#262626' },
         { name: 'Strategy ST-2 · on Base', share: '15%', note: 'Unsupported: reported by the vault, not read, not counted', fg: '#C4C4C4', bs: 'dashed', bd: '#525252' }], lines: ['Redemption: instant up to 50,000 shares a day, then a 7-day queue.', 'The accounting price and the look-through value are shown side by side and never merged.'] },
-      wstk: { top: 'sSTK-A · staking receipt for STK-1 from issuer LS-1. Redemption rate 1.0042 STK-1; DX-7 market rate 0.9756 (−2.85%); adapter cap 1.0444.', parts: [
-        { name: 'STK-1 staked with LS-1', share: '100%', note: 'Unstaking period [NOT SET]; the rate rises as staking rewards accrue', fg: '#C4C4C4', bs: 'solid', bd: '#262626' }], lines: ['Collateral of P-01 and P-02. The shock tester applies the −2.85% conversion change.'] },
+      wstk: { top: 'sSTK-A · staking receipt for STK-1 from issuer LS-1. ' + (rec ? 'Redemption rate 1.0042 STK-1, read from the token at block 24,000,012 (12:02:24). Current DX-7 market rate withheld: not re-read after 12:00:00. Dated history, 12:00:00: DX-7 market rate 0.9756 (−2.85%). Adapter cap 1.0444.' : old ? 'Current rates withheld: not re-read after 12:00:00. Dated history, 12:00:00: redemption rate 1.0042 STK-1; DX-7 market rate 0.9756 (−2.85%). Adapter cap 1.0444.' : 'At 12:00:00: redemption rate 1.0042 STK-1; DX-7 market rate 0.9756 (−2.85%); adapter cap 1.0444.'), parts: [
+        { name: 'STK-1 staked with LS-1', share: '100%', note: 'Unstaking period [NOT SET]; the rate rises as staking rewards accrue', fg: '#C4C4C4', bs: 'solid', bd: '#262626' }], lines: ['Collateral of P-01 and P-02. The shock tester applies the −2.85% conversion change' + (old ? ' dated 12:00:00.' : '.')] },
       bast: { top: 'bAST-1 · bridged asset issued by BRG-1. Its backing is deposits held on Ethereum; the Base side is unsupported.', parts: [
-        { name: 'Deposits held by BRG-1 on Ethereum', share: 'Observed', note: 'Locked balance read at block 24,000,000', fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
+        { name: 'Deposits held by BRG-1 on Ethereum', share: old ? 'Dated 12:00:00' : 'Observed', note: 'Locked balance read at block 24,000,000' + (old ? ' (12:00:00) · not re-read' : ''), fg: '#C4C4C4', bs: 'solid', bd: '#262626' },
         { name: 'Supply on Base', share: 'Not read', note: 'Unsupported in research mode; no destination balance inferred', fg: '#C4C4C4', bs: 'dashed', bd: '#525252' }], lines: ['Each transfer leg is listed in the bridge table with its own state.'] }
     }[look];
     const go = (i) => this.setState(this.enter(i));
     return {
       clock, scs: NM.map((label, i) => Object.assign({ label, pick: () => go(i) }, chip(i === st.sc))),
       banner: B[0], bnIcon: ic[B[2]], bnBg: B[1] ? '#1C1A0C' : '#141414', bnBd: B[1] ? '#6B5A0A' : '#333333', bnFg: B[1] ? '#FDE68A' : '#E5E5E5',
-      canRetry: fail, retry: () => this.setState(this.enter(2)),
-      assets: [['a', 'sUSD-G · synthetic stablecoin', isA ? 'Open incident · issuer IS-2' : 'Open incident'], ['b', 'sUSD-B · synthetic stablecoin', 'No open incident']].map(([k, name, sub]) => Object.assign({ name, sub, pick: () => this.setState({ asset: k }) }, chip(st.asset === k))),
-      asset: isA ? 'sUSD-G' : 'sUSD-B', iTitle: isA ? 'sUSD-G · unit price (market median)' : 'sUSD-B · unit price (market median)', iBd: isA ? '#6B5A0A' : '#262626',
-      unit, unitSub, iFg: isA ? '#FACC15' : '#F5F5F5', facts, src,
+      canRetry: fail, retry: () => this.setState({ sc: 2 }, focusBn), posCount: stale ? '0 of 3 positions computable now' : rec ? '1 of 3 positions computable · P-01 at block 24,000,012, debt price dated 12:00:00 UTC' : '1 of 3 positions computable',
+      assets: [['a', 'sUSD-G · synthetic stablecoin', isA ? 'Open incident · issuer IS-2' : 'Open incident'], ['b', 'sUSD-B · synthetic stablecoin', old ? 'No open incident at 12:00:00 · not re-read' : fail ? 'Peg unconfirmed · one source' : 'No open incident']].map(([k, name, sub]) => Object.assign({ name, sub, pick: () => this.setState({ asset: k }) }, chip(st.asset === k))),
+      asset: isA ? 'sUSD-G' : 'sUSD-B', iTitle: isA ? 'sUSD-G · unit price (market median)' : 'sUSD-B · unit price (market median)', iBd: isA || old || fail ? '#6B5A0A' : '#262626',
+      unit, unitSub, iFg: isA || old || fail ? '#FACC15' : '#F5F5F5', facts, src,
       showChart: isA, yPeg: Y(1.0), yThr: Y(0.99), y95: Y(0.95), yPegT: (Y(1.0) * 1 + 4).toFixed(1), yThrT: (Y(0.99) * 1 + 4).toFixed(1), y95T: (Y(0.95) * 1 + 4).toFixed(1),
       pD5, pD6, pOf, xGap: X(28.4), gapLabel: rec ? 'OF-1 back 12:02:30' : 'OF-1 silent',
       chartLabel: 'sUSD-G prices from 11:30 to 12:00 UTC. DX-5 falls from 0.9995 to 0.9512 and DX-6 from 0.9990 to 0.9488, both under 0.9900 from about 11:41. Oracle OF-1 falls from 1.0000 to 0.9930 and stops answering at 11:57:48.',
-      divNote: isA ? 'Divergence: at 11:55 the market median (0.9580) was 3.5% below OF-1 (0.9930). The last OF-1 value is historical and is never used as a current price.' : 'Sources agree within 0.04%.',
+      divNote: isA ? 'Divergence: at 11:55 the market median (0.9580) was 3.5% below OF-1 (0.9930). The last OF-1 value is historical and is never used as a current price.' : old ? 'Sources agreed within 0.04% at 12:00:00. There is no newer reading to compare.' : fail ? 'Only OF-1 and DX-5 can be compared: DX-6 did not answer.' : 'Sources agree within 0.04%.',
       looks: [['vsh', 'vSH-1', 'Vault share'], ['wstk', 'sSTK-A', 'Staking receipt'], ['bast', 'bAST-1', 'Bridged asset']].map(([k, name, kind]) => Object.assign({ name, kind, pick: () => this.setState({ look: k }) }, chip(look === k))),
       lk: LK
     };
