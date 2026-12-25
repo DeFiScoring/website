@@ -101,6 +101,9 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
   | Collateral −15%, debt +10% | 8,500 against 8,800 |
 
 - **Explicit outcomes.** `unknown_price`, `stale_input`, `duplicate_input` (no double count), `invalid_input` (numbers, zero price), `no_position`, zero debt (HF not defined, `no_debt`), and zero collateral (LTV not defined, HF 0).
+- **Shocks.** Any shock given is a shock, including a threshold override of 0. An override outside 0–10,000 whole basis points (`lt_bps_shock`) or a percentage that is not a decimal string is `invalid_input`.
+- **Price status.** Only `observed` is computed. `unknown` and `stale` keep their outcomes; anything else, or none, is `invalid_input`.
+- **Dust debt.** Debt below one base unit keeps its exact health factor. `protocol_wad` is null with `protocol_reason: "debt_below_base_unit"`.
 - **Bases.** A shocked result must be `hypothetical`. `historical` is a separate basis.
 - **Persisted revisions.** `reportRecord` and `recompute` persist the methodology version, and refuse to recompute under another version.
 - The exact replay reference proposed in PR #704 (`validation/lib/liquidation-reference.js`) can be added as a second reference once it lands.
