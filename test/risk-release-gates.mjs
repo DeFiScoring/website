@@ -2,6 +2,7 @@
 // and per-product release matrix, over synthetic records.
 import { readFileSync, existsSync } from 'node:fs';
 import * as V1 from '../scripts/validation/pilot-decision.mjs';
+import * as NQ from '../scripts/validation/network-qualification.mjs';
 import * as V2 from '../scripts/validation/ui-release-gate.mjs';
 import * as V3 from '../scripts/validation/release-matrix.mjs';
 
@@ -12,6 +13,26 @@ function check(name, cond, detail) {
 }
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const codes = (ps) => ps.map((p) => p.code);
+
+/* ---------------- per-network qualification record (#785) ---------------- */
+{
+  const at = (r, slug) => r.networks.find((n) => n.slug === slug);
+  const input = NQ.load(), rec = NQ.build(input);
+  const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+  check('network qualification: the committed record and page match their inputs', Object.entries(NQ.files(rec)).every(([p, t]) => existsSync(new URL('../' + p, import.meta.url)) && read(p) === t));
+  check('network qualification: the same 25 networks as the pilot packet, none admitted, 24 blocked',
+    rec.networks.map((n) => n.network).join() === V1.NETWORKS.join() && rec.summary.admitted === 0 && rec.summary.blocked === 24 && NQ.problems(rec).length === 0, [rec.summary, NQ.problems(rec)]);
+  check('network qualification: Ethereum has fixture evidence only, with every live column at 0',
+    at(rec, 'ethereum').evidence.kind === 'fixture' && at(rec, 'ethereum').live_methods.test === 0 && at(rec, 'ethereum').live_methods.mainnet === 0 && rec.summary.live_evidence === 0, at(rec, 'ethereum'));
+  check('network qualification: a non-EVM network has no adapter and no registry row, even with a numeric id',
+    ['aptos', 'xrp-ledger', 'solana'].every((x) => at(rec, x).adapter === null && at(rec, x).registry_chain === null && at(rec, x).missing.includes('adapter')));
+  check('network qualification: every network needs an approved finality policy and a reviewer', rec.networks.every((n) => n.missing.includes('approved_finality_policy') && n.missing.includes('reviewer')));
+  const edit = (slug, patch) => { const i = clone(input); Object.assign(i.admission.production.find((n) => n.slug === slug), patch); return codes(NQ.problems(NQ.build(i))); };
+  check('network qualification: admitting a network without its evidence is a problem', edit('ethereum', { decision: 'admitted' }).includes('admitted_with_missing_evidence'));
+  check('network qualification: a blocked network with any source is a problem', edit('base', { effective_source: 'fixture' }).includes('blocked_network_with_source') && edit('base', { effective_source: 'rpc' }).includes('live_source_without_admission'));
+  check('network qualification: a value marked unverified is never shown as recorded', (() => { const i = clone(input); i.admission.production[0].genesis.status = 'unverified'; const n = at(NQ.build(i), 'ethereum'); return n.identity.genesis.value === null && n.missing.includes('genesis_or_equivalent'); })());
+  check('network qualification: a dropped network is a problem', (() => { const i = clone(input); i.admission.production.pop(); return codes(NQ.problems(NQ.build(i))).includes('not_25_networks'); })());
+}
 
 /* ------------------------------ #832 V1 ------------------------------ */
 // Synthetic admission table in #884's shape: 25 production rows + 2 test scopes.
@@ -118,7 +139,21 @@ const map = V2.seedMap(html);
 check('V2: the seed map has exactly U001–U203 with no duplicate or missing ID', map.rows.length === 203 && !V2.mapProblems(map).some((p) => ['duplicate_id', 'missing_id'].includes(p.code)));
 check('V2: design-complete, implemented, tested and released are counted separately',
   JSON.stringify(V2.stageCounts(map)) === JSON.stringify({ design_complete: 199, implemented: 0, tested: 0, released: 0 }), V2.stageCounts(map));
-check('V2: the 33 legacy routes are flagged as routes with no owner', V2.mapProblems(map).filter((p) => p.code === 'route_without_owner').length === 33);
+check('V2: without the registers, the 33 routes are flagged as routes with no owner', V2.mapProblems(map).filter((p) => p.code === 'route_without_owner').length === 33);
+const gate = V2.buildGate();
+const registry = JSON.parse(readFileSync(V2.REGISTER_SOURCES.registry, 'utf8'));
+{
+  const coverage = JSON.parse(readFileSync(V2.REGISTER_SOURCES.coverage, 'utf8'));
+  check('V2: every check has an owning issue and a capability, and none is a guess about a person', gate.summary.routes_without_owner === 0 && gate.summary.unassigned_capability === 0
+    && gate.rows.every((r) => /^#7\d\d$/.test(r.owner)), gate.summary);
+  const wave = new Map(registry.routes.map((r) => [r.route, r]));
+  const routed = gate.rows.filter((r) => r.route), page = (r) => wave.get(r.route.split(' · ')[0]);   // "/admin/ · Health" is a tab of /admin/
+  check('V2: a routed check takes its capability and flag from the route registry', routed.length === 33 && routed.every((r) => page(r)?.workflow === r.capability && (page(r).flag ?? null) === r.flag),
+    routed.filter((r) => page(r)?.workflow !== r.capability).map((r) => r.id));
+  const bad = clone(coverage); bad.entries[0].issue = 999;
+  const owned = V2.ownership({ coverage: bad, registry }).get(bad.entries[0].id);
+  check('V2: a check of an unregistered issue gets no owner', owned.owner === null, owned);
+}
 {
   const m = clone(map); m.rows.push(clone(m.rows[4]));
   check('V2: a duplicate ID fails', codes(V2.mapProblems(m)).includes('duplicate_id'));
@@ -146,7 +181,7 @@ check('V2: a static mockup never counts as end-to-end evidence', codes(V2.rowPro
 check('V2: released before tested and tested before implemented both fail',
   codes(V2.rowProblems({ ...good, stages: { ...good.stages, tested: false, released: true } })).includes('released_before_tested') &&
   codes(V2.rowProblems({ ...good, stages: { ...good.stages, implemented: false } })).includes('tested_before_implemented'));
-const devices = V2.seedDevices();
+const devices = V2.seedDevices();   // no sweep: nothing was run
 const dm = V2.deviceMatrix(devices);
 check('V2: every viewport (320/360/375/390/430/768/1440), device check and mobile report check is recorded; unrun ones are listed',
   dm.problems.length === 0 && dm.unrun.length === V2.VIEWPORTS.length + V2.DEVICE_CHECKS.length + V2.MOBILE_REPORT_CHECKS.length && dm.unrun.includes('ios_safari') && dm.unrun.includes('viewport:320'));
@@ -178,7 +213,16 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   V2.failureProblems([{ id: 'F2', fixture: 'x', route: '/p/', severity: 'high', owner: '', retest: 'r', artifact: { kind: 'static_mockup', path: 'a' } }])[0].missing.join() === 'owner,severity,artifact');
 {
   const rec = JSON.parse(readFileSync(V2.MAP_PATH, 'utf8'));
-  check('V2: the committed gate map matches the generator', JSON.stringify(rec.rows) === JSON.stringify(map.rows) && JSON.stringify(rec.devices) === JSON.stringify(devices) && rec.failures.length === 0);
+  check('V2: the committed gate map matches the generator', JSON.stringify(rec) === JSON.stringify(gate));
+  check('V2: all seven widths were swept in emulation; the other device and report checks stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
+    && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + V2.MOBILE_REPORT_CHECKS.length, V2.deviceMatrix(gate.devices));
+  check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0
+    && gate.failures.every((f) => existsSync(f.artifact.path)), gate.failures.filter((f) => !existsSync(f.artifact.path)).map((f) => f.artifact.path));
+  check('V2: emulated widths do not make any capability releasable', [...new Set(gate.rows.map((r) => r.capability))].every((c) => V2.releaseGate(gate, c, gate.devices).decision === 'blocked'));
+  const row = { route: '/x/', persona: 'anon', viewport: '320', shot: 'x.png', main: true, h1: ['X'], skip: true, overflow: true };
+  const f = V2.sweepFailures({ results: [row, { ...row, viewport: '360' }] }, { routes: [{ route: '/x/', tickets: ['U001', '#719 P03'] }] });
+  check('V2: a sweep finding becomes one failure per route, owned by the route\'s issue', f.length === 1 && f[0].severity === 'S2' && f[0].owner === '#719' && f[0].seen.join() === 'anon@320,anon@360', f);
+  check('V2: …and fails that width', V2.seedDevices({ results: [row] }).viewports[320].result === 'fail' && V2.seedDevices({ results: [{ ...row, overflow: false }] }).viewports[320].result === 'pass');
 }
 
 /* ------------------------------ #834 V3 ------------------------------ */

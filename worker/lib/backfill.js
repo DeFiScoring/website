@@ -13,8 +13,9 @@
 // page 1.
 //
 // Pages are numbered: the cursor is the next page as a decimal string.
-// Writes go through writeObservations() (INSERT OR IGNORE, keyed on source,
-// subject, quantity, observed_at and value), so:
+// Writes go through the plan's sink (SINKS in handlers/ingest.js), the same
+// ones live ingestion uses: "staging" by default (INSERT OR IGNORE, keyed on
+// source, subject, quantity, observed_at and value) or "contract" (#197), so:
 //   - replays, provider retries and out-of-order pages produce no duplicates;
 //   - a restated value is kept as a second revision with its own ingested_at.
 // A page the source cannot serve after `gap_after` attempts is recorded as a
@@ -27,7 +28,7 @@
 // The plan and its status live in job_checkpoints too (partition
 // "plan:<id>"), so this needs no migration beyond 0016 and 0026.
 import { readCheckpoint, advanceCheckpoint, upsertWorkItem, claimDue, completeItem, guardedCheckpointStatements, workItemStatement } from "./jobs.js";
-import { writeObservations } from "../handlers/ingest.js";
+import { SINKS } from "../handlers/ingest.js";
 import { ADAPTERS } from "./ingest-adapters.js";
 import { admitCall, settleCall, opId } from "./workload-isolation.js";
 
@@ -57,13 +58,14 @@ function validId(id) {
  * never becomes a plan whose dry run reports negative or doubled work, and
  * an unknown adapter fails here rather than at the first tick.
  */
-export function specProblems(spec, { adapters = ADAPTERS } = {}) {
+export function specProblems(spec, { adapters = ADAPTERS, sinks = SINKS } = {}) {
   const out = [];
   if (!spec || typeof spec !== "object") return ["spec_not_object"];
   if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(String(spec.id || ""))) out.push("invalid_id");
   if (!spec.source_id || typeof spec.source_id !== "string") out.push("missing_source_id");
   if (!spec.adapter) out.push("missing_adapter");
   else if (!adapters[spec.adapter]) out.push("unknown_adapter");
+  if (spec.sink != null && !Object.hasOwn(sinks, spec.sink)) out.push("unknown_sink");
   if (!Array.isArray(spec.partitions) || !spec.partitions.length) out.push("missing_partitions");
   else {
     if (spec.partitions.some((p) => typeof p !== "string" || !p.trim())) out.push("empty_partition");
@@ -81,7 +83,7 @@ export function specProblems(spec, { adapters = ADAPTERS } = {}) {
 export function dryRun(plan) {
   const pages = Number(plan.pages_hint) || null;
   return {
-    id: plan.id, source_id: plan.source_id, adapter: plan.adapter,
+    id: plan.id, source_id: plan.source_id, adapter: plan.adapter, sink: plan.sink || "staging",
     partitions: plan.partitions.map((p) => ({ partition: p, pages: pages })),
     estimated_calls: pages ? pages * plan.partitions.length : null,
     invocations_per_partition: pages ? Math.ceil(pages / (plan.pages_per_invocation || 2)) : null,
@@ -97,7 +99,7 @@ export async function planBackfill(env, spec, { now = Date.now(), adapters = ADA
   const problems = specProblems(spec, { adapters });
   if (problems.length) throw new Error("backfill: invalid spec: " + problems.join(","));
   const plan = {
-    id: spec.id, source_id: spec.source_id, adapter: spec.adapter, partitions: [...spec.partitions],
+    id: spec.id, source_id: spec.source_id, adapter: spec.adapter, sink: spec.sink || "staging", partitions: [...spec.partitions],
     pages_per_invocation: Math.max(1, Number(spec.pages_per_invocation) || 2),
     gap_after: Math.max(1, Number(spec.gap_after) || 3),
     rewind_pages: Math.max(0, Number(spec.rewind_pages ?? 2)),
@@ -178,7 +180,7 @@ export async function backfillReport(env, id) {
     const cp = await readCheckpoint(env, BACKFILL_JOB, partKey(id, p));
     const st = parse(cp, {});
     const bad = cp.available === false ? null : cursorProblem(cp, st);
-    parts.push({ partition: p, state: bad ? "invalid_cursor" : st?.state ?? "pending", ...(bad ? { problem: bad } : {}), next_page: st?.page ?? null, pages_done: st?.pages_done ?? 0, rows: st?.rows ?? 0, gaps: st?.gaps ?? [], rewinds: st?.rewinds ?? 0 });
+    parts.push({ partition: p, state: bad ? "invalid_cursor" : st?.state ?? "pending", ...(bad ? { problem: bad } : {}), next_page: st?.page ?? null, pages_done: st?.pages_done ?? 0, rows: st?.rows ?? 0, dead_letters: st?.dead_letters ?? 0, gaps: st?.gaps ?? [], rewinds: st?.rewinds ?? 0 });
   }
   return {
     available: true, id, status: cur.plan.status, partitions: parts,
@@ -224,7 +226,8 @@ export async function backfillSummary(env, { limit = 20 } = {}) {
 async function finishIfDone(env, plan) {
   const rep = await backfillReport(env, plan.id);
   if (!rep.partitions.every((p) => p.state === "done")) return null;
-  const status = rep.gaps.length ? "completed_with_gaps" : "completed";
+  // A record that could not be stored is missing data too: never a clean "completed" (#197).
+  const status = rep.gaps.length || rep.partitions.some((p) => p.dead_letters) ? "completed_with_gaps" : "completed";
   const cur = await readPlan(env, plan.id);
   if (cur.plan.status !== "running") return cur.plan.status;
   await advanceCheckpoint(env, BACKFILL_JOB, planKey(plan.id), { expectedVersion: cur.version, cursor: JSON.stringify({ ...cur.plan, status, updated_at: Date.now() }) });
@@ -242,6 +245,7 @@ export async function runBackfillTick(env, opts = {}) {
   const owner = opts.owner || `backfill-${now}-${Math.random().toString(36).slice(2, 8)}`;
   const budget = Math.max(0, Number(opts.budget ?? env.BACKFILL_SUBREQUEST_BUDGET ?? 10));
   const adapters = opts.adapters || {};
+  const sinks = opts.sinks || SINKS;
   const runId = opts.run && opts.run.available ? opts.run.id : null;
   // Sources the ingestion config switches off (`enabled: false`) get no
   // provider call from a backfill either (S07-N44). Nor does a source absent
@@ -266,6 +270,10 @@ export async function runBackfillTick(env, opts = {}) {
     ran++;
     const adapter = adapters[plan.adapter];
     if (!adapter) { report.push({ id: plan.id, error: "unknown_adapter" }); continue; }
+    // Never defaulted: rows meant for one store are not written to another.
+    const sinkId = plan.sink || "staging";
+    const sink = Object.hasOwn(sinks, sinkId) ? sinks[sinkId] : null;
+    if (!sink) { report.push({ id: plan.id, error: "unknown_sink" }); continue; }
     while (used + adapter.costPerPage <= budget) {
       // Re-read status each claim: a pause written mid-invocation stops the next claim.
       const live = await readPlan(env, plan.id);
@@ -275,7 +283,7 @@ export async function runBackfillTick(env, opts = {}) {
       if (!item) break;
       let r;
       try {
-        r = await runPartition(env, plan, adapter, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId, admission: opts.admission });
+        r = await runPartition(env, plan, { adapter, sink }, item, { now, budgetLeft: budget - used, fetch: opts.fetch, runId, admission: opts.admission });
       } catch (e) {
         // An adapter or storage throw fails this partition, never the tick:
         // the tick also carries forward ingestion's result. Retried with backoff.
@@ -317,7 +325,7 @@ export function cursorProblem(cp, st) {
   return null;
 }
 
-async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, runId, admission }) {
+async function runPartition(env, plan, { adapter, sink }, item, { now, budgetLeft, fetch, runId, admission }) {
   const key = partKey(plan.id, item.subject_id);
   let cp = await readCheckpoint(env, BACKFILL_JOB, key);
   let st = parse(cp, { gaps: [], pages_done: 0, attempts: 0, rewinds: 0, rows: 0 });
@@ -347,7 +355,7 @@ async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, 
     let next;
     // The same block delivered again is a duplicate page, not a reorganisation.
     if (page.block && st.block && page.block.hash !== st.block.hash && page.block.parent_hash && page.block.parent_hash !== st.block.hash && plan.rewind_pages > 0) {
-      next = { ...st, page: String(Math.max(1, n - plan.rewind_pages)), state: "rewound", rewinds: st.rewinds + 1, block: null, attempts: 0 };
+      next = { ...st, page: String(Math.max(1, n - plan.rewind_pages)), state: "rewound", rewinds: st.rewinds + 1, reread_to: Math.max(n, st.reread_to || 0), block: null, attempts: 0 };
     } else if (page.status === "unavailable") {
       const attempts = st.attempts + 1;
       if (attempts >= plan.gap_after) {
@@ -359,10 +367,17 @@ async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, 
         next = { ...st, attempts };
       }
     } else {
-      const w = await writeObservations(env, plan.source_id, `backfill:${plan.id}:${item.subject_id}`, page.observations || [], runId, now);
+      const observations = page.observations || [];
+      const { written: w, dead_letters: dead = 0 } = await sink.write(env, {
+        source: plan.source_id, partition: `backfill:${plan.id}:${item.subject_id}`, observations, runId, now,
+        page: { cursor: st.page, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
+      });
+      // After a rewind, pages up to the one that no longer fitted are the re-read chain: rows of the
+      // replaced blocks are marked, not left current. Later pages hold blocks not stored before.
+      if (st.rewinds > 0 && n <= (st.reread_to ?? Infinity) && sink.reconcile) await sink.reconcile(env, { source: plan.source_id, observations, block: page.block, runId, now });
       const end = page.nextCursor == null || (plan.pages_hint && n >= plan.pages_hint);
       next = {
-        ...st, attempts: 0, pages_done: st.pages_done + 1, rows: st.rows + w,
+        ...st, attempts: 0, pages_done: st.pages_done + 1, rows: st.rows + w, ...(dead ? { dead_letters: (st.dead_letters || 0) + dead } : {}),
         page: end ? null : String(page.nextCursor ?? n + 1), state: end ? "done" : "leased",
         block: page.block ? { number: page.block.number, hash: page.block.hash } : st.block,
       };
@@ -384,11 +399,20 @@ async function runPartition(env, plan, adapter, item, { now, budgetLeft, fetch, 
  *   restated  a stored observation (subject, quantity, observed_at) of the plan's
  *             source holding more than one value, every revision listed in
  *             ingestion order; nothing is overwritten
+ *   dead_letter  records of a partition that could not be stored (contract sink)
+ *   orphaned  rows of a block a reorganisation replaced: kept, not current (contract sink)
  */
 export async function backfillFindings(env, id) {
   const rep = await backfillReport(env, id);
   if (!rep.available) return rep;
   const cur = await readPlan(env, id);
+  if (cur.plan.sink === "contract") {
+    return { available: true, id, status: rep.status, findings: [
+      ...rep.gaps.map((g) => ({ kind: "missing", ...g })),
+      ...rep.partitions.filter((p) => p.dead_letters).map((p) => ({ kind: "dead_letter", partition: p.partition, records: p.dead_letters })),
+      ...await contractFindings(env, cur.plan.source_id),
+    ] };
+  }
   const { results } = await env.HEALTH_DB.prepare(
     `SELECT subject_id, quantity, observed_at, value, ingested_at FROM ingest_staging
       WHERE source_id = ? AND (subject_id, quantity, observed_at) IN (
@@ -408,8 +432,32 @@ export async function backfillFindings(env, id) {
   };
 }
 
+// Restated and orphaned rows of a source in the observations table (#197).
+async function contractFindings(env, sourceId) {
+  const { results } = await env.HEALTH_DB.prepare(
+    `SELECT obs_key, subject_id, metric_key, observed_at, value_text, state, state_reason, ingested_at FROM observations
+      WHERE source_id = ? AND (state = 'orphaned' OR obs_key IN (SELECT obs_key FROM observations WHERE source_id = ? AND revision > 1))
+      ORDER BY obs_key, revision`,
+  ).bind(sourceId, sourceId).all();
+  const restated = new Map(), orphaned = [];
+  for (const r of results) {
+    const row = { subject_id: r.subject_id, quantity: r.metric_key, observed_at: r.observed_at };
+    if (r.state === "orphaned") { orphaned.push({ kind: "orphaned", ...row, value: r.value_text, reason: r.state_reason }); continue; }
+    if (!restated.has(r.obs_key)) restated.set(r.obs_key, { kind: "restated", ...row, revisions: [] });
+    restated.get(r.obs_key).revisions.push({ value: r.value_text, ingested_at: r.ingested_at });
+  }
+  return [...restated.values(), ...orphaned];
+}
+
 /** Deterministic export of a source's stored rows, for byte-equal comparison of two runs. */
-export async function exportRows(env, sourceId) {
+export async function exportRows(env, sourceId, { sink = "staging" } = {}) {
+  if (sink === "contract") {
+    const { results } = await env.HEALTH_DB.prepare(
+      `SELECT obs_key, revision, state, value_text, unit, status, observed_at, envelope_json FROM observations
+        WHERE source_id = ? ORDER BY obs_key, revision`,
+    ).bind(sourceId).all();
+    return JSON.stringify(results);
+  }
   const { results } = await env.HEALTH_DB.prepare(
     `SELECT subject_id, quantity, value, unit, status, observed_at FROM ingest_staging
       WHERE source_id = ? ORDER BY subject_id, quantity, observed_at, value_key`,

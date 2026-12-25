@@ -102,10 +102,10 @@ check("an upstream error returns only a code and the status", JSON.stringify(ups
 
 /* ---------- the router ---------- */
 
-const indexSrc = fs.readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
+const handlerSrc = fs.readFileSync(new URL("../worker/handlers/report-issue.js", import.meta.url), "utf8");
 // Wired once handleReportIssue builds its payload with buildIssue (S03, #200). Importing
 // reportTrailer alone (the #541 path-only trailer) does not apply the label and mention rules.
-const wired = /\bbuildIssue\(/.test(indexSrc);
+const wired = /\bbuildIssue\(/.test(handlerSrc);
 const { default: worker } = await import("../worker/index.js");
 const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), GITHUB_TOKEN: "test-token-not-real", GITHUB_REPO_OWNER: "example-owner", GITHUB_REPO_NAME: "example-repo" };
 const realFetch = globalThis.fetch;
