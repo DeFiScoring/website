@@ -56,18 +56,50 @@
   margin-top: 22px;
   display: inline-block;
   padding: 8px 16px;
-  border-radius: 999px;
+  border-radius: 20px;   /* a pill on one line, still a box on three */
   font-size: 13px;
   font-weight: 600;
   background: rgba(43, 212, 164, 0.12);
   border: 1px solid rgba(43, 212, 164, 0.4);
   color: var(--ds-green);
 }
-.pr-current-plan a {
+.pr-current-plan--warn {
+  background: var(--ds-gold-soft);
+  border-color: var(--ds-gold);
+  color: var(--ds-gold);
+}
+/* 44px to press; the negative margin keeps the pill as low as its text. */
+.pr-current-plan a,
+.pr-current-plan button {
+  display: inline-block;
+  margin: -12px 0 -12px 4px;
+  padding: 12px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
   color: var(--ds-cyan);
   text-decoration: underline;
-  margin-left: 8px;
+  cursor: pointer;
 }
+.pr-current-plan [aria-disabled="true"] { cursor: progress; }
+
+/* ---------- Notice above the plans ----------------------------------------*/
+
+.pr-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  max-width: 720px;
+  margin: -24px auto 40px;
+  padding: 16px 20px;
+  border: 1px solid var(--ds-border-hi);
+  border-radius: 12px;
+  background: var(--ds-surface-2);
+  font-size: 15px;
+}
+.pr-notice p { margin: 0; flex: 1 1 280px; }
+.pr-notice .pr-cta { width: auto; }
 
 /* ---------- Tier grid -----------------------------------------------------*/
 
@@ -85,6 +117,7 @@
 
 .pr-tier {
   position: relative;
+  scroll-margin-top: 100px;   /* a link to a card stops below the sticky header */
   background: var(--ds-surface);
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius);
@@ -216,6 +249,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
+  min-height: 44px;
   padding: 12px 18px;
   border-radius: 10px;
   font-weight: 700;
@@ -228,9 +262,12 @@
   font-family: inherit;
 }
 .pr-cta:hover { transform: translateY(-1px); }
-.pr-cta:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.pr-cta[hidden] { display: none; }
+/* aria-disabled, not disabled: a button that is working keeps the focus. */
+.pr-cta[aria-disabled="true"] { opacity: 0.7; cursor: progress; transform: none; }
 .pr-cta--primary {
   background: linear-gradient(135deg, var(--ds-cyan), var(--ds-purple));
+  background-origin: border-box;   /* or it repeats under the border, as a line at both ends */
   color: #0a0a0a;
   box-shadow: 0 10px 30px rgba(0, 245, 255, 0.25);
 }
@@ -242,6 +279,18 @@
 }
 .pr-cta--ghost:hover { background: var(--ds-surface-2); }
 .pr-cta--lg { padding: 16px 32px; font-size: 16px; max-width: 280px; margin: 0 auto; }
+
+/* Stands where the card's button would be, in the same height. */
+.pr-tier__current {
+  margin: 0;
+  min-height: 44px;
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 44px;
+  letter-spacing: 0.02em;
+  text-align: center;
+  color: var(--ds-green);
+}
 
 .pr-tier__foot {
   margin: 12px 0 0;
@@ -256,7 +305,7 @@
 
 /* ---------- Compare table -------------------------------------------------*/
 
-.pr-compare { margin: 0 0 80px; }
+.pr-compare { margin: 64px 0 80px; }
 .pr-compare__scroll {
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
@@ -368,32 +417,56 @@
   font-size: 16px;
 }
 
-/* ---------- Toast (post-checkout return) ----------------------------------*/
+/* ---------- Toast: what a button or a return from Stripe led to -----------*/
 
-.pr-toast {
+/* Below the sticky header (69px at most), so neither covers the other. */
+.pr-toasts {
   position: fixed;
-  top: 24px; left: 50%;
-  transform: translate(-50%, -120%);
+  top: 84px; left: 16px; right: 16px;
   z-index: 9999;
-  background: var(--ds-surface);
+  pointer-events: none;
+}
+.pr-toast {
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 12px 8px 12px 18px;
   border: 1px solid var(--ds-border-hi);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  padding: 14px 22px;
   border-radius: 12px;
+  background: var(--ds-bg-2);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
   font-size: 14px;
   font-weight: 600;
   color: var(--ds-text);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
-  transition: transform 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
-  display: flex;
-  align-items: center;
-  gap: 10px;
+  animation: pr-toast-in 180ms ease-out;
 }
-.pr-toast.is-show { transform: translate(-50%, 0); }
-.pr-toast--ok { border-color: rgba(43, 212, 164, 0.5); color: var(--ds-green); }
-.pr-toast--warn { border-color: rgba(250, 204, 21, 0.5); color: var(--ds-gold); }
-.pr-toast--bad { border-color: rgba(255, 93, 108, 0.5); color: #ff5d6c; }
+.pr-toast p { margin: 0; }
+.pr-toast--ok { border-color: var(--ds-green); }
+.pr-toast--warn { border-color: var(--ds-gold); }
+.pr-toast--bad { border-color: var(--tok-severity-severe); }
+.pr-toast .pr-cta { grid-column: 1; justify-self: start; width: auto; margin-bottom: 4px; }
+.pr-toast__close {
+  align-self: start;
+  width: 44px; height: 44px;
+  margin: -10px 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ds-text-dim);
+  cursor: pointer;
+}
+.pr-toast__close:hover { color: var(--ds-text); }
+@keyframes pr-toast-in { from { opacity: 0; transform: translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) {
+  .pr-toast { animation: none; }
+}
 
 /* Planned-feature marker in the comparison table. Shares the ◷ glyph and gold
    of .pr-features li.is-soon so the two readings of "planned" match. */
@@ -404,6 +477,8 @@
   color: var(--ds-text-dim, #9ca3af);
 }
 .pr-table__legend span { color: var(--ds-gold, #facc15); font-weight: 700; }
+/* Inside the table's frame the note lines up with the cells above it. */
+.pr-compare__scroll .pr-table__legend { margin: 0; padding: 14px 18px; }
 td.is-soon-cell { color: var(--ds-gold, #facc15); font-weight: 700; }
 
 
@@ -423,6 +498,7 @@ td.is-soon-cell { color: var(--ds-gold, #facc15); font-weight: 700; }
 .pr-ent__act { flex: 0 0 auto; text-align: right; }
 .pr-ent__act .pr-cta { display: inline-block; width: auto; }
 .pr-ent__act .pr-tier__foot { margin-top: 8px; }
+.pr-ent__act .pr-tier__current { min-height: 0; margin-bottom: 10px; line-height: inherit; text-align: inherit; }
 /* The planned items keep their <li>/is-soon markup — test/claims.mjs slices
    around them — and only the list's layout changes. */
 .pr-features--grid {

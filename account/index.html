@@ -13,6 +13,7 @@ noindex: true
   <section class="account-card account-access" aria-labelledby="account-title">
     <h2 id="account-title">Sign in to your account</h2>
     <p id="account-status" role="status" aria-live="polite">Checking your session…</p>
+    <p id="account-return" hidden></p>
     <p id="account-error" role="alert"></p>
     <noscript><p>Enable JavaScript to sign in. You can still browse the public site.</p></noscript>
     <div id="account-methods" hidden>
@@ -50,7 +51,7 @@ noindex: true
 
   <div class="account-card">
     <h3>Privacy preferences <span class="pill pill-live">Live</span></h3>
-    <p>Manage what telemetry is collected when you use the dashboard, and how long it's kept.</p>
+    <p>Choose whether this browser shares usage data with us, and see what is sent.</p>
     <p><a class="btn-link" href="{{ '/account/privacy/' | relative_url }}">Open privacy preferences →</a></p>
   </div>
 

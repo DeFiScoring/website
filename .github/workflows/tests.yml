@@ -383,6 +383,9 @@ jobs:
       - name: 'Google sign-in over HTTPS on the Worker (browser, #566)'
         run: node test/google-signin-e2e.cjs
 
+      - name: Plan buttons, checkout and the usage-data switch (browser)
+        run: node test/checkout-ui.cjs
+
       - name: Asset watchlists and Watch action (browser, #226)
         run: node test/asset-watchlist-a11y.cjs
 

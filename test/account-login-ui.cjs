@@ -129,6 +129,31 @@ module.exports = async function accountLoginCases(browser, base) {
       await page.getByRole("button", { name: "Continue with Google" }).click();
       await page.waitForURL(base + landing);
     }
+    // Sent here from a checkout: the page names the plan it goes back to, also
+    // after a Google attempt that failed, and only for an address that has one.
+    const comesBack = page.locator("#account-return");
+    const line = plan => `After you sign in you will return to checkout for ${plan}.`;
+    for (const [next, says] of [
+      ["/pricing/?checkout=pro", line("Pro")],
+      ["/pricing/?checkout=plus", line("Plus")],
+      ["/pricing/", null],
+      ["/pricing/?checkout=enterprise", null],
+      ["/pricing/?checkout=constructor", null],
+      ["/dashboard/?checkout=pro", null],
+      ["//external.example/pricing/?checkout=pro", null],
+      ["https://external.example/pricing/?checkout=pro", null],
+    ]) {
+      signedIn = false;
+      await page.goto(base + "/account/?next=" + encodeURIComponent(next));
+      await page.getByText("Choose a sign-in method.").waitFor();
+      assert.equal(await comesBack.isVisible() ? await comesBack.innerText() : null, says, next);
+    }
+    googleFails = true;
+    await page.goto(base + "/account/?next=" + encodeURIComponent("/pricing/?checkout=plus"));
+    await page.getByRole("button", { name: "Continue with Google" }).click();
+    await page.getByRole("alert").filter({ hasText: "Google sign-in did not finish" }).waitFor();
+    assert.equal(await comesBack.innerText(), line("Plus"));
+    googleFails = false;
     // #809: a failed sign-in keeps the original permitted route, its filters
     // and the focused row, so a retry by another method lands where it began.
     signedIn = false;

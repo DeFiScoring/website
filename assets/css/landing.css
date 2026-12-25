@@ -89,12 +89,12 @@ code {
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
-.ds-page a:not(.ds-btn):not(.btn-link) {
+.ds-page a:not(.ds-btn):not(.btn-link):not(.pr-cta) {
   color: var(--ds-cyan);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.ds-page a:not(.ds-btn):not(.btn-link):hover {
+.ds-page a:not(.ds-btn):not(.btn-link):not(.pr-cta):hover {
   color: #fff;
 }
 
@@ -280,6 +280,8 @@ code {
   font-size: 15px;
   line-height: 1.7;
 }
+/* 44px to press, in the height of one line. */
+.privacy-page__back { display: inline-block; margin: -10px 0; padding: 10px 0; }
 .account-card {
   background: var(--ds-surface);
   border: 1px solid var(--ds-border);
@@ -337,17 +339,23 @@ code {
   padding: 18px 20px;
   margin: 14px 0;
 }
-.pref-row__copy { flex: 1; }
-.pref-row__copy h3 { margin: 0 0 4px; font-size: 16px; color: var(--ds-text); }
-.pref-row__copy p { margin: 4px 0 0; color: var(--ds-text-dim); font-size: 14px; line-height: 1.55; }
-.pref-row__copy small { color: var(--ds-text-muted); font-size: 12px; }
+.pref-row__copy { flex: 1; min-width: 0; }
+.pref-row__title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.pref-row__copy h2 { margin: 0; font-size: 16px; }
+.pref-row__copy p { margin: 6px 0 0; color: var(--ds-text-dim); font-size: 14px; line-height: 1.55; }
+.pref-row__copy .pref-note { color: var(--ds-text); }
+.pref-row__copy .pref-note:empty { margin: 0; }
 .switch { position: relative; width: 46px; height: 26px; flex-shrink: 0; }
-.switch input { opacity: 0; width: 0; height: 0; }
+/* The checkbox lies over the drawn track and reaches 44px in height, so a finger
+   or touch exploration finds the control itself. */
+.switch input { position: absolute; z-index: 1; top: -9px; left: -6px; width: 58px; height: 44px; margin: 0; opacity: 0; cursor: pointer; }
+.switch input:disabled { cursor: default; }
+.switch input:disabled + .switch-slider { opacity: .55; }
 .switch-slider {
-  position: absolute; cursor: pointer; inset: 0;
+  position: absolute; inset: 0;
   background: var(--ds-bg-2); border-radius: 999px;
   transition: background .2s ease;
-  border: 1px solid var(--ds-border);
+  border: 1px solid var(--ds-text-muted);
 }
 .switch-slider::before {
   content: ""; position: absolute; left: 3px; top: 2px;
@@ -358,16 +366,12 @@ code {
 .switch input:checked + .switch-slider::before { transform: translateX(20px); background: var(--tok-bg); }
 .switch input:focus-visible + .switch-slider { outline: 2px solid var(--ds-gold); outline-offset: 2px; }
 .pref-status {
-  display: inline-block; margin-left: 8px; padding: 2px 8px;
-  border-radius: 999px; font-size: 11px; font-weight: 600;
+  display: inline-block; padding: 2px 8px;
+  border-radius: 999px; font-size: 12px; font-weight: 600;
 }
+.pref-status:empty { display: none; }
 .pref-status[data-on="true"]  { background: var(--ds-cyan-soft); color: var(--ds-cyan); }
-.pref-status[data-on="false"] { background: var(--ds-surface-2); color: var(--ds-text-muted); }
-.saved-flash {
-  color: var(--ds-gold); font-size: 12px; margin-left: 10px;
-  opacity: 0; transition: opacity .25s ease;
-}
-.saved-flash.show { opacity: 1; }
+.pref-status[data-on="false"] { background: var(--ds-surface-2); color: var(--ds-text-dim); }
 .legal-note {
   background: var(--ds-gold-soft);
   border: 1px solid rgba(250, 204, 21, 0.28);
@@ -1149,5 +1153,6 @@ code {
 @media (prefers-reduced-motion: reduce) {
   .ds-bg__scanline, .ds-bg__glow--cyan, .ds-bg__glow--purple,
   .ds-btn--glow, .ds-badge__dot { animation: none !important; }
+  .switch-slider, .switch-slider::before { transition: none; }
   html { scroll-behavior: auto; }
 }
