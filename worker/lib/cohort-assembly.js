@@ -30,7 +30,7 @@ import { nettedUniverse, NETTING_RULES_VERSION, WITHHELD_STATUSES } from './supp
 import { chainIndex, chainOf, coverageLegs } from './deployment-chains.js';
 import { selectCohort } from './cohort-selection.js';
 
-export const COHORT_ASSEMBLY_VERSION = '1.0.0';
+export const COHORT_ASSEMBLY_VERSION = '1.1.0';
 
 export const REFUSALS = Object.freeze({
   registryUnavailable: 'registry-unavailable',
@@ -38,6 +38,14 @@ export const REFUSALS = Object.freeze({
   noSourcePolicy: 'no-source-policy-in-force',
   notCalibrated: 'policy-not-calibrated',
 });
+
+/**
+ * Owner decision, 2026-12-23: a token whose primary class is `rwa` is ranked
+ * only in the RWA cohorts (#171), never here, so an issuer-stated value is not
+ * ordered against market prices. The primary class decides: a stablecoin that
+ * also carries the `rwa` label is counted once, in this cohort (cohort-transforms.js).
+ */
+export const SEPARATE_COHORT_REASON = 'separate-rwa-cohort';
 
 const SUBJECT_TYPE = 'asset'; // fungible only; NFT collections have their own cohort and measure (#172)
 const iso = (ms) => new Date(ms).toISOString();
@@ -241,6 +249,7 @@ export function assembleCohort(universe, options) {
     const duplicate = row.representation?.of && !WITHHELD_STATUSES.includes(row.status);
     const inclusion = !dec ? { decision: 'pending', reasons: [INCLUSION_REASONS.notEvaluated] }
       : dec.decision === 'included' && duplicate ? { decision: 'excluded', reasons: [INCLUSION_REASONS.duplicateRepresentation] }
+      : dec.decision === 'included' && cls === 'rwa' ? { decision: 'excluded', reasons: [SEPARATE_COHORT_REASON] }
       : { decision: dec.decision, reasons: dec.reasons };
     const usedLegs = (s.netted || []).filter((e) => e.supply_obs_id).map((e) => legVerdicts[e.deployment_id]);
     const used = [verdict, ...usedLegs];

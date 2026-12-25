@@ -25,7 +25,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
       <h1 style="margin: 0; font-size: 19px">{{ subjTitle }}</h1>
       <div style="font-size: 12px; color: #A3A3A3">Research prototype · simulated data · {{ clock }} UTC</div>
     </div>
-    <a href="S17Dossier.dc.html" style="flex: none; min-height: 44px; display: flex; align-items: center; padding: 0 8px; font-size: 14px">Desktop</a>
+    <a href="{{ deskHref }}" style="flex: none; min-height: 44px; display: flex; align-items: center; padding: 0 8px; font-size: 14px">Desktop</a>
   </header>
   <div style="display: flex; align-items: center; gap: 4px; padding: 4px 12px; border-bottom: 1px solid #1F1F1F">
     <button type="button" onClick="{{ prev }}" aria-label="Previous state" style="flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: #E5E5E5; background: transparent; border: 1px solid #333; border-radius: 4px; cursor: pointer">
@@ -38,10 +38,10 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
   </div>
   <div style="flex: 1; overflow-y: auto; padding: 12px 16px 20px 16px; display: flex; flex-direction: column; gap: 12px">
     <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 8px 12px; font-size: 14px; display: flex; flex-direction: column; gap: 2px">
-      <span><strong>Book North · C-017</strong> · period 1–15 Dec 2026</span>
+      <span><strong>{{ clientName }}</strong> · period {{ periodName }}</span>
       <span style="color: #A3A3A3">Kept on every destination and in every deep link</span>
     </div>
-    <div role="status" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
+    <div role="status" id="bn" tabindex="-1" style="background: {{ bnBg }}; border: 1px solid {{ bnBd }}; color: {{ bnFg }}; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px">
       <div style="display: flex; gap: 8px; align-items: flex-start">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="flex: none; margin-top: 3px"><path d="{{ bnIcon }}"></path></svg>
         <span>{{ banner }}</span>
@@ -67,7 +67,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
 
     <sc-if value="{{ isDenied }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="denH" style="background: #141414; border: 1px solid #333333; border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px">
-        <h2 id="denH" style="margin: 0; font-size: 17px">Legal documents need the Analyst role</h2>
+        <h2 id="denH" style="margin: 0; font-size: 17px">Legal, reserve and custody documents need the Analyst role</h2>
         <p style="margin: 0; color: #C4C4C4">You are viewing as Member 3. The register still lists the document IDs and dates; their contents stay hidden.</p>
         <button type="button" onClick="{{ askAccess }}" style="min-height: 44px; font: inherit; color: #F5F5F5; background: transparent; border: 1px solid #3A3A3A; border-radius: 6px; cursor: pointer">{{ askLabel }}</button>
       </section>
@@ -128,7 +128,7 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px">
           <span style="color: #FACC15">Floor estimate: Abstained · 4 sales in 30 days, minimum sample 10 [MIN SALES]</span>
           <span style="font-size: 14px; color: #C4C4C4">{{ nftDepth }}</span>
-          <span style="font-size: 14px; color: #C4C4C4">Holders 412 of 1,000 items · largest holder 18.0% · top 10 holders 46.0% (onchain, block 24,000,000)</span>
+          <span style="font-size: 14px; color: #C4C4C4">Holders 412 of 1,000 items · largest holder 18.0% · top 10 holders 46.0% (onchain, block 24,000,000{{ notReread }})</span>
           <span style="font-size: 14px; color: #C4C4C4">Rights and licence: no legal verdict · no qualifying licence document registered</span>
         </div>
         <div style="background: #141414; border: 1px solid #262626; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px">
@@ -148,20 +148,23 @@ a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #00F
     </sc-if>
 
     <nav aria-label="Related boards" style="display: flex; flex-direction: column; gap: 8px">
-      <a href="S17Dossier.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; background: #00F5FF; color: #0A0A0A; font-weight: 600; border-radius: 6px; text-decoration: none">Open the full dossier</a>
-      <a href="S17Nft.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">All NFT states and collections (desktop)</a>
-      <a href="F18Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Book North exposure and limits</a>
+      <a href="{{ deskHref }}" style="min-height: 48px; display: flex; align-items: center; justify-content: center; background: #00F5FF; color: #0A0A0A; font-weight: 600; border-radius: 6px; text-decoration: none">Open the full dossier</a>
+      <a href="{{ nftHref }}" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">All NFT states and collections (desktop)</a>
+      <a href="F18Phone.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Book North exposure and limits · Dec 2026</a>
       <a href="Main.dc.html" style="min-height: 44px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Journey hub</a>
     </nav>
     <p style="margin: 0; font-size: 13px; color: #A3A3A3">No legal verdict, rating or advice is given. Issuer statements are stored as claims with a source.</p>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"scenario":"current","$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"scenario":"current","client":"C-017","period":"dec","dest":"custody","filt":"all","$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { sc: this.props.scenario ?? 'current', dest: 'custody', fixed: false, asked: false, full: false }; }
+  constructor(p) { super(p); const q = this.props; this.state = { sc: q.scenario ?? 'current', dest: q.dest ?? 'custody', client: q.client === 'C-022' ? 'C-022' : 'C-017', period: q.period === 'nov' ? 'nov' : 'dec', filt: ['lapse', 'disp'].includes(q.filt) ? q.filt : 'all', fixed: false, asked: false, full: false }; }
+  // Client, period and destination are kept in the address and sent with every board link; the register filter is only passed on.
+  pageQuery() { const s = this.state; return 'scenario=' + (s.sc === 'unavail' && s.fixed ? 'recovered' : s.sc) + '&client=' + s.client + '&period=' + s.period + '&dest=' + s.dest + '&filt=' + s.filt; }
   renderVals() {
     const st = this.state;
+    const focusBn = () => { const el = document.getElementById('bn'); if (el) el.focus(); };
     const SC = [['current', 'Current'], ['expired', 'Expired document'], ['disputed', 'Disputed value'], ['stale', 'Stale read at 12:02'], ['unavail', 'Source unavailable'], ['denied', 'Access denied'], ['empty', 'Empty register'], ['recovered', 'Recovered']];
     let i = SC.findIndex(s => s[0] === st.sc); if (i < 0) i = 0;
     const sc = SC[i][0];
@@ -176,14 +179,23 @@ class Component extends DCLogic {
       unavail: { ...warn, banner: 'Custodian CU-2 statement could not be read since 11:40:00 UTC. Reserve figure shown as Unavailable, not 0.', retry: 'Retry the CU-2 read' },
       denied: { ...neu, banner: 'Access denied for this role. Nothing was hidden from the totals; only document contents are withheld.' },
       empty: { ...neu, banner: 'New subject RWA-TB2 · synthetic note · no evidence yet.' },
-      recovered: { ...neu, banner: 'Recovered at 12:03:10: CU-2 statement read again, dated 14 Dec 2026. The reserve dispute is still open.' }
+      recovered: { ...neu, banner: 'Recovered at 12:03:10: CU-2 statement read again, dated 14 Dec 2026. Onchain supply was not re-read: it stays dated 12:00:00 UTC and the current value is withheld. The reserve dispute is still open.' }
     };
     let b = B[sc];
     if (sc === 'unavail' && st.fixed) b = B.recovered;
+    const unav = sc === 'unavail' && !st.fixed, rec = sc === 'recovered' || (sc === 'unavail' && st.fixed), old = sc === 'stale' || rec;
+    const CL = { 'C-017': 'Book North', 'C-022': 'Book South' }, PE = { dec: '1–15 Dec 2026', nov: '1–30 Nov 2026' };
+    const cl = st.client, nov = st.period === 'nov';
+    const clock = sc === 'stale' ? '12:02:00' : rec ? '12:03:10' : '12:00:18';
+    const denied = sc === 'denied';
+    // The risk line reads the same statuses as the register, so the two cannot disagree.
+    const openIn = [['reserves', 'disputed']].concat(unav ? [['custody', 'unavailable']] : [], sc === 'expired' ? [['legal', 'expired']] : [], old ? [['supply', 'stale']] : []);
+    const riskLine = 'No overall score: ' + openIn.length + ' of 7 inputs ' + (openIn.length === 1 ? 'is' : 'are') + ' open (' + openIn.map(o => o.join(' ')).join(', ') + ').';
+    const factorLine = 'Factors: reserves (' + (denied ? 'restricted' : 'disputed') + '), custody (' + (denied ? 'restricted' : unav ? 'unavailable' : 'in date') + '), legal (' + (sc === 'expired' ? 'expired' : 'in date') + '), redemption (delay observed), oracle (issuer-published), supply (onchain' + (old ? ', dated 12:00:00 UTC' : '') + '), yield (claim).';
     const D = [
-      ['asset', 'RWA asset risk', 'rwa-asset-score', [['No overall score: 2 of 7 inputs are disputed or expired. Factors are listed one by one.', '#C4C4C4'], ['Legacy score field: Unavailable · method not verified for this subject', '#FACC15']]],
-      ['assistant', 'RWA assistant', 'rwa-chatbot', [['Explains register documents and cites them by ID. It does not give a legal view or advice.', '#C4C4C4'], ['Example answer cites PoR-11 and CS-14 for the reserve dispute.', '#C4C4C4']]],
-      ['exposure', 'Portfolio RWA exposure', 'portfolio-rwa-exposure', [['Book North holds H-1: 2,000 RWA-TB1 · USD 2,000 at the issuer NAV claim of 1.0000 · as of 15 Dec 2026.', '#F5F5F5'], ['12.5% of known gross exposure (USD 16,000). Unknown values are listed separately.', '#C4C4C4']]],
+      ['asset', 'RWA asset risk', 'rwa-asset-score', [[denied ? 'No overall score. Reserve and custody inputs need the Analyst role.' : riskLine, '#C4C4C4'], [factorLine, '#C4C4C4'], ['Legacy score field: Unavailable · method not verified for this subject', '#FACC15']]],
+      ['assistant', 'RWA assistant', 'rwa-chatbot', [['Explains register documents and cites them by ID. It does not give a legal view or advice.', '#C4C4C4'], [denied ? 'Reserve and custody document contents need the Analyst role, so the assistant does not answer about them for Member 3.' : unav ? 'CS-14 is Unavailable since 11:40:00 UTC, so an answer about reserves gives no custodian figure and no coverage.' : 'Example answer cites PoR-11 and CS-14 for the reserve dispute.' + (old ? ' It dates the supply 12:00:00 UTC and gives no current coverage.' : ''), '#C4C4C4']]],
+      ['exposure', 'Portfolio RWA exposure', 'portfolio-rwa-exposure', cl === 'C-022' ? [['Book South holds no RWA-TB1. Exposure is none recorded, which is different from a zero value read from a source.', '#C4C4C4']] : [['Book North holds H-1: 2,000 RWA-TB1 · USD 2,000 at the issuer NAV claim of 1.0000 · as of 15 Dec 2026.', '#F5F5F5'], ['11.7% of known gross exposure (USD 17,024.46' + (old ? ' · dated 12:00:00 UTC, not re-read' : '') + '). Unknown values are listed separately.', '#C4C4C4']]],
       ['issuer', 'Issuer diligence', 'issuer-due-diligence', [['RWA-Issuer 7 · synthetic · jurisdiction J-A (synthetic).', '#F5F5F5'], ['Management claims are kept apart from what the chain shows.', '#C4C4C4']]],
       ['custody', 'Custody and proof of reserves', 'custody-por', [['Onchain supply 1,000,000 RWA-TB1 at block 24,000,000 · verified onchain.', '#F5F5F5'], ['Reserves: issuer claims USD 1,002,000 (100.2%); custodian statement USD 998,500 (99.85%). Disputed.', '#FACC15']]],
       ['legal', 'Legal and regulatory evidence', 'legal-compliance', [['LO-1 legal opinion · scope: redemption enforceability in J-A · dated 2 Jun 2026.', '#F5F5F5'], ['No legal verdict is shown. The opinion is a document, not a conclusion by DeFi Scoring.', '#C4C4C4']]],
@@ -195,13 +207,14 @@ class Component extends DCLogic {
     const cur = D.find(d => d[0] === st.dest) || D[4];
     const dests = D.map(d => ({ k: d[0], name: d[1], sel: d[0] === cur[0] }));
     let destLines = cur[3].map(([t, fg]) => ({ t, fg }));
-    const unav = sc === 'unavail' && !st.fixed;
     if (cur[0] === 'custody' && unav) destLines = [{ t: 'Onchain supply 1,000,000 RWA-TB1 at block 24,000,000 · verified onchain.', fg: '#F5F5F5' }, { t: 'Custodian figure: Unavailable · statement not readable since 11:40:00 UTC. Coverage not computed.', fg: '#FACC15' }];
     if (cur[0] === 'legal' && sc === 'expired') destLines = [{ t: 'LO-1 expired 1 Dec 2026. No current legal document for J-A.', fg: '#FACC15' }, { t: 'No conclusion is shown until a dated, in-scope document is registered and reviewed.', fg: '#C4C4C4' }];
     if (cur[0] === 'legal' && sc === 'denied') destLines = [{ t: 'Restricted: LO-1 contents need the Analyst role. Its ID, dates and expiry stay listed in the register below.', fg: '#C4C4C4' }];
-    if (cur[0] === 'custody' && sc === 'stale') destLines = [{ t: 'Current onchain supply withheld at 12:02:00: no newer read than block 24,000,000.', fg: '#FACC15' }, { t: 'History: 1,000,000 RWA-TB1 at 12:00:00 UTC. Reserve documents are unchanged and still disputed.', fg: '#C4C4C4' }];
+    if (cur[0] === 'custody' && denied) destLines = [{ t: 'Restricted: reserve and custody document contents need the Analyst role. IDs, dates and expiry stay listed in the register below, and the token supply is public onchain.', fg: '#C4C4C4' }];
+    if (cur[0] === 'custody' && old) destLines = [{ t: 'Current onchain supply withheld at ' + clock + ': no newer read than block 24,000,000.', fg: '#FACC15' }, { t: 'History: 1,000,000 RWA-TB1 at 12:00:00 UTC.' + (rec ? '' : ' Reserve documents are unchanged and still disputed.'), fg: '#C4C4C4' }].concat(rec ? [{ t: 'Reserves: issuer claims USD 1,002,000; custodian statement CS-14, read again at 12:03:10, shows USD 998,500. Disputed. No current coverage while the supply is withheld.', fg: '#FACC15' }] : []);
+    if (nov) destLines = [{ t: 'Historical period selected. The November snapshot is not in this prototype fixture, so each line below keeps its own date; nothing is restated as of 30 Nov.', fg: '#FACC15' }].concat(destLines);
     const subj = sc === 'empty' ? 'RWA-TB2' : 'RWA-TB1';
-    const link = '/dashboard/' + cur[2] + '/?subject=' + subj + '&client=C-017&period=2026-12-01..2026-12-15';
+    const link = '/dashboard/' + cur[2] + '/?subject=' + subj + '&client=' + cl + '&period=' + (nov ? '2026-11-01..2026-11-30' : '2026-12-01..2026-12-15');
     const docs = [
       { id: 'PoR-11', type: 'Reserve attestation', src: 'RWA-Issuer 7 (claim)', jur: 'J-A', dated: '30 Nov 2026', exp: '31 Dec 2026', st: 'Disputed', rev: 'Reviewer 1 · 10 Dec 2026' },
       { id: 'CS-14', type: 'Custody statement', src: 'Custodian CU-2', jur: 'J-B', dated: unav ? 'Unavailable' : '14 Dec 2026', exp: '14 Jan 2027', st: unav ? 'Unavailable' : 'In date', rev: 'Reviewer 1 · 14 Dec 2026' },
@@ -209,25 +222,27 @@ class Component extends DCLogic {
       { id: 'TS-3', type: 'Redemption terms', src: 'RWA-Issuer 7 (claim)', jur: 'J-A', dated: '1 Sep 2026', exp: 'none stated', st: 'In date', rev: 'Analyst 2 · 2 Sep 2026' }
     ];
     if (sc !== 'expired') docs[2].exp = '1 Mar 2027';
-    if (sc === 'denied') docs.forEach(d => { if (d.id === 'LO-1') { d.type = 'Legal document · contents restricted'; d.src = 'Restricted'; } });
-    docs.forEach(d => { d.stFg = d.st === 'In date' ? '#C4C4C4' : '#FACC15'; });
+    if (sc === 'denied') docs.forEach(d => { if (d.id === 'LO-1') { d.type = 'Legal document · contents restricted'; d.src = 'Restricted'; } if (d.id === 'PoR-11' || d.id === 'CS-14') { d.type = (d.id === 'CS-14' ? 'Custody' : 'Reserve') + ' document'; d.src = 'Contents restricted'; d.st = 'Restricted'; d.rev = d.rev.split(' · ')[1]; } });
+    docs.forEach(d => { d.stFg = d.st === 'In date' || d.st === 'Restricted' ? '#C4C4C4' : '#FACC15'; });
     const facts = [
-      sc === 'stale' ? { kind: 'Stale · last read block 24,000,000 at 12:00:00 UTC', t: 'Current supply withheld; 1,000,000 at 12:00:00 UTC is dated history', src: 'No newer observation at 12:02:00 UTC', bd: '#6B5A0A', kFg: '#FACC15' } : { kind: 'Verified onchain · block 24,000,000', t: 'Supply 1,000,000 RWA-TB1; 4 mints and 2 burns in the period', src: 'Read from the token contract, observed 12:00:18 UTC', bd: '#262626', kFg: '#C4C4C4' },
+      old ? { kind: 'Stale · last read block 24,000,000 at 12:00:00 UTC', t: 'Current supply withheld; 1,000,000 at 12:00:00 UTC is dated history', src: 'No newer observation at ' + clock + ' UTC', bd: '#6B5A0A', kFg: '#FACC15' } : { kind: 'Verified onchain · block 24,000,000', t: 'Supply 1,000,000 RWA-TB1; ' + (nov ? '6 mints and 3 burns' : '4 mints and 2 burns') + ' in the period', src: 'Read from the token contract, observed 12:00:18 UTC', bd: '#262626', kFg: '#C4C4C4' },
       { kind: 'Issuer claim · not verified', t: 'Reserves USD 1,002,000 held as short-term bills', src: 'PoR-11 · RWA-Issuer 7 · 30 Nov 2026', bd: '#333333', kFg: '#A3A3A3' },
       { kind: 'Custodian statement', t: unav ? 'Unavailable · could not be read since 11:40:00 UTC' : 'Cash and bills USD 998,500 at 14 Dec 2026', src: 'CS-14 · Custodian CU-2', bd: '#333333', kFg: '#A3A3A3' }
     ];
+    if (denied) facts.splice(1, 2, { kind: 'Restricted', t: 'Reserve claim and custody statement need the Analyst role', src: 'PoR-11 · 30 Nov 2026 and CS-14 · 14 Dec 2026', bd: '#333333', kFg: '#A3A3A3' });
     const A = n => st.full ? '0x' + n.padStart(40, '0') : '0x0000…' + n;
-    const nftDepth = sc === 'stale' ? 'Listings depth: withheld at 12:02:00, no listings read after 12:00:00 UTC' : unav ? 'Listings depth: shown on desktop; this outage affects custodian CU-2 only' : 'Listings depth: 2 of 4 listings within 10% of the lowest ask USD 820 (a listing, not a value) · observed 12:00:00 UTC';
+    const nftDepth = old ? 'Listings depth: withheld at ' + clock + ', no listings read after 12:00:00 UTC' : unav ? 'Listings depth: shown on desktop; this outage affects custodian CU-2 only' : 'Listings depth: 2 of 4 listings within 10% of the lowest ask USD 820 (a listing, not a value) · observed 12:00:00 UTC';
     const nftProv = [['14 Jan 2026', 'Mint', A('a001') + ' → ' + A('b0412'), '—'], ['3 Mar 2026', 'Left Ethereum · unverified', A('b0412') + ' → unknown holder', 'Unknown'], ['9 Apr 2026', 'Returned · unverified', 'unknown holder → ' + A('d0412'), '—'], ['2 Nov 2026', 'Sale', A('d0412') + ' → ' + A('e0412'), 'USD 1,150']].map(([d, e, ft, p]) => ({ d, e, ft, p, fg: /unverified/.test(e) ? '#FACC15' : '#F5F5F5' }));
     return {
+      clientName: CL[cl] + ' · ' + cl, periodName: PE[st.period], deskHref: 'S17Dossier.dc.html?' + this.pageQuery(), nftHref: 'S17Nft.dc.html?' + this.pageQuery().replace('scenario=', 'from='),
       nftDepth, nftProv, togFull: () => this.setState({ full: !st.full }), fullOn: st.full ? 'true' : 'false',
-      backHref: 'Main.dc.html', backLabel: 'Back to journey hub', subjTitle: subj + ' · RWA dossier', clock: sc === 'stale' ? '12:02:00' : (sc === 'recovered' || st.fixed ? '12:03:10' : '12:00:18'),
+      backHref: 'Main.dc.html', backLabel: 'Back to journey hub', subjTitle: subj + ' · RWA dossier', clock, notReread: old ? ', 12:00:00 UTC · not re-read' : '',
       n: i + 1, total: SC.length, scName: SC[i][1], prev: () => go(-1), next: () => go(1),
       banner: b.banner, bnBg: b.bnBg, bnBd: b.bnBd, bnFg: b.bnFg, bnIcon: b.bnIcon,
-      canRetry: unav, retry: () => this.setState({ fixed: true }), retryLabel: 'Retry the CU-2 read',
+      canRetry: unav, retry: () => this.setState({ fixed: true }, focusBn), retryLabel: 'Retry the CU-2 read',
       dests, onDest: e => this.setState({ dest: e.target.value }), link,
       isDenied: sc === 'denied', askAccess: () => this.setState({ asked: true }), askLabel: st.asked ? 'Request sent to the book owner · R-207' : 'Ask the book owner for access',
-      isEmpty: sc === 'empty', backToTb1: () => this.setState({ sc: 'current' }),
+      isEmpty: sc === 'empty', backToTb1: () => this.setState({ sc: 'current' }, focusBn),
       hasBody: sc !== 'empty', hasNft: sc !== 'empty' && sc !== 'denied', destName: cur[1], destLines, facts, docs
     };
   }

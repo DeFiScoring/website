@@ -13,7 +13,7 @@
 <style>
 body{margin:0;background:#0A0A0A}
 a{color:#E5E5E5}
-a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex="-1"]:focus-visible{outline:2px solid #00F5FF;outline-offset:2px}
 </style>
 </helmet>
 <div style="width: 390px; height: 844px; box-sizing: border-box; background: #0A0A0A; color: #F5F5F5; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; overflow: hidden">
@@ -66,7 +66,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 
     <sc-if value="{{ sQueue }}" hint-placeholder-val="{{ true }}">
       <section aria-label="Review queue" style="display: flex; flex-direction: column; gap: 8px">
-        <div style="font-size: 14px; color: #A3A3A3">4 items · severity, then evidence age · missing age sorts last, never as 0</div>
+        <div id="k4cq0" tabindex="-1" style="font-size: 14px; color: #A3A3A3">4 items · severity, then evidence age · missing age sorts last, never as 0</div>
         <sc-for list="{{ queue }}" as="q" hint-placeholder-count="4">
           <button type="button" onClick="{{ q.pick }}" aria-pressed="{{ q.on }}" style="min-height: 64px; font: inherit; text-align: left; padding: 8px 12px; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: {{ q.bg }}; border: 1px solid {{ q.bd }}; display: flex; flex-direction: column; gap: 2px">
             <span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><strong style="font-size: 16px">{{ q.id }} · {{ q.title }}</strong><span style="font-size: 14px; color: {{ q.sevFg }}; flex: none">{{ q.sev }}</span></span>
@@ -99,15 +99,26 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           </div>
           <sc-if value="{{ formOpen }}" hint-placeholder-val="{{ false }}">
             <label for="k4crc" style="font-size: 16px; color: #C4C4C4">{{ formLabel }}</label>
-            <textarea id="k4crc" rows="3" onChange="{{ onComment }}" aria-describedby="k4crch" style="font: inherit; font-size: 16px; background: #0A0A0A; color: #F5F5F5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 8px 10px">{{ comment }}</textarea>
+            <textarea id="k4crc" rows="3" onChange="{{ onComment }}" aria-describedby="k4crch" value="{{ comment }}" style="font: inherit; font-size: 16px; background: #0A0A0A; color: #F5F5F5; border: 1px solid #3A3A3A; border-radius: 6px; padding: 8px 10px"></textarea>
             <span id="k4crch" style="font-size: 14px; color: {{ hintFg }}">{{ formHint }}</span>
             <button type="button" onClick="{{ submit }}" style="min-height: 52px; font: inherit; font-weight: 600; border-radius: 6px; cursor: pointer; border: 0; background: #00F5FF; color: #0A0A0A">{{ formSubmit }}</button>
           </sc-if>
           <sc-if value="{{ hasOutcome }}" hint-placeholder-val="{{ false }}">
-            <p role="status" style="margin: 0; padding: 8px 10px; border-radius: 6px; background: {{ oBg }}; border: 1px solid {{ oBd }}; color: {{ oFg }}">{{ outcome }}</p>
+            <p id="k4cout" tabindex="-1" role="status" style="margin: 0; padding: 8px 10px; border-radius: 6px; overflow-wrap: anywhere; background: {{ oBg }}; border: 1px solid {{ oBd }}; color: {{ oFg }}">{{ outcome }}</p>
           </sc-if>
           <sc-if value="{{ conflictOn }}" hint-placeholder-val="{{ false }}">
             <button type="button" onClick="{{ reload }}" style="min-height: 48px; font: inherit; border-radius: 6px; cursor: pointer; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">Reload item and see their comment</button>
+          </sc-if>
+          <sc-if value="{{ theirOn }}" hint-placeholder-val="{{ false }}">
+            <div id="k4ctheir" tabindex="-1" style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px">
+              <h4 style="margin: 0; font-size: 16px">Reviewer 3’s comment</h4>
+              <span style="font-size: 14px; color: #A3A3A3">12:01:25 UTC · sent to {{ d.prep }}</span>
+              <p style="margin: 0; font-size: 16px">{{ theirText }}</p>
+            </div>
+          </sc-if>
+          <sc-if value="{{ mineOn }}" hint-placeholder-val="{{ false }}">
+            <label for="k4cmine" style="font-size: 16px; color: #C4C4C4">Your draft comment · not sent · select the text to copy it</label>
+            <textarea id="k4cmine" rows="3" readonly value="{{ comment }}" style="font: inherit; font-size: 16px; background: #0A0A0A; color: #F5F5F5; border: 1px dashed #525252; border-radius: 6px; padding: 8px 10px"></textarea>
           </sc-if>
           <div style="border-top: 1px solid #262626; padding-top: 8px; display: flex; flex-direction: column; gap: 6px">
             <h3 style="margin: 0; font-size: 16px">Approval · on desktop</h3>
@@ -126,9 +137,12 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <strong style="font-size: 17px">{{ book.name }} · {{ book.id }}</strong>
           <div style="font-size: 14px; color: #404040">{{ book.line }}</div>
         </div>
+        <div style="display: contents">
         <sc-if value="{{ cleared }}" hint-placeholder-val="{{ false }}">
           <p role="status" style="margin: 0; font-size: 16px; color: #C4C4C4">Book switched. Selection, cached preview, export recipients and AI context were cleared.</p>
         </sc-if>
+        </div>
+        <div style="display: contents">
         <sc-if value="{{ expired }}" hint-placeholder-val="{{ false }}">
           <p style="margin: 0; padding: 10px 12px; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; color: #FDE68A">Consent expired on 2 Dec 2026. Monitoring is paused and positions are hidden, so nothing can be assigned. Earlier issued reports stay in the library with their dates.</p>
         </sc-if>
@@ -154,8 +168,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <option value="Reviewer 1" selected="{{ oR1 }}">Reviewer 1</option>
           </select>
           <button type="button" onClick="{{ assign }}" disabled="{{ noneSel }}" style="min-height: 52px; font: inherit; font-weight: 600; border-radius: 6px; cursor: pointer; border: 0; background: {{ asBg }}; color: {{ asFg }}">{{ asLabel }}</button>
-          <p role="status" style="margin: 0; font-size: 16px; color: #C4C4C4">{{ actionMsg }}</p>
+          <p id="k4cact" tabindex="-1" role="status" style="margin: 0; font-size: 16px; color: #C4C4C4">{{ actionMsg }}</p>
         </sc-if>
+        </div>
         <div role="group" aria-label="Switch client book" style="display: flex; flex-direction: column; gap: 6px">
           <span style="font-size: 13px; color: #A3A3A3">Switch book</span>
           <sc-for list="{{ books }}" as="b" hint-placeholder-count="3">
@@ -175,7 +190,8 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <button type="button" onClick="{{ o.pick }}" aria-pressed="{{ o.on }}" style="min-height: 44px; font: inherit; font-size: 14px; border-radius: 4px; padding: 0 10px; cursor: pointer; color: {{ o.fg }}; background: {{ o.bg }}; border: 1px solid {{ o.bd }}">{{ o.label }}</button>
           </sc-for>
         </div>
-        <div role="status" style="font-size: 14px; color: #A3A3A3">{{ countLine }}</div>
+        <div id="k4ccount" tabindex="-1" role="status" style="font-size: 14px; color: #A3A3A3">{{ countLine }}</div>
+        <p style="margin: 0; font-size: 14px; color: #A3A3A3">Same list as the desktop library. R-121 (Book Ridge) is not here: it is blocked in the review queue, so no file exists.</p>
         <sc-for list="{{ exps }}" as="r" hint-placeholder-count="4">
           <button type="button" onClick="{{ r.pick }}" aria-pressed="{{ r.on }}" style="min-height: 60px; font: inherit; text-align: left; padding: 8px 12px; border-radius: 6px; cursor: pointer; color: #F5F5F5; background: {{ r.bg }}; border: 1px solid {{ r.bd }}; display: flex; flex-direction: column; gap: 2px">
             <span style="display: flex; justify-content: space-between; gap: 8px; width: 100%"><strong>{{ r.id }}</strong><span style="font-size: 14px; color: {{ r.sfg }}">{{ r.status }}</span></span>
@@ -206,7 +222,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
                   </li>
                 </sc-for>
               </ul>
-              <p role="status" style="margin: 0; padding: 8px 10px; border-radius: 6px; background: {{ rBg }}; border: 1px solid {{ rBd }}; color: {{ rFg }}">{{ rResult }}</p>
+              <p id="k4creplay" tabindex="-1" role="status" style="margin: 0; padding: 8px 10px; border-radius: 6px; background: {{ rBg }}; border: 1px solid {{ rBd }}; color: {{ rFg }}">{{ rResult }}</p>
             </sc-if>
             <a href="V19Library.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Verify signature and compare versions on desktop</a>
           </div>
@@ -237,7 +253,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
             <span style="font-size: 14px; color: #C4C4C4">POST /v2/batch/ratings · fixtures · Book Harbor C-021 and Book Ridge C-034 · Idempotency-Key bj-req-0008</span>
             <button type="button" onClick="{{ submitBatch }}" disabled="{{ bOff }}" style="min-height: 52px; font: inherit; font-weight: 600; border-radius: 6px; cursor: pointer; border: 0; background: {{ bBg }}; color: {{ bFg }}">{{ bLabel }}</button>
             <sc-if value="{{ hasBMsg }}" hint-placeholder-val="{{ false }}">
-              <p role="status" style="margin: 0; font-size: 16px; color: {{ bMsgFg }}">{{ bMsg }}</p>
+              <p id="k4cbatch" tabindex="-1" role="status" style="margin: 0; font-size: 16px; color: {{ bMsgFg }}">{{ bMsg }}</p>
             </sc-if>
           </div>
         </sc-if>
@@ -247,7 +263,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
           <li style="background: #141414; border: 1px dashed #A855F7; border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column"><span><strong>v2.0</strong> · 1 Oct 2026 · <span style="color: #A855F7">Proposed</span> · new major path</span><span style="font-size: 14px; color: #C4C4C4">First /v2: ratings, evidence, events, sandbox fixtures. Opt in; /api stays as is.</span></li>
           <li style="background: #141414; border: 1px solid #3A3A3A; border-radius: 6px; padding: 8px 12px; display: flex; flex-direction: column"><span><strong>Legacy /api</strong> · Existing route · behaviour not verified</span><span style="font-size: 14px; color: #C4C4C4">wallet-score (300–850) and score/{slug} (0–100) stay separate and frozen. Retirement: no date set; notice [NOTICE PERIOD].</span></li>
         </ul>
-        <h2 style="margin: 4px 0 0 0; font-size: 18px">Subscription history · PT-04</h2>
+        <h2 id="k4chist" tabindex="-1" style="margin: 4px 0 0 0; font-size: 18px">Subscription history · PT-04</h2>
         <sc-if value="{{ histFail }}" hint-placeholder-val="{{ false }}">
           <div role="alert" style="padding: 10px 12px; background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; color: #FDE68A; display: flex; flex-direction: column; gap: 6px">
             <span>History unavailable (simulated HIST-503). This does not mean nothing changed: the contract, keys and quota still apply.</span>
@@ -271,15 +287,16 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,te
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(p) { super(p); this.state = { area: 'queue', role: 'reviewer', scen: 'normal', sel: 'RV-21', disp: {}, form: '', comment: '', tried: false, conflict: false, book: 'C-017', bsel: {}, cleared: false, owner: 'Analyst 2', amsg: '', libScen: 'normal', q: '', stat: 'All', xsel: 'R-118 d2', replayed: {}, env: 'sbx', hist: 'ok', batch: 'idle' }; }
+  constructor(p) { super(p); this.state = { area: 'queue', role: 'reviewer', scen: 'normal', sel: 'RV-21', disp: {}, form: '', comments: {}, tried: false, conflict: false, book: 'C-017', bsel: {}, cleared: false, owner: 'Analyst 2', amsg: '', libScen: 'normal', q: '', stat: 'All', xsel: 'R-118 d2', replayed: {}, env: 'sbx', hist: 'ok', batch: 'idle' }; }
+  focusId(id) { const el = document.getElementById(id); if (el) el.focus(); }
   renderVals() {
     const s = this.state, W = '#FDE68A';
     const pill = on => ({ on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E5E5E5', bg: on ? '#E5E5E5' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A' });
     const areas = [['queue', 'Queue'], ['assign', 'Assign'], ['lib', 'Library'], ['partner', 'Partner']].map(([k, label]) => { const on = s.area === k; return { label, cur: on ? 'page' : 'false', ...pill(on), pick: () => this.setState({ area: k }) }; });
     const viewer = s.role === 'viewer', analyst = s.role === 'analyst';
-    const roleChips = [['reviewer', 'Reviewer 1'], ['analyst', 'Analyst 2 · preparer'], ['viewer', 'Client viewer']].map(([k, label]) => ({ label, ...pill(s.role === k), pick: () => this.setState({ role: k, form: '', comment: '', tried: false }) }));
+    const roleChips = [['reviewer', 'Reviewer 1'], ['analyst', 'Analyst 2 · preparer'], ['viewer', 'Client viewer']].map(([k, label]) => ({ label, ...pill(s.role === k), pick: () => this.setState({ role: k, form: '', tried: false, conflict: false }) }));
     let g1 = 'Signed in as', chips1 = roleChips, chips2 = [];
-    if (s.area === 'queue') chips2 = [['normal', 'Normal'], ['stale', '12:02 stale'], ['failed', 'Queue fails'], ['empty', 'Empty'], ['conflict', 'Conflict']].map(([k, label]) => ({ label, ...pill(s.scen === k), pick: () => this.setState({ scen: k, conflict: false, form: '', comment: '', tried: false }) }));
+    if (s.area === 'queue') chips2 = [['normal', 'Normal'], ['stale', '12:02 stale'], ['failed', 'Queue fails'], ['empty', 'Empty'], ['conflict', 'Conflict']].map(([k, label]) => ({ label, ...pill(s.scen === k), pick: () => this.setState({ scen: k, conflict: false, form: '', tried: false }) }));
     if (s.area === 'lib') chips2 = [['normal', 'Normal'], ['nomatch', 'No results'], ['failed', 'Library fails']].map(([k, label]) => ({ label, ...pill(k === 'nomatch' ? (s.libScen === 'normal' && s.q === 'R-200') : (s.libScen === k && !(k === 'normal' && s.q === 'R-200'))), pick: () => this.setState(k === 'nomatch' ? { libScen: 'normal', q: 'R-200', stat: 'All' } : { libScen: k, q: k === 'normal' ? '' : s.q }) }));
     if (s.area === 'assign') chips2 = [];
     if (s.area === 'partner') { g1 = 'Environment'; chips1 = [['sbx', 'Sandbox'], ['prd', 'Production']].map(([k, label]) => ({ label, ...pill(s.env === k), pick: () => this.setState({ env: k }) })); chips2 = [['ok', 'History loads'], ['fail', 'History fails']].map(([k, label]) => ({ label, ...pill(s.hist === k), pick: () => this.setState({ hist: k }) })); }
@@ -295,7 +312,7 @@ class Component extends DCLogic {
       { id: 'RV-24', title: 'Monthly report blocked', book: 'Book Ridge · C-034', report: 'R-121 draft', sev: 'Medium', at: null, prep: 'Analyst 4', ap: '', why: 'Client consent expired 2 Dec 2026, so nothing was read.', ev: [E('All positions', 'Read 1 Dec 2026', 'Unavailable', 'Not read since consent expired · not 0', true)] },
       { id: 'RV-22', title: 'Weekly draft', book: 'Book Harbor · C-021', report: 'R-120 d1', sev: 'Low', at: 0, prep: 'Analyst 4', ap: 'R-120 d1', why: 'No rule fired; one value moved.', ev: [E('H-01 health factor', '1.64', '1.62', 'Lower · less room'), E('Positions computable', '1 of 1', '1 of 1', 'Count of positions')] }];
     const statusOf = x => s.disp[x.id] || (x.at === null ? 'Blocked · evidence unavailable' : 'Waiting final review');
-    const queue = ITEMS.map(x => { const on = s.sel === x.id; const st = statusOf(x); return { id: x.id, title: x.title, sev: x.sev, book: x.book, age: ageL(x.at), status: st, stFg: st.indexOf('Blocked') === 0 ? W : '#A3A3A3', sevFg: x.sev === 'High' ? W : (x.sev === 'Medium' ? '#E5E5E5' : '#C4C4C4'), on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ sel: x.id, form: '', comment: '', tried: false, conflict: false }) }; });
+    const queue = ITEMS.map(x => { const on = s.sel === x.id; const st = statusOf(x); return { id: x.id, title: x.title, sev: x.sev, book: x.book, age: ageL(x.at), status: st, stFg: st.indexOf('Blocked') === 0 ? W : '#A3A3A3', sevFg: x.sev === 'High' ? W : (x.sev === 'Medium' ? '#E5E5E5' : '#C4C4C4'), on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#262626', pick: () => this.setState({ sel: x.id, form: '', tried: false, conflict: false }) }; });
     const x = ITEMS.find(i => i.id === s.sel);
     const blocked = x.at === null;
     const disp = s.disp[x.id];
@@ -305,15 +322,23 @@ class Component extends DCLogic {
     else if (disp) lockNote = 'Disposed. The version is kept and the action is logged in Activity.';
     const canAct = !analyst && !viewer && !disp && !s.conflict;
     const F = { changes: ['What should the preparer change? (required)', 'Returns the draft to ' + x.prep + '. The version is kept and the request is logged in Activity.', 'Send back to ' + x.prep], reject: ['Why is this rejected? (required)', 'Rejected drafts are not exported and stay in history.', 'Reject draft'], escalate: ['What should [ESCALATION OWNER] decide? (required)', 'The item is locked until the owner decides within [SLA HOURS].', 'Escalate'] };
-    const acts = [['changes', 'Request changes'], ['reject', 'Reject'], ['escalate', 'Escalate']].map(([k, label]) => { const on = s.form === k; return { label, on: on ? 'true' : 'false', off: !canAct || (blocked && k === 'changes'), bg: on ? '#E5E5E5' : 'transparent', fg: on ? '#0A0A0A' : '#E5E5E5', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ form: on ? '' : k, tried: false }) }; });
+    const acts = [['changes', 'Request changes'], ['reject', 'Reject'], ['escalate', 'Escalate']].map(([k, label]) => { const on = s.form === k; return { label, on: on ? 'true' : 'false', off: !canAct, bg: on ? '#E5E5E5' : 'transparent', fg: on ? '#0A0A0A' : '#E5E5E5', bd: on ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ form: on ? '' : k, tried: false }) }; });
     const fd = F[s.form] || ['', '', ''];
-    const empty = !s.comment.trim();
+    // An unsent comment belongs to one item, so it neither follows the reviewer nor gets lost.
+    const comment = s.comments[x.id] || '', setComment = v => ({ ...s.comments, [x.id]: v });
+    const empty = !comment.trim();
+    const THEIRS = {
+      'RV-21': 'Put the P-02 gap on page 1, before the P-01 scenario rows: its debt has had no price since 11:58:00 UTC.',
+      'RV-23': 'Name both affected books in the notice, and say that the P-01 health factor stayed at 1.25.',
+      'RV-24': 'Nothing was read after the consent expired. Renew the consent first, then prepare a new draft.',
+      'RV-22': 'Say which price moved the H-01 health factor from 1.64 to 1.62.' };
+    const theirOn = !!disp && disp.indexOf('Changes requested by Reviewer 3') === 0;
     const done = { changes: 'Changes requested by Reviewer 1 at 12:01:22 UTC · returned to ' + x.prep + ', version kept', reject: 'Rejected by Reviewer 1 at 12:01:22 UTC · not exported, kept in history', escalate: 'Escalated by Reviewer 1 at 12:01:22 UTC to [ESCALATION OWNER]' };
-    const submit = () => { if (empty) { this.setState({ tried: true }); return; } if (s.scen === 'conflict') { this.setState({ conflict: true, form: '' }); return; } this.setState({ disp: { ...s.disp, [x.id]: done[s.form] }, form: '', tried: false }); };
+    const submit = () => { if (empty) { this.setState({ tried: true }); return; } if (s.scen === 'conflict') { this.setState({ conflict: true, form: '' }, () => this.focusId('k4cout')); return; } this.setState({ disp: { ...s.disp, [x.id]: done[s.form] }, form: '', comments: setComment(''), tried: false }, () => this.focusId('k4cout')); };
     let outcome = '', ob = ['#141414', '#3A3A3A', '#F5F5F5'];
-    if (s.conflict) { outcome = 'Not applied. Reviewer 3 requested changes on ' + x.id + ' at 12:01:25 UTC, before your action. Your comment is kept: "' + s.comment.trim() + '"'; ob = ['#1C1A0C', '#6B5A0A', W]; }
+    if (s.conflict) { outcome = 'Not applied. Reviewer 3 requested changes on ' + x.id + ' at 12:01:25 UTC, before your action. Your comment is kept: "' + comment.trim() + '"'; ob = ['#1C1A0C', '#6B5A0A', W]; }
     else if (disp) outcome = disp + '.';
-    const dState = disp ? disp.split(' · ')[0] : (blocked ? 'Blocked · evidence unavailable. Request changes is off; reject or escalate.' : (stale ? 'Waiting final review · dated snapshot as of 12:00:00 UTC' : 'Waiting final review'));
+    const dState = disp ? disp.split(' · ')[0] : (blocked ? 'Blocked · evidence unavailable. Approval is off; request changes, reject or escalate.' : (stale ? 'Waiting final review · dated snapshot as of 12:00:00 UTC' : 'Waiting final review'));
     const apLine = blocked ? 'Nothing to approve: no evidence was read for Book Ridge.' : 'You would approve: ' + x.book + ' · ' + x.ap + ' · prepared by ' + x.prep + (stale ? ' · as of 12:00:00 UTC, never labelled current' : '') + '.';
     const qNotice = viewer ? ['The review room is internal', 'Client viewers see approved reports through their own secure link. Queue items, private notes and review comments are not available to this role.', 'V19Phone.dc.html', 'Open the recipient view', false] : (s.scen === 'failed' ? ['Queue unavailable', 'The queue did not load at 12:01:20 UTC. Nothing is shown rather than an out-of-date order. No dispositions were lost.', 'V19Desk.dc.html', 'Open the review room on desktop', true] : (s.scen === 'empty' ? ['Nothing is waiting for review', 'All items are disposed. Today: 3 approved, 1 changes requested, 0 rejected.', 'V19Library.dc.html', 'Open the export library', false] : null));
 
@@ -327,7 +352,7 @@ class Component extends DCLogic {
     const rows = book.rows.map(([id, status, fg, ow]) => { const on = !!s.bsel[id]; return { id, status, fg, owner: owners[id] || ow, on: on ? 'true' : 'false', off: viewer, bg: on ? '#1A1A1A' : 'transparent', bd: on ? '#E5E5E5' : '#3A3A3A', tick: on ? 'M7 12l3 3 7-7' : '', toggle: () => this.setState({ bsel: { ...s.bsel, [id]: !on }, amsg: '' }) }; });
     const n = rows.filter(r => r.on === 'true').length, all = rows.length > 0 && n === rows.length;
     const books = Object.values(B).map(b => ({ label: b.name + ' · ' + b.id + (b.expired ? ' · consent expired' : ''), on: b.id === s.book ? 'true' : 'false', bd: b.id === s.book ? '#E5E5E5' : '#3A3A3A', pick: () => this.setState({ book: b.id, bsel: {}, cleared: b.id !== s.book, amsg: '' }) }));
-    const assign = () => { if (!n || viewer) return; const o = { ...owners }; rows.forEach(r => { if (r.on === 'true') o[r.id] = s.owner; }); this.setState({ owners: o, bsel: {}, amsg: n + ' assigned to ' + s.owner + ' in ' + book.name + ' · ' + book.id + ' at 12:01:30 UTC. Other books are not affected.' }); };
+    const assign = () => { if (!n || viewer) return; const o = { ...owners }; rows.forEach(r => { if (r.on === 'true') o[r.id] = s.owner; }); this.setState({ owners: o, bsel: {}, amsg: n + ' assigned to ' + s.owner + ' in ' + book.name + ' · ' + book.id + ' at 12:01:30 UTC. Other books are not affected.' }, () => this.focusId('k4cact')); };
 
     // library
     const X = [
@@ -335,7 +360,8 @@ class Component extends DCLogic {
       { id: 'R-118 d1', book: 'Book North', period: '15 Dec 2026', status: 'Superseded', dg: '3e07…19ac', sign: 'Valid but superseded by R-118 d2 · digest sha256:3e07…19ac', del: 'Link LK-118-1 withdrawn 12:01:30 UTC · receipt RC-118-1', recon: 'full', at: 'block 24,000,000 (replaced block)' },
       { id: 'R-117', book: 'Book North', period: '14 Dec 2026', status: 'Approved', dg: '5a90…e3d1', sign: 'Signed with KEY-2026-A · manifest MF-117-1 · digest sha256:5a90…e3d1', del: 'Delivered 14 Dec 12:06 UTC · opened 14 Dec 13:10 UTC · receipt RC-117-1', recon: 'partial', at: 'block 23,992,800 (14 Dec 12:00 UTC)' },
       { id: 'R-119', book: 'Book Harbor', period: '14 Dec 2026', status: 'Approved', dg: '61fe…2b05', sign: 'Signed with KEY-2026-A · manifest MF-119-1 · digest sha256:61fe…2b05', del: 'Delivered 14 Dec 12:20 UTC · not opened', recon: 'full', at: 'block 23,992,800 (14 Dec 12:00 UTC)' },
-      { id: 'R-121 draft', book: 'Book Ridge', period: 'Nov 2026', status: 'Draft', dg: 'not signed', sign: 'Draft · not signed, so there is nothing to verify', del: 'Not delivered. Drafts cannot be sent to recipients.', recon: 'none', at: '' }];
+      { id: 'R-116', book: 'Book Ridge', period: 'Nov 2026', status: 'Approved', dg: '0d2b…88c4', sign: 'Cannot check the signature here: key KEY-2025-B was rotated out on 10 Dec 2026 and is not on this phone. This is not evidence of tampering. Manifest MF-116-1 · digest sha256:0d2b…88c4', del: 'Delivered 1 Dec 09:00 UTC · opened 1 Dec 10:42 UTC · link expired 8 Dec 09:00 UTC · receipt RC-116-1', recon: 'full', at: 'block 23,770,000 (30 Nov 12:00 UTC)' },
+      { id: 'R-120 d1', book: 'Book Harbor', period: '15 Dec 2026', status: 'Draft', dg: 'not signed', sign: 'Draft · not signed, so there is nothing to verify', del: 'Not delivered. Drafts cannot be sent to recipients.', recon: 'none', at: '' }];
     const ql = s.q.trim().toLowerCase();
     const list = X.filter(r => (s.stat === 'All' || r.status === s.stat) && (!ql || (r.id + ' ' + r.book + ' ' + r.dg).toLowerCase().indexOf(ql) >= 0));
     const exps = list.map(r => { const on = s.xsel === r.id; return { ...r, on: on ? 'true' : 'false', bg: on ? '#1A1A1A' : '#141414', bd: on ? '#E5E5E5' : '#262626', sfg: r.status === 'Superseded' ? W : (r.status === 'Draft' ? '#C4C4C4' : '#E5E5E5'), pick: () => this.setState({ xsel: r.id }) }; });
@@ -343,8 +369,20 @@ class Component extends DCLogic {
     const stats = ['All', 'Approved', 'Superseded', 'Draft'].map(k => ({ label: k, ...pill(s.stat === k), pick: () => this.setState({ stat: k }) }));
     const rep = xs && s.replayed[xs.id];
     let rrows = [], rResult = '', rb = ['#141414', '#3A3A3A', '#F5F5F5'];
-    if (xs && xs.recon === 'full') { rrows = [['P-01 health factor', '1.25', '1.25', 'Match'], ['P-02', 'Unavailable', 'Unavailable', 'Match · missing input stays missing, not 0'], ['P-03 on Base', 'Excluded', 'Excluded', 'Match · listed separately'], ['File digest', xs.dg, xs.dg, 'Equal']]; rResult = 'Reproduced: every archived input was found and the results equal the signed report.'; }
-    if (xs && xs.recon === 'partial') { rrows = [['P-01 health factor', '1.31', '1.31', 'Match'], ['P-02 oracle input', '1.43', 'Unavailable', 'Input not in the archive · not filled with 0'], ['File digest', xs.dg, 'Not comparable', 'Replay is incomplete']]; rResult = 'Incomplete reproduction: the P-02 oracle input for 14 Dec is not archived. The signed report stays the record; the gap is noted.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
+    // Replay rows belong to one report. A report without its own rows shows only what every replay checks, never another book's positions.
+    const NORTH = [['P-01 health factor', '1.25', '1.25', 'Match'], ['P-02', 'Unavailable', 'Unavailable', 'Match · missing input stays missing, not 0'], ['P-03 on Base', 'Excluded', 'Excluded', 'Match · listed separately']];
+    const REPLAY = {
+      'R-118 d2': [['Evidence', 'EX-104', 'EX-104', 'Match'], ...NORTH],
+      'R-118 d1': [['Evidence', 'EX-103 (retracted)', 'EX-103 (retracted)', 'Match'], ...NORTH],
+      'R-119': [['H-01 health factor', '1.64', '1.64', 'Match'], ['H-01 debt', 'USD 3,100', 'USD 3,100', 'Match'], ['Positions computable', '1 of 1', '1 of 1', 'Match · count of positions']]
+    };
+    if (xs && xs.recon === 'full') {
+      rrows = (REPLAY[xs.id] || [['All archived inputs', 'as recorded', 'as recorded', 'Match']]).concat([['File digest', xs.dg, xs.dg, 'Equal']]);
+      rResult = 'Reproduced: every archived input was found and the results equal the signed ' + xs.id + ' for ' + xs.book + '.';
+      if (xs.id === 'R-118 d1') { rResult = 'Reproduced, but superseded: d1 is kept for history and R-118 d2 is current.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
+      if (xs.id === 'R-116') rResult += ' Its signature is still unchecked: key KEY-2025-B is not on this phone.';
+    }
+    if (xs && xs.recon === 'partial') { rrows = [['P-01 collateral price', 'index 1.0000', 'index 1.0000', 'Match'], ['P-01 health factor', '1.31', '1.31', 'Match'], ['P-02 debt price, sUSD-E', 'Observed, block 23,992,800', 'Not in archive', 'Cannot reproduce · not filled with 0'], ['P-02 health factor', '1.43', 'Not computed', 'Cannot reproduce · the sUSD-E price is missing'], ['File digest', xs.dg, 'Not comparable', 'Replay is incomplete']]; rResult = 'Incomplete reproduction: 2 of 4 values reproduced. The 14 Dec price of P-02’s sUSD-E debt is not in the archive, so its health factor was not computed. Nothing is filled in; the signed R-117 remains the record.'; rb = ['#1C1A0C', '#6B5A0A', W]; }
     rrows = rrows.map(([k, a, b, m]) => ({ k, a, b, m, fg: m.indexOf('Match') === 0 || m === 'Equal' ? '#C4C4C4' : W }));
     const libFailed = s.libScen === 'failed';
 
@@ -367,25 +405,26 @@ class Component extends DCLogic {
       clock: s.area === 'queue' ? (stale ? '12:02:00 UTC' : '12:01:20 UTC') : (s.area === 'lib' ? '12:31:00 UTC' : (s.area === 'partner' ? (s.batch === 'done' ? '12:05:12 UTC' : '12:05:00 UTC') : '12:01:20 UTC')),
       who: s.area === 'partner' ? 'Partner PT-04 · integration admin' : ({ reviewer: 'Reviewer 1', analyst: 'Analyst 2', viewer: 'Client contact 1' }[s.role]),
       areas, g1, g2: s.area === 'partner' ? 'History' : 'Scenario', chips1, chips2, hasChips2: chips2.length > 0, hasBanner: !!banner, banner,
-      notice: !!notice, nTitle: notice ? notice[0] : '', nBody: notice ? notice[1] : '', nHref: notice ? notice[2] : 'Main.dc.html', nLink: notice ? notice[3] : '', nRetry: !!(notice && notice[4]), retry: () => this.setState(s.area === 'lib' ? { libScen: 'normal' } : { scen: 'normal' }),
+      notice: !!notice, nTitle: notice ? notice[0] : '', nBody: notice ? notice[1] : '', nHref: notice ? notice[2] : 'Main.dc.html', nLink: notice ? notice[3] : '', nRetry: !!(notice && notice[4]), retry: () => this.setState(s.area === 'lib' ? { libScen: 'normal' } : { scen: 'normal' }, () => this.focusId(s.area === 'lib' ? 'k4ccount' : 'k4cq0')),
       sQueue: s.area === 'queue' && showMain, queue, d: { id: x.id, report: x.report, book: x.book, prep: x.prep, rev: 'Reviewer 1', why: x.why, ev: x.ev },
       dState, stateFg: blocked && !disp ? W : '#E5E5E5', locked: !!lockNote, lockNote, acts,
       formOpen: !!s.form && canAct, formLabel: fd[0], formHint: s.tried && empty ? 'A comment is required. Nothing was sent.' : fd[1], hintFg: s.tried && empty ? W : '#A3A3A3', formSubmit: fd[2],
-      comment: s.comment, onComment: e => this.setState({ comment: e.target.value }), submit,
+      comment, onComment: e => this.setState({ comments: setComment(e.target.value) }), submit,
       hasOutcome: !!outcome, outcome, oBg: ob[0], oBd: ob[1], oFg: ob[2], conflictOn: s.conflict,
-      reload: () => this.setState({ conflict: false, scen: 'normal', disp: { ...s.disp, [x.id]: 'Changes requested by Reviewer 3 at 12:01:25 UTC · returned to ' + x.prep + ', version kept' } }),
+      reload: () => this.setState({ conflict: false, scen: 'normal', disp: { ...s.disp, [x.id]: 'Changes requested by Reviewer 3 at 12:01:25 UTC · returned to ' + x.prep + ', version kept' } }, () => this.focusId('k4ctheir')),
+      theirOn, theirText: theirOn ? THEIRS[x.id] : '', mineOn: theirOn && s.role === 'reviewer' && !empty,
       apLine, apLink: blocked ? 'Open the item on desktop' : 'Approve on desktop · ' + (x.ap || x.report),
       sAssign: s.area === 'assign' && showMain, book: { name: book.name, id: book.id, line: book.line }, cleared: s.cleared, expired: book.expired, active: !book.expired,
       rows, selText: n ? n + ' selected in ' + book.name : 'None selected in ' + book.name, allLabel: all ? 'Clear all' : 'Select all', toggleAll: () => { const o = {}; if (!all) rows.forEach(r => { o[r.id] = true; }); this.setState({ bsel: o, amsg: '' }); },
       viewerA: viewer, onOwner: e => this.setState({ owner: e.target.value }), oA2: s.owner === 'Analyst 2', oA4: s.owner === 'Analyst 4', oR1: s.owner === 'Reviewer 1',
       noneSel: n === 0, asBg: n ? '#00F5FF' : '#262626', asFg: n ? '#0A0A0A' : '#C4C4C4', asLabel: n ? 'Assign ' + n + ' in ' + book.name + ' to ' + s.owner : 'Select positions to assign', assign, actionMsg: s.amsg || 'Bulk actions apply to the active book only.', books,
-      sLib: s.area === 'lib' && showMain, q: s.q, onQ: e => this.setState({ q: e.target.value }), stats, statLabel: s.stat, countLine: list.length + ' of 5 exports' + (s.stat !== 'All' ? ' · ' + s.stat : '') + (ql ? ' · matching "' + s.q.trim() + '"' : ''),
-      exps, noMatch: list.length === 0, clearQ: () => this.setState({ q: '', stat: 'All' }), hasX: !!xs,
+      sLib: s.area === 'lib' && showMain, q: s.q, onQ: e => this.setState({ q: e.target.value }), stats, statLabel: s.stat, countLine: list.length + ' of ' + X.length + ' exports' + (s.stat !== 'All' ? ' · ' + s.stat : '') + (ql ? ' · matching "' + s.q.trim() + '"' : ''),
+      exps, noMatch: list.length === 0, clearQ: () => this.setState({ q: '', stat: 'All' }, () => this.focusId('k4ccount')), hasX: !!xs,
       x: xs ? { id: xs.id, status: xs.status, sign: xs.sign, del: xs.del, replayWhat: xs.recon === 'none' ? 'Drafts are not signed, so there is nothing to replay.' : 'Replays the archived inputs at ' + xs.at + ' with model hf-demo.1 and compares them with the signed report. Missing inputs are reported, never filled with 0.' } : { id: '', status: '', sign: '', del: '', replayWhat: '' },
-      replay: () => { if (xs) this.setState({ replayed: { ...s.replayed, [xs.id]: true } }); }, noReplay: !xs || xs.recon === 'none' || !!rep, rBtn: !xs || xs.recon === 'none' ? 'Replay not available for drafts' : (rep ? 'Replayed at 12:31:04 UTC' : 'Replay ' + xs.id), replayed: !!rep && rrows.length > 0, rrows, rResult, rBg: rb[0], rBd: rb[1], rFg: rb[2],
+      replay: () => { if (xs) this.setState({ replayed: { ...s.replayed, [xs.id]: true } }, () => { const el = document.getElementById('k4creplay'); if (el) el.focus(); }); }, noReplay: !xs || xs.recon === 'none' || !!rep, rBtn: !xs || xs.recon === 'none' ? 'Replay not available for drafts' : (rep ? 'Replayed at 12:31:04 UTC' : 'Replay ' + xs.id), replayed: !!rep && rrows.length > 0, rrows, rResult, rBg: rb[0], rBd: rb[1], rFg: rb[2],
       sPartner: s.area === 'partner', envName: prd ? 'Production' : 'Sandbox', prd, sbx: !prd,
-      submitBatch: () => this.setState({ batch: bState === 'idle' ? 'timeout' : 'done' }), bOff: bState === 'done', bBg: bState === 'done' ? '#262626' : '#00F5FF', bFg: bState === 'done' ? '#C4C4C4' : '#0A0A0A', bLabel, hasBMsg: !!bMsg, bMsg, bMsgFg: bState === 'timeout' ? W : '#E5E5E5',
-      histFail: s.hist === 'fail', histOk: s.hist !== 'fail', retryHist: () => this.setState({ hist: 'ok' })
+      submitBatch: () => this.setState({ batch: bState === 'idle' ? 'timeout' : 'done' }, () => { if (bState !== 'idle') this.focusId('k4cbatch'); }), bOff: bState === 'done', bBg: bState === 'done' ? '#262626' : '#00F5FF', bFg: bState === 'done' ? '#C4C4C4' : '#0A0A0A', bLabel, hasBMsg: !!bMsg, bMsg, bMsgFg: bState === 'timeout' ? W : '#E5E5E5',
+      histFail: s.hist === 'fail', histOk: s.hist !== 'fail', retryHist: () => this.setState({ hist: 'ok' }, () => this.focusId('k4chist'))
     };
   }
 }
