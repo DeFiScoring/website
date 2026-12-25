@@ -72,6 +72,22 @@ check("stale depth (5 days old vs a 2-day budget) abstains as stale",
 check("stale and missing subjects are absent from the ranking (no zero substitution)",
   fs0.defects.staleDepth.every((s) => !liq.ranked.some((x) => x.subject_id === s))
   && [...fs0.defects.noSupply, ...fs0.defects.capNotComputed].every((s) => !cap.ranked.some((x) => x.subject_id === s)));
+{
+  // A feed that keeps reporting "unavailable" is no fresher than one that stopped (#251).
+  const { deliveries } = generateScenario("volatility");
+  const subject = deliveries.find((d) => d.dataset === "price_usd").subject_id;
+  const series = deliveries.filter((d) => d.dataset === "price_usd" && d.subject_id === subject && d.ingested_at <= DECISION_TIME).sort((x, y) => (x.observed_at < y.observed_at ? -1 : 1));
+  const outcome = (rows) => {
+    const r = BASELINES.volatility(buildArchive(rows.map((d) => admit(d, { licences: SOURCES }))), { universe: UNIVERSE, decision_time: DECISION_TIME });
+    return JSON.stringify(r.ranked.find((x) => x.subject_id === subject) ? "ranked" : r.abstained.find((x) => x.subject_id === subject));
+  };
+  for (const [n, want] of [[1, "ranked"], [3, { subject_id: subject, reason: "stale" }], [5, { subject_id: subject, reason: "stale" }]]) {
+    const last = new Set(series.slice(-n));
+    const gap = outcome(deliveries.map((d) => (last.has(d) ? { ...d, status: "unavailable", value: null, reason: "source_down" } : d)));
+    const absent = outcome(deliveries.filter((d) => !last.has(d)));
+    check(`volatility: the last ${n} prices recorded as unavailable read the same as ${n} prices not recorded (${JSON.stringify(want)})`, gap === JSON.stringify(want) && absent === gap, [gap, absent]);
+  }
+}
 check("counts add up: ranked + abstained = decision-date universe (59)",
   [cap, liq, vol].every((res) => res.counts.universe === 59 && res.counts.ranked + res.counts.abstained === 59), [cap, liq, vol].map((r) => r.counts));
 check("the subject delisted before the decision date is not in the universe; it is not silently ranked",

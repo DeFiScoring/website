@@ -143,7 +143,11 @@ export function volatilityBaseline(archive, { universe, decision_time, onRead = 
   const abstained = [];
   for (const subject_id of ids) {
     const latest = valueAt(archive, { subject_id, dataset }, decision_time, { max_age_ms: descriptor.freshness.max_age_ms, onRead });
-    if (latest.status === "stale" || latest.reason === "no_record") { abstained.push({ subject_id, reason: latest.status === "stale" ? "stale" : "no_record" }); continue; }
+    // A gap record on the latest date is no fresher than no record at all: the age that
+    // counts is the last usable price's, or a dead feed that still reports would rank (#251).
+    const carriedTooOld = latest.carried ? latest.carried.age_ms > descriptor.freshness.max_age_ms : false;
+    if (latest.status === "stale" || carriedTooOld) { abstained.push({ subject_id, reason: "stale" }); continue; }
+    if (latest.reason === "no_record") { abstained.push({ subject_id, reason: "no_record" }); continue; }
     const rows = observationsAsOf(archive, decision_time, { subject_id, dataset, observed_before: decision_time }, { onRead })
       .filter((e) => e.observed_at >= start)
       .sort((a, b) => (a.observed_at < b.observed_at ? -1 : 1));
