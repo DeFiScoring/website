@@ -10,7 +10,7 @@ import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { classifyHttp, readZipEntry, collectRecords, recordMismatch, staticIdentity, workerIdentity, probeServed, observeSchedule, legacyPages,
-         listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, FETCH_STATES, FAIL_ON,
+         listScheduledRuns, scheduleObservation, collectAttestations, buildEvidence, summaryMarkdown, HOURLY_TITLE, isHourlyRun, FETCH_STATES, FAIL_ON,
          isoTimeMs, scheduleFindings, scheduleCheck, scheduleSummaryMarkdown, SCHEDULE_FAIL_ON, secondPublisherBuilds, readSecondPublisher, readCheckRuns, readBranchPolicy } from "../scripts/release-evidence.mjs";
 import { buildLedger, identifyPublisher } from "../scripts/release-ledger.mjs";
 import { buildRecord } from "../scripts/release-record.mjs";
@@ -862,14 +862,14 @@ check("schedule: a scheduled run on another branch does not count", !S.observed)
   }
   let l = lister([{ status: 200, headers: {}, json: { workflow_runs: hourly(3) } }]);
   let listed = await listScheduledRuns({ api: l.api, repo: "o/n" });
-  check("#573 run list: the scheduled runs on main are asked for by event and branch, in one call",
-    listed.listing === "ok" && listed.runs.length === 3 && l.calls.join() === "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100"
+  check("#573 run list: the scheduled runs on main are asked for by event and branch, then the dispatched ones",
+    listed.listing === "ok" && listed.runs.length === 3 && l.calls.join() === "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100,/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=workflow_dispatch&per_page=100"
     && scheduleObservation(listed, { now: NOW }).observed === true, { listed, calls: l.calls });
-  l = lister([{ status: 200, headers: {}, json: { workflow_runs: [] } }, { status: 200, headers: {}, json: { workflow_runs: prOnly } }]);
+  l = lister([{ status: 200, headers: {}, json: { workflow_runs: [] } }, { status: 200, headers: {}, json: { workflow_runs: [] } }, { status: 200, headers: {}, json: { workflow_runs: prOnly } }]);
   listed = await listScheduledRuns({ api: l.api, repo: "o/n" });
   s = scheduleObservation(listed, { now: NOW });
   check("#573 run list: no scheduled run at all still says what did run (schedule-not-observed, as before)",
-    l.calls.length === 2 && l.calls[1] === "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100" && s.observed === false && /pull_request/.test(s.reason), { s, calls: l.calls });
+    l.calls.length === 3 && l.calls[2] === "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100" && s.observed === false && /pull_request/.test(s.reason), { s, calls: l.calls });
   check("#573 control: a report that was given no schedule says nothing about it", !codes(await evidence({ schedule: null })).some((c) => /^schedule-/.test(c)));
 
   // -- what earlier runs observed
@@ -1092,6 +1092,7 @@ const routes = {
   "/repos/o/n/actions/runs/2/artifacts?per_page=100": { status: 403, headers: { "x-ratelimit-remaining": "0" } },
   "/repos/o/n/actions/artifacts/201/zip": { status: 200, zip: JSON.stringify(rec(M, "published-verified", 1, "2026-12-09T10:05:00Z")) },
   "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100": { status: 200, json: { workflow_runs: [] } },
+  "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=workflow_dispatch&per_page=100": { status: 200, json: { workflow_runs: [] } },
   "/repos/o/n/actions/workflows/attest.yml/runs?per_page=100": { status: 200, json: { workflow_runs: prOnly } },
   "/repos/o/n/actions/workflows?per_page=100": { status: 200, json: { workflows: [{ id: 77, path: "dynamic/pages/pages-build-deployment" }] } },
   "/repos/o/n/actions/workflows/deploy.yml/runs?branch=main&event=push&per_page=100": { status: 200, json: { workflow_runs: [{ created_at: daysAgo(5, 1) }] } },
@@ -1448,7 +1449,7 @@ check("#585 the note never turns a failed release green", E.verdict === "attenti
   const lister = (answer) => { const calls = []; return { calls, api: async (p) => { calls.push(p); return answer; } }; };
   let l = lister({ status: 200, headers: {}, json: { workflow_runs: hourly(25) } });
   let c = await scheduleCheck({ api: l.api, repo: "o/n", now: NOW });
-  check("#573 scheduleCheck: hourly runs are kept, no finding, one listing call", c.verdict === "kept" && c.findings.length === 0 && l.calls.join() === "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100"
+  check("#573 scheduleCheck: hourly runs are kept, no finding, two listing calls", c.verdict === "kept" && c.findings.length === 0 && l.calls.length === 2 && l.calls[0] === "/repos/o/n/actions/workflows/attest.yml/runs?branch=main&event=schedule&per_page=100"
     && /^## ✅ Scheduled attestation \(`attest\.yml` on main\): `kept`/.test(scheduleSummaryMarkdown(c)), { c, calls: l.calls });
   c = await scheduleCheck({ api: lister({ status: 200, headers: {}, json: { workflow_runs: [sr(1, 9)] } }).api, repo: "o/n", now: NOW });
   check("#573 scheduleCheck: a last run 9 h old is schedule-overdue (attention)", c.verdict === "attention" && c.findings.some((f) => f.code === "schedule-overdue"), c.findings);
@@ -1523,6 +1524,31 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
     check("#548 control: total_count equal to the runs read is ok", whole.state === "ok" && whole.check_runs.length === 1, whole);
   }
   check("#548 control: a report not asked to read check runs says 'not read' and adds nothing", plain.second_publisher === null && row(summaryMarkdown(plain), "Second publisher") === "| Second publisher | not read |" && !codes(plain).some((c) => c.startsWith("second-publisher")));
+}
+
+// ---------------------------------------------------------------- hourly runs an outside scheduler starts (#573)
+{
+  const h = (n, extra = {}) => ({ id: 9000 + n, event: "workflow_dispatch", display_title: HOURLY_TITLE, head_branch: "main", status: "completed", conclusion: "success",
+    created_at: new Date(Date.parse(NOW) - n * 3600e3).toISOString(), html_url: `https://github.test/runs/${9000 + n}`, ...extra });
+  const outside = Array.from({ length: 26 }, (_, i) => h(i));
+  const byEvent = (sched, manual) => async (p) => (p.includes("event=schedule") ? sched : p.includes("event=workflow_dispatch") ? manual : ok([]));
+  const ok = (workflow_runs) => ({ status: 200, headers: {}, json: { workflow_runs } });
+  const look = (sched, manual) => scheduleCheck({ api: byEvent(sched, manual), repo: "o/n", now: NOW });
+  let c = await look(ok([]), ok(outside));
+  check("#573 outside scheduler: 24 hourly runs it started keep the schedule, and the row says who started them",
+    c.verdict === "kept" && !c.findings.length && c.schedule.outside_runs_last_24h >= 24 && /started by the outside scheduler\)/.test(scheduleSummaryMarkdown(c)), c);
+  c = await look(ok([]), ok(outside.map((r) => ({ ...r, display_title: "Attest production release" }))));
+  check("#573 outside scheduler: as many manual runs count for nothing", c.verdict !== "kept" && c.schedule.observed === false, c.schedule);
+  c = await look(ok([h(0, { event: "schedule" })]), ok(outside.filter((_, i) => i < 1 || i > 8)));
+  check("#573 outside scheduler: when it stops for hours, the gap is attention", c.findings.some((f) => f.code === "schedule-gap" && f.severity === "attention"), c.findings);
+  c = await look(ok(outside.map((r) => ({ ...r, event: "schedule" }))), { status: 403, headers: {} });
+  check("#573 outside scheduler: its runs unread is schedule-unknown, not a count that is too low", c.verdict === "unknown" && c.findings[0]?.code === "schedule-unknown", c.findings);
+  check("#573 an hourly title on another event, or on another branch, does not count",
+    !isHourlyRun(h(1, { event: "pull_request" })) && observeSchedule([h(1, { head_branch: "topic" })], { now: NOW }).observed === false);
+  const wf = fs.readFileSync(new URL("../.github/workflows/attest.yml", import.meta.url), "utf8");
+  check("#573 attest.yml titles exactly the runs with `hourly: true` with HOURLY_TITLE, and the box is off by default",
+    wf.includes(`run-name: \${{ github.event_name == 'workflow_dispatch' && inputs.hourly && '${HOURLY_TITLE}' || 'Attest production release' }}`)
+    && /hourly:\n\s+description: .*\n\s+type: boolean\n\s+default: false/.test(wf));
 }
 
 // ---------------------------------------------------------------- the protection of main (#549)
@@ -1603,7 +1629,7 @@ const actionsCheck = { name: "upload", app: { slug: "github-actions" }, status: 
   const sr = (id, h) => ({ id, run_attempt: 1, event: "schedule", head_branch: "main", status: "completed", conclusion: "success", created_at: hoursAgo(h) });
   const hourly = { status: 200, json: { workflow_runs: Array.from({ length: 25 }, (_, i) => sr(100 + i, i + 0.02)) } };
   const schedCli = (name, list, ...args) => {
-    fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(list ? { [LIST]: list } : {}));
+    fs.writeFileSync(path.join(tmp, "routes.json"), JSON.stringify(list ? { [LIST]: list, [LIST.replace("event=schedule", "event=workflow_dispatch")]: { status: 200, json: { workflow_runs: [] } } } : {}));
     const out = path.join(tmp, `schedule-${name}.json`);
     const r = spawnSync(process.execPath, ["--import", path.join(tmp, "stub.mjs"), path.join(root, "scripts/release-evidence.mjs"), "schedule", ...args, "--out", out], { encoding: "utf8", env });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr, c: fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : null };

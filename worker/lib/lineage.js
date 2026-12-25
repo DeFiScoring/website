@@ -205,7 +205,9 @@ export function buildCrossSourceFeature(spec, observations) {
 /**
  * Record a feature and its input links. Every input must be a stored
  * observation of the same subject, ingested at or before computed_at (no
- * look-ahead); a superseded feature must exist and be the same subject and
+ * look-ahead). A feature with a value needs at least one input that has one: a
+ * value nothing was observed for is a placeholder, and placeholders are never
+ * stored. A superseded feature must exist and be the same subject and
  * feature key. `predecessors` names further subjects (`type:id`) an input may
  * belong to: the ones a registry edge joined into this feature's subject
  * (a migration or redenomination, #512). Each link keeps its own subject.
@@ -216,9 +218,10 @@ export async function recordFeature(db, f, input_observation_ids, { predecessors
   if (f.value_text != null && !isDecimalString(f.value_text)) throw new LineageError('value_not_decimal_string');
   if (!Array.isArray(f.missingness)) throw new LineageError('missingness_required');
   const ids = [...new Set(input_observation_ids)];
+  if (f.value_text != null && !ids.length) throw new LineageError('feature_value_without_input', f.feature_key);
   if (ids.length) {
     // One bound JSON list: a return series has more inputs than D1's 100 bound parameters.
-    const { results } = await db.prepare('SELECT observation_id, subject_type, subject_id, ingested_at FROM observations WHERE observation_id IN (SELECT value FROM json_each(?))')
+    const { results } = await db.prepare('SELECT observation_id, subject_type, subject_id, ingested_at, value_text FROM observations WHERE observation_id IN (SELECT value FROM json_each(?))')
       .bind(JSON.stringify(ids)).all();
     const byId = new Map(results.map((r) => [r.observation_id, r]));
     for (const id of ids.sort()) {
@@ -228,6 +231,7 @@ export async function recordFeature(db, f, input_observation_ids, { predecessors
       if (!own && !(r.subject_id.startsWith(`${r.subject_type}:`) && predecessors.includes(r.subject_id))) throw new LineageError('input_subject_mismatch', id);
       if (r.ingested_at > f.computed_at) throw new LineageError('input_after_computation', `${id} ingested ${r.ingested_at} > computed ${f.computed_at}`);
     }
+    if (f.value_text != null && !results.some((r) => r.value_text != null)) throw new LineageError('feature_value_without_input', f.feature_key);
   }
   if (f.supersedes_id) {
     const prev = await db.prepare('SELECT subject_type, subject_id, feature_key FROM features WHERE feature_id = ?').bind(f.supersedes_id).first();

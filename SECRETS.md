@@ -13,7 +13,7 @@ Single source of truth for every credential the project uses, where it lives, an
 
 ## Architecture (why this split)
 
-- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static Jekyll site (`assets.directory: ./_site` in `wrangler.jsonc`).
+- **Cloudflare Worker** (`worker/index.js`) is the only runtime. It serves the API *and* the static site built by `scripts/build-site.mjs --target worker` (`assets.directory: ./_site` in `wrangler.jsonc`).
 - **Static site** is fully prerendered — it never reads `process.env` / `import.meta.env` at runtime. Public values it needs (e.g. `STRIPE_PUBLISHABLE_KEY`) are fetched from Worker endpoints like `/api/billing/config` so they can rotate without a rebuild.
 - **`scripts/refresh-scores.mjs`** is a local-dev helper that hits the deployed Worker. It only needs non-secret config (`WORKER_BASE_URL`, `REQUEST_TIMEOUT`).
 - **GitHub Actions** (added in `.github/workflows/deploy.yml`) needs exactly **one** secret to deploy: `CLOUDFLARE_API_TOKEN`.
@@ -208,7 +208,14 @@ See `threat_model.md` § "Rotation runbook" — covers `SESSION_HMAC_KEY`, `STRI
 ## External attestation heartbeat (#573)
 
 `ATTEST_HEARTBEAT_URL` is an optional repository Actions secret containing the
-external monitor's HTTPS completion-ping URL. Only the scheduled attestation's
+external monitor's HTTPS completion-ping URL. Only the hourly attestation's
 final heartbeat step reads it, after required evidence is uploaded. It grants
 no deployment access. Do not log or commit the URL. Service provisioning and
 the missed-ping/recovery exercise are pending; see `docs/release-evidence.md`.
+
+The outside scheduler that starts the hourly attestation holds a **fine-grained
+GitHub token**: this repository only, permission Actions: read and write, 90
+days at most. It is stored at that service and nowhere in GitHub. It can start,
+cancel and re-run this repository's workflows, and it cannot read or change code
+or secrets. A "Deploy to Cloudflare" run it starts would publish `main`'s head.
+Steps, rotation and revocation: `docs/ops/runbook-hourly-attestation.md`.

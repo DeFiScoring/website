@@ -13,6 +13,8 @@
 //   - a zero AI balance or a blocked assistant never suppresses a
 //     deterministic alert or a monitoring interruption;
 //   - community activity alone never creates a paid run;
+//   - a partial read raises no alert and no paid run: what it did not read is
+//     unknown, not zero. The job stays due, and the watchdog reports a gap;
 //   - an AI run is charged to the book's own payer, never to the first
 //     subscriber.
 // Pure: no storage, no network.
@@ -39,7 +41,7 @@ export function groupJobs(subscriptions) {
  * Project one observation of a job into per-book outcomes.
  * books: current state, read now: [{ book_id, tenant_id, members: Set(address), monitored: bool,
  *   rules: [{ rule_id, permitted, kind: 'deterministic', fires(obs) }], ai: { authorized, payer_id, balance_nano } }]
- * observation: { job_id, kind: 'chain_read'|'community'|'interruption', value, at }
+ * observation: { job_id, kind: 'chain_read'|'community'|'interruption', value, at, partial? }
  */
 export function project(job, observation, books) {
   if (observation.job_id !== job.job_id) return { ok: false, code: 'job_mismatch' };
@@ -48,6 +50,7 @@ export function project(job, observation, books) {
   for (const b of books) {
     const subscribed = b.members.has(job.address) && b.monitored !== false;
     if (!subscribed) { out.push({ book_id: b.book_id, alerts: [], ai_run: null, dropped: 'not_subscribed_at_projection' }); continue; }
+    if (observation.partial) { out.push({ book_id: b.book_id, alerts: [], ai_run: null, ai_skipped: 'partial_read' }); continue; }
     const alerts = [];
     if (observation.kind === 'interruption') alerts.push({ kind: 'monitoring_interruption', book_id: b.book_id });
     else for (const r of b.rules) if (r.permitted === true && r.fires(observation)) alerts.push({ kind: 'deterministic', rule_id: r.rule_id, book_id: b.book_id });

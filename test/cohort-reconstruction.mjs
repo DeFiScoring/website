@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { cohortWorld, FIXTURE_POLICY, T, PUB, MIN, H, DAY, S, prov } from "./lib/cohort-world.mjs";
 import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
-import { evaluatePublication, publishSnapshot, rankDigest, UNSET_NUMERIC_GATES, NUMERIC_GATES } from "../worker/lib/publication-gate.js";
+import { evaluatePublication, publishSnapshot, loadPublicationObservations, rankDigest, UNSET_NUMERIC_GATES, NUMERIC_GATES } from "../worker/lib/publication-gate.js";
 import { buildSnapshot, persistSnapshot, loadSnapshot, loadCitedObservations, replaySnapshot, explainRankChanges } from "../worker/lib/rank-snapshot.js";
 import { reconcileSnapshot, explainShadowDiff } from "../worker/lib/cohort-selection.js";
 import { computeCoverage, coverageSeries, ALL_CHAINS } from "../worker/lib/coverage.js";
@@ -95,12 +95,13 @@ check("each larger asset that is not ranked is in the queue with its row's reaso
   check("same value recorded twice: ranked once, citing the lower observation id", both.length === 2 && rowOf(c25.b, "duplicated").inputs.price_obs_id === both[0].obs_id);
   const br = rowOf(c25.b, "bridged").inputs.netted;
   check("bridged leg: subtracted once, with its own stored amount, chain and backing deployment", br.length === 1 && br[0].amount_base === w.whole(5_000_000) && br[0].chain === "eip155:10"
-    && br[0].backed_by === w.deps["bridged@1"] && rowOf(c25.b, "bridged").cap_value === "5400000000.000000", br);
+    && br[0].backed_by === w.deps["bridged@1"] && br[0].minted_obs_id === br[0].supply_obs_id && br[0].escrow_obs_ids.length === 2 && rowOf(c25.b, "bridged").cap_value === "5400000000.000000", br);
   check("two native legs add up; neither is treated as a duplicate", rowOf(c25.b, "two-native").cap_value === "5200000000.000000" && rowOf(c25.b, "two-native").inputs.netted.length === 0);
   check("a representation names what it is counted through", rowOf(c25.b, "wrapper").inputs.represents.of === ids["future-price"] && rowOf(c25.b, "receipt").inputs.represents.kind === "reserve-backed-receipt");
 }
 {
-  const a = await assemble({ escrows: [] });
+  const u = await readUniverse(db, { at: T, knownAt: PUB });
+  const a = { b: await buildSnapshot(assembleCohort({ ...u, escrows: [] }, options).input) };
   check("no escrow figure: the bridged asset is withheld, not assumed to be backed", rowOf(a.b, "bridged").reason === "unreconciled-representation" && rowOf(a.b, "bridged").inputs.netting_reason.includes("escrow"), rowOf(a.b, "bridged"));
   const legs = (b, k) => rowOf(b, k).inputs.netted;
   check("a withheld asset still lists its excluded leg, with the reason and what backs it", legs(a.b, "bridged").length === 1 && legs(a.b, "bridged")[0].deployment_id === w.deps["bridged@10"] && legs(a.b, "bridged")[0].backed_by === w.deps["bridged@1"]
@@ -142,7 +143,7 @@ const records = async (b, a, o = {}) => ({
   reconstruction: { content_hash: b.header.content_hash, rank_digest: await rankDigest(b.rows), reviewer_kind: "human", reviewer_role: "independent_reviewer", independent: true, completed_at: iso(T + 5 * MIN), evidence_ref: "test-record" },
   approval: { content_hash: b.header.content_hash, decision: "go", approver_role: "designated_owner", decided_at: iso(T + 6 * MIN), decision_ref: "test-decision" }, ...o });
 const full = await records(c25.b, c25.a);
-const obs = await loadCitedObservations(db, c25.b.rows);
+const obs = await loadPublicationObservations(db, c25.b.rows);
 const gate = (o = {}) => evaluatePublication({ built: c25.b, observations: obs, previous: null, now: NOW, ...full, ...o });
 const reasons = (g) => g.failing.map((f) => `${f.gate}:${f.reason}${f.metric ? `:${f.metric}` : ""}`);
 
