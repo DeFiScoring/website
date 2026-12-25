@@ -591,6 +591,14 @@
    "sha256": "083adca97f5919bc8e8a7783a00014c605606c094a66d8305e2ea6b02d24b18d"
   },
   {
+   "slot": "0074",
+   "file": "0074_escrow_observations.sql",
+   "status": "main",
+   "owner_issue": 164,
+   "note": "claimed by DFS-20261223-S04 on #200 (issuecomment-8013517101); 0065-0073 are claimed by other open work; escrow_observations: balances locked behind bridged deployments, append-only, empty until a collector exists; additive",
+   "sha256": "503285a58a025d36e7e8eb5563e4a3fb6b92186f983549d956fdb2180c25373c"
+  },
+  {
    "slot": "0078",
    "file": "0078_role_name_guards.sql",
    "status": "main",
@@ -1673,6 +1681,12 @@
    "name": "scenario_runs",
    "owner_issue": 231,
    "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "escrow_observations",
+   "owner_issue": 164,
+   "migration": "0074",
    "status": "implemented"
   }
  ],
