@@ -177,6 +177,16 @@ export class D1AlertStore {
     return r.meta.changes === 1;
   }
 
+  async updateDeliveries(changes) {
+    if (!changes.length) return [];
+    const res = await this.db.batch(changes.map(({ id, expected, patch }) => {
+      const { sql, binds } = updateSql(patch);
+      return this.db.prepare(`UPDATE ${this.t.deliveries} SET ${sql} WHERE id = ? AND status = ?`).bind(...binds, id, expected);
+    }));
+    await this.#refresh(changes.map((c) => c.id));
+    return changes.filter((_, i) => res[i].meta.changes === 1).map((c) => c.id);
+  }
+
   async claim(ids, now) {
     if (!ids.length) return false;
     const r = await this.db.prepare(

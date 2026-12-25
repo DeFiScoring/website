@@ -32,8 +32,13 @@ const CORRECTED = "corrected";
 const HOUR = 3600_000;
 /** An event older than this with no delivery row is not sent any more. */
 export const UNDELIVERED_WINDOW_MS = 24 * HOUR;
-// Most a user, and each of their rules, can cost before sending (#757).
-const USER_D1 = 17, RULE_D1 = 9;
+// Most database calls of each part of a run (#757). An account: its context
+// and what it still has to send; a rule; one message; storing the cursor; the
+// sweep without its sends; and recording the new deliveries before them.
+const CONTEXT_D1 = 4, RULE_D1 = 9, SEND_D1 = 5, CLOSE_D1 = 3, SWEEP_D1 = 11, RECORD_D1 = 7;
+const TAIL_D1 = RECORD_D1 + SWEEP_D1 + CLOSE_D1;
+/** Below this a run could check a rule and have nothing left to send its alert. */
+export const MIN_D1_BUDGET = 3 + CONTEXT_D1 + RULE_D1 + SEND_D1 + TAIL_D1;
 
 export const enabled = (env) => env?.SUBJECT_ALERTS_ENABLED === "true";
 
@@ -55,7 +60,7 @@ async function lastCited(db, ruleId) {
 }
 
 /** One rule, one observation. Returns { outcome, events }. */
-export async function evaluateRule(db, store, rule, source, now) {
+export async function evaluateRule(db, store, rule, source, now, more = () => true) {
   const evalRule = toEvaluatorRule(rule);
   const key = configKey(rule);
   const got = await source.forRule(rule);
@@ -63,7 +68,7 @@ export async function evaluateRule(db, store, rule, source, now) {
   const obs = seen.status === "observed" || seen.status === "partial" ? seen
     : { ...seen, ...(got.stale ? { status: "stale" } : {}), reason: got.reason || seen.reason };
 
-  for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < MAX_COMMIT_ATTEMPTS && (!attempt || more()); attempt++) {
     const loaded = await store.loadRule(rule.id);
     let memory = loaded ? loaded.memory : initialMemory();
     const edited = loaded && loaded.config_key !== key;
@@ -134,7 +139,19 @@ async function dropRevoked(db, userId) {
   ).bind(STATUS.SUPPRESSED, REASON.RECIPIENT_REMOVED, userId).run();
 }
 
-async function deliver(db, store, ctx, now, policy) {
+/** How many messages the account still has to send: alerts due now, and events with no delivery row. */
+async function owed(db, userId, now, policy) {
+  const r = await db.prepare(
+    `SELECT (SELECT COUNT(DISTINCT channel_id || '|' || CASE status WHEN 'deferred' THEN '' ELSE COALESCE(message_id, id) END) FROM subject_alert_deliveries
+        WHERE user_id = ?1 AND ((status = 'deferred' AND until_at <= ?2) OR (status = 'retry_scheduled' AND next_at <= ?2) OR (status = 'queued' AND fired_at <= ?2 - ?3)))
+      + (SELECT COALESCE(SUM(json_array_length(r.channels_json)), 0) FROM subject_alert_events e JOIN subject_alert_rules r ON r.id = e.rule_id
+        WHERE r.user_id = ?1 AND json_extract(e.event_json, '$.notify') IS NOT 0
+          AND NOT EXISTS (SELECT 1 FROM subject_alert_deliveries d WHERE d.event_id = e.id)) AS n`,
+  ).bind(userId, now, policy.sending_lease_ms ?? DEFAULT_POLICY.sending_lease_ms).first();
+  return r?.n ?? 0;
+}
+
+async function deliver(db, store, ctx, now, policy, more) {
   const { fresh: events, expired } = await undelivered(db, ctx.id, now);
   const toPlan = (e) => {
     const rule = ctx.rules.get(e.rule_id) || { id: e.rule_id, user_id: ctx.id, channels: [] };
@@ -153,7 +170,7 @@ async function deliver(db, store, ctx, now, policy) {
   // One batch: an event never has a row for one channel and none for another.
   const { inserted } = await store.insertDeliveries(planned.rows.filter((r) => r.fired_at === now && r.attempt === 0 && events.some((e) => e.id === r.event_id)));
   const mine = new Set(inserted);
-  return dispatch(planned.messages.filter((m) => m.delivery_ids.every((id) => mine.has(id))), { ledger: store, sender: ctx.sender, now, policy });
+  return dispatch(planned.messages.filter((m) => m.delivery_ids.every((id) => mine.has(id))), { ledger: store, sender: ctx.sender, now, policy, more });
 }
 
 async function userContext(env, db, id, opts) {
@@ -179,6 +196,7 @@ export async function scanSubjectAlerts(rawEnv, _ctx, opts = {}) {
   if (!enabled(rawEnv)) return { ok: true, skipped: "disabled" };
   if (!rawEnv.HEALTH_DB) return { ok: false, error: "db_unavailable" };
   const meter = d1Meter(opts.d1Budget ?? rawEnv.SUBJECT_ALERT_D1_BUDGET);
+  if (meter.limit < MIN_D1_BUDGET) return { ok: false, error: "d1_budget_too_small", d1_budget: meter.limit, needed: MIN_D1_BUDGET };
   const db = meter.wrap(rawEnv.HEALTH_DB);
   const env = { ...rawEnv, HEALTH_DB: db };
   const now = opts.now ?? Date.now();
@@ -198,13 +216,13 @@ export async function scanSubjectAlerts(rawEnv, _ctx, opts = {}) {
   ).bind(start, maxUsers + 1).all();
   const due = results || [];
 
-  const out = { users: 0, evaluated: 0, gaps: 0, events: 0, sent: 0, failed: 0 };
-  const tally = (report) => { for (const r of report) { if (r.outcome === STATUS.SENT) out.sent++; else if (r.outcome !== "not_claimed") out.failed++; } };
+  const out = { users: 0, evaluated: 0, gaps: 0, events: 0, sent: 0, failed: 0, waiting: 0 };
+  const tally = (report) => { for (const r of report) { if (r.outcome === STATUS.SENT) out.sent++; else if (r.outcome === "waiting") out.waiting++; else if (r.outcome !== "not_claimed") out.failed++; } };
   let last = null, capped = due.length > maxUsers;
   for (const u of due.slice(0, maxUsers)) {
     // An account that needs more than a whole run is still taken, first in its
     // run and as far as the budget goes. Otherwise it would block all after it.
-    if (meter.left() < USER_D1 + (out.users ? RULE_D1 * u.rules : RULE_D1)) { capped = true; break; }
+    if (meter.left() < CONTEXT_D1 + TAIL_D1 + SEND_D1 + (out.users ? RULE_D1 * u.rules : RULE_D1)) { capped = true; break; }
     last = u.id;
     out.users++;
     try {
@@ -212,27 +230,34 @@ export async function scanSubjectAlerts(rawEnv, _ctx, opts = {}) {
       const store = new D1AlertStore(db, { clock: () => now, tables: SUBJECT_ALERT_TABLES, hooks: opts.hooks });
       // Longest unchecked first, so that an account cut short continues with its other rules.
       const active = [...ctx.rules.values()].filter((r) => r.status === "active").sort((a, b) => (a.last_tick_at ?? 0) - (b.last_tick_at ?? 0));
+      // Sending comes before new checks. Otherwise an account could raise alerts
+      // faster than its runs send them, until the oldest expire.
+      let toSend = await owed(db, u.id, now, policy);
+      const room = () => meter.left() >= TAIL_D1 + RULE_D1 + SEND_D1 * (toSend + 1);
       for (const rule of active) {
-        if (meter.left() < USER_D1 + RULE_D1) { capped = true; break; }
+        if (!room()) { capped = true; break; }
         try {
-          const r = await evaluateRule(db, store, rule, source, now);
+          const r = await evaluateRule(db, store, rule, source, now, room);
           out.evaluated++;
           if (r.outcome === "gap") out.gaps++;
           out.events += r.events.length;
+          toSend += r.events.filter((e) => e.notify !== false).length * rule.channels.length;
         } catch (e) {
           out.failed++;
           console.warn(`[${JOB}] rule ${rule.id} failed:`, redactAddresses(e?.message));
         }
       }
       await dropRevoked(db, u.id);
-      tally(await deliver(db, store, ctx, now, policy));
-      const s = await sweep(store, { user_id: u.id, channels: ctx.channels, prefs: ctx.prefs, now, sender: ctx.sender, policy });
+      tally(await deliver(db, store, ctx, now, policy, () => meter.left() >= SEND_D1 + SWEEP_D1 + CLOSE_D1));
+      const s = await sweep(store, { user_id: u.id, channels: ctx.channels, prefs: ctx.prefs, now, sender: ctx.sender, policy, more: () => meter.left() >= SEND_D1 + CLOSE_D1 });
       tally([...s.digest, ...s.retried]);
     } catch (e) {
       out.failed++;
       console.warn(`[${JOB}] one account failed:`, redactAddresses(e?.message));
     }
   }
+
+  if (out.waiting) capped = true;
 
   if (cp.available && last) {
     const cursor = capped ? last : due.length ? due[due.length - 1].id : last;

@@ -144,16 +144,21 @@ export async function runTick(repo, opts) {
  * queued row that no run claimed (the run stopped between recording and
  * sending) is sent too. Retries and such rows wait for the end of a quiet
  * period that has started since.
+ *
+ * `more` (optional) says whether there is budget for another send. A message
+ * that is not started keeps its rows, and a later sweep sends it.
  */
-export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sender, policy = DEFAULT_POLICY }) {
+export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sender, policy = DEFAULT_POLICY, more }) {
   if (!Number.isFinite(now)) throw new TypeError("now (epoch ms) required");
   const report = { reconciled: [], digest: [], retried: [], held: [], lost_race: [] };
   const open = await repo.listDeliveries({ user_id, statuses: [STATUS.SENDING, STATUS.DEFERRED, STATUS.RETRY_SCHEDULED] });
 
-  for (const r of reconcile(open, now, policy)) {
-    if (await repo.updateDelivery(r.id, STATUS.SENDING, { status: r.status, reason: r.reason })) report.reconciled.push(r.id);
-    else report.lost_race.push(r.id);
-  }
+  // Each step writes its rows in one call, so the cost does not grow with the backlog.
+  const update = async (changes, done) => {
+    const ok = new Set(changes.length ? await repo.updateDeliveries(changes) : []);
+    for (const c of changes) (ok.has(c.id) ? done : report.lost_race).push(c.id);
+  };
+  await update(reconcile(open, now, policy).map((r) => ({ id: r.id, expected: STATUS.SENDING, patch: { status: r.status, reason: r.reason } })), report.reconciled);
 
   const recent = await repo.listDeliveries({ user_id, since: now - LOOKBACK_MS });
   const deferred = await repo.listDeliveries({ user_id, statuses: [STATUS.DEFERRED] });
@@ -162,22 +167,22 @@ export async function sweep(repo, { user_id, channels = [], prefs = {}, now, sen
   const bucket = { inserted: [], updated: [], lost_race: report.lost_race };
   const persisted = await persistPlan(repo, planned, rows, bucket);
   if (sender && persisted.messages.length) {
-    report.digest = await dispatch(persisted.messages, { ledger: repo, sender, now, policy });
+    report.digest = await dispatch(persisted.messages, { ledger: repo, sender, now, policy, more });
   }
 
   const due = await repo.listDeliveries({ user_id, statuses: [STATUS.RETRY_SCHEDULED, STATUS.QUEUED] });
   const bypass = SEVERITY[prefs.bypass_severity] ?? Infinity;
-  const ready = [];
+  const ready = [], hold = [];
   for (const r of due) {
     if (r.legacy) continue;   // written before #228: its outcome is not known here
     if (r.status === STATUS.RETRY_SCHEDULED ? r.next_at > now : now - r.fired_at < policy.sending_lease_ms) continue;
     const q = quietState(prefs, r.channel_id, now);
     if (!q.quiet || (SEVERITY[r.severity] ?? 0) >= bypass) { ready.push(r); continue; }
-    if (await repo.updateDelivery(r.id, r.status, { status: STATUS.DEFERRED, reason: REASON.QUIET_PERIOD, until: q.until })) report.held.push(r.id);
-    else report.lost_race.push(r.id);
+    hold.push({ id: r.id, expected: r.status, patch: { status: STATUS.DEFERRED, reason: REASON.QUIET_PERIOD, until: q.until } });
   }
+  await update(hold, report.held);
   const retries = retryMessages(ready.map((r) => ({ ...r, status: STATUS.RETRY_SCHEDULED, next_at: now })), now);
-  if (sender && retries.length) report.retried = await dispatch(retries, { ledger: repo, sender, now, policy });
+  if (sender && retries.length) report.retried = await dispatch(retries, { ledger: repo, sender, now, policy, more });
   return report;
 }
 
@@ -225,18 +230,14 @@ export async function pruneObservations(repo, ruleRow, { now, retention_days = O
 
 async function persistPlan(repo, planned, previous, bucket) {
   const prevById = new Map(previous.map((r) => [r.id, r]));
-  const ok = new Set();
-  for (const r of planned.rows) {
-    const prev = prevById.get(r.id);
-    if (!prev) {
-      const { inserted } = await repo.insertDeliveries([r]);
-      if (inserted.length) { ok.add(r.id); bucket.inserted.push(r.id); } else bucket.lost_race.push(r.id);
-    } else if (await repo.updateDelivery(r.id, prev.status, r)) {
-      ok.add(r.id); bucket.updated.push(r.id);
-    } else {
-      bucket.lost_race.push(r.id);
-    }
-  }
+  const fresh = planned.rows.filter((r) => !prevById.has(r.id));
+  const changed = planned.rows.filter((r) => prevById.has(r.id));
+  const { inserted } = await repo.insertDeliveries(fresh);
+  const updated = changed.length ? await repo.updateDeliveries(changed.map((r) => ({ id: r.id, expected: prevById.get(r.id).status, patch: r }))) : [];
+  const ok = new Set([...inserted, ...updated]);
+  bucket.inserted.push(...inserted);
+  bucket.updated.push(...updated);
+  bucket.lost_race.push(...planned.rows.filter((r) => !ok.has(r.id)).map((r) => r.id));
   const messages = planned.messages.filter((m) => m.delivery_ids.every((id) => ok.has(id)));
   return { messages };
 }

@@ -28,6 +28,22 @@ An event is planned from the table, not from memory, so a run that stops after
 the commit loses nothing. The next run sends it. After 24 hours it is no longer
 sent. The event stays readable, with a `suppressed: expired` row.
 
+### The database budget
+
+`SUBJECT_ALERT_D1_BUDGET` is the most database calls one run may make. Unset
+means no limit, so set it before switching the job on. The suite uses 100. Below
+42 the job reports `d1_budget_too_small` and does nothing.
+
+- **Sending comes first.** What an account still has to send reserves budget
+  before its rules are checked, so alerts cannot pile up until they expire.
+- **A message that does not fit is not claimed.** Its rows stay `queued` or
+  `retry_scheduled`, and a later run sends them, after the 10 minute lease for a
+  new alert. The run reports `waiting` and `capped`, and its outcome is `aborted`.
+- **Waiting alerts count for the hourly limit of their channel,** and are checked
+  again for quiet hours, a removed channel and a suspended account when they go.
+- **Held alerts cost by message, not by alert:** each step of the sweep writes
+  its rows in one call.
+
 ## Outcomes of a send
 
 | Answer | Recorded | Sent again |

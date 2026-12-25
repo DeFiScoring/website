@@ -205,8 +205,10 @@ export function plan({ events = [], channels = [], prefs = {}, rows = [], now, p
   // The ceiling is on messages, not alerts: a digest of 30 alerts is one
   // message, and so are the alerts on one subject planned together below.
   const sentLastHour = (channelId) => new Set([...byId.values()].filter((r) =>
-    r.channel_id === channelId && (r.status === STATUS.SENT || r.status === STATUS.SENDING) &&
-    r.delivered_at != null && now - r.delivered_at < 3600_000).map((r) => r.message_id ?? r.id)).size;
+    r.channel_id === channelId && (
+      ((r.status === STATUS.SENT || r.status === STATUS.SENDING) && r.delivered_at != null && now - r.delivered_at < 3600_000) ||
+      // A message an earlier run planned and had no budget to send still goes out.
+      (r.status === STATUS.QUEUED && r.message_id != null && now - r.fired_at < 3600_000))).map((r) => r.message_id ?? r.id)).size;
   const planned = new Map(); // channel id → subjects with a message in this plan
 
   for (const ev of [...events].sort((a, b) => a.occurred_at - b.occurred_at || cmp(a.id, b.id))) {
@@ -358,9 +360,11 @@ export function backoffMs(attempt, id, policy = DEFAULT_POLICY) {
  * automatically. That is the at-most-once rule; operator replay is the way to
  * send again.
  */
-export async function dispatch(messages, { ledger, sender, now, policy = DEFAULT_POLICY }) {
+export async function dispatch(messages, { ledger, sender, now, policy = DEFAULT_POLICY, more = () => true }) {
   const report = [];
   for (const m of messages) {
+    // No budget left: not claimed, so its rows stay as they are and a later sweep sends them.
+    if (!more()) { report.push({ message_id: m.id, outcome: "waiting" }); continue; }
     if (!(await ledger.claim(m.delivery_ids, now))) { report.push({ message_id: m.id, outcome: "not_claimed" }); continue; }
     let sent = false, error = null, outcome = null;
     try { await sender.send(m); sent = true; } catch (e) { error = String(e?.message || e); outcome = e?.outcome ?? null; }

@@ -14,7 +14,7 @@ import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { runPublicationJob, repointCurrent } from "../worker/lib/snapshot.js";
 import { COHORT, SUBJECTS as ALL, PARAMS, evaluator, inputsFor, GATE_ARTIFACTS } from "./fixtures/snapshot-cohort-25.mjs";
 import worker from "../worker/index.js";
-import { scanSubjectAlerts, pruneSubjectAlerts, UNDELIVERED_WINDOW_MS } from "../worker/handlers/subject-alerts.js";
+import { scanSubjectAlerts, pruneSubjectAlerts, UNDELIVERED_WINDOW_MS, MIN_D1_BUDGET } from "../worker/handlers/subject-alerts.js";
 import { handleAccountRiskV1 } from "../worker/handlers/account-risk-v1.js";
 import { signSessionToken } from "../worker/lib/auth.js";
 import { D1RuleRepo } from "../worker/lib/alert-rules-store-d1.js";
@@ -778,6 +778,105 @@ const withList = (w, ids = [X, Y, Z]) => {
   for (let k = 0; k < 14; k++) seen.push(await w.scan(at(0, 13, 5 * k), { d1Budget: 90 }));
   const done = w.one("SELECT COUNT(*) AS n FROM subject_alert_rules WHERE state = 'breached'").n;
   check("an account that needs more than one run's budget is worked through, and does not block the next account", done === 21 && w.outbox.some((m) => /secret-b/.test(m.to)) && seen.every((r) => r.d1_calls <= 90), { done, calls: seen.map((r) => r.d1_calls) });
+}
+
+/* ---------- more to send than one run's budget (#227, #757) ---------- */
+// n alerts already recorded for usr_a, one event each, with a chosen status.
+function backlog(w, ruleId, n, row) {
+  for (let i = 0; i < n; i++) {
+    const id = `ev_${String(i).padStart(3, "0")}`, fired = at(0, 9), r = row(i);
+    const content = { subject_type: "asset", subject_id: X, metric_label: "Evidence coverage", unit: "%", value: 50 + i };
+    w.db.db.prepare("INSERT INTO subject_alert_events (id, rule_id, type, at, event_json, created_at) VALUES (?, ?, 'breached', ?, ?, ?)")
+      .run(id, ruleId, fired, JSON.stringify({ id, rule_id: ruleId, at: fired, type: "breached", content }), fired);
+    const d = { id: `d_${id}`, event_id: id, rule_id: ruleId, user_id: "usr_a", subject: `asset:${X}`, occurred_at: fired, fired_at: fired, severity: "info",
+      channel_kind: r.channel_id === "ch_hook" ? "webhook" : "email", attempt: 0, payload: { type: "breached", content }, ...r };
+    w.db.db.prepare(`INSERT INTO subject_alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, event_id, attempt, next_at, until_at, message_id, payload_json, row_json)
+      VALUES (?, ?, ?, 'usr_a', ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(d.id, ruleId, d.channel_id, fired, d.status, id, d.attempt, d.next_at ?? null, d.until ?? null, d.message_id ?? null, JSON.stringify(d.payload), JSON.stringify(d));
+  }
+}
+const retry = (i) => ({ channel_id: i % 2 ? "ch_mail" : "ch_hook", status: "retry_scheduled", attempt: 1, next_at: at(0, 9, 1), message_id: `m_${i}` });
+const open = (w) => w.one("SELECT COUNT(*) AS n FROM subject_alert_deliveries WHERE status IN ('queued','sending','deferred','retry_scheduled')").n;
+const runs = async (w, n, opts = {}) => { const seen = []; for (let k = 0; k < n; k++) seen.push(await w.scan(at(0, 13, 11 * k), { d1Budget: 100, ...opts })); return seen; };
+const sentIds = (w) => w.outbox.flatMap((m) => m.payload ? m.payload.alerts.map((a) => a.event_id) : [m.text]);
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.9 });
+  backlog(w, await w.rule({ channels: ["ch_mail", "ch_hook"] }), 64, retry);
+  const seen = await runs(w, 8);
+  check("64 alerts due at once: every run stays within 100 calls and says that it stopped early", seen.every((r) => r.d1_calls <= 100) && seen[0].capped && seen[0].waiting > 0 && seen[0].outcome === "aborted", seen);
+  check("and every one of them is sent, once", w.outbox.length === 64 && new Set(sentIds(w)).size === 64 && open(w) === 0, { n: w.outbox.length, open: open(w) });
+  check("each run sends some of them until none is left", seen.slice(0, 4).every((r) => r.sent > 5) && seen.at(-1).waiting === 0 && !seen.at(-1).capped, seen.map((r) => [r.sent, r.waiting]));
+  check("the rule is checked again once the backlog is sent", seen.at(-1).evaluated === 1, seen.at(-1));
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.9 });
+  backlog(w, await w.rule({ channels: ["ch_mail", "ch_hook"] }), 240, (i) => ({ channel_id: i % 2 ? "ch_mail" : "ch_hook", status: "deferred", reason: "quiet_period", until: at(0, 12) }));
+  const [r, next] = await runs(w, 2);
+  const items = w.outbox.filter((m) => m.payload).flatMap((m) => m.payload.alerts.map((a) => a.event_id));
+  check("240 held alerts go out as digests within one run's budget: the cost follows the messages, not the alerts", r.d1_calls <= 100 && open(w) === 0 && w.outbox.length === 6 && items.length === 120 && new Set(items).size === 120, { calls: r.d1_calls, n: w.outbox.length, open: open(w) });
+  check("and nothing is sent again", next.sent === 0 && w.outbox.length === 6, next);
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.9 });
+  backlog(w, await w.rule({ channels: ["ch_mail", "ch_hook"] }), 40, retry);
+  const seen = [];
+  for (let k = 0; k < 4; k++) seen.push(...await Promise.all(Array.from({ length: 4 }, (_, i) => w.scan(at(0, 13, 11 * k) + i, { d1Budget: 100 }))));
+  check("four overlapping runs with a budget: each alert is sent once and none is left", w.outbox.length === 40 && new Set(sentIds(w)).size === 40 && open(w) === 0 && seen.every((r) => r.d1_calls <= 100), { n: w.outbox.length, open: open(w), calls: seen.map((r) => r.d1_calls) });
+}
+{
+  // The worker is stopped in the middle of the third send: nothing after it runs, the cursor included.
+  const w = await world();
+  await w.publish(0, { [X]: 0.9 });
+  backlog(w, await w.rule({ channels: ["ch_mail", "ch_hook"] }), 30, retry);
+  let n = 0, halt; const stopped = new Promise((r) => { halt = r; });
+  const mail = w.transports.email, hook = w.transports.webhook;
+  const dying = (f) => (env, m) => (++n === 3 ? (halt(), new Promise(() => {})) : f(env, m));
+  void w.scan(at(0), { d1Budget: 100, transports: { ...w.transports, email: dying(mail), webhook: dying(hook) } });
+  await stopped;
+  const before = w.outbox.length;
+  await runs(w, 5);
+  const lost = deliveries(w).filter((d) => d.status === "failed" && d.reason === "outcome_unknown");
+  check("a worker stopped while sending: that one alert is recorded as unconfirmed, the other 29 are sent once", before === 2 && w.outbox.length === 29 && new Set(sentIds(w)).size === 29 && lost.length === 1 && open(w) === 0, { before, n: w.outbox.length, lost: lost.length, open: open(w) });
+}
+{
+  // Rules that raise alerts faster than one run can send them.
+  const w = await world();
+  await w.publish(0, { [X]: 0.5, [Y]: 0.5, [Z]: 0.5 });
+  const chs = Array.from({ length: 8 }, (_, i) => `ch_x${i}`);
+  for (const c of chs) w.db.db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at, verified_at) VALUES (?, 'usr_a', 'email', ?, 1, 1, 2)").run(c, `${c}@example.invalid`);
+  for (let i = 0; i < 12; i++) await w.rule({ subject_id: [X, Y, Z][i % 3], trigger: 80 - i, channels: chs });
+  const seen = await runs(w, 16);
+  const d = deliveries(w);
+  check("12 rules on 8 channels: every rule is checked, every alert reaches every channel once, within the budget", seen.every((r) => r.d1_calls <= 100) && events(w).length === 12 && d.length === 96 && d.every((x) => x.status === "sent") && open(w) === 0, { calls: seen.map((r) => r.d1_calls), ev: events(w).length, d: d.reduce((a, x) => ({ ...a, [x.status + ":" + x.reason]: (a[x.status + ":" + x.reason] || 0) + 1 }), {}) });
+}
+{
+  // Quiet hours start, the channel is removed and the account is suspended while alerts wait for budget.
+  const w = await world();
+  await w.publish(0, { [X]: 0.9 });
+  const id = await w.rule({ channels: ["ch_mail", "ch_hook"] });
+  backlog(w, id, 60, retry);
+  await w.scan(at(0), { d1Budget: 100 });
+  const first = w.outbox.length;
+  w.db.db.prepare("UPDATE subject_alert_rules SET channels_json = ? WHERE id = ?").run(JSON.stringify(["ch_hook"]), id);
+  w.db.db.exec("UPDATE users SET suspended_at = 5 WHERE id = 'usr_a'");
+  await runs(w, 2);
+  const whileSuspended = w.outbox.length;
+  w.db.db.exec("UPDATE users SET suspended_at = NULL WHERE id = 'usr_a'");
+  await runs(w, 6);
+  const late = w.outbox.slice(first);
+  check("alerts waiting for budget go to nobody during a suspension, and never to a channel removed meanwhile", first > 0 && whileSuspended === first && late.length > 0 && late.every((m) => m.kind === "webhook") && open(w) === 0
+    && deliveries(w).filter((x) => x.reason === "recipient_removed").length === 30 - w.outbox.slice(0, first).filter((m) => m.kind === "email").length, { first, whileSuspended, n: w.outbox.length });
+}
+{
+  const w = await world();
+  await w.publish(0, { [X]: 0.5 });
+  await w.rule();
+  const [low, bad] = [await w.scan(at(0), { d1Budget: MIN_D1_BUDGET - 1 }), await w.scan(at(0), { d1Budget: 0 })];
+  check("a budget too small to check a rule and send its alert is an error, not a silent stop", low.ok === false && low.error === "d1_budget_too_small" && bad.ok === false && events(w).length === 0, [low, bad]);
+  const ok = await w.scan(at(0), { d1Budget: MIN_D1_BUDGET });
+  check("the smallest accepted budget checks a rule and sends its alert", ok.ok && ok.sent === 1 && ok.d1_calls <= MIN_D1_BUDGET, ok);
 }
 
 const passed = results.filter(Boolean).length;

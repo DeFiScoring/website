@@ -15,3 +15,7 @@ is applied and `SUBJECT_ALERTS_ENABLED` is `"true"`.
 - Staff can also see the alerts on assets, watchlists and portfolios on the
   admin page, and record whether one with no known outcome arrived. A digest is
   one message, so all its alerts are settled together. Nothing is sent.
+- A run never makes more database calls than `SUBJECT_ALERT_D1_BUDGET`, also
+  when it sends a backlog. 64 alerts due at once took 341 calls and 240 held
+  ones 531; both now stay within 100. What does not fit is sent by a later run,
+  once, and the run reports it as `waiting`.
