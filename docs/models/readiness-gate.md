@@ -21,7 +21,7 @@ Each artifact is stored with the version as canonical JSON plus a hash. It passe
 1. **Promotion.** `transition(…, 'canary' | 'active', { gate: gateFor(db) })` is refused while `gateMissing` lists anything. The error names each missing or failing artifact. Without a gate evaluation, promotion of a gated family is refused outright (#176).
 2. **Passing.** A `passed` gate event can be recorded only for a version whose artifacts all pass.
 3. **Publication.** `classReadiness(db, class)` is ready only when the class has an active gated version, the latest gate event is `passed` for that same version, and its artifacts still pass. Otherwise publication emits `class_model_not_ready` and no overall rating.
-4. **Suspension.** Recording `suspended` withdraws the gate. The next publication withholds overall ratings for the class. Earlier snapshots are not edited or deleted (#179).
+4. **Suspension.** Recording `suspended` withdraws the gate. The next publication withholds overall ratings for the class. Earlier snapshots are not edited or deleted (#179). A promotion or a rollback does not end a suspension; only a new recorded gate decision does ([change-control.md](change-control.md)).
 5. **Legacy models** (wallet, legacy protocol score) are registered outside the gate and are not presented as class ratings.
 
 ## Exclusions matched from the artifact
