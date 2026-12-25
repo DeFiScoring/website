@@ -64,6 +64,12 @@ const T = [
 const LINKS = [
   ["M25Phone", 390, "", ["Publisher", "Model registry Full"], "Open model review on this phone", "M25Review.html?role=pub2"],
   ["M25Phone", 390, "", ["Auditor", "Model registry Read-only"], "Open model review on this phone", "M25Review.html?role=auditor"],
+  ["M25Phone", 390, "", ["Risk research", "Usage and cost Usage, no cost"], "Open the usage console (desktop)", "M25Usage.html?role=research"],
+  ["M25Phone", 390, "", ["Auditor", "Usage and cost Read-only"], "Open the usage console (desktop)", "M25Usage.html?role=auditor"],
+  ["M25Admin", 1440, "", [], "Usage and cost console", "M25Usage.html?role=support"],
+  ["M25Admin", 1440, "", ["Risk research"], "Usage and cost console", "M25Usage.html?role=research"],
+  ["M25Registry", 1440, "", [], "Usage and cost", "M25Usage.html?role=publisher"],
+  ["M25Registry", 1440, "", ["Risk research"], "Usage and cost", "M25Usage.html?role=research"],
   ["T26Help", 1440, "", ["I see “You do not have access” Account"], "See the 403 screen", "T26Phone.html?scenario=forbidden"],
   ["T26Help", 1440, "", ["Using DeFi Scoring offline Account"], "See the offline screen", "T26Phone.html?scenario=offline"],
   ["T26Help", 1440, "", [], "Model methodology", "T26Methods.html"],
