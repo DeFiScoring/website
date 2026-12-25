@@ -64,7 +64,7 @@
     "owner": "INT-050 (#1118); the caller supplies available host memory, and unknown hardware refuses routing"
   },
   "runtime_adapter": {
-    "method": "generate({model_id, prompt, max_tokens, signal}) -> Promise<{text, tokens_in, tokens_out}>",
+    "method": "generate({model_id, model_digest, prompt, max_tokens, signal}) -> Promise<{text, tokens_in, tokens_out}>",
     "must": "honour signal and return nonnegative safe integer input and output token counts",
     "owner": "INT-049 (#1117); production integration requires an adapter, and createMockRuntime is for tests only"
   },
