@@ -19,6 +19,9 @@
  *   - An empty owner-node list is a healthy state, not an error.
  */
 
+// data-table.js (#535) owns the markup of new tables; imported for its global.
+import "./data-table.js";
+
 export function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -361,8 +364,17 @@ function healthNote(status) {
 function healthTable(p) {
   const rows = (p.rows || []).filter((r) => r.health_record);
   if (!rows.length || p.health_status !== "ok") return healthNote(p.health_status);
-  const body = rows.map((r) => `<tr data-health-endpoint="${e(r.endpoint_id)}"><th scope="row">${e(r.endpoint_id)}</th><td>${pill(r.health, word(r.health))}<br><small>${e(checkedText(r))}</small></td>${healthFacts(r.health_record).map((x) => `<td>${lines(x)}</td>`).join("")}</tr>`).join("");
-  return `<h3>Health measurements</h3><div class="ds-admin__table-wrap" role="region" aria-label="Health measurements, scrollable" tabindex="0"><table class="ds-admin__table ds-nodes__health"><caption>Last stored measurement of each endpoint. A measurement older than the probe interval reads Unknown.</caption><thead><tr><th scope="col">Endpoint</th><th scope="col">Health</th>${HEALTH_COLUMNS.map((c) => `<th scope="col">${e(c)}</th>`).join("")}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<h3>Health measurements</h3>${globalThis.DefiTable.html({
+    id: "node-health", className: "ds-admin__table ds-nodes__health", rows,
+    region: { className: "ds-admin__table-wrap", label: "Health measurements, scrollable" },
+    caption: { title: "Last stored measurement of each endpoint. A measurement older than the probe interval reads Unknown." },
+    rowAttrs: (r) => ({ "data-health-endpoint": r.endpoint_id }),
+    columns: [
+      { key: "endpoint_id", label: "Endpoint", rowHeader: true, cell: (r) => e(r.endpoint_id) },
+      { key: "health", label: "Health", cell: (r) => `${pill(r.health, word(r.health))}<br><small>${e(checkedText(r))}</small>` },
+      ...HEALTH_COLUMNS.map((label, i) => ({ key: `m${i}`, label, cell: (r) => lines(healthFacts(r.health_record)[i]) })),
+    ],
+  })}`;
 }
 function checkedText(p) {
   const t = p.health_record && p.health_record.metrics ? at(p.health_record.metrics.probed_at) : null;
