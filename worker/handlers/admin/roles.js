@@ -7,8 +7,7 @@
  *   PATCH  /api/admin/roles/assignments/{id}        roles.grant  { expires_at?, scope?, reason }
  *   POST   /api/admin/roles/assignments/{id}/revoke roles.revoke { reason }
  *
- * Route wiring in worker/index.js is deferred until #86/#256 merge (#200);
- * the handlers are exercised directly by test/roles.mjs. No assignment is
+ * Reached through governance.js, off by default. No assignment is
  * created by this code path except an owner's explicit, audited request.
  */
 
