@@ -24,7 +24,9 @@
 // Saved views (#233, handleSavedViews, SAVED_VIEW_ROUTES) work the same way,
 // behind SAVED_VIEWS_API_ENABLED and migration 0064. So do look-through,
 // concentration and scenarios (#230, #231, handlePortfolioRiskV1,
-// PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066.
+// PORTFOLIO_RISK_ROUTES), behind PORTFOLIO_RISK_API_ENABLED and migration 0066,
+// and portfolios, members, imports and snapshots (#847, handlePortfolioV1,
+// PORTFOLIO_ROUTES), behind PORTFOLIO_API_ENABLED and migrations 0056, 0059, 0069.
 // The staff review queue (#235, handleReviewQueue, REVIEW_QUEUE_ROUTES) needs a
 // session and a role, behind REVIEW_QUEUE_API_ENABLED and migration 0053.
 // Reviewer incidents (#232, handleReviewIncidents, REVIEW_INCIDENT_ROUTES)
@@ -61,6 +63,7 @@ import { handleSavedViews, SAVED_VIEW_ROUTES } from '../saved-views.js';
 import { handleReviewQueue, REVIEW_QUEUE_ROUTES } from '../review-queue.js';
 import { handleReviewIncidents, REVIEW_INCIDENT_ROUTES } from '../review-incidents.js';
 import { handlePortfolioRiskV1, PORTFOLIO_RISK_ROUTES } from '../portfolio-risk-v1.js';
+import { handlePortfolioV1, PORTFOLIO_ROUTES } from '../portfolio-v1.js';
 import { handleReportRecords, REPORT_RECORD_ROUTES } from '../report-records.js';
 import { respond, errorBody, ERROR_CODES } from '../../lib/read-envelope.js';
 import { publicStatusEnabled } from '../../lib/public-status.js';
@@ -107,10 +110,11 @@ export const V1_ROUTES = Object.freeze([
 // declared in ACCOUNT_RISK_ROUTES instead and dispatched below, behind
 // ACCOUNT_RISK_API_ENABLED. Saved views (#233) are in SAVED_VIEW_ROUTES, behind
 // SAVED_VIEWS_API_ENABLED. Portfolio risk (#230, #231) is in
-// PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED.
+// PORTFOLIO_RISK_ROUTES, behind PORTFOLIO_RISK_API_ENABLED. Portfolios (#847)
+// are in PORTFOLIO_ROUTES, behind PORTFOLIO_API_ENABLED.
 // Stored reports (#234) are in REPORT_RECORD_ROUTES, behind REPORT_RECORDS_ENABLED.
 // The public status read (#820) is in STATUS_ROUTES, behind PUBLIC_STATUS_ENABLED.
-export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, REPORT_RECORD_ROUTES, STATUS_ROUTES, REVIEW_QUEUE_ROUTES, REVIEW_INCIDENT_ROUTES };
+export { ACCOUNT_RISK_ROUTES, SAVED_VIEW_ROUTES, PORTFOLIO_RISK_ROUTES, PORTFOLIO_ROUTES, REPORT_RECORD_ROUTES, STATUS_ROUTES, REVIEW_QUEUE_ROUTES, REVIEW_INCIDENT_ROUTES };
 
 const ORDER = [
   ['handleV1Corrections', handleV1Corrections],
@@ -132,6 +136,7 @@ const ORDER = [
   ['handleReviewIncidents', (request, env, opts) => (env?.REVIEW_INCIDENTS_ENABLED === 'true' ? handleReviewIncidents(request, env, opts) : null)],
   ['handleReviewQueue', (request, env, opts) => (env?.REVIEW_QUEUE_API_ENABLED === 'true' ? handleReviewQueue(request, env, opts) : null)],
   ['handlePortfolioRiskV1', (request, env, opts) => (env?.PORTFOLIO_RISK_API_ENABLED === 'true' ? handlePortfolioRiskV1(request, env, opts) : null)],
+  ['handlePortfolioV1', (request, env, opts) => (env?.PORTFOLIO_API_ENABLED === 'true' ? handlePortfolioV1(request, env, opts) : null)],
   ['handleReportRecords', (request, env, opts) => (env?.REPORT_RECORDS_ENABLED === 'true' ? handleReportRecords(request, env, opts) : null)],
 ];
 

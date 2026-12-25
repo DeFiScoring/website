@@ -206,7 +206,7 @@ export class PayerLedger {
     let max;
     try { max = BigInt(scope.max_nano); } catch { return { ok: false, code: 'invalid_max' }; }
     if (max <= 0n) return { ok: false, code: 'invalid_max' };
-    const unaccepted = acceptanceProblem(scope.acceptance, scope, now);
+    const unaccepted = acceptanceProblem(scope.acceptance, { ...scope, payer_id: this.payer_id }, now);
     if (unaccepted) return { ok: false, code: unaccepted };
     const auth = this.#checkEntitlement(scope);
     if (!auth.ok) return auth;
@@ -223,10 +223,13 @@ export class PayerLedger {
       if (cap === undefined) { if (name === 'member' || name === 'book' || name === 'ceiling') return { ok: false, code: `no_${name}_cap` }; continue; }
       if (used + max > BigInt(cap)) return { ok: false, code: `over_${name}_cap` };
     }
+    if (scope.acceptance.kind === 'recurring_consent' && scope.acceptance.ceiling_nano != null
+      && this.ceilingUsed(scope.ceiling_id) + max > BigInt(scope.acceptance.ceiling_nano)) return { ok: false, code: 'over_ceiling_cap' };
     // Hold, run state and pending dispatch are written together (one DO transaction).
     const job = { key, job_id: 'run_' + hashOf({ payer: this.payer_id, key }).slice(7, 27), fingerprint: fp, member_id: scope.member_id, book_id: scope.book_id,
       tariff_revision: scope.tariff_revision, rate_revision: scope.rate_revision, policy_version: scope.policy_version,
       membership_version: scope.membership_version, quote_expires_at: scope.quote_expires_at, max_nano: max,
+      recurring_consent_id: scope.recurring_consent_id, recurring_period: scope.recurring_period,
       entitlement_ref: scope.entitlement_ref, plan_hash: scope.plan_hash,
       tariff_multiplier: this.tariff_multiplier, // fixed at quote time (#856)
       ceiling_ids, acceptance_ref: scope.acceptance?.ref ?? null, acceptance_kind: scope.acceptance?.kind ?? null,
@@ -256,11 +259,15 @@ export class PayerLedger {
   }
 
   /** Inference may start only from here. */
-  dispatch(key) {
+  dispatch(key, _now, workflow_id = null) {
     const j = this.jobs.get(key);
     if (this.frozen) return { ok: false, code: 'frozen' };
     if (!this.authority_available) return { ok: false, code: 'authority_unavailable' };
     if (!j) return { ok: false, code: 'no_reservation' };
+    if (workflow_id !== null && (typeof workflow_id !== 'string' || !/^analysis-[a-zA-Z0-9_-]{1,80}$/.test(workflow_id))) return { ok: false, code: 'invalid_workflow' };
+    if (workflow_id && j.workflow_id === workflow_id && ['dispatched', 'uncertain'].includes(j.state)) {
+      return { ok: true, job_id: j.job_id, duplicate: true };
+    }
     if (j.state === 'uncertain') return { ok: false, code: 'outcome_unknown' };
     if (j.state === 'released') return { ok: false, code: 'released', reason: j.no_charge_reason ?? null };
     if (j.state !== 'reserved' || !j.pending_dispatch) return { ok: false, code: 'already_dispatched' };
@@ -268,7 +275,22 @@ export class PayerLedger {
     const auth = this.#checkEntitlement(j);
     if (!auth.ok) return auth;
     j.state = 'dispatched'; j.pending_dispatch = false;
+    if (workflow_id) j.workflow_id = workflow_id;
     return { ok: true, job_id: j.job_id };
+  }
+
+  /** Commit one task's right to call AI before the binding can receive it. */
+  claimAttempt(key, workflow_id, task) {
+    const j = this.jobs.get(key);
+    if (this.frozen || !this.authority_available) return { ok: false, code: 'authority_unavailable' };
+    if (!j?.workflow_id || j.workflow_id !== workflow_id || !['dispatched', 'uncertain'].includes(j.state)) return { ok: false, code: 'not_dispatched' };
+    if (!j.allocations.some((allocation) => allocation.task === task)) return { ok: false, code: 'task_not_allocated' };
+    j.claimed_tasks ??= [];
+    if (j.claimed_tasks.includes(task)) return { ok: false, code: 'attempt_already_claimed' };
+    const auth = this.#checkEntitlement(j);
+    if (!auth.ok) return auth.code === 'authority_unavailable' ? auth : { ok: false, code: 'entitlement_lost', reason: auth.code };
+    j.claimed_tasks.push(task);
+    return { ok: true, request_id: `${j.job_id}:${task}` };
   }
 
   /** Cancel before dispatch: the hold is released with no charge. After dispatch, settle decides (S15, #859). */
@@ -330,6 +352,14 @@ export class PayerLedger {
     if (priced.rate_revision !== j.rate_revision) return { ok: false, code: 'rate_revision_mismatch', expected: j.rate_revision, got: priced.rate_revision };
     const attempts = Array.isArray(priced.attempts ?? []) ? recordAttempts(priced.attempts ?? []) : null;
     if (!attempts) return { ok: false, code: 'invalid_attempt_evidence' };
+    if (j.claimed_tasks?.length) {
+      const absent = priced.uncompleted_tasks ?? [];
+      if (!Array.isArray(absent) || absent.some((task) => !j.claimed_tasks.includes(task))) return { ok: false, code: 'invalid_attempt_evidence' };
+      const pending_tasks = j.claimed_tasks.filter((task) => !absent.includes(task) && !attempts.some((attempt) =>
+        attempt.request_id === `${j.job_id}:${task}` && attempt.attempt === 1 && attempt.rate_revision === j.rate_revision
+        && ['complete', 'truncated', 'missing_usage', 'rejected', 'canceled', 'cached'].includes(attempt.status)));
+      if (pending_tasks.length) return { ok: false, code: 'reconciliation_required', pending_tasks };
+    }
     let charge = null;
     try {
       if (priced.nano != null) charge = BigInt(priced.nano) * j.tariff_multiplier;
