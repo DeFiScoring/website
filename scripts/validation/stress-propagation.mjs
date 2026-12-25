@@ -16,8 +16,12 @@
  *
  * Termination (tested): a node is re-propagated only when its stress rises by
  * at least `min_increment`, and stress never exceeds 1, so each node is
- * processed at most 1 + ⌈1 / min_increment⌉ times; hops are bounded by
+ * passed on at most 1 + ⌈1 / min_increment⌉ times; hops are bounded by
  * `max_depth` and time by `max_steps`.
+ *
+ * Time: an arrival counts from the step it arrives, never earlier. A stronger
+ * arrival that is still under way does not hide a weaker one that is already
+ * there.
  *
  * Output is a vector, not one number, and carries no probability: stress_level
  * is the fraction of a subject's recorded exposure treated as impaired under
@@ -25,7 +29,7 @@
  */
 import * as D from '../../worker/lib/decimal.js';
 
-export const PROPAGATION_VERSION = 'stress-propagation/0.1.0';
+export const PROPAGATION_VERSION = 'stress-propagation/0.2.0';
 export const RESULT_NOTE = 'A rule-based what-if under the stated transmission rules; not a forecast and not a probability.';
 
 // Every edge kind the spec gives a rule shape for, with its mechanism and inputs (availability-tagged).
@@ -92,20 +96,28 @@ export function propagate(view, shock, rules, opts = {}) {
   let q = D.div('1', minInc, 0);
   if (D.cmp(D.mul(q, minInc), '1') < 0) q = D.add(q, '1');
   const eventBound = Number(q) + 1;
-  const reached = new Map();          // node -> { stress, step, depth, arrivals[] }
+  // node -> { stress: highest received, passed: highest passed on, step: earliest, depth: fewest hops, arrivals[] }
+  const reached = new Map();
   const stopped = [];
   const cycles = [];
   const processed = new Map();
   let events = 0;
-  let queue = [{ time: 0, depth: 0, node: shock.node, stress: D.normalize(shock.stress), path: [shock.node], edges: [] }];
-  reached.set(shock.node, { stress: D.normalize(shock.stress), step: 0, depth: 0, origin: true, arrivals: [] });
-  const ord = (a, b) => a.time - b.time || a.depth - b.depth || cmpStr(a.node, b.node) || cmpStr(a.path.join('>'), b.path.join('>'));
+  const queue = [{ time: 0, depth: 0, node: shock.node, stress: D.normalize(shock.stress), path: [shock.node], arrival: null }];
+  const ord = (a, b) => a.time - b.time || a.depth - b.depth || cmpStr(a.node, b.node) || cmpStr(a.path.join('>'), b.path.join('>'))
+    || D.cmp(b.stress, a.stress) || cmpStr(kindKey(a.arrival.edge), kindKey(b.arrival.edge));
 
   while (queue.length) {
     queue.sort(ord);
     const ev = queue.shift();
-    // A queued event superseded by a higher stress for its node is skipped.
-    if (D.cmp(ev.stress, reached.get(ev.node).stress) < 0) continue;
+    const cur = reached.get(ev.node);
+    if (!cur) {
+      reached.set(ev.node, { stress: ev.stress, passed: ev.stress, step: ev.time, depth: ev.depth, origin: !ev.arrival, arrivals: ev.arrival ? [ev.arrival] : [] });
+    } else {
+      if (!cur.origin) { cur.arrivals.push(ev.arrival); cur.depth = Math.min(cur.depth, ev.depth); }
+      if (D.cmp(ev.stress, cur.stress) > 0) cur.stress = ev.stress;
+      if (D.cmp(ev.stress, D.add(cur.passed, minInc)) < 0) { stopped.push({ edge: ev.sent.edge, at_step: ev.sent.at_step, stress: ev.sent.stress, reason: ev.sent.feedback ? 'feedback_below_min_increment' : 'no_material_increase' }); continue; }
+      cur.passed = ev.stress;
+    }
     events++;
     processed.set(ev.node, (processed.get(ev.node) || 0) + 1);
     for (const e of incoming.get(ev.node) || []) {
@@ -127,18 +139,7 @@ export function propagate(view, shock, rules, opts = {}) {
       if (t > maxSteps) { stop('step_bound'); continue; }
       const cand = D.mul(ev.stress, r.transmission);
       const arrival = { path: [...ev.path, v], step: t, depth: ev.depth + 1, stress: cand, edge, exposure: e.exposure ? e.exposure.amount : null };
-      const cur = reached.get(v);
-      if (!cur) {
-        reached.set(v, { stress: cand, step: t, depth: ev.depth + 1, arrivals: [arrival] });
-        queue.push({ time: t, depth: ev.depth + 1, node: v, stress: cand, path: arrival.path });
-      } else if (D.cmp(cand, D.add(cur.stress, minInc)) >= 0) {
-        cur.stress = cand;
-        cur.arrivals.push(arrival);
-        queue.push({ time: t, depth: ev.depth + 1, node: v, stress: cand, path: arrival.path });
-      } else {
-        if (!cur.origin) cur.arrivals.push(arrival);
-        stop(onPath ? 'feedback_below_min_increment' : 'no_material_increase');
-      }
+      queue.push({ time: t, depth: ev.depth + 1, node: v, stress: cand, path: arrival.path, arrival, sent: { edge, at_step: ev.time, stress: ev.stress, feedback: onPath } });
     }
   }
 
@@ -152,8 +153,11 @@ export function propagate(view, shock, rules, opts = {}) {
   const direct = rows.filter((r) => r.depth === 1);
   const indirect = rows.filter((r) => r.depth > 1);
   const dev = opts.depth_evidence || {};
+  // Each link's amount is stressed by what arrived over that link. The largest amount
+  // and the highest stress can come over different links, so they are not multiplied.
+  const forcedOf = (id) => reached.get(id).arrivals.filter((a) => a.exposure != null).reduce((m, a) => D.max(m, D.mul(a.exposure, a.stress)), '0');
   const shortfalls = rows.filter((r) => r.value != null && dev[r.node] && D.isDecimal(dev[r.node].value)).map((r) => {
-    const forced = D.mul(r.value, r.stress_level);
+    const forced = forcedOf(r.node);
     return { node: r.node, forced_exit: forced, depth: D.normalize(dev[r.node].value), shortfall: D.max('0', D.sub(forced, dev[r.node].value)),
       depth_as_of: dev[r.node].as_of ?? null, depth_source: dev[r.node].source ?? null };
   });

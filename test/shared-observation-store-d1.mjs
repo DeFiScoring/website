@@ -93,6 +93,27 @@ const fires = (obs) => obs.kind === "chain_read" && Number(obs.value?.hf) < 1;
   check("no payer was assigned to ingestion", !JSON.stringify(db.db.prepare(`SELECT * FROM shared_observations`).all()).includes("pay_"));
 }
 
+/* ---------- a partial read is not a complete one (#760, #848) ---------- */
+{
+  now = T0;
+  const { ports, members, store } = await fresh();
+  const pa = await book(ports, "usr_a", "A");
+  await join(members, "usr_a", pa, SHARED); await store.syncBook("usr_a", pa, { alerting: true });
+  const { leased: [job] } = await store.leaseTick({ capacity: 5 });
+  const ruled = [];
+  // A rule that treats an asset the read did not reach as gone.
+  const gone = (o) => { ruled.push(o); return !o.value.held.includes("ast_eth"); };
+  const ctx = async () => ({ rules: [{ rule_id: "r_gone", permitted: true, fires: gone }], ai: { authorized: true, payer_id: "pay_a", balance_nano: 9 } });
+  const part = await store.recordObservation(job.job_id, { kind: "chain_read", height: 300, value: { held: [] }, partial: true });
+  const p = (await store.projectObservation(part.obs_id, ctx)).outcomes[0];
+  check("a partial read reaches no rule, raises no alert and starts no paid run", ruled.length === 0 && p.alerts.length === 0 && p.ai_run === null && p.ai_skipped === "partial_read", p);
+  const full = await store.recordObservation(job.job_id, { kind: "chain_read", height: 300, value: { held: [] } });
+  const f = (await store.projectObservation(full.obs_id, ctx)).outcomes[0];
+  check("the complete read at the same height is a new observation and does alert", full.obs_id !== part.obs_id && f.alerts.length === 1 && f.ai_run?.payer_id === "pay_a", f);
+  const seen = await store.projectionsFor("usr_a", pa);
+  check("the owner's list says which observation was partial", seen.length === 2 && seen.find((x) => x.obs_id === part.obs_id).partial === true && seen.find((x) => x.obs_id === full.obs_id).partial === false, seen);
+}
+
 /* ---------- criterion 2: unlink one book during a refresh ---------- */
 {
   now = T0;

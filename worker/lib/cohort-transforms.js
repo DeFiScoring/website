@@ -475,6 +475,30 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
   };
 }
 
+/**
+ * What a snapshot row stores of a collection's sales and bids (#172), for the
+ * member's `inputs.nft`. Evidence beside the indicative value, never part of
+ * it. A part that was not usable keeps its status and reason and no figure.
+ */
+export function nftEvidence(row) {
+  const at = (ms) => (ms == null ? null : new Date(ms).toISOString());
+  const s = row?.sales, b = row?.bids;
+  const none = (x) => ({ status: x?.status ?? 'unavailable', reason: x?.reason ?? 'not-observed', observed_at: at(x?.observedAt), source_id: null });
+  const seen = (x) => x && (x.status === 'observed' || x.status === 'observed-zero');
+  return {
+    executed_sales: seen(s) ? {
+      status: s.status, reason: null, observed_at: at(s.observedAt), source_id: s.source, window: s.window ?? null, count: s.count,
+      volume: s.volume ? { value: String(s.volume.amount), unit: s.volume.currency ?? s.volume.quoteAssetId ?? null } : null,
+      average_to_floor: s.averageToFloor ?? null, wash_trading_flag: null,
+    } : none(s),
+    bid_depth: seen(b) ? {
+      status: b.status, reason: null, observed_at: at(b.observedAt), source_id: b.source, unit: b.currency,
+      levels: b.depth.map((d) => ({ level: d.level, min_price: d.minPrice, quantity: d.quantity, value: d.value })),
+      absorbable_floor_sales: b.absorbableFloorSales, exceeds_eligible_supply: b.exceedsEligibleSupply,
+    } : none(b),
+  };
+}
+
 export function nftIndicativeCohort(collections, observations, { asOf, floorBudgetMs, bidLevels, reference, referenceBudgetMs } = {}) {
   const rows = [...collections].sort(byId).map((c) => nftRow(c, observations, { asOf, floorBudgetMs, bidLevels }));
   return rankCohort('nft-indicative', rows, { asOf, reference, referenceBudgetMs });

@@ -4,7 +4,8 @@
  *
  * A provider-neutral interface between callers (specialists, evaluation
  * harnesses) and local inference runtimes. A provider is an injected object;
- * this module imports nothing and opens no connection of its own.
+ * this module opens no connection of its own. Its only import is the
+ * strict JSON reader, which itself imports nothing.
  *
  * What it guarantees:
  *   - Local only. A provider declares its locality: "in-process" or "loopback"
@@ -31,6 +32,7 @@
  * The contract is tools/intel/contracts/runtime.v1.json; test/intel-runtime.mjs
  * fails when the two drift.
  */
+import { parseUnambiguous } from "../lib/unambiguous-json.js";
 
 export const RUNTIME_CONTRACT = "intel.runtime.v1";
 
@@ -253,7 +255,7 @@ export function validateResult(raw, req) {
   if (finish === "length" && ot !== req.max_output_tokens) return { error: "finish_reason length without reaching max_output_tokens" };
   let json;
   if (req.response_format === "json") {
-    try { json = JSON.parse(text); } catch { return { error: "response_format json but text is not JSON" }; }
+    try { json = parseUnambiguous(text); } catch { return { error: "response_format json but text is not JSON, or repeats a key" }; }
   }
   const out = { text, finish_reason: finish, usage: Object.freeze({ prompt_tokens: pt, output_tokens: ot }) };
   if (json !== undefined) out.json = json;

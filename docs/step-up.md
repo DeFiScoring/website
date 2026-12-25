@@ -126,7 +126,7 @@ present, so editing it breaks the chain. Rows written before this column existed
 
 | Path | Action | Payload bound |
 | --- | --- | --- |
-| `PATCH /api/admin/users/{id}` with `is_admin` | `users.admin_flag` | `{is_admin}` on `{user_id}` |
+| `PATCH /api/admin/users/{id}` with `is_admin` | `users.admin_flag` | `{is_admin}` on `{user_id}`. A request that also has `suspended` is refused (`one_change_per_confirmation`) |
 | Role grant (`grantRole`) | `roles.grant` | `{role_id, scope, expires_at}` on `{principal_id}` |
 | Role change (`changeRole`) | `roles.grant` | the changed fields, on `{assignment_id}` |
 | Role revoke (`revokeRole`) | `roles.revoke` | `{}` on `{assignment_id}` |
@@ -138,9 +138,6 @@ its route lands.
 
 ## Not in this slice
 
-- Route wiring in `worker/index.js`, coordinated through #200.
-- The console confirmation flow (before/after, reason, step-up prompt, cancel and expiry recovery; desktop and
-  390 px keyboard-only). This belongs with #241/#244.
 - A second factor or passkey method. The mechanism is an owner/security decision under #238, and smart-contract
   (ERC-1271) wallets cannot step up until it is made.
 - `step_up_required` cells in the role × action matrix (#240). These are requested from the matrix owner,
@@ -164,14 +161,20 @@ for `roles.grant`, `roles.revoke`, `credentials.rotate`, `registry.endpoint.upda
 included, with the library's body flat (`{ error, reason, ... }`). The route-level run for roles, credentials and
 nodes waits for S03 routing; the remaining required actions wait for a handler that serves them.
 
-**Console flow (#241/#244, browser).** The console is read-only by owner decision, so no flow is built here. When
-a mutating console section is approved, add these to the keyboard-only checklist, on desktop and at 390 px:
-- the form shows before and after and asks for the reason;
-- "Request step-up" shows the statement;
-- signing returns to the form;
-- Cancel keeps the form;
-- an expired challenge or grant shows "Approval expired, request again" and keeps the form;
-- `step_up_unavailable` shows "Step-up is not available in this environment" and disables submit.
+**Console flow.** Built for the one change the console can already make that needs step-up: the admin flag in the
+Users section (`assets/js/admin-step-up.js`). The node, model and source sections stay read-only by owner decision
+(#244). `AdminStepUp.run({ api, send, action, resource, payload, change })` sends the change, and only when the server
+answers `step_up_required` opens a dialog with the change, its before and after, the reason and the text to sign.
+Cancelling, a declined signature, the wrong wallet and an expired request each say that nothing was changed and keep
+the reason and the note. `step_up_unavailable` offers only Close. A step-up refusal no longer sends the operator to
+the "no longer has access" card. Test: `test/admin-step-up-a11y.cjs`, desktop and 390 px, keyboard only.
+
+The signed text is written by the server from the same values as the digest (`describeChange`), so a page cannot
+describe one change and have another signed. For an action without a server description the caller's summary is still
+used; add one when such an action gets a console flow.
+
+Limits: the wallet must be a browser extension (`window.ethereum`). WalletConnect and smart-contract wallets cannot
+confirm here.
 
 ## History
 

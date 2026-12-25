@@ -65,7 +65,7 @@ Migration `0046_model_transition_guards.sql` refuses both cases at the database 
 
 ## Public read model
 
-`listModelsPublic` / `getModelPublic` produce the bodies for `GET /api/v1/models` and `GET /api/v1/models/{id}`: version, family, class, subject types, quantity, state, parameter hash, card reference, effective dates, legacy flag, and, on the detail view, the parameters and the transition history (roles and reasons, no names).
+`listModelsPublic` / `getModelPublic` produce the bodies for `GET /api/v1/models` and `GET /api/v1/models/{id}`: version, family, class, subject types, quantity, state, parameter hash, card reference, effective dates, legacy flag, and, on the detail view, the parameters and the transition history (roles and reasons, no names). An asset severity version also carries `abstention_contract` (#178): every reason a rating can be withheld for, the publication states and the absent label, with the contract version and hash. Legacy models carry none, because they withhold under their own rules.
 
 `worker/handlers/v1/models.js` (`handleV1Models`) serves them in the `/api/v1` envelope, together with `GET /api/v1/models/{id}/transitions` and `GET /api/v1/models/changelog?family=<family_id>`. Unknown id: 404 `not_found`; malformed id: 400 `invalid_id`; no database: 503 `registry_unavailable` (no-store). It is routed through `V1_ROUTES` in `worker/handlers/v1/index.js`. The registry is empty in production until the owner registers the legacy models there, and until then the list answers `none-yet`. Payloads are pinned in `test/fixtures/models/v1-models-payloads.json` and scanned for emails, hosts, secrets, author/reviewer fields and code revisions.
 
