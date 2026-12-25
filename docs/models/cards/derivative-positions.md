@@ -77,6 +77,8 @@ Units are multiplied as exact rationals, so a weight such as 1.15 stays exactly 
 
 **Cohort supply.** `cohortSupply` treats a representation's supply as a claim on its *immediate* underlying. The claim is never added to the canonical supply, and never counted again one layer down: wstETH is a claim on stETH, which is itself a claim on ETH. Claims above the underlying's own supply are a #111 divergence.
 
+- **Incomplete records:** a bridge incident without a date or source, an operator without a readable stake, or a discount point without a value makes the factor `insufficient`; it is never dropped. If nobody stated whether a single key can upgrade the wrapper, confidence is one step lower and the note `upgrade_control_unstated` is shown.
+
 ## Required and optional inputs
 **Required:** the `underlying` dimension and every factor the matrix marks "yes". These outcomes withhold the overall rating:
 
@@ -148,3 +150,4 @@ Implementation check, not validation: look-through attribution, `cohortSupply`, 
 - 0.1.0-draft (2026-12-10): first slice. Look-through, traversal bounds, exact attribution, cohort supply, applicability matrix, inherited abstention and gate artifacts. Thresholds null. No reviewer sign-off.
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
 - 2026-12-23 (0.1.0-draft, behaviour fix, #191): leverage, slashing, bridge and LP results name what they were read from; an unsourced pool state lowers confidence and one observed after the evaluation time is not used. Thresholds stay null; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix, #191): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.
