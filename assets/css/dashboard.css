@@ -259,7 +259,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
 .defi-grid { display: grid; gap: 18px; }
 .defi-grid--stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
 .defi-card {
   background: var(--defi-card);
   border: 1px solid var(--defi-border);
@@ -950,7 +950,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 
 .defi-provenance__meta {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   color: var(--ds-muted, #9ca3af);
