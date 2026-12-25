@@ -20,7 +20,7 @@
 import { createView } from './as-of-view.mjs';
 import { checkTestWindows, scoreAbstained } from './walk-forward.mjs';
 
-export const COMPARISON_VERSION = '0.1.1';
+export const COMPARISON_VERSION = '0.2.0';
 const ms = (t) => Date.parse(t);
 const iso = (t) => new Date(t).toISOString();
 
@@ -57,13 +57,15 @@ export function scorePanel(entries, spec, model) {
   const eventCache = new Map();
   const dataStart = ms(spec.data_range.start), dataEnd = ms(spec.data_range.end);
   for (const f of spec.folds) {
+    // Fitted as the walk-forward run fits it: on a view that ends with the fold's training.
+    const params = model.fit ? model.fit(createView(entries, f.train.end)) : null;
     for (let D = ms(f.test.start); D <= ms(f.test.end); D += spec.step_seconds * 1000) {
       const view = createView(entries, iso(D));
       const members = view.cohort(spec.universe).active;
-      const regime = spec.regimes.classify(view, members);
+      const regime = spec.regimes.classify(view, members, spec.regimes.params);
       for (const s of members) {
         if (!eventCache.has(s)) eventCache.set(s, spec.outcome.label(entries, s));
-        const r = model.score(view, s, null);
+        const r = model.score(view, s, params);
         // Require a complete outcome horizon for both positive and negative labels.
         const censored = D < dataStart || D + spec.horizon_seconds * 1000 > dataEnd;
         const event_ids = censored ? [] : [...new Set(eventCache.get(s)
@@ -99,12 +101,20 @@ function mulberry32(seed) {
   };
 }
 
+/** The settings of a comparison, defaults filled in. They are stated in every result, insufficient ones included. */
+export function comparisonOptions({ resamples = 400, seed = 1, level = 0.95, min_events = null, min_subjects = null } = {}) {
+  return { resamples, seed, level, min_events, min_subjects };
+}
+const INTERVAL_METHOD = 'bootstrap over subjects (blocks), percentile';
+
 /**
  * Paired comparison of a class model against baselines on identical panels.
  * Per class × regime: concordance of each, the paired difference
  * (model − baseline), and a bootstrap interval over subjects.
  */
-export function compareToBaselines(entries, spec, model, baselines, { resamples = 400, seed = 1, level = 0.95, min_events = null, min_subjects = null } = {}) {
+export function compareToBaselines(entries, spec, model, baselines, options = {}) {
+  const { resamples, seed, level, min_events, min_subjects } = comparisonOptions(options);
+  const dataStart = ms(spec.data_range.start), dataEnd = ms(spec.data_range.end);
   const panels = { [model.id]: scorePanel(entries, spec, model) };
   for (const b of baselines) panels[b.id] = scorePanel(entries, spec, b);
   const cellKey = (r) => `${r.class}|${r.regime}`;
@@ -165,7 +175,7 @@ export function compareToBaselines(entries, spec, model, baselines, { resamples 
       const advantage = lo != null && lo > 0;
       comparisons.push({
         baseline: b.id, baseline_version: b.version, paired_decisions: pairedM.length, model_concordance: mC, baseline_concordance: bC, difference: diff,
-        interval: { level, low: lo, high: hi, method: 'bootstrap over subjects (blocks), percentile', resamples, seed, effective: diffs.length },
+        interval: { level, low: lo, high: hi, method: INTERVAL_METHOD, resamples, seed, effective: diffs.length },
         advantage,
         statement: advantage
           ? `In this historical evaluation the model ordered outcomes better than the ${b.kind || b.id} baseline; the interval excludes zero.`
@@ -175,7 +185,22 @@ export function compareToBaselines(entries, spec, model, baselines, { resamples 
     out.push({ class: cls, regime, status: 'complete', counts, comparisons });
   }
   return { format: 'baseline-comparison/1', comparison_version: COMPARISON_VERSION, model: { id: model.id, version: model.version },
+    baselines: baselines.map((b) => ({ id: b.id, version: b.version, kind: b.kind ?? null })),
+    outcome: spec.outcome.definition_version, horizon_seconds: spec.horizon_seconds, data_range: { start: iso(dataStart), end: iso(dataEnd) },
+    uncertainty: { method: INTERVAL_METHOD, level, resamples, seed }, minimums: { min_events, min_subjects },
     rules: 'same universe, decision dates, outcomes and horizon; complete outcome horizons only; compared only where neither side abstained; distinct-event and subject minimums per pair; concordance; paired subject bootstrap', cells: out };
+}
+
+/** Copy that says a model beats something. Quoting a rule against such copy is not a claim, so scan only published pages. */
+export const OUTPERFORMANCE_COPY = Object.freeze([
+  /\b(outperform\w*|out-perform\w*|beats?|beating|better than|superior to|more (accurate|reliable|predictive) than|ahead of|improves? (up)?on)\b[^.]{0,100}\b(baselines?|market[- ]?cap(itali[sz]ation)?|volatility|liquidity|benchmarks?)\b/i,
+  /\b(baselines?|market[- ]?cap(itali[sz]ation)?|volatility|liquidity|benchmarks?)\b[^.]{0,60}\b(is|are|was|were) (beaten|outperformed)\b/i,
+]);
+/** The first claim in a text, markup removed, or null. */
+export function outperformanceClaim(text) {
+  const t = String(text).replace(/<[^>]*>/g, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ');
+  for (const re of OUTPERFORMANCE_COPY) { const m = re.exec(t); if (m) return m[0]; }
+  return null;
 }
 
 /** May site copy say this model outperforms a baseline? Only where the comparison shows an advantage. */

@@ -293,16 +293,20 @@ export function controlState(observations, { as_of, max_age_ms = null } = {}) {
   // A closing observation (a #508 control event) ends every view observed before it, from any source.
   const closedBefore = visible.filter((o) => o.closes_prior === true).reduce((m, o) => Math.max(m, ms(o.observed_at)), -Infinity);
   if (closedBefore > -Infinity) visible = visible.filter((o) => ms(o.observed_at) >= closedBefore);
+  const sig = (o) => (o.value_state === 'value' ? `value:${JSON.stringify(o.value)}:${o.holder_type ?? ''}` : o.value_state);
   const latestBySource = new Map();
+  const tied = new Set();
   for (const o of visible) {
     const cur = latestBySource.get(o.source_ref);
-    if (!cur || ms(o.observed_at) > ms(cur.observed_at) || (ms(o.observed_at) === ms(cur.observed_at) && ms(o.recorded_at) > ms(cur.recorded_at))) latestBySource.set(o.source_ref, o);
+    if (!cur || ms(o.observed_at) > ms(cur.observed_at) || (ms(o.observed_at) === ms(cur.observed_at) && ms(o.recorded_at) > ms(cur.recorded_at))) { latestBySource.set(o.source_ref, o); tied.delete(o.source_ref); }
+    // Two different readings from one source at the same time: arrival order must not pick one.
+    else if (ms(o.observed_at) === ms(cur.observed_at) && ms(o.recorded_at) === ms(cur.recorded_at) && sig(o) !== sig(cur)) tied.add(o.source_ref);
   }
   const views = [...latestBySource.values()];
+  if (tied.size) return { state: 'conflicting', reason: 'source_disagrees_with_itself', as_of, freshness: UNKNOWN, sources: [...latestBySource.keys()].sort().map((source_ref) => ({ source_ref })) };
   const informative = views.filter((o) => o.value_state !== 'unknown');
   const sources = views.map((o) => ({ source_ref: o.source_ref, value_state: o.value_state, observed_at: o.observed_at })).sort((a, b) => a.source_ref.localeCompare(b.source_ref));
   if (!informative.length) return { state: 'unknown', reason: 'sources_report_unknown', as_of, freshness: UNKNOWN, sources };
-  const sig = (o) => (o.value_state === 'value' ? `value:${JSON.stringify(o.value)}:${o.holder_type ?? ''}` : o.value_state);
   const distinct = new Set(informative.map(sig));
   if (distinct.size > 1) return { state: 'conflicting', reason: 'sources_disagree', as_of, freshness: UNKNOWN, sources };
   const newest = informative.reduce((a, b) => (ms(b.observed_at) > ms(a.observed_at) ? b : a));
@@ -365,14 +369,16 @@ export function correspondence(audit, deployment) {
   if (commit === 'not-stated') return { state: 'not-stated', basis: null };
   if (commit === UNKNOWN || commit == null) return { state: 'not-assessed', basis: null, reason: 'audited_commit_unknown' };
   if (!deployment || deploymentState(deployment) !== 'resolved') return { state: 'not-assessed', basis: null, reason: 'deployment_not_resolved' };
+  const dc = deployment.implementation_commit;
+  // An abbreviated commit names the same commit (seven characters or more, as Git prints it).
+  const same = typeof dc === 'string' && dc !== UNKNOWN && commit.length >= 7 && dc.length >= 7 && (dc.startsWith(commit) || commit.startsWith(dc));
   const basisCommon = { chain_id: deployment.chain_id, address: deployment.address, as_of: deployment.as_of, source_ref: deployment.source_ref };
   if (isDate(deployment.implementation_changed_at) && isDate(audit.report_date) && ms(deployment.implementation_changed_at) > ms(audit.report_date)
-    && deployment.implementation_commit !== commit) {
+    && !same) {
     return { state: 'changed-since', basis: { ...basisCommon, implementation_changed_at: deployment.implementation_changed_at, implementation_commit: deployment.implementation_commit } };
   }
-  const dc = deployment.implementation_commit;
   if (dc === UNKNOWN || dc == null) return { state: 'not-assessed', basis: null, reason: 'deployed_commit_unknown' };
-  if (commit.length >= 7 && dc.length >= 7 && (dc.startsWith(commit) || commit.startsWith(dc))) {
+  if (same) {
     return { state: 'matches', basis: { ...basisCommon, implementation_commit: dc, ...(HEX64_RE.test(deployment.implementation_code_hash || '') ? { implementation_code_hash: deployment.implementation_code_hash } : {}) } };
   }
   return { state: 'changed-since', basis: { ...basisCommon, implementation_commit: dc } };

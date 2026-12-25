@@ -84,7 +84,8 @@ This is the PR gate: it strips any Cloudflare credential from the environment,
 runs `wrangler deploy --dry-run` with the lockfile CLI and prints the verdict.
 `node test/dryrun.mjs --live` also runs the negative config fixtures.
 
-The dry-run runs the Jekyll build from `wrangler.jsonc` (`build.command`), so
-Ruby and `bundle install` are needed. On a healthy tree it prints the bindings
+The dry-run runs the site build from `wrangler.jsonc` (`build.command`: the
+Node build's worker target, then `check-publish`), so only `npm ci` is
+needed; there is no Ruby. On a healthy tree it prints the bindings
 (`PROFILE_CACHE`, `DEFI_CACHE`, `HEALTH_DB`, `AI`, `ASSETS`) and ends with
 `--dry-run: exiting now.` (exit 0).

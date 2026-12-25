@@ -77,6 +77,9 @@ const ROUTES = [
   { handler: "handleAdminNodesList",        method: "GET",    path: () => "/api/admin/nodes",                                   action: "registry.read" },
   { handler: "handleAdminNodeDetail",       method: "GET",    path: () => "/api/admin/nodes/EAZM",                              action: "registry.read" },
 ];
+// Step-up (#242) changes nothing by itself, so it has its own cells below: a challenge needs the
+// permission for the change it names, verify and cancel need the caller's own challenge.
+const STEP_UP = ["handleAdminStepUpChallenge", "handleAdminStepUpVerify", "handleAdminStepUpCancel"];
 // Fields only an authorized caller may see.
 const PROTECTED = /"(users|user|subscriptions|deliveries|leads|entries|checks|summary|before|after|wallets|notes|refund|stripe|delivery_id|marketing_opt_out|tier|endpoints|endpoint|history)"/;
 
@@ -84,7 +87,7 @@ const PROTECTED = /"(users|user|subscriptions|deliveries|leads|entries|checks|su
 const indexSrc = fs.readFileSync("worker/index.js", "utf8");
 const routed = new Set([...indexSrc.matchAll(/return (handleAdmin\w+)\(/g)].map((m) => m[1]));
 const tabled = new Set(ROUTES.map((r) => r.handler));
-const untabled = [...routed].filter((h) => !tabled.has(h));
+const untabled = [...routed].filter((h) => !tabled.has(h) && !STEP_UP.includes(h));
 const unrouted = [...tabled].filter((h) => !routed.has(h));
 
 // ---- harness -----------------------------------------------------------------
@@ -186,6 +189,24 @@ const assign = (p, role, extra = {}) => db.prepare(
   principals.push({ name: "suspended account (support)", cookie: suspended.cookie, roles: [], expect: "401" });
   const legacy = await signIn(n++); await db.prepare("UPDATE users SET is_admin = 1 WHERE id = ?").bind(legacy.id).run();
   principals.push({ name: "legacy is_admin, no role", cookie: legacy.cookie, roles: [] });
+
+  // Step-up (#242): who may ask, and only the account that asked may confirm or cancel.
+  for (const p of principals) {
+    const holds = p.roles.some((r) => MATRIX[r].includes("users.admin_flag"));
+    const r = await call("/api/admin/step-up/challenge", { cookie: p.cookie, method: "POST", body: { action: "users.admin_flag", resource: { user_id: customer.id }, payload: { is_admin: true } } });
+    check(`${p.name} × step-up challenge for users.admin_flag → ${p.expect || (holds ? 201 : 403)}`, r.status === Number(p.expect || (holds ? 201 : 403)) && (holds || !/statement|challenge_id/.test(r.text)), r);
+  }
+  {
+    const asked = async (p) => JSON.parse((await call("/api/admin/step-up/challenge", { cookie: p.cookie, method: "POST", body: { action: "users.admin_flag", resource: { user_id: customer.id }, payload: { is_admin: true }, summary: "Read a report" } })).text);
+    const mine = await asked(byRole.owner), signature = sign(mine.statement || "", byRole.owner.n);
+    check("the signed text names the change itself, not what the page called it", mine.statement?.includes("Change: Give admin access to account " + customer.id) && !mine.statement.includes("Read a report"), mine);
+    const state = async () => (await db.prepare("SELECT status FROM step_up_grants WHERE id = ?").bind(mine.challenge_id).first())?.status;
+    for (const [name, cookie] of [["signed out", null], ["no role", noRole.cookie], ["another role", byRole.support.cookie], ["suspended", suspended.cookie]]) {
+      const v = await call("/api/admin/step-up/verify", { cookie, method: "POST", body: { challenge_id: mine.challenge_id, signature } });
+      const c = await call("/api/admin/step-up/cancel", { cookie, method: "POST", body: { challenge_id: mine.challenge_id } });
+      check(`step-up verify and cancel, ${name}: another account's challenge is not touched`, v.status === (cookie && name !== "suspended" ? 403 : 401) && !/"cancelled":true/.test(c.text) && await state() === "challenged", [v, c]);
+    }
+  }
 
   // The matrix.
   const counts = { cells: 0, allowed: 0, denied: 0, unauth: 0 };
