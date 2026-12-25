@@ -154,7 +154,7 @@ const registry = JSON.parse(readFileSync(V2.REGISTER_SOURCES.registry, 'utf8'));
 {
   const coverage = JSON.parse(readFileSync(V2.REGISTER_SOURCES.coverage, 'utf8'));
   check('V2: every check has an owning issue and a capability, and none is a guess about a person', gate.summary.routes_without_owner === 0 && gate.summary.unassigned_capability === 0
-    && gate.rows.every((r) => /^#7\d\d$/.test(r.owner)), gate.summary);
+    && gate.rows.every((r) => /^#\d+$/.test(r.owner)), gate.summary);
   const wave = new Map(registry.routes.map((r) => [r.route, r]));
   const routed = gate.rows.filter((r) => r.route), page = (r) => wave.get(r.route.split(' · ')[0]);   // "/admin/ · Health" is a tab of /admin/
   check('V2: a routed check takes its capability and flag from the route registry', routed.length === 33 && routed.every((r) => page(r)?.workflow === r.capability && (page(r).flag ?? null) === r.flag),
@@ -222,6 +222,8 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   V2.failureProblems([{ id: 'F2', fixture: 'x', route: '/p/', severity: 'high', owner: '', retest: 'r', artifact: { kind: 'static_mockup', path: 'a' } }])[0].missing.join() === 'owner,severity,artifact');
 {
   const rec = JSON.parse(readFileSync(V2.MAP_PATH, 'utf8'));
+  const supplements = V2.SUPPLEMENTARY_PATHS.map((path) => JSON.parse(readFileSync(path, 'utf8')));
+  const seeded = V2.addSupplementary(map, supplements);
   check('V2: the committed gate map matches the generator', JSON.stringify(rec) === JSON.stringify(gate));
   check('V2: all seven widths were swept in emulation; the other device and report checks stay unrun', V2.VIEWPORTS.every((w) => gate.devices.viewports[w].evidence_kind === 'emulated_browser')
     && V2.deviceMatrix(gate.devices).unrun.length === V2.DEVICE_CHECKS.length + V2.MOBILE_REPORT_CHECKS.length, V2.deviceMatrix(gate.devices));
@@ -232,6 +234,9 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
   const f = V2.sweepFailures({ results: [row, { ...row, viewport: '360' }] }, { routes: [{ route: '/x/', tickets: ['U001', '#719 P03'] }] });
   check('V2: a sweep finding becomes one failure per route, owned by the route\'s issue', f.length === 1 && f[0].severity === 'S2' && f[0].owner === '#719' && f[0].seen.join() === 'anon@320,anon@360', f);
   check('V2: …and fails that width', V2.seedDevices({ results: [row] }).viewports[320].result === 'fail' && V2.seedDevices({ results: [{ ...row, overflow: false }] }).viewports[320].result === 'pass');
+  check('V2: supplemental fixture evidence is registered without marking it released or end-to-end tested',
+    supplements.every((row) => !row.stages.implemented && !row.stages.tested && !row.stages.released)
+    && !V2.mapProblems(seeded).some((problem) => ['missing_id', 'duplicate_id', 'unregistered_id'].includes(problem.code)));
 }
 
 /* ------------------------------ #834 V3 ------------------------------ */

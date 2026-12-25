@@ -202,6 +202,7 @@
     var unscored = score.scored === false || score.score == null;
     var ended = score.reason === "session_ended";
     var denied = score.reason === "access_denied";
+    var paused = score.reason === "score_paused"; // #820: a price feed has stopped
     var gauge = document.getElementById("score-mini-circle");
     if (gauge) gauge.innerHTML = C.gaugeHtml(unscored ? null : score.score);
 
@@ -210,7 +211,7 @@
       var meta = unscored ? B.UNKNOWN : B.forScore(score.score);
       pill.className = "defi-cred__band " + (unscored ? "" : B.className(score.score));
       pill.style.color = unscored ? B.UNKNOWN.color : "";
-      pill.textContent = ended ? "Session ended" : denied ? "Access denied" : score.unavailable && window.DefiStatus
+      pill.textContent = ended ? "Session ended" : paused ? "Paused" : denied ? "Access denied" : score.unavailable && window.DefiStatus
         ? window.DefiStatus.STATES.unavailable.icon + " " + window.DefiStatus.STATES.unavailable.label
         : meta.glyph + " " + meta.label +
         (unscored ? "" : " · " + B.rangeFor(meta.key)) +
@@ -220,7 +221,7 @@
     var head = document.getElementById("score-headline");
     if (head) {
       head.textContent = ended ? "Session ended — sign in again to see your score."
-        : denied ? "Score access denied." : score.unavailable
+        : denied ? "Score access denied." : paused ? "Current scores are paused — a price feed has stopped." : score.unavailable
         ? "Score unavailable — our sources did not answer. This is not a zero."
         : unscored
         ? "No score yet — nothing has been read on-chain for this wallet."

@@ -52,7 +52,7 @@ for (const f of fs.readdirSync(FIX).filter((x) => x.startsWith("rankings-"))) {
   for (const r of d.rows) index[`${r.asset_id}@${d.snapshot.as_of.slice(0, 10)}`] = r;
 }
 const files = fs.readdirSync(path.join(FIX, "assets"));
-check("a detail file for every asset in the latest fungible index", read("rankings-fungible-2026-12-01.json").rows.every((r) => files.includes(r.asset_id + ".json")));
+check("a detail file for every asset in the latest token lists", ["fungible", "rwa"].flatMap((c) => read(`rankings-${c}-2026-12-01.json`).rows).every((r) => files.includes(r.asset_id + ".json")));
 
 for (const f of files) {
   const d = read("assets/" + f);
