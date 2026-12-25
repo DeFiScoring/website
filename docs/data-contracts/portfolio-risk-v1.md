@@ -46,8 +46,11 @@ membership version, wallet reads and prices it came from. No route calls it: the
 collector that will read chains does not exist yet.
 
 `sealAndRecord()` seals and records. If the caller stops between the two steps,
-`recordViewRun()` finishes the work. Repeating either one stores nothing more. A
-corrected snapshot gets its own run; the earlier run still opens with `?run=`.
+`recordViewRun()` finishes the work. Each snapshot version has one run, the first
+one stored. Repeating either call returns it, also when holdings or the registry
+have changed since. A corrected snapshot gets its own run; the earlier run still
+opens with `?run=`. A version that was corrected before its run was stored gets
+none (`view_superseded`), so withdrawn figures never become the newest ones.
 
 | Input | In the run |
 |---|---|
