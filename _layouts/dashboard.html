@@ -113,6 +113,18 @@
     })();
   </script>
   <script>
+    // The sticky top bar is anything from 78 to 270px tall, depending on the
+    // page, the plan and the width, and grows when the session loads. Measured
+    // here so that dashboard.css can keep focused controls clear of it.
+    (function () {
+      var bar = document.querySelector('.defi-topbar');
+      if (!bar || !window.ResizeObserver) return;
+      new ResizeObserver(function () {
+        document.documentElement.style.setProperty('--defi-topbar-h', bar.offsetHeight + 'px');
+      }).observe(bar, { box: 'border-box' });
+    })();
+  </script>
+  <script>
     window.DEFI_RISK_WORKER_URL = "{{ site.defi.worker_url }}";
     // Cloudflare Web3 Gateway URLs (optional). Set them in _config.yml under
     // `defi.rpc.{ethereum,arbitrum,polygon}` to bypass public RPC rate limits.

@@ -27,7 +27,7 @@ noindex: true
   .pu-dialog::backdrop{background:rgba(0,0,0,.6)}
   .pu-note{font-size:13px;color:#cfe3f2}
   .pu-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
-  .pu-plan-scroll{scroll-margin:140px 0 16px}
+  .pu-plan-scroll{scroll-margin-bottom:16px}
   .pu-summary{display:list-item;min-height:44px;padding-block:10px;cursor:pointer}
   .pu-summary:focus-visible,.pu-link:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .pu-link{display:inline-flex;align-items:center;min-height:44px;color:var(--defi-accent,#00f5ff);text-decoration:underline}
@@ -43,7 +43,6 @@ noindex: true
   .pu-wallets label{display:flex;gap:8px;align-items:center;min-height:44px;color:#e7f6ff}
   .pu-wallets input{width:24px;height:24px;margin:0;flex:0 0 auto;accent-color:#00f5ff}
   .pu-wallets input:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
-  @media(max-width:720px){.pu-plan-scroll{scroll-margin-top:12px}}
   /* Phone reflow: tables become labelled cards, no horizontal document scroll. */
   @media (max-width:640px){
     .pu-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
