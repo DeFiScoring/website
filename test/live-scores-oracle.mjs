@@ -97,7 +97,7 @@ function servedProtocol(p) {
   // A round starting value, so that the change comes back as the percentage given.
   const body = { name: "x", ...(p.tvl !== null && { currentChainTvls: { Ethereum: p.tvl } }), ...(p.audits !== null && { audits: String(p.audits) }), ...(p.market_cap !== null && { mcap: p.market_cap }),
     ...(p.change_pct !== null && { tvl: [{ date: date - 7 * 86400, totalLiquidityUSD: 10000 }, { date, totalLiquidityUSD: 10000 + p.change_pct * 100 }] }) };
-  const read = readLlamaInputs(body, now);
+  const read = readLlamaInputs(body, { now });
   const r = composeProtocolScore({ ...read.inputs, ...contractInputs({ primary: "0x1", ageDays: p.age_days, source: p.source, now }) });
   const components = Object.assign({}, ...Object.values(r.pillars).map((x) => Object.fromEntries(Object.entries(x.components).map(([k, c]) => [k, c.points]))));
   return { id: p.id, score: r.score, band: r.band, status: r.status, coverage: r.coverage, components };
