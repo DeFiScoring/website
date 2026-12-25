@@ -47,7 +47,7 @@ export function expectedNeurons(model, pin, out) {
  * receipt. `timeout_ms` aborts and records timed_out; `signal` lets the
  * caller cancel (canceled).
  */
-export async function runAttempt(binding, { model, messages, max_tokens, request_id, attempt = 1, timeout_ms = 30_000, signal = null, cache = null, now = Date.now() }) {
+export async function runAttempt(binding, { model, messages, max_tokens, request_id, attempt = 1, timeout_ms = 30_000, signal = null, cache = null, now = Date.now(), rate_revision = PRICE_BOOK.revision }) {
   if (!binding || typeof binding.run !== 'function') return fail('no_binding');
   if (typeof model !== 'string' || !Object.hasOwn(PRICE_BOOK.models, model)) return fail('destination_not_allowed');
   if (typeof request_id !== 'string' || !request_id.trim()) return fail('request_id_required');
@@ -55,7 +55,7 @@ export async function runAttempt(binding, { model, messages, max_tokens, request
   if (max_tokens !== undefined && (!validTokenCount(max_tokens) || max_tokens === 0)) return fail('invalid_max_tokens');
   const input = { messages, max_tokens };
   const started_at = new Date(now).toISOString();
-  const base = { request_id, attempt, model, api_variant: API_VARIANT, rate_revision: PRICE_BOOK.revision, agreement_status: AGREEMENT_STATUS,
+  const base = { request_id, attempt, model, api_variant: API_VARIANT, rate_revision, agreement_status: AGREEMENT_STATUS,
     reasoning_included: 'unknown', provider_cache_included: 'unknown', reconciliation: null, started_at, requested_at: started_at,
     input_envelope: inputEnvelope(input), max_output_tokens: max_tokens ?? null };
   const interrupted = (status, error_class = 'Error') => ({ ok: false, code: status,
