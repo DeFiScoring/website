@@ -123,7 +123,7 @@ import { requireSession } from "./lib/auth.js";
 // use the audited POST /api/admin/retention/run.
 import { handleAdminUsersList, handleAdminUserDetail, handleAdminUserPatch } from "./handlers/admin/users.js";
 import { handleAdminSubsList, handleAdminSubCancel, handleAdminSubRefund, handleAdminSubPatch } from "./handlers/admin/subscriptions.js";
-import { handleAdminAlertDeliveries, handleAdminAlertReplay } from "./handlers/admin/alerts.js";
+import { handleAdminAlertDeliveries, handleAdminAlertReplay, handleAdminAlertReconcile } from "./handlers/admin/alerts.js";
 import { handleAdminLeadsList, handleAdminLeadPatch, handleAdminLeadDelete } from "./handlers/admin/leads.js";
 import { handleAdminAuditList } from "./handlers/admin/audit.js";
 import { handleAdminRetentionRun } from "./handlers/admin/retention.js";
@@ -972,6 +972,9 @@ async function dispatch(request, env, peekedAddr) {
     if (url.pathname.startsWith("/api/admin/alerts/deliveries/") && url.pathname.endsWith("/replay") && request.method === "POST") {
       const id = url.pathname.slice("/api/admin/alerts/deliveries/".length, -"/replay".length);
       return handleAdminAlertReplay(request, env, id);
+    }
+    if (url.pathname.startsWith("/api/admin/alerts/deliveries/") && url.pathname.endsWith("/reconcile") && request.method === "POST") {
+      return handleAdminAlertReconcile(request, env, url.pathname.slice("/api/admin/alerts/deliveries/".length, -"/reconcile".length));
     }
     if (url.pathname === "/api/admin/leads" && request.method === "GET") {
       return handleAdminLeadsList(request, env, url);

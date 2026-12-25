@@ -399,18 +399,18 @@
   {
    "slot": "0046",
    "file": "0046_model_transition_guards.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 176,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/models/proposed-transition-guards.sql here unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/models/proposed-transition-guards.sql, header rewritten, SQL unchanged; replaces trigger model_transitions_valid_edge from 0025 (#176, #185)",
+   "sha256": "0f8379c055aa34eb254f074edf7935ad69504f8e4b28712eab60055551bf2b25"
   },
   {
    "slot": "0047",
    "file": "0047_risk_snapshot_integrity.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 179,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql here unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/snapshots/proposed-risk-snapshot-integrity.sql, header rewritten, SQL unchanged; triggers on risk_snapshot_items and the pointer; one column on risk_snapshot_pointer_events",
+   "sha256": "2e8ef32a6b192089390aa320d24a694475948f47dd71fed1ccf5f00f7523ac36"
   },
   {
    "slot": "0048",
@@ -423,18 +423,18 @@
   {
    "slot": "0049",
    "file": "0049_evidence_items.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 184,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/evidence-items/proposed-evidence-items.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/evidence-items/proposed-evidence-items.sql, header rewritten, SQL unchanged",
+   "sha256": "48cd829e81681a7adb73ed653c822f3e0615be49536d82a5244b700fce8f5774"
   },
   {
    "slot": "0050",
    "file": "0050_revision_kinds.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 252,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/model-history/proposed-revision-kinds.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; landed by DFS-20261223-S05 after later slots, as 0044 did; moved from test/fixtures/model-history/proposed-revision-kinds.sql, header rewritten, SQL unchanged",
+   "sha256": "e0be9879478aa7d70ebec703081e9e23d7ad9f4080fe90954ddbcabe81fdfe62"
   },
   {
    "slot": "0051",
@@ -551,12 +551,12 @@
    "sha256": "bea8d4cab9f0daa7f769a88b8d8c31fae2a73ff32566ead5bf95abc1b70700e9"
   },
   {
-   "slot": "0073",
-   "file": "0073_review_incidents.sql",
+   "slot": "0065",
+   "file": "0065_model_validations.sql",
    "status": "main",
-   "owner_issue": 232,
-   "note": "claimed on #200 (issuecomment-8013319949); reviewer incidents, their events and the scan's place per cohort; history goes into review_queue_history (0053); unused unless REVIEW_INCIDENTS_ENABLED is \"true\"",
-   "sha256": "76ffa1ad650ad1159e9a74b69969db9237781b7203a62b4af919b8cb4d87cd4f"
+   "owner_issue": 185,
+   "note": "claimed by DFS-20261223-S05 on #200, first free after 0064; independent validation records (#527 policy) and the canary-to-active backstop trigger; additive",
+   "sha256": "47e3b20e8b752a1e4c5a7789f7d077bab9d0d01f735ef9b96ecafde2c6edcc21"
   },
   {
    "slot": "0066",
@@ -565,6 +565,46 @@
    "owner_issue": 230,
    "note": "claimed by DFS-20261223-S07 on #200 (issuecomment-7997637926), first free after 0064; stored look-through runs (#230) and scenario runs (#231); additive",
    "sha256": "b2de2616d01f52aee4bb0433a3027135f98f746aa3fa0ec57f0c50a7ea50a715"
+  },
+  {
+   "slot": "0067",
+   "file": "0067_append_only_replace_guards.sql",
+   "status": "main",
+   "owner_issue": 179,
+   "note": "claimed by DFS-20261223-S05R on #200 (issuecomment-8012415191); 0065, 0066, 0068 and 0069 belong to open pull requests; triggers only: INSERT OR REPLACE can no longer rewrite a stored evidence, model or snapshot row",
+   "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
+  },
+  {
+   "slot": "0070",
+   "file": "0070_pro_reports.sql",
+   "status": "main",
+   "owner_issue": 779,
+   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8012650511); client books, reviews, consents, issued copies, recipient access, corrections and schedules (#779 to #782), promoted from the proposed schema with triggers that keep issued copies fixed and withdrawn access closed; additive, written only behind PRO_REPORT_FLAGS, all off",
+   "sha256": "4873f7686bf3c135e0ad447cb060e73c0f1bc179a17c66e1cb37e62fc88e9654"
+  },
+  {
+   "slot": "0072",
+   "file": "0072_report_records.sql",
+   "status": "main",
+   "owner_issue": 234,
+   "note": "claimed by DFS-20261223-S07N on #200 (issuecomment-8013282353); report_records and report_record_events: stored reports with their inputs, hash and history; triggers keep a stored report fixed; additive, written only when REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS are set, both unset",
+   "sha256": "083adca97f5919bc8e8a7783a00014c605606c094a66d8305e2ea6b02d24b18d"
+  },
+  {
+   "slot": "0078",
+   "file": "0078_role_name_guards.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
+   "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0073",
+   "file": "0073_review_incidents.sql",
+   "status": "main",
+   "owner_issue": 232,
+   "note": "claimed on #200 (issuecomment-8013319949); reviewer incidents, their events and the scan's place per cohort; history goes into review_queue_history (0053); unused unless REVIEW_INCIDENTS_ENABLED is \"true\"",
+   "sha256": "76ffa1ad650ad1159e9a74b69969db9237781b7203a62b4af919b8cb4d87cd4f"
   }
  ],
  "tables": [
@@ -1360,19 +1400,19 @@
    "name": "evidence_items",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "evidence_item_reviews",
    "owner_issue": 184,
    "migration": "0049",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "risk_snapshot_revision_kinds",
    "owner_issue": 252,
    "migration": "0050",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_deployments",
@@ -1518,27 +1558,111 @@
    "status": "implemented"
   },
   {
+   "name": "report_records",
+   "owner_issue": 234,
+   "migration": "0072",
+   "status": "implemented"
+  },
+  {
+   "name": "report_record_events",
+   "owner_issue": 234,
+   "migration": "0072",
+   "status": "implemented"
+  },
+  {
    "name": "saved_views",
    "owner_issue": 233,
    "migration": "0064",
    "status": "implemented"
   },
   {
-   "name": "review_incidents",
-   "owner_issue": 232,
-   "migration": "0073",
+   "name": "pro_books",
+   "owner_issue": 779,
+   "migration": "0070",
    "status": "implemented"
   },
   {
-   "name": "review_incident_events",
-   "owner_issue": 232,
-   "migration": "0073",
+   "name": "pro_mandates",
+   "owner_issue": 779,
+   "migration": "0070",
    "status": "implemented"
   },
   {
-   "name": "review_incident_cursors",
-   "owner_issue": 232,
-   "migration": "0073",
+   "name": "pro_reviews",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_review_events",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_consent_receipts",
+   "owner_issue": 779,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_issue_jobs",
+   "owner_issue": 780,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_issued",
+   "owner_issue": 780,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_access_grants",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_access_receipts",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_revocation_log",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_corrections",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_notices",
+   "owner_issue": 781,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_schedules",
+   "owner_issue": 782,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "pro_schedule_periods",
+   "owner_issue": 782,
+   "migration": "0070",
+   "status": "implemented"
+  },
+  {
+   "name": "model_validations",
+   "owner_issue": 185,
+   "migration": "0065",
    "status": "implemented"
   },
   {
@@ -1557,6 +1681,24 @@
    "name": "scenario_runs",
    "owner_issue": 231,
    "migration": "0066",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incidents",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_events",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_cursors",
+   "owner_issue": 232,
+   "migration": "0073",
    "status": "implemented"
   }
  ],
@@ -1685,6 +1827,38 @@
    "pr": 934,
    "status": "implemented",
    "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#222)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/peers",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/compare",
+   "method": "GET",
+   "owner_issue": 219,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#219)"
+  },
+  {
+   "route": "/api/v1/assets/{id}/timeline",
+   "method": "GET",
+   "owner_issue": 218,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#218)"
+  },
+  {
+   "route": "/api/v1/methodology/changes",
+   "method": "GET",
+   "owner_issue": 220,
+   "pr": null,
+   "status": "implemented",
+   "note": "declared in V1_ROUTES of worker/handlers/v1/index.js (#220)"
   },
   {
    "route": "/api/v1/coverage",
@@ -1904,6 +2078,141 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/views",
+   "method": "GET",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views",
+   "method": "POST",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views/{id}",
+   "method": "PATCH",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views/{id}",
+   "method": "DELETE",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/views/{id}/changes",
+   "method": "GET",
+   "owner_issue": 233,
+   "status": "planned",
+   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports",
+   "method": "POST",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/verify",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "public; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}",
+   "method": "DELETE",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}/download",
+   "method": "GET",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/reports/{id}/verify",
+   "method": "POST",
+   "owner_issue": 234,
+   "status": "planned",
+   "note": "signed-in; declared in REPORT_RECORD_ROUTES (worker/handlers/report-records.js), not in V1_ROUTES, and dispatched by handleV1 only when REPORT_RECORDS_ENABLED is \"true\"; off by default. Activation: migration 0072 applied, REPORT_RETENTION_DAYS set and a report source wired (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/lookthrough",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/portfolios/{id}/concentration",
+   "method": "GET",
+   "owner_issue": 230,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/templates",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "public; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/run",
+   "method": "POST",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in, paid from pro; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/scenarios/runs/{id}",
+   "method": "GET",
+   "owner_issue": 231,
+   "status": "planned",
+   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
+  },
+  {
+   "route": "/api/admin/universe/changes",
+   "method": "POST",
+   "owner_issue": 241,
+   "status": "planned",
+   "note": "universe.configure; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
+   "pr": 1218
+  },
+  {
+   "route": "/api/admin/universe/changes/preview",
+   "method": "POST",
+   "owner_issue": 241,
+   "status": "planned",
+   "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
+   "pr": 1218
+  },
+  {
    "route": "/api/v1/review/history",
    "method": "GET",
    "owner_issue": 232,
@@ -1965,92 +2274,6 @@
    "owner_issue": 235,
    "status": "planned",
    "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/views",
-   "method": "GET",
-   "owner_issue": 233,
-   "status": "planned",
-   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/views",
-   "method": "POST",
-   "owner_issue": 233,
-   "status": "planned",
-   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/views/{id}",
-   "method": "PATCH",
-   "owner_issue": 233,
-   "status": "planned",
-   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/views/{id}",
-   "method": "DELETE",
-   "owner_issue": 233,
-   "status": "planned",
-   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/views/{id}/changes",
-   "method": "GET",
-   "owner_issue": 233,
-   "status": "planned",
-   "note": "signed-in; declared in SAVED_VIEW_ROUTES (worker/handlers/saved-views.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when SAVED_VIEWS_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0064 applied and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/portfolios/{id}/lookthrough",
-   "method": "GET",
-   "owner_issue": 230,
-   "status": "planned",
-   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/portfolios/{id}/concentration",
-   "method": "GET",
-   "owner_issue": 230,
-   "status": "planned",
-   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/scenarios/templates",
-   "method": "GET",
-   "owner_issue": 231,
-   "status": "planned",
-   "note": "public; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/scenarios/run",
-   "method": "POST",
-   "owner_issue": 231,
-   "status": "planned",
-   "note": "signed-in, paid from pro; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/v1/scenarios/runs/{id}",
-   "method": "GET",
-   "owner_issue": 231,
-   "status": "planned",
-   "note": "signed-in; declared in PORTFOLIO_RISK_ROUTES (worker/handlers/portfolio-risk-v1.js), not in V1_ROUTES, and dispatched by handleV1 only when PORTFOLIO_RISK_API_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Activation: migration 0066 applied, a writer of look-through runs, and the variable set (owner / session 03)"
-  },
-  {
-   "route": "/api/admin/universe/changes",
-   "method": "POST",
-   "owner_issue": 241,
-   "status": "planned",
-   "note": "universe.configure; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
-   "pr": 1218
-  },
-  {
-   "route": "/api/admin/universe/changes/preview",
-   "method": "POST",
-   "owner_issue": 241,
-   "status": "planned",
-   "note": "universe.read; worker/handlers/admin/universe-change.js. Not yet dispatched from worker/index.js: wiring is requested on #200. The licence register and activation context are injected; with neither stored (#195) every source.enable is refused",
-   "pr": 1218
   }
  ],
  "contracts": [
@@ -5735,6 +5958,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "pro-storage",
+   "test": "test/pro-storage.mjs",
+   "pr": 1467,
+   "status": "requested",
+   "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-release-e2e",
    "test": "test/intel-release-e2e.mjs",
    "pr": 1326,
@@ -5743,11 +5974,27 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "report-records-route",
+   "test": "test/report-records-route.mjs",
+   "pr": 1482,
+   "status": "requested",
+   "note": "needs node:sqlite; stored reports through the /api/v1 dispatcher (#234)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "intel-negative-suite",
    "test": "test/intel-negative-suite.mjs",
    "pr": 1194,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "report-entitlement",
+   "test": "test/report-entitlement.mjs",
+   "pr": 1342,
+   "status": "requested",
+   "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]
 }
