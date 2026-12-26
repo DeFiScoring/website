@@ -231,6 +231,9 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   const half = await mk({ limits: { maxReads: 2 } });
   await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf());
   await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
+  const holes = await mk({ limits: { maxReads: 0 } });
+  const hv = await holes.reader.callMany("ethereum", [{ to: TOKEN, data: BALANCE }, { to: TOKEN, data: "0x313ce567" }], async (served) => { served("legacy_alchemy"); return [LEGACY, null]; });
+  check("trace: a batch of the present path in which one call failed is partial, not mixed", hv[1] === null && holes.reader.trace().ethereum.read_status === "partial", holes.reader.trace());
   const none = await mk({ database: new D1("./migrations") });
   let threw = null;
   try { await none.reader.call("ethereum", TOKEN, BALANCE, async () => { throw new Error("present path down"); }); } catch (e) { threw = e.message; }

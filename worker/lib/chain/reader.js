@@ -278,8 +278,12 @@ export async function chainReader(env, {
       log({ event: "chain_reader_fallback", family, chain: chainId, label, reason: r.reason });
     }
     let answered = false;
-    try { return await legacy((tier) => { answered = true; add(served, chainId, tier); }); }
-    finally { if (!answered) unanswered.add(chainId); }
+    try {
+      const value = await legacy((tier) => { answered = true; add(served, chainId, tier); });
+      // A batch of the present path holds null for each call that failed.
+      if (Array.isArray(value) && value.some((v) => v == null)) answered = false;
+      return value;
+    } finally { if (!answered) unanswered.add(chainId); }
   }
   const blockOf = async (chainId) => { const { value, finality } = await heads.get(chainId); return { number: value.number, hash: value.hash, finality }; };
 
