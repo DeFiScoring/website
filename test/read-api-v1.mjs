@@ -452,6 +452,26 @@ check("batched list items equal the per-subject detail projection, field for fie
   check("…which the schema allows: the decision reads pending with reason not-evaluated", now.inclusion.decision === "pending" && now.inclusion.reasons.join() === "not-evaluated" && validate(def("directoryItem"), now).length === 0, [now.inclusion, validate(def("directoryItem"), now)]);
 }
 
+/* ---------- a merged asset says so, whichever way it is looked up (#149, #157) ---------- */
+{
+  const mdb = new D1(MIG), [K, M] = [await mintRegistryId(mdb, "asset"), await mintRegistryId(mdb, "asset")], ref = "0x" + "7c".repeat(20);
+  const step = async (key, op, at, args) => { const r = await applyEvent(mdb, { eventKey: `mg:${key}`, op, reason: "fixture", args: { effectiveAt: at, ...args }, prov: prov(at, key) }); if (r.status !== "applied") throw new Error(key + JSON.stringify(r)); };
+  for (const id of [K, M]) await step(id, "create-asset", T0, { id });
+  await step("d", "add-deployment", T0, { deployment: { id: await mintRegistryId(mdb, "deployment"), assetId: M, chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: ref, decimals: 18, finalized: true, firstSeenRef: "b1" } });
+  await addName(mdb, { subjectId: M, nameKind: "ticker", value: "MRG", validFrom: T0 }, prov(T0, "t"), { reason: "n", eventKey: "mg:t" });
+  await addName(mdb, { subjectId: M, nameKind: "display_name", value: "Merged One", validFrom: T0 }, prov(T0, "n"), { reason: "n", eventKey: "mg:n" });
+  await step("map", "add-mapping", T0, { provider: "fixture-px", providerId: "m-1", subjectId: M, method: "steward", validFrom: T0 });
+  await step("merge", "merge", T0 + 2 * DAY, { survivorId: K, mergedId: M });
+  const bad = [], early = [];
+  for (const q of ["ticker=MRG", "name=Merged%20One", "provider=fixture-px&provider_id=m-1", `chain=eip155:1&address=${ref}`, `address=${ref}`]) {
+    const now = (await get(mdb, `/api/v1/resolve?${q}`)).body.data, then = (await get(mdb, `/api/v1/resolve?${q}&as_of=${T0 + DAY}`)).body.data;
+    if (!(now.resolution === "tombstoned" && now.subject_id === M && now.tombstone?.reason === "merged" && now.tombstone.successor === K && validate(def("resolution"), now).length === 0)) bad.push([q, now]);
+    if (!/^resolved/.test(then.resolution) || then.tombstone !== null) early.push([q, then]);
+  }
+  check("resolve: ticker, name, provider id, chain with address, and address alone all answer that the asset was merged, and into what", bad.length === 0, bad);
+  check("resolve: a date before the merge still answers the asset itself", early.length === 0, early);
+}
+
 /* ---------- resolve by name, and by address without a chain (#157) ---------- */
 {
   const { db, A1, E } = await seeded();

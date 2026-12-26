@@ -404,6 +404,12 @@ async function resolve(ctx) {
   } else {
     return ctx.fail('invalid_parameter', 'give chain+address, address, provider+provider_id, ticker or name');
   }
+  // One asset or collection answered: when it has itself been merged, split or
+  // redenominated, say so and name its successor, whichever way it was looked up.
+  if (['resolved', 'resolved-historical'].includes(r.status) && ['asset', 'collection'].includes(parseId(r.id).kind)) {
+    const a = await resolveAsset(ctx.db, r.id, T(ctx));
+    if (a.status === 'tombstoned') r = { ...r, status: 'tombstoned', tombstone: a.tombstone };
+  }
   const data = {
     by, resolution: r.status, subject_id: r.status === 'ambiguous' ? null : (r.id ?? null),
     candidates: (r.candidates || []).map((id) => ({

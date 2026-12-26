@@ -294,15 +294,20 @@ export const asKnown = (row, knownAt) => (row.closed_at != null && row.closed_at
   ? { ...row, valid_to: null, closed_at: null, ...(row.state === 'closed' ? { state: 'current' } : {}) } : row);
 
 /**
- * SQL for a deployment that may be published, as known at the one time it
- * binds. A withdrawn deployment never
- * held (a reorganised block), so it goes as soon as that is known, and not
- * before. When the withdrawal was recorded is in its event: `closed_at` can be
- * the earlier date of a migration.
+ * What was recorded about a deployment after the one time this binds: 2 = it was
+ * still provisional then, 1 = it was withdrawn later, 0 = neither. Both change a
+ * column that carries no date of its own (`closed_at` can be the earlier date of
+ * a migration), so when it happened is in the event.
  */
-const PUBLISHED_SQL = `provisional = 0 AND (status <> 'withdrawn' OR EXISTS (SELECT 1 FROM registry_events e
+const LATER_SQL = `COALESCE((SELECT MAX(CASE e.op WHEN 'finalize-deployment' THEN 2 ELSE 1 END) FROM registry_events e
   WHERE e.subject_id = registry_deployments.asset_id AND e.table_name = 'registry_deployments' AND e.row_ref = registry_deployments.id
-    AND e.op = 'withdraw-deployment' AND e.recorded_at > ?))`;
+    AND e.op IN ('finalize-deployment', 'withdraw-deployment') AND e.recorded_at > ?), 0)`;
+/**
+ * SQL for a deployment that may be published, as known at the one time it binds:
+ * final by then, and not withdrawn by then. A withdrawn deployment never held (a
+ * reorganised block), so it goes as soon as that is known, and not before.
+ */
+const PUBLISHED_SQL = `provisional = 0 AND ${LATER_SQL} = (status = 'withdrawn')`;
 /** A row PUBLISHED_SQL let through, with the status it had then: active until closed, deprecated until withdrawn. */
 export const deploymentAsKnown = (row, knownAt) => {
   const r = asKnown(row, knownAt);
@@ -346,6 +351,6 @@ export async function relationshipsAsOf(db, subjectId, opts) {
 
 // Building blocks for multi-row operations (worker/lib/registry-lifecycle.js).
 export const _internals = {
-  AS_OF_SQL, asOfBinds, PUBLISHED_SQL, asKnown, deploymentAsKnown, times, eventStmt, eventExists, provValues, PROV_SQL, PROV_QS, classify,
+  AS_OF_SQL, asOfBinds, LATER_SQL, PUBLISHED_SQL, asKnown, deploymentAsKnown, times, eventStmt, eventExists, provValues, PROV_SQL, PROV_QS, classify,
   requireId, validateEvent, TOKEN_STANDARD_BY_NAMESPACE,
 };
