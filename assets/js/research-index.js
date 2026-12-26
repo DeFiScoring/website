@@ -311,10 +311,17 @@
       var off = (ans.unsupported || []).indexOf(k) >= 0;
       $("rs-" + k).disabled = off;
       $("rs-" + k).value = off ? "" : q[k] || ""; // a filter that was not applied is not shown as set
+      if ($("rs-" + k).selectedIndex < 0) $("rs-" + k).value = ""; // a word the list does not have: missText names it
     });
     var on = ["class", "chain", "band", "status"].filter(function (k) { return $("rs-" + k).value; }).length;
     $("rs-fold").textContent = "Filters" + (on ? " (" + on + " on)" : "");
-    $("rs-clear").classList.toggle("rs-clear--idle", !on && !q.q);
+    $("rs-clear").classList.toggle("rs-clear--idle", !on && !q.q && !strangers(ans, q).length);
+  }
+  // Words in the link that the two fixed lists do not have, a typing mistake for example.
+  function strangers(ans, q) {
+    return [["band", "severity band"], ["status", "rating status"]].filter(function (x) {
+      return q[x[0]] && (ans.unsupported || []).indexOf(x[0]) < 0 && ![].some.call($("rs-" + x[0]).options, function (o) { return o.value === q[x[0]]; });
+    }).map(function (x) { var w = String(q[x[0]]); return x[1] + ' "' + (w.length > 40 ? w.slice(0, 40) + "…" : w) + '"'; });
   }
   // What the reader has chosen and typed, whether or not it has been applied. A
   // control that is off or still empty says nothing: the link keeps its value.
@@ -330,7 +337,8 @@
   function missText(ans, q) {
     var s = ans.snapshot, where = " in " + cohortLabel(ans) + ", snapshot " + day(s.as_of) + ".";
     var filtered = ["class", "chain", "band", "status"].some(function (k) { return q[k] && (ans.unsupported || []).indexOf(k) < 0; });
-    return (!q.q ? "No asset matches the filters" : 'No asset matches "' + q.q + '"' + (filtered ? " and the other filters" : "")) + where +
+    var odd = strangers(ans, q);
+    return (odd.length ? "There is no " + odd.join(" and no ") + ". " : "") + (!q.q ? "No asset matches the filters" : 'No asset matches "' + q.q + '"' + (filtered ? " and the other filters" : "")) + where +
       (q.q ? " Search covers name, ticker and " + (s.cohort === "nft" ? "col_" : "ast_") + " identifier, not contract addresses." : "");
   }
 
