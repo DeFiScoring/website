@@ -4,14 +4,14 @@ Issue: #165 (storage rules: #114, #196). Code: `worker/handlers/build-snapshot.j
 
 The job builds the rank snapshot of a declared time from stored rows and publishes it if the [publication gate](cohort-assembly.md#the-gate) allows. It calls no provider.
 
-**State today.** The job is off, nothing is declared, no cron line starts it and no bucket is bound. It has never run against production data.
+**State today.** `scheduled()` calls the job every 30 minutes, after the ingestion trigger, and each call is recorded as `skipped`: the job is off, nothing is declared and no bucket is bound. It has never run against production data.
 
 ## Turning it on
 
 | Needed | Who |
 |---|---|
-| Cron line `track("build-snapshot", (run) => runSnapshotBuild(env, { run }))` and its `JOB_CATALOG` entry. Once an hour is enough | Integrator, through #200 |
 | R2 binding `EVIDENCE_BUCKET` (#80) | Owner |
+| Durable Object binding `RECOVERY_CONTROL`, initialised once ([recovery-fence.md](recovery-fence.md), #755). Without it the job waits with `restoration-fence` | Owner |
 | A calibrated source policy (#161) | Owner |
 | A declared cohort, source register, thresholds and records, in [rank-publications.json](rank-publications.json) | Owner, by reviewed pull request |
 | `RANK_SNAPSHOT_JOB_ENABLED = "1"` | Owner |

@@ -46,7 +46,7 @@ export function figure(value, unit) {
   }
   if (unit !== "USD") return round(s, 4);
   const r = round(s, 2);
-  if (!zero && /^.?0\.00$/.test(r)) return s[0] === "-" ? "a loss under $0.01" : "under $0.01";
+  if (!zero && /^−?0\.00$/.test(r)) return s[0] === "-" ? "a loss under $0.01" : "under $0.01";
   return r[0] === MINUS ? MINUS + "$" + r.slice(1) : "$" + r;
 }
 
@@ -72,7 +72,7 @@ const PARAM = {
 };
 export const paramLabel = (k) => PARAM[k] || human(k);
 
-const POSITION = { unpriced: "no price", unknown_asset: "asset not recognised", unavailable: "could not be read", stale: "price is stale", opaque: "contents not known" };
+export const POSITION = { unpriced: "no price", unknown_asset: "asset not recognised", unavailable: "could not be read", stale: "price is stale", opaque: "contents not known" };
 const REASON = { no_value: "no value", class_unknown: "asset class not known" };
 const nameOf = (labels, id) => labels?.[id] || id;
 const route = (path, labels) => path.map((id) => nameOf(labels, id)).join(" → ");

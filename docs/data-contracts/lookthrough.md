@@ -111,7 +111,8 @@ status, links }`. `meta.coverage` holds `valued`, `opaque`, `opaque_share`,
 `GET /api/v1/portfolios/{id}/lookthrough?as_of=&depth=` (depth 1–8, default 4)
 returns `data { portfolio_id, lookthrough_id, depth, nodes[], edges[], legs[],
 guards, duplicates, totals, inputs {registry_version, price_snapshot_id},
-flags[] }`.
+flags[] }`. A loan is one leg, never split. That leg also has `lending
+{collateral_value, debt_value}`; other legs do not have the key.
 
 - Node types are `position`, `asset`, `issuer`, `bridge`, `custodian` and
   `opaque`. Position nodes are labelled with their id only.

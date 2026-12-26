@@ -498,6 +498,8 @@ export function nftRow(collection, observations, { asOf, floorBudgetMs, bidLevel
  * What a snapshot row stores of a collection's sales and bids (#172), for the
  * member's `inputs.nft`. Evidence beside the indicative value, never part of
  * it. A part that was not usable keeps its status and reason and no figure.
+ * The two sources the value itself was made from are stored too: the read
+ * checks their licences before it serves the value.
  */
 export function nftEvidence(row) {
   const at = (ms) => (ms == null ? null : new Date(ms).toISOString());
@@ -505,6 +507,7 @@ export function nftEvidence(row) {
   const none = (x) => ({ status: x?.status ?? 'unavailable', reason: x?.reason ?? 'not-observed', observed_at: at(x?.observedAt), source_id: null });
   const seen = (x) => x && (x.status === 'observed' || x.status === 'observed-zero');
   return {
+    floor_source_id: row?.floor?.source ?? null, eligible_supply_source_id: row?.eligibleSupply?.source ?? null,
     executed_sales: seen(s) ? {
       status: s.status, reason: null, observed_at: at(s.observedAt), source_id: s.source, window: s.window ?? null, count: s.count,
       volume: s.volume ? { value: String(s.volume.amount), unit: s.volume.currency ?? s.volume.quoteAssetId ?? null } : null,

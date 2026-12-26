@@ -29,13 +29,19 @@ export const CONTRACT_VERSION = "intel-chainacct/1";
 export class ChainAcctError extends Error {
   constructor(code, detail) { super(`${code}: ${detail}`); this.name = "ChainAcctError"; this.code = code; this.detail = detail; }
 }
-export const ERROR_CODES = [
+export const ERROR_CODES = Object.freeze([
   "invalid_amount", "invalid_decimals", "invalid_rounding", "unknown_token", "unit_mismatch", "insufficient_balance",
   "invalid_event", "conservation_violation", "zero_shares", "rounding_loss", "insufficient_liquidity", "insolvent",
   "unknown_block", "broken_chain", "reorg_below_finalized", "stale_branch",
   "duplicate_message", "unbacked_mint", "unknown_message", "escrow_mismatch", "cycle_detected", "unknown_claim",
-];
+]);
 const fail = (code, detail) => { throw new ChainAcctError(code, detail); };
+
+// Accounts and tokens are caller-chosen names, "__proto__" and "constructor"
+// included, so maps keyed by them have no prototype.
+const map = (from) => Object.assign(Object.create(null), from);
+const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+function account(x, where) { if (typeof x !== "string" || !x) fail("invalid_event", `${where} must name an account`); return x; }
 
 /* ------------------------------------------------------------ 1. amounts */
 
@@ -56,15 +62,16 @@ export function checkDecimals(d) {
   return d;
 }
 
-export const SCALE_MODES = ["floor", "ceil", "exact"];
-// Rescale a raw amount between decimal bases. Up-scaling is exact. Down-scaling
+export const SCALE_MODES = Object.freeze(["floor", "ceil", "exact"]);
+// Rescale a raw amount between decimal bases. Up-scaling is exact, and refused
+// when the result does not fit a uint256. Down-scaling
 // drops digits: "floor"/"ceil" say which way, "exact" refuses any remainder.
 // Returns { raw, dust } where dust is what was dropped (in the source base;
 // negative for ceil).
 export function rescaleRaw(raw, from, to, mode) {
-  parseRaw(raw); checkDecimals(from); checkDecimals(to);
+  raw = parseRaw(raw); checkDecimals(from); checkDecimals(to);
   if (!SCALE_MODES.includes(mode)) fail("invalid_rounding", `mode must be one of ${SCALE_MODES.join(", ")}`);
-  if (to >= from) return { raw: raw * 10n ** BigInt(to - from), dust: 0n };
+  if (to >= from) return { raw: parseRaw(raw * 10n ** BigInt(to - from), `${raw} at ${to} decimals`), dust: 0n };
   const k = 10n ** BigInt(from - to);
   const r = raw % k;
   if (r !== 0n && mode === "exact") fail("invalid_amount", `rescaling ${raw} from ${from} to ${to} decimals loses ${r}`);
@@ -73,26 +80,28 @@ export function rescaleRaw(raw, from, to, mode) {
 }
 
 export function formatUnits(raw, decimals) {
-  parseRaw(raw); checkDecimals(decimals);
+  raw = parseRaw(raw); checkDecimals(decimals);
   const s = raw.toString().padStart(decimals + 1, "0");
   return decimals ? `${s.slice(0, -decimals)}.${s.slice(-decimals)}` : s;
 }
 
 /* ------------------------------------------------------------ 2. token ledger */
 
-function tokenOf(tokens, id) { const t = tokens[id]; if (!t) fail("unknown_token", id); checkDecimals(t.decimals); return t; }
+function tokenOf(tokens, id) { const t = own(tokens, id); if (!t) fail("unknown_token", id); checkDecimals(t.decimals); return t; }
 
 // Replay mint/burn/transfer events. Returns { balances, supply, checks } where
 // checks records, per event, that sum(balances) === supply (checker A).
 export function replayLedger(tokens, events) {
-  const balances = {}, supply = {};
+  const balances = map(), supply = map();
   const bal = (tok, acct) => (balances[tok]?.[acct] ?? 0n);
-  const set = (tok, acct, v) => { (balances[tok] ||= {})[acct] = v; if (v === 0n) delete balances[tok][acct]; };
+  const set = (tok, acct, v) => { (balances[tok] ||= map())[acct] = v; if (v === 0n) delete balances[tok][acct]; };
   let checked = 0;
   events.forEach((e, i) => {
     const t = tokenOf(tokens, e.token);
     const amt = parseRaw(e.amount, `events[${i}].amount`);
     if (amt === 0n) fail("invalid_event", `events[${i}] moves zero`);
+    if (e.type !== "mint") account(e.from, `events[${i}].from`);
+    if (e.type !== "burn") account(e.to, `events[${i}].to`);
     supply[e.token] ??= 0n;
     if (e.type === "mint") { set(e.token, e.to, bal(e.token, e.to) + amt); supply[e.token] += amt; }
     else if (e.type === "burn") {
@@ -119,18 +128,16 @@ export function checkSnapshotConservation(tokens, snapshot) {
     tokenOf(tokens, tok);
     const sup = parseRaw(s, `supply.${tok}`);
     let sum = 0n;
-    for (const [acct, v] of Object.entries(snapshot.balances[tok] || {})) sum += parseRaw(v, `balances.${tok}.${acct}`);
+    for (const [acct, v] of Object.entries(own(snapshot.balances, tok) || {})) sum += parseRaw(v, `balances.${tok}.${acct}`);
     if (sum !== sup) problems.push({ code: "conservation_violation", token: tok, balances: sum.toString(), supply: sup.toString(), diff: (sum - sup).toString() });
   }
-  for (const tok of Object.keys(snapshot.balances)) if (!(tok in snapshot.supply)) tokenOf(tokens, tok) && problems.push({ code: "conservation_violation", token: tok, detail: "balances without a reported supply" });
+  for (const tok of Object.keys(snapshot.balances)) if (own(snapshot.supply, tok) === undefined) tokenOf(tokens, tok) && problems.push({ code: "conservation_violation", token: tok, detail: "balances without a reported supply" });
   return problems;
 }
 
 export function snapshotOf(state) {
-  const s = { supply: {}, balances: {} };
-  for (const [t, v] of Object.entries(state.supply)) s.supply[t] = v.toString();
-  for (const [t, m] of Object.entries(state.balances)) s.balances[t] = Object.fromEntries(Object.entries(m).map(([a, v]) => [a, v.toString()]));
-  return s;
+  const text = (m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, v.toString()])); // fromEntries defines "__proto__" as a plain key
+  return { supply: text(state.supply), balances: Object.fromEntries(Object.entries(state.balances).map(([t, m]) => [t, text(m)])) };
 }
 
 /* ------------------------------------------------------------ 3. lending pool */
@@ -138,6 +145,8 @@ export function snapshotOf(state) {
 // State: cash, borrows, reserves (underlying base units), shares (claim units)
 // and the share price `rate` as a RAY (1e27) fixed-point underlying-per-share.
 // Identity: cash + borrows = shares*rate/RAY + reserves + dust, dust >= 0.
+// `unowned` is the part of the dust that arrived while there were no shares. It
+// belongs to nobody: it never raises the rate, and it absorbs losses after reserves.
 // Rounding always favours the pool (dust >= 0): shares minted round down,
 // underlying paid out rounds down, the rate rounds down after accrual or loss.
 
@@ -146,19 +155,25 @@ export const RAY = 10n ** 27n;
 // maxRoundingLossBps: a deposit is refused when rounding its shares down loses
 // the depositor more than this fraction of the deposit (share-inflation
 // defence: a donated balance makes each share huge, so floor() costs a lot).
-export function newPool({ minShares = 1000n, maxRoundingLossBps = 10 } = {}) {
+// A misspelt option would leave the default in force without a word.
+const onlyOptions = (rest) => { for (const k of Object.keys(rest)) fail("invalid_event", `unknown option ${k}`); };
+export function newPool({ minShares = 1000n, maxRoundingLossBps = 10, ...rest } = {}) {
+  onlyOptions(rest);
   if (!Number.isInteger(maxRoundingLossBps) || maxRoundingLossBps < 0 || maxRoundingLossBps > 10000) fail("invalid_event", "maxRoundingLossBps must be an integer in [0, 10000]");
-  return { cash: 0n, borrows: 0n, reserves: 0n, shares: 0n, rate: RAY, minShares: parseRaw(minShares), maxRoundingLossBps: BigInt(maxRoundingLossBps), owners: {}, log: [] };
+  return { cash: 0n, borrows: 0n, reserves: 0n, shares: 0n, rate: RAY, unowned: 0n, minShares: parseRaw(minShares), maxRoundingLossBps: BigInt(maxRoundingLossBps), owners: map(), log: [] };
 }
+const shareRate = (p) => ((p.cash + p.borrows - p.reserves - p.unowned) * RAY) / p.shares; // rounds down
 const depositorClaim = (p) => (p.shares * p.rate) / RAY; // rounds down
 export function poolDust(p) { return p.cash + p.borrows - depositorClaim(p) - p.reserves; }
 
 export function poolApply(p0, e) {
-  const p = { ...p0, owners: { ...p0.owners }, log: [...p0.log, e.type] };
+  const p = { ...p0, owners: map(p0.owners), log: [...p0.log, e.type] };
   const amt = e.amount !== undefined ? parseRaw(e.amount, `${e.type}.amount`) : 0n;
   switch (e.type) {
     case "deposit": {
+      account(e.who, "deposit.who");
       if (amt === 0n) fail("invalid_event", "deposit of zero");
+      if (p.rate === 0n) fail("insolvent", "a share is worth nothing after a total loss, so a deposit has no price");
       const minted = (amt * RAY) / p.rate; // round down: favours the pool
       if (minted === 0n) fail("zero_shares", `deposit of ${amt} at rate ${p.rate} mints no shares (share-inflation defence)`);
       if (p.shares === 0n && minted < p.minShares) fail("zero_shares", `first deposit must mint at least ${p.minShares} shares`);
@@ -168,6 +183,7 @@ export function poolApply(p0, e) {
       break;
     }
     case "withdraw": { // amount in shares
+      account(e.who, "withdraw.who");
       const have = p.owners[e.who] ?? 0n;
       if (amt === 0n || amt > have) fail("insufficient_balance", `${e.who} redeems ${amt} of ${have} shares`);
       const pay = (amt * p.rate) / RAY; // round down
@@ -183,27 +199,34 @@ export function poolApply(p0, e) {
       p.cash += amt; p.borrows -= amt; break;
     case "donate": // a direct transfer to the pool (the inflation-attack vector)
       if (amt === 0n) fail("invalid_event", "donate zero");
-      p.cash += amt; if (p.shares > 0n) p.rate = ((p.cash + p.borrows - p.reserves) * RAY) / p.shares; break;
+      p.cash += amt; if (p.shares > 0n) p.rate = shareRate(p); break;
     case "accrue": { // interest `amount` on borrows, reserveFactor in basis points
-      const bps = BigInt(e.reserveFactorBps ?? 0);
-      if (bps < 0n || bps > 10000n) fail("invalid_event", "reserveFactorBps out of range");
+      const factor = e.reserveFactorBps;
+      if (!Number.isInteger(factor) || factor < 0 || factor > 10000) fail("invalid_event", "reserveFactorBps is required and must be an integer in [0, 10000]");
+      const bps = BigInt(factor);
       if (amt === 0n || p.borrows === 0n) fail("invalid_event", "interest accrues only on outstanding borrows");
       const toReserves = (amt * bps) / 10000n; // rounds down: depositors get the remainder
       p.borrows += amt; p.reserves += toReserves;
-      p.rate = ((p.cash + p.borrows - p.reserves) * RAY) / p.shares; // borrows > 0 implies shares > 0
+      // A loan can outlive the last share (repaid liquidity was withdrawn). With no
+      // depositor, their part of the interest stays in the pool, owned by nobody.
+      if (p.shares > 0n) p.rate = shareRate(p);
       break;
     }
-    case "bad_debt": { // a borrow written off: reserves absorb first, then depositors
+    case "bad_debt": { // a borrow written off: reserves absorb first, then what nobody owns, then depositors
       if (amt === 0n || amt > p.borrows) fail("invalid_event", `bad debt ${amt} > borrows ${p.borrows}`);
       p.borrows -= amt;
       const fromReserves = amt < p.reserves ? amt : p.reserves;
       p.reserves -= fromReserves;
-      if (p.shares > 0n) p.rate = ((p.cash + p.borrows - p.reserves) * RAY) / p.shares;
+      const left = amt - fromReserves;
+      p.unowned -= left < p.unowned ? left : p.unowned;
+      if (p.shares > 0n) { const r = shareRate(p); if (r < p.rate) p.rate = r; } // a loss never releases rounding dust to depositors
       if (p.cash + p.borrows < p.reserves) fail("insolvent", "assets below reserves");
       break;
     }
     default: fail("invalid_event", `pool event ${e.type}`);
   }
+  if (p.shares === 0n && p.cash + p.borrows >= p.reserves) p.unowned = p.cash + p.borrows - p.reserves;
+  for (const k of ["cash", "borrows", "reserves", "shares"]) if (p[k] > UINT256_MAX) fail("invalid_amount", `after ${e.type}: ${k} overflows uint256`);
   const dust = poolDust(p);
   if (dust < 0n) fail("insolvent", `after ${e.type}: assets ${p.cash + p.borrows} < claims ${depositorClaim(p) + p.reserves} (dust ${dust})`);
   return p;
@@ -215,8 +238,21 @@ export function replayPool(events, opts) { return events.reduce(poolApply, newPo
 // hashes. The canonical chain is the ancestry of `latest`. Finalized must be
 // on it; safe must be between finalized and latest.
 
+// One block per hash. The same block listed twice is harmless; one hash with
+// two contents is refused, because readers would otherwise disagree on which.
+function index(blocks) {
+  const byHash = new Map();
+  for (const b of blocks) {
+    if (typeof b?.hash !== "string" || !Number.isSafeInteger(b.number) || b.number < 0) fail("broken_chain", "a block needs a hash and a non-negative integer number");
+    const seen = byHash.get(b.hash);
+    if (seen && (seen.number !== b.number || (seen.parent ?? null) !== (b.parent ?? null))) fail("broken_chain", `${b.hash} is listed with two different contents`);
+    if (!seen) byHash.set(b.hash, b);
+  }
+  return byHash;
+}
+
 export function canonical(blocks, head) {
-  const byHash = new Map(blocks.map((b) => [b.hash, b]));
+  const byHash = index(blocks);
   const chain = [];
   let h = head;
   const seen = new Set();
@@ -237,29 +273,31 @@ export function finalityView(blocks, tags) {
   const pos = new Map(chain.map((b, i) => [b.hash, i]));
   for (const tag of ["finalized", "safe"]) if (!pos.has(tags[tag])) fail("reorg_below_finalized", `${tag} block ${tags[tag]} is not an ancestor of latest ${tags.latest}`);
   if (pos.get(tags.safe) < pos.get(tags.finalized)) fail("broken_chain", "safe is older than finalized");
-  return { chain, at: (tag) => chain[pos.get(tags[tag])], onCanonical: (hash) => pos.has(hash), depthOf: (hash) => chain.length - 1 - pos.get(hash) };
+  return { chain, at: (tag) => { if (!["latest", "safe", "finalized"].includes(tag)) fail("unknown_block", `no tag ${tag}`); return chain[pos.get(tags[tag])]; }, onCanonical: (hash) => pos.has(hash), depthOf: (hash) => chain.length - 1 - pos.get(hash) };
 }
 
 // A new head must keep the previous finalized block in its ancestry.
 export function acceptHead(blocks, prevTags, nextTags) {
   const next = finalityView(blocks, nextTags);
   if (!next.onCanonical(prevTags.finalized)) fail("reorg_below_finalized", `new head ${nextTags.latest} drops finalized ${prevTags.finalized}`);
-  const prevFin = blocks.find((b) => b.hash === prevTags.finalized), nextFin = blocks.find((b) => b.hash === nextTags.finalized);
+  const byHash = index(blocks), prevFin = byHash.get(prevTags.finalized), nextFin = byHash.get(nextTags.finalized);
   if (nextFin.number < prevFin.number) fail("reorg_below_finalized", "finalized moved backwards");
   return next;
 }
 
 // Observations [{ block, ...value }] are usable at `tag` only if their block is
-// on the canonical chain at or below that tag; a reorged observation is stale.
+// on the canonical chain at or below that tag. A reorged observation is stale;
+// one above the tag is pending. Every observation is in exactly one list.
 export function observationsAt(blocks, tags, tag, observations) {
   const v = finalityView(blocks, tags);
   const limit = v.at(tag).number;
-  const ok = [], stale = [];
+  const byHash = index(blocks);
+  const ok = [], stale = [], pending = [];
   for (const o of observations) {
     if (!v.onCanonical(o.block)) stale.push({ ...o, code: "stale_branch" });
-    else if (blocks.find((b) => b.hash === o.block).number <= limit) ok.push(o);
+    else (byHash.get(o.block).number <= limit ? ok : pending).push(o);
   }
-  return { ok, stale, height: limit };
+  return { ok, stale, pending, height: limit };
 }
 
 /* ------------------------------------------------------------ 5. cross-chain */
@@ -279,6 +317,8 @@ export function bridgeReplay({ ds, dd }, messages) {
   let escrow = 0n, supply = 0n, dust = 0n;
   for (const [i, m] of messages.entries()) {
     const where = `messages[${i}] (${m.type} ${m.id})`;
+    // 7 and "7" are different keys, and a missing id is one key for all of them.
+    if (typeof m.id !== "string" || !m.id) fail("invalid_event", `${where}: the id must be a non-empty string`);
     if (m.type === "lock") {
       if (locks.has(m.id)) fail("duplicate_message", where);
       const amt = parseRaw(m.amount, where);
@@ -294,6 +334,8 @@ export function bridgeReplay({ ds, dd }, messages) {
     } else if (m.type === "burn") {
       if (burns.has(m.id)) fail("duplicate_message", where);
       const amt = parseRaw(m.amount, where);
+      if (amt === 0n) fail("invalid_event", `${where}: burns zero`);
+      rescaleRaw(amt, dd, ds, "exact"); // a burn the source chain cannot pay out exactly is refused here, not at release
       if (amt > supply) fail("insufficient_balance", `${where}: burns more than the minted supply`);
       burns.set(m.id, { amt, released: false });
       supply -= amt;
@@ -343,15 +385,15 @@ export function crossChainSupply({ canonicalSupply, escrow, bridged }) {
 
 function ratioOf(t, id) {
   if (!t.ratio) return { num: 1n, den: 1n };
-  const num = BigInt(t.ratio.num), den = BigInt(t.ratio.den);
-  if (num <= 0n || den <= 0n) fail("invalid_amount", `ratio of ${id} must be positive`);
+  const num = parseRaw(t.ratio.num, `ratio.num of ${id}`), den = parseRaw(t.ratio.den, `ratio.den of ${id}`);
+  if (num === 0n || den === 0n) fail("invalid_amount", `ratio of ${id} must be positive`);
   return { num, den };
 }
 
 // Resolve a claim token down to its base token: [{ base, num, den }] (a single
 // path; multi-asset LP tokens are out of scope and refused).
 export function lookThrough(tokens, id, seen = []) {
-  const t = tokens[id];
+  const t = own(tokens, id);
   if (!t) fail("unknown_token", id);
   if (seen.includes(id)) fail("cycle_detected", [...seen, id].join(" -> "));
   if (t.kind === "base") return { base: id, num: 1n, den: 1n, path: [...seen, id] };
@@ -367,7 +409,7 @@ export function lookThrough(tokens, id, seen = []) {
 function backingSet(tokens, issuers) {
   const set = new Set();
   for (const [claim, acct] of Object.entries(issuers)) {
-    const t = tokens[claim];
+    const t = own(tokens, claim);
     if (!t) fail("unknown_token", claim);
     if (!t.of) fail("unknown_claim", `${claim} has no underlying`);
     set.add(`${acct}\u0000${t.of}`);
@@ -377,8 +419,9 @@ function backingSet(tokens, issuers) {
 
 // Checker A (look-through): convert every non-backing holding to its base
 // token (floor per holding) and sum. naive also adds the backing.
-export function aggregateExposure(tokens, holdings, { issuers = {} } = {}) {
-  const naive = {}, netted = {}, overlaps = [];
+export function aggregateExposure(tokens, holdings, { issuers = {}, ...rest } = {}) {
+  onlyOptions(rest);
+  const naive = map(), netted = map(), overlaps = [];
   const add = (m, k, v) => { m[k] = (m[k] ?? 0n) + v; };
   const backing = backingSet(tokens, issuers);
   let roundedHoldings = 0;
@@ -401,9 +444,9 @@ export function aggregateExposure(tokens, holdings, { issuers = {} } = {}) {
 // (up to one base unit per rounded holding); census < netted means some claim
 // is not backed (unbacked or under-collateralised).
 export function baseCensus(tokens, holdings) {
-  const out = {};
+  const out = map();
   for (const h of holdings) {
-    const t = tokens[h.token];
+    const t = own(tokens, h.token);
     if (!t) fail("unknown_token", h.token);
     if (t.kind !== "base") continue;
     out[h.token] = (out[h.token] ?? 0n) + parseRaw(h.raw);
@@ -426,7 +469,7 @@ export function contract() {
       rescale: `named mode only: ${SCALE_MODES.join(", ")}; dust = what was dropped, in source units`,
       pool_rate: "underlying base units per share as a RAY (1e27) fixed point, rounded down",
       pool_rounding: "always in the pool's favour: shares minted, payouts and the rate round down; dust >= 0",
-      finality: "canonical chain = ancestry of latest; finalized must stay in the ancestry of every accepted head",
+      finality: "canonical chain = ancestry of latest; finalized must stay in the ancestry of every accepted head; an observation is ok, pending (above the tag) or stale (off the chain)",
       bridge: "lock/mint/burn/release; escrow = minted supply (source units) + pending locks + pending releases + dust",
       exposure: "claims look through to one base token; issuer backing is netted; census of base tokens must equal netted look-through when every claim is backed",
     },

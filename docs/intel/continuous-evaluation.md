@@ -55,7 +55,7 @@ CLI: `node tools/intel/eval/longitudinal-cli.mjs compare <baseline> <candidate> 
    - `changed` lists tasks with the same id but a new digest, split or skill;
    - `common` counts the tasks left.
    Only common tasks are compared. A pure version bump with identical tasks is not a change.
-2. **Paired comparison.** Each common task's outcome is compared before and after. A task counts as fixed (fail → pass) or broken (pass → fail). Error and skipped outcomes are excluded from the pairs, and a warning is raised when more than 10% are excluded. Each run's pass rate has a Wilson 95% interval. The verdict uses an exact two-sided sign test on fixed versus broken, at `alpha` 0.05, with at least 30 pairs.
+2. **Paired comparison.** Each common task's outcome is compared before and after. A task counts as fixed (fail → pass) or broken (pass → fail). Error and skipped outcomes are excluded from the pairs, and a warning (`exclusions_high`) is raised when more than 10% are excluded. Another (`heldout_tasks_dropped`) is raised when more than 10% of the baseline's held-out tasks were removed from the cohort or changed: taking out the tasks that broke would otherwise turn a regression into an improvement. A lost pass is a task the baseline passed that can no longer be compared: it errored, was skipped, or was removed or reworded. An improvement must still hold when every lost pass is counted as broken; if it does not, the verdict is not `improved` and `passes_lost` is raised, and a pass that turned into an error or a skip counts as broken when looking for a regression. Promotion refuses a report with `exclusions_high` or `heldout_tasks_dropped`. Each run's pass rate has a Wilson 95% interval. The verdict uses an exact two-sided sign test on fixed versus broken, at `alpha` 0.05, with at least 30 pairs.
 3. **Held-out only.** The verdict comes from the held-out split. A gain on training tasks is reported but never shown as improvement, since those tasks may have been seen.
 4. **Kind.** If the subject version differs, the comparison is `improvement` (`improved`, `regressed` or `no_significant_change`). If the version is the same, it is `drift` (`drift_detected` or `stable`): a change then means non-determinism or an environment change, not progress.
 5. **Naive rates.** Each run's pass rate uses its scored tasks. The comparison is marked comparable only when the cohorts are equivalent and both runs scored the same task IDs. A skipped or errored task can change the scored group even when the nominal cohort and the number scored are identical. The displayed difference is rounded once from the underlying pass counts.
@@ -128,9 +128,9 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 | Kind | Derived from | Evidence cited |
 |---|---|---|
-| `regressed_skill` | the latest INT-067 report per subject: the per-skill held-out verdict `regressed` (exploratory, as INT-067 marks it) | report digest, path, fixed and broken counts, broken tasks, p |
-| `failing_skill` | the same report: the Wilson **upper** bound of the held-out pass rate is below `target` (0.8), with at least `min_n` (20) pairs | report digest, path, k, n, interval |
-| `unmeasured_skill` | a registered skill with fewer than `min_n` held-out pairs in that report | an absence: report digest, path, pairs found |
+| `regressed_skill` | the latest INT-067 improvement report per subject, and the latest re-run of that same version: the per-skill held-out verdict `regressed`, or a re-run that lost significantly more than it gained (exploratory, as INT-067 marks it) | report digest, path, fixed and broken counts, broken tasks, p |
+| `failing_skill` | the newest of those reports: the Wilson **upper** bound of the candidate's pass rate over all its held-out tasks is below `target` (0.8), with at least `min_n` (20) scored tasks | report digest, path, k, n, interval |
+| `unmeasured_skill` | a registered skill with fewer than `min_n` scored held-out tasks in that report, or with more than 10% of its tasks left out as errors or skipped | an absence: report digest, path, pairs found, tasks left out |
 | `missing_evidence` | a registered skill with no **admitted** knowledge item. Candidates awaiting admission are counted but do not count as evidence | an absence: knowledge-set digest, admitted found 0, awaiting found |
 | `stale_knowledge` | an admitted item that was never verified, is older than `max_age_days` (90), has a newer source revision, or has a source that resolves `pending` or `unknown` | item id, verified time, revision, source status, current revision |
 
@@ -138,6 +138,11 @@ CLI: `node tools/intel/eval/gaps-cli.mjs discover <input.json>`. The command lin
 
 **No fabricated evidence.**
 - A gap cites only input objects, copies their values, and states an absence as the query that found nothing.
+- Only qualifying reports are read. A synthetic or mock report is listed as a `report_not_qualifying` warning, so a later one cannot hide a measured regression. Both runs must be `measured`; the label on the report alone is not enough.
+- A report made with weaker settings than the default method (a smaller `alpha`, more pairs required or a larger share of exclusions allowed) is listed as `report_method_weaker`, and its verdict is not read.
+- The latest improvement report and the latest re-run of the same version are read separately, so a stable re-run cannot hide the regression before it. A re-run that got significantly worse is a regression, until a later version has been measured.
+- A report from before these totals existed is listed as `report_outdated`. Compare its runs again to replace it. Mastery refuses it with the same code.
+- Rates use all held-out tasks of the candidate (`heldout_totals`), including those added since the baseline.
 - `checkCitations` verifies one citation per gap against the input objects and the criteria recorded in the discovery result. For report evidence it checks the skill, subject and copied values. For absences it checks both the counts and the declared minimum. For knowledge evidence it rechecks the staleness reasons, using the same resolver when discovery used source resolution.
 - A sample too small or too uncertain to show failure produces no `failing_skill` gap. It produces `unmeasured_skill` instead, or nothing.
 
@@ -217,6 +222,8 @@ CLI: `node tools/intel/eval/curriculum-cli.mjs plan <input.json>`, where the inp
 
 ### Progression
 
+- **All held-out tasks count,** including those added since the baseline.
+- **Errors count.** A task the learner errored on or skipped counts as not passed. Left out, 20 passes and 80 errors would read as 20 of 20.
 - **Mastery.** The planner recomputes mastery from the counts using its configured `mastery_target` and `min_n`. A skill is `mastered` when its held-out Wilson **lower** bound is at least the target (default 0.8) and it has the minimum number of tasks (default 20). With enough tasks and a lower bound below the target, it is `failed`. Otherwise it is `unmeasured`.
 - **Gate.** A skill opens only when every prerequisite, transitively, is mastered. Otherwise it is `blocked`, with `prerequisite_failed` or `prerequisite_unmeasured` for each unmastered prerequisite, and it gets **no tasks**. A skill already mastered on held-out stays `mastered` even if a prerequisite later fails, because its mastery is measured.
 - **Difficulty.**
@@ -254,3 +261,37 @@ The suite makes 75 checks on synthetic data: five skills, a 120-task held-out re
 - **The contract drift check and the CLI.**
 
 I ran the suite against 20 hand-made mutants; every one was caught.
+
+## The whole cycle, checked (`intel.improvement-cycle.v1`)
+
+The sections above are separate tools. `checkCycle()` in `tools/intel/eval/cycle.mjs` checks that the pieces somebody presents belong together and support the claim "this correction closed that gap". It stops at the first stage that does not hold.
+
+| Stage | Must hold |
+|---|---|
+| gap | The gap is in an INT-068 result that is derived again here, its citation is true, and the report behind it came from measured runs |
+| evaluation | The version with the gap was measured **again after discovery**. No held-out task of that skill was removed or changed |
+| correction | An INT-063 receipt passed in the real sandbox, for the patch the new version was built from. The patch author did not verify it, write its checks or evaluate the result |
+| measurement | The comparison is recomputed from the runs. The skill improved; the held-out set and every other skill did not regress (`heldout_regressed`, `other_skill_regressed`). No large share of held-out tasks may be missing (`heldout_incomplete`), and every skill that was measured at discovery is measured again (`other_skill_unmeasured`) |
+| closure | The INT-068 criterion no longer reports the skill |
+| promotion | INT-064 `assess()` and `promote()` are run on the evidence |
+
+**Why a new baseline.** The run that revealed the gap was picked because it was bad. Compared with it, the next run looks better by chance alone. The cycle therefore refuses that run as its baseline (`baseline_is_discovery_run`).
+
+**Outcomes:** `refused`, `gap_open` (better, but the criterion still holds), `gap_closed`, `promotion_eligible`. The qualification contract on `main` is provisional, so nothing can reach `promotion_eligible` today.
+
+**The record** cites each piece by digest. Its `admission` is always `candidate`: it admits no knowledge and changes no level. Admission stays with INT-023, and submission of the patch with INT-065.
+
+**Host functions.**
+- `revoked(digest)` is asked for each piece. Anything but `false` stops the cycle (Session 09 owns the revocation list).
+- `resolveBuild(subject)` says which patch and version a build came from. The module cannot check that answer.
+
+**Limits.**
+- Only `regressed_skill` and `failing_skill` gaps can be closed by measurement. Missing or stale knowledge needs an admission.
+- A correction is a patch. Replacing a model revision is not covered.
+- The measured skill was chosen before the new runs. The "no other skill regressed" check is not corrected for multiple comparisons, so it can refuse a good correction by chance.
+
+```bash
+node test/intel-improvement-cycle.mjs
+```
+
+60 checks on synthetic runs. Removing any one of 32 guards fails a check, except two that only repeat another guard. The correction in the suite is a real patch to a throwaway repository, verified in the sandbox where user namespaces work. No model or specialist was measured.

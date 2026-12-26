@@ -83,7 +83,7 @@ try {
     const runs = await fire(env, "*/30 * * * *");
     const rep = await backfillReport(env, "hist");
     check(`${label} → no provider call (forward or backfill), one skipped ingest run, backfill untouched`,
-      calls.length === 0 && runs.length === 1 && runs[0].job === "ingest" && runs[0].outcome === "skipped" && rep.partitions[0].pages_done === 0,
+      calls.length === 0 && runs.length === 2 && runs.some((r) => r.job === "build-snapshot" && r.outcome === "skipped") && runs.some((r) => r.job === "ingest" && r.outcome === "skipped") && rep.partitions[0].pages_done === 0,
       { calls, runs, backfill: rep.partitions });
   }
 
@@ -116,7 +116,7 @@ try {
     const runs = await fire(env, "*/30 * * * *");
     const rep = await backfillReport(env, "hist");
     check("source absent from INGEST_SOURCES → no forward or backfill call, one skipped ingest run",
-      calls.length === 0 && runs.length === 1 && runs[0].outcome === "skipped", { calls, runs });
+      calls.length === 0 && runs.length === 2 && runs.some((r) => r.job === "build-snapshot" && r.outcome === "skipped") && runs.some((r) => r.job === "ingest" && r.outcome === "skipped"), { calls, runs });
     const tick = await runBackfillTick(env, { adapters: { fixture: { costPerPage: 1 } }, now: T, configuredSources: ["other"] });
     check("…the backfill tick reports the plan skipped: source_not_configured",
       tick.outcome === "skipped" && tick.reason === "source_not_configured" && tick.plans[0].skipped === "source_not_configured" && calls.length === 0, tick);
