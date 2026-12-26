@@ -458,6 +458,41 @@ check("AC3 a missing acceptance receipt or a citation outside the frozen revisio
   previewModel(REV, layout, { commentary: commentary(REV, { accepted_receipt: "" }) }).commentary_omitted === "incomplete"
   && previewModel(REV, layout, { commentary: commentary(REV, { evidence_ids: ["ev_outside"] }) }).commentary_omitted === "evidence_unavailable"
   && !previewModel(REV, layout, { audience: "recipient", commentary: commentary(REV) }).commentary);
+const tagOf = (html) => /<p class="tag">(AI-generated text[^<]*)<\/p>/.exec(html)?.[1] ?? "";
+check("AC3 the print, CSV and JSON all say the explanation is AI text, and the owner's own notes are not marked so",
+  /^AI-generated text, not written by the author of this report$/.test(tagOf(OUT.pdf)) && J.commentary.origin === "ai_generated"
+  && C.filter((r) => /(^|;)origin=ai_generated(;|$)/.test(r.reason || "")).map((r) => r.record_type).join() === "commentary"
+  && J.notes.length > 0 && J.notes.every((n) => n.kind === "commentary" && !("origin" in n)) && OUT.pdf.split("AI-generated").length === 2, { tag: tagOf(OUT.pdf), json: J.commentary });
+{
+  const claimed = previewModel(REV, layout, { commentary: commentary(REV, { origin: "author" }) });
+  const { origin, ...before } = owner.commentary;
+  const old = outputs({ ...owner, commentary: before });
+  check("AC3 a stated origin cannot hide AI text, and a preview saved without the field still exports with the label",
+    claimed.commentary.origin === "ai_generated" && origin === "ai_generated" && JSON.parse(old.json).commentary.origin === "ai_generated" && old.csv === OUT.csv && old.pdf === OUT.pdf && verifyExport(old.json).ok, null);
+}
+{
+  const bad = ["0x" + "11".repeat(20), "0X" + "Ab".repeat(20), "4".repeat(44)].map((address) => {
+    const m = previewModel(REV, layout, { commentary: commentary(REV, { text: `Wallet ${address}, is below its threshold.` }) });
+    return { address, m, out: outputs(m) };
+  });
+  const said = "left out because it contains what looks like a wallet address";
+  check("AC3 an explanation that contains a wallet address is refused, no file holds it, and every file says why",
+    bad.every(({ address, m, out }) => m.status === "ready" && m.commentary === null && m.commentary_omitted === "wallet_address"
+      && Object.values(out).every((t) => !t.includes(address)) && out.pdf.includes(said) && JSON.parse(out.json).commentary_omitted === "wallet_address"
+      && parseCSV(out.csv).some((r) => r.id === "commentary_omitted" && r.reason === "wallet_address" && r.detail.includes(said))), bad.map((b) => b.m.commentary_omitted));
+  check("AC3 refusing it changes no figure and no digest", bad.every(({ m }) => computedFacts(m) === computedFacts(owner) && m.revision_digest === owner.revision_digest));
+  check("AC3 the reason is not given for an explanation that was only turned off", !Object.values(outputs(previewModel(REV, layout, { commentary: commentary(REV), include_commentary: false }))).some((t) => t.includes("left out because") || t.includes("commentary_omitted")));
+}
+{
+  const table = (html, title) => new RegExp(`<h2>${title}</h2>[\\s\\S]*?</section>`).exec(html)[0];
+  const plain = (over) => { const r = buildRevision({ ...input, ...over }).revision; return toPrintHTML(previewModel(r, defaultLayout(r.sections), {})); };
+  const noStress = plain({ scenarios: [] });
+  const noLoans = plain({ positions: input.positions.filter((p) => p.kind !== "collateral" && p.kind !== "debt") });
+  check("a report with loans but no stress scenarios says so, and keeps its loans",
+    table(noStress, "Scenario comparison").includes("This report has no stress scenarios") && !noStress.includes("No lending positions") && /Cold storage/.test(table(noStress, "Loans")), table(noStress, "Scenario comparison"));
+  check("a report with stress scenarios but no loans still says that there are no lending positions",
+    input.scenarios.length > 0 && ["Loans", "Scenario comparison"].every((t) => table(noLoans, t).includes("No lending positions")), table(noLoans, "Loans"));
+}
 check("AC3 opening and printing call no charge hook (preview and export have no billing path)", (() => { let charged = 0; const m = previewModel(REV, layout, { commentary: commentary(REV), charge: () => charged++ }); toPrintHTML(m); toJSON(m); return charged === 0; })());
 check("AC4 new membership → visibly distinct revision (printed digest and membership version differ)",
   (() => { const p3 = toPrintHTML(previewModel(REV3, defaultLayout(REV3.sections), {})); return p3.includes(REV3.digest) && !p3.includes(REV.digest) && p3.includes(`Membership version</th><td>${book.version + 1}`); })());

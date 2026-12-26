@@ -25,3 +25,8 @@ PDF, CSV and JSON now reconcile line by line:
   holding, has negative debt or an impossible threshold or shock, or tests a
   wallet it does not hold. An exchange rate of zero is refused too.
 - In a period comparison, a larger loan no longer counts as growth.
+
+An accepted explanation is now marked as AI-generated text in the preview, PDF,
+CSV and JSON, apart from the author's own notes. An explanation that contains a
+wallet address is left out, and the report says why. A report with loans but no
+stress scenarios says so instead of "No lending positions".

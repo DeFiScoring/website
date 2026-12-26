@@ -475,7 +475,7 @@ function renderWalletSummary() {
     state.includeCommentary = checked && !!state.accepted;
     projectPreview(false);
     ($("#pr-prior-ai") || $("#pr-preview-btn"))?.focus();
-    say(checked ? (state.model?.commentary ? "Prior authorized commentary included." : "Prior commentary is unavailable.") : "Prior commentary removed. Portfolio figures stay the same.");
+    say(checked ? (state.model?.commentary ? "Prior authorized commentary included." : state.model?.commentary_refusal || "Prior commentary is unavailable.") : "Prior commentary removed. Portfolio figures stay the same.");
   };
 }
 
@@ -503,7 +503,7 @@ async function doExport(fmt) {
   if (state.model?.commentary) {
     if (!await refreshCommentary(state.model)) return;
     projectPreview(false);
-    if (!state.model.commentary) commentaryNotice = " Prior commentary authorization could not be confirmed, so it was omitted.";
+    if (!state.model.commentary) commentaryNotice = " " + (state.model.commentary_refusal || "Prior commentary authorization could not be confirmed, so it was omitted.");
   }
   const m = withCurrentNewsRights(state.model);
   if (m !== state.model && JSON.stringify(m.attachments) !== JSON.stringify(state.model.attachments)) {

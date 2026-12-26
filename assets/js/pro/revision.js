@@ -335,10 +335,13 @@ export function buildRevision(input) {
 /** A conversion rate must be a positive decimal: zero would print every figure as 0.00. */
 export const usableRate = (rate) => isDecimal(rate) && dec.cmp(rate, "0") > 0;
 
+/** Whether text holds an EVM address or a run of characters shaped like a base58 one. */
+export const holdsAddress = (text) => /0x[0-9a-f]{40}|\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/i.test(text);
+
 /** A report alias is a short label, never a pasted wallet address or identity. */
 export function scopedLabel(value, fallback) {
   return typeof value === "string" && /^[\p{L}\p{N}][\p{L}\p{N} _.'’-]{0,63}$/u.test(value)
-    && !/0x[0-9a-f]{40}|\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/i.test(value) ? value : fallback;
+    && !holdsAddress(value) ? value : fallback;
 }
 
 function walletScopeOf(rows, positions) {

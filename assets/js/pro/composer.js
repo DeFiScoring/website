@@ -15,7 +15,7 @@
 //   MANDATORY_DISCLOSURES
 // ----------------------------------------------------------------------------
 
-import { lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
+import { holdsAddress, lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
 import { dec, fixed, fixedHealth } from "./canon.js";
 
 export const PREVIEW_SCHEMA = "report-preview/1";
@@ -277,6 +277,7 @@ export function previewModel(revision, layout, opts = {}) {
     sections, positions, subtotals, scenarios,
     exclusions: revision.exclusions.map((x) => { const a = positions.find((p) => p.id === x.position_id)?.account; return a ? { ...x, account: a } : x; }),
     account_subtotals, sources: revision.sources || null, flows, commentary, commentary_omitted,
+    ...(COMMENTARY_REFUSAL[commentary_omitted] ? { commentary_refusal: COMMENTARY_REFUSAL[commentary_omitted] } : {}),
     ...(wallet_scope ? { wallet_scope, consolidated_exposure: {
       holdings: total(revision.positions.filter((p) => p.kind !== "debt")),
       debt: total(revision.positions.filter((p) => p.kind === "debt")),
@@ -319,6 +320,9 @@ function redactFlowAmounts(flows, redactions) {
   redactions.push(...flows.economic.map((e) => `${e.id}.amounts`), ...flows.costs.map((c) => `${c.ref}.amount`));
 }
 
+/** Shown in every output when an explanation is refused for what it says. The other reasons are not about its text. */
+const COMMENTARY_REFUSAL = Object.freeze({ wallet_address: "The AI explanation was left out because it contains what looks like a wallet address. The figures are unchanged." });
+
 function acceptedCommentary(c, revision, { audience, enabled, stale }) {
   const omit = (reason) => ({ commentary: null, reason });
   if (!c) return omit(null);
@@ -329,7 +333,10 @@ function acceptedCommentary(c, revision, { audience, enabled, stale }) {
       || typeof c.accepted_receipt !== "string" || !c.accepted_receipt.trim() || !Array.isArray(c.evidence_ids) || !c.evidence_ids.length) return omit("incomplete");
   const allowed = new Set(revision.evidence.filter((e) => e.status === "current" && !stale.includes(e.id)).map((e) => e.id));
   if (!c.evidence_ids.every((id) => allowed.has(id))) return omit("evidence_unavailable");
-  return { reason: null, commentary: { id: String(c.id), text: c.text, method: c.method, evidence_ids: [...new Set(c.evidence_ids)].sort(),
+  // Every wallet in a report is an alias. Text that names an address is left out whole, never edited.
+  if ([c.id, c.text, c.method, c.accepted_receipt].some((s) => holdsAddress(String(s)))) return omit("wallet_address");
+  // The origin is set here, not read: an acceptance made before the field existed is AI text too.
+  return { reason: null, commentary: { id: String(c.id), origin: "ai_generated", text: c.text, method: c.method, evidence_ids: [...new Set(c.evidence_ids)].sort(),
     accepted_receipt: c.accepted_receipt, revision_digest: c.revision_digest } };
 }
 
