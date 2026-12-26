@@ -74,6 +74,9 @@ for (const id of Object.keys(KNOWN_GAPS).filter((k) => k.startsWith("pin:")))
 const pinLines = files.flatMap((f) => TEXT[f].split("\n").filter((l) => /^\s*(-\s*)?uses:\s*[^.\s]/.test(l) && /@[0-9a-f]{40}/.test(l)).map((l) => [f, l.trim()]));
 check("every SHA-pinned `uses:` line names its version in a comment", pinLines.every(([, l]) => /@[0-9a-f]{40}\s+#\s*v?\d/.test(l)), pinLines.filter(([, l]) => !/#\s*v?\d/.test(l)));
 
+const checkouts = files.flatMap((f) => jobsOf(f).flatMap(([j, x]) => (x.steps || []).filter((st) => /actions\/checkout@/.test(st.uses || "")).map((st) => ({ at: `${f}/${j}`, drops: st.with?.["persist-credentials"] === false }))));
+check("every checkout in every workflow drops its credentials (#1726)", checkouts.length > 20 && checkouts.every((c) => c.drops), checkouts.filter((c) => !c.drops).map((c) => c.at));
+
 // ---------------------------------------------------------------- 2. triggers, permissions
 const triggers = (f) => { const on = W[f].on; return typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on || {}); };
 check("no workflow runs on pull_request_target (no secrets for untrusted code)",

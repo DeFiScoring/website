@@ -288,6 +288,14 @@ const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-
     classifyRecord({ ...tst, source_path: "test/" + ["gh", "p_"].join("") + "A1b2C3d4".repeat(5) }, { allow: CI_ALLOW }).disposition === "quarantine" &&
     classifyRecord({ ...tst, reason: "Zx9+Kq2/Lm7_Tr4-Wd8=Pb3Vn6Hy1Jc5Fg0" }, { allow: CI_ALLOW }).disposition === "quarantine");
 
+  // A V8 version has four numbers, like an address. As "customer data" it refused the whole batch.
+  const ran = { record_type: "execution", schema_version: 1, record_id: "exe_1", node_version: "22.24.0", v8_version: "12.4.254.21-node.57" }, address = [8, 8, 8, 8].join(".");
+  check("classification: a V8 version is not a customer's address, and only that field is waived",
+    classifyRecord(ran).disposition === "refuse" && classifyRecord(ran, { allow: CI_ALLOW }).disposition === "accept" &&
+    classifyRecord({ ...ran, node_version: address }, { allow: CI_ALLOW }).disposition === "refuse" && classifyRecord({ ...tst, reason: `from ${address}` }, { allow: CI_ALLOW }).disposition === "refuse");
+  check("classification: a credential in the version field is still caught",
+    classifyRecord({ ...ran, v8_version: ["gh", "p_"].join("") + "A1b2C3d4".repeat(5) }, { allow: CI_ALLOW }).disposition === "quarantine");
+
   // An artifact larger than one batch.
   const many = (n) => buildRecords({
     results: [{ name: "test/a.mjs", code: 0, signal: null, status: "passed", passed: n, total: n, ms: 5, startedAt: T0, timedOut: false, firstFailure: null,
@@ -330,6 +338,10 @@ const CI = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/ci-
 // ── NT-T01-a: fork PR artifact claiming main ────────────────────────────────
 {
   const { r } = await collect({ runO: { event: "pull_request", head_branch: "feature", head_repository: { full_name: "forker/example-repo" }, pull_requests: [{ number: 5 }] } });
+  const cov = ".github/workflows/intel-coverage.yml";
+  check("coverage records (INT-009): trusted from a push to main, untrusted from a pull request",
+    (await collect({ runO: { path: cov } })).r.envelope?.trust === "trusted" &&
+    (await collect({ runO: { path: cov, event: "pull_request", head_branch: "feature", pull_requests: [{ number: 5 }] } })).r.envelope?.trust === "untrusted");
   check("NT-T01-a: a fork pull_request artifact is accepted only as untrusted", r.state === "accepted" && r.envelope?.trust === "untrusted", r.envelope?.trust);
   check("NT-T01-a: provenance is the API's (pull_request, feature, fork), not the embedded main claim",
     r.envelope?.provenance.event === "pull_request" && r.envelope?.provenance.head_branch === "feature" && r.envelope?.provenance.head_repo === "forker/example-repo");
@@ -513,7 +525,7 @@ await archive([{ name: "x", data: "1" }], "a zip64 marker", "unsupported-zip", {
   check("envelope: a traversal entry name refused", bad((e) => { e.entries[0].name = "../x"; }).some((p) => /entry name/.test(p)));
   check("envelope: a bad digest refused", bad((e) => { e.artifact.digest = "sha256:xyz"; }).some((p) => /digest/.test(p)));
   check("envelope: a bad trust label refused", bad((e) => { e.trust = "maybe"; }).some((p) => /trust/.test(p)));
-  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.2.0");
+  check("envelope: carries the contract version", env.schema_version === SCHEMA_VERSION && SCHEMA_VERSION === "intel.collector-upload/1.3.0");
 }
 
 // ── boundaries ──────────────────────────────────────────────────────────────
