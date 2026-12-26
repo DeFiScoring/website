@@ -442,8 +442,20 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   const down = await failing("email", 503);
   check("asking again: 502 with the reason", down.status === 502 && down.json.error === "code_not_sent" && down.json.reason === "not_sent" && only(down, ["success", "error", "code_sent", "reason"]), down.json);
   check("a new code that did not arrive leaves none valid, not even the one before", (await me.enter(ids.email, valid)).status === 410);
-  const thrown = await failing("email", "throw");
-  check("email: no answer from the mail service is the same", thrown.status === 502 && thrown.json.reason === "not_sent", thrown.json);
+  // Taken by the provider, and then no answer: the message is on its way.
+  for (const [kind, to] of [["email", "slow@example.test"], ["telegram", "434343"]]) {
+    ahead += 11 * MIN;
+    for (const [what, error] of [["answers too late", () => new DOMException("The operation was aborted due to timeout", "TimeoutError")], ["loses the connection", () => new TypeError("network connection lost")]]) {
+      mode[kind] = (message) => { outbox.push(message); throw error(); };
+      const r = await me.add(kind, to), id = r.json.id;
+      check(`${kind}: when the provider ${what} the code counts as sent, and works`, r.json.code_sent === true && r.json.code_expires_at > 0 && (await me.enter(id, codeIn(last()))).status === 200, r.json);
+      await me.remove(id);
+    }
+    const third = await me.add(kind, to), n = outbox.length;
+    check(`${kind}: and it is counted, so a fourth message does not go there`, third.json.code_sent === true && (await me.again(third.json.id)).status === 429 && outbox.length === n, third.json);
+    reset();
+    await me.remove(third.json.id);
+  }
 
   mode.telegram = 400;
   const chat = await me.add("telegram", "424242");
@@ -472,6 +484,10 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("webhook: an endpoint that cannot be reached", gone.json.reason === "webhook_unreachable" && !("endpoint_status" in gone.json), gone.json);
   const slow = await failing("webhook", () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); });
   check("webhook: an endpoint that does not answer in time", slow.json.reason === "webhook_timeout", slow.json);
+  // The URL can be a stranger's, and it may have got those two events.
+  const counting = [await failing("webhook", 500), await failing("webhook", "throw"), await failing("webhook", 500)].map((r) => r.status);
+  check("webhook: an event without an answer is counted, one that was refused is not", counting.join() === "502,502,429", counting);
+  ahead += 11 * MIN;
   const seconds = [...(PAGE + API).matchAll(/within (\d+) seconds/g)].map((m) => Number(m[1]));
   check("webhook: the page and api.md name the time it has", seconds.length === 3 && seconds.every((s) => s * 1000 === TIMEOUT_MS), seconds);
 
@@ -508,6 +524,27 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   end = justBefore(env, /SET verification_token/, refuse);
   const unstored = await me.add("email", "lost@example.test");
   check("a code that could not be stored is not sent", end() && unstored.json.code_sent === false && unstored.json.reason === "not_sent" && outbox.length === n && counted(env) === used + 2, unstored.json);
+}
+
+{
+  // The database fails while a code that did not arrive is taken back.
+  const env = makeEnv(), me = await person(env), refuse = () => { throw new Error("D1_ERROR: synthetic"); };
+  mode.email = 503;
+  let end = justBefore(env, /SELECT id, user_id, kind, destination, secret/, refuse);
+  const added = await me.add("email", MAIL);
+  check("a code that did not arrive and cannot be taken back is still answered as not sent", end() && added.status === 200 && added.json.code_sent === false && added.json.reason === "not_sent", added.json);
+  end = justBefore(env, /SET count = count - 1/, refuse);
+  const again = await me.again(added.json.id);
+  check("and so is one that cannot be uncounted", end() && again.status === 502 && again.json.error === "code_not_sent", again.json);
+  reset();
+
+  // Half of the ten minutes later the wait is half as long.
+  for (let i = 0; i < 2; i++) await me.again(added.json.id);
+  ahead += 5 * MIN;
+  const wait = (await me.again(added.json.id)).json.retry_after_s;
+  check("the wait that is named is what is left of the ten minutes", wait > 200 && wait <= 300, wait);
+  ahead += 26 * MIN;
+  check("a code whose time is over is not listed as one that can be entered", (await me.channel(added.json.id)).code_expires_at === null && stored(env, added.json.id).verification_token !== null);
 }
 
 /* ============================================================

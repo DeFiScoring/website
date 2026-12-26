@@ -762,6 +762,8 @@ and the same signature as an alert, so an endpoint that refuses unsigned
 requests needs the signing secret first. If it answers with an error, or not
 within 5 seconds, the code is withdrawn: correct the endpoint and send a new
 one. We send at most 3 codes to one URL, and 10 for one account, in 10 minutes.
+A code that your endpoint answered with an error or a redirect is not counted.
+An account can ask for a code at most 30 times in 10 minutes.
 
 **Alerts.** When a rule fires we send one `POST` with a JSON body to your URL:
 

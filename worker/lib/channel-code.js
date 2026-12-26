@@ -25,9 +25,9 @@ import { send as sendWebhook } from "./webhook.js";
 
 const CODE_MS = 30 * 60 * 1000;
 const ATTEMPTS = 5;
-// Codes sent in 10 minutes. A code that was not delivered is not counted, so
-// the tries have a limit of their own: nobody can use a failing endpoint to
-// make us send requests without end.
+// Codes sent in 10 minutes. One that was refused is not counted, so the tries
+// have a limit of their own: nobody can use a failing endpoint to make us send
+// requests without end.
 const PER_DESTINATION = 3;
 const PER_ACCOUNT = 10;
 const TRIES_PER_ACCOUNT = 30;
@@ -98,7 +98,7 @@ export async function takeCodeSlot(env, { user_id, kind, destination }) {
  * `slot` comes from takeCodeSlot. Never throws. Returns
  *   { code_sent: true, code_expires_at } or
  *   { code_sent: false, reason, endpoint_status?, bot? }, and then no code is
- *   open and none was counted.
+ *   open. It is counted only when the endpoint may have received it.
  * Reasons: not_sent, telegram_start_required, webhook_refused (with
  * endpoint_status), webhook_redirect, webhook_timeout, webhook_unreachable, and
  * confirmed or channel_not_found when another request got there first.
@@ -111,7 +111,7 @@ export async function sendCode(env, channel, slot) {
   const failure = refused ? { reason: refused } : await deliver(env, channel, code, until);
   if (!failure) return { code_sent: true, code_expires_at: until };
   if (!refused) await withdraw(env, channel, digest).catch(() => {});
-  await slot.giveBack().catch(() => {});
+  if (!/^webhook_(timeout|unreachable)$/.test(failure.reason)) await slot.giveBack().catch(() => {});
   console.warn("[alerts] channel code not sent:", channel.kind, failure.reason, failure.endpoint_status || "");
   return { code_sent: false, ...failure };
 }
@@ -137,9 +137,11 @@ async function withdraw(env, channel, digest) {
   }
 }
 
-// null when the message was taken, or why it was not.
+// null when the message was taken, or why it was not. Mail and Telegram throw
+// when nobody knows (send() in lib/email.js and lib/telegram.js). The message may
+// well arrive then, so its code stays valid and is counted.
 async function deliver(env, channel, code, until) {
-  const sent = await transports[channel.kind](env, channel, code, until).catch(() => ({ ok: false }));
+  const sent = await transports[channel.kind](env, channel, code, until).catch(() => ({ ok: channel.kind !== "webhook" }));
   if (sent.ok) return null;
   if (channel.kind === "telegram" && (sent.status === 400 || sent.status === 403)) {
     // Telegram's answer until the person has opened the bot and pressed Start.

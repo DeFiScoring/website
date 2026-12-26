@@ -47,7 +47,7 @@ export async function handleEmailStart(request, env) {
   const delivered = await send(env, {
     to: email, subject: "Your DeFi Scoring sign-in code",
     text: "Enter " + code + " in the DeFi Scoring sign-in form within 10 minutes. If you did not request this code, you can ignore this email.",
-  }).catch(() => ({ ok: false }));
+  }).catch((e) => ({ ok: e?.name === "TimeoutError" })); // taken, but not answered in time: the code has to stay valid
   if (!delivered.ok) {
     await db.prepare("DELETE FROM auth_email_challenges WHERE id = ?").bind(id).run();
     return json({ success: false, error: "delivery_unavailable" }, 503);
