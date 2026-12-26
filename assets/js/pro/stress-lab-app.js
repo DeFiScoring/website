@@ -54,6 +54,9 @@ function drawForm() {
 async function run(event) {
   event.preventDefault();
   if (busy) return;
+  // The run is about the open portfolio, so the list must not name another one.
+  const listed = $("#sl-portfolio");
+  if (listed?.value && listed.value !== portfolio) return fail(`Press ${choose.querySelector('[type="submit"]').textContent} first, or choose the open portfolio again.`, "sl-portfolio");
   const built = buildRequest(current(), portfolio, (id) => document.getElementById(id)?.value);
   if (!built.ok) return fail(built.message, built.field);
   fail("");
@@ -107,7 +110,7 @@ async function start() {
     if (r.status === 200 && r.body.portfolios?.length) $("#sl-subject").textContent = "The scenario settings appear once a portfolio is chosen.";
     return;
   }
-  const [held] = await Promise.all([api("GET", `/portfolios/${encodeURIComponent(portfolio)}/lookthrough`), drawChooser()]);
+  const [held, list] = await Promise.all([api("GET", `/portfolios/${encodeURIComponent(portfolio)}/lookthrough`), drawChooser()]);
   if (held.status !== 200) {
     const no = refusal(held, labels);
     if (no.state === "signed-out") {
@@ -118,10 +121,11 @@ async function start() {
     $("#sl-subject").textContent = no.title + ".";
     return show(refusalHtml(no));
   }
+  const name = list.body.portfolios?.find?.((p) => p.portfolio_id === portfolio)?.name || "Your portfolio";
   ({ labels, assets } = holdingsOf(held.body.data));
   const st = held.body.status;
   $("#sl-subject").textContent = st === "empty" ? "This portfolio has no holdings yet." : st === "unavailable" ? "This portfolio cannot be used in a scenario yet."
-    : `Your portfolio, as of ${dateText(held.body.data.run?.as_of || held.body.meta?.as_of)}.`;
+    : `${name}, as of ${dateText(held.body.data.run?.as_of || held.body.meta?.as_of)}.`;
   if (st === "empty") return show(`<p data-state="empty">There is nothing to run a scenario on.</p>`);
   if (st === "unavailable") return show(refusalHtml(refusal({ status: 422, body: { missing: [{ input: "lookthrough_run" }] } })));
   drawForm();

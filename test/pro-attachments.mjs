@@ -7,7 +7,7 @@
 // Run: node test/pro-attachments.mjs
 import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { previewModel, defaultLayout, computedFacts } from "../assets/js/pro/composer.js";
-import { toJSON, toCSV, parseCSV, toPrintHTML, verifyExport } from "../assets/js/pro/export.js";
+import { attachedRowText, toJSON, toCSV, parseCSV, toPrintHTML, verifyExport } from "../assets/js/pro/export.js";
 import { createCaseBook } from "../assets/js/pro/alert-cases.js";
 import { buildDossier, evidenceSection } from "../assets/js/pro/dossier.js";
 import { classSection, comparePeers, CLASS_TEMPLATES } from "../assets/js/pro/asset-sections.js";
@@ -143,6 +143,9 @@ for (const k of Object.keys(CLASS_TEMPLATES)) {
   check("a layout without the appendix leaves the section out and says so", R.model.attachments.length === 0 && R.model.omitted_sections.some((s) => s.id === "appendix"));
   const h = attachmentHandoff({ source: "research", route: "/dashboard/dossiers/", book_id: BOOK, cutoff: CUTOFF, attachments: [prot, inc] });
   check("hand-off is a valid report-handoff/1 for this book only", h.schema === "report-handoff/1" && h.view.book_id === h.input.book_id && Array.isArray(h.input.positions) && h.view.selected.length === 2);
+  const printed = (label, value) => attachedRowText({ label, value, state: "retracted" }).value;
+  check("printed rows: an id stays as stored, a rule and a known code are put in words", printed("Evidence retracted", "ev_10_00") === "ev_10_00" && printed("Contract", "aave_v3_ethereum") === "aave_v3_ethereum" &&
+    printed("Original event", "health_factor_below") === "Health factor below" && printed("Liquidity", "source_outage") === "The source did not answer", [printed("Evidence retracted", "ev_10_00"), printed("Original event", "health_factor_below")]);
   check("toIso reads a date as the start of that UTC day", toIso("2026-12-10") === "2026-12-10T00:00:00Z" && toIso("2026-12-10T01:02:03Z") === "2026-12-10T01:02:03Z");
   const twice = attachmentHandoff({ source: "research", route: "/", book_id: BOOK, cutoff: CUTOFF, attachments: [prot] });
   check("the same section added twice has the same id (a duplicate is refused, not doubled)", twice.input.attachments[0].id === prot.id);

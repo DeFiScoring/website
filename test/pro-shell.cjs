@@ -272,6 +272,10 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("inbox: −20% reaches the threshold (health factor 1.00) and keeps focus on the button", /At the liquidation threshold: health factor 1\.00 /.test(await P.locator("#pi-result").innerText()) && (await P.evaluate(() => document.activeElement?.dataset?.shock)) === "-0.20");
       await P.fill("#pi-custom", "abc"); await P.locator("#pi-custom").dispatchEvent("change");
       ok("inbox: a bad custom change is explained, not applied", (await P.locator("#pi-custom-err").innerText()).length > 0 && /health factor 1\.00 /.test(await P.locator("#pi-result").innerText()));
+      for (const [typed, want] of [["-1", /^Collateral −1%\. Above threshold: health factor 1\.24 /], ["-1%", /^Collateral −1%\. Above threshold: health factor 1\.24 /], ["-0.5", /^Collateral −0\.5%\. /], ["−12 %", /^Collateral −12%\. Above threshold: health factor 1\.10 /]]) {
+        await P.fill("#pi-custom", typed); await P.locator("#pi-custom").dispatchEvent("change");
+        ok(`inbox: a custom change of ${typed} is a percentage, and the result names it`, want.test(await P.locator("#pi-result").innerText()), await P.locator("#pi-result").innerText());
+      }
       await P.locator('#pi-detail [data-shock="-0.15"]').click();
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pi-to-report").click()]);
       await P.waitForSelector("#pr-comp-h", { timeout: 5000 }).catch(() => null);
@@ -301,6 +305,25 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
     {
       const r = await open("/dashboard/workspace/?review=1", 390, 844);
       const P = r.page;
+      {
+        // The two plan tables on a phone: rows of "label: value", and no word is split.
+        await P.locator("#tab-plan").click();
+        const split = await P.evaluate(() => {
+          const out = [];
+          for (const c of document.querySelectorAll("#panel-plan .pr-table th, #panel-plan .pr-table td")) {
+            const t = document.createTreeWalker(c, NodeFilter.SHOW_TEXT).nextNode();
+            if (!t || !c.getClientRects().length || c.closest("thead")) continue;
+            for (const m of t.data.matchAll(/[^\s-]+/g)) {
+              const r = document.createRange();
+              r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length);
+              if (new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1) out.push(m[0]);
+            }
+          }
+          return out;
+        });
+        ok("plan: at 390px no word in the plan tables is split", split.length === 0 && (await P.locator("#panel-plan .pr-table td[data-label]").count()) > 0, split);
+        await P.locator("#tab-scope").click();
+      }
       const sc = await P.locator("#panel-scope").innerText();
       ok("workspace: return restored only after the access check", /interrupted, then completed: restored/.test(sc) && /role removed meanwhile: not restored/.test(sc) && /another workspace: not restored/.test(sc));
       await P.locator('[data-withdraw="ai"]').click();

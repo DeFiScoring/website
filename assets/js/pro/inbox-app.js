@@ -51,6 +51,8 @@ const state = { filter: "all", outage: false, open: null, shock: "-0.15", custom
 const statusClass = (s) => ({ scenario_breach: "bad", breach: "bad", at_threshold: "warn", above_threshold: "good", no_debt: "good" }[s] || "unknown");
 const statusText = (s) => ({ scenario_breach: "Below threshold in this scenario", at_threshold: "At the liquidation threshold", above_threshold: "Above threshold", no_debt: "No debt, so no health factor" }[s] || codeText(s));
 
+const changeText = (shock) => (Number(shock) === 0 ? "unchanged" : (Number(shock) > 0 ? "+" : "") + percentText(shock).replace("-", "−"));
+
 function observations() {
   const obs = clone(INBOX_OBSERVATIONS);
   if (state.outage) obs[0] = { ...obs[0], source_state: "outage", last_observation: { at: "2026-12-10T11:58:00Z", health_factor: "1.25" } };
@@ -103,12 +105,13 @@ function renderDetail() {
     <input id="pi-custom" class="pr-input" inputmode="decimal" value="${esc(state.custom)}" aria-describedby="pi-custom-err">
     <p id="pi-custom-err" class="pr-muted"></p>
   </fieldset>
-  <p class="pr-state pr-state--${statusClass(r.status)}" id="pi-result" role="status">${esc(statusText(r.status))}: ${r.health_factor == null ? "no health factor" : `health factor ${esc(healthText(r.health_factor))}`}${r.buffer != null ? ` · buffer ${esc(moneyText(r.buffer))}` : ""}${r.ltv != null ? ` · loan to value ${esc(percentText(r.ltv))}` : ""}</p>
+  <p class="pr-state pr-state--${statusClass(r.status)}" id="pi-result" role="status">Collateral ${esc(changeText(shock))}. ${esc(statusText(r.status))}: ${r.health_factor == null ? "no health factor" : `health factor ${esc(healthText(r.health_factor))}`}${r.buffer != null ? ` · buffer ${esc(moneyText(r.buffer))}` : ""}${r.ltv != null ? ` · loan to value ${esc(percentText(r.ltv))}` : ""}</p>
   <p class="pr-muted">Assumption: every collateral value changes by the same percentage; the liquidation threshold does not change.</p>
   <button type="button" class="pr-btn pr-btn--primary" id="pi-to-report">Add this comparison to a report</button>`;
   $("#pi-detail").querySelectorAll("[data-shock]").forEach((b) => (b.onclick = () => { state.shock = b.dataset.shock; state.custom = ""; renderDetail(); $(`#pi-detail [data-shock="${state.shock}"]`).focus(); say($("#pi-result").textContent); }));
   $("#pi-custom").onchange = (e) => {
-    const s = parseShock(e.target.value);
+    // Typed without a sign, −1 is one percent, not everything.
+    const s = parseShock(e.target.value.trim().replace(/([^%])$/, "$1%"));
     if (s == null) { $("#pi-custom-err").textContent = "Enter a change between −100% and +100%, for example −12%."; e.target.setAttribute("aria-invalid", "true"); return; }
     state.shock = s; state.custom = e.target.value; renderDetail(); $("#pi-custom").focus(); say($("#pi-result").textContent);
   };

@@ -17,7 +17,7 @@
 // ----------------------------------------------------------------------------
 
 import { isDecimal, canonicalJson, sha256Hex } from "./canon.js";
-import { capital, codeText, dateText, uncapital } from "./readable.js";
+import { capital, codeText, dateText, knownCode, uncapital } from "./readable.js";
 
 export const INTEGRITY_SCHEMA = "export-integrity/1";
 
@@ -269,8 +269,9 @@ export const stateText = (code) => (Object.hasOwn(STATE, code) ? STATE[code] : c
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** The cells of one attached row as the document prints them, in column order. */
 export const attachedRowText = (r) => ({
-  // A value is a figure, a sentence, a time or a stored code.
-  label: r.label, value: r.value == null ? "—" : dateText(/_/.test(r.value) ? codeText(r.value) : r.value), state: stateText(r.state ?? ""),
+  // A value is a figure, a sentence, a time, an id or a stored code. An id stays
+  // as it is stored, so that it can be found in the other files.
+  label: r.label, value: r.value == null ? "—" : dateText(/_/.test(r.value) && (r.label === "Original event" || knownCode(r.value)) ? codeText(r.value) : r.value), state: stateText(r.state ?? ""),
   at: dateText(r.at ?? ""), evidence_id: r.evidence_id ?? "", reason: codeText(r.reason ?? ""),
 });
 

@@ -71,6 +71,13 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
     await page.waitForSelector("#sl-form:not([hidden])");
     c.check(at("the chosen portfolio opens with its settings and stays selected"), await page.locator("#sl-portfolio").inputValue() === PF && /as of/.test(await page.locator("#sl-subject").innerText()) && !/SAMPLE/i.test(await out(page)) && await page.locator("#sl-result-h").innerText() === "Result" && !errors.length, errors);
     c.check(at("the asset is chosen from the holdings and the discount is in percent"), await page.locator("select#sl-p-asset_id").count() === 1 && await page.locator("#sl-p-discount").inputValue() === "5" && /Value, %/.test(await page.locator("#sl-fields").innerText()));
+    c.check(at("the open portfolio is named above its settings"), /^Main <b>book<\/b>, as of /.test(await page.locator("#sl-subject").innerText()), await page.locator("#sl-subject").innerText());
+    // Another one chosen in the list, but not opened: nothing is run for the one that is open.
+    const asked = []; page.on("request", (r) => { if (r.url().endsWith("/scenarios/run")) asked.push(r.url()); });
+    await page.selectOption("#sl-portfolio", BARE);
+    await page.locator('#sl-form button[type="submit"]').click();
+    await page.waitForTimeout(300);
+    c.check(at("another portfolio chosen in the list: no run, and the message says what to do"), !asked.length && await page.locator("#sl-err").innerText() === "Press Change portfolio first, or choose the open portfolio again." && await page.evaluate(() => document.activeElement.id) === "sl-portfolio", [asked, await page.locator("#sl-err").innerText()]);
     await ctx.close();
   }
   for (const [name, opts, re, link] of [
@@ -162,6 +169,11 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
     await say("daily limit reached", P, full, {}, /Daily limit reached/, true);
     const { page, ctx } = await open("", w, { auth: { env: {} } });
     c.check(at("API switched off: says so and keeps the sample"), /not available right now/.test(await page.locator("#sl-subject").innerText()) && /SAMPLE SCENARIO/i.test(await out(page)) && await page.locator("#sl-form").isHidden());
+    await ctx.close();
+  }
+  { // the list is switched off, the look-through asks for a session
+    const { page, ctx } = await open(P, w, { fake: (u) => (u.pathname === "/api/v1/portfolios" ? { status: 404, body: { ok: false, error: "not_found" } } : u.pathname.endsWith("/lookthrough") ? { status: 401, body: { ok: false, error: "unauthorized" } } : null) });
+    c.check(at("list not available, session needed: offers to sign in and shows the sample"), await page.locator('#sl-choose a[href^="/account/?next="]').innerText() === "Sign in" && /SAMPLE SCENARIO/i.test(await out(page)), await page.locator("#sl-choose").innerText());
     await ctx.close();
   }
   { // out-of-date inputs
