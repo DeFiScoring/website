@@ -162,7 +162,7 @@ async function subject(ctx, id, labels) {
     const t = d.tombstone || {};
     return { asset_id: id, status: 'tombstoned', name: d.display_name ?? d.ticker ?? null, lifecycle: { status: d.status, reason: t.reason ?? null, effective_at: t.effective_at ?? null, successor_id: t.successor ?? null } };
   }
-  const [cap, ev] = await Promise.all([read(ctx, handleV1Rankings, `/assets/${id}/capitalization`), read(ctx, handleV1Evidence, `/assets/${id}/evidence`)]);
+  const [cap, ev] = await Promise.all([read(ctx, handleV1Rankings, `/assets/${id}/capitalization`), read({ ...ctx, opts: { ...ctx.opts, capitalization: false } }, handleV1Evidence, `/assets/${id}/evidence`)]);
   const c = cap?.data, value = c?.circulating_market_cap, s = ev?.data.snapshot, pg = peerGroupOf(labels.get(id));
   const seen = newest((s?.evidence || []).map((e) => e.observed_at));
   return {
