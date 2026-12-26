@@ -77,6 +77,19 @@ async function newPage(browser, base, { width = 1280, height = 800, api, deviceS
   return { ctx, page, errors };
 }
 
+// A touch screen, so that (pointer: coarse) applies: pass it to newPage in place of the browser.
+const touchScreen = (browser) => ({ newContext: (o) => browser.newContext({ ...o, hasTouch: true, isMobile: true }) });
+
+// How high the area is that opens each link, tested by pressing down its first letters: the
+// link's own box plus what a style adds around it, less what another control covers.
+const reach = (page, selector) => page.$$eval(selector, (links) => links.map((a) => {
+  a.scrollIntoView({ block: "center", behavior: "instant" });
+  const r = a.getBoundingClientRect();
+  let n = 0;
+  for (let y = r.top - 40; y <= r.bottom + 40; y++) if (((document.elementFromPoint(r.left + 8, y) || {}).closest?.("a") || null) === a) n++;
+  return n;
+}));
+
 // Which build a run tested (#597): the directory and a digest of every file
 // in it (path and bytes, in path order). Two runs with the same digest
 // served the same files; the default build and a rehearsal copy differ.
@@ -180,4 +193,4 @@ const heard = (page, view, re, timeout = 3000) => page.waitForFunction(([v, src]
   new RegExp(src).test((document.querySelector(`#${v} [data-defi-live]`) || {}).textContent || ""), [view, re.source], { timeout }).then(() => true, () => false);
 
 module.exports = {
-  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, emptySortBars, counter, horizontalOverflow };
+  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, touchScreen, reach, emptySortBars, counter, horizontalOverflow };

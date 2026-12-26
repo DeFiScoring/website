@@ -399,7 +399,7 @@
     }
     body.innerHTML = '<p class="ra-lead">' + list.length + " asset" + (list.length === 1 ? " carries" : "s carry") + " the ticker <strong>" + esc(sym) +
       "</strong>. A ticker is not an identifier, so pick the asset you mean:</p><ul class=\"ra-disambig\">" + list.map(function (x) {
-        return '<li><a href="' + esc(selfHref({ id: x.asset_id })) + '">' + esc(x.name) + '</a> <span class="rs-sub rs-id" style="display:inline">' + esc(x.asset_id) + "</span> · " + esc(SRC.classes(x.classes) || "Class not recorded") + "</li>";
+        return '<li><a href="' + esc(selfHref({ id: x.asset_id })) + '">' + esc(x.name) + '</a> <span class="rs-sub"><span class="rs-id">' + esc(x.asset_id) + "</span> · " + esc(SRC.classes(x.classes) || "Class not recorded") + "</span></li>";
       }).join("") + "</ul>";
     S.announce(view, list.length + " assets match ticker " + sym + ".");
   }

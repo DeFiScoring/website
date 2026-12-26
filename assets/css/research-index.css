@@ -39,6 +39,12 @@
 #rs-table .rs-sort { text-align: left; margin: -2px -4px; } /* the words line up with the plain headers */
 .rs-more summary { line-height: 24px; min-height: 24px; min-width: 24px; }
 .rs-pager { display: flex; gap: 12px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+@media (pointer: coarse) {
+  /* The name is the row's one way to the asset. Its target is 44px high without
+     a taller row, and stops short of Watch, which can stand below its end. */
+  #rs-table tbody th > a { position: relative; }
+  #rs-table tbody th > a::after { content: ""; position: absolute; inset: -13px 33% -11px 0; }
+}
 
 @media (max-width: 900px) {
   .rs-table thead .rs-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }

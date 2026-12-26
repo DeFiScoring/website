@@ -241,6 +241,20 @@ async function folded(page, vp) {
   ok(`${vp.name} fold: clearing brings every row back and leaves focus on Filters`, s.label === "Filters" && !s.clear && s.focus === "rs-fold" && (await rowIds(page)).length === 25 && !/(class|chain|band|status|q)=/.test(new URL(page.url()).search), [s, page.url()]);
 }
 
+async function touch(browser, base, vp) {
+  const { ctx, page } = await open(H.touchScreen(browser), base, vp, "/research/");
+  await settled(page);
+  const least = vp.width < 900 ? 44 : 24, name = await H.reach(page, "#rs-table tbody th > a");
+  ok(`${vp.name}, touch screen: an asset's name, the row's only link to it, is a ${least}px target`, name.length === 25 && name.every((n) => n >= least), name);
+  const covered = await page.$$eval("#rs-table tbody :is(input, summary)", (all) => all.filter((e) => e.checkVisibility()).filter((e) => {
+    e.scrollIntoView({ block: "center", behavior: "instant" });
+    const r = e.getBoundingClientRect();
+    return [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3], [r.right - 3, r.top + 3]].some(([x, y]) => { const hit = document.elementFromPoint(x, y); return !(hit && (hit === e || e.contains(hit))); });
+  }).map((e) => e.textContent.trim() || e.id));
+  ok(`${vp.name}, touch screen: and it covers none of the row's other controls`, covered.length === 0, covered);
+  await ctx.close();
+}
+
 async function keyboardAndDeepLink(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   await settled(page);
@@ -646,6 +660,7 @@ async function cohortExport(browser, base, vp) {
       await chainFilter(browser, base, vp);
       await filters(browser, base, vp);
       await keyboardAndDeepLink(browser, base, vp);
+      await touch(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);

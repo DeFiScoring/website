@@ -320,6 +320,23 @@ async function cases(browser, base, vp) {
   await o.ctx.close();
 }
 
+async function touch(browser, base, vp) {
+  const phone = H.touchScreen(browser), least = (list, n, count) => list.length >= count && list.every((x) => x >= n);
+  let o = await open(phone, base, vp, `/research/asset/?id=${ID.AUR}`);
+  await settled(o.page);
+  await o.page.waitForSelector('[data-section="peers"] li[data-peer]');
+  const sort = await o.page.$$eval(".ra-table thead .dt-sort", (all) => all.filter((e) => e.checkVisibility()).map((e) => Math.round(e.getBoundingClientRect().height)));
+  ok(`${vp.name}, touch screen: the tables' sort buttons are 44px high`, least(sort, 44, 4), sort);
+  const links = await H.reach(o.page, '.ra-peers li > a:first-child, [data-section="peers"] p > a, .ra-table tbody a');
+  ok(`${vp.name}, touch screen: links to a peer, to its definition and to evidence are 24px targets`, least(links, 24, 15), links);
+  await o.ctx.close();
+  o = await open(phone, base, vp, "/research/asset/?symbol=KEL");
+  await settled(o.page);
+  const choices = await H.reach(o.page, ".ra-disambig a");
+  ok(`${vp.name}, touch screen: each asset behind a shared ticker is a 44px target`, least(choices, 44, 2), choices);
+  await o.ctx.close();
+}
+
 // Peers section (#219): the published group, a compare link per peer and
 // for the group, a "no peer group" state, and a failure that stays local.
 async function peers(browser, base, vp) {
@@ -369,6 +386,7 @@ async function peers(browser, base, vp) {
       await rated(browser, base, vp);
       await cases(browser, base, vp);
       await peers(browser, base, vp);
+      await touch(browser, base, vp);
       await focus(browser, base, vp);
     }
   } finally {

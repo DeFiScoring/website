@@ -73,3 +73,5 @@
 /* Touch targets, as in the rating citation (research.css). */
 .ra-table a { min-height: 24px; min-width: 24px; }
 .ra-table a.rs-id { display: inline-flex; align-items: center; }
+.ra-peers li > a:first-child, .ra-disambig a, [data-section="peers"] p > a { display: inline-flex; align-items: center; min-height: 24px; }
+@media (pointer: coarse) { .ra-disambig a, [data-section="peers"] p > a:only-child { min-height: 44px; } }
