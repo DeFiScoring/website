@@ -199,7 +199,7 @@ check("the only recorded licence is the synthetic fixture licence, class synthet
     const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
     for (const f of Object.values(FAMILY)) if (!EVAL[f]) EVAL[f] = () => { throw new Error(`evaluator for ${f} must not run`); };
     const p = await runPublicationJob(db, { cohort_id: "first-25-synthetic", familyFor: (c) => FAMILY[c], subjects: MEMBERS.map((m) => subj(m.subject_id)), as_of: AS_OF, published_at: AS_OF, evaluators: EVAL,
-      contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days: SYNTHETIC_RUN.history_days }) });
+      contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days: SYNTHETIC_RUN.history_days, evaluation: { subject_state: "assessable" } }) });
     const snap = await getSnapshot(db, p.snapshot_id);
     const rec = [];
     for (const m of MEMBERS) rec.push((await reconstruct(db, p.snapshot_id, "asset", m.subject_id, EVAL)).equal);
