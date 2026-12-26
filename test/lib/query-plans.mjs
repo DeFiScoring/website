@@ -17,7 +17,10 @@ const OPTIONS = { bundle: true, write: false, format: "esm", platform: "node", e
 export const bundle = async (entryPoints) => (await build({ ...OPTIONS, entryPoints })).outputFiles.map((f) => f.text);
 export const bundleSource = async (contents) => (await build({ ...OPTIONS, stdin: { contents, resolveDir: process.cwd() } })).outputFiles.map((f) => f.text);
 
-const cooked = (raw) => { try { return Function(`"use strict";return \`${raw}\``)(); } catch { return raw; } };
+const NAMED = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", 0: "\0", "\n": "" };
+/** The text a literal stands for. It is decoded, never evaluated. */
+const cooked = (raw) => raw.replace(/\\(?:u\{([0-9a-f]+)\}|u([0-9a-f]{4})|x([0-9a-f]{2})|([^]))/gi,
+  (_, point, unit, byte, one) => (one === undefined ? String.fromCodePoint(parseInt(point ?? unit ?? byte, 16)) : NAMED[one] ?? one));
 const REGEX_AFTER = new Set(["return", "typeof", "case", "of", "in", "delete", "void", "throw", "new", "else", "do", "await", "yield"]);
 
 /** Every string and template literal of one script, in order. */
@@ -43,7 +46,7 @@ export function literals(code) {
       if (c === '"' || c === "'") {
         let j = i + 1;
         while (code[j] !== c) { if (code[j] === undefined) throw new Error("unterminated string"); j += code[j] === "\\" ? 2 : 1; }
-        out.push(cooked(code.slice(i + 1, j).replace(/`/g, "\\`").replace(/\$\{/g, "\\${")));
+        out.push(cooked(code.slice(i + 1, j)));
         i = j + 1; prev = "value";
       } else if (c === "`") { template(); prev = "value"; }
       else if (c === "/" && (REGEX_AFTER.has(prev) || !/[\w$)\]}]$/.test(prev))) {

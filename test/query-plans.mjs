@@ -23,6 +23,10 @@ const read = literals('let a=b/c/d;x(/["\'`]/g,"q\\"1",\'it\\\'s\',`t${f({k:`in$
 check("strings, templates inside templates, regular expressions and divisions are told apart",
   JSON.stringify(read) === JSON.stringify(['q"1', "it's", `in${HOLE}`, `t${HOLE}u`, "last"]), read);
 
+const escaped = literals(String.raw`"a\\\`b\${c}\n\x41\u0042\u{43}\
+d";` + "`e\\`\\${f}\\\\`");
+check("escapes are decoded, and nothing in a literal is run", JSON.stringify(escaped) === JSON.stringify(["a\\`b${c}\nABCd", "e`${f}\\"]), escaped);
+
 const scripts = await bundle(DEPLOYED);
 const statements = collectSql(scripts);
 const texts = scripts.flatMap(literals);
@@ -41,17 +45,17 @@ check(`${list.unjudged} statements are only complete at run time. Write table na
 /* ---------- negatives, against a list that fits the code, so that one new scan fails one check ---------- */
 const fits = Object.entries(Object.groupBy(scans, (s) => s.table)).map(([table, rows]) => ({ table, statements: rows.length, reason: "as found", issue: "#1732" }));
 const planned = async (source) => judge(db, collectSql(await bundleSource(source)));
-const withSeed = async (sql) => { const s = await planned(`export default (db) => db.prepare(${JSON.stringify(sql)}).all();`); return compare([...scans, ...s.scans], fits); };
-const unlisted = await withSeed("SELECT * FROM portfolios WHERE name = ?");
+const withSeed = async (source) => { const s = await planned(source); return compare([...scans, ...s.scans], fits); };
+const unlisted = await withSeed('export default (db) => db.prepare("SELECT * FROM portfolios WHERE name = ?").all();');
 check("a seeded scan of a table that is not listed fails", unlisted.length === 1 && unlisted[0].startsWith("portfolios:"), unlisted);
-const more = await withSeed("DELETE FROM intel_events WHERE defi_score < ?");
+const more = await withSeed('export default (db) => db.prepare("DELETE FROM intel_events WHERE defi_score < ?").all();');
 check("one more scan of a listed table fails", more.length === 1 && more[0].startsWith("intel_events:"), more);
-const joined = await withSeed("SELECT p.id FROM users u JOIN portfolios AS p ON p.name = u.id WHERE u.id = ?");
+const joined = await withSeed('export default (db) => db.prepare("SELECT p.id FROM users u JOIN portfolios AS p ON p.name = u.id WHERE u.id = ?").all();');
 check("a scan behind an alias is reported under its table", joined.length === 1 && joined[0].startsWith("portfolios:"), joined);
 check("a read through an index, and one that stops at its limit, pass",
-  (await withSeed("SELECT * FROM portfolios WHERE id = ?")).length === 0 && (await withSeed("SELECT id FROM portfolios LIMIT ?")).length === 0);
+  (await withSeed('export default (db) => db.prepare("SELECT * FROM portfolios WHERE id = ?").all();')).length === 0 && (await withSeed('export default (db) => db.prepare("SELECT id FROM portfolios LIMIT ?").all();')).length === 0);
 check("a limit after a condition or a sort is still a scan",
-  (await withSeed("SELECT id FROM portfolios WHERE name = ? LIMIT 5")).length === 1 && (await withSeed("SELECT id FROM portfolios ORDER BY name LIMIT 5")).length === 1);
+  (await withSeed('export default (db) => db.prepare("SELECT id FROM portfolios WHERE name = ? LIMIT 5").all();')).length === 1 && (await withSeed('export default (db) => db.prepare("SELECT id FROM portfolios ORDER BY name LIMIT 5").all();')).length === 1);
 const hidden = await planned("export default (db, t) => db.prepare(`SELECT * FROM ${t} WHERE a = ?`).all();");
 check("a table name put in at run time counts as not judged, never as passed", hidden.unjudged.length === 1 && hidden.scans.length === 0, hidden);
 
