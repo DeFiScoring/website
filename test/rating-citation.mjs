@@ -145,7 +145,7 @@ const RENDERERS = {
   "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
   "asset-watchlist.js": "citation",
   "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "score-lookup.js": "dated", "reviewer-report.js": "dated",
-  "research-export.js": "export",
+  "research-export.js": "export", "subject-search.js": "line",
 };
 // Known gaps, each with its follow-up.
 const KNOWN_GAPS = {};
@@ -154,6 +154,8 @@ const NOT_RENDERERS = { "watchlist.js": /\bscore\b|\/100|as_of/i };
 const cites = {
   citation: (src) => /DefiCitation/.test(src),
   dated: (src) => /\/methodology\//.test(src) && /data-as-of/.test(src) && /date unavailable/.test(src),
+  // One line in a result list: its date and its critical condition, and a link to the asset, whose page cites it.
+  line: (src) => /"as of " \+/.test(src) && /condition\(r\)/.test(src) && /model_withdrawn/.test(src) && /critical_condition/.test(src),
   export: (src) => /\bas_of\b/.test(src) && /\/methodology\//.test(src),
 };
 const listed = Object.keys(RENDERERS);

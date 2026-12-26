@@ -132,6 +132,12 @@ const line = (it) => (/<span class="ss-rating">((<span>[^<]*<\/span>( · )?)+)<\
   check("a held rating is not scored, without a number or a code", r.line === "Not scored · as of 2026-12-01", r);
   r = await one(list([row({ band: "unheard_of" })]));
   check("a band this page has no word for is left out, not printed", r.line === "29/100 risk severity · as of 2026-12-01", r);
+  r = await one(list([row({ critical_condition: { state: "active", codes: ["oracle_failure", "issuer_insolvency"] } })]));
+  check("a critical condition is named beside the figure", r.line === "29/100 risk severity · Moderate risk · as of 2026-12-01 · Critical condition recorded: oracle failure, issuer insolvency", r);
+  r = await one(list([row({ critical_condition: { state: "review_overdue", codes: ["oracle_failure"] } })]));
+  check("one whose review is overdue says so", r.line.endsWith("· Critical condition recorded: oracle failure (review overdue)"), r);
+  r = await one(list([row({ model_withdrawn: true })]));
+  check("a rating of a withdrawn model version is not in force: no figure, no band", r.line === "Model version withdrawn, not in force", r);
   r = await one(list([]));
   check("no row in a complete list: no rating published", r.line === "No rating published", r);
   r = await one(list([], "/api/v1/ratings?cursor=x"));
@@ -140,7 +146,7 @@ const line = (it) => (/<span class="ss-rating">((<span>[^<]*<\/span>( · )?)+)<\
   check("ratings down: the asset is still found, and its rating is \"could not be read\"", r.state === "found" && r.n === 1 && r.line === "The rating could not be read", r);
   r = await one([200, envl({ rows: [] }, "populated")]);
   check("an answer that is no list: not known either", r.state === "found" && r.line === "The rating could not be read", r);
-  check("one read of the ratings for each search", asked.length === 7 && asked.every((u) => /[?&]limit=500/.test(u) && !/as_of/.test(u)), asked);
+  check("one read of the ratings for each search", asked.length === 10 && asked.every((u) => /[?&]limit=500/.test(u) && !/as_of/.test(u)), asked);
   await one(list([row()]), { asOf: "2026-11-24" });
   check("on a dated page the rating is the one at that date", /as_of=2026-11-24T23(:|%3A)59(:|%3A)59\.999Z/.test(asked.at(-1)), asked.at(-1));
   const real = await S.lookup(live, RED.S);
