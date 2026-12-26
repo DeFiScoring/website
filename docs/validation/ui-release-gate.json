@@ -440,19 +440,21 @@
         "visible": null
       },
       "evidence": {
-        "state": "partly",
+        "state": "built",
         "route": "/dashboard/",
         "flag": null,
         "code": [
-          "assets/js/wallet-picker.js",
           "assets/js/account-login.js",
+          "assets/js/auth.js",
+          "assets/js/wallet-picker.js",
           "worker/handlers/wallets.js"
         ],
         "suites": [
-          "security-authz-identity"
+          "security-authz-identity",
+          "account-audit-gaps"
         ],
-        "missing": "The wallet picker shows a raw error code when another account owns the wallet, with no next step.",
-        "pending_pr": null
+        "missing": null,
+        "pending_pr": "#1697"
       }
     },
     {
@@ -3591,7 +3593,7 @@
         "flag": null,
         "code": [],
         "suites": [],
-        "missing": "No product screen records a keyboard or zoom run; this is a test activity.",
+        "missing": "No product screen records a keyboard or zoom run; this is a test activity. Steps and a blank record sheet: manual-runs.md.",
         "pending_pr": null
       }
     },
@@ -3642,7 +3644,7 @@
         "flag": null,
         "code": [],
         "suites": [],
-        "missing": "No product screen records a physical-device run; this is a test activity.",
+        "missing": "No product screen records a physical-device run; this is a test activity. Steps and a blank record sheet: manual-runs.md.",
         "pending_pr": null
       }
     },
@@ -3692,7 +3694,7 @@
         "flag": null,
         "code": [],
         "suites": [],
-        "missing": "No product screen shows accessibility audit results; this is a test activity.",
+        "missing": "No product screen shows accessibility audit results; this is a test activity. Steps and a blank record sheet: manual-runs.md.",
         "pending_pr": null
       }
     },
@@ -4649,7 +4651,7 @@
         "suites": [
           "audit-links"
         ],
-        "missing": "No protocol filter, and no check of whether an audit covers the code that is deployed now.",
+        "missing": "No check of whether an audit covers the code that is deployed now. The protocol filter is in #1697.",
         "pending_pr": null
       }
     },
@@ -11222,10 +11224,10 @@
     "release": "blocked: no row is implemented or tested",
     "evidence": {
       "built": 32,
-      "partly": 118,
+      "partly": 117,
       "not_built": 44,
       "person_run": 3,
-      "in_open_pull_request": 6
+      "in_open_pull_request": 7
     },
     "failures": 1,
     "incomplete_failures": 0,
