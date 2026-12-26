@@ -337,7 +337,7 @@ async function watchAction(browser, base, vp) {
     await page.focus('input[data-watch-list="awl_demo_watch"]');
     await page.keyboard.press("Space");
     await page.waitForSelector("[data-watch-msg] [role=alert]");
-    ok(`${vp.name} Watch, a retired asset ${successor ? "with" : "without"} a successor: not added, the tick is taken back, focus stays`, /^.+ was not added to Under review: it is retired, so it can no longer be watched\./.test(await page.textContent("[data-watch-msg]")) &&
+    ok(`${vp.name} Watch, a retired asset ${successor ? "with" : "without"} a successor: not added, the tick is taken back, focus stays`, /^.+ was not added to Under review: it is retired, so it cannot be added to a list\./.test(await page.textContent("[data-watch-msg]")) &&
       !(await page.$eval('input[data-watch-list="awl_demo_watch"]', (i) => i.checked)) && (await page.evaluate(() => document.activeElement.dataset.watchList)) === "awl_demo_watch" &&
       (await page.$$eval("[data-watch-msg] a", (l) => l.map((a) => a.getAttribute("href")).join())) === (successor ? "/research/asset/?id=" + successor : ""), await page.innerHTML("[data-watch-msg]"));
   }

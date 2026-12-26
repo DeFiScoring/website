@@ -74,7 +74,7 @@
     cb.checked = !want; // the server did not change: show what is true
     var next = r.body && r.body.successor_id;
     if (r.status === 409 && r.body.error === "asset_retired") {
-      msg.innerHTML = '<p class="aw-err" role="alert">' + esc(name) + " was not added to " + esc(label) + ": it is retired, so it can no longer be watched." +
+      msg.innerHTML = '<p class="aw-err" role="alert">' + esc(name) + " was not added to " + esc(label) + ": it is retired, so it cannot be added to a list." +
         (next ? ' <a href="/research/asset/?id=' + encodeURIComponent(next) + '">Open the asset that replaced it</a>' : "") + "</p>";
     } else msg.innerHTML = r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Watching an asset" })
       : '<p class="aw-err" role="alert">' + esc(name) + " was not " + (want ? "added to " : "removed from ") + esc(label) + (r.status === 404 ? ": the list or asset no longer exists." : ". Try again.") + "</p>";

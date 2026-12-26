@@ -122,7 +122,7 @@ check("wallet alert: a score alert is called a drop or a rise only when it is li
 check("wallet alert: a kind without a word is an alert, its code is not shown", /^Wallet 0x2222…2222 · Alert Pause or delete it/.test(strip(row({ metric_label: "new_kind", comparator: null }))) && /· Alert /.test(strip(row({ metric_label: "constructor", comparator: null }))), row({ metric_label: "new_kind" }));
 check("wallet alert: id, wallet and level are escaped", !/<(img|script|b)\b/.test(row({ id: '"><img src=x>', subject_id: "<script>1</script>", trigger: "<b>1</b>" })) && /&lt;script&gt;/.test(row({ subject_id: "<script>1</script>" })), row({ id: '"><img src=x>' }));
 
-const where = [["email", "a…@example.test", "Email a…@example.test"], ["telegram", "…6789", "Telegram …6789"], ["webhook", "https://hooks.example.test/…", "Webhook hooks.example.test"], ["webhook", null, "Webhook"]];
+const where = [["email", "a…@example.test", "Email a…\u2060@example.test"], ["telegram", "…6789", "Telegram …6789"], ["webhook", "https://hooks.example.test/…", "Webhook hooks.example.test"], ["webhook", null, "Webhook"]];
 check("channels: without a label, the kind and the masked destination; a label comes first", where.every(([kind, destination_masked, name]) => R.channelName({ kind, label: null, destination_masked }) === name) &&
   R.channelName({ kind: "email", label: "Work", destination_masked: "a…@example.test" }) === "Work", where.map(([kind, destination_masked]) => R.channelName({ kind, destination_masked })));
 

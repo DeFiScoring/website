@@ -192,11 +192,11 @@ async function states(browser, base, vp) {
   await ctx.close();
   plain.channels = [["a", "email", "a…@example.test"], ["b", "email", "b…@example.test"], ["c", "webhook", "https://hooks.example.test/…"], ["d", "webhook", "https://hooks.example.test/…"], ["e", "telegram", "…6789"]].map(([id, kind, destination_masked]) => ({ id, kind, label: null, destination_masked, verified: id !== "e" }));
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
-  const full = ["Email a…@example.test", "Email b…@example.test", "Webhook hooks.example.test (1)", "Webhook hooks.example.test (2)", "Telegram …6789 (not confirmed)"];
+  const full = ["Email a…\u2060@example.test", "Email b…\u2060@example.test", "Webhook hooks.example.test (1)", "Webhook hooks.example.test (2)", "Telegram …6789 (not confirmed)"];
   const seen = [];
   for (const name of full) seen.push(await page.getByRole("checkbox", { name, exact: true }).count());
   ok(`${vp.name} channels without a label: each box is named by its kind and its masked destination, two alike by a number`, seen.join() === "1,1,1,1,1", seen);
-  ok(`${vp.name} channels without a label: the sentence names them the same way`, /Send to Email a…@example\.test, Email b…@example\.test and Webhook hooks\.example\.test \(1\)\.$/.test(await page.textContent("[data-preview]")), await page.textContent("[data-preview]"));
+  ok(`${vp.name} channels without a label: the sentence names them the same way`, /Send to Email a…\u2060@example\.test, Email b…\u2060@example\.test and Webhook hooks\.example\.test \(1\)\.$/.test(await page.textContent("[data-preview]")), await page.textContent("[data-preview]"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));

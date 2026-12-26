@@ -111,6 +111,7 @@
   // leads, which the service gives masked: "Email a…@example.test".
   function channelName(c) {
     var to = String(c.destination_masked || "");
+    if (c.kind === "email") to = to.replace("…@", "…\u2060@"); // no line break inside it
     if (c.kind === "webhook") to = to.replace(/^https?:\/\//, "").replace(/\/…$/, "");
     return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] + (to ? " " + to : "") : "Unnamed channel");
   }
