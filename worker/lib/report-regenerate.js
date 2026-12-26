@@ -26,13 +26,16 @@
 //   portfolioBuilder        → the #120 RWA report API (assets/js/rwa-report-snapshot.js, `buildSnapshot`)
 //   loadRun(run_id)         → the stored look-through run as loadLookthroughRun() returns it, or for a
 //                             scenario { scenario, lookthrough }, or null
+//   loadComparison()        → the public comparison of the record's assets at its as-of:
+//                             { as_of, comparability, subjects } (lib/report-ratings-source.js)
 //   computeScenario         → the stress-lab run over a stored look-through (worker/handlers/portfolio-risk-v1.js)
 //
 // Supported report types: `asset` (research-export), `portfolio_exposure`
 // (#120 RWA report), `lookthrough` (#230) and `scenario_run` (#231). The last
 // two compute every figure again from the run's stored inputs; the run id is a
 // hash of those inputs, so a result that differs is refused, never shown.
-// `comparison` and `incident` answer `unsupported_kind`: they have no producer yet.
+// `comparison` keeps the server's own comparison, checked against the snapshots and
+// model versions the record cites. `incident` answers `unsupported_kind` (#1600).
 // ----------------------------------------------------------------------------
 
 import { canonicalJson, contentHash, verifyStored, verifyRegeneration } from "./report-record.js";
@@ -42,8 +45,9 @@ import { FORMATS, renderReport, verifyArtifact, parseRendered } from "./report-r
 
 /** Schema of the typed snapshot an `asset` record stores: research-export's object, versioned. */
 export const ASSET_SNAPSHOT_SCHEMA = "research-export/1";
-export const SUPPORTED_TYPES = Object.freeze(["asset", "portfolio_exposure", "lookthrough", "scenario_run"]);
+export const SUPPORTED_TYPES = Object.freeze(["asset", "comparison", "portfolio_exposure", "lookthrough", "scenario_run"]);
 export const LOOKTHROUGH_SNAPSHOT_SCHEMA = "lookthrough-report/1";
+export const COMPARISON_SNAPSHOT_SCHEMA = "comparison-report/1";
 export const SCENARIO_SNAPSHOT_SCHEMA = "scenario-report/1";
 
 const fail = (error, extra = {}) => ({ ok: false, error, ...extra });
@@ -74,8 +78,9 @@ export function regenerateSnapshot(record, deps = {}) {
     const v = inputs[k];
     if (v == null || (Array.isArray(v) && !v.length)) return fail("input_missing", { input: k, reason: "not stored on the record" });
   }
-  if (typeof deps.loadSnapshot !== "function") return fail("input_missing", { input: "snapshot_ids", reason: "no snapshot store" });
+  if (record.type !== "comparison" && typeof deps.loadSnapshot !== "function") return fail("input_missing", { input: "snapshot_ids", reason: "no snapshot store" });
   try {
+    if (record.type === "comparison") return regenerateComparison(inputs, deps);
     return record.type === "asset" ? regenerateAsset(record, inputs, deps) : regeneratePortfolio(record, inputs, deps);
   } catch (e) {
     // A producer that throws (for example non-finite numbers) is not a match.
@@ -105,6 +110,19 @@ function regenerateAsset(record, inputs, deps) {
     register.register,
   );
   return { ok: true, snapshot: canon({ schema_version: ASSET_SNAPSHOT_SCHEMA, ...x }) };
+}
+
+function regenerateComparison(inputs, deps) {
+  if (typeof inputs.as_of !== "string" || !inputs.as_of) return fail("input_missing", { input: "as_of", reason: "not stored on the record" });
+  if (typeof deps.loadComparison !== "function") return fail("input_missing", { input: "snapshot_ids", reason: "no comparison source" });
+  const register = loadRegister(inputs.registry_version, deps);
+  if (!register.ok) return register;
+  const c = deps.loadComparison();
+  if (!c) return fail("input_missing", { input: "snapshot_ids", reason: "comparison not retained" });
+  // What the report cites must be exactly what it was compared from.
+  const found = comparisonInputs(c), key = differs(inputs, found);
+  if (key) return fail("input_mismatch", { input: key, expected: inputs[key] ?? null, found: found[key] });
+  return { ok: true, snapshot: canon({ schema_version: COMPARISON_SNAPSHOT_SCHEMA, kind: "comparison", ...c }) };
 }
 
 function regeneratePortfolio(record, inputs, deps) {
@@ -145,6 +163,10 @@ function rebuildLookthrough(s) {
 }
 const changed = (id) => fail("input_mismatch", { input: "run_id", id, reason: "the stored inputs no longer give this run" });
 const differs = (inputs, found) => Object.keys(found).find((k) => cj(inputs[k]) !== cj(found[k]));
+
+const uniq = (a) => [...new Set(a.filter((x) => x != null))].sort();
+/** The identifiers a report on this comparison stores (the licence register version is added by the source). */
+export const comparisonInputs = (c) => ({ as_of: c.as_of, snapshot_ids: uniq(c.subjects.map((x) => x.rating?.snapshot_id)), model_versions: uniq(c.subjects.map((x) => x.model_version)) });
 
 /** The identifiers a report on this look-through run stores. */
 export const lookthroughInputs = (s) => ({ run_id: s.run.run_id, lookthrough_id: s.result.lookthrough_id,

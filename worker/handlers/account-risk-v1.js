@@ -128,7 +128,12 @@ async function publishedSnapshotCount(db) {
   try {
     const r = await db.prepare("SELECT COUNT(*) AS n FROM risk_snapshots WHERE state = 'published'").first();
     return Number(r?.n ?? 0);
-  } catch { return 0; }
+  } catch (e) {
+    // Before the snapshot tables exist there is nothing published. Any other
+    // failure is unknown, not zero: "no published snapshot" would be false.
+    if (/no such table/i.test(String(e?.message))) return 0;
+    throw e;
+  }
 }
 
 // The asset_watchlist.size value from the tier table, or undefined when the

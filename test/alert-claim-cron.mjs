@@ -482,7 +482,7 @@ function failing(db, match) {
   check("late answers: an endpoint gets 20 seconds of a run, then its other rules stay due", asked === 5 && scan.deferred === 3 && (await deliveries(db)).length === 5, { asked, scan });
 }
 {
-  // New approvals are read once, so one that cannot be sent now is not found again.
+  // The blocks of an approval that could not be sent yet are read again.
   const { db, env } = await world({ channels: ["webhook"] });
   env.ETHERSCAN_API_KEY = "synthetic";
   await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at)
@@ -490,15 +490,18 @@ function failing(db, match) {
   await writeApprovalCursor(env, "ethereum", WALLET, 100);
   const pad = (a) => "0x" + a.slice(2).padStart(64, "0");
   const grant = { address: "0x" + "aa".repeat(20), topics: ["0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925", pad(WALLET), pad("0x" + "bb".repeat(20))], data: "0x" + "f".repeat(64), blockNumber: "0x65" };
-  let asked = 0;
-  const scan = await tick(env, { fetch: async (url) => {
+  let asked = 0, silent = true;
+  const run = () => tick(env, { fetch: async (url) => {
     const u = new URL(String(url)), q = u.searchParams;
-    if (u.hostname !== "api.etherscan.io") { asked++; return timeout(); }
+    if (u.hostname !== "api.etherscan.io") { asked++; return silent ? timeout() : answer(); }
     if (q.get("action") === "eth_blockNumber") return Response.json({ jsonrpc: "2.0", id: 1, result: "0x70" });
     return Response.json({ status: "1", message: "OK", result: q.get("module") === "logs" && q.get("chainid") === "1" ? [grant] : [] });
   } });
-  const row = await db.prepare("SELECT status, error_message FROM alert_deliveries WHERE rule_id = 'r2'").first();
-  check("no answer: a new approval for that endpoint is recorded as not sent", asked === 1 && scan.fired === 2 && scan.deferred === 0 && row?.status === "failed" && row.error_message === "endpoint_slow", { asked, scan, row });
+  const sent = () => db.prepare("SELECT status FROM alert_deliveries WHERE rule_id = 'r2'").all().then((r) => r.results.map((x) => x.status).join());
+  const scan = await run(), before = await sent();
+  silent = false;
+  await run(); await run();
+  check("no answer: a new approval for that endpoint stays due, and the next run sends it once", scan.fired === 2 && scan.deferred === 1 && before === "" && asked === 2 && (await sent()) === "sent", { asked, scan, before, sent: await sent() });
 }
 
 // 18. a run that takes long ends, and the next one goes on from there
@@ -565,8 +568,8 @@ function failing(db, match) {
 }
 
 /* ---------- new token approvals ----------
- * They are read from the chain once, so each one has to survive a cooldown, a
- * stop, a lost write and a second rule for the same wallet. */
+ * Each one has to survive a cooldown, a stop, a lost write and a second rule for
+ * the same wallet. */
 const TOKEN = "0x" + "aa".repeat(20), SPENDER = (n) => "0x" + String(n).repeat(40);
 const word = (a) => "0x" + a.slice(2).padStart(64, "0");
 /** A wallet with approval rules for Telegram; `chain` answers what `approve` wrote. */
@@ -672,7 +675,7 @@ const HOUR = 3600_000;
   const first = w.said();
   await w.run();
   const again = w.said();
-  w.approve(2); await w.run();
+  w.approve(2); await w.later(HOUR); await w.run();
   check("approvals: after a lost cooldown write the next approval is sent too", first === "1:1 2:1" && again === "" && w.said() === "1:2 2:2", { first, again });
 }
 {
@@ -727,6 +730,145 @@ const HOUR = 3600_000;
   check("more wallets than the reads of one run last for: the next run begins with the ones that went without",
     seen[0] < 10 && seen.at(-1) === 10 && new Set(firsts).size > 1, { seen, firsts });
 }
+
+// 27. The scan itself must not lose an alert. A simulated chain: `chain.hf`
+// gives each wallet's Aave health factor per chain, `chain.logs` its approvals.
+const hex = (n) => BigInt(n).toString(16).padStart(64, "0");
+function onChain(t, chain) {
+  const at = (u) => (/arb/.test(u) ? "arbitrum" : /eth-mainnet/.test(u) ? "ethereum" : "other");
+  chain.reads = [];
+  return { sent: t.sent, fetch: async (url, init) => {
+    const u = String(url);
+    if (u.startsWith(HOOK)) { chain.bodies?.push(JSON.parse(init.body)); return t.fetch(url, init); }
+    if (/action=eth_blockNumber/.test(u)) return Response.json({ jsonrpc: "2.0", id: 1, result: "0x" + (chain.tip || 1000).toString(16) });
+    if (/action=getLogs/.test(u)) {
+      const q = new URL(u).searchParams, n = (k) => Number(q.get(k));
+      return Response.json({ status: "1", result: q.get("chainid") === "1" ? (chain.logs || []).filter((l) => Number(l.blockNumber) >= n("fromBlock") && Number(l.blockNumber) <= n("toBlock")) : [] });
+    }
+    let b = {}; try { b = JSON.parse(init.body); } catch { throw new Error("down"); }
+    const answer = (result) => Response.json({ jsonrpc: "2.0", id: 1, status: "1", result });
+    if (chain.down?.includes(at(u))) throw new Error("down");
+    if (b.method !== "eth_call") throw new Error("down");
+    const data = b.params[0].data;
+    if (chain.cometDown && !data.startsWith("0xbf92857c")) throw new Error("down");
+    const wallet = "0x" + data.slice(-40), hf = chain.hf?.[at(u)];
+    const v = typeof hf === "function" ? hf(wallet) : hf;
+    if (!data.startsWith("0xbf92857c") || v == null) return answer("0x" + "0".repeat(512));
+    chain.reads.push(`${at(u)}:${wallet}`);
+    return answer("0x" + hex(1000) + hex(500) + hex(0) + hex(0) + hex(0) + hex(BigInt(Math.round(v * 1000)) * 10n ** 15n));
+  } };
+}
+const setRules = (db, kind, params) => db.prepare("UPDATE alert_rules SET kind = ?, params_json = ?, last_value = NULL").bind(kind, JSON.stringify(params)).run();
+const last = (db, id = "r1") => db.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(id).first().then((r) => JSON.parse(r.last_value));
+const live = async (opts) => {
+  const w = await world({ channels: ["webhook"], ...opts });
+  Object.assign(w.env, { ALCHEMY_KEY: "k", ETHERSCAN_API_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
+  await w.db.prepare("DELETE FROM health_scores").run();
+  return w;
+};
+const grant = (block, { spender = "22", amount = "f".repeat(64) } = {}) => ({ address: "0x" + "11".repeat(20), data: "0x" + amount, blockNumber: "0x" + block.toString(16),
+  topics: ["0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925", "0x" + WALLET.slice(2).padStart(64, "0"), "0x" + spender.repeat(20).padStart(64, "0")] });
+
+{
+  const { db, env } = await live();
+  await setRules(db, "liquidation_risk", { threshold: 1.1 });
+  const chain = { hf: { ethereum: 3, arbitrum: 1.02 }, down: ["arbitrum"] }, t = onChain(transports(), chain);
+  await tick(env, t);
+  check("one chain down: nothing is sent, and the healthy figure is not taken as the whole", t.sent.webhook === 0 && (await last(db)) === null, await last(db));
+  chain.down = [];
+  await tick(env, t);
+  check("one chain down: once it answers, the risk there is sent on the next tick", t.sent.webhook === 1, [t.sent, chain.reads]);
+}
+{
+  const { db, env } = await live();
+  await setRules(db, "liquidation_risk", { threshold: 1.1 });
+  const t = onChain(transports(), { hf: { ethereum: 1.02 }, down: ["arbitrum"] });
+  await tick(env, t);
+  check("one chain down: a figure already past the limit is still sent", t.sent.webhook === 1, t.sent);
+}
+{
+  const { db, env } = await live();
+  await setRules(db, "liquidation_risk", { threshold: 1.1 });
+  await tick(env, onChain(transports(), { cometDown: true }));
+  check("Compound unreadable: not remembered as 'no positions'", (await env.DEFI_CACHE.get("hfpos:v1:" + WALLET.toLowerCase())) == null);
+}
+{
+  // 12 wallets, each needing one live read; the tick can pay for 5.
+  const ids = Array.from({ length: 12 }, (_, i) => "r" + String(i).padStart(2, "0"));
+  const { db, env } = await live({ rules: ids });
+  await setRules(db, "liquidation_risk", { threshold: 1.1 });
+  const w = (i) => "0x" + String(i + 1).padStart(40, "0");
+  for (const [i, id] of ids.entries()) {
+    await db.prepare("UPDATE alert_rules SET wallet_address = ? WHERE id = ?").bind(w(i), id).run();
+    await env.DEFI_CACHE.put("hfpos:v1:" + w(i), JSON.stringify({ positions: [{ chain: "ethereum", protocol: "aave-v3" }] }));
+  }
+  env.ALERT_LIVE_BUDGET = "5";
+  const chain = { hf: { ethereum: 1.02 } }, t = onChain(transports(), chain);
+  const first = await tick(env, t);
+  check("read allowance: the tick reports the rules it could not read", first.live_read_refused === 7 && first.waiting.not_evaluated_this_tick === 7, first);
+  await tick(env, t); await tick(env, t);
+  check("read allowance: every wallet is read and alerted within three ticks", new Set(chain.reads).size === 12 && t.sent.webhook === 12, [t.sent, new Set(chain.reads).size]);
+}
+{
+  // The first wallet has never been looked up and needs more than a whole tick's allowance.
+  const { db, env } = await live({ rules: ["r1", "r2"] });
+  await setRules(db, "liquidation_risk", { threshold: 1.1 });
+  const other = "0x" + "9".repeat(40);
+  await db.prepare("UPDATE alert_rules SET wallet_address = ? WHERE id = 'r2'").bind(other).run();
+  await env.DEFI_CACHE.put("hfpos:v1:" + other, JSON.stringify({ positions: [{ chain: "ethereum", protocol: "compound-v3" }, { chain: "ethereum", protocol: "aave-v3" }] }));
+  env.ALERT_LIVE_BUDGET = "5";
+  const t = onChain(transports(), { hf: { ethereum: 1.02 } });
+  await tick(env, t); await tick(env, t);
+  check("read allowance: a wallet that needs too much does not hold up the next one", t.sent.webhook === 1, t.sent);
+}
+{
+  const { db, env } = await live();
+  await setRules(db, "health_factor", { threshold: 1.5, direction: "below" });
+  const chain = { hf: { ethereum: 1.4 } }, t = onChain(transports(), chain);
+  await tick(env, t); chain.hf.ethereum = 1.8; await tick(env, t); chain.hf.ethereum = 1.2; await tick(env, t);
+  check("crossed again inside the cooldown: not sent yet", t.sent.webhook === 1, t.sent);
+  await db.prepare("UPDATE alert_rules SET last_fired_at = last_fired_at - 7200000").run();
+  await tick(env, t); await tick(env, t);
+  check("crossed again inside the cooldown: sent once when it ends", t.sent.webhook === 2, [t.sent, await last(db)]);
+}
+{
+  const { db, env } = await world({ channels: ["webhook", "telegram"] });
+  await setRules(db, "health_factor", { threshold: 1.5, direction: "below" });
+  Object.assign(env, { ALCHEMY_KEY: "k", ALERT_LIVE_BUDGET: "1000" });
+  const chain = { hf: { ethereum: 1.4 } }, base = transports(), oc = onChain(base, chain);
+  const t = { sent: base.sent, fetch: (u, i) => (/telegram/.test(String(u)) ? base.fetch(u, i) : oc.fetch(u, i)) };
+  db.db.exec("CREATE TRIGGER no_tg BEFORE INSERT ON alert_deliveries WHEN NEW.channel_id = 'ch_telegram' BEGIN SELECT RAISE(ABORT, 'd1'); END");
+  await tick(env, t); await tick(env, t);
+  check("half-claimed event: the claimed channel is not sent again", base.sent.webhook === 1 && base.sent.telegram === 0, base.sent);
+  db.db.exec("DROP TRIGGER no_tg");
+  chain.hf.ethereum = 1.8; await tick(env, t); chain.hf.ethereum = 1.1; await tick(env, t);
+  check("half-claimed event, then recovery: the next event reaches both channels", base.sent.webhook === 2 && base.sent.telegram === 1, base.sent);
+}
+{
+  // 101 rules: the two approval rules on one wallet fall on different pages.
+  const ids = Array.from({ length: 101 }, (_, i) => "r" + String(i).padStart(3, "0"));
+  const { db, env } = await live({ rules: ids });
+  await db.prepare("UPDATE alert_rules SET kind = 'approval_change', params_json = '{}', last_value = NULL WHERE id IN ('r000', 'r100')").run();
+  const chain = { tip: 1000, logs: [] }, t = onChain(transports(), chain);
+  await tick(env, t);
+  chain.tip = 1010; chain.logs = [grant(1008)];
+  await tick(env, t); await tick(env, t);
+  check("approval: two rules on different pages both report it, once each", t.sent.webhook === 2, t.sent);
+}
+{
+  const { db, env } = await live();
+  await setRules(db, "approval_change", {});
+  const chain = { tip: 1000, logs: [], bodies: [] }, t = onChain(transports(), chain);
+  await tick(env, t);
+  chain.tip = 1010; chain.logs = [grant(1008, { amount: "1".padStart(64, "0") })]; await tick(env, t);
+  chain.tip = 1020; chain.logs.push(grant(1015)); await tick(env, t);
+  chain.tip = 1030; await tick(env, t);
+  check("approval inside the cooldown: not sent yet", t.sent.webhook === 1, t.sent);
+  await db.prepare("UPDATE alert_rules SET last_fired_at = last_fired_at - 7200000").run();
+  await tick(env, t); await tick(env, t);
+  check("approval inside the cooldown: the unlimited one, to the same spender, is sent when it ends", t.sent.webhook === 2 && JSON.stringify(chain.bodies.at(-1)).includes('"unlimited":true'), [t.sent, chain.bodies.at(-1)]);
+}
+check("an email that never left (no sign-in token) is a known failure", knownRejection({ ok: false, error: "gmail_token_failed: 503" }));
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

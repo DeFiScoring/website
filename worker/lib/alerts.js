@@ -84,7 +84,7 @@ function evaluateKind(kind, params, state, previous) {
     case "health_factor":     return evalHealthFactor(params, state, previous);
     case "price":             return evalPrice(params, state, previous);
     case "score_change":      return evalScoreChange(params, state, previous);
-    case "approval_change":   return evalApprovalChange(params, state, previous);
+    case "approval_change":   return evalApprovalChange(params, state);
     case "liquidation_risk":  return evalLiquidationRisk(params, state);
     case "protocol_event":    return evalProtocolEvent(params, state);
     default:                  return { fire: false, reason: "unknown_rule_kind", snapshot: null };
@@ -100,6 +100,9 @@ function evalHealthFactor(params, state, previous) {
   const crossed = params.direction === "above"
     ? hf > params.threshold
     : hf < params.threshold;
+  // Some positions could not be read, so the real figure may be lower. That
+  // can prove "below", never "above" or "back to normal".
+  if (state.health.partial && (params.direction === "above" || !crossed)) return notReady("partial_health_factor");
 
   // Edge-trigger: only fire when we cross the threshold, not while we sit on
   // the wrong side of it.
@@ -169,28 +172,17 @@ export const approvalPair = (a) => `${a.chain || "ethereum"}:${(a.token || "").t
 /** Which event it was. */
 export const approvalKey = (a) => `${approvalPair(a)}:${a.blockNumber ?? ""}`;
 
-// An approval is read from the chain once. Besides `approvals`, what was read
-// now, the snapshot therefore keeps
-//   new      what the alert is about
-//   waiting  what was found while the rule was cooling down (waitingApprovals)
-//   told     what this rule has reported and the run has read again, because
-//            the reading had to be kept for another rule (handlers/cron.js)
-function evalApprovalChange(params, state, previous) {
+// `state.approvals` holds what the rule has not dealt with yet (approvalsFor in
+// handlers/cron.js), so all of it is new. `new` is what the alert is about.
+function evalApprovalChange(params, state) {
   const current = state?.approvals || [];
   if (!Array.isArray(current)) return notReady("missing_approvals");
 
-  const told = new Set([...(previous.told || []), ...(previous.new || []).map(approvalKey)]);
-  const again = current.map(approvalKey).filter((key) => told.has(key));
-  const snapshot = { approvals: current.map(approvalPair), ...(again.length ? { told: again } : {}) };
-
-  const gone = new Set(state.revoked || []);
-  const open = new Map((previous.waiting || []).filter((a) => !gone.has(approvalPair(a))).map((a) => [approvalPair(a), a]));
-  for (const a of current) open.set(approvalPair(a), a);
-  const added = [...open.values()].filter((a) => !told.has(approvalKey(a)));
-  if (!added.length) return { fire: false, reason: "no_new_approvals", snapshot };
+  const snapshot = { approvals: current.map(approvalPair) };
+  if (!current.length) return { fire: false, reason: "no_new_approvals", snapshot };
   // Filter unlimited / risky-spender additions. The scanner (T8) tags these
   // with `risk: 'high' | 'medium' | 'low'`; we surface high+medium by default.
-  const noteworthy = added.filter((a) => !params.ignore_known_safe || a.risk !== "low");
+  const noteworthy = current.filter((a) => !params.ignore_known_safe || a.risk !== "low");
   if (!noteworthy.length) return { fire: false, reason: "all_added_are_safe", snapshot };
   return {
     fire: true,
@@ -199,16 +191,10 @@ function evalApprovalChange(params, state, previous) {
   };
 }
 
-const MAX_WAITING = 100; // any token contract can write such events, so the list has an end
-
-/** The snapshot of an approval rule that fired in its cooldown: the approvals wait for its end. */
-export function waitingApprovals({ new: found, ...snapshot }) {
-  return { ...snapshot, waiting: found.slice(-MAX_WAITING) };
-}
-
 function evalLiquidationRisk(params, state) {
   const hf = state?.health?.healthFactor;
   if (hf == null) return notReady("missing_health_factor");
+  if (hf >= params.threshold && state.health.partial) return notReady("partial_health_factor");
   if (hf >= params.threshold) return { fire: false, reason: "safe", snapshot: { hf } };
   return {
     fire: true,

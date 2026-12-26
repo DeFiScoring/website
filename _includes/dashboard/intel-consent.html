@@ -27,7 +27,7 @@
       function refresh() {
         var hasWallet = !!(window.DefiWallet && window.DefiWallet.address);
         var decided = window.DefiIntel.getConsent();
-        banner.hidden = !(hasWallet && decided !== "on" && decided !== "off");
+        banner.hidden = !(hasWallet && decided !== "on" && decided !== "off" && decided !== "denied");
       }
       banner.addEventListener("click", function (e) {
         var btn = e.target.closest("[data-intel-consent]");
