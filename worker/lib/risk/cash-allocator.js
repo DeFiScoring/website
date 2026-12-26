@@ -15,7 +15,7 @@
 
 import { Q } from "./liquidation-journal.js";
 
-export const CASH_ALLOCATOR_VERSION = "cash-allocator/2";
+export const CASH_ALLOCATOR_VERSION = "cash-allocator/3";
 const t = (s) => Date.parse(s);
 const ZERO = Q.of(0);
 
@@ -46,20 +46,30 @@ function settledFrom(s) {
   return s.available_at ?? null;
 }
 
-/** Settled bank cash at an instant (no allocation): cash plus bank-credited receipts net of fees. */
+/**
+ * Settled bank cash at an instant (no allocation): cash plus bank-credited
+ * receipts net of fees. The least that is certainly there: a source counts
+ * once, one id listed with different terms or an unreadable source counts as
+ * nothing, a range counts at its low end, and a fee never takes from another
+ * source's money.
+ */
 export function settledCashAt(sources, at, { scenarios = [] } = {}) {
+  const listed = new Map();
+  for (const s of sources) listed.set(s.id, (listed.get(s.id) ?? []).concat([s]));
   let total = ZERO;
-  for (const s of sources) {
+  for (const [s, ...rest] of listed.values()) {
+    if (rest.some((x) => canonical(x) !== canonical(s)) || sourceProblem(s, s.currency)) continue;
     if (s.kind !== "cash" && s.kind !== "receipt") continue;
     if (s.scenario && !scenarios.includes(s.scenario)) continue;
-    const from = settledFrom(s);
-    if (from && t(from) <= t(at)) total = total.add(Q.of(s.amount).sub(s.fee ?? "0"));
+    const from = settledFrom(s), low = s.amount == null ? ZERO : Q.of(typeof s.amount === "object" && !(s.amount instanceof Q) ? s.amount.low : s.amount);
+    if (from && t(from) <= t(at)) total = total.add(low.sub(s.fee ?? "0").max(ZERO));
   }
   return total.toString();
 }
 
 /**
- * Resolve the sources into capacities for one bound ("low" or "high").
+ * Resolve the sources into capacities. `bound` is "low", "high", or a function
+ * from a source id to "low", "high" or an exact amount.
  * - Conditional sources count only when their scenario is active.
  * - Claims that secure a facility are not spendable themselves; they set the
  *   facility's borrowing base (claims due by the bill's cutoff) and repay it.
@@ -79,8 +89,13 @@ function capacities(input, bound, scenarios) {
   // An unknown amount is nothing at the low bound. At the high bound it could
   // cover every bill, so it is taken as all of them together.
   const everyBill = input.bills.reduce((a, b) => a.add(b.amount), ZERO);
-  const amountAt = (a) => (a == null ? (bound === "low" ? ZERO : null) : typeof a === "object" ? Q.of(a[bound]) : Q.of(a));
-  const usable = (s) => { const a = amountAt(s.amount); return a == null ? everyBill : a.sub(s.fee ?? "0").max(ZERO); };
+  const at = typeof bound === "function" ? bound : () => bound;
+  const amountAt = (a, id) => {
+    if (a != null && (typeof a !== "object" || a instanceof Q)) return Q.of(a);
+    const b = at(id);
+    return b instanceof Q ? b : a == null ? (b === "low" ? ZERO : null) : Q.of(a[b]);
+  };
+  const usable = (s) => { const a = amountAt(s.amount, s.id); return a == null ? everyBill : a.sub(s.fee ?? "0").max(ZERO); };
   const seen = new Set();
   // One id listed with different terms is refused outright: keeping either
   // listing would make the answer depend on input order (#766).
@@ -104,7 +119,7 @@ function capacities(input, bound, scenarios) {
       const backing = [...new Set(s.secured_by ?? [])].map((id) => input.sources.find((x) => x.id === id))
         .filter((c) => c && c.available_at && pledgeProblem(c) === null)
         .map((c) => ({ id: c.id, cap: usable(c), from: c.available_at }));
-      const base = backing.reduce((a, c) => a.add(c.cap), ZERO), limit = amountAt(s.limit);
+      const base = backing.reduce((a, c) => a.add(c.cap), ZERO), limit = amountAt(s.limit, s.id);
       const cap = (limit == null ? base : limit.min(base)).max(ZERO);
       out.push({ id: s.id, kind: s.kind, cap, from: s.available_at ?? "1970-01-01T00:00:00Z", uses: s.uses ?? null, backing, resource_id: s.resource_id ?? null });
       continue;
@@ -139,6 +154,14 @@ function eligible(src, bill) {
   return true;
 }
 
+/** The key a bound function gets for a shared resource's own limit; no source id has it. */
+const limitOf = (g) => `\u0000${g}`;
+/** A resource's declared limit at the bound, or null when none is declared. */
+const capAt = (input, g, b) => {
+  const c = input.resources?.[g]?.cap;
+  return c == null ? null : Q.of(typeof c === "object" && !(c instanceof Q) ? c[b] : c);
+};
+
 function allocateBound(input, bound, scenarios, priority) {
   const bills = orderBills(input.bills, priority);
   const excludedBills = bills.filter((b) => b.beneficiary_eligible === false).map((b) => ({ id: b.id, reason: "recipient_ineligible" }));
@@ -158,8 +181,8 @@ function allocateBound(input, bound, scenarios, priority) {
   const flow = Array.from({ length: n }, () => new Array(n).fill(ZERO));
   groups.forEach((g, k) => {
     const members = caps.filter((c) => c.resource_id === g);
-    const declared = input.resources?.[g]?.cap;
-    cap[S][ro + k] = declared != null ? Q.of(declared) : members.reduce((a, c) => a.max(c.cap), ZERO);
+    const declared = capAt(input, g, typeof bound === "function" ? bound(limitOf(g)) : bound);
+    cap[S][ro + k] = declared ?? members.reduce((a, c) => a.max(c.cap), ZERO);
   });
   caps.forEach((c, i) => { if (c.resource_id) cap[ro + groups.indexOf(c.resource_id)][so + i] = c.cap; else cap[S][so + i] = c.cap; });
   live.forEach((b, j) => caps.forEach((c, i) => { if (!c.backing && eligible(c, b)) cap[so + i][bo + j] = c.cap; }));
@@ -199,12 +222,15 @@ const readable = (v) => v == null || (typeof v === "string" && Number.isFinite(t
 const amountOf = (v) => { try { const x = Q.of(v); return x.cmp(ZERO) >= 0 ? x : null; } catch { return null; } };
 
 /** Why a source cannot be used as stated, or null. An unknown amount (null, or a low to high range) is allowed. */
+/** [low, high] of an amount or a { low, high } range, or null when it is negative, unreadable or crossed. */
+const rangeOf = (a) => {
+  const [low, high] = typeof a === "object" && !(a instanceof Q) ? [amountOf(a.low), amountOf(a.high)] : [amountOf(a), amountOf(a)];
+  return low && high && low.cmp(high) <= 0 ? [low, high] : null;
+};
 function sourceProblem(s, currency) {
   if (s.currency != null && s.currency !== currency) return "other_currency";
   if (![s.available_at, s.bank_credit_at].every(readable)) return "invalid_date";
-  const stated = s.kind === "facility" ? s.limit : s.amount;
-  const [low, high] = stated != null && typeof stated === "object" && !(stated instanceof Q) ? [amountOf(stated.low), amountOf(stated.high)] : [amountOf(stated ?? "0"), amountOf(stated ?? "0")];
-  if (!low || !high || low.cmp(high) > 0 || !amountOf(s.fee ?? "0")) return "invalid_amount";
+  if (!rangeOf(stated(s) ?? "0") || !amountOf(s.fee ?? "0")) return "invalid_amount";
   return null;
 }
 
@@ -224,38 +250,97 @@ function checkedInput(input) {
   }
   const problems = new Map();
   for (const s of input.sources) { const reason = sourceProblem(s, input.currency); if (reason && !problems.has(s.id)) problems.set(s.id, reason); }
+  for (const s of input.sources) {
+    const c = s.resource_id ? input.resources?.[s.resource_id]?.cap : null;
+    if (c != null && !problems.has(s.id) && !rangeOf(c)) problems.set(s.id, "invalid_resource_cap");
+  }
   // Every listing of the id goes: another listing of it is not a second opinion.
   return { input: { ...input, sources: input.sources.filter((s) => !problems.has(s.id)) }, unusable: [...problems].map(([id, reason]) => ({ id, reason })) };
+}
+
+const MAX_CASES = 256;
+const stated = (s) => (s.kind === "facility" ? s.limit : s.amount);
+const unknownAmount = (s) => { const a = stated(s); return a == null || (typeof a === "object" && !(a instanceof Q) && Q.of(a.low).cmp(a.high) < 0); };
+
+/**
+ * The amounts to try for the unknown sources behind a shared limit, as
+ * [[id, [bound, ...]], ...], or null when they cannot all be tried.
+ *
+ * More money from an ordinary source never leaves a later bill with less, so
+ * one bound is always its best case. Behind a shared resource or a facility's
+ * limit that fails: more for an earlier bill uses up the limit. A bill's cover
+ * is monotone in each such amount on its own, so the ends of the ranges give
+ * the extremes. A resource with no declared cap takes its largest member, so
+ * there the other members' amounts are tried too.
+ */
+function sharedUnknowns(input) {
+  const pledged = new Set(input.sources.flatMap((s) => (s.kind === "facility" ? s.secured_by ?? [] : [])));
+  const everyBill = input.bills.reduce((a, b) => a.add(b.amount), ZERO);
+  const end = (s, bound) => { const a = stated(s); return a == null ? (bound === "low" ? ZERO : everyBill) : typeof a === "object" && !(a instanceof Q) ? Q.of(a[bound]) : Q.of(a); };
+  const byId = new Map(input.sources.map((s) => [s.id, s]));
+  const out = [];
+  for (const s of byId.values()) {
+    const open = s.resource_id && input.resources?.[s.resource_id]?.cap == null;
+    const others = open ? [...byId.values()].filter((x) => x.resource_id === s.resource_id && x !== s) : [];
+    if (others.length && s.kind === "facility" && (s.secured_by ?? []).some((id) => byId.has(id) && unknownAmount(byId.get(id)))) return null;
+    if (!unknownAmount(s) || !(s.resource_id || pledged.has(s.id))) continue;
+    if (others.length && [s, ...others].some((x) => x.kind === "facility")) return null; // its size also depends on its claims
+    const between = others.flatMap((x) => ["low", "high"].map((b) => end(x, b).sub(x.fee ?? "0").max(ZERO).add(s.fee ?? "0")))
+      .filter((v) => v.cmp(end(s, "low")) > 0 && v.cmp(end(s, "high")) < 0);
+    out.push([s.id, ["low", "high", ...new Map(between.map((v) => [v.toString(), v])).values()]]);
+  }
+  return out.reduce((n, [, v]) => n * v.length, 1) > MAX_CASES ? null : out;
+}
+
+/** The least and the most each bill can be covered over every value of the unknown amounts. */
+function coverRange(input, scenarios, priority) {
+  const shared = sharedUnknowns(input), range = new Map();
+  const note = (rows, which) => rows.forEach((b) => {
+    const x = range.get(b.id) ?? {};
+    range.set(b.id, { ...x, [which]: x[which] == null ? b.covered : which === "least" ? x.least.min(b.covered) : x.most.max(b.covered) });
+  });
+  if (!shared) {
+    // Too many to try: nothing is promised, and at most what the bill could draw if it were the only one.
+    for (const b of input.bills) note(allocateBound({ ...input, bills: [b] }, "high", scenarios, priority).bills, "most");
+    for (const x of range.values()) x.least = ZERO;
+    return { range, narrowed: false };
+  }
+  let cases = [new Map()];
+  for (const [id, values] of shared) cases = cases.flatMap((c) => values.map((v) => new Map(c).set(id, v)));
+  for (const c of cases) for (const [rest, which] of [["low", "least"], ["high", "most"]]) note(allocateBound(input, (id) => c.get(id) ?? rest, scenarios, priority).bills, which);
+  return { range, narrowed: true };
 }
 
 /**
  * input: { currency, settlement_tz, sources:[...], bills:[{ id, category, amount, due_at, cutoff_at?, beneficiary_eligible? }] }
  * opts: { scenarios: [], priority: { version, order:[bill ids] } }
- * Returns a per-bill shortfall range: `low` uses optimistic bounds on unknown amounts, `high` pessimistic ones.
+ * `covered`, `shortfall` and `sources` are one allocation, with every unknown amount at its low end.
+ * `shortfall_range` is the smallest and largest shortfall over every value of the unknown amounts, and
+ * `status` follows from it: a bill is covered only when no value leaves it short.
  */
-export function allocate(stated, { scenarios = [], priority = { version: "priority/due-date", order: [] } } = {}) {
-  const { input, unusable } = checkedInput(stated);
-  const lo = allocateBound(input, "high", scenarios, priority); // high capacity → low shortfall
+export function allocate(given, { scenarios = [], priority = { version: "priority/due-date", order: [] } } = {}) {
+  const { input, unusable } = checkedInput(given);
+  const { range, narrowed } = coverRange(input, scenarios, priority);
   const hi = allocateBound(input, "low", scenarios, priority);
-  const bills = hi.bills.map((b, j) => {
-    const o = lo.bills[j];
-    // Settled = cash, or a receipt with recorded bank credit outside any hypothetical scenario.
-    const settledOnly = b.sources.every((s) => { const x = input.sources.find((y) => y.id === s.id); return x?.kind === "cash" || (x?.kind === "receipt" && x.bank_credit_at && !x.scenario); });
+  const bills = hi.bills.map((b) => {
+    const low = b.amount.sub(range.get(b.id).most), high = b.amount.sub(range.get(b.id).least);
+    // Settled = cash, or a receipt with recorded bank credit and neither from a hypothetical scenario.
+    const settledOnly = b.sources.every((s) => { const x = input.sources.find((y) => y.id === s.id); return x && !x.scenario && (x.kind === "cash" || (x.kind === "receipt" && x.bank_credit_at)); });
     return {
       id: b.id, amount: b.amount.toString(), covered: b.covered.toString(),
       // The obligation's own dates travel with it, so a report row can be
       // checked against the dated obligation, not only the caller's context (#783).
       due_at: b.due_at ? new Date(t(b.due_at)).toISOString() : null, cutoff_at: b.cutoff_at ? new Date(t(b.cutoff_at)).toISOString() : null,
       shortfall: b.shortfall.toString(),
-      shortfall_range: { low: o.shortfall.toString(), high: b.shortfall.toString() },
-      status: b.shortfall.isZero() ? (settledOnly ? "covered_settled" : "covered_conditional") : o.shortfall.isZero() ? "unresolved_bound" : "short",
+      shortfall_range: { low: low.toString(), high: high.toString() },
+      status: high.isZero() ? (settledOnly ? "covered_settled" : "covered_conditional") : low.isZero() ? "unresolved_bound" : "short",
       sources: b.sources.map((s) => ({ id: s.id, amount: s.amount.toString() })),
     };
   });
   return {
     version: CASH_ALLOCATOR_VERSION, currency: input.currency, settlement_tz: input.settlement_tz ?? "UTC",
     priority_version: priority.version, scenarios: [...scenarios].sort(),
-    bills, excluded_sources: [...unusable, ...hi.excluded_sources], excluded_bills: hi.excluded_bills,
+    ...(narrowed ? {} : { range_not_narrowed: true }), bills, excluded_sources: [...unusable, ...hi.excluded_sources], excluded_bills: hi.excluded_bills,
     remaining: hi.remaining.map((r) => ({ id: r.id, amount: r.amount.toString() })),
     shared_resources: hi.resources,
   };
