@@ -193,6 +193,50 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   check("on: a legacy path that throws still throws", threw === "legacy batch failed", threw);
 }
 
+/* ---------- one block for all answers of a request ---------- */
+{
+  // A chain of its own: replacing its last blocks changes no other check.
+  const forked = async (seed) => {
+    const c = createChain({ seed, networkId: "eip155:1" });
+    c.mint(A, 500n); c.advance(3);
+    const m = await mk({ database: await seedRegistry({ chains: new Map([["ethereum", c]]) }), buildAdapter: (e) => createSimulator205Adapter(iface, createEndpoint(c, { id: e.id }), { expected: { networkId: c.networkId, genesisHash: c.genesisHash } }) });
+    return { ...m, c, data: [{ to: c.token.address, data: BALANCE }, { to: c.token.address, data: "0x313ce567" }] };
+  };
+  const { reader, lines, c, data } = await forked("one-block"), read1 = (r, l) => r.call("ethereum", data[0].to, data[0].data, l);
+  check("trace: nothing is read yet", reader.trace().ethereum.read_status === "not_read" && reader.trace().ethereum.block === null, reader.trace());
+  const first = c.head, v1 = await read1(reader, legacyOf("0xdead")), t1 = reader.trace().ethereum;
+  check("trace: the number, the hash and the finality of the block, and that every read was answered at it", v1 === LEGACY && t1.read_status === "complete" && JSON.stringify(t1.block) === JSON.stringify({ number: first.number, hash: first.hash, finality: "latest" }), t1);
+  c.reorg(2);
+  const v2 = await read1(reader, legacyOf("0xbeef")), t2 = reader.trace().ethereum;
+  check("on: after a reorg between two reads the answer of the new block does not join the first one: the present path answers, and the reason is block_replaced",
+    c.head.number === first.number && c.head.hash !== first.hash && v2 === "0xbeef" && t2.source.reason === "block_replaced" && t2.source.mixed === true && t2.read_status === "mixed", t2);
+  await read1(reader, legacyOf("0xbeef"));
+  check("on: the chain is not asked again in that request, and the reason is logged once", lines.filter((l) => l.reason === "block_replaced").length === 1 && reader.sourceOf("ethereum").source.reason === "block_replaced", lines);
+  const next = await forked("one-block-batch"), calls = next.data;
+  await next.reader.callMany("ethereum", calls, async () => ["L", "L"]);
+  next.c.reorg(1);
+  check("on: a batch after a reorg comes whole from the present path", (await next.reader.callMany("ethereum", calls, async (served) => { served("legacy_alchemy"); return ["L", "L"]; })).join() === "L,L");
+
+  // Two endpoints that are both up and disagree about the newest block.
+  const other = createChain({ seed: "one-block-other", networkId: "eip155:1" });
+  let n = 0;
+  const swap = await mk({ wrap: (a) => ({ ...a, callAt: async (q) => { const r = await a.callAt(q); return n++ ? { ...r, block: { number: r.block.number, hash: other.genesisHash } } : r; } }) });
+  const same = await swap.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead")), fork = await swap.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xbeef"));
+  check("on: an answer from another fork at the same number is refused", same === LEGACY && fork === "0xbeef" && swap.reader.sourceOf("ethereum").source.reason === "block_replaced", swap.reader.trace());
+
+  const sh = await forked("one-block-shadow"), shadow = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, wrap: (a) => ({ ...a, callAt: async (q) => { const r = await a.callAt(q); return { ...r, block: { ...r.block, hash: sh.c.genesisHash } }; } }) });
+  const sv = await shadow.reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead")); await shadow.reader.settle();
+  check("shadow: a replaced block is no comparison, neither a match nor a mismatch, and the present value stands", sv === "0xdead" && shadow.lines.length === 1 && shadow.lines[0].match === null && shadow.lines[0].reason === "block_replaced", shadow.lines);
+
+  const half = await mk({ limits: { maxReads: 2 } });
+  await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf());
+  await half.reader.call("ethereum", TOKEN, BALANCE, legacyOf(null));
+  const none = await mk({ database: new D1("./migrations") });
+  let threw = null;
+  try { await none.reader.call("ethereum", TOKEN, BALANCE, async () => { throw new Error("present path down"); }); } catch (e) { threw = e.message; }
+  check("trace: a read that nobody answered makes the chain partial, or failed when nothing was answered; never complete", half.reader.trace().ethereum.read_status === "partial" && none.reader.trace().ethereum.read_status === "failed" && threw === "present path down", [half.reader.trace(), none.reader.trace(), threw]);
+}
+
 /* ---------- an endpoint whose provider needs a credential ---------- */
 {
   // `row` is the credential of fx-a:ethereum: null for none, else the state it reaches and the secret it names.
