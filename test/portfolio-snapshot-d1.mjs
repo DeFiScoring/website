@@ -15,13 +15,13 @@ const { check, done } = checker(), { db: raw, close } = await localD1("portfolio
 const run = (sql, ...v) => db.prepare(sql).bind(...v).run(), all = async (sql, ...v) => (await db.prepare(sql).bind(...v).all()).results;
 const ASSET = "ast_" + "s".repeat(26), PF = (n) => "prt_" + String(n).padStart(26, "0");
 const graph = async () => ({ registry_version: "reg-" + rnd(3), graph: {} });
-await run("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u', '0x00000000000000000000000000000000000000a1', 1, 1)");
+await run("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u', '0x1111111111111111111111111111111111111111', 1, 1)");
 await run("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u', 'plus', 'active', 1, 1)");
-await run("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES ('u', '0x00000000000000000000000000000000000000a1', '', '', 1, 1)");
+await run("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES ('u', '0x1111111111111111111111111111111111111111', '', '', 1, 1)");
 
 const ROUNDS = 40, bad = [], tally = { corrected: 0, replaced: 0, repeated: 0 };
 for (let n = 0; n < ROUNDS; n++) {
-  let clock = Date.now() + n * 6e4; const tick = () => (clock += 1), pf = PF(n), account = "eip155:1:0x00000000000000000000000000000000000000a1";
+  let clock = Date.now() + n * 6e4; const tick = () => (clock += 1), pf = PF(n), account = "eip155:1:0x1111111111111111111111111111111111111111";
   await run("INSERT INTO portfolios (id, user_id, name, created_at, updated_at) VALUES (?, 'u', 'Main', 1, 1)", pf);
   const members = new D1MembershipStore(db, { clock: tick });
   const joined = await members.applyChange("u", pf, { op: "join", chain: 1, address: account.split(":")[2], source: "linked", effective_at: tick(), known_at: clock, actor: "u" }, { expected_version: 0 });
