@@ -21,6 +21,8 @@ const HOOK = "https://hooks.example.com/defiscoring";
 const MAIL = "reader@example.test";
 const MIN = 60 * 1000;
 const LABEL = "Label <b>4711</b>";
+// What the Alerts page tells people about the code.
+const PAGE_MINUTES = Number(/var CODE_MINUTES = (\d+);/.exec(readFileSync(path.join(root, "assets/js/dashboard-alerts.js"), "utf8"))?.[1]);
 
 let passed = 0, failed = 0;
 const say = console.log.bind(console);
@@ -163,7 +165,7 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   const expected = ["success", "id", "confirmed", "code_sent", "code_expires_at", ...(kind === "webhook" ? ["secret", "secret_notice"] : [])];
   check(`${kind}: adding a channel says that a code was sent, until when it is valid, and nothing else`,
     added.status === 200 && added.json.success === true && added.json.confirmed === false && added.json.code_sent === true && only(added, expected), added.json);
-  check(`${kind}: the code is valid for 30 minutes`, Math.abs(added.json.code_expires_at - before - 30 * MIN) < 5000, added.json.code_expires_at - before);
+  check(`${kind}: the code is valid for 30 minutes, and the page says so`, PAGE_MINUTES === 30 && Math.abs(added.json.code_expires_at - before - 30 * MIN) < 5000, [PAGE_MINUTES, added.json.code_expires_at - before]);
 
   const message = last(), code = codeIn(message);
   const words = kind === "email" ? message.text : kind === "telegram" ? message.json.text : message.json.message;

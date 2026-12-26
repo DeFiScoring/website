@@ -386,6 +386,9 @@ jobs:
       - name: Plan buttons, checkout and the usage-data switch (browser)
         run: node test/checkout-ui.cjs
 
+      - name: Confirming an alert channel, on the real Worker handlers (browser)
+        run: node test/alert-channels-ui.cjs
+
       - name: Asset watchlists and Watch action (browser, #226)
         run: node test/asset-watchlist-a11y.cjs
 

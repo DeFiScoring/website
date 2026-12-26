@@ -9,6 +9,9 @@ import {
   STATUS, STATUSES, REASON, DEFAULT_POLICY, deliveryId, quietState, plan, dispatch,
   retryMessages, reconcile, replayMessage, userStatusView, backoffMs,
 } from "../worker/lib/alert-delivery.js";
+import { evaluateRule } from "../worker/lib/alerts.js";
+import { send as sendTelegram } from "../worker/lib/telegram.js";
+import { send as sendWebhook } from "../worker/lib/webhook.js";
 // Same shape as eventId() in worker/lib/alert-state.js (#221, PR #298), inlined
 // so this suite does not depend on that PR.
 const eventId = (rule, type, at) => `ast:${rule}:${type}:${at}`;
@@ -381,9 +384,48 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   check("dashboard list: `sent` is shown as success (it used to be the warning colour)", view({ status: "sent" }).tone === "success" && /defi-good/.test(view({ status: "sent" }).color));
   check("dashboard list: every reason reads as the library's text",
     Object.values(REASON).every((r) => view({ status: "suppressed", reason: r }).reason === userStatusView("suppressed", r).reason));
+
+  // The sentence for each kind of rule, from the evaluators' own answers.
+  const token = "0x" + "22".repeat(20);
+  const fired = (kind, params, state, last) => {
+    const e = evaluateRule({ kind, params, last_value: last ? JSON.stringify(last) : null }, state);
+    return e.fire ? view({ status: "sent", payload: { kind, reason: e.reason, snapshot: e.snapshot } }).summary : e;
+  };
+  const hf = (healthFactor) => ({ health: { healthFactor } }), price = (p) => ({ prices: { ["ethereum:" + token]: p } });
+  const approvals = (n) => ({ approvals: Array.from({ length: n }, (_, i) => ({ token, spender: "0x" + String(i + 1).repeat(40), risk: "high" })) });
+  const sentences = [
+    [fired("health_factor", { threshold: 1.3, direction: "below" }, hf(1.2064)), "Health factor was 1.21, below 1.3"],
+    [fired("health_factor", { threshold: 2, direction: "above" }, hf(2.5), { hf: 1.9 }), "Health factor was 2.5, above 2"],
+    // Rounding never puts a reading on the other side of its limit.
+    [fired("health_factor", { threshold: 1.3, direction: "below" }, hf(1.2996)), "Health factor was 1.2996, below 1.3"],
+    [fired("liquidation_risk", { threshold: 1.1 }, hf(1.05)), "Liquidation risk: health factor was 1.05, below 1.1"],
+    [fired("price", { token, chain: "ethereum", threshold: 1800, direction: "below" }, price(1790.5)), "Token price was $1,790.50, below $1,800 (token 0x2222\u20262222)"],
+    [fired("price", { token, chain: "ethereum", threshold: 0.00002, direction: "below" }, price(0.00001234)), "Token price was $0.0000123, below $0.00002 (token 0x2222\u20262222)"],
+    [fired("score_change", { delta: 50, direction: "down" }, { score: { value: 640 } }, { score: 700 }), "Score fell 60 points, from 700 to 640"],
+    [fired("score_change", { delta: 1, direction: "up" }, { score: { value: 701 } }, { score: 700 }), "Score rose 1 point, from 700 to 701"],
+    [fired("approval_change", {}, approvals(1)), "1 new token approval"],
+    [fired("approval_change", {}, approvals(2)), "2 new token approvals"],
+  ];
+  check("dashboard list: a sentence for every kind of rule, from what its evaluator stores", sentences.every(([is, want]) => is === want), sentences.filter(([is, want]) => is !== want));
   const row = view({ status: "sent", payload: { kind: "health_factor", reason: "hf_below_threshold", snapshot: { hf: 1.2 } } });
-  check("dashboard list: a human-readable summary from what the writer stores, never the raw snapshot",
-    row.summary === "Health factor: hf below threshold" && !/[{}]/.test(row.summary), row);
+  check("dashboard list: without the limit it names the kind of rule, never the raw snapshot or its code", row.summary === "Health factor", row);
+
+  // Why a message was not delivered, from the transports' own answers. They can
+  // repeat what a provider said, and none of that is shown.
+  const realFetch = globalThis.fetch, errors = {};
+  const answer = (status) => { globalThis.fetch = async () => new Response("SECRET provider text", { status, headers: { location: "https://hooks.example.com/other" } }); };
+  const hook = (url = "https://hooks.example.com/x", secret = "whsec_fixture") => sendWebhook({}, { url, secret, payload: {}, deliveryId: "d" }).then((r) => r.error);
+  try {
+    answer(500); errors["your endpoint answered with status 500"] = await hook();
+    answer(302); errors["your endpoint answered with a redirect"] = await hook();
+    errors["that endpoint address can't be used"] = await hook("https://10.0.0.1/x");
+    errors["this webhook has no signing secret"] = await hook(undefined, "");
+    answer(403); errors["Telegram does not let our bot write to that chat"] = (await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" })).error;
+    answer(502); errors["the message could not be sent"] = (await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" })).error;
+  } finally { globalThis.fetch = realFetch; }
+  const shown = Object.entries(errors).map(([want, error]) => [want, view({ status: "failed", error_message: error }).reason, error]);
+  check("dashboard list: a failure is said in words, and a provider's own text is not shown", shown.length === 6 && shown.every(([want, is, error]) => is === want && !!error && !/SECRET/.test(is)), shown);
+  check("dashboard list: a reason the scheduled run writes for a rule without a confirmed channel", view({ status: "suppressed", error_message: REASON.NO_VERIFIED_CHANNEL }).reason === "no confirmed channel");
   check("dashboard list: an unknown status is labelled as unknown, not shown as success", view({ status: "delivered" }).tone !== "success" && /Unknown status/.test(view({ status: "delivered" }).label));
   const handler = readFileSync(new URL("../worker/handlers/alerts.js", import.meta.url), "utf8");
   check("the deliveries route returns the reason column the list shows", /SELECT id, rule_id, channel_id, fired_at, status, \$\{col\("reason"\)\}, payload_json/.test(handler));

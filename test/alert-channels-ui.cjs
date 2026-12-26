@@ -1,0 +1,361 @@
+#!/usr/bin/env node
+// Confirming an alert channel on the Alerts page, in front of the real Worker:
+// the code is read from the message that went out, typed on the page, and the
+// next alert is found at that address. Done with the keyboard at three widths.
+// Names, descriptions, states and announcements are read from Chromium's
+// accessibility tree, so they are what assistive technology is given.
+//
+//   SITE_DIR=dist node test/alert-channels-ui.cjs     (after npm run build)
+//
+// Mail, Telegram and the receiving endpoint are stubbed at fetch. The messages
+// themselves, the limits and parallel guesses: test/alert-channels.mjs.
+// Emulated Chromium and synthetic people. Not a device or screen-reader run.
+"use strict";
+
+const path = require("node:path");
+const { chromium } = require("playwright");
+const H = require("./browser-harness.cjs");
+
+const T = H.counter();
+const ok = T.check;
+const ORIGIN = "https://defiscoring.com", HOOK = "https://hooks.example.com/defiscoring", MAIL = "reader@example.test", CHAT = "4242424242";
+const WALLET = "0x" + "11".repeat(20);
+const MIN = 60000;
+
+// One Plus account behind the real handlers. `proven`: an address it signs in with.
+async function world({ proven = null } = {}) {
+  const [{ D1, KV }, { default: worker }, { signSessionToken }, { scanAlertRules }, { MAIL_SETTINGS, mailFetch }] = await Promise.all([
+    import("./d1.mjs"), import("../worker/index.js"), import("../worker/lib/auth.js"), import("../worker/handlers/cron.js"), import("./lib/mailbox.mjs")]);
+  const db = new D1(path.join(__dirname, "../migrations")), now = Date.now();
+  const run = (sql, ...a) => db.db.prepare(sql).run(...a);
+  run("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', ?, ?, ?)", WALLET, now, now);
+  run("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'plus', 'active', ?, ?)", now, now);
+  run("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES ('u1', ?, 'x', 'x', 1, ?, ?)", WALLET, now, now);
+  run("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES ('s1', 'u1', ?, ?, ?, ?)", WALLET, now, now + 86400000, now);
+  if (proven) run("INSERT INTO account_identities (provider, subject, user_id) VALUES ('email', ?, 'u1')", proven);
+  const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "k", ALLOWED_ORIGINS: ORIGIN, ...MAIL_SETTINGS, TELEGRAM_BOT_TOKEN: "fixture" };
+
+  // Every message that went out, as { kind, to, text }, and what the receivers
+  // answer: refuse[kind] is an HTTP status, or "throw" for no answer.
+  const w = { env, run, sent: [], refuse: {}, answer: null, scan: () => scanAlertRules(env, { waitUntil() {} }) };
+  const take = (kind, to, text) => {
+    if (w.refuse[kind] === "throw") throw new TypeError("connection reset");
+    if (w.refuse[kind]) return new Response("{}", { status: w.refuse[kind], headers: { location: "https://hooks.example.com/other" } });
+    w.sent.push({ kind, to, text });
+    return Response.json({ ok: true, id: "m", result: { message_id: 1 } });
+  };
+  const inbox = { push: (mime) => w.sent.push({ kind: "email", to: /^To: (.*)$/m.exec(mime)[1].trim(), text: mime }) };
+  const mail = mailFetch(inbox, async (raw, init = {}) => {
+    const u = new URL(String(raw));
+    if (u.hostname === "api.telegram.org") return u.pathname.endsWith("/getMe") ? Response.json({ ok: true, result: { id: 1, is_bot: true, username: "SyntheticAlertsBot" } }) : take("telegram", String(JSON.parse(init.body).chat_id), JSON.parse(init.body).text);
+    if (u.href === HOOK) return take("webhook", u.href, init.body);
+    throw new TypeError("no network in this suite: " + u.hostname);
+  });
+  globalThis.fetch = (raw, init) => (w.refuse.email && /^https:\/\/gmail/.test(String(raw)) ? Promise.resolve(new Response("{}", { status: w.refuse.email })) : mail(raw, init));
+  w.code = () => { const m = w.sent[w.sent.length - 1]; return m && (m.kind === "webhook" ? JSON.parse(m.text).code : (/\b(\d{8})\b/.exec(m.text) || [])[1]); };
+  w.api = async (u, route) => {
+    const q = route.request(), a = w.answer && await w.answer(u, q.method());
+    if (a === "drop") return route.abort();
+    if (a) return route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) }).catch(() => {});
+    if (!/^\/api\/(alerts\/|auth\/|wallets$|quota$)/.test(u.pathname)) return route.fulfill({ status: 404, contentType: "application/json", body: '{"success":false}' });
+    const r = await worker.fetch(new Request(ORIGIN + u.pathname + u.search, { method: q.method(), body: q.postData() || undefined,
+      headers: { origin: ORIGIN, "cf-connecting-ip": "192.0.2.1", cookie: "ds_session=" + signSessionToken("s1", "k"), ...(q.postData() ? { "content-type": "application/json" } : {}) } }), env, { waitUntil() {} });
+    return route.fulfill({ status: r.status, contentType: "application/json", body: await r.text() }).catch(() => {});
+  };
+  return w;
+}
+
+// Reads until the answer is the expected one, for four seconds at most.
+const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
+
+(async () => {
+  H.requireBuilt("dashboard/alerts/index.html");
+  const server = await H.serve(), base = `http://127.0.0.1:${server.address().port}`;
+  const browser = await chromium.launch(H.chromiumLaunchOptions());
+
+  const open = async (w, { width = 1440, height = 900 } = {}) => {
+    const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: w.api });
+    const x = { ctx, page, errors, windows: [] };
+    page.on("dialog", (d) => { x.windows.push(d.message()); d.dismiss(); });
+    await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+    const cdp = await ctx.newCDPSession(page);
+    x.tree = async () => {
+      const { nodes } = await cdp.send("Accessibility.getFullAXTree"), byId = new Map(nodes.map((n) => [n.nodeId, n]));
+      const text = (n) => (n.role && n.role.value === "StaticText" ? n.name.value : (n.childIds || []).map((i) => byId.get(i)).filter(Boolean).map(text).join(""));
+      return nodes.filter((n) => !n.ignored).map((n) => ({ role: n.role && n.role.value, name: ((n.name && n.name.value) || "").trim(), description: (n.description && n.description.value) || "", text: text(n).trim(),
+        ...Object.fromEntries((n.properties || []).map((p) => [p.name, p.value.value])) }));
+    };
+    x.focus = async () => (await x.tree()).find((n) => n.focused && n.role !== "RootWebArea") || {};
+    x.find = async (role, name) => (await x.tree()).find((n) => n.role === role && (name instanceof RegExp ? name.test(n.name) : n.name === name));
+    // Is this text in a live region that interrupts ("alert") or waits ("status")?
+    x.says = async (role, want) => { const all = await until(async () => (await x.tree()).filter((n) => n.role === role && n.live === (role === "alert" ? "assertive" : "polite")).map((n) => n.text), (l) => l.some((t) => (want instanceof RegExp ? want.test(t) : t === want))); return all.some((t) => (want instanceof RegExp ? want.test(t) : t === want)) || (x.heard = all, false); };
+    x.at = async (role, name) => { const f = await until(x.focus, (n) => n.role === role && (name instanceof RegExp ? name.test(n.name) : n.name === name)); x.now = f; return f.role === role && (name instanceof RegExp ? name.test(f.name) : f.name === name); };
+    // Tab, or Shift+Tab, to a control by its name. Labels in capitals (CSS) are capitals in the tree.
+    x.tab = async (name, key = "Tab") => {
+      for (let i = 0; i < 40; i++) { await page.keyboard.press(key); if ((await x.focus()).name.toLowerCase() === name.toLowerCase()) return true; }
+      throw new Error(`${key} does not reach "${name}"`);
+    };
+    x.type = async (text, key = "Enter") => { await page.keyboard.press("Control+a"); await page.keyboard.type(text); if (key) await page.keyboard.press(key); };
+    x.idle = () => page.waitForFunction(() => !document.querySelector("#alerts-app [aria-disabled]"));
+    x.add = async (kind, to) => { await page.click("#channel-new-btn"); await page.selectOption("#channel-kind", kind); await page.fill("#channel-destination", to); await page.keyboard.press("Enter"); await x.idle(); };
+    // The session is checked again, as when the tab comes back, and every list with it.
+    x.reread = async () => { const last = page.waitForResponse((r) => r.url().includes("/api/alerts/deliveries")); await page.evaluate(() => window.DefiAuth.refresh()); await (await last).finished(); await page.waitForTimeout(100); };
+    x.fits = () => page.evaluate((card) => ({ side: document.documentElement.scrollWidth - innerWidth,
+      out: [...document.querySelectorAll("#alerts-app :is(button, input, a)")].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth); }).map((e) => e.textContent || e.id),
+      small: [...document.querySelectorAll(".defi-code :is(button, input)")].filter((e) => e.offsetHeight < (card ? 40 : 24)).map((e) => e.textContent || e.id) }), width < 800);
+    // The control with the focus, or another element, is in view and not behind a bar or the message box.
+    x.clear = (at) => page.evaluate((sel) => { const a = sel ? document.querySelector(sel) : document.activeElement, r = a.getBoundingClientRect(); return [r.top + 2, r.top + r.height / 2, r.bottom - 2].every((y) => { const hit = document.elementFromPoint(r.left + r.width / 2, y); return !!hit && a.contains(hit); }); }, at);
+    await page.goto(base + "/dashboard/alerts/");
+    await page.waitForSelector("#channels-loading", { state: "hidden" });
+    await page.waitForSelector("#deliveries-loading", { state: "hidden" });
+    return x;
+  };
+
+  /* ---------- from the empty page to the first alert, with the keyboard ---------- */
+
+  for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) {
+    const w = await world(), x = await open(w, { width, height }), { page } = x, n = (s) => `@${width}: ${s}`;
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter"); // the skip link
+    ok(n("+ Add channel is reached with Tab and opens the form"), await x.tab("+ Add channel") && (await page.keyboard.press("Enter"), await page.isVisible("#channel-form")));
+    ok(n("the form says that a code comes, before anything is sent"), /We send an 8-digit code to the address, and you enter it here to confirm it\./.test(await page.innerText("#email-hint")) && w.sent.length === 0);
+    await x.tab("Email address");
+    await x.type(MAIL);
+    ok(n("the channel is added, and the message says what to do"), await x.says("status", "Email channel added. Enter the code we sent to confirm it."), x.heard);
+    ok(n("one mail with a code went to that address"), w.sent.length === 1 && w.sent[0].to === MAIL && /^\d{8}$/.test(w.code()), w.sent.length);
+    ok(n("focus is in the field for it, whose description says where the code went and for how long it is valid"), await x.at("textbox", "Code") &&
+      /^We sent an 8-digit code to r\u2026@example\.test\. Enter it here within 30 minutes, by \d{1,2}:\d\d/.test(x.now.description) && x.now.invalid === "false", x.now);
+    ok(n("the field asks for digits and for a one-time code"), await page.evaluate(() => { const f = document.activeElement; return f.inputMode === "numeric" && f.autocomplete === "one-time-code" && f.type === "text"; }));
+    ok(n("the field is not covered, nothing is off the screen and nothing is too small to touch"), await x.clear() && ((f) => f.side <= 0 && !f.out.length && !f.small.length)(await x.fits()), await x.fits());
+    ok(n("the row is called not confirmed, in words"), /^Not confirmed/.test(await page.innerText('#channels-tbody td[data-label="Status"]')) && !!(await x.find("form", "Confirm " + MAIL)));
+
+    // The rule form knows the channel, but cannot use it yet.
+    await x.tab("+ Add rule");
+    await page.keyboard.press("Enter");
+    const box = () => until(() => x.find("checkbox", /reader@example\.test/), (c) => c);
+    let c = await box();
+    ok(n("the rule form names the channel as not confirmed and cannot choose it"), c.name === MAIL + " (not confirmed)" && c.disabled === true && c.checked === "false" && /Confirm a delivery channel above first\./.test(await page.innerText("#rule-channels")), c);
+    await x.tab("Code", "Shift+Tab");
+
+    const right = w.code(), wrong = right === "12345678" ? "12345679" : "12345678";
+    await x.type(wrong);
+    ok(n("a wrong code interrupts with what to do and how many tries are left"), await x.says("alert", "That code is not right. Check it and try again. You have 4 tries left."), x.heard);
+    ok(n("the field is invalid, keeps the focus and is described by that sentence"), await x.at("textbox", "Code") && x.now.invalid === "true" && /You have 4 tries left\.$/.test(x.now.description) && await x.clear(), x.now);
+    ok(n("the sentence is in view, and the message about the last step is gone"), await x.clear(".defi-code [role=alert]") && await page.locator(".defi-toast.is-show").count() === 0);
+    await x.type(right.slice(0, 4) + " - " + right.slice(4), null);
+    ok(n("spaces and dashes in the code are ignored, and typing takes the error away"), await page.inputValue(".defi-code input") === right && (await x.focus()).invalid === "false" && await page.locator(".defi-code [role=alert]").innerText() === "");
+    await page.keyboard.press("Enter");
+    ok(n("the right code confirms the channel, and that is announced"), await x.says("status", "Email channel confirmed. Add a rule to get alerts there."), x.heard);
+    ok(n("focus is on the new status, and the code form is gone"), await x.at("generic", "Confirmed") && await page.locator(".defi-code").count() === 0, x.now);
+    c = await box();
+    ok(n("the open rule form offers the channel at once, already chosen"), c.name === MAIL && !c.disabled && c.checked === "true" && !/Confirm a delivery channel/.test(await page.innerText("#rule-channels")), c);
+
+    await page.selectOption("#rule-kind", "score_change");
+    await x.tab("Drop in points");
+    await x.type("30");
+    ok(n("the rule is added, and says nothing about a missing channel"), await x.says("status", /^Rule added/) && await until(() => page.locator('#rules-tbody td[data-label="Channels"]').allInnerTexts(), (t) => t.length === 1).then((t) => t.join() === "Email"), x.heard);
+    // The next reading of the wallet, 60 points lower.
+    w.run("UPDATE alert_rules SET last_value = '{\"score\":700}'");
+    w.run("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 640, '{\"model\":\"2026.12\",\"coverage\":1}', ?)", WALLET, Date.now() - MIN);
+    await w.scan();
+    ok(n("the scheduled run sends the alert to the confirmed address"), w.sent.length === 2 && w.sent[1].to === MAIL && /score/i.test(w.sent[1].text), w.sent.map((m) => [m.kind, m.to]));
+    await page.reload();
+    ok(n("and the page lists it in plain words"), await until(() => page.locator("#deliveries-list").innerText(), (t) => /Sent/.test(t)).then((t) => /^Score fell 60 points, from 700 to 640\n.* · Sent$/.test(t.trim())), await page.locator("#deliveries-list").innerText());
+    ok(n("no page errors, and the browser never opened a window of its own"), x.errors.length === 0 && x.windows.length === 0, [x.errors, x.windows]);
+    await x.ctx.close();
+  }
+
+  /* ---------- Telegram: the person has to open the bot first ---------- */
+  {
+    const w = await world(), x = await open(w, { width: 390, height: 844 }), { page } = x;
+    w.run("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, last_value, created_at, updated_at) VALUES ('r1', 'u1', ?, 'score_change', '{\"delta\":30,\"direction\":\"down\"}', '[\"telegram\"]', 0, '{\"score\":700}', 1, 1)", WALLET);
+    w.run("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, 640, '{\"model\":\"2026.12\",\"coverage\":1}', ?)", WALLET, Date.now() - MIN);
+    await page.reload();
+    const silent = () => until(() => page.locator('#rules-tbody td[data-label="Channels"]').innerText().catch(() => ""), (t) => t);
+    ok("telegram: a rule without any channel for it says that nothing is sent", /^Telegram\nNothing is sent, because you have no Telegram channel\.$/.test(await silent()), await silent());
+    w.refuse.telegram = 400;
+    await x.add("telegram", CHAT);
+    const start = "Telegram does not let us write to this chat yet. Open @SyntheticAlertsBot in Telegram and press Start. Then send a new code. If that does not help, check the chat ID.";
+    ok("telegram: the page says to open the bot and press Start", await x.says("alert", start), x.heard);
+    const link = await page.locator(".defi-code [role=alert] a").evaluate((a) => [a.href, a.target, a.rel]);
+    ok("telegram: with a link to the bot this server really uses", link.join() === "https://t.me/SyntheticAlertsBot,_blank,noopener", link);
+    ok("telegram: focus is on the button for a new code, described by that sentence", await x.at("button", "Send a new code to " + CHAT) && x.now.description === start && await x.clear(), x.now);
+    ok("telegram: no code is announced, because none is valid", (await page.innerText(".defi-code p >> nth=0")) === "To confirm this channel, send a new code and enter it here.");
+    ok("telegram: the rule waits for this channel", /Nothing is sent until your Telegram channel is confirmed\./.test(await silent()), await silent());
+    await w.scan();
+    await page.reload();
+    ok("telegram: a rule that fires now is listed as not sent, with the reason", /Not sent · no confirmed channel/.test(await until(() => page.locator("#deliveries-list").innerText(), (t) => t)) && w.sent.length === 0, await page.locator("#deliveries-list").innerText());
+    w.refuse.telegram = 0;
+    await page.locator("[data-channel-resend]").focus();
+    await page.keyboard.press("Enter");
+    ok("telegram: after Start a new code arrives, and focus goes to the field", await x.says("status", "New code sent.") && await x.at("textbox", "Code") && /^We sent a new 8-digit code to Telegram chat 4242424242\. .* Older codes no longer work\.$/.test(x.now.description) && w.sent.length === 1 && w.sent[0].to === CHAT, x.now);
+    await x.type(w.code());
+    ok("telegram: confirmed, and the rule can use it now", await x.says("status", "Telegram channel confirmed. Alerts can be sent there now.") && await silent() === "Telegram", [x.heard, await silent()]);
+    await x.ctx.close();
+  }
+  {
+    // A group: the bot is added to it, there is no Start button.
+    const w = await world(), x = await open(w);
+    w.refuse.telegram = 403;
+    await x.add("telegram", "-1001234567890");
+    ok("telegram, a group: the page says to add the bot to it", await x.says("alert", "Telegram does not let us write to this group yet. Add @SyntheticAlertsBot to the group. Then send a new code. If that does not help, check the chat ID."), x.heard);
+    await x.ctx.close();
+  }
+
+  /* ---------- webhook: the code comes in a signed test event ---------- */
+  {
+    const w = await world(), x = await open(w), { page } = x;
+    await x.add("webhook", HOOK);
+    const event = JSON.parse(w.sent[0].text), secret = await page.locator("#webhook-secret code").innerText();
+    ok("webhook: the code came in an event of its own type", event.event === "channel.confirmation" && /^\d{8}$/.test(event.code) && !(await page.locator("body").innerText()).includes(event.code), event);
+    ok("webhook: the signing secret is shown once, and the message says to copy it", secret.length > 20 && await x.says("status", "Webhook channel added. Copy its signing secret now, it is shown only once."), x.heard);
+    ok("webhook: the field says that a test event was sent, and where", await x.at("textbox", "Code") && /^We sent a test event with an 8-digit code to hooks\.example\.com\. Enter the code here within 30 minutes, by /.test(x.now.description), x.now);
+    await page.locator("[data-webhook-secret-dismiss]").focus();
+    await page.keyboard.press("Enter");
+    ok("webhook: Done takes the secret off the page and leads on to the code", await x.at("textbox", "Code") && !(await page.content()).includes(secret), x.now);
+    await x.type(event.code);
+    ok("webhook: confirmed", await x.says("status", "Webhook channel confirmed. Add a rule to get alerts there."), x.heard);
+    await x.ctx.close();
+  }
+  {
+    // What the endpoint did, in words. Each one leaves no code valid.
+    const w = await world(), x = await open(w), { page } = x;
+    w.refuse.webhook = 403;
+    await x.add("webhook", HOOK);
+    for (const [refuse, says] of [
+      [403, "Your endpoint answered with status 403. It has to answer with 200 to 299. If it checks signatures, give it the signing secret first. Then send a new code."],
+      [302, "Your endpoint answered with a redirect, and we do not follow those. Turn the redirect off and send a new code, or remove this channel and add the final address."],
+      ["throw", "We could not reach your endpoint. Check that it is online and has a valid certificate. Then send a new code."],
+    ]) {
+      w.refuse.webhook = refuse;
+      w.run("DELETE FROM auth_email_throttles");
+      if (refuse !== 403) { await page.locator("[data-channel-resend]").focus(); await page.keyboard.press("Enter"); await x.idle(); }
+      ok(`webhook, ${refuse === "throw" ? "no answer" : "status " + refuse}: says what happened and what to do`, await x.says("alert", says) && await x.at("button", "Send a new code to " + HOOK) && w.sent.length === 0, x.heard);
+    }
+    await x.ctx.close();
+  }
+
+  /* ---------- everything else that can happen to a code ---------- */
+  {
+    const w = await world(), x = await open(w), { page } = x;
+    const note = () => page.innerText(".defi-code p >> nth=0"), resend = async () => { await page.locator("[data-channel-resend]").focus(); await page.keyboard.press("Enter"); await x.idle(); };
+    const NONE = "To confirm this channel, send a new code and enter it here.", AGAIN = "Send a new code to " + MAIL;
+    await x.add("email", MAIL);
+    const first = w.code(), wrong = first === "12345678" ? "12345679" : "12345678";
+    await x.type("1234");
+    ok("code: an incomplete one is not sent", await x.says("alert", "Enter all 8 digits of the code.") && await x.at("textbox", "Code") && x.now.invalid === "true", x.heard);
+    await x.reread();
+    ok("code: what is half typed, and the focus, stay when the lists are read again", await page.inputValue(".defi-code input") === "1234" && await x.at("textbox", "Code"));
+    const left = [];
+    for (let i = 0; i < 4; i++) { await x.type(wrong); await x.idle(); left.push((/You have (\d tr\w+) left/.exec(await page.innerText(".defi-code [role=alert]")) || [])[1]); }
+    ok("code: the tries that are left are counted down, and the incomplete one did not cost any", left.join() === "4 tries,3 tries,2 tries,1 try", left);
+    await x.type(wrong);
+    ok("code: after the last try the page says to send a new one, and focus is there", await x.says("alert", "That code is not right, and it was the last try. Send a new code.") && await x.at("button", AGAIN) && await note() === NONE, x.heard);
+    await page.locator(".defi-code input").focus();
+    await x.type(first);
+    ok("code: then not even the right code works", await x.says("alert", "There were too many wrong tries with that code. Send a new code.") && await x.at("button", AGAIN), x.heard);
+    await resend();
+    ok("code: a new one is sent, and the older one is said to be void", await x.says("status", "New code sent.") && /Older codes no longer work\.$/.test(await note()) && await page.inputValue(".defi-code input") === "" && w.sent.length === 2, await note());
+
+    w.answer = (u) => (u.pathname.endsWith("/verify") ? "drop" : null);
+    await x.type(w.code());
+    ok("code: no answer: the page does not claim to know, and the code stays typed", await x.says("alert", "No answer from DeFi Scoring, so we can't tell whether the channel was confirmed. Check your connection and try again.") && await x.at("textbox", "Code") && x.now.invalid === "false" && await page.inputValue(".defi-code input") === w.code(), x.heard);
+    w.answer = (u) => (u.pathname.endsWith("/verify") ? [500, { success: false, error: "internal_error" }] : null);
+    await page.keyboard.press("Enter");
+    ok("code: a problem on our side is called that", await x.says("alert", "The channel was not confirmed because of a problem on our side. Try again in a few minutes."), x.heard);
+    w.answer = null;
+
+    await page.reload();
+    ok("code: after a reload the row still asks for it, with the time it ends", await until(note, (t) => /^We sent/.test(t)).then((t) => /^We sent an 8-digit code to r\u2026@example\.test\. Enter it here by \d{1,2}:\d\d[^.]*\.$/.test(t)), await note());
+    const now = Date.now;
+    Date.now = () => now() + 31 * MIN;
+    await page.locator(".defi-code input").focus();
+    await x.type(w.code());
+    ok("code: too late: says so and leads to a new one", await x.says("alert", "That code is no longer valid. Send a new code.") && await x.at("button", AGAIN) && x.now.invalid !== "true" && await note() === NONE, x.heard);
+    Date.now = now;
+
+    await resend();
+    await resend();
+    ok("code: too many: when to try again, and that the last one still works", await x.says("alert", /^Too many codes in a short time, so no new code was sent\. Try again in \d+ minutes?\. The last code we sent still works\.$/) && await x.at("button", AGAIN) && w.sent.length === 3 && await page.locator(".defi-toast.is-show").count() === 0, x.heard);
+    w.run("DELETE FROM auth_email_throttles");
+    w.refuse.email = 500;
+    await resend();
+    ok("code: not delivered: says so, and that the address may be wrong", await x.says("alert", "The code could not be sent to r\u2026@example.test. Send a new code in a few minutes. If the address is wrong, remove this channel and add it again.") && await note() === NONE, x.heard);
+    w.refuse.email = 0;
+    w.answer = (u) => (u.pathname.endsWith("/verify") ? [401, { success: false, error: "unauthenticated" }] : null);
+    await page.locator(".defi-code input").focus();
+    await x.type("12345678");
+    ok("code: a session that has ended is not a wrong code", await x.says("alert", "The channel was not confirmed because your session has ended. Sign in again first."), x.heard);
+    w.answer = null;
+    await x.reread();
+    w.run("DELETE FROM alert_channels");
+    await page.locator(".defi-code input").focus();
+    await x.type("12345678");
+    ok("code: a channel that was removed in another tab: the row goes, and focus with it", await x.says("alert", "That channel was already removed, so there is nothing to confirm.") && await x.at("button", "+ Add channel") && await page.isVisible("#channels-empty"), x.heard);
+    ok("code: no page errors", x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+
+  /* ---------- the address someone signs in with, and servers that cannot send ---------- */
+  {
+    const w = await world({ proven: "me@example.test" }), x = await open(w), { page } = x;
+    await page.click("#channel-new-btn");
+    ok("own address: the form says that it needs no code", /me@example\.test needs no code, because you sign in with it\./.test(await page.innerText("#email-hint")), await page.innerText("#email-hint"));
+    await page.click("#channel-new-btn");
+    await x.add("email", "me@Example.Test");
+    ok("own address: confirmed at once, without a message, and the page says why", await x.says("status", "Email channel added. It is confirmed, because you sign in with that address.") && /Confirmed/.test(await page.innerText('#channels-tbody td[data-label="Status"]')) && await page.locator(".defi-code").count() === 0 && w.sent.length === 0, x.heard);
+    ok("own address: focus is back on + Add channel", await x.at("button", "+ Add channel"), x.now);
+    delete w.env.GMAIL_SENDER;
+    delete w.env.TELEGRAM_BOT_TOKEN;
+    for (const [kind, to, what] of [["email", MAIL, "email"], ["telegram", CHAT, "Telegram messages"]]) {
+      if (await page.isVisible("#channel-form")) await page.click("#channel-new-btn");
+      await x.add(kind, to);
+      ok(`${kind} is not set up: nothing is added, and the address stays in the form`, await x.says("alert", `We can't send ${what} at the moment, so the channel was not added. Try again later.`) && await page.inputValue("#channel-destination") === to && await page.locator("#channels-tbody tr").count() === 1, x.heard);
+    }
+    await x.ctx.close();
+  }
+  {
+    // Removing and adding again does not get around the limit, and the page says when.
+    const w = await world(), x = await open(w), { page } = x;
+    for (let i = 0; i < 3; i++) {
+      await x.add("email", MAIL);
+      await page.click("[data-channel-del]");
+      await page.waitForTimeout(520);
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("#channels-empty", { state: "visible" });
+    }
+    await x.add("email", MAIL);
+    ok("limit: a fourth code to one address is refused, nothing is added and the address stays typed", await x.says("alert", /^Too many codes in a short time, so the channel was not added\. Try again in \d+ minutes?\.$/) && w.sent.length === 3 && await page.isVisible("#channels-empty") && await page.inputValue("#channel-destination") === MAIL, x.heard);
+    await x.ctx.close();
+  }
+
+  /* ---------- what removing a channel means for the rules, and the loading lines ---------- */
+  {
+    const w = await world({ proven: "me@example.test" });
+    for (const [id, channels] of [["r1", '["email"]'], ["r2", '["email","webhook"]']]) w.run("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at) VALUES (?, 'u1', ?, 'health_factor', '{\"threshold\":1.3,\"direction\":\"below\"}', ?, 1, 1)", id, WALLET, channels);
+    let go;
+    const held = new Promise((r) => { go = r; });
+    w.answer = async (u, method) => { if (method === "GET" && u.pathname.startsWith("/api/alerts/")) await held; return null; };
+    const later = open(w), page = await until(async () => browser.contexts().flatMap((c) => c.pages())[0], (p) => p);
+    const loading = await until(() => page.evaluate(() => ["channels", "rules", "deliveries"].map((k) => { const e = document.getElementById(k + "-loading"); return e && e.offsetHeight ? e.getAttribute("role") + ": " + e.textContent : null; })).catch(() => []), (l) => l.length === 3 && l.every(Boolean));
+    ok("loading: each list says that it is loading, and none says that it is empty", loading.join("|") === "status: Loading your delivery channels\u2026|status: Loading your alert rules\u2026|status: Loading your recent triggers\u2026" && await page.locator("#channels-empty:visible, #rules-empty:visible, #deliveries-empty:visible").count() === 0, loading);
+    go();
+    const x = await later;
+    w.answer = null;
+    await x.add("email", "me@example.test");
+    await x.add("webhook", HOOK);
+    await x.type(w.code());
+    await x.says("status", "Webhook channel confirmed. Alerts can be sent there now.");
+    const question = async (to) => { await page.getByRole("button", { name: "Remove " + to, exact: true }).click(); const text = (await page.getByRole("group", { name: `Remove ${to}?`, exact: true }).innerText()).split("\n")[0]; const f = await x.focus(); await page.keyboard.press("Escape"); return [text, f.role, f.name, f.description]; };
+    const only = "Alerts will no longer be sent there, and 1 rule will be sent nowhere.", other = "Alerts will no longer be sent there.";
+    const [mail, hook] = [await question("me@example.test"), await question(HOOK)];
+    ok("removing: the question says which rules lose their only channel, and the button is described by it", JSON.stringify([mail, hook]) === JSON.stringify([["Remove this channel? " + only, "button", "Remove", only], ["Remove this channel? " + other, "button", "Remove", other]]), [mail, hook]);
+    ok("removing: no page errors", x.errors.length === 0 && x.windows.length === 0, [x.errors, x.windows]);
+    await x.ctx.close();
+  }
+
+  await browser.close();
+  server.close();
+  console.log(`${T.passed}/${T.passed + T.failed} passed`);
+  process.exit(T.failed ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
