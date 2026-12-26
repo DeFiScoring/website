@@ -17,6 +17,7 @@
 // promotionValidationMissing() once the governance cutover (#526) is recorded.
 
 import { TIERS, refusedWordHits, latestReview } from './model-monitoring.js';
+import { authorOf } from './model-people.js';
 import RECORDED_POLICY from '../../docs/models/validation-policy.json' with { type: 'json' };
 
 export const MODEL_VALIDATION_VERSION = '0.2.0';
@@ -228,6 +229,9 @@ export class ValidationError extends Error {
 export async function recordValidation(db, r, opts = {}) {
   const p = validationRecordProblems(r, opts);
   if (p.length) throw new ValidationError('validation_record_invalid', p.join(', '));
+  // The record names its author itself. With another name there, the real author could be the validator (0088).
+  const author = await authorOf(db, r.version_id);
+  if (author && author.person_ref !== r.author_ref) throw new ValidationError('author_ref_not_recorded_author');
   await db.prepare(`INSERT INTO model_validations (version_id, params_hash, author_ref, author_role, validator_ref, validator_role,
       independence, scopes_json, evidence_json, outcome, findings_json, statement, engagement_ref, quorum_json, minutes_ref, at, valid_until)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(

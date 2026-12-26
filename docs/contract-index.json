@@ -623,6 +623,14 @@
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   },
   {
+   "slot": "0088",
+   "file": "0088_model_people.sql",
+   "status": "main",
+   "owner_issue": 185,
+   "note": "announced by DFS-20261225-S02B on #200 (0087 is claimed there); one table and its triggers: the author of a model change may not review or promote it, by person",
+   "sha256": "c06eb279082d7e70c0746d44d84584c4443b21a7bc4b1a10ec55a2ad6eabcd73"
+    },
+    {
    "slot": "0089",
    "file": "0089_endpoint_health.sql",
    "status": "main",
@@ -1693,6 +1701,12 @@
    "name": "model_validations",
    "owner_issue": 185,
    "migration": "0065",
+   "status": "implemented"
+  },
+  {
+   "name": "model_version_people",
+   "owner_issue": 185,
+   "migration": "0088",
    "status": "implemented"
   },
   {

@@ -66,7 +66,7 @@ async function newVersion(version, at, { card = MON_CARD } = {}) {
   const v = await registerVersion(db, { family_id: FAM, version, class_label: CLASS, subject_types: ["asset"],
     // Each version needs its own parameter hash (the registry refuses duplicates), so later versions vary hysteresis.
     params: version === "1.0.0" ? PARAMS : { ...PARAMS, hysteresis: Number(version.split(".")[0]) },
-    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
+    author_role: "risk_research", author_ref: "sha256:" + "a".repeat(64), card_ref: "docs/models/cards/stablecoin.md" }, at);
   const md = { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n${card}\nVersion ${version}: synthetic fixture.\n` };
   for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "model_card" ? md : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
   return v.version_id;
@@ -91,7 +91,7 @@ await M.recordVersionReview(db, REVIEW(v1), { at: T(0) });
   check("…and so is one with a gate that checks nothing; the version stays in canary", e?.code === "change_control_required" && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "canary");
   // promote() alone is not enough: #527 needs a validation record as well.
   e = null;
-  try { await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", at: T(0) }); } catch (x) { e = x; }
+  try { await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", actor_ref: "sha256:" + "d".repeat(64), at: T(0) }); } catch (x) { e = x; }
   check("#527: with the review but no validation record, promote() is refused and the version stays in canary", /validation_missing|no current independent validation/.test(`${e?.code} ${e?.message} ${JSON.stringify(e?.detail ?? e?.reasons ?? "")}`)
     && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "canary", e?.message);
   const hx = (c) => "sha256:" + c.repeat(64);
@@ -100,7 +100,7 @@ await M.recordVersionReview(db, REVIEW(v1), { at: T(0) });
     scopes: ["conceptual_soundness", "implementation_check"], evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: hx("e") }],
     outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(0), valid_until: T(30) });
 }
-await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", at: T(0) });
+await promote(db, { version_id: v1, changelog: { what: "first version", why: "synthetic fixture", expected_effect: "none; first publication" }, actor_role: "model_owner", actor_ref: "sha256:" + "d".repeat(64), at: T(0) });
 check("the first version of a class is promoted with a changelog entry", (await db.prepare("SELECT previous_version_id, changelog_json FROM model_promotions WHERE version_id = ?").bind(v1).first())?.changelog_json.includes("first version"));
 await recordGateEvent(db, CLASS, "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
 check("with a review record it becomes active", (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "active");
@@ -108,7 +108,7 @@ check("with a review record it becomes active", (await db.prepare("SELECT state 
   // Two ways around that rule: a family that calls itself outside the gate, and a version that claims to be older than the cutover.
   const refused = async (f) => { try { await f(); return null; } catch (x) { return x; } };
   const outside = (d, family_id, at) => registerFamily(d, { family_id, quantity: "risk_severity", description: "synthetic", outside_gate: 1 }, at);
-  const draft = (d, family_id, at, version = "1.0.0") => registerVersion(d, { family_id, version, class_label: CLASS, subject_types: ["asset"], params: { ...PARAMS, hysteresis: 7 }, author_role: "risk_research" }, at);
+  const draft = (d, family_id, at, version = "1.0.0") => registerVersion(d, { family_id, version, class_label: CLASS, subject_types: ["asset"], params: { ...PARAMS, hysteresis: 7 }, author_role: "risk_research", author_ref: d.cutover === false ? undefined : "sha256:" + "a".repeat(64) }, at);
   const activate = (d, id, at) => transition(d, id, "active", { actor_role: "model_owner", reason: "fixture", at });
   await outside(db, "side-door", T(0, 2));
   const side = (await draft(db, "side-door", T(0, 2), "legacy-2026")).version_id;
@@ -130,7 +130,7 @@ check("with a review record it becomes active", (await db.prepare("SELECT state 
 
   // Unchanged: the legacy models, and everything while no cutover is recorded.
   check("the legacy models can still be registered after the cutover", (await refused(() => registerLegacyModels(db, T(0, 3)))) === null);
-  const open = fresh();
+  const open = Object.assign(fresh(), { cutover: false });
   await outside(open, "side-door", T(0));
   check("without a cutover an outside-gate family still activates directly, and any date is accepted",
     (await refused(async () => activate(open, (await draft(open, "side-door", T(-9), "legacy-2026")).version_id, T(0)))) === null);
