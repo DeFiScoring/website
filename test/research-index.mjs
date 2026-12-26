@@ -202,8 +202,8 @@ check("research page is noindex and out of the sitemap while data is demo",
 
 // ── Codes in words: every code the API or the demo can send has a label ──────
 {
-  const from = (f) => import("../worker/" + f), bands = await from("lib/asset-bands.js"), classes = await from("lib/classification.js");
-  const { SOURCE_CLASSES } = await from("lib/class-gate.js"), { EVENT_TYPES } = await from("handlers/v1/timeline.js");
+  const bands = await import("../worker/lib/asset-bands.js"), classes = await import("../worker/lib/classification.js");
+  const { SOURCE_CLASSES } = await import("../worker/lib/class-gate.js"), { EVENT_TYPES } = await import("../worker/handlers/v1/timeline.js");
   const demo = { classes: man.cohorts.flatMap((c) => c.snapshots.flatMap((d) => read(`rankings-${c.id}-${d}.json`).rows.flatMap((r) => r.classes))), evidence: [], events: [] };
   for (const f of fs.readdirSync(path.join(FIX, "assets"))) {
     const a = read("assets/" + f);
