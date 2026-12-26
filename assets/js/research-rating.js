@@ -48,11 +48,13 @@
   function citationText(ans) {
     var cite = citationOf(ans);
     return [C.href(cite), C.methodology(cite)].reduce(function (s, path) { return s.split(path).join(location.origin + path); }, C.text(cite, { name: ans.asset.name })) +
-      (ans.demo ? "; demo data, not market data" : "");
+      (ended(ans) ? "; no longer in force" : "") + (ans.demo ? "; demo data, not market data" : "");
   }
   function copier(what) {
     return '<span class="rr-copier"><button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-copy="' + what + '">Copy ' + what + '</button><span role="status" data-copied="' + what + '"></span></span>';
   }
+  // The day it was published, or, where the source does not carry that, its own date.
+  function issued(s) { return s.published_at ? t(s.published_at) : "dated " + t(s.as_of); }
   function params() { var q = new URLSearchParams(location.search); return { id: q.get("id") || "", snapshot: q.get("snapshot") || "" }; }
 
   function citationOf(ans) {
@@ -62,6 +64,10 @@
       horizon: g.horizon, snapshot_as_of: ans.snapshot.as_of, critical_condition: ans.snapshot.critical_condition };
   }
 
+  function ended(ans) {
+    return [ans.snapshot.model_withdrawn && "The model version behind this rating was withdrawn.", ans.not_in_force === "none" && "No rating of this asset is in force.",
+      ans.not_in_force === "other" && "The current rating was set back to an earlier one."].filter(Boolean).join(" ");
+  }
   function demoNote(asOf) {
     return S.block("demo", { title: "Rating record", since: asOf, detail: "Invented asset and figures, not market data." });
   }
@@ -71,10 +77,11 @@
     if (ans.superseded_by) {
       var s = ans.superseded_by;
       // Either record can withhold the rating, so neither is called a rating here.
-      b.push('<div class="rs-historical" data-banner="superseded"><strong>Superseded.</strong> This is the record as published on ' + t(ans.snapshot.as_of) +
-        ". A newer record was published on " + t(s.as_of) + '. <a href="' + esc(C.href({ asset_id: ans.asset.asset_id, snapshot_id: s.snapshot_id })) +
+      b.push('<div class="rs-historical" data-banner="superseded"><strong>Superseded.</strong> This record is ' + (ans.snapshot.published_at ? "as published on " : "") + issued(ans.snapshot) +
+        ". A newer record, dated " + t(s.as_of) + ', has replaced it. <a href="' + esc(C.href({ asset_id: ans.asset.asset_id, snapshot_id: s.snapshot_id })) +
         '" data-forward>Go to the record of <span class="num">' + esc(day(s.as_of)) + "</span></a></div>");
     }
+    if (ended(ans)) b.push('<div class="rs-historical" data-banner="not-in-force"><strong>Not in force now.</strong> ' + ended(ans) + " The record below is as published.</div>");
     if (!ans.superseded_by && ans.currency_unknown) b.push('<div class="rs-historical" data-banner="unknown"><strong>Not checked.</strong> Whether a newer rating has been published could not be checked. The record below is as published.</div>');
     if (ans.corrections_unknown) b.push('<div class="rs-historical" data-banner="corrections-unknown"><strong>Not checked.</strong> Corrections to this asset could not be loaded, so none are listed here.</div>');
     if (ans.corrections && ans.corrections.length) {
@@ -93,7 +100,7 @@
           missing: "The overall rating" + (why ? " (" + why + ")" : ""), rely: "The dated record and its model version below." }) + "</div>";
     var dl = [
       ["Subject", "Asset · " + esc(ans.asset.name) + (ans.asset.symbol && ans.asset.symbol !== ans.asset.name ? " (" + esc(ans.asset.symbol) + ")" : "")],
-      ["Published in", esc(ans.snapshot.snapshot_id) + " · " + t(ans.snapshot.as_of)],
+      ["Published in", esc(ans.snapshot.snapshot_id) + " · " + issued(ans.snapshot)],
       ["Rating as of", t(g.as_of)],
       ["Model version", esc(cite.model_version || "not recorded") + ' · <a href="' + esc(C.methodology ? C.methodology(cite) : "/methodology/") + '" data-methodology>Methodology</a>'],
       ["Horizon", esc(horizon(g.horizon))],
@@ -103,7 +110,7 @@
     return '<section aria-labelledby="rr-rec-h" data-section="record"><h2 id="rr-rec-h">As published</h2>' + outcome +
       '<dl class="rr-meta">' + dl.map(function (r) { return "<dt>" + r[0] + "</dt><dd>" + r[1] + "</dd>"; }).join("") + "</dl>" +
       '<p><label for="rr-copy">Citation text</label><br><textarea id="rr-copy" class="rr-copy" readonly>' + esc(citationText(ans)) + "</textarea>" + copier("citation") + "</p>" +
-      '<p><a href="/research/asset/?id=' + esc(ans.asset.asset_id) + "&amp;as_of=" + esc(day(ans.snapshot.as_of)) + '" data-detail>Drivers and evidence for this snapshot</a></p></section>';
+      '<p><a href="/research/asset/?id=' + esc(ans.asset.asset_id) + "&amp;as_of=" + esc(day(ans.snapshot.as_of)) + "&amp;snapshot=" + esc(ans.snapshot.snapshot_id) + '" data-detail>Drivers and evidence for this snapshot</a></p></section>';
   }
 
   function corrections(ans) {
@@ -126,11 +133,11 @@
   }
 
   // The breadcrumb's way back to the asset, once an answer names one.
-  function trail(asset, asOf) {
+  function trail(asset, asOf, snapshotId) {
     var a = $("rr-parent");
     if (!asset) { a.nextElementSibling.remove(); a.remove(); return; }
     a.textContent = asset.name;
-    a.href = "/research/asset/?id=" + encodeURIComponent(asset.asset_id) + (asOf ? "&as_of=" + asOf : "");
+    a.href = "/research/asset/?id=" + encodeURIComponent(asset.asset_id) + (asOf ? "&as_of=" + asOf + "&snapshot=" + encodeURIComponent(snapshotId) : "");
   }
 
   function notFound(ans, p) {
@@ -171,7 +178,7 @@
     var name = ans.asset.name + " rating, " + day(ans.snapshot.as_of);
     var dated = '<span class="num">' + esc(day(ans.snapshot.as_of)) + "</span>"; // a date never breaks over two lines
     $("rr-title").innerHTML = esc(ans.asset.name) + " rating, " + dated;
-    trail(ans.asset, day(ans.snapshot.as_of));
+    trail(ans.asset, day(ans.snapshot.as_of), ans.snapshot.snapshot_id);
     $("rr-crumb").innerHTML = "Rating of " + dated;
     $("rr-crumb").parentNode.setAttribute("data-as-of", day(ans.snapshot.as_of)); // the URL names a snapshot, not a date (#536)
     document.title = name + (ans.demo ? " (demo)" : "") + " · DeFi Scoring";
@@ -179,7 +186,7 @@
     body.innerHTML = record(ans) + corrections(ans) + changes(ans);
     var field = $("rr-copy");
     field.style.height = field.scrollHeight + 2 + "px"; // the whole citation in view
-    S.announce(view, name + " loaded" + (ans.superseded_by ? "; superseded" : "") + ".");
+    S.announce(view, name + " loaded" + (ans.superseded_by ? "; superseded" : ended(ans) ? "; not in force now" : "") + ".");
   }
 
   body.addEventListener("click", async function (e) {

@@ -434,17 +434,22 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
 
   const tokens = await run([pos("native", 60, { name: "Native ETH", symbol: "ETH" }), pos("native", 10, { name: "Native ETH", symbol: "ETH", chain: "Base", chainId: "base" }), pos(stETH, 20, { name: "stETH" }), pos(unknown, 10, { name: "Aave" })]);
   check("profiler: a wallet held as tokens gets no score, no breaches, no recommendations and no AI request", withheld(tokens) && tokens.reason === "mostly_unclassified", tokens);
-  check("profiler: the reason is one plain sentence", tokens.sentences.length === 1 && tokens.sentences[0] === "The target profiles are defined for lending, liquidity and perps positions, and all of this wallet's priced value is held as tokens.", tokens.sentences);
+  check("profiler: the reason is one plain sentence", tokens.sentences.length === 1 && tokens.sentences[0] === "This page recognises only deposits in Compound's USDC markets so far. It cannot classify all of this wallet's priced value, so there is nothing to compare with a target.", tokens.sentences);
   check("profiler: what the wallet holds is still described: the largest asset across chains and plain groups, with no long tail",
     tokens.holdings.largest.name === "Native ETH" && P.percent(tokens.holdings.largest.share) === "70%" && tokens.holdings.largest.chains.join() === "Ethereum,Base" &&
     tokens.holdings.groups.map((g) => g.label + " " + P.percent(g.share)).join() === "Native coins 70%,Liquid staking tokens 20%,Other tokens 10%" &&
     !("long_tail" in tokens.holdings.classes), tokens.holdings);
 
+  const split = (await run([pos(stETH, 10), pos(unknown, 40, { name: "One" }), pos(unknown, 30, { name: "Another", chain: "Base", chainId: "base" }), pos("native", 20)])).holdings.largest;
+  check("profiler: the largest holding is the one with the most value, and one address on two chains is two tokens", split.name === "One" && P.percent(split.share) === "40%" && split.chains.join() === "Ethereum", split);
+
   const limit = await run([pos(cUSDC, 75), pos("native", 25)]);
   check("profiler: a quarter unclassified is still compared, and is named rather than counted as long tail",
     Number.isInteger(limit.score) && limit.class_actual.unclassified === 0.25 && !("long_tail" in limit.class_actual) && sent.length === 1 && !limit.limit_breaches.some((b) => /Long-tail/.test(b)), limit);
+  check("profiler: the only positions it recognises are the Compound USDC markets its sentence names",
+    data.known_tokens.filter((t) => t.protocol).length > 0 && data.known_tokens.filter((t) => t.protocol).every((t) => t.protocol === "Compound" && t.contract && verified.some((v) => v.chain === t.chain && v.contract === t.contract && /^cUSDC/.test(v.symbol))), data.known_tokens.filter((t) => t.protocol));
   const over = await run([pos(cUSDC, 74), pos("native", 26)]);
-  check("profiler: more than a quarter is not", withheld(over) && over.reason === "mostly_unclassified" && over.sentences[0].endsWith("and 26% of this wallet's priced value is held as tokens."), over);
+  check("profiler: more than a quarter is not", withheld(over) && over.reason === "mostly_unclassified" && over.sentences[0].endsWith("It cannot classify 26% of this wallet's priced value, so there is nothing to compare with a target."), over);
   check("profiler: the limit is one named constant", (read("assets/js/profiler.js").match(/0\.25/g) || []).length === 1 && /const MAX_UNCLASSIFIED_SHARE = 0\.25;/.test(read("assets/js/profiler.js")));
   check("profiler: the single-protocol limit is applied to protocols, not to a token that is merely held",
     (await run([pos(cUSDC, 80), pos("native", 20)])).limit_breaches.join() === "Compound concentration 80.0% exceeds target max 35%");
@@ -460,6 +465,10 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   check("profiler: a service that did not answer is named and is not read as an empty wallet", withheld(down) && down.reason === "not_answered" && /^The portfolio service did not answer/.test(down.sentences[0]) && !/nothing|no holdings/i.test(down.sentences[0]), down.sentences);
   const halfRead = await run([pos("native", 5)], { chains: [{ chainName: "Ethereum" }, { chainName: "Polygon", errors: [{ source: "erc20" }] }] });
   check("profiler: a chain that could not be read is named", withheld(halfRead) && halfRead.reason === "partial_scan" && halfRead.sentences[0].startsWith("Polygon could not be read completely"), halfRead.sentences);
+
+  const list = async (more) => (await run([pos(cUSDC, 90), pos("native", 10)], { chains: [{ chainName: "Ethereum", ...more }] })).reason;
+  check("profiler: a chain whose token list may leave some out is not a full allocation, even when no token was found on it",
+    (await list({ sources: ["native"], token_list: "recent_only" })) === "partial_scan" && (await list({ sources: ["native", "etherscan"] })) === "partial_scan" && (await list({ sources: ["native"], token_list: "complete" })) !== "partial_scan");
 
   // The AI request and its answer.
   answer = { success: true, profile: { summary: "Mostly lending.", recommendations: [{ project: "P", reason: "R", riskLevel: "Low" }] } };

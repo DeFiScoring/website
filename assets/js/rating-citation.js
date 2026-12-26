@@ -24,7 +24,8 @@
  *      API serves it). A recorded condition is shown outside the <details>,
  *      whatever the rating's status; absence is quoted with its date in the
  *      full citation. A record that does not carry the field says nothing. }
- * opts: { name, budgetHours (default 24) }
+ * opts: { name, budgetHours (default 24), record: false where the rating has no
+ *      page of its own to link to }
  *
  * The permalink is /research/rating/?id=…&snapshot=… until #216 settles the
  * final route (/assets/{id}/ratings/{snapshot_id}/ in #220).
@@ -115,9 +116,9 @@
         esc(condition(r).charAt(0).toUpperCase() + condition(r).slice(1)) + "</strong> " : "") +
       // The two links move to the next line together, and the dot goes with the
       // link after it: a line never ends on a separator.
-      '<span class="defi-cite__links"><a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
-      ", " + esc(day(r.as_of)) + "</span></a> " +
-      '<span class="defi-cite__tail">· <a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
+      '<span class="defi-cite__links">' + (opts.record === false ? "" : '<a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
+      ", " + esc(day(r.as_of)) + "</span></a> ") +
+      '<span class="defi-cite__tail">' + (opts.record === false ? "" : "· ") + '<a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
       (opts.name ? " of " + esc(opts.name) : "") + "</span></a></span></span></span>";
   }
 

@@ -45,8 +45,9 @@ function stub(o) {
     if (u.pathname === `/api/v1/portfolios/${ID}/imports`) {
       const c = Object.values(C).find((x) => x.input === body.text);
       if (!c) return json(400, { ok: false, error: "invalid_format", reason: "unknown" });
-      return c.result.ok ? json(201, { ok: true, run_id: "pir_1", preview: c.result }) : json(c.result.http, c.result);
+      return c.result.ok ? json(201, { ok: true, run_id: "pir_1", source_id: "src_" + st.calls.length, preview: c.result }) : json(c.result.http, c.result);
     }
+    if (req.method() === "DELETE" && o.closed) return json(o.closed.status, o.closed.body || {});
     if (/\/confirm$/.test(u.pathname) && (o.confirm || []).length) { const f = o.confirm.shift(); return f.status ? json(f.status, f.body) : route.abort(); }
     if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1/confirm`) return json(200, { ok: true, run_id: "pir_1", written: ["a", "b", "c"] });
     if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1`) return json(200, { ok: true });
@@ -65,6 +66,63 @@ async function check(page, text) {
   await page.fill("#pi-paste", text);
   await page.focus('#pi-form button[type="submit"]');
   await page.keyboard.press("Enter");
+}
+
+async function second(browser, base, vp) {
+  // An import whose answer was lost, then another file: the second one never takes the first one's place.
+  for (const [name, closed, re] of [["was imported after all", { status: 409, body: { ok: false, error: "invalid_transition", status: "confirmed" } }, /was imported after all/],
+    ["cannot be found out", { status: 503 }, /could not find out whether the file before this one was imported/]]) {
+    const st = stub({ confirm: [{ status: 0 }], closed }), { ctx, page } = await open(browser, base, vp, st);
+    await check(page, C.clean.input);
+    await page.waitForSelector("[data-confirm]");
+    await page.click("[data-confirm]");
+    await page.waitForSelector('[data-banner="not-imported"]');
+    await check(page, C.mixed.input);
+    await page.waitForSelector('[data-banner="earlier"], [data-needs-choice]');
+    const sent = st.calls.filter((c) => c.path.endsWith("/imports"));
+    ok(`${vp.name} answer lost, then another file, first ${name}: sent as a new source, and the page says so`, sent.length === 2 && !("source_id" in sent[1].body) && re.test(await page.textContent("#pi-out")), [sent[1] && sent[1].body, await page.innerText("#pi-out")]);
+    await ctx.close();
+  }
+  // Checked and not imported: the next file replaces it.
+  let st = stub(), { ctx, page } = await open(browser, base, vp, st);
+  await check(page, C.clean.input);
+  await page.waitForSelector("[data-confirm]");
+  await check(page, C.mixed.input);
+  await page.waitForSelector("[data-needs-choice]");
+  ok(`${vp.name} checked, then another file: the same source, no note`, st.calls.filter((c) => c.path.endsWith("/imports"))[1].body.source_id === "src_1" && !(await page.$('[data-banner="earlier"]')));
+  ok(`${vp.name} choices are named, with chain and identifier after the name`, /Stable One \(bridged\)\s*\(arbitrum, ast_stabb1\)/.test(await page.innerText('[data-needs-choice="3"]')), await page.innerText('[data-needs-choice="3"]'));
+  await ctx.close();
+  // Refused at the last step: the account's own words, not "did not answer".
+  for (const [status, body, reason] of [[401, { error: "sign_in_required", sign_in_url: "/account/" }, "sign_in_required"], [429, { error: "Too many requests" }, "rate_limited"]]) {
+    ({ ctx, page } = await open(browser, base, vp, stub({ confirm: [{ status, body }] })));
+    await check(page, C.clean.input);
+    await page.waitForSelector("[data-confirm]");
+    await page.click("[data-confirm]");
+    await page.waitForSelector("#pi-msg [data-banner]");
+    ok(`${vp.name} confirm answered ${status}: says why, decisions kept, focus on the button`, !!(await page.$(`#pi-msg [data-access-reason="${reason}"]`)) && /Not imported\./.test(await page.innerText("#pi-msg")) &&
+      (await page.evaluate(() => document.activeElement.hasAttribute("data-confirm"))), await page.innerText("#pi-msg"));
+    await ctx.close();
+  }
+  // JSON written as one object over many lines is not counted as rows here.
+  st = stub(); ({ ctx, page } = await open(browser, base, vp, st));
+  await check(page, '{ "rows": [\n' + "{},\n".repeat(400) + "{} ] }");
+  await page.waitForSelector("[data-refusal]");
+  ok(`${vp.name} a JSON object over many lines: sent as JSON, its rows are counted by the service`, st.calls.length === 1 && st.calls[0].body.format === "json");
+  await ctx.close();
+  // The file changed after it was chosen: the browser refuses to read it.
+  st = stub(); ({ ctx, page } = await open(browser, base, vp, st));
+  await page.setInputFiles("#pi-file", { name: "a.csv", mimeType: "text/csv", buffer: Buffer.from("quantity\n1\n") });
+  await page.evaluate(() => { File.prototype.text = () => Promise.reject(new DOMException("x", "NotReadableError")); });
+  await page.click('#pi-form button[type="submit"]');
+  await page.waitForSelector("#pi-src-err:not([hidden])");
+  ok(`${vp.name} file changed after it was chosen: says to choose it again, nothing sent`, /Choose it again/.test(await page.textContent("#pi-src-err")) && !st.calls.length && (await page.evaluate(() => document.activeElement.id)) === "pi-file");
+  await ctx.close();
+  // A success without a usable answer is no preview and no import.
+  ({ ctx, page } = await open(browser, base, vp, { api: (u, route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>captive portal</p>" }) }));
+  await check(page, C.clean.input);
+  await page.waitForSelector('#pi-out [data-state="unavailable"]');
+  ok(`${vp.name} an answer that is no answer: "did not answer", nothing imported`, /did not answer\. Nothing was imported/.test(await page.textContent("#pi-out")));
+  await ctx.close();
 }
 
 async function run(browser, base, vp) {
@@ -255,7 +313,7 @@ async function run(browser, base, vp) {
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
-  try { for (const vp of VIEWPORTS) await run(browser, base, vp); }
+  try { for (const vp of VIEWPORTS) { await run(browser, base, vp); await second(browser, base, vp); } }
   finally { await browser.close(); server.close(); }
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
   if (T.failed) process.exit(1);

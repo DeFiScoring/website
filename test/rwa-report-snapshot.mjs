@@ -91,7 +91,7 @@ const allStatuses = (s) => {
   check("partial scan with rows: total is a floor marked partial in JSON, CSV, HTML and PDF (was presented as complete)",
     some.holdings.total_usd === 1000 && some.holdings.total_status === "partial" &&
     /holdings,total_usd,1000,partial/.test(g.csv) && g.html.includes(`data-field="total" data-status="partial">${FLOOR}<`) &&
-    Object.fromEntries(g.pdf.meta)["Total RWA exposure"] === FLOOR && g.json.total_status === "partial", g.json);
+    Object.fromEntries(g.pdf.meta)["RWA value in USD"] === FLOOR && g.json.total_status === "partial", g.json);
   check("partial scan: the report is not marked complete", some.status !== "observed", some.status);
   // #119: a partial value states its coverage. The scan's own share of answered reads is kept;
   // a partial scan that did not say is null (unknown), never assumed complete.
@@ -246,7 +246,7 @@ function parseCsv(text) {
     return out;
   };
   const sumIdx = lines.indexOf("section,key,value,status,unit,as_of,source,model_version,coverage,reason");
-  const holdIdx = lines.indexOf("asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw");
+  const holdIdx = lines.indexOf("asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw,amount");
   const summary = lines.slice(sumIdx + 1, holdIdx).filter(Boolean).map(cells);
   const holdings = lines.slice(holdIdx + 1).filter(Boolean).map(cells);
   return { summary, holdings };
@@ -273,7 +273,7 @@ const SAYS_WHY = {
   module_not_reported: "No answer yet",
   record_undated: "No dated record", no_evidence_record: "No dated record", issuer_profiles_undated: "Issuers not rated yet",
   no_research_record: "No issuer record", no_assigned_issuer: "No issuer record",
-  issuer_unassigned: "No issuer selected", no_asset_selected: "No asset to score",
+  issuer_unassigned: "No dated record", no_asset_selected: "No asset to score",
   record_incomplete: "Record incomplete", evidence_incomplete: "Record incomplete",
   review_expired: "Review date passed", evidence_stale: "Review date passed",
   no_rwa_holdings: "No tracked token found", all_holdings_unpriced: "No token has a price",
@@ -284,8 +284,17 @@ const moduleSays = (m) => (m.status !== "observed" && SAYS_WHY[m.reason]) ||
   (m.key === "portfolioAggregate" && m.status === "unavailable" ? "Wallet not read" : SAYS[m.status]);
 const holdingSays = (r) => (r.status === "observed" ? "Priced" : SAYS[r.status]);
 
+// What the page and the PDF call each part: the name of its page in the menu. Read from
+// the menu itself, so that a page that is renamed there has to be renamed in the export.
+const PART_PAGES = { assetRisk: "rwa-asset-score", issuerDueDiligence: "issuer-due-diligence", legalCompliance: "legal-compliance",
+  custodyPor: "custody-por", oracleIntegrity: "oracle-integrity", liquidityRedemption: "liquidity-redemption",
+  yieldRiskAdjusted: "yield-risk-adjusted", portfolioAggregate: "portfolio-rwa-exposure" };
+const NAV_ROWS = read("_data/nav.yml").split("\n");
+const PART_NAMES = Object.fromEntries(Object.entries(PART_PAGES).map(([k, slug]) =>
+  [k, /label: ([^,]+?),/.exec(NAV_ROWS.find((l) => l.includes(`path: /dashboard/${slug}/,`)))[1]]));
+
 function canonical(fromFmt, s) {
-  // Returns {subject, currency, total, unpriced, composite, included, modules:{k:[value,status,source,model,as_of]}, holdings:[[asset,issuer,value,status,contract,quantity_raw]]}
+  // Returns {subject, currency, total, unpriced, composite, included, modules:{k:[value,status,source,model,as_of]}, holdings:[[asset,issuer,value,status,contract,quantity_raw,amount]]}
   // "json-in-words" is the JSON as the page and the PDF have to state it: a status as its words,
   // no total where no holding has a price, no count where the wallet was not read.
   // "html" is the page's words, "html-codes" the codes on its rows.
@@ -297,7 +306,7 @@ function canonical(fromFmt, s) {
       unpriced: words && (h.status === "unavailable" || h.status === "insufficient") ? null : h.unpriced_count,
       composite: j.composite.value, composite_status: j.composite.status, included: j.composite.included,
       modules: Object.fromEntries(Object.entries(j.modules).map(([k, m]) => [k, [m.value, words ? moduleSays(m) : m.status, m.source, m.model_version, m.as_of]])),
-      holdings: h.rows.map((r) => [r.asset, r.issuer, r.value_usd, words ? holdingSays(r) : r.status, r.contract, r.quantity_raw]),
+      holdings: h.rows.map((r) => [r.asset, r.issuer, r.value_usd, words ? holdingSays(r) : r.status, r.contract, r.quantity_raw, r.amount ?? null]),
     };
   }
   if (fromFmt === "csv") {
@@ -310,21 +319,21 @@ function canonical(fromFmt, s) {
       included: Number(get("composite", "score")[8].split("/")[0]),
       modules: Object.fromEntries(summary.filter((r) => r[0] === "module").map((r) =>
         [r[1], [numOrNull(r[2]), r[3], r[6] || null, r[7] || null, r[5] || null]])),
-      holdings: holdings.map((r) => [r[0], r[1] || null, numOrNull(r[2]), r[4], r[9] || null, r[10] || null]),
+      holdings: holdings.map((r) => [r[0], r[1] || null, numOrNull(r[2]), r[4], r[9] || null, r[10] || null, numOrNull(r[11])]),
     };
   }
   if (fromFmt === "pdf") {
     const p = R.toPdfModel(s);
     const meta = Object.fromEntries(p.meta);
-    const labelToKey = Object.fromEntries(R.MODULES.map(([k, l]) => [l, k]));
+    const labelToKey = Object.fromEntries(Object.entries(PART_NAMES).map(([k, l]) => [l, k]));
     const dash = (t) => (t === "—" ? null : t);
     return {
-      subject: meta.Subject, currency: meta.Currency, total: numOrNull(meta["Total RWA exposure"]),
-      unpriced: numOrNull(meta["Unpriced holdings"]),
+      subject: meta.Subject, currency: meta.Currency, total: numOrNull(meta["RWA value in USD"]),
+      unpriced: numOrNull(meta["Holdings without a price"]),
       composite: p.composite.text === "Withheld" ? null : Number(p.composite.text.split(" ")[0]),
       composite_status: p.composite.status, included: Number(p.composite.included.split(" ")[0]),
       modules: Object.fromEntries(p.moduleRows.map((r) => [labelToKey[r[0]], [numOrNull(r[1]), r[3], dash(r[5]), dash(r[6]), dash(r[4])]])),
-      holdings: p.holdingRows.map((r) => [r[0], dash(r[1]), numOrNull(r[4]), r[6], dash(r[2]), dash(r[3])]),
+      holdings: p.holdingRows.map((r) => [r[0], dash(r[1]), numOrNull(r[5]), r[7], dash(r[2]), dash(r[4]), numOrNull(r[3])]),
     };
   }
   if (fromFmt === "html" || fromFmt === "html-codes") {
@@ -353,7 +362,7 @@ function canonical(fromFmt, s) {
       holdings: [...h.matchAll(/<tr data-holding=.*?<\/tr>/g)].map(([row], i) => {
         const issuer = field(`holding.${i}.issuer`).text;
         return [field(`holding.${i}.asset`).text, issuer === "Issuer not known" ? null : issuer, numOrNull(field("holding." + i).text),
-          codes ? attr(row, "data-status") : cells(row).at(-1), attr(row, "data-contract"), attr(row, "data-quantity")];
+          codes ? attr(row, "data-status") : cells(row).at(-1), attr(row, "data-contract"), attr(row, "data-quantity"), numOrNull(field(`holding.${i}.amount`)?.text)];
       }),
     };
   }
@@ -367,7 +376,7 @@ const PARITY_FIXTURES = {
       { asset: "AAA", issuer: "I1", value_usd: 1234.5 }, { asset: "CCC", issuer: "I3", value_usd: null }] } }),
   "partial scan": snap({ wallet: WALLET, modules: { portfolioAggregate: { status: "partial", value: 640, reason: "scan_incomplete", as_of: AT, source: "wallet-scan" } },
     holdings: { status: "partial", reason: "some_calls_failed", coverage: 0.5, as_of: AT, source: "wallet-scan", rows: [
-      { asset: "AAA", issuer: null, value_usd: 0, contract: "0x" + "c1".repeat(20), quantity_raw: "2500000" }, { asset: "BBB", issuer: "I2", value_usd: 12 }] } }),
+      { asset: "AAA", issuer: null, value_usd: 0, contract: "0x" + "c1".repeat(20), quantity_raw: "2500000", amount: 2.5 }, { asset: "BBB", issuer: "I2", value_usd: 12, amount: 1234.56 }] } }),
   "wallet not read": snap({ wallet: WALLET, modules: { assetRisk: { status: "insufficient", reason: "no_asset_selected" },
     portfolioAggregate: { status: "unavailable", reason: "portfolio_http_500" } }, holdings: { status: "unavailable", reason: "portfolio_http_500" } }),
   "demo": snap({ wallet: null }),
@@ -413,8 +422,33 @@ for (const [name, s] of Object.entries(PARITY_FIXTURES)) {
     JSON.stringify([["Complete", "Complete"], ["Partial", "Partial"], ["Unavailable", "Rating withheld"], ["Sample data", "Rating withheld"]]),
     [pdfWords(PARITY_FIXTURES.healthy), pdfWords(PARITY_FIXTURES["wallet not read"])]);
 
+  // One name for a figure, wherever a person reads it.
+  {
+    const s = PARITY_FIXTURES.healthy, pdf = R.toPdfModel(s), html = R.toHtmlSummary(s);
+    const names = (m) => R.MODULES.map(([k]) => m(k)), want = names((k) => PART_NAMES[k]);
+    const onPage = names((k) => unesc(stripTags(new RegExp(`data-module="${k}"[^>]*>(<th.*?</th>)`).exec(html)[1])));
+    check("the parts have the names of their pages in the menu, on the page and in the PDF",
+      JSON.stringify([pdf.moduleRows.map((r) => r[0]), onPage]) === JSON.stringify([want, want]), [pdf.moduleRows.map((r) => r[0]), onPage, want]);
+    check("JSON keeps the labels that programs may read", names((k) => s.modules[k].label).every((l, i) => l.startsWith(`Module ${i + 1} · `)), s.modules.assetRisk.label);
+    const words = unesc(stripTags(html.replace(/<\/(t[hd]|d[dt]|p|h3)>/g, "|")));
+    const shared = [pdf.meta[5][0], pdf.meta[6][0], pdf.composite.label, pdf.holdingTitle, pdf.moduleHead[0], pdf.moduleHead[1], pdf.moduleHead[3], pdf.moduleHead[4], pdf.composite.included];
+    check("the PDF uses the page's words for the figures and the columns",
+      JSON.stringify(shared) === JSON.stringify(["RWA value in USD", "Holdings without a price", "Overall score", "RWA holdings", "Part", "Score", "Status", "Date", "8 of 8 parts included"]) &&
+      shared.every((w) => words.includes(w)), [shared, words.slice(0, 400)]);
+  }
+  // Amounts: in tokens, for people, and never 0 for something that is held.
+  {
+    const held = snap({ wallet: WALLET, holdings: { status: "observed", as_of: AT, source: "wallet-scan", rows: [
+      { asset: "BIG", value_usd: 1, amount: 1234.5678 }, { asset: "TINY", value_usd: null, amount: 0.00000004 }, { asset: "ODD", value_usd: 1, amount: "12" }, { asset: "NONE", value_usd: 1 }] } });
+    const pdf = R.toPdfModel(held).holdingRows.map((r) => r[3]), html = unesc(stripTags(R.toHtmlSummary(held)));
+    check("an amount is written for people on the page and in the PDF, and exact in JSON and CSV",
+      JSON.stringify(pdf) === JSON.stringify(["1,234.57", "<0.000001", "—", "—"]) && html.includes("1,234.57 BIG") && html.includes("<0.000001 TINY") &&
+      JSON.stringify(held.holdings.rows.map((r) => r.amount)) === "[1234.5678,4e-8,null,null]" && /^BIG,.*,1234\.5678$/m.test(R.toCsv(held)) && /^ODD,.*,$/m.test(R.toCsv(held)), [pdf, html.slice(-300)]);
+    check("the column for amounts is named only where one is known", />Value and amount</.test(R.toHtmlSummary(held)) && !/amount/i.test(R.toHtmlSummary(PARITY_FIXTURES.demo)));
+  }
+
   const total = (name) => { const s = PARITY_FIXTURES[name], t = /data-field="total"[^>]*>([^<]*)</.exec(R.toHtmlSummary(s))[1];
-    return t === Object.fromEntries(R.toPdfModel(s).meta)["Total RWA exposure"] ? t : ["page and PDF differ", t]; };
+    return t === Object.fromEntries(R.toPdfModel(s).meta)["RWA value in USD"] ? t : ["page and PDF differ", t]; };
   check("a total says what it leaves out, and is no $0 where nothing has a price or nothing was read",
     total("mixed + C/D modules") === "$1,234.5 (at least: 1 holding has no price)" && total("B one unpriced") === "Not available (no holding has a price)" &&
     total("wallet not read") === "Not available" && total("A empty wallet") === "$0" && total("partial scan") === "$12 (at least: part of the wallet was not read)" &&
@@ -469,6 +503,9 @@ const SCORE_LIB = (() => {
   vm.runInNewContext(read("assets/js/rwa-asset-score.js"), w);
   return w.DefiRWAScoreLib;
 })();
+check("the wallet scan hands the amount to the export", (() => {
+  const rows = SCORE_LIB.toReportHoldings({ status: "observed", wallet: WALLET, rows: [{ symbol: "AAA", amount: 100, value_usd: 110, status: "observed" }, { symbol: "BBB", value_usd: null }] }).rows;
+  return rows[0].amount === 100 && rows[1].amount === null; })());
 
 async function runToolkit({ wallet, publish, proseInContainers, format = "json" }) {
   const downloads = [], names = [];
@@ -509,6 +546,31 @@ async function runToolkit({ wallet, publish, proseInContainers, format = "json" 
   const snapOut = await window.DefiAuditToolkit.generate(format);
   return { snap: snapOut, downloads, names, pdfText, logged: window.logged, status: el("audit-toolkit-status").textContent };
 }
+// The advisor's page: its banner, and the names and the values in its PDF.
+{
+  const pdf = [], banner = {}, counts = {};
+  let chat;
+  class Pdf {
+    constructor() { this.internal = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; this.lastAutoTable = { finalY: 400 }; }
+    text(t) { pdf.push(String(t)); } autoTable(o) { o.head.concat(o.body).forEach((r) => pdf.push(r.join(" | "))); } splitTextToSize(t) { return [t]; }
+  }
+  for (const m of ["setFillColor", "rect", "setTextColor", "setFontSize", "setFont", "roundedRect", "addPage", "setPage", "save"]) Pdf.prototype[m] = () => {};
+  const w = { console, document: { querySelector: () => ({}) }, DefiWallet: { address: WALLET }, DefiRWAScoreLib: SCORE_LIB, DefiAdvisorChat: { mount(o) { chat = o; } },
+    DefiRwaProvenance: { usableRecords: (k) => counts[k], setUsableRecords(k, n) { banner[k] = n; } } };
+  w.window = w;
+  for (const src of [GRADES_SRC, LIB_SRC, read("assets/js/rwa-chatbot.js")]) vm.runInNewContext(src, w);
+  const pages = [...w.DefiRwaReportLib.RESEARCH_PAGES, "rwa-asset-score"], told = [banner["rwa-chatbot"]];
+  pages.slice(1).forEach((k) => { counts[k] = 0; });
+  w.DefiRwaReport.publishModule("custodyPor", { status: "insufficient", reason: "record_undated" }); told.push(banner["rwa-chatbot"]);
+  counts[pages[0]] = 0;
+  w.DefiRwaReport.publishModule("custodyPor", { status: "insufficient", reason: "record_undated" }); told.push(banner["rwa-chatbot"]);
+  counts[pages[0]] = 2;
+  w.DefiRwaReport.publishHoldings({ status: "observed", rows: [{ asset: "AAA", issuer: "I1", value_usd: 0.4 }, { asset: "BBB", issuer: "I1", value_usd: 1234.5 }, { asset: "CCC", issuer: "I1", value_usd: null }] }); told.push(banner["rwa-chatbot"]);
+  check("advisor: its banner has no review date until every research page has counted, then the number of dated records", JSON.stringify(told) === "[null,null,0,2]", told);
+  chat.makePdf(Pdf, {});
+  check("advisor PDF: a holding below a dollar is not $0, and the values are written as on the site", ["AAA | I1 | <$1", "BBB | I1 | $1,235", "CCC | I1 | Unpriced"].every((l) => pdf.includes(l)), pdf);
+  check("advisor PDF: the parts have the names of their pages in the menu", Object.values(PART_NAMES).every((n) => pdf.some((l) => l.startsWith(n + " | "))) && !pdf.some((l) => /Module \d/.test(l)), pdf);
+}
 const publishAll = (mods, holdings) => (reg) => {
   reg.MODULE_KEYS.forEach((k) => reg.publishModule(k, mods[k] || { status: "unavailable", reason: "fixture_unreported" }));
   if (holdings) reg.publishHoldings(holdings);
@@ -539,8 +601,8 @@ const publishAll = (mods, holdings) => (reg) => {
   const r = await runToolkit({ wallet: WALLET, publish: publishAll(ALL_HEALTHY,
     { status: "observed", as_of: AT, source: "wallet-scan", rows: [{ asset: "AAA", issuer: "I1", value_usd: 1000 }, { asset: "UNP", issuer: "I9", value_usd: null }] }), format: "all" });
   check("toolkit: PDF text layer carries composite, included count, unpriced row",
-    r.pdfText.some((t) => /735 A- · Moderate Risk/.test(t)) && r.pdfText.some((t) => /8 of 8 modules included/.test(t)) &&
-    r.pdfText.some((t) => /UNP \| I9 \| — \| — \| Not available \| — \| Unpriced/.test(t)), r.pdfText);
+    r.pdfText.some((t) => /735 A- · Moderate Risk/.test(t)) && r.pdfText.some((t) => /8 of 8 parts included/.test(t)) &&
+    r.pdfText.some((t) => /UNP \| I9 \| — \| — \| — \| Not available \| — \| Unpriced/.test(t)), r.pdfText);
   check("toolkit: event logged with statuses, total only when observed",
     r.logged.length === 1 && r.logged[0][3].total_usd === null && r.logged[0][3].total_status === "partial", r.logged);
 }
@@ -623,6 +685,9 @@ function openPage({ page, scan = null, holdings, silent = [], dated = 0, without
   check("page: then the banner is told that no record is dated", p.banner["audit-toolkit"] === 0, p.banner);
   p = openPage({ page: MINE, scan: NONE, holdings: NONE, dated: 2 });
   check("page: with dated records it does not say that there are none", p.title === "Nothing to export yet" && !/dated research record/.test(p.said) && /None of the tracked RWA tokens is in this wallet/.test(p.said), p.said);
+
+  p = openPage({ page: MINE, scan: NONE, holdings: NONE, dated: null });
+  check("page: while the research pages have not reported, it does not say that there is no dated record", !/dated research record/.test(p.said) && p.banner["audit-toolkit"] == null, [p.said, p.banner]);
 
   p = openPage({ page: MINE, scan: FAILED, holdings: FAILED });
   check("page: a scan that failed: says so with Try again, and neither 'none of the tokens' nor a code",

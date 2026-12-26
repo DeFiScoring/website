@@ -52,6 +52,7 @@ function load({ answers, stored = null, ethereum }) {
     CustomEvent, Event, URL, Response,
   };
   window.window = window;
+  if (stored) window.DefiState = { wallet: stored };   // what state.js reads back
   vm.createContext(window);
   vm.runInContext(AUTH_SRC, window);
   vm.runInContext(WALLET_SRC, window);
@@ -105,6 +106,59 @@ for (const [name, answers, stored, want] of [
   answers.me = { status: 401 };
   await S.auth.refresh();
   check("then signed out: no error either", is(S.now(), "signed-out", null, false) && S.auth.snapshot().error === null, S.now());
+}
+
+{
+  const answers = { me: new Promise(() => {}), wallets: linked(A) };   // the first check never gets its answer
+  const S = load({ answers });
+  S.auth.init();
+  await tick();
+  answers.me = me(A);
+  await S.auth.refresh();
+  check("asked again while the first check still waits: the new answer counts", is(S.now(), "wallet", A, true), S.now());
+}
+
+{
+  // Answers that overtake each other. `open[i](body)` answers the i-th check.
+  const overtaken = async (late, { later = me(B) } = {}) => {
+    // The page's first check starts with the script.
+    const open = [], waiting = () => new Promise((r) => open.push(r));
+    const answers = { me: waiting(), wallets: linked(B) }, S = load({ answers }), seen = [];
+    S.auth.subscribe((s) => seen.push([s.isSignedIn, s.wallets.length, s.walletsError]));
+    const first = S.auth.init();
+    await tick();
+    answers.me = waiting();
+    const second = S.auth.refresh().catch(() => {});
+    await tick();
+    open[1](later);
+    await second;
+    const told = S.now();
+    open[0](late);
+    await first;
+    return { S, told, seen, now: S.now(), snap: S.auth.snapshot() };
+  };
+  const out = await overtaken({ status: 401 });
+  check("an answer older than the last one changes nothing: signed out, then signed in", is(out.told, "wallet", B, true) && is(out.now, "wallet", B, true) && out.snap.wallets.length === 1, out.now);
+  const gone = await overtaken(me(A), { later: { status: 401 } });
+  check("an answer older than the last one changes nothing: signed in, then signed out", is(gone.now, "signed-out", null, false) && gone.snap.wallets.length === 0, gone.now);
+  const dead = await overtaken(new Error("offline"));
+  check("a check that fails after a later one was answered leaves no error", dead.snap.error === null && is(dead.now, "wallet", B, true), dead.snap);
+  check("an older answer is not told to the page either", out.seen.every((x) => x.join() === "true,1,"), out.seen);
+  const kept = await overtaken(me(A), { later: new Error("offline") });
+  check("a later check without an answer does not take the place of an earlier one that gets it", is(kept.now, "wallet", A, true), kept.now);
+}
+{
+  const answers = { me: me(A), wallets: linked(A) }, S = load({ answers });
+  await S.auth.init();
+  let open;
+  answers.me = new Promise((r) => (open = r));
+  const asked = S.auth.refresh();
+  await tick();
+  answers.wallets = { status: 200, body: { success: true } };   // the answer to signing out
+  await S.auth.signOut();
+  open(me(A));
+  await asked;
+  check("signed out while a check was under way: its answer does not sign in again", is(S.now(), "signed-out", null, false), S.now());
 }
 
 // ---- the account bar's choice -----------------------------------------------

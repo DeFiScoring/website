@@ -166,6 +166,21 @@ async function report(browser, base, vp) {
   await ctx.close();
 }
 
+async function oddAnswers(browser, base, vp) {
+  // A success without a result is neither "recognised" nor "matches".
+  let { ctx, page } = await open(browser, base, vp, { api: (u, route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }) }, `/research/review/verify/`);
+  await page.fill('form input >> nth=0', RID); await page.fill('form input >> nth=1', HASH);
+  await page.click("form button.pf-act");
+  await page.waitForSelector("[data-verify]");
+  ok(`${vp.name} verify answered without a result: not available, never "not recognised"`, (await page.getAttribute("[data-verify]", "data-verify")) === "unavailable", await page.textContent("[data-verify]"));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ regen: { status: 200, body: {} } }), rurl(RID), "rr-body"));
+  await page.click("[data-regen]");
+  await page.waitForSelector("[data-regen-result]");
+  ok(`${vp.name} regenerate answered without a result: an error, never "differs"`, (await page.getAttribute("[data-regen-result]", "data-regen-result")) === "error", await page.textContent("[data-regen-result]"));
+  await ctx.close();
+}
+
 async function verify(browser, base, vp) {
   let { ctx, page, errors } = await open(browser, base, vp, stub(), "/research/review/verify/");
   const small = await page.evaluate(() => [...document.querySelectorAll("#rv-id, #rv-hash, form button.pf-act")].map((e) => e.getBoundingClientRect()).filter((b) => b.height < 24 || b.width < 24).length);
@@ -197,7 +212,7 @@ async function verify(browser, base, vp) {
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
-  try { for (const vp of VIEWPORTS) { await report(browser, base, vp); await verify(browser, base, vp); } }
+  try { for (const vp of VIEWPORTS) { await report(browser, base, vp); await verify(browser, base, vp); await oddAnswers(browser, base, vp); } }
   finally { await browser.close(); server.close(); }
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
   if (T.failed) process.exit(1);

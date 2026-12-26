@@ -29,13 +29,13 @@ const json = (route, status, body) => route.fulfill({ status, contentType: "appl
   const HELD = { success: true, wallet: WALLET, fiat: "USD", updatedAt: "2026-12-01T00:00:00Z", chains: [{ chain: "ethereum", chainName: "Ethereum", tokens: [], sources: ["erc20"], errors: null }],
     positions: [{ name: "USDY", symbol: "USDY", chain: "Ethereum", chainId: "ethereum", amount: 100, price_usd: 1.1, value_usd: 110, price_status: "priced", contract: "0x96f6ef951840721adbf46ac996b59e0235cb985c", source: "erc20" }] }; // identity-hygiene: public-contract
   const counts = (mine) => ({ success: true, up: mine === 1 ? 10 : 9, down: 3, total: mine === 1 ? 13 : 12, score: 75, quorum: 25, verified: false, mine: mine ? { vote: mine } : null });
-  const see = async (route, { session, answer, width = 390 }) => {
+  const see = async (route, { session, answer, wallets = [], width = 390 }) => {
     const calls = [];
     const { ctx, page } = await H.newPage(browser, base, { width, height: 844, api: (u, r) => {
       const method = r.request().method();
       calls.push(method + " " + u.pathname + u.search);
       if (u.pathname === "/api/auth/me") return session === 503 ? json(r, 503, { success: false }) : session ? json(r, 200, session) : json(r, 401, { success: false });
-      if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
+      if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets });
       return (answer && answer(u, r, method)) || json(r, 404, { success: false, error: "stubbed" });
     } });
     await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
@@ -137,6 +137,42 @@ const json = (route, status, body) => route.fulfill({ status, contentType: "appl
     ok(`votes, ${label}: says what happened to the vote`, want.test(t) && !never.test(t), t);
     ok(`votes, ${label}: the pressed button keeps the focus and the result is announced`, await page.evaluate(() => document.activeElement.dataset.vote === "1") &&
       want.test(await page.evaluate(() => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" "))));
+    await ctx.close();
+  });
+  // A second linked wallet, whose answers are slow.
+  const OTHER = "0x" + "b2".repeat(20), BOTH = [WALLET, OTHER].map((wallet_address, i) => ({ wallet_address, is_primary: i ? 0 : 1 }));
+  const later = (ms) => new Promise((r) => setTimeout(r, ms));
+  const change = (page, w) => page.evaluate((x) => window.DefiState.setWallet(x), w);
+  jobs.push(async () => {
+    let ms = 0;
+    const { ctx, page } = await see("/dashboard/rwa-asset-score/", { session: MEMBER, wallets: BOTH, answer: async (u, r) => { if (u.pathname !== "/api/portfolio") return json(r, 404, {}); const other = u.searchParams.get("wallet").toLowerCase() === OTHER; await later(ms);
+      return json(r, 200, { ...HELD, wallet: other ? OTHER : WALLET, positions: [{ ...HELD.positions[0], value_usd: other ? 40 : 91234, amount: other ? 40 : 91234, price_usd: 1 }] }); } });
+    const shown = () => page.locator("#rwa-score-container").innerText();
+    const first = await shown();
+    ms = 700;
+    await change(page, OTHER);
+    await page.waitForTimeout(150);
+    const reading = await shown();
+    await change(page, WALLET);
+    await page.waitForTimeout(800);   // the answer for the wallet that was left is here, the next one is not
+    const between = await shown();
+    await page.waitForTimeout(800);
+    ok("RWA score, wallet changed: the amounts of the one that was left are gone at once", /91,234/.test(first) && !/91,234/.test(reading), [first.match(/.{0,60}(Tracked|\$\d).{0,80}/gs), reading.match(/.{0,60}(Tracked|\$\d|Loading).{0,80}/gs)]);
+    ok("RWA score, wallet changed back: a late answer about the other wallet is not shown", !/\$40\b/.test(between) && /91,234/.test(await shown()), between.slice(0, 300));
+    await ctx.close();
+  });
+  jobs.push(async () => {
+    let ms = 0;
+    const { ctx, page } = await see(VOTES, { session: MEMBER, wallets: BOTH, answer: async (u, r, method) => { if (!u.pathname.startsWith("/api/votes/")) return json(r, 404, {}); if (method === "GET") await later(ms); return json(r, 200, counts(method === "GET" ? null : 1)); } });
+    await page.evaluate(() => { const g = document.querySelector("#defi-risk-grid"); if (g) g.style.display = ""; });
+    const w = page.locator("[data-defi-votes]").first();
+    ms = 700;
+    await change(page, OTHER);   // the counts are read again
+    await page.waitForTimeout(100);
+    await w.locator('[data-vote="1"]').click();
+    await page.waitForTimeout(1000);
+    const v = await w.evaluate((e) => [e.querySelector(".is-active") && e.querySelector(".is-active").dataset.vote, e.querySelectorAll(".defi-votes__stat")[1].textContent, e.innerText]);
+    ok("votes, cast while the counts were read: the older counts do not take the vote away", v[0] === "1" && v[1] === "13votes" && /vote recorded/.test(v[2]), v);
     await ctx.close();
   });
   await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));

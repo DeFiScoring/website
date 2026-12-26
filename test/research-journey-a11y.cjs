@@ -93,7 +93,7 @@ async function journey(browser, base, vp) {
   ok(`${vp.name} home: the sample score is labelled as a wallet score, not an asset rating`, /wallet credit score/i.test(subject) && /not an asset risk rating/i.test(subject));
 
   // One activation from home, keyboard only.
-  ok(`${vp.name} home → index: reachable by Tab`, await tabTo(page, focusedIs('a[href="/research/"]', "preview the asset risk index \\(sample data\\)")));
+  ok(`${vp.name} home → index: reachable by Tab`, await tabTo(page, focusedIs('a[href="/research/"]', "preview the asset index \\(sample data\\)")));
   await Promise.all([page.waitForURL(/\/research\/$/), page.keyboard.press("Enter")]);
   await settled(page, "rs-results");
   ok(`${vp.name} index: loaded with no wallet prompt or dialog`, !(await dialogOpen(page)) && !(await page.$('script[src*="onboarding.js"]')));

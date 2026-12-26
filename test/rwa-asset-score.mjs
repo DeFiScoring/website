@@ -188,6 +188,8 @@ const answer = (positions, chain) => ({ success: true, fiat: "USD", updatedAt: "
   const long = { tokens: Array.from({ length: 101 }, (_, i) => ({ contract: i ? "0x" + String(i).padStart(40, "0") : "native" })) };
   check("holdings: a list that may have been cut short is partial, not \"none held\"", read(answer([], long)).status === "partial" &&
     read(answer([], long)).reason === "token_list_cut" && read(answer([], { sources: ["native", "etherscan"] })).status === "partial");
+  check("holdings: a list of recently moved tokens only is partial, also when it is empty", read(answer([], { sources: ["native"], token_list: "recent_only" })).reason === "token_list_cut" &&
+    read(answer([], { sources: ["native"], token_list: "complete" })).status === "observed_zero");
   check("holdings: a malformed answer is unavailable", [null, {}, { success: false }, { chains: [] }].every((b) => read(b).status === "unavailable"));
 
   const own = { status: "observed", reason: null, source: "wallet:eth_call", failed_calls: 0, as_of: "2026-12-26T10:00:00Z", rows: [{ address: BUIDL, symbol: "BUIDL", value_usd: null }, { address: USDY, symbol: "USDY", value_usd: null }] };
@@ -259,8 +261,8 @@ const answer = (positions, chain) => ({ success: true, fiat: "USD", updatedAt: "
 // ---- Which wallet, and what the page says without one ----------------------------
 {
   const P = await load({ feed: [], report: true, page: at("checking"), portfolio: answer([token(BUIDL, "BUIDL", 900)]) });
-  check("session being checked: a loading block, no market view, nothing read or reported", /data-state="loading"/.test(P.html) &&
-    !/Your wallet|Top RWA market data|Sign in/.test(P.html) && !P.requests.some((r) => r.url.startsWith("/api/")) &&
+  check("session being checked: the wallet card says so, the market data is there, no wallet is read and nothing is reported", /data-state="loading"[\s\S]*Checking whether you are signed in/.test(P.html) &&
+    !/data-holding=|Sign in</.test(P.html) && /Top RWA market data/.test(P.html) && !P.requests.some((r) => r.url.startsWith("/api/")) &&
     !P.published.modules.assetRisk && P.published.holdings === null && P.events.length === 0, { html: plain(P.html), p: P.published });
   const then = await P.go(at("wallet", ADDR));
   check("then the wallet, without a reload", /data-holding="BUIDL"/.test(then) && P.published.modules.assetRisk.status === "insufficient", plain(then).slice(400, 800));
@@ -314,6 +316,37 @@ const answer = (positions, chain) => ({ success: true, fiat: "USD", updatedAt: "
     W.events.filter((e) => e.type === "defi:rwa:wallet-scan").every((e) => e.detail.wallet === ADDR2), W.api.walletScan);
 }
 
+{
+  // The wallet is slow: the market data does not wait, and another wallet does not either.
+  const never = new Promise(() => {}), slow = (n, url) => (url.includes(ADDR2) ? answer([token(USDY, "USDY", 40)]) : never);
+  const feed = [{ name: "Fixture Big Credit", slug: "fixture-big", category: "RWA", tvl: 6e9 }];
+  const W = await load({ feed, page: at("checking"), report: true, portfolio: slow });
+  W.go(at("wallet", ADDR));
+  await new Promise((r) => setTimeout(r, 20));
+  const early = W.read();
+  check("wallet not read yet: the market data is shown, the wallet card says that it is being read, nothing is reported",
+    /Fixture Big Credit/.test(early) && /Reading the tokens in this wallet/.test(early) && !/None of the tracked|data-holding=/.test(early) && W.published.holdings === null && !W.published.modules.assetRisk && W.events.length === 0, plain(early).slice(0, 900));
+  const done = await Promise.race([W.go(at("wallet", ADDR2)), new Promise((r) => setTimeout(() => r(null), 200))]);
+  check("wallet switched while the first never answers: the new one is read at once", !!done && /data-holding="USDY"/.test(done) && W.published.holdings.wallet === ADDR2, done && plain(done).slice(0, 600));
+  const E = await load({ feed, evidence: EVIDENCE, page: at("checking"), portfolio: slow });
+  E.go(at("wallet", ADDR));
+  await new Promise((r) => setTimeout(r, 20));
+  check("wallet not read yet, records on file: no score and no \"no asset selected\"", /Looking for a tracked token in your wallet/.test(E.read()) && !/No asset is selected|Not scored/.test(E.read()), plain(E.read()).slice(0, 400));
+}
+{
+  // Refresh while the session service hangs: the page gives up on it and says so.
+  const R = await load({ feed: [], page: at("unreadable") });
+  const timers = [];
+  R.window.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
+  R.window.DefiAuth = { refresh: () => new Promise(() => {}) };
+  const done = R.api.refresh().then(() => "done");
+  await new Promise((r) => setTimeout(r, 5));
+  const wait = timers.find((t) => t.ms <= 15000);
+  if (wait) wait.fn();
+  const end = await Promise.race([done, new Promise((r) => setTimeout(() => r("waiting"), 200))]);
+  check("refresh with a session check that never answers comes to an end", end === "done" && /We could not check your account/.test(R.read()), { end, timers: timers.map((x) => x.ms) });
+}
+
 // ---- Feed error keeps its error card -----------------------------------------
 {
   const E = await load({ feed: { error: "x" }, feedStatus: 500 });
@@ -332,6 +365,15 @@ const { lib } = await load({ feed: [] });
   check("all five dated factors + TVL: score published", s.status === "observed" && s.score === 711 && s.grade === "A-" &&
     s.coverage === 1, { status: s.status, score: s.score, grade: s.grade });
   check("each factor carries its date and source", s.factors.every((f) => f.as_of && f.source), s.factors);
+  {
+    const read = "2026-12-09T12:34:56.789Z";
+    const shown = lib.buildHtml({ page: { status: "wallet", wallet: "0x" + "1".repeat(40) }, scan: { status: "observed_zero", rows: [] }, feed: null, evidence: EVIDENCE, usable: 3, primary: { record: FULL, symbol: "FIXT" },
+      scored: lib.scoreAsset({ record: FULL, tvl: 3e9, tvl_as_of: read, now: NOW }) });
+    const row = (key) => (new RegExp(`data-factor="${key}"[\\s\\S]*?margin-top:3px">([\\s\\S]*?)</div>`).exec(shown) || [])[1];
+    check("the breakdown gives the day of each factor and names its source, without a time or a code",
+      row("tvl") === `as of <time datetime="${read}">2026-12-09</time> · DeFiLlama` && row("issuer") === `as of <time datetime="2026-10-01">2026-10-01</time> · fixture://doc/strong` &&
+      !/defillama:/.test(shown), [row("tvl"), row("issuer")]);
+  }
 }
 {
   const s = lib.scoreAsset({ record: NO_ORACLE, tvl: 3e9, now: NOW });

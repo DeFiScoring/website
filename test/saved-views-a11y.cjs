@@ -34,7 +34,10 @@ function stub(o) {
   st.api = async (u, route) => {
     const req = route.request(), method = req.method(), body = req.postData() ? JSON.parse(req.postData()) : null;
     st.calls.push({ method, path: u.pathname + u.search, body });
-    const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
+    // lost: the request is done and its answer never arrives; "all" loses every later one too.
+    const gone = o.lost === method || o.lost === "all " + method || st.dead;
+    if (gone) { st.dead = /^all/.test(o.lost); o.lost = null; }
+    const json = (s, b) => gone ? route.abort("connectionreset") : route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (!u.pathname.startsWith("/api/v1/views")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body || { error: "sign_in_required", sign_in_url: "/account/" });
     const key = method + " " + u.pathname;
@@ -76,6 +79,29 @@ async function openMenu(page) {
   await page.focus(".vw-menu > summary");
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => { const b = document.querySelector(".vw-menu__body"); return b && !/Loading/.test(b.textContent) && b.textContent.trim(); });
+}
+
+// A change that was made although its answer never arrived is not called failed.
+async function lostAnswers(browser, base, vp) {
+  for (const lost of ["POST", "all POST"]) {
+    const st = stub({ lost }), { ctx, page } = await open(browser, base, vp, "/research/?band=low", st);
+    await settledIndex(page); await openMenu(page);
+    await page.fill("[data-vw-save] input[name=name]", "Kept anyway");
+    await page.click("[data-vw-save] button[type=submit]");
+    await page.waitForFunction(() => { const e = document.querySelector(".vw-menu [role=alert]"); return /view=vw_/.test(location.search) || (e && e.textContent); }, null, { timeout: 8000 }).catch(() => {});
+    const said = await page.$$eval(".vw-menu [role=alert]", (l) => l.map((e) => e.textContent).join(" "));
+    ok(`${vp.name} save, answer lost${lost === "POST" ? "" : " and the list too"}: ${lost === "POST" ? "found in the list, so it counts as saved" : "says it cannot tell"}`,
+      lost === "POST" ? !said && st.data.views.some((v) => v.name === "Kept anyway") : /cannot tell whether the view was saved/.test(said), said);
+    await ctx.close();
+  }
+  const { ctx, page } = await open(browser, base, vp, "/research/views/", stub({ lost: "PATCH" }));
+  await settledList(page);
+  await page.click('[data-view-id="vw_cmp"] summary');
+  await page.fill("#sv-rn-vw_cmp", "Renamed anyway");
+  await page.press("#sv-rn-vw_cmp", "Enter");
+  await page.waitForSelector('[data-banner="unsure"], [role=alert]', { timeout: 8000 }).catch(() => {});
+  ok(`${vp.name} rename, answer lost: the page shows what is stored and does not say nothing was changed`, /No answer arrived/.test(await page.textContent("#sv-body")) && /Renamed anyway/.test(await page.textContent('[data-view-id="vw_cmp"] th')) && !/Nothing was changed/.test(await page.textContent("#sv-body")));
+  await ctx.close();
 }
 
 async function menu(browser, base, vp) {
@@ -326,6 +352,7 @@ async function listPage(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await menu(browser, base, vp);
       await listPage(browser, base, vp);
+      await lostAnswers(browser, base, vp);
     }
   } finally {
     await browser.close();

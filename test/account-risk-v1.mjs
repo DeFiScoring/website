@@ -224,6 +224,10 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     ls.status === 200 && ls.body.rules.length === 3 && ls.body.rules[2].legacy === true && ls.body.quota.key === "alerts.rules" && ls.body.quota.used === 3 && ls.body.quota.limit === 10, ls.body);
   check("list: channels carry id, kind, label, verified; no destination or token anywhere", secretFree(ls.text) && ls.body.channels.every((c) => !("destination" in c)), ls.body.channels);
 
+  const named = FX["01-ticker-collision"].ids.A, kept = await call("POST", "/api/v1/alerts/rules", { body: { ...body, subject_id: named } });
+  const names = (await call("GET", "/api/v1/alerts/rules")).body.rules;
+  check("list: a rule on an asset of the registry has its name, one on an unknown asset none", !!names.find((r) => r.id === kept.body.rule.id).subject_name && names.filter((r) => r.subject_id === "ast_x").every((r) => r.subject_name === undefined), names.map((r) => [r.subject_id, r.subject_name]));
+  await call("DELETE", `/api/v1/alerts/rules/${kept.body.rule.id}`);
   const stale = await call("PUT", `/api/v1/alerts/rules/${id}`, { body: { trigger: 70, clear: 75 }, headers: { "if-match": "0" } });
   check("update with a stale If-Match: 409 with the current version", stale.status === 409 && stale.body.current_version === 1, stale.body);
   const bad = await call("PUT", `/api/v1/alerts/rules/${id}`, { body: { trigger: 70 }, headers: { "if-match": "abc" } });

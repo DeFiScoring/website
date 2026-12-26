@@ -442,6 +442,7 @@
       var res = await root.fetch(base() + path, { credentials: "include" });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {} };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
@@ -452,6 +453,7 @@
     var create = '<a class="pf-act" href="' + page + '">Create a threshold alert for this portfolio</a>';
     if (!TR) { rulesEl.innerHTML = ""; return; }
     var r = await TR.api("GET", "/rules");
+    if (!Array.isArray(r.body.rules)) r.ok = false;
     var h = '<h2 id="pf-rules-h">Threshold alerts on this portfolio</h2>';
     if (!r.ok) {
       rulesEl.innerHTML = h + '<p data-rules="unavailable">Alert rules could not be loaded. The analysis above is not affected.</p><p>' + create + "</p>";

@@ -76,6 +76,7 @@
 
   // ---------- Start step ---------------------------------------------------
   let saving = false;
+  let unconfirmed = "";                     // an address whose save was not confirmed
   let emailOffered = false;
 
   function toggleEmail() {
@@ -119,9 +120,12 @@
 
     saving = true;
     $("chat-start").setAttribute("aria-disabled", "true");
+    ["chat-email", "chat-consent-checkbox"].forEach((id) => { $(id).disabled = true; });
     $("chat-start-status").textContent = "Saving your email address…";
     const res = await post("/api/chatbot/consent", { email: address, marketing: true });
     saving = false;
+    unconfirmed = res.status === 0 ? address : "";
+    ["chat-email", "chat-consent-checkbox"].forEach((id) => { $(id).disabled = false; });
     $("chat-start").removeAttribute("aria-disabled");
     $("chat-start-status").textContent = "";
 
@@ -137,8 +141,16 @@
     $("chat-start-without").hidden = false;
   }
 
+  // The address may be stored although nobody told us: take the yes back.
+  async function withdraw() {
+    const res = await post("/api/chatbot/consent", { email: unconfirmed, marketing: false });
+    if (res.ok) unconfirmed = "";
+    else setStatus("Your email address may be on the list for product updates. The privacy policy says how to have it removed.");
+  }
+
   function begin(note) {
     clearStartErrors();
+    if (unconfirmed && !note) withdraw();
     chat = { id: newSessionId(), busy: false, answers: 0, lastAnswerAt: 0, contextSent: false, report: null };
     $("chat-consent").hidden = true;
     $("chat-panel").hidden = false;
@@ -260,7 +272,18 @@
     $("chat-input").value = "";
     if (!finish) $("chat-input").focus();
     setBusy(true, finish ? "Writing your report…" : "The advisor is writing…");
-    const res = await post("/api/chatbot/message", { sessionId: current.id, message: payload.message });
+    const lost = current.unanswered;
+    // The Worker keeps an answer that did not arrive for ten minutes. After that the
+    // conversation may be gone, and a report would be written from nothing.
+    if (lost && finish && Date.now() - lost.at > 9 * 60 * 1000) {
+      setBusy(false);
+      if (row) row.remove();
+      $("chat-input").value = text;
+      return showProblem("The report did not arrive, and it is no longer kept. Start a new chat to get one.", { label: "Start a new chat", run: restart });
+    }
+    const messageId = lost && lost.message === payload.message ? lost.id : newSessionId();
+    const res = await post("/api/chatbot/message", { sessionId: current.id, message: payload.message, messageId });
+    current.unanswered = res.status === 0 ? { id: messageId, message: payload.message, at: lost && lost.message === payload.message ? lost.at : Date.now() } : null;
     setBusy(false);
 
     const reply = res.ok ? String(res.data.reply || "").trim() : "";
@@ -445,7 +468,7 @@
         const reasonLines = doc.splitTextToSize(rec.reason || "", width);
         if (y + 14 + reasonLines.length * 13 > bottom) { doc.addPage(); y = margin; }
         doc.setFont("helvetica", "bold");
-        doc.text(rec.project + "  [" + rec.riskLevel + " risk]", margin, y); y += 14;
+        doc.text((rec.project || "Unnamed") + (RISK_CLASS[rec.riskLevel] ? "  [" + rec.riskLevel + " risk]" : ""), margin, y); y += 14;
         doc.setFont("helvetica", "normal");
         doc.text(reasonLines, margin, y);
         y += reasonLines.length * 13 + 8;

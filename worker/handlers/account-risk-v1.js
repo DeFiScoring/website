@@ -38,6 +38,8 @@ import { getSubscription, tierLimit, TIERS } from "../lib/tiers.js";
 import { D1AssetWatchlistStore, QUOTA_KEY as AWL_QUOTA_KEY } from "../lib/asset-watchlist-store-d1.js";
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { alertRulesService, availabilityFrom } from "../lib/alert-rules-v1.js";
+import { ratingsInForce, ratingOf } from "../lib/ratings-in-force.js";
+import { handleV1Rankings } from "./v1/rankings.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
 import { validatePreferences, D1AlertPreferences } from "../lib/alert-preferences.js";
 
@@ -138,6 +140,43 @@ function watchlistLimit(tier) {
 
 /* ---------- #226 asset watchlists ---------- */
 
+/**
+ * What an item shows beside its name: the rating the public reads give, and its
+ * row in the published ranking that holds it. A field that could not be read is
+ * left out; null, or `not-in-a-published-snapshot`, means there is none.
+ */
+async function withPublishedData(lists, env, request, opts) {
+  if (!lists.some((l) => l.items.length)) return lists;
+  const failed = (what) => (e) => { console.error(`[watchlists] ${what} not read:`, e?.message || e); return null; };
+  const [ratings, rows] = await Promise.all([
+    ratingsInForce(env.HEALTH_DB).catch(failed("ratings")),
+    (async () => {
+      const { results } = await env.HEALTH_DB.prepare("SELECT DISTINCT cohort_id FROM rank_snapshots WHERE cohort_id <> 'nft' ORDER BY cohort_id").all();
+      const by = new Map();
+      for (const { cohort_id } of results) {
+        // A list longer than one page is walked: a row left out would read as "not ranked".
+        for (let next = `/api/v1/rankings/${cohort_id}?include=all&limit=500`; next;) {
+          const res = await handleV1Rankings(new Request(new URL(next, request.url)), env, opts), body = await res.json();
+          if (res.status === 404) break;
+          if (res.status !== 200) throw new Error(`rankings answered ${res.status}`);
+          for (const r of body.data) if (!by.has(r.subject.subject_id)) by.set(r.subject.subject_id, { ...r, as_of: body.meta.as_of });
+          next = body.links.next;
+        }
+      }
+      return by;
+    })().catch(failed("rankings")),
+  ]);
+  const extra = (id) => {
+    const g = ratings?.get(id), r = rows?.get(id), cap = r?.circulating_market_cap;
+    return {
+      ...(ratings ? { rating: g ? { ...ratingOf(g), ...(g.model_withdrawn ? { model_withdrawn: true } : {}) } : null, critical_condition: g?.critical_condition ?? null } : {}),
+      ...(rows ? { rank: r?.rank ?? null, rank_status: r?.rank_status ?? "unranked", rank_reason: r ? r.reason ?? null : "not-in-a-published-snapshot",
+        cap_usd: cap?.value ?? null, cap_status: cap?.value == null ? "unavailable" : "observed", cap_as_of: cap?.value == null ? null : r.as_of } : {}),
+    };
+  };
+  return lists.map((l) => ({ ...l, items: l.items.map((it) => ({ ...it, ...extra(it.asset_id) })) }));
+}
+
 async function assetWatchlists(request, env, auth, match, opts) {
   const db = env.HEALTH_DB, user = auth.user, method = request.method;
   let body = {};
@@ -177,7 +216,7 @@ async function assetWatchlists(request, env, auth, match, opts) {
     case "awl":
       if (method === "GET") {
         const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit), store.recordVisit(user.id)]);
-        return json({ ok: true, lists, quota, last_visit_at: visit.last_visit_at });
+        return json({ ok: true, lists: await withPublishedData(lists, env, request, opts), quota, last_visit_at: visit.last_visit_at });
       }
       if (method === "POST") return out(await store.createList(user.id, { name: body.name }), 201);
       return methodNotAllowed(["GET", "POST"]);
@@ -240,7 +279,14 @@ async function alertRules(request, env, auth, match, opts) {
       if (method !== "GET") return methodNotAllowed(["GET"]);
       return send(await svc.metrics(user, new URL(request.url).searchParams.get("subject_type")));
     case "rules":
-      if (method === "GET") return send(await svc.list(user, await limit()));
+      if (method === "GET") {
+        const r = await svc.list(user, await limit());
+        // Without the registry a row has no name and the page shows the id.
+        const ids = r.body.rules.filter((x) => x.subject_type === "asset").map((x) => x.subject_id);
+        const names = ids.length ? await prefetchAssetResolver(env.HEALTH_DB, { ids }).catch(() => ({ available: false })) : { available: false };
+        if (names.available) for (const x of r.body.rules) { const a = x.subject_type === "asset" && names.byId(x.subject_id); if (a) x.subject_name = a.name ?? a.symbol; }
+        return send(r);
+      }
       if (method === "POST") return send(await svc.create(user, await limit(), body));
       return methodNotAllowed(["GET", "POST"]);
     case "dry_run":

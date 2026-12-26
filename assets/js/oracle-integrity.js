@@ -14,7 +14,7 @@
 (function () {
   if (window.DefiOracleIntegrity) return;
   // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
-  const R = () => window.DefiRwaResearch;
+  const R = window.DefiRwaResearch;
 
   // -------- Curated oracle dossier --------------------------------------
   // latencyMs: median oracle update latency
@@ -134,12 +134,9 @@
     },
   };
 
-  let activeIssuer = null;
   // What the shared gate needs to know about this page: its banner key, name, table and required fields.
   const PAGE = { id: "oracle-integrity", title: "Oracle & Data Integrity", table: ORACLE_DATA,
     required: ["riskScoreBase", "latencyMs", "redemptionRisk", "failurePatterns", "freshnessHours"] };
-  let inflight = null;
-  let lastResult = null;   // typed result published to DefiRwaReport
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
 
@@ -168,13 +165,6 @@
   }
 
   // -------- rendering ----------------------------------------------------
-  function renderShell(container) {
-    container.innerHTML = `
-      <div class="defi-card" style="text-align:center;padding:30px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Analyzing pricing oracles, NAV feeds, and redemption reliability…</div>
-      </div>`;
-  }
-
   function buildHtml(issuerKey, issuerDisplay, r, matched) {
     const c = color(r.score);
     const rb = riskBadge(r.redemptionRisk);
@@ -286,69 +276,22 @@
   }
 
   // -------- public render ------------------------------------------------
-  async function render(force) {
-    const container = document.getElementById("oracle-integrity-container");
-    if (!container) return;
-    if (inflight && !force) return inflight;
-
-    renderShell(container);
-
-    inflight = (async () => {
-      try {
-        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
-        R().publishUsable(PAGE);
-        if (!g.ok) {
-          container.innerHTML = R().stateHtml(PAGE, g);
-          R().bindChooser(container, setIssuer);
-          lastResult = R().publish("oracleIntegrity", R().result(g, null));
-          return;
-        }
-        const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
-        R().bindChooser(container, setIssuer);
-        lastResult = R().publish("oracleIntegrity", R().result(g, result.score));
-        const btn = document.getElementById("oracle-refresh-btn");
-        if (btn) btn.addEventListener("click", () => render(true));
-        renderFailuresChart(result.failurePatterns, g);
-        renderFreshnessChart(result.freshnessHours, g);
-      } catch (err) {
-        console.warn("[oracle-integrity] render failed:", err);
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px">
-            <div style="color:#fca5a5;font-size:14px">Could not load oracle data right now.</div>
-            <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
-    })();
-    return inflight;
+  function show(container, g) {
+    const result = calculate(g.key);
+    container.innerHTML = R.recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
+    document.getElementById("oracle-refresh-btn").addEventListener("click", view.render);
+    renderFailuresChart(result.failurePatterns, g);
+    renderFreshnessChart(result.freshnessHours, g);
+    return result.score;
   }
 
-  function setIssuer(name) { activeIssuer = name || null; return render(true); }
-
-  function init() {
-    if (!document.getElementById("oracle-integrity-container")) return;
-    render(false);
-    window.addEventListener("defi:rwa:issuer", (e) => {
-      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
-      const newIssuer = R().issuerFromEvent(e);
-      if (newIssuer !== activeIssuer) {
-        activeIssuer = newIssuer;
-        render(true);
-      }
-    });
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
+  if (!R) {
+    const box = document.getElementById("oracle-integrity-container");
+    if (box) box.innerHTML = `<p class="defi-card" role="alert">This page did not load completely, so no record can be shown. Reload the page to try again.</p>`;
+    return;
   }
-
-  window.DefiOracleIntegrity = { render: () => render(false), refresh: () => render(true), setIssuer,
-    result: () => lastResult, records: ORACLE_DATA };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  const view = R.mount(PAGE, { box: "oracle-integrity-container", key: "oracleIntegrity", show });
+  window.DefiOracleIntegrity = { render: view.render, refresh: view.render, setIssuer: view.setIssuer,
+    result: view.result, records: ORACLE_DATA };
+  view.start();
 })();

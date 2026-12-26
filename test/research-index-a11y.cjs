@@ -456,6 +456,9 @@ async function states(browser, base, vp) {
   ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /· 4 assets ranked · 3 of 4 rated,/.test(await o.page.innerText("#rs-strip")) && /1 of 4 assets has no overall rating/.test(await o.page.innerText("#rs-banners")) && /cohort=nft/.test(o.page.url()));
   const f = await fits(o.page, vp);
   ok(`${vp.name} NFT cohort: no horizontal page scroll`, f.ok, f.w);
+  // The sample has no page, record or comparison for a collection: its row says so and links nowhere.
+  const rows = await o.page.$$eval("#rs-table tbody tr", (r) => r.map((e) => ({ links: [...e.querySelectorAll('a[href*="/research/"], input, button[data-watch]')].map((a) => a.outerHTML.slice(0, 80)), said: /Collections have no page of their own yet/.test(e.textContent) })));
+  ok(`${vp.name} NFT cohort: no row offers a page, record, comparison or watch that does not exist`, rows.length === 4 && rows.every((r) => !r.links.length && r.said), rows);
 
   // Real-world assets have their own list and their own measure (#171). Neither
   // this list nor the NFT one calls its values a capitalization.
@@ -711,6 +714,28 @@ async function cohortExport(browser, base, vp) {
   await ctx.close();
 }
 
+// Two quick choices, the first answered last; then a cohort that gets no answer.
+async function lateList(browser, base, vp) {
+  let o = await open(browser, base, vp, "/research/", { route: { fixture: async (route) => { if (/rankings-nft/.test(route.request().url())) await new Promise((r) => setTimeout(r, 700)); return route.continue(); } } });
+  await settled(o.page);
+  await unfold(o.page);
+  await o.page.selectOption("#rs-cohort", "nft");
+  await o.page.selectOption("#rs-cohort", "rwa");
+  await o.page.waitForTimeout(1200);
+  const now = await o.page.evaluate(() => [location.search, document.getElementById("rs-cohort").value, document.querySelector("#rs-table caption").textContent]);
+  ok(`${vp.name} two quick choices: the late answer to the first does not replace the second`, /cohort=rwa/.test(now[0]) && now[1] === "rwa" && !/NFT/.test(now[2]), now);
+  await o.ctx.close();
+  o = await open(browser, base, vp, "/research/", { route: { fixture: (route) => (/rankings-nft/.test(route.request().url()) ? route.abort("failed") : route.continue()) } });
+  await settled(o.page);
+  await unfold(o.page);
+  const dates = () => o.page.$$eval("#rs-asof option", (l) => l.map((x) => x.value || x.textContent));
+  const before = await dates();
+  await o.page.selectOption("#rs-cohort", "nft");
+  await o.page.waitForSelector('#rs-results [data-state="unavailable"]');
+  ok(`${vp.name} a cohort that gets no answer: the dates of the one before are not offered for it`, before.length > 1 && (await dates()).join() !== before.join(), [before, await dates()]);
+  await o.ctx.close();
+}
+
 (async () => {
   H.requireBuilt("research/index.html");
   const server = await H.serve();
@@ -723,6 +748,7 @@ async function cohortExport(browser, base, vp) {
       await subjectSearch(browser, base, vp);
       await chainFilter(browser, base, vp);
       await filters(browser, base, vp);
+      await lateList(browser, base, vp);
       await keyboardAndDeepLink(browser, base, vp);
       await touch(browser, base, vp);
       await steady(browser, base, vp);

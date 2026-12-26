@@ -196,6 +196,27 @@ async function flow(browser, base, vp) {
   await ctx.close();
 }
 
+async function otherForm(browser, base, vp) {
+  // Somebody else decided it meanwhile: what was written for that form is not put into the reopen form.
+  const st = stub({ bumpOnce: (inc) => { inc.status = "dispositioned"; inc.dispositions = [{ code: "false_positive", reason: "their reason", at: 1796904000000, actor: "u_other" }]; } });
+  let { ctx, page } = await open(browser, base, vp, st);
+  await page.check('input[name="code"][value="data_error"]');
+  await page.fill("#ri-reason", "feed glitch");
+  await page.click('#ri-form button[type="submit"]');
+  await page.waitForSelector("[data-reload]");
+  await page.click("[data-reload]");
+  await page.waitForSelector('[data-incident-status="dispositioned"]');
+  const said = await page.textContent("#reviewer-incident");
+  ok(`${vp.name} reload into another form: my reason is shown as not saved, and the form is empty`, /Your entry was not saved/.test(said) && /You had written: “feed glitch”/.test(said) && (await page.inputValue("#ri-reason")) === "", await page.inputValue("#ri-reason"));
+  await ctx.close();
+  // An answer that is no answer is not "saved", and a history without entries is not an empty one.
+  const odd = stub(), real = odd.api;
+  odd.api = (u, route) => u.pathname === "/api/v1/review/history" ? route.fulfill({ status: 200, contentType: "application/json", body: "{}" }) : real(u, route);
+  ({ ctx, page } = await open(browser, base, vp, odd));
+  ok(`${vp.name} history answered without entries: could not be loaded`, !!(await page.$('[data-history="unavailable"]')));
+  await ctx.close();
+}
+
 async function conflicts(browser, base, vp) {
   // Someone else changed it between load and send.
   let st = stub({ bumpOnce: true });
@@ -334,7 +355,7 @@ async function failures(browser, base, vp) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    for (const vp of VIEWPORTS) { await states(browser, base, vp); await flow(browser, base, vp); await conflicts(browser, base, vp); await failures(browser, base, vp); }
+    for (const vp of VIEWPORTS) { await states(browser, base, vp); await flow(browser, base, vp); await conflicts(browser, base, vp); await otherForm(browser, base, vp); await failures(browser, base, vp); }
   } finally { await browser.close(); server.close(); }
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
   if (T.failed) process.exit(1);

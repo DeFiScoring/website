@@ -10,7 +10,7 @@
       ],
       "empty_state": {
         "path": "/research/?q=zz-no-such-asset",
-        "text": "No asset matches \"zz-no-such-asset\" in "
+        "text": "No asset matches .zz-no-such-asset. in Fungible tokens"
       },
       "data": true,
       "data_routes": [

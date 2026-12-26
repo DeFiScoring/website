@@ -80,7 +80,7 @@ check("legacy: reads the old widget's items, skips non-JSON and other keys, writ
 check("legacy: no storage → nothing", W.legacyItems(null).length === 0, null);
 
 // ── Client rules (lint) ──────────────────────────────────────────────────
-const src = js("asset-watchlist.js") + js("watch-action.js");
+const src = js("asset-watchlist.js") + js("asset-watchlist-page.js") + js("watch-action.js");
 check("client never writes to browser storage", !/localStorage\.(setItem|removeItem|clear)|sessionStorage|indexedDB|document\.cookie\s*=/.test(src), null);
 const urls = [...src.matchAll(/["'](\/api\/[^"']*)["']/g)].map((m) => m[1]);
 check("client calls only /api/v1/watchlists/assets…", urls.length >= 1 && urls.every((u) => u.startsWith("/api/v1/watchlists/assets")), urls);

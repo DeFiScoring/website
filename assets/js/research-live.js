@@ -158,7 +158,9 @@
       var rk = got[0], list = got[1];
       var dates = list.ok ? uniq(list.data.map(function (s) { return day(s.snapshot_at); })) : [];
       if (!rk.ok) {
-        if (rk.error.kind === "not_found" || rk.error.kind === "invalid") return gone("The rankings service has no answer for this request: " + rk.error.message, { snapshots: dates });
+        // The API does not know every list this page names: nothing has been published for it.
+        if (rk.error.kind === "not_found") return gone("No ranking has been published for " + known.label + " yet.", { snapshots: dates, cohorts: COHORTS });
+        if (rk.error.kind === "invalid") return gone("The rankings service has no answer for this request: " + rk.error.message, { snapshots: dates });
         return down("The rankings service", rk.error, { lastGood: dates.filter(function (d) { return !q.as_of || d < q.as_of; })[q.as_of ? 0 : 1] || null });
       }
       var snap = (rk.meta.coverage || {}).snapshot;
@@ -229,9 +231,13 @@
       if (!q.as_of && !q.snapshot) return read({});
       var both = await Promise.all([read(q), read({})]), r = both[0], now = both[1];
       if (!r.ok) return r;
-      if (!now.ok) { if (now.error.kind !== "not_found") r.currency_unknown = true; return r; }
+      // The API found no current rating: this one was published, and no longer applies.
+      if (!now.ok) { if (now.error.kind === "not_found") r.not_in_force = "none"; else r.currency_unknown = true; return r; }
       var a = r.data.snapshot, b = now.data.snapshot;
-      if (!r.data.superseded_by && b.snapshot_id !== a.snapshot_id && b.as_of > a.as_of) r.data.superseded_by = { snapshot_id: b.snapshot_id, as_of: b.as_of };
+      if (!r.data.superseded_by && b.snapshot_id !== a.snapshot_id) {
+        if (b.as_of > a.as_of) r.data.superseded_by = { snapshot_id: b.snapshot_id, as_of: b.as_of };
+        else r.not_in_force = "other"; // the current rating was set back to an earlier one
+      }
       return r;
     }
     // Published snapshots named in a "no such snapshot" answer.
@@ -315,6 +321,7 @@
     }
     function capOf(cap) {
       var none = function (reason) { return { rank: null, rank_status: "unavailable", rank_reason: reason, cap_usd: null, cap_status: "unavailable", cap_as_of: null }; };
+      if (cap.unlisted) return none("No ranking is published for this kind of asset yet");
       if (!cap.ok) return none(cap.error.kind === "not_found" ? "Not in a published ranking snapshot" : why("The capitalization service", cap.error));
       var d = cap.data, measure = measureOf(d), m = valueOf(d);
       if (!m) return none("No capitalization is recorded");
@@ -333,14 +340,19 @@
           return [caps[i], await api.capitalizationHistory(id, { limit: 500, cohort: RWA_COHORTS[i] })];
         }
       }
+      if (caps.every(function (c) { return !c.ok && c.error.kind === "invalid"; })) return [{ ok: false, unlisted: true }, first[1]];
       return caps.filter(function (c) { return !c.ok && c.error.kind !== "not_found"; }).map(function (c) { return [c, first[1]]; })[0] || first;
     }
 
-    async function asset(id, asOf) {
+    async function asset(id, asOf, snapshotId) {
       if (!ID_RE.test(id || "")) return unknown(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
       if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
+      // A link to one snapshot: a rating and its reissue carry the same date.
+      var one = snapshotId ? await evidence(id, { snapshot: snapshotId }) : null;
+      if (one && !one.ok && (one.error.kind === "not_found" || one.error.kind === "invalid")) return gone("No rating of this asset was published in snapshot " + snapshotId + ".", { snapshots: others(one.error).map(function (s) { return day(s.as_of); }) });
+      if (one && one.ok) asOf = asOf || day(one.data.snapshot.as_of);
       var q = { as_of: endOf(asOf) };
-      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), history(id)]);
+      var got = await Promise.all([api.asset(id, q), api.capitalization(id, q), one || evidence(id, q), api.capitalizationHistory(id, { limit: 500 }), history(id)]);
       var rec = got[0], ev = got[2], hist = got[3], line = got[4];
       if (!rec.ok) {
         if (rec.error.kind === "not_found" || rec.error.kind === "invalid") return unknown(id, asOf ? "No asset with identifier " + id + " was recorded on or before " + asOf + "." : "No asset with identifier " + id + " is recorded.");
@@ -367,8 +379,8 @@
             ? "No rating of this asset " + (asOf ? "was published on or before " + asOf + "." : "is in force.") : why("The rating record", ev.error) } }, cap);
       }
       var dates = uniq((hist.ok ? hist.data.map(function (p) { return day(p.snapshot_at); }) : []).concat(ev.ok ? [day(snap.as_of)] : [])).sort().reverse();
-      return { ok: true, demo: false, asset: a, snapshot: snap, snapshots: dates, currency_unknown: !!ev.currency_unknown,
-        latest: !asOf || ((!dates.length || asOf >= dates[0]) && !(ev.ok && ev.data.superseded_by) && !ev.currency_unknown),
+      return { ok: true, demo: false, asset: a, snapshot: snap, snapshots: dates, currency_unknown: !!ev.currency_unknown, not_in_force: ev.not_in_force || null,
+        latest: !asOf || ((!dates.length || asOf >= dates[0]) && !(ev.ok && ev.data.superseded_by) && !ev.currency_unknown && !ev.not_in_force),
         timeline: line, superseded_by: ev.ok ? ev.data.superseded_by || null : null, downloads: downloads };
     }
 
@@ -389,7 +401,7 @@
       // Corrections to the asset's record that were applied after this rating was published.
       var fixes = got[2].ok ? (got[2].data.entries || []).filter(function (e) { return e.state === "accepted" && e.recorded_at > s.published_at; }).map(function (e) {
         return { id: e.request_id, occurred_at: e.effective_at || e.recorded_at, recorded_at: e.recorded_at, summary: "Registry field corrected: " + String(e.field).replace(/_/g, " ") }; }) : [];
-      return { ok: true, demo: false, asset: a, snapshot: s, superseded_by: ev.data.superseded_by || null, currency_unknown: !!ev.currency_unknown, corrections_unknown: !got[2].ok, corrections: fixes, changelog_ok: cl.ok,
+      return { ok: true, demo: false, asset: a, snapshot: s, superseded_by: ev.data.superseded_by || null, currency_unknown: !!ev.currency_unknown, not_in_force: ev.not_in_force || null, corrections_unknown: !got[2].ok, corrections: fixes, changelog_ok: cl.ok,
         // A reissue concerns the snapshot it made and the assets it changed, not every rating under its model.
         changelog: cl.ok ? cl.entries.filter(function (e) { return e.type === "correction" ? e.snapshot_id === s.snapshot_id || (e.asset_ids || []).indexOf(id) >= 0 : (e.model_versions || []).indexOf(s.model_version) >= 0; }) : [] };
     }
@@ -406,14 +418,16 @@
     }
     async function compare(ids, asOf) {
       if (asOf && !DAY_RE.test(asOf)) return gone("'" + asOf + "' is not a date (YYYY-MM-DD).");
-      var r = await api.compare({ ids: ids.join(","), as_of: endOf(asOf) });
+      // A dated comparison also asks for today's, to say which rating no longer applies.
+      var both = await Promise.all([api.compare({ ids: ids.join(","), as_of: endOf(asOf) }), asOf ? api.compare({ ids: ids.join(",") }) : null]), r = both[0], now = both[1];
       if (!r.ok) return down("The comparison service", r.error);
-      var d = r.data;
-      return { ok: true, demo: false, as_of: asOf || null, trimmed: d.trimmed || [], max: d.max, comparability: d.comparability,
+      var d = r.data, ended = {};
+      if (now && now.ok) now.data.subjects.forEach(function (x) { if (x.rating && x.rating.status === "not_published") ended[x.asset_id] = true; });
+      return { ok: true, demo: false, as_of: asOf || null, currency_unknown: !!now && !now.ok, trimmed: d.trimmed || [], max: d.max, comparability: d.comparability,
         subjects: d.subjects.map(function (x) {
           if (x.status === "tombstoned") return Object.assign(label(x), { lifecycle: Object.assign({}, x.lifecycle, { reason: "It was " + String(x.lifecycle.reason || x.lifecycle.status).replace(/[-_]/g, " ") }) });
           if (x.status !== "ok") return x;
-          return Object.assign(label(x), { cap_usd: plain(x.cap_usd), cap_note: x.cap_usd == null ? words(x.cap_reason) : null, rank_reason: x.rank == null ? words(x.rank_reason) : null });
+          return Object.assign(label(x), { not_in_force: !!ended[x.asset_id] && x.rating.status !== "not_published", cap_usd: plain(x.cap_usd), cap_note: x.cap_usd == null ? words(x.cap_reason) : null, rank_reason: x.rank == null ? words(x.rank_reason) : null });
         }) };
     }
 

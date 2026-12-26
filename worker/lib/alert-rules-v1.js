@@ -275,7 +275,10 @@ export function alertRulesService(deps) {
       if (ifMatch != null && Number(ifMatch) !== cur.version) return { status: 409, body: { error: "stale_version", current_version: cur.version } };
       // The subject is fixed for a rule's life; every other field revalidates.
       const merged = { ...cur, ...body, subject_type: cur.subject_type, subject_id: cur.subject_id };
-      const v = validateRule(merged, { catalogue: await catalogueFor(cur.subject_type), channels: await deps.channels(user.id) });
+      const channels = await deps.channels(user.id);
+      // A channel removed since must not stop a change that names none.
+      if (body?.channels === undefined) merged.channels = cur.channels.filter((c) => channels.some((x) => x.id === c));
+      const v = validateRule(merged, { catalogue: await catalogueFor(cur.subject_type), channels });
       if (!v.ok) return { status: v.status, body: v };
       const patch = { ...v.rule, version: cur.version + 1, updated_at: deps.now() };
       // A changed condition re-arms: the evaluator memory belongs to the old levels.

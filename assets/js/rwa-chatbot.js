@@ -15,13 +15,6 @@
   if (!window.DefiAdvisorChat || !document.querySelector('[data-advisor="rwa"]')) return;
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
-  function fmtUsd(v) {
-    if (!v && v !== 0) return "—";
-    if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B";
-    if (v >= 1e6) return "$" + (v / 1e6).toFixed(2) + "M";
-    if (v >= 1e3) return "$" + (v / 1e3).toFixed(0) + "k";
-    return "$" + Math.round(v);
-  }
   function gradeFor(score) { return globalThis.DefiRwaGrades.gradeOf(score); }
   function tierFor(score) { return globalThis.DefiRwaGrades.tierOf(score); }
 
@@ -168,27 +161,17 @@
     doc.setFontSize(13);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(40, 40, 40);
-    doc.text("Module Scores (curated records, with their own dates)", M, y);
-    const moduleLabels = {
-      assetRisk:           "Module 1 · Asset & Protocol Risk",
-      issuerDueDiligence:  "Module 2 · Issuer & Protocol Due Diligence",
-      legalCompliance:     "Module 3 · Legal & Regulatory Compliance",
-      custodyPor:          "Module 4 · Custody & Proof-of-Reserves",
-      oracleIntegrity:     "Module 5 · Oracle & Data Integrity",
-      liquidityRedemption: "Module 6 · Liquidity & Redemption Risk",
-      yieldRiskAdjusted:   "Module 7 · Yield & Risk-Adjusted Performance",
-      portfolioAggregate:  "Module 8 · Portfolio Exposure Aggregator",
-    };
-    const moduleRows = Object.entries(moduleLabels).map(([k, label]) => {
+    doc.text("Scores by part (curated records, with their own dates)", M, y);
+    const moduleRows = Object.keys(ctx.moduleScores).map((k) => {
       const sc = ctx.moduleScores[k];
-      return [label, sc != null ? String(sc) : "—",
+      return [window.DefiRwaReportLib.partName(k), sc != null ? String(sc) : "—",
               sc != null ? gradeFor(sc) : "—",
               sc != null ? tierFor(sc)  : "—"];
     });
     if (typeof doc.autoTable === "function") {
       doc.autoTable({
         startY: y + 8,
-        head: [["Module", "Score", "Grade", "Tier"]],
+        head: [["Part", "Score", "Grade", "Tier"]],
         body: moduleRows,
         theme: "grid",
         headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 10 },
@@ -207,7 +190,7 @@
       const holdRows = ctx.walletAssets.map((a) => [
         a.symbol || a.name || "RWA",
         a.issuer || "—",
-        a.value == null ? "unpriced" : fmtUsd(a.value),
+        a.value == null ? "Unpriced" : window.DefiRWAScoreLib.fmtValue(a.value),
       ]);
       if (typeof doc.autoTable === "function") {
         doc.autoTable({
@@ -256,6 +239,16 @@
 
     doc.save("RWA-Personalised-Report-" + new Date().toISOString().slice(0, 10) + ".pdf");
   }
+
+  // -------- Banner ----------------------------------------------------------
+  // The review date above the conversation is that of the records behind it. While
+  // none is published there is no such date, on this page as on theirs.
+  function countRecords() {
+    const lib = window.DefiRwaReportLib, banner = window.DefiRwaProvenance;
+    if (lib && banner) banner.setUsableRecords("rwa-chatbot", lib.datedRecords(lib.RESEARCH_PAGES.concat("rwa-asset-score")));
+  }
+  if (window.DefiRwaReport) window.DefiRwaReport.onChange(countRecords);
+  countRecords();
 
   window.DefiAdvisorChat.mount({
     sessionPrefix: "rwa-",

@@ -233,8 +233,8 @@ function loadCharts() {
   const words = (t) => t.children.map((k) => k.textContent).join(" | ");
   for (const risk of [undefined, null, NaN, "40"]) {
     const [t] = tiles([{ name: "stETH", chain: "Ethereum", risk, value_usd: 5 }]);
-    check(`charts.heatmap: a holding whose risk is ${JSON.stringify(risk) ?? "undefined"}${Number.isNaN(risk) ? " (NaN)" : ""} says "not rated" and takes no colour from the risk scale`,
-      t.children[2].textContent === "not rated" && t.title === "stETH (Ethereum) – not rated, $5.00" && !t.style.background && t.className === "defi-heat-cell defi-heat-cell--unrated", [t.title, words(t), t.style]);
+    check(`charts.heatmap: a holding whose risk is ${JSON.stringify(risk) ?? "undefined"}${Number.isNaN(risk) ? " (NaN)" : ""} says "not scored" and takes no colour from the risk scale`,
+      t.children[2].textContent === "not scored" && t.title === "stETH (Ethereum) – not scored, $5.00" && !t.style.background && t.className === "defi-heat-cell defi-heat-cell--unrated", [t.title, words(t), t.style]);
   }
   const [zero] = tiles([{ name: "A", chain: "Base", risk: 0, value_usd: 5 }]);
   check("charts.heatmap: a risk of 0 is a rating and keeps its colour", zero.children[2].textContent === "risk 0/100" && /^hsl\(/.test(zero.style.background) && zero.className === "defi-heat-cell", [words(zero), zero.style]);

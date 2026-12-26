@@ -115,9 +115,9 @@ check("default-layout nav offers Research, marked current on /research/ pages",
 // The index runs on invented sample data, next to a hero that promises real
 // numbers: both links say so in the same words, on a secondary button.
 check("home hero offers the index as a secondary button that says sample data",
-  /<a class="ds-btn ds-btn--ghost ds-btn--lg ds-btn--wrap" href="\/research\/">Preview the asset risk index \(sample data\)<\/a>/.test(landing), null);
+  /<a class="ds-btn ds-btn--ghost ds-btn--lg ds-btn--wrap" href="\/research\/">Preview the asset index \(sample data\)<\/a>/.test(landing), null);
 check("signed-out dashboard landing offers the index in the same words, as a secondary button",
-  /<div id="defi-home-empty"[\s\S]*?<a href="\/research\/" class="defi-btn defi-btn--ghost"[^>]*>Preview the asset risk index \(sample data\)<\/a>[\s\S]*?<\/div>/.test(dash), null);
+  /<div id="defi-home-empty"[\s\S]*?<a href="\/research\/" class="defi-btn defi-btn--ghost"[^>]*>Preview the asset index \(sample data\)<\/a>[\s\S]*?<\/div>/.test(dash), null);
 check("dashboard-home.js still hides the signed-out block once a wallet is present",
   /getElementById\("defi-home-empty"\)[\s\S]{0,300}empty\.style\.display = "none"/.test(read("assets/js/dashboard-home.js")), null);
 
@@ -127,7 +127,7 @@ check("home hero keeps Connect Wallet → /dashboard/",
 const hero = (landing.match(/<div class="ds-hero__cta">[\s\S]*?<\/div>/) || [""])[0];
 const inOrder = (html, ...parts) => parts.map((x) => html.indexOf(x)).every((at, i, all) => at >= 0 && (i === 0 || all[i - 1] < at));
 check("home hero lists Connect Wallet, See how it works, then the research preview",
-  inOrder(hero, "Connect Wallet", "See how it works", "Preview the asset risk index (sample data)"), hero.length);
+  inOrder(hero, "Connect Wallet", "See how it works", "Preview the asset index (sample data)"), hero.length);
 check("home hero: Connect Wallet is the only primary link",
   (hero.match(/<a class="[^"]*ds-btn--primary[^"]*"[^>]*>/g) || []).join() === '<a class="ds-btn ds-btn--primary ds-btn--lg" href="/dashboard/">', hero.length);
 check("dashboard landing keeps the connect prompt",

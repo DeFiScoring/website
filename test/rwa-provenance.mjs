@@ -86,8 +86,8 @@ for (const f of rwaPages) {
     check(`${k}: the page's module reports the count under the page's own banner key`,
       fs.readFileSync(path.join(root, `assets/js/${k}.js`), "utf8").includes(`const PAGE = { id: "${k}",`));
   }
-  // The three pages built on those records depend on them as well.
-  for (const [k, js] of [["rwa-asset-score", "rwa-asset-score"], ["portfolio-rwa-exposure", "portfolio-rwa-exposure"], ["audit-toolkit", "rwa-audit-toolkit"]]) {
+  // The four pages built on those records depend on them as well.
+  for (const [k, js] of [["rwa-asset-score", "rwa-asset-score"], ["portfolio-rwa-exposure", "portfolio-rwa-exposure"], ["audit-toolkit", "rwa-audit-toolkit"], ["rwa-chatbot", "rwa-chatbot"]]) {
     check(`${k}: its banner waits for the record count, and its script reports one`,
       fs.readFileSync(path.join(dashDir, `${k}.html`), "utf8").includes(`<div data-rwa-provenance="${k}" data-usable-records=""></div>`) &&
       fs.readFileSync(path.join(root, `assets/js/${js}.js`), "utf8").includes(`setUsableRecords("${k}", `));
@@ -134,17 +134,26 @@ for (const f of rwaPages) {
     for (const n of [0, 4, null, undefined]) { B.setUsableRecords("custody-por", n); seen.push(B.usableRecords("custody-por")); }
     return JSON.stringify(seen.map(String)) === '["undefined","0","4","null","null"]';
   })(), t.w.DefiRwaProvenance.usableRecords("custody-por"));
+  // Every page whose records are undated says the same, whichever words it has for it.
+  const every = Object.keys(manifest.modules);
+  const all = await mount(every.map((k) => [k, ""]));
+  every.forEach((k) => all.w.DefiRwaProvenance.setUsableRecords(k, 0)); await all.settle();
+  const promises = all.els.map((e, i) => [every[i], e.innerHTML]).filter(([, h]) => !none.test(h) || dated.test(h) || /Each one appears here/.test(h));
+  check("banner: without a dated record no page prints a review date or says that records appear on it", promises.length === 0, promises);
+  check("banner: a page without words of its own says when a record will appear", /not read live\. A record will appear here once it has a review date and a source\./.test(all.els[every.indexOf("custody-por")].innerHTML));
   t.w.DefiRwaProvenance.setUsableRecords("audit-toolkit", 0); await t.settle();
   check("banner: above the export without a dated record: no review date, and the files give no score",
     none.test(t.els[0].innerHTML) && !dated.test(t.els[0].innerHTML) && /so the files give no score\./.test(t.els[0].innerHTML), t.els[0].innerHTML);
 
-  t = await mount([["rwa-chatbot", undefined]]);
+  // No page of the site is like this today, so the example is invented: a page that rests on no research record.
+  manifest.modules["fixture-page"] = { summary: "Fixture page, not a live feed.", detail: "Fixture detail.", reviewed_at: "2026-08-01", sources: ["Fixture source"] };
+  t = await mount([["fixture-page", undefined]]);
   check("banner: a page that does not depend on records keeps its review date", dated.test(t.els[0].innerHTML), t.els[0].innerHTML);
   t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
   check("banner: a module mounted hidden on another page does not change that page's banner",
     dated.test(t.els[0].innerHTML) && t.els[0].getAttribute("data-usable-records") === null, t.els[0].innerHTML);
 
-  t = await mount([["custody-por", ""], ["rwa-chatbot", undefined]], { manifestOk: false }); await t.domReady();
+  t = await mount([["custody-por", ""], ["fixture-page", undefined]], { manifestOk: false }); await t.domReady();
   t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
   check("banner: without the manifest every banner still renders, in the most cautious words and without a date", t.els.every((e) =>
     /class="defi-provenance"/.test(e.innerHTML) && /treat the figures as indicative/.test(e.innerHTML) && !dated.test(e.innerHTML)) &&

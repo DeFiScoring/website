@@ -61,7 +61,7 @@ function stub(o) {
   st.api = async (u, route) => {
     st.calls.push({ method: route.request().method(), path: u.pathname + u.search });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
-    if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, RULES);
+    if (u.pathname === "/api/v1/alerts/rules") return o.rulesStatus ? json(o.rulesStatus, { error: "server_error" }) : json(200, o.rules || RULES);
     if (u.pathname === "/api/v1/views" && o.views) {
       if (route.request().method() === "GET") return json(200, { views: o.views, quota: { key: "saved_views.count", used: o.views.length, limit: 5, remaining: 5 - o.views.length, status: "known" } });
       st.saved = JSON.parse(route.request().postData());
@@ -91,6 +91,11 @@ async function open(browser, base, vp, u, st) {
 }
 
 async function states(browser, base, vp) {
+  { // An answer without a list of rules is no answer: never "no alerts".
+    const t = await open(browser, base, vp, url(ID), stub({ rules: { ok: true } }));
+    ok(`${vp.name} alerts answered without a list: could not be loaded`, !!(await t.page.waitForSelector('#pf-rules [data-rules="unavailable"]', { timeout: 5000 }).catch(() => null)), await t.page.textContent("#pf-rules"));
+    await t.ctx.close();
+  }
   if (vp.width < 500) {
     const t = await open(touch(browser), base, vp, url(ID), stub()), small = await smallTargets(t.page, "#pf-import a, #pf-rules a");
     ok(`${vp.name} touch screen: the links to import and to alerts are at least 44px high`, !small.length, small);

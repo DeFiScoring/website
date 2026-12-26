@@ -320,6 +320,9 @@ try {
   await hit("chatbot: final report, transcript cleared", "POST", cm, { body: say("done"), rows: "chatbot_leads", env: { DEFI_CACHE: KVC,
     reply: { response: 'Here: {"riskProfile":"Aggressive","summary":"A long enough summary.","recommendations":[{"project":"p","reason":"r","riskLevel":"?"}]}' } } });
   await hit("chatbot: invalid report is only text", "POST", cm, { body: say("done"), env: { reply: { response: '{"riskProfile":"Wild","summary":"A long enough summary."}' } } });
+  await hit("chatbot: a report with a message id", "POST", cm, { body: say("done", { messageId: "message-01" }), env: { DEFI_CACHE: KVC,
+    reply: { response: '{"riskProfile":"Moderate","summary":"A long enough summary.","recommendations":[{"project":"p","reason":"r","riskLevel":"medium"}]}' } } });
+  await hit("chatbot: the same message sent again gets the same answer without the model", "POST", cm, { body: say("done", { messageId: "message-01" }), env: { DEFI_CACHE: KVC, reply: dead } });
   const KVL = new KV();
   await KVL.put("chatbot:session-01", JSON.stringify(Array.from({ length: 20 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: "t" + i }))));
   await hit("chatbot: long transcript trimmed", "POST", cm, { body: say("more"), env: { reply: { response: "ok" }, DEFI_CACHE: KVL } });

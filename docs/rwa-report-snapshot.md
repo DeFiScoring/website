@@ -75,6 +75,7 @@ page waits for that read, which has its own time limits, for 65 seconds at most.
     "total_usd": "number | null", "total_status": "observed | observed_zero | partial | unavailable | demo",
     "priced_count": 0, "unpriced_count": 0,
     "rows": [{ "asset": "…", "issuer": "…", "value_usd": "number | null", "share_pct": "number | null",
+               "chain": "…", "contract": "0x… | null", "quantity_raw": "base units as a decimal string | null", "amount": "tokens as a number | null",
                "status": "observed | observed_zero | stale | unpriced | demo", "as_of": "…", "source": "…", "reason": "…" }]
   },
   "modules": { "<key>": { "key": "…", "label": "…", "status": "…", "value": "number | null", "unit": "score_300_850",
@@ -89,7 +90,7 @@ page waits for that read, which has its own time limits, for 65 seconds at most.
 ## Rules
 
 - **Which wallet.** The one the page describes, `DefiWallet.pageWallet()`: signed in, the account's; an address another script left counts only for a visitor who is signed out. Holdings published for a different wallet are not used (`holdings_not_reported`).
-- **Words for people, codes for programs.** The page and the PDF print a status as its label in `docs/state-vocabulary.md` ("Rating withheld"), or as what a known reason means ("No dated record"). JSON and CSV keep `status` and `reason`. The rows of the on-page summary carry the codes in `data-status`, `data-source`, `data-model` and `data-as-of`.
+- **Words for people, codes for programs.** The page and the PDF print a status as its label in `docs/state-vocabulary.md` ("Rating withheld"), or as what a known reason means ("No dated record"). A part has the name of its page in the menu (`_data/nav.yml`), and a figure has one name on the page and in the PDF ("RWA value in USD", "Overall score"). JSON keeps `label` and the keys. JSON and CSV keep `status` and `reason`. The rows of the on-page summary carry the codes in `data-status`, `data-source`, `data-model` and `data-as-of`.
 - **No wallet → demo.** Sample rows, `subject.kind: "demo"`, `wallet: null`,
   watermark in every format, never logged as an export event. Rows a module
   publishes are ignored in demo.
@@ -101,11 +102,14 @@ page waits for that read, which has its own time limits, for 65 seconds at most.
   and `unpriced_count` is reported next to the total (`total_status: partial`).
   When no row has a price, the page and the PDF print "Not available" for the
   total, not $0.
+- **Amounts.** `amount` is the quantity in tokens as the scan reported it, null where it did not know the decimals. The page and the PDF round it for reading, and never print 0 for something that is held. `quantity_raw` stays the exact figure.
 - **Composite** = floor of the mean of modules with status `observed`; states
   `included` of `of`. With none observed it is withheld (`insufficient`).
 - **Event hook** (`window.logMarketEvent`, undefined today): only for a wallet
   subject; carries statuses; `total_usd` only when the total is observed.
 - Values are USD; `currency` says so. FX conversion is out of scope (#73).
 
-Changing the shape is a schema change: bump `schema_version` and note it in
-`CHANGELOG.md`.
+Removing, renaming or reordering a field is a schema change: bump
+`schema_version` and note it in `CHANGELOG.md`. A new optional field at the end
+of a row (`amount`) is not one: a reader of the older shape still finds every
+field where it was.

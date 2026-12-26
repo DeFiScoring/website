@@ -138,7 +138,7 @@ export function validateImport(rows, ctx) {
       if (!a) warnings.push({ row: r.row, code: "unknown_asset", raw_ref });
     } else {
       const candidates = (resolver.bySymbol(r.symbol) || [])
-        .map((a) => ({ asset_id: a.asset_id, chain: a.chain ?? null, label: a.label ?? null }))
+        .map((a) => ({ asset_id: a.asset_id, chain: a.chain ?? null, label: a.label ?? a.name ?? null }))
         .sort((x, y) => (x.asset_id < y.asset_id ? -1 : 1));
       needs_choice.push({ row: r.row, position_id, symbol: r.symbol, quantity: q, candidates, provenance });
     }

@@ -88,6 +88,15 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("A: published as observed_zero with no value", snap.modules.portfolioAggregate.status === "observed_zero" &&
     snap.modules.portfolioAggregate.value === null, snap.modules.portfolioAggregate);
 }
+// The registry and the issuer table speak of the same issuers and classes.
+{
+  const { window } = await run({ wallet: WALLET, walletAssets: [] });
+  const tokens = Object.values(window.DefiRWAScoreLib.RWA_TOKENS), profiles = window.DefiPortfolioRWA.profiles;
+  const without = [...new Set(tokens.filter((t) => !profiles[t.issuer]).map((t) => t.issuer))].sort();
+  check("every issuer in the token registry has a profile, except the two known ones without", without.join() === "Angle Labs,STASIS", without);
+  const differ = tokens.filter((t) => profiles[t.issuer] && profiles[t.issuer].assetClass !== t.category).map((t) => [t.symbol, t.category, profiles[t.issuer].assetClass]);
+  check("a token's class is the class of its issuer's profile", differ.length === 0, differ);
+}
 // B: one holding, no value, unknown issuer
 {
   const { r, html } = await run({ dated: true, wallet: WALLET, walletAssets: [{ symbol: "TKN", issuer: "Fixture Unknown Fund" }] });
@@ -105,6 +114,11 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
     r.score === null && r.reason === "all_holdings_unpriced" && !/\$100k/.test(html), r);
   check("C: wallet chip, not a live-value claim", /Your wallet · 0x0000…0001/.test(html) && !/Live wallet/.test(html));
 }
+// one priced holding of three
+{
+  const { r, html } = await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "BlackRock / Securitize", value: 3000 }, { symbol: "USDC", issuer: "Circle" }, { symbol: "OUSG", issuer: "Ondo Finance" }] });
+  check("spread over issuers: withheld when fewer than half of the holdings are priced", r.hhi === null && /Withheld/.test(html), { hhi: r.hhi });
+}
 // mixed priced and unpriced
 {
   const { r, html, snap } = await run({ dated: true, wallet: WALLET, walletAssets: [
@@ -116,6 +130,10 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("mixed: partial score with basis stated", r.status === "partial" && typeof r.score === "number" &&
     /Computed on 2 of 3 holdings/.test(html), r);
   check("mixed: HHI computed on priced basis only (75/25 → 6250)", r.hhi === 6250, r.hhi);
+  check("mixed: the concentration says that it is of the priced tokens only", />Concentration by issuer \(HHI\), priced tokens only</.test(html), html.slice(0, 200));
+  const undated = await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "BlackRock / Securitize", value: 3000 }, { symbol: "USDC", issuer: "Circle", value: 1000 }, { symbol: "OUSG", issuer: "Ondo Finance" }] });
+  check("mixed, no score: the note leaves unpriced tokens out of the concentration too, and so does its name", />Concentration by issuer \(HHI\), priced tokens only</.test(undated.html) &&
+    /left out of totals, shares and concentration\./.test(undated.html), undated.html.slice(-900));
   check("mixed: published partial with coverage", snap.modules.portfolioAggregate.status === "partial" &&
     snap.modules.portfolioAggregate.value === r.score && snap.modules.portfolioAggregate.coverage === 0.6667, snap.modules.portfolioAggregate);
   // S02-39: the export carries the partial warning, not just the in-page chip.
@@ -293,6 +311,14 @@ check("source: no value ladder, no fallback profile", !/Math\.max\(10000|FALLBAC
   check("correlation: unassigned excluded and counted; static measurement date not invented",
     !specs[corr].rows.some((r) => r.asset === "UNKNOWN") && /1 unassigned/.test(specs[corr].summary) &&
     specs[corr].asOf == null && /measurement date unavailable/.test(specs[corr].universe));
+  check("correlation: a wallet's dated profiles are named as such", specs[corr].source === "curated issuer profiles" && specs[corr].period === "90-day estimates", specs[corr]);
+  {
+    const sample = await run({ charts: "drawn" }), c = sample.specs[corr];
+    const said = [c.source, c.period, c.summary, c.universe, c.empty, sample.html.replace(/<[^>]+>/g, " ")].join(" | ");
+    check("sample: its issuer numbers are called sample figures, not research or a measurement over 90 days", c.source === "sample figures" && /sample figures, not measurements/.test(c.summary) &&
+      /average of sample issuer scores/.test(said) && !/curated|90-day/i.test(said), said);
+    check("a wallet with every token priced: the concentration needs no restriction", !/priced tokens only/.test(sample.html));
+  }
   check("valid charts need no fallback", fallbacks.size === 0);
   for (const mode of ["blocked", "throw"]) {
     const tested = await run({ dated: true, wallet: WALLET, walletScan, charts: mode });

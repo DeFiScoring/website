@@ -87,9 +87,14 @@
     var whole = listed && !(r.links && r.links.next);
     found.forEach(function (it) { it.rating = by[it.id] || (whole ? null : false); });
   }
+  // A figure never leaves the page without the condition recorded beside it.
+  function condition(r) {
+    var c = r && r.critical_condition;
+    return c && c.codes && c.codes.length ? "Critical condition recorded: " + c.codes.map(function (x) { return String(x).replace(/_/g, " "); }).join(", ") + (c.state === "review_overdue" ? " (review overdue)" : "") : null;
+  }
   function ratingHtml(r) {
-    var parts = r === false ? ["The rating could not be read"] : !r ? ["No rating published"]
-      : [r.value == null ? "Not scored" : r.value + "/100 risk severity", r.value == null ? null : BAND[r.band], r.as_of ? "as of " + String(r.as_of).slice(0, 10) : null];
+    var parts = r === false ? ["The rating could not be read"] : !r ? ["No rating published"] : r.model_withdrawn ? ["Model version withdrawn, not in force", condition(r)]
+      : [r.value == null ? "Not scored" : r.value + "/100 risk severity", r.value == null ? null : BAND[r.band], r.as_of ? "as of " + String(r.as_of).slice(0, 10) : null, condition(r)];
     return '<span class="ss-rating">' + parts.filter(Boolean).map(function (p) { return "<span>" + esc(p) + "</span>"; }).join(" · ") + "</span>";
   }
 

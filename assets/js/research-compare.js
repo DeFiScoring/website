@@ -64,7 +64,8 @@
   function ratingCell(x, asOf) {
     var g = x.rating || {};
     var citation = cite(x.asset_id, g, x.name, x.snapshot_as_of, x.critical_condition);
-    var link = '<a class="rs-sub" href="/research/asset/?id=' + esc(x.asset_id) + "&amp;as_of=" + esc(day(x.snapshot_as_of)) + '">Rating details<span class="defi-sr-only"> for ' + esc(x.name) + "</span></a>";
+    var link = '<a class="rs-sub" href="/research/asset/?id=' + esc(x.asset_id) + "&amp;as_of=" + esc(day(x.snapshot_as_of)) + (g.snapshot_id ? "&amp;snapshot=" + esc(g.snapshot_id) : "") + '">Rating details<span class="defi-sr-only"> for ' + esc(x.name) + "</span></a>";
+    if (g.model_withdrawn || x.not_in_force) citation = '<span class="rs-reason" data-not-in-force>' + (g.model_withdrawn ? "Model version withdrawn, not" : "Not") + " in force now</span>" + citation;
     if (!g.snapshot_id && g.status === "not_published") return NONE("No published rating") + link;
     if (g.value == null) {
       return S.badge(g.status === "partially_assessed" ? "partial" : g.withheld_reason === "override_withholding" ? "withheld" : "insufficient",
@@ -173,6 +174,7 @@
     }
     if (q.as_of) b.push('<div class="rs-historical" data-banner="historical"><strong>Historical view:</strong> each asset as published on or before ' + esc(q.as_of) +
       '. <a href="' + esc(hrefFor(shown, null)) + '">Compare the most recent snapshots</a></div>');
+    if (ans.currency_unknown) b.push('<div class="rs-historical" data-banner="unknown"><strong>Not checked.</strong> Whether these ratings are still in force could not be checked.</div>');
     verdict.checks.filter(function (c) { return !c.ok; }).forEach(function (c) {
       b.push(S.block("partial", { title: c.label, detail: c.detail, rely: "Values are still shown side by side; differences are not marked while this check fails." })
         .replace('data-state="partial"', 'data-state="partial" data-check="' + esc(c.key) + '"'));

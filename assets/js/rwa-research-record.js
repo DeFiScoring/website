@@ -4,9 +4,12 @@
  * issuer-due-diligence, custody-por, legal-compliance, liquidity-redemption,
  * oracle-integrity, yield-risk-adjusted.
  *
+ * It also draws the pages and follows the wallet's issuer (mount): the six
+ * differ only in what they show for a record.
+ *
  * What it enforces:
- *   • No default issuer. The issuer is the module's own choice (setIssuer),
- *     else DefiRWAScore.activeIssuer, else null → "unassigned" state.
+ *   • No default issuer. The issuer is the module's own choice (setIssuer
+ *     or the chooser), else DefiRWAScore.activeIssuer, else null → "unassigned" state.
  *   • Exact resolution only. A name resolves to a curated key when it equals
  *     the key or one of the record's `aliases` (case- and space-insensitive).
  *     No substring matching in either direction.
@@ -108,8 +111,27 @@
     issuer_unassigned: "No issuer is assumed. Choose one below to see its record.",
     no_research_record: "No research record for this issuer, so no score, grade or figure is shown.",
     record_undated: "The record for this issuer has no review date or source yet. It is under review, and nothing from it is shown until then.",
-    record_incomplete: "The research record for this issuer is incomplete. The score is withheld; the missing fields are listed below and are not filled from a default.",
+    record_incomplete: "The research record for this issuer is incomplete. The score is withheld; what is missing is listed below and is not filled from a default.",
   };
+  // The required fields of the six tables, in words.
+  const FIELD_TEXT = {
+    scoreBase: "base score", complianceScoreBase: "base score", liquidityScoreBase: "base score", riskScoreBase: "base score", yieldScoreBase: "base score",
+    metrics: "reliability metrics", attestationHistory: "attestation history",
+    redFlags: "red flags", defaults: "defaults", trend12m: "twelve-month trend",
+    riskMap: "risk by region", pillars: "regulatory pillars", trendData: "review trend",
+    fireSaleRisk: "fire-sale risk", redemptionTimeline: "time to redeem", secondaryMarketVolume: "secondary-market volume",
+    onChainLiquidity: "on-chain liquidity", redemptionHistory: "redemption history",
+    latencyMs: "oracle latency", redemptionRisk: "redemption risk", failurePatterns: "oracle failures", freshnessHours: "NAV freshness",
+    sharpeRatio: "Sharpe ratio", projectedDrawdown: "drawdown", riskCorrelation: "risk correlation",
+    stressTestResults: "stress tests", yieldHistory: "yield history", correlationHistory: "correlation history",
+  };
+  /** The missing fields in words. One without a word is counted, not printed as it is called in the code. */
+  function missingText(fields) {
+    const known = fields.map((f) => FIELD_TEXT[f]).filter(Boolean), rest = fields.length - known.length;
+    if (!rest) return known.join(", ");
+    const other = (known.length ? "and " : "") + rest + (known.length ? " more" : "") + (rest === 1 ? " figure" : " figures");
+    return known.length ? known.join(", ") + " " + other : other;
+  }
 
   /**
    * One answer for the whole page when no issuer has a usable record, so a
@@ -159,7 +181,7 @@
     const usable = usableIssuers(page.table, page.required);
     if (!usable.length) return noRecordsHtml(page);
     const missing = g.missing && g.missing.length
-      ? `<div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim)">Unavailable: ${g.missing.map(esc).join(", ")}</div>` : "";
+      ? `<div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim)">Missing: ${esc(missingText(g.missing))}</div>` : "";
     return `
       <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="${esc(g.status)}" data-reason="${esc(g.reason)}">
         <h2 class="defi-card__title" style="margin-top:0">${esc(page.title)}</h2>
@@ -233,6 +255,85 @@
   /** The issuer carried by a defi:rwa:issuer event (null when unassigned). */
   function issuerFromEvent(e) { return e && e.detail && e.detail.issuer ? String(e.detail.issuer) : null; }
 
+  /** A part of the page failed. It says nothing about an issuer, so nothing here may read like a rating. */
+  function failedHtml(page) {
+    const said = { title: `${page.title} could not be shown`, action: { label: "Try again", attr: "data-rwa-retry" },
+      detail: "Something on this page did not work. This says nothing about any issuer, and nothing was changed." };
+    const S = root.DefiStatus;
+    return `
+      <div class="defi-card" data-status="unavailable" data-reason="render_failed">
+        ${S ? S.block("error", said) : `<p style="margin:0"><strong>${esc(said.title)}.</strong> ${esc(said.detail)}</p>
+        <button type="button" class="defi-btn defi-btn--ghost" ${said.action.attr}>${said.action.label}</button>`}
+      </div>`;
+  }
+
+  /**
+   * One research page: what it shows, the issuer it is about, and its result.
+   * opts: { box: id of the container, key: module key of the report snapshot,
+   *         show(container, g): draws a usable record and returns its score }
+   */
+  function mount(page, opts) {
+    let issuer = null, byReader = false, last = null, wallet;
+
+    async function render() {
+      const container = root.document.getElementById(opts.box);
+      if (!container) return;
+      try {
+        const g = gate({ table: page.table, chosen: issuer, required: page.required });
+        publishUsable(page);
+        let score = null;
+        if (g.ok) score = opts.show(container, g);
+        else container.innerHTML = stateHtml(page, g);
+        bindChooser(container, choose);
+        last = publish(opts.key, result(g, score));
+      } catch (err) {
+        console.warn("[" + page.id + "] render failed:", err);
+        container.innerHTML = failedHtml(page);
+        const retry = container.querySelector("[data-rwa-retry]");
+        if (retry) retry.addEventListener("click", tryAgain);
+        last = publish(opts.key, { status: "unavailable", issuer_id: null, value: null, reason: "render_failed", model_version: MODEL_VERSION });
+      }
+    }
+    async function tryAgain() {
+      await render();
+      const container = root.document.getElementById(opts.box), S = root.DefiStatus;
+      const failed = container.querySelector("[data-rwa-retry]"), next = failed || container;
+      if (!failed) container.tabIndex = -1;
+      next.focus();
+      if (S) S.announce(root.document.body, failed ? page.title + " still could not be shown." : page.title + " is shown.");
+    }
+
+    function setIssuer(name) { issuer = name || null; byReader = false; return render(); }
+    function choose(name) { issuer = name || null; byReader = Boolean(name); return render(); }
+
+    function start() {
+      if (!root.document.getElementById(opts.box)) return;
+      render();
+      root.addEventListener("defi:rwa:issuer", (e) => {
+        // The wallet can answer long after the page: what the reader chose meanwhile stays.
+        if (byReader) return;
+        // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
+        const next = issuerFromEvent(e);
+        if (next !== issuer) { issuer = next; render(); }
+      });
+      // The script that knows the wallet comes after the modules.
+      if (root.document.readyState === "complete") followWallet();
+      else root.document.addEventListener("DOMContentLoaded", followWallet);
+    }
+    // For another wallet the choice starts again. The first answer about the session is no change.
+    function followWallet() {
+      const dw = root.DefiWallet;
+      if (!dw || typeof dw.onPageWallet !== "function") return;
+      dw.onPageWallet((now) => {
+        if (now.status === "checking") return;
+        if (wallet !== undefined && wallet !== now.wallet) byReader = false;
+        wallet = now.wallet;
+      });
+    }
+
+    return { render: () => render(), setIssuer, result: () => last, start };
+  }
+
   root.DefiRwaResearch = { LABEL, MODEL_VERSION, resolveIssuer, candidateIssuer, gate, usableIssuers, publishUsable,
-    stateHtml, recordBanner, bindChooser, result, publish, issuerFromEvent };
+    stateHtml, recordBanner, bindChooser, mount, result, publish, issuerFromEvent };
 })(typeof window !== "undefined" ? window : globalThis);
