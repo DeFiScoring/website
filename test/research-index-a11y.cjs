@@ -248,6 +248,11 @@ async function keyboardAndDeepLink(browser, base, vp) {
   // Reach the filters by keyboard and filter by class.
   await page.focus("#rs-class");
   await page.selectOption("#rs-class", "rwa");
+  await settled(page);
+  const cls = await page.evaluate(() => ({ options: [...document.querySelectorAll("#rs-class option")].map((o) => o.textContent), chosen: document.querySelector("#rs-class").selectedOptions[0].textContent,
+    rows: [...document.querySelectorAll("#rs-table tbody tr")].map((tr) => [...tr.querySelectorAll(".rs-more dt")].filter((d) => d.textContent === "Classes").map((d) => d.nextElementSibling.textContent).concat(tr.querySelector('[data-label="Classes"]').textContent)) }));
+  ok(`${vp.name}: classes read as words in the filter and in every row; the address keeps the code`, cls.chosen === "Real-world asset" && cls.options.length > 3 && cls.options.every((t) => /^[A-Z][A-Za-z -]+$/.test(t)) &&
+    cls.rows.length > 0 && cls.rows.every((r) => r.length === 2 && r.every((t) => /^([A-Z][A-Za-z -]+)(, [A-Z][A-Za-z -]+)*$/.test(t) && t.includes("Real-world asset"))) && /class=rwa/.test(page.url()), cls);
   await page.focus("#rs-q");
   await page.keyboard.type("t");
   await page.keyboard.press("Enter");
@@ -640,7 +645,7 @@ async function cohortExport(browser, base, vp) {
       await subjectSearch(browser, base, vp);
       await chainFilter(browser, base, vp);
       await filters(browser, base, vp);
-    await keyboardAndDeepLink(browser, base, vp);
+      await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);

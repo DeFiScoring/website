@@ -43,7 +43,7 @@
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published",
   };
-  var EV_TYPE = { market_feed: "Market feed", chain_read: "Chain read", issuer_filing: "Issuer filing", marketplace: "Marketplace", reviewer_note: "Reviewer note", indexer: "Indexer", curated_research: "Curated research" };
+  var EV_TYPE = { market_feed: "Market feed", chain_read: "Chain read", node_rpc: "Chain read", attestation: "Attestation", issuer_filing: "Issuer filing", marketplace: "Marketplace", reviewer_note: "Reviewer note", indexer: "Indexer", curated_research: "Curated research" };
   var TL_TYPE = {
     rating_published: "Rating published", rating_withheld: "Rating withheld", band_changed: "Band change",
     model_version_changed: "Model version change", evidence_added: "New evidence", coverage_lost: "Coverage lost",
@@ -68,12 +68,7 @@
   }
   function horizon(h) { return h === "point_in_time" ? "point in time" : span(h); }
 
-  // A word this page has no label for is for the console, never for the reader.
-  function label(map, code, general) {
-    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
-    console.warn("[research] no words for:", code);
-    return general;
-  }
+  var label = SRC.label;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -131,9 +126,9 @@
       item(other ? esc(other.label) : "Circulating cap (USD)", (other ? '<span class="rs-sub" data-indicative>' + esc(other.note) + "</span>" : "") + (snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
         : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : "")));
     }
-    item("Classes", esc((a.classes || []).join(", ") || "Not recorded"));
+    item("Classes", esc(SRC.classes(a.classes) || "Not recorded"));
     if (a.deployments && a.deployments.length) {
-      item("Deployments", a.deployments.map(function (d) { return esc(d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
+      item("Deployments", a.deployments.map(function (d) { return esc(SRC.CHAIN[d.chain] || d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
     }
     if (a.issuer) item("Issuer", esc(a.issuer.name));
     (a.relationships || []).forEach(function (r) {
@@ -180,7 +175,7 @@
         (g.withheld_reason ? '<p class="rs-reason">' + esc(label(REASON, g.withheld_reason, "The recorded reason has no description yet")) + "</p>" : "");
     } else {
       head = '<p class="ra-rating__value"><span class="rs-sev ra-big">' + esc(g.value) + '</span> <span class="rs-sub" style="display:inline">/100 risk severity</span>' +
-        '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span></p>" +
+        '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(label(BAND_LABEL, g.band, "Band not described here")) + "</span></p>" +
         '<p class="ra-rating__line">From 0 to 100: higher means more risk.</p>';
     }
     return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + line + sure + about +
@@ -222,7 +217,7 @@
     dimsSpec = {
       id: "ra-dims-table", className: "rs-table ra-table", complete: true,
       caption: { title: "Dimensions of the " + snap.model_version + " model as of " + day(snap.as_of) +
-        ". Aggregation: " + (AGGREGATION[snap.aggregation] || snap.aggregation || "not recorded") + (snap.aggregation === "worst_of" ? "; the worst dimension sets the rating, so there are no weights." : "; contribution = weight × severity, in severity points.") },
+        ". Aggregation: " + (snap.aggregation ? label(AGGREGATION, snap.aggregation, "not described here") : "not recorded") + (snap.aggregation === "worst_of" ? "; the worst dimension sets the rating, so there are no weights." : "; contribution = weight × severity, in severity points.") },
       rows: dims,
       rowAttrs: function (d) { return { "data-dim": d.key }; },
       columns: [
@@ -275,7 +270,7 @@
       rowAttrs: function (e) { return { id: e.id, tabindex: "-1" }; },
       columns: [
         { key: "summary", label: "Item", rowHeader: true, cell: function (e) { return esc(e.summary) + '<span class="rs-sub rs-id"' + idText(e.id) + "</span>"; } },
-        { key: "type", label: "Type", cell: function (e) { return esc(EV_TYPE[e.type] || e.type); } },
+        { key: "type", label: "Type", cell: function (e) { return esc(label(EV_TYPE, e.type, "Other source")); } },
         { key: "source", label: "Source", cell: function (e) { return esc(e.source) + (e.doc_url ? ' <a class="rs-sub" href="' + esc(e.doc_url) + '">Source notes</a>' : ""); } },
         { key: "observed_at", label: "Observed", cell: function (e) { return when(e.observed_at); } },
         { key: "ingested_at", label: "Ingested", cell: function (e) { return when(e.ingested_at); } },
@@ -327,7 +322,7 @@
         return;
       }
       var e = it.e;
-      h.push('<li data-type="' + esc(e.type) + '">' + when(e.occurred_at) + ' <strong>' + esc(TL_TYPE[e.type] || e.type) + "</strong> " + attributionLabel(e.attribution) +
+      h.push('<li data-type="' + esc(e.type) + '">' + when(e.occurred_at) + ' <strong>' + esc(label(TL_TYPE, e.type, "Other change")) + "</strong> " + attributionLabel(e.attribution) +
         '<span class="ra-tl__sum">' + esc(e.summary) + "</span>" +
         (e.amends ? '<span class="rs-sub">Amends an earlier entry; both are kept.</span>' : "") +
         (e.snapshot_id ? '<a class="rs-sub" href="' + esc(selfHref({ as_of: day(e.occurred_at) })) + '">View this asset as of ' + esc(day(e.occurred_at)) + "</a>" : "") + "</li>");
@@ -404,7 +399,7 @@
     }
     body.innerHTML = '<p class="ra-lead">' + list.length + " asset" + (list.length === 1 ? " carries" : "s carry") + " the ticker <strong>" + esc(sym) +
       "</strong>. A ticker is not an identifier, so pick the asset you mean:</p><ul class=\"ra-disambig\">" + list.map(function (x) {
-        return '<li><a href="' + esc(selfHref({ id: x.asset_id })) + '">' + esc(x.name) + '</a> <span class="rs-sub rs-id" style="display:inline">' + esc(x.asset_id) + "</span> · " + esc(x.classes.join(", ")) + "</li>";
+        return '<li><a href="' + esc(selfHref({ id: x.asset_id })) + '">' + esc(x.name) + '</a> <span class="rs-sub rs-id" style="display:inline">' + esc(x.asset_id) + "</span> · " + esc(SRC.classes(x.classes) || "Class not recorded") + "</li>";
       }).join("") + "</ul>";
     S.announce(view, list.length + " assets match ticker " + sym + ".");
   }

@@ -137,6 +137,25 @@
 
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }).sort(); }
 
+  // ---- The data's codes in words ------------------------------------------------
+
+  // Asset classes, named as their model cards are: the demo's, then the API's
+  // (worker/lib/classification.js).
+  var CLASS = { native: "Native crypto asset", stablecoin: "Stablecoin", bridged: "Bridged", rwa: "Real-world asset", nft: "NFT collection",
+    "defi-token": "DeFi token", "liquid-staking": "Liquid staking", "exchange-token": "Exchange token",
+    native_crypto: "Native crypto asset", protocol_token: "Protocol token", receipt: "Receipt token", nft_collection: "NFT collection", unclassified: "Not classified" };
+  // CAIP-2 chain ids. An id that is not here is shown as it is.
+  var CHAIN = { "eip155:1": "Ethereum", "eip155:10": "Optimism", "eip155:42161": "Arbitrum One", "eip155:8453": "Base", "eip155:137": "Polygon", "eip155:56": "BNB Chain",
+    "eip155:43114": "Avalanche", "eip155:100": "Gnosis", "eip155:59144": "Linea", "eip155:534352": "Scroll", "eip155:324": "zkSync Era",
+    "eip155:990001": "Demo chain 990001", "eip155:990002": "Demo chain 990002" };
+  // A code without words is for the console, never for the reader.
+  function label(map, code, general) {
+    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+    console.warn("[research] no words for:", code);
+    return general;
+  }
+  function classes(list) { return (list || []).map(function (c) { return label(CLASS, c, "Other"); }).join(", "); }
+
   // ---- Live API ---------------------------------------------------------------
 
   // research-live.js and the API client are fetched on the first live read, so
@@ -478,5 +497,5 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, saveFile: saveFile, script: script, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, saveFile: saveFile, script: script, label: label, classes: classes, CLASS: CLASS, CHAIN: CHAIN, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

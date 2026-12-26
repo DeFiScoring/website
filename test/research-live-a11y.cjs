@@ -60,6 +60,9 @@ async function journey(browser, base, vp) {
   const t = await text(page);
   const row = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (e) => e.innerText);
   ok(`${vp.name} index: a rated row shows its figure, band and date; an unrated one says "Not scored"`, /\d+\/100/.test(row) && /(Low|Moderate|Elevated|High|Severe) risk/.test(row) && row.includes(world.riskDay) && /Not scored/.test(t) && !/(^|\s)0%/.test(t), row);
+  // The class of this asset was recorded after the ranking was published.
+  const cls = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (tr) => [tr.querySelector('[data-label="Classes"]').textContent, [...tr.querySelectorAll(".rs-more dt")].find((d) => d.textContent === "Classes").nextElementSibling.textContent]);
+  ok(`${vp.name} index: an asset without a recorded class says so, not an empty cell`, cls.every((c) => c === "Not recorded"), cls);
   ok(`${vp.name} index: the severity header says what the figure means`, /risk severity \(0–100, higher = more risk\)/i.test(await page.innerText('#rs-table th[data-key="severity"]')));
   ok(`${vp.name} index: the summary names the model behind the ratings`, /protocol-token-risk@/.test(await page.innerText("#rs-strip")) && !/not part of this list/.test(t));
   ok(`${vp.name} index: severity can be filtered and sorted`, !(await page.isDisabled("#rs-band")) && !(await page.isDisabled("#rs-status")) && !!(await page.$('#rs-table th[data-key="severity"] button')));
@@ -94,6 +97,8 @@ async function asset(browser, base, vp) {
   await sound(o, vp, "asset");
   const t = await text(page);
   ok(`${vp.name} asset: the lead names the dimensions that set the rating`, /The worst dimension sets this rating: /.test(t) && !/No dimension has enough evidence/.test(t));
+  const facts = await page.innerText(".ra-facts");
+  ok(`${vp.name} asset: its class reads as words`, /Classes\s+Protocol token/i.test(facts) && !/protocol_token/.test(facts), facts);
   ok(`${vp.name} asset: every part is served`, !/not served by the read API/.test(t), t.match(/not served.{0,20}/g));
   const peer = await page.waitForSelector(`[data-section="peers"] [data-peer="${world.stale}"]`, { timeout: 8000 }).then((e) => e.innerText(), () => "");
   ok(`${vp.name} asset: names its peer group and its one peer, with the peer's rating state`, /Protocol tokens: governance/.test(await text(page)) && /PL2/.test(peer) && !/null|undefined|\bNaN\b/.test(peer) && (await page.$$('[data-section="peers"] [data-peer]')).length === 1, peer);

@@ -48,6 +48,7 @@ async function rated(browser, base, vp) {
   ok(`${vp.name} AUR: the number, what it means and its band are together`, /18 ?\/100 risk severity ?Low risk From 0 to 100: higher means more risk\./.test(closed), closed);
   ok(`${vp.name} AUR: one line names subject, as-of, model and horizon`, /Asset rating · as of 2026-12-01 · model asset-2026\.12-demo · 30-day horizon/.test(closed), closed);
   ok(`${vp.name} AUR: confidence and inputs covered, each with its meaning`, /CONFIDENCE High How sure the model is INPUTS COVERED 96% Share of the model's inputs that were observed/i.test(closed), closed);
+  ok(`${vp.name} AUR: its class reads as words`, /Classes\s+Native crypto asset/i.test(facts), facts);
   ok(`${vp.name} AUR: no identifier beside the rating until it is asked for`, !/ast_|ds-demo/.test(closed + facts), closed + facts);
   await page.focus(".ra-about > summary");
   await page.keyboard.press("Enter");
@@ -224,6 +225,8 @@ async function cases(browser, base, vp) {
   await settled(o.page);
   const links = await o.page.$$eval(".ra-disambig a", (as) => as.map((a) => a.getAttribute("href")));
   ok(`${vp.name} ambiguous ticker: lists both assets and chooses neither`, links.length === 2 && links.every((h) => /id=ast_/.test(h)) && !(await o.page.$(".ra-rating")));
+  const kinds = await o.page.$$eval(".ra-disambig li", (l) => l.map((e) => e.textContent.split(" · ").pop()));
+  ok(`${vp.name} ambiguous ticker: each asset's class reads as words`, kinds.length === 2 && kinds.some((k) => k.startsWith("Bridged")) && kinds.every((k) => /^[A-Z][A-Za-z ,-]+$/.test(k)), kinds);
   await o.ctx.close();
 
   o = await open(browser, base, vp, "/research/asset/?id=ast_00000000000000000000000000");

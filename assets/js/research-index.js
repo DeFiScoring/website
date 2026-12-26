@@ -38,12 +38,9 @@
     input_stale: "A required input is out of date",
     missing_circulating_supply: "Circulating supply is not published, so there is no capitalization to rank by",
   };
-  // CAIP-2 chain ids in words. test/research-index.mjs compares this with the
-  // registry's chains; an id that is not here is shown as it is.
-  var CHAIN = { "eip155:1": "Ethereum", "eip155:10": "Optimism", "eip155:42161": "Arbitrum One", "eip155:8453": "Base", "eip155:137": "Polygon", "eip155:56": "BNB Chain",
-    "eip155:43114": "Avalanche", "eip155:100": "Gnosis", "eip155:59144": "Linea", "eip155:534352": "Scroll", "eip155:324": "zkSync Era",
-    "eip155:990001": "Demo chain 990001", "eip155:990002": "Demo chain 990002" };
   var CONF = { high: "High", medium: "Medium", low: "Low" };
+
+  var label = SRC.label;
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -167,19 +164,19 @@
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";
       return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : STATUS_LABEL[/^not_(listed|published)$/.test(g.status) ? g.status : ""] || "Not scored" }) +
-        '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated;
+        '<span class="rs-reason">' + esc(g.withheld_reason ? label(REASON, g.withheld_reason, "The recorded reason has no description yet") : "") + "</span>" + dated;
     }
     return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-of">/100</span>' +
-      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span>" + dated;
+      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(label(BAND_LABEL, g.band, "Band not described here")) + "</span>" + dated;
   }
 
   function secondary(r) {
     var g = r.rating || {};
     return {
-      classes: r.classes.join(", "),
-      confidence: CONF[g.confidence] || g.confidence || "n/a",
+      classes: SRC.classes(r.classes) || "Not recorded",
+      confidence: g.confidence ? label(CONF, g.confidence, "Not described here") : "n/a",
       coverage: fmt(g.coverage, "percent") || "n/a",
-      status: STATUS_LABEL[g.status] || g.status,
+      status: g.status ? label(STATUS_LABEL, g.status, "Not described here") : "",
     };
   }
 
@@ -294,10 +291,10 @@
     var fill = function (k, all, values, words) {
       values = (values || []).slice();
       if (q[k] && values.indexOf(q[k]) < 0) values.push(q[k]);
-      $("rs-" + k).innerHTML = opt("", all, !q[k]) + values.map(function (v) { return opt(v, words && words[v] || v, q[k] === v); }).join("");
+      $("rs-" + k).innerHTML = opt("", all, !q[k]) + values.map(function (v) { return opt(v, Object.prototype.hasOwnProperty.call(words, v) ? words[v] : v, q[k] === v); }).join("");
     };
-    fill("class", "All classes", ans.classes);
-    fill("chain", "All chains", ans.chains, CHAIN);
+    fill("class", "All classes", ans.classes, SRC.CLASS);
+    fill("chain", "All chains", ans.chains, SRC.CHAIN);
     ["chain", "band", "status"].forEach(function (k) {
       var off = (ans.unsupported || []).indexOf(k) >= 0;
       $("rs-" + k).disabled = off;
