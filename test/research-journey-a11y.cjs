@@ -156,8 +156,8 @@ async function dashboardGuest(browser, base, vp) {
   const visibleIndex = await page.evaluate(() => [...document.querySelectorAll('a[href="/research/"]')].some((a) => {
     const r = a.getBoundingClientRect(); return a.offsetParent && r.width > 0 && r.right > 0 && r.left < innerWidth;
   }));
-  const connect = await page.evaluate(() => [...document.querySelectorAll("button, a")].some((b) => /connect/i.test(b.textContent) && b.offsetParent));
-  ok(`${vp.name} signed-out /dashboard/: offers the public index and the connect option`, !!visibleIndex && connect, { visibleIndex, connect });
+  const signIn = await page.evaluate(() => [...document.querySelectorAll("#defi-main a[data-gate-signin]")].filter((a) => a.offsetParent).map((a) => [a.textContent.trim(), a.getAttribute("href")]));
+  ok(`${vp.name} signed-out /dashboard/: offers the public index, and one way to sign in that comes back here`, !!visibleIndex && signIn.length === 1 && signIn[0][0] === "Sign in" && signIn[0][1].startsWith("/account/?next=") && decodeURIComponent(signIn[0][1]).endsWith("next=/dashboard/"), { visibleIndex, signIn });
   await ctx.close();
 }
 

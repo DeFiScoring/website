@@ -463,7 +463,7 @@ async function scorePage(browser, base, vp) {
 
 // A history that could not be read is not "no snapshots yet".
 async function historyDown(browser, base, vp) {
-  for (const [history, want, not] of [["down", /could not be read/, /will appear here once/], [[], /will appear here once/, /could not be read/]]) {
+  for (const [history, want, not] of [["down", /could not be read/, /^No score history yet\. Each complete score of this wallet adds a point here\.$/], [[], /^No score history yet\. Each complete score of this wallet adds a point here\.$/, /could not be read/]]) {
     const { ctx, page, errors } = await open(browser, base, "/dashboard/", { fakeChart: true, vp, history });
     try {
       await page.waitForFunction(() => document.getElementById("score-trend-note")?.style.display === "" && document.getElementById("score-trend-note").textContent.trim().length > 20, null, { timeout: 10000 });
