@@ -136,6 +136,12 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const ap = an.page;
   await seen(ap, "Your role: Analyst");
   ok("the analyst sees no people or permissions", !/People|Permissions/.test(await inner(ap, "#cr-book")), await inner(ap, "#cr-book"));
+  {
+    const only = await person("u-analyst", `/dashboard/client-reports/?book=${BOOK}`, { storage: saved("u-analyst", [["Inbox sample", input((x) => { x.book_id = "bk_sample"; })]]).rows });
+    await seen(only.page, "Your role: Analyst");
+    ok("a report made from a sample page is not offered for a client, and the page says why", await only.page.locator("#cr-draft").count() === 0 && /Sample reports cannot be used/.test(await inner(only.page, "#cr-book")), await inner(only.page, "#cr-book"));
+    await only.ctx.close();
+  }
   await ap.selectOption("#cr-draft", "dr_fix0");
   await press(ap, "Start review");
   await seen(ap, "This file is the report under review", "#cr-review");

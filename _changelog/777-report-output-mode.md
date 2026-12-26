@@ -18,3 +18,4 @@ Behind the existing report capability gates, with no entitlement or flag change.
 - Typing in the library search no longer reverses the letters.
 - You can leave a marked space for a logo, and save, rename and delete your own templates. Templates
   stay on this device.
+- A report made from a sample page is no longer offered for client review.
