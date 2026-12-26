@@ -120,7 +120,8 @@ function renderLibrary() {
     $("#pr-continue").onclick = () => { restoreUnsaved(); enter(); };
     $("#pr-drop").onclick = () => { state.unsaved = null; renderLibrary(); $("#pr-lib-h").focus(); say("Changes dropped"); };
   }
-  $("#pr-search").addEventListener("input", () => { renderLibrary(); $("#pr-search").focus(); });
+  // The list is redrawn on every key: put the caret back where it was.
+  $("#pr-search").addEventListener("input", (e) => { const at = e.target.selectionStart; renderLibrary(); $("#pr-search").focus(); $("#pr-search").setSelectionRange(at, at); });
 }
 
 /* ---------------- personal templates ---------------- */

@@ -15,5 +15,6 @@ Behind the existing report capability gates, with no entitlement or flag change.
   also those from the Risk inbox, Flows and Dossiers pages, are labelled as simulated, at their own date.
 - You can write a note for recipients and a private note. Notes never change a figure. The page says when
   a withheld report or a template leaves them out.
+- Typing in the library search no longer reverses the letters.
 - You can leave a marked space for a logo, and save, rename and delete your own templates. Templates
   stay on this device.
