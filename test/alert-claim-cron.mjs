@@ -379,7 +379,7 @@ function failing(db, match) {
     const u = String(url);
     if (u.includes("oauth2")) return Response.json({ access_token: "t", expires_in: 3600 });
     if (u.startsWith(HOOK)) said.webhook = JSON.parse(init.body);
-    else if (u.includes("telegram.org")) said.telegram = JSON.parse(init.body).text;
+    else if (new URL(u).hostname === "api.telegram.org") said.telegram = JSON.parse(init.body).text;
     else said.email = Buffer.from(JSON.parse(init.body).raw, "base64url").toString("utf8");
     return answer();
   } });
@@ -543,7 +543,7 @@ function failing(db, match) {
     VALUES ('r1', 'u1', ?, 'price', ?, '["telegram"]', ?, ?)`).bind(WALLET, JSON.stringify({ token, threshold: 2 }), NOW, NOW).run();
   const prepare = db.prepare.bind(db), chats = [];
   const t = { fetch: async (url, init) => {
-    if (String(url).includes("telegram.org")) { chats.push(JSON.parse(init.body).chat_id); return answer(); }
+    if (new URL(url).hostname === "api.telegram.org") { chats.push(JSON.parse(init.body).chat_id); return answer(); }
     if (!String(url).includes("llama.fi") || price.price == null) throw new Error("no network in this test");
     return Response.json({ coins: { ["ethereum:" + token]: { price: price.price } } });
   } };

@@ -64,12 +64,13 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 | `POST /issued/{id}/corrections` | `report_issuance` | owner | Body `{kind, reason, replacement_id?}`. Readers of the copy see the reason. A copy is replaced once, by a current copy. The approval behind a wrong copy ends. |
 | `GET`, `POST /issued/{id}/links` | `report_issuance` and `report_sharing` | owner | Body `{expires_at}`, at most 90 days ahead. Needs the `client_share` consent and a copy that may be read now. The token is returned once and never stored. |
 | `DELETE /links/{id}` | `report_sharing` | owner | Closes the link for good. |
-| `GET`, `POST /schedules` | `report_sync` | Pro member | Body `{cadence, tz, template_id, book_id?}`. Needs the `sync` consent. Without `book_id` it is a personal draft. |
-| `POST /schedules/{id}/state` | `report_sync` | its owner | Body `{action: pause, resume, skip or cancel, period_key?}`. |
+| `GET`, `POST /schedules` | `report_sync` | Pro member | Body `{cadence, tz, template_id or layout, book_id?}`. `layout` is a list of section ids, see [recurring drafts](#recurring-drafts-782). Needs the `sync` consent. Without `book_id` it is a personal draft. The same book, rhythm, time zone and template as a schedule that is not cancelled is `409 already_scheduled`, so a repeated request after a lost answer adds nothing. |
+| `POST /schedules/{id}/state` | `report_sync` | its owner | Body `{action: pause, resume, skip or cancel, period_key?}`. Skipping a period that already has its draft is `409 already_prepared`. |
+| `GET /drafts/{draft_id}` | `report_sync` | the schedule's owner | `{draft: {draft_id, period_key, cutoff, book_id, cadence, tz, template_id}}`, no figures. Plan, `sync` consent and book access are checked on every request: `403` with the reason when one has ended, `404` for anyone else. |
 
 Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedules, 90-day links) are engineering defaults in `LIMITS`, not plan allowances.
 
-`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. When one of these cannot be read, the schedule stays active and the next run asks again. It prepares an id for the period and nothing else: the member's device builds the report when they open it. The daily cron calls it as the job `report-drafts`, which is recorded as skipped while `report_sync` is off.
+`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. When one of these cannot be read, the schedule stays active and the next run asks again. It prepares an id for the period and nothing else: the member's device builds the report when they open it, at `/dashboard/reports/?scheduled=<draft_id>`. The daily cron calls it as the job `report-drafts`, which is recorded as skipped while `report_sync` is off.
 
 ### Screens
 
@@ -98,7 +99,7 @@ The tables stay empty while the restricted flags are off.
 | `pro_issue_jobs`, `pro_issued` | idempotent jobs (`UNIQUE(org_id, idempotency_key)`), at most one artifact per (job, format), `usage_charged` set once |
 | `pro_access_grants`, `pro_access_receipts`, `pro_revocation_log` | recipient tokens (digest only), receipts, and revocations replayed after a restore. The log holds grant, artifact (withdrawal), mandate and correction entries; a correction entry's `detail` carries the correction id, replacement and reason, so a restore re-links the superseded copy. |
 | `pro_corrections`, `pro_notices` | correction and withdrawal chain, one notice per active grant |
-| `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent. |
+| `pro_schedules`, `pro_schedule_periods` | recurring drafts. The primary key `(book_id, schedule_id, schedule_version, period_key)` makes ticks idempotent, and a new outcome is written only when the period has none under any version. |
 
 Personal reports (#774–#778) need **none** of these tables.
 
@@ -199,8 +200,20 @@ If the receipts cannot be read, a restricted action is refused and the consent r
 
 - `periodOf` computes the closed period in the schedule's time zone. Cutoffs are exact local midnights across DST changes.
 - A failed permission check pauses the schedule with a reason. History is never changed.
-- Resume starts a new schedule version.
-- `status()` reports the last successful cutoff and missed periods, with a note that nothing is monitored between runs.
+- Resume starts a new schedule version. A period still has **one outcome** across all versions: a draft, a skip, or `paused` when it closed during a pause. The period that closed last is still prepared after a resume.
+- `status()` reports the last successful cutoff and the missed periods: the newest six in `missed`, the number of older ones in `missed_earlier`. Periods count from when the schedule was made. The period that closed just before that is prepared by the first daily run, and is reported as missed only when there is no draft a day after the schedule was made. It carries a note that nothing is monitored between runs.
+
+**Templates.** `template_id` holds a built-in template, or the member's own section order spelled out as `layout/1:summary,loans,coverage,methodology`. Only known sections are accepted, each once, with Summary, Coverage and Methodology always present. The page offers the member's own templates and the section orders of reports saved on the device. The name of the layout, titles, units, paper size and scenarios are not sent or stored. A schedule cannot be edited: cancel it and add another.
+
+**Opening a prepared draft** (`assets/js/pro/scheduled-draft.js`). The Reports page asks the server first, then builds the report from figures saved on the device:
+
+- Figures count for the period when their cutoff lies after its start and not after its end. The newest of the draft's book are used. The report opens as a dated historical report, because its period is closed. A personal draft never takes a client's figures. Reports saved from the sample pages, and reports without positions, are never figures.
+- Figures nearer the start of the period than its end are used only when the member chooses them. Whenever figures are a day or more older than the end of the period, the page says by how many days.
+- With two books in the period, or only figures of another date, the member chooses. Figures of another date give a report with that date.
+- Without figures the page says so and creates nothing.
+- If the member has opened a report or is typing when the server answers, nothing is replaced and focus stays. The page offers the draft with a button, which waits until unsaved work is saved or dropped.
+- The report is saved on the device as a draft under the same id, so opening it again gives the same report. Notes, history and approval of the earlier report are not carried over. Nothing is sent or approved.
+- Local reports are not linked to a client's book yet, so a draft for a client finds no figures on any device, and the page says that. The page adds personal schedules only.
 
 Comparisons (`assets/js/pro/compare.js`) pin two digests and attribute changes to `market`, `holdings`, `coverage_changed`, `new_unsupported_holding` and `model_revision`. A trend percentage is suppressed whenever the two periods differ in denominator, model, currency, coverage completeness or unresolved rows, and the reasons are listed.
 

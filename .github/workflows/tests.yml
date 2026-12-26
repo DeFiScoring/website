@@ -628,6 +628,9 @@ jobs:
       - name: "Client reports, recipient page and recurring reviews (browser, #779)"
         run: node test/client-reports.cjs
 
+      - name: "Report on paper and in the preview (browser, #777, #778)"
+        run: node test/report-print.cjs
+
       - name: "Research export of tokenized assets (browser, #814)"
         run: node test/rwa-export-browser.cjs
 
