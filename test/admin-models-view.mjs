@@ -184,7 +184,7 @@ check("200 read: contract 1.0.0 and read_only", res.status === 200 && body.contr
   const evil = structuredClone(body); evil.timeline[0].reason = "<script>x</script>";
   check("all text is escaped", !renderModels(evil).includes("<script>"));
   const LEAK = "fx-" + crypto.randomBytes(6).toString("hex");
-  check("401 reads Session ended; 403 Not found; 5xx unavailable; no server text", renderModels({ error: LEAK }, { httpStatus: 401 }).includes("Session ended")
+  check("401 reads Sign in required, with a way to do it and come back; 403 Not found; 5xx unavailable; no server text", /<h2>Sign in required<.*or your session has ended.*href="\/account\/\?next=%2Fadmin%2F"/.test(renderModels({ error: LEAK }, { httpStatus: 401 }))
     && renderModels({ message: LEAK }, { httpStatus: 403 }).includes("Not found") && !renderModels({ message: LEAK }, { httpStatus: 503 }).includes(LEAK));
 }
 

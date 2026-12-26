@@ -217,6 +217,33 @@ const realFetch = globalThis.fetch;
   check("the block is generic — it never confirms a list hit",
     body.error === "Request blocked." && !/sanction|ofac|sdn/i.test(JSON.stringify(body)), body);
 
+  // The same refusal for a person who opened a page, and for everyone else.
+  const HTML = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+  const refused = (path, method = "GET", accept = HTML, body) => worker.fetch(
+    new Request(ORIGIN + path, { method, body, headers: { accept } }), wEnv, { waitUntil() {} });
+  const texts = [];
+  for (const path of ["/share/" + SEED_ONE, "/dashboard/?wallet=" + SEED_ONE, "/?a=" + CLEAN + "&b=" + SEED_ONE]) {
+    const res = await refused(path), html = await res.text();
+    texts.push(html);
+    check("a refused page is a page with the same status, and is not stored: " + path.split(/0x/)[0],
+      res.status === 403 && res.headers.get("content-type") === "text/html; charset=utf-8" && res.headers.get("cache-control") === "no-store" &&
+      /<h1>Request blocked\.<\/h1>/.test(html) && /<a href="\/">/.test(html), [res.status, ...res.headers]);
+  }
+  check("the refused page is the same whatever was asked for, so it repeats nothing from the request", new Set(texts).size === 1, texts.length);
+  check("the refused page gives no reason, no address and no list, and needs no other file",
+    !/sanction|ofac|sdn|\blist\b|wallet|address|0x[0-9a-f]{4}/i.test(texts[0]) && !/<script|<link|<img|@import|url\(/i.test(texts[0]), texts[0]);
+  const JSON_BODY = '{"success":false,"error":"Request blocked."}';
+  for (const [method, path, accept] of [
+    ["GET", "/api/wallet-score?wallet=" + SEED_ONE, HTML], ["GET", "/api/v1/protocols/" + SEED_ONE, HTML], ["GET", "/share/" + SEED_ONE, "application/json"],
+    ["GET", "/badge/" + SEED_ONE + ".svg", "image/avif,image/webp,*/*;q=0.8"], ["POST", "/share/" + SEED_ONE, HTML], ["POST", "/profile", HTML],
+    ["PUT", "/share/" + SEED_ONE, HTML], ["DELETE", "/api/wallets/" + SEED_ONE, HTML], ["OPTIONS", "/share/" + SEED_ONE, HTML], ["HEAD", "/share/" + SEED_ONE, HTML],
+  ]) {
+    const res = await refused(path, method, accept, method === "POST" || method === "PUT" ? JSON.stringify({ wallet: SEED_ONE }) : undefined);
+    const text = await res.text();
+    check(`a refused ${method} ${path.split(/0x/)[0]} for ${accept.split(",")[0]} keeps its JSON, byte for byte`,
+      res.status === 403 && res.headers.get("content-type") === "application/json" && !res.headers.has("cache-control") && text === JSON_BODY, [res.status, text]);
+  }
+
   const allowed = await call("/api/wallet-score?wallet=" + CLEAN);
   check("a clean address is not blocked (200 on the offline fixture)", allowed.status === 200, allowed.status);
 

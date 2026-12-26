@@ -43,6 +43,9 @@
   }
 
   function toast(message, isError) {
+    // The page behind an open dialog is out of reach, so it is said inside.
+    const modal = $("#admin-modal");
+    if (isError && modal.open) { modalSays(message); return; }
     const el = $("#admin-toast");
     el.textContent = message;
     el.classList.toggle("is-error", !!isError);
@@ -65,7 +68,7 @@
       err.status = res.status;
       err.body = body;
       // A step-up refusal is about this one change, not about access (#242).
-      if ((res.status === 401 || (res.status === 403 && !window.AdminStepUp?.isStepUpError(body))) && String(path).startsWith("/api/admin/")) {
+      if (!opts.probe && (res.status === 401 || (res.status === 403 && !window.AdminStepUp?.isStepUpError(body))) && String(path).startsWith("/api/admin/")) {
         authLost(res.status);
       }
       throw err;
@@ -78,9 +81,9 @@
     let me;
     try { me = await api("/api/auth/me"); }
     catch (e) {
-      showGate("Sign in required",
-        "Open the dashboard, connect your wallet, then come back here.",
-        "Go to dashboard to sign in", "/dashboard/");
+      showGate("Sign in required", e.status === 401 ? SIGNED_OUT
+        : "We could not check whether you are signed in. Reload this page, or sign in again.",
+        "Sign in", SIGN_IN);
       return;
     }
     if (!isAdminSession(me)) {
@@ -94,9 +97,26 @@
     renderMe(me.user);
     wireTabs();
     wireFilters();
+    showPages();
     // Initial load: users tab
     loadUsers();
   }
+
+  // The four read-only pages exist only where the server switches them on. A
+  // 403 is an answer of a page that is served; without an answer nothing is
+  // linked, because a link must not lead to "Not found".
+  async function showPages() {
+    let served;
+    try { await api("/api/admin/nodes", { probe: true }); served = true; }
+    catch (e) { served = e.status === 403; }
+    if (served && !gated) $("#admin-pages").hidden = false;
+  }
+
+  // What the page says to someone without a session, here and on the read-only
+  // pages (admin-universe-view.js, admin-nodes-view.js). Signing in leads back.
+  // It says nothing about changes: the list is read again right after one was saved.
+  const SIGNED_OUT = "You are not signed in, or your session has ended. After you sign in you come back here.";
+  const SIGN_IN = "/account/?next=%2Fadmin%2F";
 
   // Critical admin actions need a reason, stored with the audit row (#236).
   // Returns the trimmed reason, or null when the operator cancels.
@@ -120,13 +140,10 @@
     if (gated) return;
     gated = true;
     $$(".ds-admin__panel tbody").forEach((tb) => { tb.innerHTML = ""; });
-    ["#health-body", "#modal-body"].forEach((sel) => { const el = $(sel); if (el) el.innerHTML = ""; });
-    const modal = $("#admin-modal");
-    if (modal) modal.hidden = true;
+    $("#health-body").innerHTML = "";
+    closeModal();
     if (status === 401) {
-      showGate("Sign in required",
-        "Your session has ended. Open the dashboard, connect your wallet, then come back here.",
-        "Go to dashboard to sign in", "/dashboard/");
+      showGate("Sign in required", SIGNED_OUT, "Sign in", SIGN_IN);
     } else {
       showGate("Admin access only",
         "This account no longer has access to this area. " +
@@ -139,7 +156,7 @@
   // account without admin rights is not "Not signed in" (#1032).
   function showGate(title, msg, ctaText, ctaHref, meLabel) {
     $$(".ds-admin__panel").forEach((p) => p.classList.remove("is-active"));
-    $("#admin-tabs").style.visibility = "hidden";
+    $("#admin-tabs").style.display = "none";
     $("#admin-me").innerHTML = `<span class="ds-admin__me-label">${escapeHtml(meLabel || "Not signed in")}</span>`;
     const gate = $("#admin-gate");
     $("#admin-gate-title").textContent = title;
@@ -148,6 +165,8 @@
     cta.textContent = ctaText;
     cta.href = ctaHref;
     gate.hidden = false;
+    // Whatever had the focus is gone.
+    if (gated) cta.focus();
   }
 
   function renderMe(user) {
@@ -159,10 +178,10 @@
   // -- tab switching -------------------------------------------------------
   function wireTabs() {
     $("#admin-tabs").addEventListener("click", (e) => {
-      const btn = e.target.closest(".ds-admin__tab");
+      const btn = e.target.closest("[data-tab]");
       if (!btn) return;
       const tab = btn.dataset.tab;
-      $$(".ds-admin__tab").forEach((b) => b.classList.toggle("is-active", b === btn));
+      $$("#admin-tabs [data-tab]").forEach((b) => b.classList.toggle("is-active", b === btn));
       $$(".ds-admin__panel").forEach((p) =>
         p.classList.toggle("is-active", p.dataset.panel === tab));
       const loader = TAB_LOADERS[tab];
@@ -189,6 +208,8 @@
     $("#admin-modal").addEventListener("click", (e) => {
       if (e.target.matches("[data-close]")) closeModal();
     });
+    // Escape too: nothing of one account stays behind for the next.
+    $("#admin-modal").addEventListener("close", (e) => { if (!e.target.open) clearModal(); });
   }
 
   function debounce(fn, ms) {
@@ -248,7 +269,7 @@
     ).join("");
     const notes = (detail.notes || []).map((n) =>
       `<div style="margin-bottom:10px;border-left:2px solid var(--ds-border);padding-left:10px">
-        <div style="color:var(--ds-muted);font-size:11px">${escapeHtml(fmtTs(n.created_at))} · by ${escapeHtml(shortAddr(n.author_id))}</div>
+        <div style="color:var(--ds-muted);font-size:12px">${escapeHtml(fmtTs(n.created_at))} · by ${escapeHtml(shortAddr(n.author_id))}</div>
         <div>${escapeHtml(n.body)}</div>
        </div>`
     ).join("") || `<div style="color:var(--ds-muted)">No notes yet.</div>`;
@@ -265,36 +286,35 @@
         <dt>Suspended</dt><dd>${u.suspended_at ? "Yes (" + escapeHtml(fmtTs(u.suspended_at)) + ")" : "No"}</dd>
         <dt>Admin</dt><dd>${u.is_admin ? "Yes" : "No"}</dd>
       </dl>
-      <h4 style="margin:18px 0 8px">Wallets</h4>
+      <h3>Wallets</h3>
       <ul style="font-size:12px;padding-left:18px;margin:0 0 14px">${wallets || "<li>—</li>"}</ul>
-      <h4 style="margin:18px 0 8px">Add note</h4>
-      <textarea id="user-note" placeholder="Internal note (max 4000 chars)…"></textarea>
-      <h4 style="margin:0 0 8px">Notes</h4>
+      <h3>Notes</h3>
       ${notes}
+      <label for="user-note">Add an internal note (4,000 characters at most)</label>
+      <textarea id="user-note"></textarea>
       <div class="row">
-        <button class="ds-admin__btn" data-close>Close</button>
-        ${u.suspended_at
-          ? `<button class="ds-admin__btn" id="user-unsuspend">Unsuspend</button>`
-          : `<button class="ds-admin__btn ds-admin__btn--danger" id="user-suspend">Suspend</button>`}
-        ${u.is_admin
-          ? `<button class="ds-admin__btn" id="user-demote">Revoke admin</button>`
-          : `<button class="ds-admin__btn" id="user-promote">Promote to admin</button>`}
-        <button class="ds-admin__btn ds-admin__btn--primary" id="user-save">Save note</button>
+        <button type="button" class="ds-admin__btn ds-admin__btn--primary" id="user-save">Save note</button>
       </div>
+      ${criticalHtml("Change this account", "A note you typed above is saved with the change.", `${u.suspended_at
+          ? `<button type="button" class="ds-admin__btn ds-admin__btn--danger" id="user-unsuspend">Unsuspend</button>`
+          : `<button type="button" class="ds-admin__btn ds-admin__btn--danger" id="user-suspend">Suspend</button>`}
+        ${u.is_admin
+          ? `<button type="button" class="ds-admin__btn ds-admin__btn--danger" id="user-demote">Revoke admin</button>`
+          : `<button type="button" class="ds-admin__btn ds-admin__btn--danger" id="user-promote">Promote to admin</button>`}`)}
     `);
     const wrap = $("#admin-modal");
     const noteEl = wrap.querySelector("#user-note");
 
-    let lastReason = "";   // kept when a change is cancelled, so it need not be typed again
     async function patch(updates, label) {
+      if (isSending()) return;
+      const note = (noteEl.value || "").trim();
+      const body = note ? { ...updates, note } : { ...updates };
+      if ("suspended" in updates || "is_admin" in updates) {
+        body.reason = modalReason();
+        if (!body.reason) return;
+      }
+      const answer = sending(shortAddr(u.primary_wallet));
       try {
-        const note = (noteEl.value || "").trim();
-        const body = note ? { ...updates, note } : { ...updates };
-        if ("suspended" in updates || "is_admin" in updates) {
-          const reason = askReason(label, lastReason);
-          if (!reason) return;
-          body.reason = lastReason = reason;
-        }
         const send = (extra) => api(`/api/admin/users/${encodeURIComponent(u.id)}`, {
           method: "PATCH",
           body: JSON.stringify({ ...body, ...extra }),
@@ -305,11 +325,11 @@
               change: { what: `Admin access of ${shortAddr(u.primary_wallet)}`, before: u.is_admin ? "Yes" : "No", after: updates.is_admin ? "Yes" : "No", reason: body.reason },
             })
           : await send();
-        if (!saved) return toast("Nothing was changed", true);
-        toast(label + " saved");
-        closeModal();
-        loadUsers();
-      } catch (err) { toast(err.status ? err.message : "No answer. Reload to see whether it was saved.", true); }
+        if (!saved) return answer("Nothing was changed", true);
+        answer(label + " saved");
+        await loadUsers();
+        focusRow("#users-table", u.id);
+      } catch (err) { answer(whyNot(err), true); }
     }
     wrap.querySelector("#user-suspend")?.addEventListener("click", () => patch({ suspended: true }, "Suspension"));
     wrap.querySelector("#user-unsuspend")?.addEventListener("click", () => patch({ suspended: false }, "Reactivation"));
@@ -357,12 +377,12 @@
     if (!btn) return;
     const tr = e.target.closest("tr[data-user-id]");
     if (!tr) return;
-    const userId = tr.dataset.userId;
+    const userId = tr.dataset.userId, who = $("td.mono", tr).textContent;
     openModal("Subscription actions", `
       <dl>
         <dt>User id</dt><dd class="mono">${escapeHtml(userId)}</dd>
       </dl>
-      <label>Override tier (manual)</label>
+      <label for="sub-tier">Override tier (manual)</label>
       <select id="sub-tier">
         <option value="">— no change —</option>
         <option value="free">free</option>
@@ -370,44 +390,54 @@
         <option value="plus">plus</option>
         <option value="enterprise">enterprise</option>
       </select>
-      <label>Refund amount (in cents, leave blank for full)</label>
+      <label for="sub-refund-amount">Refund amount (in cents, leave blank for full)</label>
       <input id="sub-refund-amount" type="number" min="1" placeholder="e.g. 1500">
-      <div class="row">
-        <button class="ds-admin__btn" data-close>Cancel</button>
-        <button class="ds-admin__btn" id="sub-cancel-end">Cancel @ period end</button>
-        <button class="ds-admin__btn ds-admin__btn--danger" id="sub-cancel-now">Cancel immediately</button>
-        <button class="ds-admin__btn" id="sub-refund">Refund last charge</button>
-        <button class="ds-admin__btn ds-admin__btn--primary" id="sub-tier-save">Apply tier override</button>
-      </div>
+      ${criticalHtml("Change this subscription", "", `
+        <button type="button" class="ds-admin__btn" id="sub-tier-save">Apply tier override</button>
+        <button type="button" class="ds-admin__btn" id="sub-cancel-end">Cancel at period end</button>
+        <button type="button" class="ds-admin__btn ds-admin__btn--danger" id="sub-refund">Refund last charge</button>
+        <button type="button" class="ds-admin__btn ds-admin__btn--danger" id="sub-cancel-now">Cancel immediately</button>`)}
     `);
     const wrap = $("#admin-modal");
-    async function call(method, path, body, label) {
+    async function call(method, path, body, label, reason) {
+      const answer = sending(who);
       try {
-        const reason = askReason(label);
-        if (!reason) return;
         await api(path, { method, body: JSON.stringify({ ...(body || {}), reason }) });
-        toast(label + " applied");
-        closeModal();
-        loadSubs();
-      } catch (err) { toast(err.message, true); }
+        answer(label + " applied");
+        await loadSubs();
+        focusRow("#subs-table", userId);
+      } catch (err) { answer(whyNot(err), true); }
     }
-    wrap.querySelector("#sub-cancel-end").addEventListener("click", () =>
-      call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/cancel`, { atPeriodEnd: true }, "Period-end cancel"));
+    // The reason first: nobody confirms a change that then does not go out.
+    wrap.querySelector("#sub-cancel-end").addEventListener("click", () => {
+      if (isSending()) return;
+      const reason = modalReason();
+      if (!reason) return;
+      call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/cancel`, { atPeriodEnd: true }, "Period-end cancel", reason);
+    });
     wrap.querySelector("#sub-cancel-now").addEventListener("click", () => {
-      if (!confirm("Cancel this subscription IMMEDIATELY (no refund)?")) return;
-      call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/cancel`, { atPeriodEnd: false }, "Immediate cancel");
+      if (isSending()) return;
+      const reason = modalReason();
+      if (!reason || !confirm("Cancel this subscription IMMEDIATELY (no refund)?")) return;
+      call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/cancel`, { atPeriodEnd: false }, "Immediate cancel", reason);
     });
     wrap.querySelector("#sub-refund").addEventListener("click", () => {
+      if (isSending()) return;
       const v = wrap.querySelector("#sub-refund-amount").value.trim();
       const amountCents = v ? parseInt(v, 10) : null;
+      const reason = modalReason();
+      if (!reason) return;
       if (!confirm(amountCents ? `Refund ${amountCents}¢?` : "Refund the most recent charge in FULL?")) return;
       call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/refund`,
-        amountCents ? { amountCents } : {}, "Refund");
+        amountCents ? { amountCents } : {}, "Refund", reason);
     });
     wrap.querySelector("#sub-tier-save").addEventListener("click", () => {
+      if (isSending()) return;
       const t = wrap.querySelector("#sub-tier").value;
       if (!t) return toast("Pick a tier first", true);
-      call("PATCH", `/api/admin/subscriptions/${encodeURIComponent(userId)}`, { tier: t }, "Tier override");
+      const reason = modalReason();
+      if (!reason) return;
+      call("PATCH", `/api/admin/subscriptions/${encodeURIComponent(userId)}`, { tier: t }, "Tier override", reason);
     });
   }
 
@@ -569,8 +599,8 @@
         <td class="mono" title="${escapeHtml(r.actor_id)}">${escapeHtml(shortAddr(r.actor_wallet))}</td>
         <td>${escapeHtml(r.action)}</td>
         <td class="mono">${escapeHtml(r.target_type || "")}<br><small>${escapeHtml(r.target_id || "")}</small></td>
-        <td><pre style="margin:0;font-size:11px;max-width:280px;white-space:pre-wrap;color:var(--ds-muted)">${escapeHtml(r.before_json || "")}</pre></td>
-        <td><pre style="margin:0;font-size:11px;max-width:280px;white-space:pre-wrap">${escapeHtml(r.after_json || "")}</pre></td>
+        <td><pre style="margin:0;font-size:12px;max-width:280px;white-space:pre-wrap;color:var(--ds-muted)">${escapeHtml(r.before_json || "")}</pre></td>
+        <td><pre style="margin:0;font-size:12px;max-width:280px;white-space:pre-wrap">${escapeHtml(r.after_json || "")}</pre></td>
         <td>${r.recorded
           ? `${escapeHtml(r.reason || "—")}<br><small>${escapeHtml(r.outcome || "")} · ${escapeHtml(r.criticality || "")} · ${escapeHtml(r.scope_env || "")}</small>`
           : `<small style="color:var(--ds-muted)">not recorded</small>`}</td>
@@ -579,14 +609,103 @@
   }
 
   // -- modal helpers -------------------------------------------------------
+  let opened = 0;    // counts dialogs, so that a late answer knows its own
+  let onItsWay = 0;  // the dialog whose change has no answer yet, or 0
   function openModal(title, html) {
+    opened++;
     $("#modal-title").textContent = title;
+    clearModal();
     $("#modal-body").innerHTML = html;
-    $("#admin-modal").hidden = false;
+    if (!$("#admin-modal").open) $("#admin-modal").showModal();
+    $("#modal-title").focus();
+  }
+  function clearModal() {
+    $("#modal-body").innerHTML = "";
+    modalSays("");
   }
   function closeModal() {
-    $("#admin-modal").hidden = true;
-    $("#modal-body").innerHTML = "";
+    const modal = $("#admin-modal");
+    if (modal.open) modal.close();
+    clearModal();
+  }
+
+  function modalSays(text, waiting) {
+    $("#modal-msg").textContent = text;
+    $("#modal-msg").classList.toggle("is-waiting", !!waiting);
+  }
+
+  // One change at a time: a second refund would be paid out as well. Asked
+  // before any question, so nobody confirms a change that then does not go out.
+  function isSending() {
+    if (onItsWay && onItsWay !== opened) modalSays("The change you made before this one has no answer yet. Wait a moment, then try again.", true);
+    return !!onItsWay;
+  }
+  // Call it when a change goes out. It gives back the function for its answer,
+  // which is said in this dialog, or by the account's name when that is closed.
+  function sending(who) {
+    const mine = onItsWay = opened;
+    const buttons = $$("#modal-body button");
+    buttons.forEach((b) => b.setAttribute("aria-disabled", "true"));
+    modalSays("Sending…", true);
+    return (text, isError) => {
+      onItsWay = 0;
+      buttons.forEach((b) => b.removeAttribute("aria-disabled"));
+      const here = mine === opened && $("#admin-modal").open;
+      if ($("#modal-msg").classList.contains("is-waiting")) modalSays("");
+      if (here && !isError) closeModal();
+      toast(here ? text : who + ": " + text, isError);
+    };
+  }
+
+  // The changes that need a reason, apart from everything else in the dialog.
+  function criticalHtml(legend, hint, buttons) {
+    return `<fieldset class="ds-admin__critical">
+        <legend>${legend}</legend>
+        <p>Your reason is kept in the audit log.${hint ? " " + hint : ""}</p>
+        <label for="modal-reason">Reason (required)</label>
+        <p class="ds-admin__field-error" id="modal-reason-error" role="alert"></p>
+        <input id="modal-reason" type="text" required autocomplete="off" aria-describedby="modal-reason-error">
+        <div class="row">${buttons}</div>
+      </fieldset>`;
+  }
+  // The typed reason, or "" after saying at the field that it is missing.
+  function modalReason() {
+    const el = $("#modal-reason"), reason = el.value.trim();
+    modalSays("");
+    $("#modal-reason-error").textContent = reason ? "" : "Enter a reason. Nothing was changed.";
+    if (reason) el.removeAttribute("aria-invalid");
+    else { el.setAttribute("aria-invalid", "true"); el.focus(); }
+    return reason;
+  }
+
+  // Why a change made in a dialog did not go through, in words. A refusal
+  // changed nothing; a server failure or no answer may have come after the change.
+  const REFUSED = {
+    user_not_found: "This account no longer exists.",
+    cannot_self_demote: "You cannot remove your own admin access.",
+    subscription_not_found: "This account has no subscription.",
+    no_stripe_subscription: "This subscription is not billed through Stripe, so there is nothing to cancel there.",
+    no_stripe_customer: "This account has no Stripe customer, so there is nothing to refund.",
+    no_refundable_charge_found: "No charge was found that can be refunded.",
+    invalid_amount_cents: "Enter the amount in whole cents, 1 or more.",
+    stripe_not_configured: "Billing is not set up on this server.",
+  };
+  function whyNot(err) {
+    const code = (err.body && err.body.error) || "";
+    console.warn("[admin] change not saved:", err.status || "no answer", code);
+    if (window.AdminStepUp?.isStepUpError(err.body)) return err.message;   // already in words
+    if (Object.hasOwn(REFUSED, code)) return REFUSED[code] + " Nothing was changed.";
+    // Stripe's own status is passed on, so there a 4xx is not proof of "nothing changed".
+    if (err.status >= 400 && err.status < 500 && !code.startsWith("stripe_")) return "The server refused this change. Nothing was changed.";
+    return (err.status ? "The server failed." : "No answer.") + " Reload to see whether it was saved.";
+  }
+
+  // The button that opened a dialog is gone once its table is read again: the
+  // same account's button takes the focus, unless it is somewhere else by now.
+  function focusRow(table, userId) {
+    if (gated || (document.activeElement && document.activeElement !== document.body)) return;
+    const row = $$(table + " tr[data-user-id]").find((tr) => tr.dataset.userId === userId);
+    (row ? $("button", row) : $("#admin-main")).focus();
   }
 
   // -- panel: health -------------------------------------------------------

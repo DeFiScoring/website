@@ -26,9 +26,9 @@
     .defi-votes__head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
     .defi-votes__title{font-weight:700;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);margin:0}
     .defi-votes__name{font-weight:700;font-size:15px;color:var(--defi-text,#e6ebff);margin:0;line-height:1.2}
-    .defi-votes__cat{font-size:11px;color:var(--defi-text-dim,#94a3b8);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
-    .defi-votes__heading{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
-    .defi-votes__badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-weight:700;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+    .defi-votes__cat{font-size:12px;color:var(--defi-text-dim,#94a3b8);text-transform:uppercase;letter-spacing:.06em;margin-top:2px}
+    .defi-votes__heading{display:flex;flex-direction:column;gap:2px;min-width:min-content;flex:1 1 140px}
+    .defi-votes__badge{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.06em}
     .defi-votes__badge--verified{background:rgba(34,197,94,.12);color:#4ade80;border:1px solid rgba(34,197,94,.4)}
     .defi-votes__badge--unverified{background:rgba(148,163,184,.1);color:#94a3b8;border:1px solid rgba(148,163,184,.3)}
     .defi-votes__badge svg{width:12px;height:12px}
@@ -95,7 +95,7 @@
     if (!data) {
       const loading = !!(status && status.loading);
       el.innerHTML = '<div class="defi-votes__head"><div class="defi-votes__heading">' +
-        '<h4 class="defi-votes__name">' + escapeHtml(el.dataset.defiVotesLabel || slug) + '</h4>' +
+        '<h3 class="defi-votes__name">' + escapeHtml(el.dataset.defiVotesLabel || slug) + '</h3>' +
         (el.dataset.defiVotesCat ? '<div class="defi-votes__cat">' + escapeHtml(el.dataset.defiVotesCat) + '</div>' : '') +
         '</div><span class="defi-votes__badge defi-votes__badge--unverified">' + (loading ? "Loading votes…" : "Votes unavailable") + '</span></div>' +
         (loading ? "" : '<div class="defi-votes__notice defi-votes__notice--err" role="status">' + escapeHtml(status ? status.text : "Community votes could not be loaded.") + '</div>');
@@ -123,7 +123,7 @@
     el.innerHTML =
       '<div class="defi-votes__head">' +
         '<div class="defi-votes__heading">' +
-          '<h4 class="defi-votes__name">' + escapeHtml(label) + '</h4>' +
+          '<h3 class="defi-votes__name">' + escapeHtml(label) + '</h3>' +
           (cat ? '<div class="defi-votes__cat">' + escapeHtml(cat) + '</div>' : '') +
         '</div>' +
         badgeHtml +
@@ -154,7 +154,7 @@
     const read = {};
     lastRead.set(el, read);
     if (!slug) {
-      render(el, null, { text: "This widget is missing its protocol slug.", error: true });
+      render(el, null, { text: "Votes cannot be shown here, because the page does not say for which protocol.", error: true });
       return;
     }
     try {

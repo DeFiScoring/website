@@ -3,18 +3,9 @@ layout: dashboard
 permalink: /dashboard/scanner/
 title: Wallet Scanner – DeFi Scoring
 dashboard_title: Wallet Scanner
+dashboard_subtitle: "The known protocols a wallet has used lately on Ethereum, Arbitrum and Polygon, each with its safety score: 0 to 100, higher is safer, and below 60 is flagged."
 dashboard_section: scanner
 ---
 
-<section class="defi-section">
-  <h2 class="defi-h1">Wallet risk exposure scanner</h2>
-  <p class="defi-lead">
-    Connect a wallet to detect every protocol you've interacted with on Ethereum,
-    Arbitrum, and Polygon. Each row shows the protocol's live composite score —
-    interactions with protocols below band 60 are highlighted in red so you can
-    review them first. Scans run on the Cloudflare edge and are cached per-wallet
-    for 10 minutes.
-  </p>
-</section>
-
+<link rel="stylesheet" href="{{ '/assets/css/score-lookup.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 {% include wallet-check.html %}

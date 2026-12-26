@@ -4,7 +4,7 @@ Contract version: **1** · Modules: `worker/lib/public-status.js`, `worker/handl
 
 The website can be up while a price feed or scoring has stopped. This contract says what a visitor may read about that, and what happens to scores meanwhile.
 
-**Off by default.** Nothing below happens unless `PUBLIC_STATUS_ENABLED` is exactly `"true"`. Without it the route is the usual typed 404, the trust page shows Unknown, and every score is drawn as before. No migration is needed. To switch it off again, unset the variable.
+**Off by default.** Nothing below happens unless `PUBLIC_STATUS_ENABLED` is exactly `"true"`. Without it the route is the usual typed 404, the trust page shows Unknown, and every score is drawn as before. No migration is needed. To switch it off again, unset the variable. `public_status` in `_config.yml` shows the Trust center link in the site footer; set it together with the variable (`test/facts.mjs` fails when the committed values differ).
 
 ## Route
 

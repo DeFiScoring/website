@@ -201,6 +201,24 @@ for (const [kind, sample] of Object.entries(SAMPLES)) {
     wl.href === "/research/watchlists/" && wl.notes.some((n) => /no snapshot to pin/.test(n)) && wl.dropped.some((d) => d.key === "list"), wl);
 }
 
+// The index page's lists and the values a saved view may hold are one list: a
+// choice missing from the schema would be dropped from the view without a trace.
+{
+  const html = fs.readFileSync(path.join(root, "research/index.html"), "utf8"), keys = V.SCHEMAS.index.keys;
+  for (const k of ["band", "status"]) {
+    const list = [...new RegExp(`<select id="rs-${k}"[^]*?</select>`).exec(html)[0].matchAll(/<option value="([^"]*)"/g)].map((m) => m[1]);
+    check(`index ${k}: the page offers "all" and exactly the values a view may hold`, list[0] === "" && JSON.stringify(list.slice(1)) === JSON.stringify(plain(keys[k].values)), { list, values: plain(keys[k].values) });
+    check(`index ${k}: every choice of the page is kept in a view`, list.slice(1).every((v) => V.canonical("index", { [k]: v }).params[k] === v));
+  }
+  // The cohort list is filled from the data: the sample's own list, or the live one.
+  const live = { window: {}, URLSearchParams };
+  vm.createContext(live);
+  vm.runInContext(js("research-live.js"), live);
+  const sample = JSON.parse(fs.readFileSync(path.join(root, "assets/fixtures/research/index.json"), "utf8")).cohorts.map((c) => c.id);
+  const offered = [...new Set([...sample, ...plain(live.window.DefiResearchLive.COHORTS)].map((c) => c.id || c))].sort();
+  check("index cohort: the page offers exactly the values a view may hold", JSON.stringify(offered) === JSON.stringify(plain(keys.cohort.values).sort()), { offered, values: plain(keys.cohort.values) });
+}
+
 console.log(failed ? `\n${failed} check(s) failed` : "\nall checks passed");
 suiteResult(checked - failed, failed);
 process.exit(failed ? 1 : 0);

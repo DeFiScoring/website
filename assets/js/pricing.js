@@ -324,7 +324,7 @@
       });
     }
 
-    api("/api/billing/portal", { method: "POST" }).then(function (r) {
+    api("/api/billing/portal", { method: "POST", body: JSON.stringify({ return_to: "pricing" }) }).then(function (r) {
       if (r.success && r.url) {
         window.location.href = r.url;
         return;

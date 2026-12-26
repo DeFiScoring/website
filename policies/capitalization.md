@@ -5,6 +5,9 @@ permalink: /methodology/capitalization/
 description: Which prices and supplies a capitalization is computed from, when no figure is shown, how the first ranked cohort is chosen and grown, and what coverage means.
 noindex: true
 sitemap: false
+toc: true
+crumb: How capitalization is ranked
+crumb_parent: { title: Methodology, url: /methodology/ }
 ---
 {%- comment -%}
   Published copy of the source hierarchy (#161), the selection (#169), the

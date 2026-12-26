@@ -133,13 +133,17 @@ Still open:
 
 ## Pricing page against the tier table
 `test/access-classes.mjs` checks the rows that both state: linked wallets,
-score history, and email alerts from Pro. Open discrepancies for product,
+score history, and email alerts from Pro. `test/claims.mjs` checks that every
+line of a card is answered in the table, and the watchlist and API key figures.
+Open discrepancies for product,
 listed but not resolved here:
 - AI: the pricing table shows the AI Risk Profiler from Plus;
   `ai.explain.day` is 20 on Pro. These may be different features; product to
   confirm.
 - Watchlists: the Plus card lists "Custom watchlists & tags";
-  `watchlist.size` is 5 on Free and 50 on Pro.
+  `watchlist.size` is 5 on Free and 50 on Pro, and every plan can tag its
+  linked wallets. The comparison table states these figures; the card is
+  unchanged.
 - API key budget: the FAQ says a key swaps the shared limit for "your
   account's own metered daily allowance"; `bulk_api.requests.day` is 0 on Free
   and Pro, so a key on those plans has no allowance.

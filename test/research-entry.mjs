@@ -107,11 +107,16 @@ check("the research group comes before Wallet Scoring in the sidebar", firstGrou
 // Each surface #136 names has its entry, and they say the same thing.
 const landing = read("index.html");
 const layout = read("_layouts/default.html");
+// One header for both, so neither may carry a copy of its own.
+const header = read("_includes/site-header.html");
+for (const [f, s] of [["index.html", landing], ["_layouts/default.html", layout]]) {
+  check(`${f} renders the shared header once and has no header of its own`,
+    (s.match(/\{% include site-header\.html %\}/g) || []).length === 1 && !/<header\b|ds-nav/.test(s), null);
+}
 const dash = read("dashboard/index.html");
-check("landing nav offers Research", landing.includes('<a href="/research/">Research</a>'), null);
-check("default-layout nav offers Research, marked current on /research/ pages",
-  /<a href="\/research\/"\{% if url_head == '\/research\/' %\} aria-current="page"\{% endif %\}>Research<\/a>/.test(layout) &&
-  /assign url_head = page\.url \| slice: 0, 10/.test(layout), null);
+check("the shared header offers Research, marked current on /research/ pages",
+  /<a href="\/research\/"\{% if url_head == '\/research\/' %\} aria-current="page"\{% endif %\}>Research<\/a>/.test(header) &&
+  /assign url_head = page\.url \| slice: 0, 10/.test(header), null);
 // The index runs on invented sample data, next to a hero that promises real
 // numbers: both links say so in the same words, on a secondary button.
 check("home hero offers the index as a secondary button that says sample data",
@@ -122,20 +127,27 @@ check("dashboard-home.js still hides the signed-out block once a wallet is prese
   /getElementById\("defi-home-empty"\)[\s\S]{0,300}empty\.style\.display = "none"/.test(read("assets/js/dashboard-home.js")), null);
 
 // ── 3. the wallet path is unchanged ─────────────────────────────────────────
-check("home hero keeps Connect Wallet → /dashboard/",
-  /<a class="ds-btn ds-btn--primary ds-btn--lg" href="\/dashboard\/">[\s\S]*?Connect Wallet\s*<\/a>/.test(landing), null);
+check("home hero keeps Open dashboard → /dashboard/",
+  /<a class="ds-btn ds-btn--primary ds-btn--lg" href="\/dashboard\/">\s*Open dashboard\s*<\/a>/.test(landing), null);
 const hero = (landing.match(/<div class="ds-hero__cta">[\s\S]*?<\/div>/) || [""])[0];
 const inOrder = (html, ...parts) => parts.map((x) => html.indexOf(x)).every((at, i, all) => at >= 0 && (i === 0 || all[i - 1] < at));
-check("home hero lists Connect Wallet, See how it works, then the research preview",
-  inOrder(hero, "Connect Wallet", "See how it works", "Preview the asset index (sample data)"), hero.length);
-check("home hero: Connect Wallet is the only primary link",
+check("home hero lists Open dashboard, See how it works, then the research preview",
+  inOrder(hero, "Open dashboard", "See how it works", "Preview the asset index (sample data)"), hero.length);
+check("home hero: Open dashboard is the only primary link",
   (hero.match(/<a class="[^"]*ds-btn--primary[^"]*"[^>]*>/g) || []).join() === '<a class="ds-btn ds-btn--primary ds-btn--lg" href="/dashboard/">', hero.length);
-check("dashboard landing keeps the connect prompt",
-  dash.includes("Connect a wallet to load your overview."), null);
-for (const [f, s] of [["index.html", landing], ["_layouts/default.html", layout]]) {
-  check(`${f} keeps 'Account / Sign in' and 'Open App →'`,
-    s.includes('<a href="/account/">Account / Sign in</a>') && s.includes('href="/dashboard/">Open App →</a>'), null);
-}
+check("signed-out dashboard landing asks for a sign-in, with a button",
+  /<div id="defi-home-empty"[^>]*>\s*\{% include dashboard\/signed-out\.html [^%]*title="See your score/.test(dash) &&
+  /<a class="defi-btn defi-btn--primary[^"]*" data-gate-signin href="\/account\/\?next=\{\{ page\.url \}\}">Sign in<\/a>/.test(read("_includes/dashboard/signed-out.html")) && !/Connect a wallet/.test(dash), null);
+check("the shared header keeps 'Account / Sign in' and 'Open dashboard'",
+  /<a href="\/account\/"\{% if page\.url == '\/account\/' %\} aria-current="page"\{% elsif url_section == '\/account\/' %\} aria-current="true"\{% endif %\}>Account \/ Sign in<\/a>/.test(header) &&
+  header.includes('href="/dashboard/">Open dashboard</a>'), null);
+// The link set is what every public page shows, in this order.
+const wanted = ["/#features Features", "/#how How it works", "/research/ Research", "/methodology/ Methodology", "/pricing/ Pricing", "/account/ Account / Sign in", "/dashboard/ Open dashboard"];
+const offered = [...header.slice(header.indexOf("<nav")).matchAll(/<a\b[^>]*?href="([^"]+)"(?:\{%.*?%\}| aria-current="page"|[^>{])*>([^<]+)<\/a>/g)].map((m) => `${m[1]} ${m[2]}`);
+check("the shared header offers the seven links, in order", offered.join() === wanted.join(), offered);
+// What opens the dashboard is named the same everywhere on the home page.
+const opens = [...landing.matchAll(/<a\b[^>]*href="\/dashboard\/"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1].trim());
+check("every home page link to /dashboard/ says Open dashboard", opens.length === 2 && opens.every((t) => t === "Open dashboard"), opens);
 check("home labels the sample score's subject as a wallet",
   /Subject: one wallet\. This is a wallet credit score\. It is not an asset risk rating or a protocol safety score\./.test(landing), null);
 

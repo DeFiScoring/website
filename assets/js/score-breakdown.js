@@ -13,17 +13,19 @@
 (function () {
   "use strict";
 
-  // Static, human-readable explanations of each subscore. The agent that
-  // writes the scoring engine owns the *math*; this file owns the *story*
-  // we tell users about that math.
+  // What each pillar reads and where its steps are. The `inputs` are a copy of
+  // PILLAR_INPUTS in worker/lib/score.js, which stands next to the functions that
+  // read them; test/wallet-score-inputs.mjs fails when a text names anything
+  // else. The texts say what is counted, never what to do with money.
   var EXPLAIN_TEMPLATES = {
     "Loan reliability": {
-      what: "How responsibly you've borrowed against collateral on Aave V3, Spark, Compound V3 and Morpho Blue. The riskiest position sets the band — Morpho is read on Ethereum only, and any chain we could not read is reported as not checked rather than as no position.",
-      good: "A health factor above 2.0 on your riskiest loan, or lending without borrowing.",
+      what: "How well loans on Aave V3, Spark, Compound V3 and Morpho Blue are covered by their collateral. The riskiest position sets the value. Morpho Blue is read on Ethereum only.",
+      good: "A health factor of 2.0 or more on the riskiest loan, and again at 3.0. Lending without borrowing counts 80.",
       bad:  "A low health factor on any one loan. Below 1.0 the loan can be liquidated and this pillar drops to 0.",
       inputs: [
         "Lowest health factor across every protocol and chain read",
-        "Collateral supplied and debt owed (USD)",
+        "Collateral supplied",
+        "Debt owed",
       ],
       // Forward-looking, unlike `good`/`bad` which describe what already
       // happened. Three variants because the same advice is not true in all
@@ -32,47 +34,47 @@
       // Observed uses `improve`, "no activity found" uses `improveAbsent` and
       // "could not be read" uses `improveEstimated`. The neutral 50 itself is
       // stated by the note in score-bands.js, next to each of these.
-      improve: "Keep every health factor above 2.0 by adding collateral or repaying debt. This is the heaviest pillar at 35%, and the riskiest single position sets the band.",
+      improve: "With a loan, only the lowest health factor counts. The steps are at 1.0, 1.25, 1.5, 2.0 and 3.0.",
       improveEstimated: "Nothing on your side \u2014 at least one lending source did not answer at scan time. That is not the same as having no loans. Scan again later.",
-      improveAbsent: "Borrow against collateral on a supported money market and keep the health factor above 2.0, or lend there without borrowing. At 35% this is the heaviest pillar.",
+      improveAbsent: "Without a loan or lending on one of these protocols this pillar stays at 50. That is neither a plus nor a minus.",
     },
     "Portfolio health": {
       what: "How large and how spread out your token balances are right now.",
       good: "No position above 40% of the portfolio, $10,000 or more in total, and balances on more than one chain.",
       bad:  "One position above 80% of the portfolio, or less than $50 in total.",
       inputs: [
-        "Largest single-position share",
+        "Share of the largest position",
         "Total value (USD)",
-        "Number of distinct chains active",
+        "Number of chains with a balance",
       ],
-      improve: "Bring your largest position down to 40% of portfolio value or less. Total value and the number of chains count as well.",
+      improve: "The steps for the largest position are at 95%, 80%, 60% and 40%, and for the value in total at $50, $250, $1,000 and $10,000. A second chain adds 5, a third 5 more.",
       improveEstimated: "Nothing on your side \u2014 the balances or their prices could not be read at scan time. That is not the same as an empty wallet. Scan again later.",
-      improveAbsent: "Hold assets in this wallet, spread across more than one position and more than one chain.",
+      improveAbsent: "Without a balance that has a price this pillar stays at 50. That is neither a plus nor a minus.",
     },
     "Liquidity provision": {
-      what: "Your contribution to DEX liquidity, scored on the USD value of your live Uniswap V3 positions rather than how many you hold — twenty dust positions no longer outrank one large one.",
-      good: "More value in live positions, and positions on more than one chain.",
+      what: "The USD value of your live Uniswap V3 positions. Only when no value could be worked out does the number of positions count instead.",
+      good: "More value in live positions: the steps are at $100, $1,000, $10,000, $50,000 and $250,000. Positions on more than one chain add 5.",
       bad:  "Nothing takes it below the neutral 50. Dust and closed positions add nothing to it.",
       inputs: [
-        "Live LP positions (count)",
-        "Total LP value (USD)",
-        "Number of chains with liquidity",
+        "Value of the live positions (USD)",
+        "Number of live positions, scored only when no value is known",
+        "Number of chains with a live position",
       ],
-      improve: "Add value to your live positions \u2014 this is valued in USD, so one meaningful position outranks twenty dust ones.",
+      improve: "Only liquidity that is still in a position counts. The value is read from the first 20 positions on each chain.",
       improveEstimated: "Nothing on your side \u2014 the Uniswap V3 positions could not be read at scan time. That is not the same as holding none. Scan again later.",
-      improveAbsent: "Provide liquidity on Uniswap V3. Value counts, not the number of positions.",
+      improveAbsent: "Without a live Uniswap V3 position this pillar stays at 50. That is neither a plus nor a minus.",
     },
     "Governance": {
-      what: "Governance participation on Snapshot — a proxy for engagement and reputation.",
+      what: "How many votes this wallet has cast on Snapshot. Votes on other systems are not read.",
       good: "Five or more Snapshot votes. The next steps are at 25 and 100.",
       bad:  "No Snapshot votes recorded.",
       inputs: [
-        "Snapshot votes (lifetime)",
+        "Number of Snapshot votes, up to 1,000",
         "Number of distinct DAOs, which is shown but not scored",
       ],
-      improve: "Vote in more Snapshot proposals. The number of votes counts, in one DAO or in several.",
+      improve: "The steps are at 1, 5, 25 and 100 votes. It makes no difference whether they are in one DAO or in several.",
       improveEstimated: "Nothing on your side \u2014 the Snapshot votes could not be read at scan time. That is not scored as zero votes. Scan again later.",
-      improveAbsent: "Vote in a DAO proposal on Snapshot. Five votes take this pillar from 30 to 75.",
+      improveAbsent: "Without a Snapshot vote this pillar is at 30. Five votes take it to 75.",
     },
     "Account age": {
       what: "How long ago this wallet was first used on-chain. The oldest first transaction across every scored chain wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum.",
@@ -138,14 +140,17 @@
   // the modal says which, and links to the methodology. A date the score
   // does not carry reads "date unavailable", never the time of the page load.
   var METHODOLOGY_URL = "/methodology/#model-versioning";
-  function citeHtml(factor) {
+  function citeHtml(factor, unread) {
     var iso = factor.asOf || "";
     var ok = /^\d{4}-\d{2}-\d{2}/.test(iso) && !isNaN(Date.parse(iso));
     return '<p class="defi-breakdown-modal__cite" data-citation data-as-of="' + (ok ? escapeHtml(iso) : "") + '">' +
-      (ok ? 'Score as of <time datetime="' + escapeHtml(iso) + '">' + escapeHtml(iso.slice(0, 10)) + "</time>" : "Score as of: date unavailable") +
-      " · " + (factor.model ? "model " + escapeHtml(factor.model) : "model version not recorded") +
+      (unread ? "" : (ok ? (factor.scored === false ? "Read on" : "Score as of") + ' <time datetime="' + escapeHtml(iso) + '">' + escapeHtml(iso.slice(0, 10)) + "</time>" : (factor.scored === false ? "Read on" : "Score as of") + ": date unavailable") +
+      " · ") + (factor.model ? "model " + escapeHtml(factor.model) : "model version not recorded") +
       ' · <a href="' + METHODOLOGY_URL + '" data-methodology>Methodology</a></p>';
   }
+
+  var opener = null; // has the focus back afterwards
+  var behind = [];   // the page, out of reach while the dialog is open
 
   function buildModal() {
     var existing = document.getElementById("defi-breakdown-modal");
@@ -156,6 +161,7 @@
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", "true");
     el.setAttribute("aria-hidden", "true");
+    el.setAttribute("aria-labelledby", "defi-breakdown-title");
     el.innerHTML = '' +
       '<div class="defi-breakdown-modal__backdrop" data-close></div>' +
       '<div class="defi-breakdown-modal__panel" role="document">' +
@@ -172,15 +178,18 @@
   function open(factor) {
     var modal = buildModal();
     var tpl = templateFor(factor.name);
-    var src = window.DefiBands.sourceFor(factor.real, factor.value != null, factor.failed);
+    var src = window.DefiBands.sourceFor(factor.real, factor.scored === false || factor.value != null, factor.failed);
     // A neutral 50 is not a verdict on the wallet, so only an observed value
     // gets a word like "Thin"; the others say where they came from.
-    var badge = src.key === "observed" ? badgeFor(factor.value) : { text: src.label, color: src.color, glyph: src.glyph };
+    var scored = factor.scored !== false;
+    var badge = !scored ? { text: window.DefiBands.UNKNOWN.label, color: window.DefiBands.UNKNOWN.color, glyph: window.DefiBands.UNKNOWN.glyph }
+      : src.key === "observed" ? badgeFor(factor.value) : { text: src.label, color: src.color, glyph: src.glyph };
     var weight = factor.weight != null ? factor.weight + "%" : "—";
-    var valueStr = factor.value == null ? "no data" : factor.value + " / 100";
-    var found = [src.note, factor.detail].filter(Boolean).join(" ");
+    // Without a score there is no pillar value either, only what was found.
+    var valueStr = !scored ? "" : (factor.value == null ? "no data" : factor.value + " / 100") + " · ";
+    var found = [scored ? src.note : src.found, factor.detail].filter(Boolean).join(" ");
     var detail = found ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(found) + '</p>' : "";
-    var improve = improveFor(factor.name, factor.real, factor.value != null, factor.failed);
+    var improve = scored ? improveFor(factor.name, factor.real, factor.value != null, factor.failed) : "";
 
     var inputsHtml = tpl.inputs.length
       ? '<ul class="defi-breakdown-modal__inputs">' +
@@ -190,11 +199,11 @@
 
     document.getElementById("defi-breakdown-body").innerHTML = '' +
       '<div class="defi-breakdown-modal__head">' +
-        '<div class="defi-breakdown-modal__title">' + escapeHtml(factor.name) + '</div>' +
+        '<div class="defi-breakdown-modal__title" id="defi-breakdown-title">' + escapeHtml(factor.name) + '</div>' +
         '<div class="defi-breakdown-modal__meta">' +
           '<span class="defi-breakdown-modal__weight">Weight ' + weight + '</span>' +
           '<span class="defi-breakdown-modal__badge" style="background:' + badge.color + '">' +
-            valueStr + ' · ' + badge.glyph + ' ' + badge.text +
+            valueStr + badge.glyph + ' ' + badge.text +
           '</span>' +
         '</div>' +
       '</div>' +
@@ -222,22 +231,56 @@
             inputsHtml +
           '</div>'
         : "") +
-      citeHtml(factor);
+      // A part that could not be read was not "read on" any day.
+      citeHtml(factor, !scored && src.key === "estimated");
 
+    opener = document.activeElement;
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
     document.documentElement.style.overflow = "hidden";
+    // aria-modal alone keeps nothing out of reach: the page behind is made inert, as in wallet-modal.js.
+    behind = Array.prototype.filter.call(document.body.children, function (n) { return n !== modal && !n.inert; });
+    behind.forEach(function (n) { n.inert = true; });
+    modal.querySelector(".defi-breakdown-modal__close").focus();
   }
 
   function close() {
     var modal = document.getElementById("defi-breakdown-modal");
-    if (!modal) return;
+    if (!modal || !modal.classList.contains("is-open")) return;
     modal.classList.remove("is-open");
     modal.setAttribute("aria-hidden", "true");
     document.documentElement.style.overflow = "";
+    behind.forEach(function (n) { n.inert = false; });
+    behind = [];
+    // The rows are drawn anew with each scan: then the focus goes to the same pillar.
+    if (opener && !opener.isConnected) {
+      var name = opener.dataset.factorName;
+      opener = Array.prototype.filter.call(document.querySelectorAll("[data-factor-name]"), function (r) { return r.dataset.factorName === name; })[0];
+    }
+    if (opener) opener.focus({ preventScroll: true });
   }
 
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+  // The rows are drawn anew all the time, so their keys are handled here too: a row is
+  // a button, and Enter or Space opens it once, however long the key is held.
+  document.addEventListener("keydown", function (e) {
+    var modal = document.getElementById("defi-breakdown-modal");
+    var isOpen = modal && modal.classList.contains("is-open"), press = e.key === "Enter" || e.key === " ";
+    if (isOpen) {
+      if (e.key === "Escape") close();
+      else if (press && e.repeat) e.preventDefault();
+      else if (e.key === "Tab") {
+        var items = modal.querySelectorAll("button, a[href]"), first = items[0], last = items[items.length - 1];
+        if (!modal.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+      return;
+    }
+    if (!press || !e.target.matches || !e.target.matches("[data-factor-name]")) return;
+    e.preventDefault();
+    if (!e.repeat) e.target.click();
+  });
 
   // Delegate clicks on any factor row
   document.addEventListener("click", function (ev) {
@@ -254,6 +297,7 @@
       real:   row.dataset.factorReal !== "false",
       // Only "false" means the pillar was read and nothing was there.
       failed: row.dataset.factorFailed !== "false",
+      scored: row.dataset.factorScored !== "false",
       asOf:   row.dataset.factorAsOf || "",
       model:  row.dataset.factorModel || "",
     });

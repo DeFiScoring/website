@@ -12,6 +12,7 @@
   margin-top: 60px;
 }
 .df-footer__inner {
+  container-type: inline-size;
   max-width: 1180px;
   margin: 0 auto;
   padding: 0 28px;
@@ -41,11 +42,12 @@
 }
 .df-footer__disclaimer a:hover { color: #fff; }
 
-/* Five-column grid: brand block + four link columns. Auto-fit collapses
-   gracefully on tablet and phone. */
+/* Five-column grid: brand block + four link columns. The narrower forms below
+   follow the width of the footer, not of the window: in the dashboard the
+   sidebar takes part of it. */
 .df-footer__grid {
   display: grid;
-  grid-template-columns: 1.6fr repeat(3, 1fr);
+  grid-template-columns: 1.6fr repeat(4, 1fr);
   gap: 36px;
   margin-bottom: 36px;
 }
@@ -84,28 +86,26 @@
   transform: translateY(-1px);
 }
 .df-footer__social svg { display: block; }
-.df-footer__stack {
-  margin: 0; font-size: 12px; color: #6f7aa0;
-}
-.df-footer__stack span { color: #c8d2f5; }
 
-.df-footer__col h4 {
+.df-footer__title {
   margin: 0 0 14px;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.55;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #c8d2f5;
   font-weight: 600;
 }
 .df-footer__col ul { list-style: none; padding: 0; margin: 0; }
-.df-footer__col li { margin-bottom: 9px; }
+.df-footer__col li { margin-bottom: 5px; }
 .df-footer__col a {
+  display: inline-flex; align-items: center; min-height: 24px;
   color: #9aa5cf; text-decoration: none;
   transition: color 120ms ease;
 }
 .df-footer__col a:hover { color: #fff; }
 .df-footer__col em {
-  font-style: normal; color: #6f7aa0; font-size: 11px; margin-left: 4px;
+  font-style: normal; color: #6f7aa0; font-size: 12px; margin-left: 4px;
 }
 
 .df-footer__meta {
@@ -119,24 +119,37 @@
 /* Inside the dashboard, `.defi-content` already has its own padding, and the
    footer should hug the edges. Reset the default 60px top margin so the
    footer sits flush below the consent banner. */
-.defi-main .df-footer { margin-top: 0; }
+.defi-column .df-footer { margin-top: 0; }
 
-/* Tablet: collapse the brand block above the four columns. */
-@media (max-width: 960px) {
-  .df-footer__grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 32px;
-  }
+/* The brand block moves above the four columns, */
+@container (max-width: 900px) {
+  .df-footer__grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px; }
   .df-footer__brand { grid-column: 1 / -1; }
 }
+/* which become two, */
+@container (max-width: 600px) {
+  .df-footer__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* and one where two are too narrow for the longest link. */
+@container (max-width: 280px) {
+  .df-footer__grid { grid-template-columns: minmax(0, 1fr); }
+}
 
-/* Phone: single column, tighter padding. */
+/* Fingers need more room than a mouse pointer. */
+@media (pointer: coarse), (max-width: 720px) {
+  .df-footer__col li { margin: 0; }
+  .df-footer__col a, .df-footer__brand .df-footer__logo { min-height: 44px; }
+  .df-footer__title { margin-bottom: 4px; }
+  .df-footer__social a { width: 44px; height: 44px; }
+  .df-footer__disclaimer a { display: flex; align-items: center; min-height: 44px; margin: 0 0 -10px; }
+}
+
+/* Phone: tighter padding. */
 @media (max-width: 560px) {
   .df-footer { padding: 40px 0 28px; margin-top: 40px; }
   .df-footer__inner { padding: 0 18px; }
-  .df-footer__grid { grid-template-columns: 1fr; gap: 28px; margin-bottom: 28px; }
+  .df-footer__grid { margin-bottom: 28px; }
   .df-footer__disclaimer { font-size: 13px; padding: 14px 16px; margin-bottom: 32px; }
-  .df-footer__disclaimer a { display: inline-block; margin-left: 0; margin-top: 4px; }
   .df-footer__meta { flex-direction: column; gap: 6px; }
 }
 
@@ -161,4 +174,24 @@ select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--tok-accent);
   outline-offset: 2px;
+}
+
+/* Form controls, on every page. */
+::placeholder { color: var(--tok-text-dim); opacity: 1; }
+
+/* A finger needs 44px, and an iPhone zooms into a field whose text is under
+   16px. A component that asks for more height itself keeps it; the text size is
+   !important because the components set their own for a mouse. */
+@media (pointer: coarse) {
+  :where(button, summary, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], [role="menuitem"], [role="option"]) { min-height: 44px; }
+  :where(button) { min-width: 44px; }
+  input, select, textarea { font-size: 16px !important; }
+  /* A summary and a label put their one line in the middle of that height. */
+  :where(summary, label:has(> :is([type="checkbox"], [type="radio"]))) { align-content: center; min-height: 44px; }
+  /* A plain link: a taller area to press, while its line keeps its height. */
+  :where(a:not([class]), .btn-link) { padding-block: 5px; }
+  /* Links that look like buttons or are a row of a menu. */
+  :where(.defi-btn, .ds-btn, .ds-settings__action, .ds-admin__btn, .audit-firm__cta):not(button, [hidden]) { display: inline-flex; align-items: center; justify-content: center; }
+  :is(.defi-btn, .ds-btn, .ds-settings__action, .ds-admin__btn, .audit-firm__cta, .defi-sidebar__link, .pr-link) { align-content: center; min-height: 44px !important; }
+  button.defi-btn { min-width: 44px !important; }
 }

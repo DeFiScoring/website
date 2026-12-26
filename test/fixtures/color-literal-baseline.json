@@ -7,19 +7,19 @@
     "colour": 12
   },
   "assets/css/admin.css": {
-    "colour": 46,
+    "colour": 45,
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 105,
+    "colour": 100,
     "font": 4,
     "numeric": 6
   },
   "assets/css/footer.css": {
-    "colour": 24
+    "colour": 22
   },
   "assets/css/landing.css": {
-    "colour": 77
+    "colour": 76
   },
   "assets/css/onboarding.css": {
     "colour": 22
@@ -33,7 +33,7 @@
     "numeric": 4
   },
   "assets/css/score-breakdown.css": {
-    "colour": 27
+    "colour": 19
   },
   "assets/css/states.css": {
     "font": 1,
@@ -57,9 +57,6 @@
     "colour": 1,
     "font": 3
   },
-  "assets/js/billing-return.js": {
-    "colour": 6
-  },
   "assets/js/charts-forms.js": {
     "colour": 1
   },
@@ -72,11 +69,11 @@
     "colour": 18
   },
   "assets/js/dashboard-home.js": {
-    "colour": 6,
+    "colour": 2,
     "numeric": 3
   },
   "assets/js/dashboard-portfolio.js": {
-    "colour": 2
+    "colour": 1
   },
   "assets/js/dashboard-score.js": {
     "colour": 3
@@ -88,9 +85,6 @@
     "colour": 12,
     "font": 2,
     "numeric": 1
-  },
-  "assets/js/fiat-pref.js": {
-    "colour": 3
   },
   "assets/js/gas-tracker.js": {
     "colour": 10,
@@ -122,16 +116,11 @@
   "assets/js/quota-widget.js": {
     "colour": 3
   },
-  "assets/js/report-issue.js": {
-    "colour": 8
-  },
   "assets/js/risk-badge.js": {
     "colour": 21,
     "numeric": 1
   },
   "assets/js/risk-scanner.js": {
-    "colour": 46,
-    "font": 1,
     "numeric": 1
   },
   "assets/js/rwa-asset-score.js": {
@@ -157,7 +146,7 @@
     "font": 1
   },
   "assets/js/watchlist.js": {
-    "colour": 26
+    "colour": 25
   },
   "assets/js/yield-risk-adjusted.js": {
     "colour": 13
@@ -189,6 +178,6 @@
     "colour": 5
   },
   "assets/css/account.css": {
-    "colour": 4
+    "colour": 3
   }
 }

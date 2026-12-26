@@ -162,7 +162,7 @@ async function run(browser, base, vp) {
   ok(`${vp.name} computed: list has the same edges as the table`,
     (await P.$$eval('[data-view="list"] li[data-edge]', (l) => l.map((x) => x.dataset.edge).sort().join())) ===
     (await P.$$eval('[data-view="table"] table tbody tr', (l) => l.map((x) => x.dataset.edge).sort().join())));
-  ok(`${vp.name} computed: table scrolls inside a labelled, focusable region`, await P.$eval('[data-view="table"] [role="region"]', (x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && !!(x.getAttribute("aria-label") || (document.getElementById(x.getAttribute("aria-labelledby")) || {}).textContent || "").trim()));
+  ok(`${vp.name} computed: table scrolls inside a labelled region, a Tab stop exactly while it scrolls`, await P.$eval('[data-view="table"] [role="region"]', (x) => x.getAttribute("role") === "region" && (x.tabIndex === 0) === (x.scrollWidth > x.clientWidth || x.scrollHeight > x.clientHeight) && !!(x.getAttribute("aria-label") || (document.getElementById(x.getAttribute("aria-labelledby")) || {}).textContent || "").trim()));
   ok(`${vp.name} computed: one h1, sections headed`, (await P.$$("h1")).length === 1 && (await P.$$eval("#dx-body h2", (l) => l.map((h) => h.id).join())) === "dx-list-h,dx-table-h,dx-counts-h");
   ok(`${vp.name} computed: Counts section says it is not a rating`, /not a rating, a probability or a loss/.test(await P.textContent(".dx-counts")));
   ok(`${vp.name} computed: historical as-of noted`, !!(await P.$('[data-note="historical"]')));
@@ -177,8 +177,11 @@ async function run(browser, base, vp) {
   });
   ok(`${vp.name} computed: ${vp.width <= 760 ? "stacked rows label every cell, no empty sort bar" : "column headers shown"}`,
     stacked.narrow ? !stacked.headVisible && stacked.labels.every((x) => /^"[A-Za-z ]+"$/.test(x)) : stacked.headVisible, stacked);
+  // A narrower table frame than the table needs: the region scrolls, and takes the focus.
+  await P.addStyleTag({ content: '[data-view="table"] [role="region"] { width: 120px; overflow-x: auto; } [data-view="table"] table { min-width: 400px; }' });
+  await P.waitForSelector('[data-view="table"] [role="region"][tabindex="0"]', { timeout: 5000 }).catch(() => {});
   await P.focus('[data-view="table"] [role="region"]');
-  ok(`${vp.name} keyboard: the table region takes focus`, await P.evaluate(() => document.activeElement.matches('[data-view="table"] [role="region"]')));
+  ok(`${vp.name} keyboard: the table region takes focus while it scrolls`, await P.evaluate(() => document.activeElement.matches('[data-view="table"] [role="region"]')));
   await common(P, vp, "computed", r.errors); await r.ctx.close();
 
   const states = [

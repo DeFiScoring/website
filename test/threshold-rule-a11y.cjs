@@ -43,6 +43,8 @@ function stub(o) {
     const req = route.request(), method = req.method(), body = req.postData() ? JSON.parse(req.postData()) : null;
     st.calls.push({ method, path: u.pathname + u.search, body });
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
+    // The one switch covers alerts and watchlists: both are there, or both answer 404.
+    if (u.pathname === "/api/v1/watchlists/assets") return o.lists === "cut" ? route.abort("connectionreset") : json(o.lists || 200, o.lists ? { error: "stubbed" } : { lists: [] });
     if (!u.pathname.startsWith("/api/v1/alerts")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body);
     const key = method + " " + u.pathname, id = u.pathname.split("/").pop(), r = st.rules.rules.find((x) => x.id === id);
@@ -99,6 +101,15 @@ async function states(browser, base, vp) {
     /one of your asset watchlists and choose “Create a threshold alert”/.test(await page.textContent("#tr-body")), await page.textContent("#tr-body"));
   ok(`${vp.name} no subject: announced`, await announced(page, /^Nothing chosen to watch\.$/));
   await ctx.close();
+  // Signed out or without an answer the watchlists still are the way on. Where
+  // they are not served yet they are not: the page says so and offers the index.
+  for (const lists of [401, 503, "cut", 404]) {
+    ({ ctx, page } = await open(browser, base, vp, "/research/alerts/rule/", stub({ lists })));
+    const off = lists === 404, said = await page.textContent("#tr-body"), ways = await page.$$eval("#tr-body a", (l) => l.map((a) => a.getAttribute("href")).join());
+    ok(`${vp.name} no subject, watchlists answer ${lists}: one way on, and it exists`, ways === (off ? "/research/" : "/research/watchlists/") && !!(await page.$('#tr-body [data-state="empty"]')) &&
+      /asset watchlists are not available yet/.test(said) === off && /choose “Create a threshold alert”/.test(said) === !off && await announced(page, /^Nothing chosen to watch\.$/), [ways, said]);
+    await ctx.close();
+  }
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 503, body: { error: "server_error" } })));
   ok(`${vp.name} service error: says that it did not answer, never "not available yet", and prints no status number`, !!(await page.$('#tr-body [data-state="unavailable"]')) && /The alert service did not answer/.test(await page.textContent("#tr-body")) &&
@@ -188,7 +199,15 @@ async function states(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
   await page.check('input[name="channels"][value="b"]');
   const names = await page.$$eval('input[name="channels"]', (l) => l.map((i) => i.parentNode.textContent.trim()));
-  ok(`${vp.name} channels without a label are named by their kind`, names.join() === "Email 1,Email 2,Telegram (not confirmed),Work", names);
+  ok(`${vp.name} channels without a label are named by their kind`, names.join() === "Email (1),Email (2),Telegram (not confirmed),Work", names);
+  await ctx.close();
+  plain.channels = [["a", "email", "a…@example.test"], ["b", "email", "b…@example.test"], ["c", "webhook", "https://hooks.example.test/…"], ["d", "webhook", "https://hooks.example.test/…"], ["e", "telegram", "…6789"]].map(([id, kind, destination_masked]) => ({ id, kind, label: null, destination_masked, verified: id !== "e" }));
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
+  const full = ["Email a…\u2060@example.test", "Email b…\u2060@example.test", "Webhook hooks.example.test (1)", "Webhook hooks.example.test (2)", "Telegram …6789 (not confirmed)"];
+  const seen = [];
+  for (const name of full) seen.push(await page.getByRole("checkbox", { name, exact: true }).count());
+  ok(`${vp.name} channels without a label: each box is named by its kind and its masked destination, two alike by a number`, seen.join() === "1,1,1,1,1", seen);
+  ok(`${vp.name} channels without a label: the sentence names them the same way`, /Send to Email a…\u2060@example\.test, Email b…\u2060@example\.test and Webhook hooks\.example\.test \(1\)\.$/.test(await page.textContent("[data-preview]")), await page.textContent("[data-preview]"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));
@@ -271,6 +290,12 @@ async function formFlow(browser, base, vp) {
   ok(`${vp.name} pause: Tab and back again reaches that button`, (await page.evaluate(() => document.activeElement.dataset.pause)) === "rule_armed", await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-rule-id="rule_breached"] [data-delete-rule]')) && !writes(st).some((c) => c.method === "DELETE"));
+  // The other half of a double-click and a held Enter key are no answer.
+  await page.$eval('[data-rule-id="rule_breached"] [data-delete-rule]', (b) => b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+  await page.focus('[data-delete-rule="rule_armed"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  ok(`${vp.name} delete: a double-click and a held Enter key only ask`, /Press again/.test(await page.textContent('[data-delete-rule="rule_armed"]')) && !writes(st).some((c) => c.method === "DELETE"), writes(st).filter((c) => c.method === "DELETE"));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   await page.waitForFunction(() => !document.querySelector('[data-rule-id="rule_breached"]'));
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("/rule_breached")));
@@ -288,6 +313,18 @@ async function formFlow(browser, base, vp) {
   await o.page.waitForSelector('#tr-dry [data-state="empty"]');
   ok(`${vp.name} replay unavailable: not enough history, can still save`, /Not enough published history/.test(await o.page.textContent("#tr-dry")) && /still save/.test(await o.page.textContent("#tr-dry")));
   ok(`${vp.name} replay unavailable: nothing is said about a withheld rating, and no replay is announced as finished`, !/rating/i.test(await o.page.textContent("#tr-dry")) && (await announced(o.page, /^Not enough published history to replay the rule\.$/)), await o.page.textContent("#tr-dry"));
+  for (const [status, answer, shown, heard] of [
+    [403, { success: false, error: "forbidden", reason: "origin_not_allowed" }, /^The service refused this replay, so it did not run\. Nothing was saved or sent\. If you think this is a mistake, report it\.$/, /^The replay did not run\. The service refused it\.$/],
+    [403, { success: false, error: "Request blocked." }, /^The service refused this replay, so it did not run\./, /^The replay did not run\. The service refused it\.$/],
+    [429, { success: false, error: "Rate limit exceeded. Try again shortly." }, /^Too many requests\s*Requests from this connection are paused for a moment\. Try again shortly\./, /^The replay did not run\. Too many requests\.$/],
+    [422, { ok: false, error: "invalid_rule", fields: { channels: "unknown_channel" } }, /^The replay did not run: the service did not accept one of your entries\./, /^The replay did not run\. The service did not accept one of your entries\.$/],
+  ]) {
+    s2.fail["POST /api/v1/alerts/rules/dry-run"] = { status, body: answer };
+    await o.page.click("[data-dry-run]");
+    await o.page.waitForFunction(() => !/Replaying/.test(document.getElementById("tr-dry").textContent));
+    const told = await announced(o.page, heard), box = (await o.page.innerText("#tr-dry")).trim();
+    ok(`${vp.name} replay refused (${status} ${answer.error}): says which refusal it is, no code, and never "just now"`, told && shown.test(box) && !/just now|still save|forbidden|origin|blocked|\b4\d\d\b/i.test(box), box);
+  }
   s2.fail["POST /api/v1/alerts/rules/dry-run"] = { status: 503 };
   await o.page.click("[data-dry-run]");
   await o.page.waitForSelector('#tr-dry [data-state="unavailable"]');

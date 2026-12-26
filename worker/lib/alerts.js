@@ -180,18 +180,22 @@ export const approvalKey = (a) => `${approvalPair(a)}:${a.blockNumber ?? ""}`;
 //   told     what this rule has reported and the run has read again, because
 //            the reading had to be kept for another rule (handlers/cron.js)
 function evalApprovalChange(params, state, previous) {
+  // null: no chain could be read. That is not "no approvals", so what was read
+  // before stays, and only what is already waiting can still be sent.
+  const unread = state?.approvals === null;
   const current = state?.approvals || [];
-  if (!Array.isArray(current)) return notReady("missing_approvals");
+  if (!Array.isArray(current) || (unread && !previous.waiting?.length)) return notReady("missing_approvals");
 
   const told = new Set([...(previous.told || []), ...(previous.new || []).map(approvalKey)]);
-  const again = current.map(approvalKey).filter((key) => told.has(key));
-  const snapshot = { approvals: current.map(approvalPair), ...(again.length ? { told: again } : {}) };
+  const again = unread ? [...told] : current.map(approvalKey).filter((key) => told.has(key));
+  const seen = unread ? previous.approvals : current.map(approvalPair);
+  const snapshot = { ...(seen ? { approvals: seen } : {}), ...(again.length ? { told: again } : {}) };
 
   const gone = new Set(state.revoked || []);
   const open = new Map((previous.waiting || []).filter((a) => !gone.has(approvalPair(a))).map((a) => [approvalPair(a), a]));
   for (const a of current) open.set(approvalPair(a), a);
   const added = [...open.values()].filter((a) => !told.has(approvalKey(a)));
-  if (!added.length) return { fire: false, reason: "no_new_approvals", snapshot };
+  if (!added.length) return unread ? notReady("missing_approvals") : { fire: false, reason: "no_new_approvals", snapshot };
   // Filter unlimited / risky-spender additions. The scanner (T8) tags these
   // with `risk: 'high' | 'medium' | 'low'`; we surface high+medium by default.
   const noteworthy = added.filter((a) => !params.ignore_known_safe || a.risk !== "low");

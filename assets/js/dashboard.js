@@ -37,13 +37,13 @@
       status.classList.remove("defi-wallet-status--disconnected");
       status.classList.add("defi-wallet-status--connected");
       connectBtn.textContent = "Disconnect";
-      if (scanBtn) scanBtn.disabled = false;
+      if (scanBtn) scanBtn.hidden = false;
     } else {
       status.textContent = "Not connected";
       status.classList.add("defi-wallet-status--disconnected");
       status.classList.remove("defi-wallet-status--connected");
       connectBtn.textContent = "Connect Wallet";
-      if (scanBtn) scanBtn.disabled = true;
+      if (scanBtn) scanBtn.hidden = true;
     }
   }
 
@@ -127,13 +127,44 @@
     return ["loan_reliability", "portfolio_health", "liquidity_provision", "governance", "account_age"];
   }
 
+  // The same reads in words, for the line beside the score: "Aave V3 and Spark
+  // loans on Base, token prices and Snapshot votes". `others` are pillars that
+  // were not read although no entry names them.
+  const CHAIN_NAMES = { ethereum: "Ethereum", optimism: "Optimism", arbitrum: "Arbitrum One", base: "Base", polygon: "Polygon", bnb: "BNB Chain",
+    avalanche: "Avalanche", gnosis: "Gnosis", linea: "Linea", scroll: "Scroll", zksync: "zkSync Era" };
+  const LENDERS = { "aave-v3": "Aave V3", spark: "Spark", "compound-v3": "Compound V3", "morpho-blue": "Morpho Blue" };
+  const INPUTS = { portfolio: "token balances", pricing: "token prices", governance: "Snapshot votes", account_age: "the first transaction" };
+  function missingText(rows, others) {
+    const list = (names) => window.DefiBands.nameList(names.map((name) => ({ name })));
+    const reads = new Map(); // what → { lender, chains }
+    rows.forEach((row) => {
+      const source = String((row && row.source) || "").split(":")[0], input = row && row.input;
+      const lender = input === "defi" && LENDERS[source];
+      const what = lender || (input === "defi" ? (source === "uniswap-v3-lp" ? "Uniswap V3 positions" : "loans and Uniswap V3 positions") : INPUTS[input] || "one of our sources");
+      if (!reads.has(what)) reads.set(what, { lender: !!lender, chains: new Set() });
+      if (row && row.chain) reads.get(what).chains.add(CHAIN_NAMES[row.chain] || row.chain);
+    });
+    const parts = [], loans = new Map(); // lenders with the same chains share one part
+    reads.forEach((read, what) => {
+      const where = read.chains.size ? " on " + list([...read.chains]) : "";
+      if (!read.lender) { parts.push(what + where); return; }
+      if (!loans.has(where)) loans.set(where, []);
+      loans.get(where).push(what);
+    });
+    const lent = [...loans].map(([where, names]) => list(names) + " loans" + where);
+    const all = lent.concat(parts, others);
+    // A part that is a list itself needs a clearer break than a comma.
+    return all.some((part) => / and |, /.test(part)) && all.length > 1 ? all.slice(0, -1).join("; ") + "; and " + all[all.length - 1] : all.length < 2 ? all.join("") : list(all);
+  }
+
   // Map the /api/wallet-score payload (5 pillars, weights 35/25/15/10/15)
   // into the factor shape every dashboard renderer consumes. Carries the
   // `scored:false` state through untouched so the UI can render an honest
   // "no history yet" instead of a number.
   function mapWalletScore(wallet, data) {
     const p = data.pillars || {};
-    const unread = new Set([].concat(data.inputs_failed || [], data.inputs_unread || []).flatMap(pillarsOf));
+    const unanswered = [].concat(data.inputs_failed || [], data.inputs_unread || []);
+    const unread = new Set(unanswered.flatMap(pillarsOf)), unnamed = [];
     // The engine's own verdict that no source answered covers every pillar.
     const outage = data.scored === false && data.reason === "data_unavailable";
     // A borrower whose cover could not be read has no health factor. The engine
@@ -148,6 +179,7 @@
       // For governance and account age nothing found is a reading too (`real`
       // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
+      if (failed && !unread.has(key)) unnamed.push(short || name);
       // The engine words an unread pillar like an empty one, so its sentence is
       // only passed on as a finding. Its "neutral score" ending repeats our note.
       let detail = (failed && !held) || !pl ? "" : String(pl.rationale || pl.finding || "");
@@ -221,6 +253,7 @@
       // The share card shows the stored score. An incomplete one is not stored.
       saved: !(data.scan_scope && data.scan_scope.persisted === false),
       incomplete: !!(data.inputs_failed || []).length,
+      missing: missingText(unanswered, unnamed),
       score: data.score,
       band: data.scored === false ? window.DefiBands.UNKNOWN.label : bandFor(data.score),
       coverage: coverage,
@@ -237,6 +270,14 @@
       history: [],
       notice: notes.join(" • "),
     };
+  }
+
+  // How long to wait, in words, from a Retry-After in seconds.
+  function waitText(header) {
+    const s = Number(header);
+    if (!(s > 0)) return "a few minutes";
+    const minutes = Math.ceil(s / 60);
+    return s < 60 ? Math.ceil(s) + " seconds" : minutes === 1 ? "one minute" : minutes < 60 ? minutes + " minutes" : "an hour or more";
   }
 
   function requestScore(address, options) {
@@ -267,14 +308,9 @@
     // `fresh`: somebody asked for a new scan, so the copy the browser keeps for
     // two minutes is not an answer.
     async getScore(wallet, fresh) {
-      // Primary path: the multi-chain 5-pillar engine. GET /api/wallet-score
-      // composes the T3 portfolio scan + T4 DeFi positions (Aave V3, Compound
-      // V3, Uni V3 across every Tier-1 chain) + Snapshot governance +
-      // Ethereum first-tx age — the full service surface, not the Eth-only
-      // legacy model. It is also the only endpoint honest enough to say
-      // "unscored" for a wallet with no on-chain footprint instead of
-      // inventing a number.
-      let refusal = null;
+      // Primary path: the multi-chain 5-pillar engine. It says "unscored" for a
+      // wallet with no on-chain footprint instead of inventing a number.
+      let refusal = null, wait = null;
       try {
         const res = await requestScore(wallet, fresh ? { cache: "reload" } : undefined);
         if (res.ok) {
@@ -282,6 +318,7 @@
           if (data && data.success) return data.current_score_hold ? heldScore(wallet, data.current_score_hold) : mapWalletScore(wallet, data);
         } else {
           if (res.status === 401 || res.status === 403) refusal = res.status;
+          if (res.status === 429) wait = waitText(res.headers.get("Retry-After"));
           console.warn("wallet-score HTTP " + res.status);
         }
       } catch (e) {
@@ -295,15 +332,16 @@
       // is unavailable — not zero, not empty, and not a different model.
       const explanation = refusal === 401 ? "Sign in again to see your score. Nothing was deleted."
         : refusal === 403 ? "You do not have access to this score."
-        : "The score could not be computed: the scoring service did not answer. " +
-          "This is not an empty wallet — retry in a few minutes.";
+        : wait ? "Too many scores were asked for in a short time, so this one was not computed. Wait " + wait + ", then try again. Nothing is wrong with your wallet."
+        : "Your score could not be read: our service did not answer. " +
+          "This is not an empty wallet. Try again in a few minutes.";
       return {
         wallet,
         scored: false,
         unavailable: true,
         score: null,
         band: "Unavailable",
-        reason: refusal === 401 ? "session_ended" : refusal === 403 ? "access_denied" : "sources_unavailable",
+        reason: refusal === 401 ? "session_ended" : refusal === 403 ? "access_denied" : wait ? "rate_limited" : "sources_unavailable",
         explanation,
         preliminary: false,
         model: null,
@@ -335,7 +373,11 @@
         if (e.status === 401 || e.status === 403) throw e;
         console.warn("remote portfolio unavailable, using on-chain native balances:", e.message);
       }
-      const snap = await getSnapshot(wallet);
+      const snap = await getSnapshot(wallet).catch((e) => {
+        if (e.status === 401 || e.status === 403) throw e;
+        console.warn("balances not read in the browser either:", e.message);
+        return { partial: true, positions: [], chains: [] };
+      });
       // Every read failed: there is no total, and no "no balance found" (#138).
       const unread = !!snap.partial && snap.positions.length === 0;
       return {
@@ -347,34 +389,44 @@
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,
         partial: !!snap.partial,
+        // Not the full read: fewer chains and tokens, and no DeFi positions.
+        reduced: !unread,
         ...(unread ? { unavailable: true, total_value_usd: null } : {}),
         notice: unread
           ? "Your balances could not be read just now. This is not an empty wallet."
           : snap.positions.length === 0
-          ? "No native ETH/MATIC balance found on Ethereum, Arbitrum, or Polygon."
-          : "Showing native-token balances only. ERC-20 tokens and DeFi protocol positions require a data-provider integration.",
+          ? "Your balances could not be read in full just now. We found no ETH or POL on Ethereum, Arbitrum or Polygon, but other tokens and chains were not read."
+          : "Your balances could not be read in full just now, so these figures can be too low: some tokens and chains, and all DeFi positions, are missing. Try again in a few minutes.",
       };
     },
 
-    async getAlerts(wallet) {
+    // How many alerts fired in the last 7 days, for every wallet of the account:
+    // { fired, more } or { plan: "free" } or { unavailable, reason, notice }.
+    async getAlerts() {
+      const DAYS = 7, LIMIT = 200; // the most one answer holds
       let refusal = null;
       try {
-        const real = await apiGet("/api/alerts?wallet=" + encodeURIComponent(wallet));
-        if (real) return real;
+        const session = window.DefiAuth && await window.DefiAuth.init();
+        if (session && session.isSignedIn && session.tier === "free") return { plan: "free" };
+        const { deliveries } = await apiGet("/api/alerts/deliveries?limit=" + LIMIT);
+        const since = Date.now() - DAYS * 86400000;
+        const recent = deliveries.filter((d) => d.fired_at >= since).sort((a, b) => a.fired_at - b.fired_at);
+        // One alert to two channels is two deliveries, a moment apart. The same
+        // rule cannot fire again before the next check, five minutes later.
+        const last = {};
+        let fired = 0;
+        recent.forEach((d) => {
+          if (!(d.fired_at - last[d.rule_id] < 4 * 60000)) { fired++; last[d.rule_id] = d.fired_at; }
+        });
+        return { fired, more: recent.length === LIMIT };
       } catch (e) {
         if (e.status === 401 || e.status === 403) refusal = e.status;
-        console.warn("remote alerts unavailable:", e.message);
+        console.warn("alert deliveries not read:", e.message);
       }
       return {
-        wallet,
-        items: [],
-        // The alerts backend did not answer: the empty list is a placeholder,
-        // not "no alerts" (#138). Readers must check this before counting.
+        // No answer is not "no alerts" (#138). Readers must check this before counting.
         unavailable: true,
         ...(refusal ? { reason: refusal === 401 ? "session_ended" : "access_denied" } : {}),
-        notice: refusal === 401 ? "Sign in again to see your alerts. Nothing was deleted."
-          : refusal === 403 ? "You do not have access to these alerts."
-          : "Alert history requires the alerts backend (not yet connected). Configure rules below to be notified once it is live.",
       };
     },
   };

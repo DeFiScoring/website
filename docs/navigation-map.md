@@ -60,10 +60,10 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/audits/` | dashboard | not in the access map | protocol | sidebar, Reference |
 | `/dashboard/client-reports/` | dashboard | not in the access map | report | the Reports page (hidden until `client_books`) |
 | `/dashboard/custody-por/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
-| `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/exports/` | dashboard | not in the access map | report | none yet: waits for `REPORT_RECORDS_ENABLED` (#234) |
-| `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring (hidden until `pro_shell`) |
-| `/dashboard/inbox/` | dashboard | not in the access map | alert | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Preview (hidden until `pro_shell`) |
+| `/dashboard/inbox/` | dashboard | not in the access map | alert | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/issuer-due-diligence/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/legal-compliance/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/liquidity-redemption/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
@@ -83,10 +83,10 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/score/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring; for any address (`?wallet=0x…`, no sign-in): home page, wallet dialog, badge, shared card, subject search, Watched Wallets |
 | `/dashboard/settings/` | dashboard | not in the access map | account | sidebar, Account |
 | `/dashboard/states-gallery/` | none | not in the access map | none | none: design review page, noindex |
-| `/dashboard/stress-lab/` | dashboard | not in the access map | portfolio | sidebar, Risk Tools (hidden until `stress_lab`) |
-| `/dashboard/usage/` | dashboard | not in the access map | account | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/stress-lab/` | dashboard | not in the access map | portfolio | sidebar, Risk Tools; portfolios page (both hidden until `stress_lab`) |
+| `/dashboard/usage/` | dashboard | not in the access map | account | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/watchlist/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
-| `/dashboard/workspace/` | dashboard | not in the access map | account | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/workspace/` | dashboard | not in the access map | account | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/yield-risk-adjusted/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 
 Open gaps: the incident and report pages wait for a list or queue page to link
@@ -99,6 +99,7 @@ Opened without a subject, these pages name only a way on that exists:
 | Page | What it says without a subject |
 |---|---|
 | `portfolio/`, `portfolio/import/` | `portfolios_page` off: portfolios are not available yet, and a link to the asset index. On: no portfolio chosen, and a link to "Your portfolios" (`/dashboard/portfolios/`). |
+| `alerts/rule/` | nothing is chosen to watch. Asset watchlists served: open one, with a link to them. Not served yet (404): that they are not available yet, and a link to the asset index. |
 | `review/incident/`, `review/report/` | that the page opens from a link to one incident or report. No queue or notification is named, because none sends that link yet. |
 
 ## Section nav
@@ -210,3 +211,17 @@ not carry it.
 - `/assets?q=` matches part of the ticker or display name, not legal names,
   former names or retired assets. A dedicated search index would cover this;
   #536 says to record the need, not to build it.
+
+## The long documents
+
+`/methodology/`, `/api/`, `/api/migration/` and the three policy pages under
+`/methodology/` have `toc: true` in their front matter. The build
+(`scripts/build-site.mjs`) then lists their `##` and `###` headings:
+
+- from 1100px in a rail beside the text;
+- below that in a closed "On this page" under the title, with a "Contents" bar
+  at the bottom edge once the reader is past the first screen.
+
+`assets/js/reading.js` marks the section being read. `crumb` names the page in
+the breadcrumb and `crumb_parent` the document above it. The header marks
+Methodology on `/methodology/` and on every page under it.

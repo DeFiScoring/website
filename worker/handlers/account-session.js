@@ -29,13 +29,16 @@ export async function handleIdentities(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
   const methods = await env.HEALTH_DB.prepare(
-    "SELECT provider FROM account_identities WHERE user_id = ?"
+    "SELECT provider, subject FROM account_identities WHERE user_id = ?"
   ).bind(auth.user.id).all();
   const wallet = await env.HEALTH_DB.prepare(
     "SELECT 1 AS found FROM wallet_connections WHERE user_id = ? LIMIT 1"
   ).bind(auth.user.id).first();
   const providers = methods.results.map(row => row.provider);
-  return Response.json({ success: true, email: providers.includes("email"), google: providers.includes("google"), wallet: Boolean(wallet) },
+  // The address the account signs in with, so its page can say whose it is.
+  // users.email is a contact address and may be another one.
+  const address = methods.results.find(row => row.provider === "email")?.subject || null;
+  return Response.json({ success: true, email: providers.includes("email"), google: providers.includes("google"), wallet: Boolean(wallet), email_address: address },
     { headers: { "cache-control": "no-store" } });
 }
 

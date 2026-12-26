@@ -3,6 +3,8 @@ layout: default
 title: Scoring Methodology
 permalink: /methodology/
 description: "How DeFi Scoring computes the 300–850 wallet score from five on-chain pillars, and the separate 0–100 protocol safety score."
+toc: true
+crumb: Methodology
 ---
 
 
@@ -20,6 +22,26 @@ DeFi Scoring publishes **two separate scores**. They answer different questions,
 | **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
 Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100). Asset risk ratings, which run on a demo model and are not published, are described in [section 7](#asset-risk).
+
+**Related documents**
+
+- [Models](/methodology/models/): every scoring model, with its version, intended use and known limits.
+- [API reference](/api/): the same scores as JSON.
+
+## What the numbers mean {#what-the-numbers-mean}
+
+Each scale has its own direction and its own bands. The [asset risk rating](#asset-risk) is a demo and is not published.
+
+| Scale | Bands |
+| :--- | :--- |
+| **Wallet Score**<br>300 – 850, higher is better<br>[Wallet bands](#bands) | <span class="band-dot" style="background:#2bd4a4"></span>**Excellent** 720 – 850<br><span class="band-dot" style="background:#00f5ff"></span>**Good** 660 – 719<br><span class="band-dot" style="background:#facc15"></span>**Fair** 580 – 659<br><span class="band-dot" style="background:#ff5d6c"></span>**Poor** 300 – 579 |
+| **Protocol Safety Score**<br>0 – 100, higher is safer<br>[Protocol bands](#protocol-bands) | <span class="band-dot" style="background:#2bd4a4"></span>**Green** 80 – 100<br><span class="band-dot" style="background:#facc15"></span>**Yellow** 50 – 79<br><span class="band-dot" style="background:#ff5d6c"></span>**Red** 0 – 49 |
+| **Asset risk rating** (demo, not published)<br>0 – 100, higher means more risk<br>[Rules for asset ratings](#asset-risk-ratings-bands-and-withholding-specification) | **Low**, **Moderate**, **Elevated**, **High** and **Severe risk**, from least to most risk. The ranges are not set yet. |
+
+- **A band is a range of its scale, and no more than that.** It puts scores in order. It is not a probability, and it does not say that a wallet or a protocol is safe.
+- **Bands of different scales cannot be compared.** 80 on one scale and 80 on another say nothing about each other.
+- **Both published scores carry the same caution.** Not yet validated against outcomes. It does not state a probability of default, loss or exploit.
+- **"Not scored" is not a low score.** It means that too little was found, or could be read, to give a score. See [when a wallet gets no score](#when-we-do-not-produce-a-score) and [when a protocol gets no score](#missing-inputs-and-abstention).
 
 ---
 
@@ -60,7 +82,7 @@ The dashboard shows this as *"Score based on N% live data"* beside the band, dim
   <div class="pillar"><div class="weight">35%</div><h4>Loan Reliability</h4><p>Aave V3, Spark, Compound V3 and Morpho Blue health factors across chains.</p></div>
   <div class="pillar"><div class="weight">25%</div><h4>Portfolio Health</h4><p>Diversification, portfolio size, multi-chain presence.</p></div>
   <div class="pillar"><div class="weight">15%</div><h4>Liquidity Provision</h4><p>USD value of live Uniswap V3 concentrated liquidity.</p></div>
-  <div class="pillar"><div class="weight">15%</div><h4>Account Age</h4><p>Days since the wallet's first Ethereum transaction.</p></div>
+  <div class="pillar"><div class="weight">15%</div><h4>Account Age</h4><p>Days since the wallet's first transaction on a Tier 1 chain.</p></div>
   <div class="pillar"><div class="weight">10%</div><h4>Governance</h4><p>Snapshot voting record across DAOs.</p></div>
 </div>
 
@@ -70,7 +92,7 @@ Each pillar produces a **0–100** sub-score. The weights sum to exactly 1.00.
 
 **Input:** every Aave V3, Spark, Compound V3 and Morpho Blue position found on the scanned chains — collateral, debt, and health factor. Spark is an Aave V3 fork whose pool reports the same health factor with the same semantics, so its positions flow through the identical logic with no conversion.
 
-We score the **riskiest** position, not the average: the lowest health factor across all chains and both protocols sets the band. A wallet that is safe on four chains and about to be liquidated on a fifth is a liquidation risk.
+We score the **riskiest** position, not the average: the lowest health factor across all chains and protocols sets the band. A wallet that is safe on four chains and about to be liquidated on a fifth is a liquidation risk.
 
 Aave reports a health factor directly. Compound V3 has no equivalent view, so
 one is derived on the same definition — risk-adjusted collateral divided by
@@ -148,7 +170,7 @@ If no portfolio value is detected at all, the pillar is `real: false` at a neutr
 
 Uniswap V3 does not burn the position NFT when a position is fully withdrawn, so counting NFTs over-counts: a wallet that closed ten positions still holds ten tokens. Where the infrastructure allows it, each position is read and only those with non-zero liquidity are counted. A wallet holding nothing but closed positions therefore scores as having no LP exposure, and the rationale says the NFTs were found but are empty rather than implying the wallet never provided liquidity.
 
-Two limits apply to that resolution. Up to 20 positions per chain are examined, and beyond that the count is reported as a floor rather than a total. Where the per-position read is unavailable, the raw NFT count stands — and the pillar says so explicitly instead of presenting the number as live positions.
+Two limits apply to that resolution. Up to 20 positions per chain are examined, and beyond that the count is reported as a floor rather than a total. Where the per-position read is unavailable, the raw NFT count stands — and the pillar says so explicitly instead of presenting the number as live positions. A chain where even the count could not be read is named in the rationale; it never reads as a chain without positions.
 
 Each position's token amounts are derived from its liquidity, its tick range and the pool's current price — the standard concentrated-liquidity formulas — then priced. A position is only valued when **both** of its tokens can be priced: valuing one leg and reporting it as the total would understate by roughly half while looking like a real number, so an unpriceable position is reported as unvalued instead.
 
@@ -227,19 +249,19 @@ The liquidation penalty is deliberately the largest single term in the model —
 
 Adjustments are applied to the base score, and the result is then **clamped to the 300–850 range**. A wallet cannot fall below 300 or exceed 850 regardless of how many adjustments stack.
 
-### 1.6 Bands
-
 <div class="formula">
 score = clamp(300, base + adjustments, 850)
 </div>
 
-| Band | Range | |
+### 1.6 Bands
+
+| Band | Range | Notes |
 | :--- | :--- | :--- |
 | <span class="band-dot" style="background:#2bd4a4"></span>**Excellent** | 720 – 850 | |
 | <span class="band-dot" style="background:#00f5ff"></span>**Good** | 660 – 719 | |
 | <span class="band-dot" style="background:#facc15"></span>**Fair** | 580 – 659 | |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Poor** | 300 – 579 | |
-| <span class="band-dot" style="background:#7c8a9b"></span>**Not scored** | — | See §1.7 |
+| <span class="band-dot" style="background:#7c8a9b"></span>**Not scored** | — | [See §1.7](#when-we-do-not-produce-a-score) |
 
 These four thresholds are defined once in the scoring engine and mirrored everywhere a band is displayed — dashboard, badge, and landing page — so the same wallet always reads the same band on every surface.
 
@@ -272,7 +294,12 @@ The version is incremented whenever a change would move an existing wallet's sco
 
 Where a wallet's history spans a model change, the trend chart marks the boundary rather than drawing the step as though the wallet had moved. Rows written before versioning existed carry no version; those are left unmarked, since the absence of a recorded version is not evidence that the model changed at that point.
 
-**Version history.** `2026.11` — Morpho Blue joined the loan-reliability pillar. Morpho has no account-level health factor because it has no account-level position: its markets are isolated, so one is derived per market from collateral, oracle price and LLTV on the same definition Aave publishes, and the riskiest sets the band. A wallet borrowing only on Morpho was previously unscorable on this pillar. `2026.10` — liquidity provision moved from counting live Uniswap V3 positions to valuing them in USD. A wallet holding twenty dust positions previously outscored one holding a single seven-figure position; that is now reversed. `2026.09` — account age became multichain (the oldest first-transaction across all Tier 1 chains, where it previously read Ethereum alone), and liquidity provision began counting only live Uniswap V3 positions rather than position NFTs held. Both changes can move a wallet's score without any on-chain action by the wallet, which is precisely what a version boundary exists to mark. `2026.08` — the first versioned model: five pillars as documented on this page.
+**Version history.** Newest first.
+
+- `2026.11` — Morpho Blue joined the loan-reliability pillar. Morpho has no account-level health factor because it has no account-level position: its markets are isolated, so one is derived per market from collateral, oracle price and LLTV on the same definition Aave publishes, and the riskiest sets the band. A wallet borrowing only on Morpho was previously unscorable on this pillar.
+- `2026.10` — liquidity provision moved from counting live Uniswap V3 positions to valuing them in USD. A wallet holding twenty dust positions previously outscored one holding a single seven-figure position; that is now reversed.
+- `2026.09` — account age became multichain (the oldest first-transaction across all Tier 1 chains, where it previously read Ethereum alone), and liquidity provision began counting only live Uniswap V3 positions rather than position NFTs held. Both changes can move a wallet's score without any on-chain action by the wallet, which is precisely what a version boundary exists to mark.
+- `2026.08` — the first versioned model: five pillars as documented on this page.
 
 The dates each version was in use, and the coverage and corrections of published ratings, are on the [model and coverage history](/methodology/history/) page. Validation results are on the [model validation](/methodology/validation/) page.
 
@@ -327,7 +354,15 @@ If source code cannot be retrieved, the pillar is `unavailable`: it earns no poi
 
 ### 3.4 Missing inputs and abstention
 
-Every component (contract age, audit count, TVL ratio, TVL stability, source verification, proxy status) reports a data status (defined in `docs/data-status.md` in the repository) — `observed`, `observed_zero`, `partial`, `unavailable` or `insufficient` — and a component that was not observed earns **no points**. There are no neutral defaults.
+Every component (contract age, audit count, TVL ratio, TVL stability, source verification, proxy status) reports a data status, and a component that was not observed earns **no points**. There are no neutral defaults.
+
+| Status | Meaning |
+| :--- | :--- |
+| `observed` | The source answered with a value. |
+| `observed_zero` | The source answered, and the value is zero. |
+| `partial` | Part of the input was missing, and a stated rule for that case was used. |
+| `unavailable` | The source could not be read. |
+| `insufficient` | The sources answered, but with too little to score. |
 
 **Coverage** is the share of the composite weight backed by an observed component (contract age and audit count 20% each, TVL ratio and stability 15% each, source verification 18%, proxy status 12%). Below **50% coverage the score is withheld**: `score` and `band` are `null` and `status` is `insufficient`. At or above it, the score is the points actually earned and `status` is `partial` whenever coverage is below 100%. A missing component lowers the score rather than being guessed, so a partial score should be read together with its coverage.
 
@@ -340,6 +375,8 @@ An upstream that cannot be read at all — timeout, HTTP error, a body that is n
 | <span class="band-dot" style="background:#2bd4a4"></span>**Green** | 80 – 100 |
 | <span class="band-dot" style="background:#facc15"></span>**Yellow** | 50 – 79 |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Red** | 0 – 49 |
+
+Wherever this score is shown, the band has one of these three names. The words "low risk" and "high risk" belong to the [asset risk rating](#asset-risk), where a higher number means more risk.
 
 ### 3.6 Protocol score limitations
 
@@ -370,7 +407,9 @@ The wallet score is computed at request time from these sources. It is never set
 
 ---
 
-## 5. Changes in Version 2.0
+## 5. Changes to this page (version 2.0) {#changes-in-version-20}
+
+This is the version of the page, not of a model. Model versions are listed in [section 1.9](#model-versioning).
 
 Version 1.0 of this page described a four-pillar protocol model (Security 35% / Decentralization 30% / Market 25% / Maturity 10%) and a 0–100 protocol rating as the platform's primary score. That model was never the one in production: the wallet score has always used the five pillars documented in section 1, and the protocol score has always used the three pillars in section 3.
 
@@ -380,8 +419,10 @@ This version documents what the code computes. Where version 1.0 described signa
 
 ## 6. Asset Risk Ratings: Bands and Withholding (specification)
 
-<div class="callout" markdown="1">
-**No asset risk rating is published yet.** This section is the rule set a rating must pass before it can appear. Until a class has a model version that has passed its readiness review, every asset in it is shown as **Not scored**, the same label the wallet score uses when it abstains.
+This is the rule set for ratings that will be published later. The demo ratings that exist today are described in [section 7](#asset-risk).
+
+<div class="callout" id="readiness-review" markdown="1">
+**No asset risk rating is published yet.** This section is the rule set a rating must pass before it can appear. The readiness review checks that a model has a model card, a list of exclusions, an order of data sources, test cases and rules for its confidence, each signed off by a second reviewer. Until a class has a model version that has passed it, every asset in it is shown as **Not scored**, the same label the wallet score uses when it abstains.
 </div>
 
 **What the number is.** Asset risk is a *risk severity*: higher means more risk, the opposite direction to the Protocol Safety Score and unrelated to the wallet scale. Every rating states its time horizon (for example 30 days, or point in time). Bands are ordinal descriptions, not probabilities of loss; no probability is published until outcome validation supports it.
@@ -414,9 +455,11 @@ This version documents what the code computes. Where version 1.0 described signa
 
 ## 7. Asset risk ratings (demo model) {#asset-risk}
 
+This section describes the demo ratings. The rules that a published rating must meet are in [section 6](#asset-risk-ratings-bands-and-withholding-specification).
+
 Asset risk ratings for individual assets are being built on a **demo model with synthetic data**. Where they appear, on the asset research pages, every asset, figure and source behind them is invented, and none of them is a live or published rating.
 
-Each model, its version, readiness-gate state, intended use and known limitations is listed on the [model methodology hub](/methodology/models/), generated from the model cards and the model registry.
+Every model, with its version, the state of its [readiness review](#readiness-review), its intended use and its known limitations, is on the [models page](/methodology/models/).
 
 An asset risk rating is a **risk severity from 0 to 100** for one asset, as of a stated date, over a stated horizon (30 days in the demo data). **Higher means more risk.** That is the opposite direction to the Protocol Safety Score in [section 3](#protocol-safety-score-0100), where higher means safer, and it is a different subject and scale from the 300–850 wallet score. A severity is never compared with, or combined into, either of them.
 
@@ -428,7 +471,7 @@ Assets are ranked within one cohort. Fungible tokens are ranked by circulating c
 
 Every ranked asset has its own rank. Assets with equal capitalization are ordered by asset ID, ascending, so four assets of which two are equal are ranked 1, 2, 3, 4. The order between equal assets says nothing about size. An asset that cannot be ranked, for example because its circulating supply is missing, is listed without a rank and with the reason.
 
-Circulating capitalization is circulating supply × observed price × the FX rate to USD when the price is quoted in another currency. It is computed in exact decimal arithmetic, with no floating point: supply, price and rate are multiplied without rounding. The result is rounded **once**, at the end, using **half-even** rounding, to **6 decimal places** of USD. Ranks compare those published values. A missing FX rate leaves the asset unranked with the reason `missing-fx`; a rate of 1 is never assumed. A stablecoin is valued at its observed price, not at par, so a depeg moves its rank. The full rules, including the internal scale, are in the capitalization data contract (`docs/data-contracts/capitalization.md`, section “Internal representation and rounding”), which states the same mode and precision.
+Circulating capitalization is circulating supply × observed price × the FX rate to USD when the price is quoted in another currency. It is computed in exact decimal arithmetic, with no floating point: supply, price and rate are multiplied without rounding. The result is rounded **once**, at the end, using **half-even** rounding, to **6 decimal places** of USD. Ranks compare those published values. A missing FX rate leaves the asset unranked with the reason `missing-fx`; a rate of 1 is never assumed. A stablecoin is valued at its observed price, not at par, so a depeg moves its rank. The arithmetic is set out in [section 7.7](#cap-arithmetic), and the prices and supplies that are used in [how capitalization is ranked](/methodology/capitalization/).
 
 ### 7.2 Peer groups {#peer-groups}
 

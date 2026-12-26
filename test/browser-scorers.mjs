@@ -401,7 +401,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const sent = [];
   let answer = null; // null: the AI service fails
   const box = { window: { DEFI_PROTOCOL_CLASSES: data.protocol_classes, DEFI_CLASS_LABELS: data.class_labels, DEFI_HOLDING_GROUPS: data.holding_groups, DEFI_KNOWN_TOKENS: data.known_tokens },
-    fetch: async (url, init) => { sent.push(JSON.parse(init.body)); return answer ? { ok: true, status: 200, json: async () => answer } : { ok: false, status: 502 }; }, console: { warn() {} } };
+    fetch: async (url, init) => { sent.push(JSON.parse(init.body)); return answer && answer !== 502 ? { ok: true, status: 200, json: async () => answer } : { ok: false, status: 502, json: async () => ({ success: false, error: "The AI answer could not be read. Try again." }) }; }, console: { warn() {} } };
   vm.runInNewContext(read("assets/js/profiler.js"), box);
   const P = box.window.DefiProfiler;
   const target = { id: "balanced", ...data.profiles.find((p) => p.id === "balanced") };
@@ -475,7 +475,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const ai = await run([pos(cUSDC, 100)]);
   check("profiler: the AI service is sent the alignment score under its own name, out of 100, and no wallet score",
     ai.source === "ai" && sent.length === 1 && sent[0].alignmentScore === ai.score && !("deFiScore" in sent[0]) && sent[0].recentActivity.includes("Alignment score: " + ai.score + "/100"), sent);
-  const stand = [{ success: true, profile: { riskProfile: "Moderate", summary: "Please retry.", recommendations: ["a"], _raw: "hello" } }, { success: true, profile: { summary: "No list.", recommendations: [] } }, { success: true }];
+  const stand = [502, { success: true, profile: { summary: "No list.", recommendations: [] } }, { success: true }];
   const fallbacks = [];
   for (const a of stand) { answer = a; fallbacks.push(await run([pos(cUSDC, 100)])); }
   check("profiler: an unreadable or incomplete AI answer is replaced as a whole by the rule-based text",
@@ -501,7 +501,9 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   // S21: the scan found defi-onchain.js#preliminaryScore (one unregistered
   // scale map, one composite); it was removed on the owner's decision of
   // 2026-12-18, so both counts are 0.
-  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 2, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
+  // 8 -> 6: the protocol badge and the exposure scanner name their bands Green,
+  // Yellow and Red.
+  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 2, severity_conflict_files: 6, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
   const grew = Object.keys(PINNED).filter((k) => open[k] > PINNED[k]);
   check("no open count grew past its pinned value (lower the pin when one falls)", grew.length === 0, { open, PINNED });
   const fell = Object.keys(PINNED).filter((k) => open[k] < PINNED[k]);

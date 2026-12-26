@@ -147,6 +147,10 @@ export const USER_SCOPED = [
   ["step_up_consumptions", "DELETE FROM step_up_consumptions WHERE grant_id IN (SELECT id FROM step_up_grants WHERE principal_id = ?)"],
   ["step_up_grants", "DELETE FROM step_up_grants WHERE principal_id = ?"],
   ["subscriptions", "DELETE FROM subscriptions WHERE user_id = ?"],
+  // The address given to an advisor, only when it is the one the account signs
+  // in with: users.email and other addresses are typed, and prove nothing.
+  // Before the identities, which say which address that is.
+  ["chatbot_leads", "DELETE FROM chatbot_leads WHERE email IN (SELECT LOWER(subject) FROM account_identities WHERE user_id = ? AND provider = 'email')"],
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],

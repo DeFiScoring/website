@@ -236,10 +236,13 @@ const failed = results.filter((r) => !r.ok).length;
   const sec = meth.slice(meth.indexOf("### 7.1 Ranking and ties"), meth.indexOf("### 7.2"));
   check("methodology §7.1 states the library's rounding mode and output precision",
     ROUNDING === "half-even" && /\*\*half-even\*\*/.test(sec) && sec.includes(`**${OUTPUT_SCALE} decimal places**`), sec.slice(0, 200));
-  // Named, not linked: public pages do not link the source repository (claims.mjs).
-  check("methodology §7.1 names the capitalization data contract's rounding section, and that section exists",
-    sec.includes("docs/data-contracts/capitalization.md") && sec.includes("Internal representation and rounding")
+  // A reader cannot open a file of the repository: the page links its own
+  // section on the arithmetic, and that section must state the same rule.
+  const cap = meth.slice(meth.indexOf("{#cap-arithmetic}"), meth.indexOf("### 7.8"));
+  check("methodology §7.1 links the arithmetic section, which states the library's mode and precision, and the contract still has its section",
+    sec.includes("](#cap-arithmetic)") && cap.includes(ROUNDING) && cap.includes(`${OUTPUT_SCALE} decimal places`)
       && contract.includes("### Internal representation and rounding"));
+  check("methodology names no file of the repository", !/`(?:docs|test|worker|scripts)\/[^`]*`/.test(meth), meth.match(/`(?:docs|test|worker|scripts)\/[^`]*`/)?.[0]);
   check("the contract states the same mode and precision as the library",
     contract.includes(`**half-even**`) && contract.includes(`**${OUTPUT_SCALE} decimal places**`));
   check("methodology §7.1 says missing FX is never 1 and stablecoins are priced, not at par",

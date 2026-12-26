@@ -333,12 +333,15 @@ async function search(browser, base, vp) {
     await ctx.close();
   }
   {
-    const ctx = await browser.newContext({ viewport: vp, javaScriptEnabled: false });
+    const ctx = await browser.newContext({ viewport: vp, javaScriptEnabled: false }), outside = [];
+    await ctx.route("**/*", (r) => (new URL(r.request().url()).origin === base ? r.continue() : r.abort())); // as in H.newPage: nothing outside this server
     const page = await ctx.newPage();
+    page.on("response", (r) => { if (new URL(r.url()).origin !== base) outside.push(r.url()); });
     await page.goto(base + "/pricing/");
     await page.fill("#ss-q", "Aurelia"); await page.press("#ss-q", "Enter");
     await page.waitForURL(/\/research\//);
     ok(`${vp.name}: without JavaScript the field opens the index with the text as its filter`, (await page.url()) === `${base}/research/?q=Aurelia`, page.url());
+    ok(`${vp.name}: without JavaScript nothing outside this server answered`, outside.length === 0, outside);
     await ctx.close();
   }
 }

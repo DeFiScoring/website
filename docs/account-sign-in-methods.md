@@ -22,6 +22,21 @@ The account page offers removal of email or Google only while another method
 is linked, and says when a recent sign-in is needed. It does not offer
 recovery, which is not built.
 
+The page names the account by the address it signs in with. `GET
+/api/auth/identities` returns that address to its owner as `email_address`
+(`null` without an email method), because `users.email` is a contact address
+and may be another one. Without it the page shows the shortened wallet.
+
+## Linking a wallet, and when a 401 ends the session
+
+`401` alone does not mean that the session has ended. The pages
+(`assets/js/auth.js`) take it as ended only for the answer `requireSession()`
+gives without one: `unauthorized`, with any reason but
+`session_hmac_key_unset`. `POST /api/wallets/link` also answers `401` for a
+signature that does not verify, such as `signature_address_mismatch` or
+`unknown_or_expired_nonce`. The person then stays signed in, reads that the
+wallet was not linked, and can sign again.
+
 ## Removing email or Google
 
 `DELETE /api/auth/identities/{provider}`, where `provider` is `email` or
@@ -72,6 +87,9 @@ account. The list does not rely on `ON DELETE CASCADE`:
 - quotas, watched wallets, API key usage and API keys;
 - portfolio positions, import runs and sources, then portfolios;
 - staff notes about the account (removed by cascade on D1 today as well);
+- the email address given to an advisor for product updates, when it is the
+  address the account signs in with. Another address is not known to belong to
+  the account, so it stays until its owner asks;
 - the subscription, sign-in identities, sessions and linked wallets;
 - per proven wallet: health scores, watchlists, community votes and, when
   `INTEL_SALT` is set, intel events;
@@ -81,6 +99,26 @@ Each statement is independent. A failed table is reported in `errors` and the
 rest still run. `test/account-matrix.mjs` runs the helper with foreign keys
 off in all 11 method combinations. It also fails when a new table with a
 `user_id`, or a foreign-key descendant of one, is missing from the list.
+
+### On the account page
+
+"Delete my data" opens a dialog (`account/index.html`) that lists what is
+deleted and what stays. Change that list together with `eraseAccount`. The
+request goes out once, after a tick box and a second button. The page says
+"deleted" only for a `200`:
+
+| Answer | What the page does |
+|---|---|
+| `200` | says the account was deleted and shows the sign-in card |
+| `207` with `errors.account_risk` | the account and session are still there: the dialog stays and says so |
+| any other `207` | signed out; says only part was deleted and gives the address for the rest |
+| `401` | shows the ended session |
+| `409`, `503` | the dialog stays with the `message` of the answer |
+| anything else, or no answer | asks for the session again and says what is known from it |
+
+"Download my data" gives the account export when signed in, and the export by
+address (`?address=`) to anyone. When a part could not be read, the page says
+that the file is incomplete.
 
 ## Not built: recovery and collisions (design note)
 
@@ -105,6 +143,8 @@ decisions before the UI mentions them.
 
 ## History
 
+- 2026-12-26: download and deletion on the account page; `email_address` in
+  the answer of `GET /api/auth/identities`.
 - Version 2 (2026-12-23, S02): the unlink and sign out everywhere routes, and
   their controls on the account page.
 - Version 1 (2026-12-15, S09): unlink of email and Google, sign out

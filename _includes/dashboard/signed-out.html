@@ -1,0 +1,44 @@
+{%- comment -%}
+  What a dashboard page shows before it has a wallet to describe. The page puts
+  it in the block that its own script shows and hides; assets/js/session-gate.js
+  shows the one part that is true now:
+    checking     the session check has not answered yet
+    signed-out   nobody is signed in
+    none-linked  signed in, but no wallet is linked
+    unreadable   the check itself failed, which is not "signed out"
+  Parameters: `title` and `text` say what the page will show; `note` replaces the
+  line about the signature; `lookup=true` adds the way to the public score of any
+  address; `sample=true` adds a score marked as a sample.
+{%- endcomment -%}
+<div class="defi-gate" data-gate>
+  <div data-gate-when="checking">
+    <p class="defi-sr-only" role="status">Checking your sign-in…</p>
+    <div class="defi-gate__skeleton" aria-hidden="true"><span></span><span></span><span></span></div>
+  </div>
+  <div data-gate-when="signed-out none-linked" hidden>
+    {%- if include.sample %}
+    <figure class="defi-gate__sample">
+      <div class="defi-cred__gauge" data-gate-sample></div>
+      <figcaption><strong>Sample.</strong> Not the score of a real wallet.</figcaption>
+    </figure>
+    {%- endif %}
+    <h2 class="defi-gate__title">{{ include.title }}</h2>
+    <p>{{ include.text }}</p>
+    <div data-gate-when="signed-out" hidden>
+      <p><a class="defi-btn defi-btn--primary defi-gate__action" data-gate-signin href="/account/?next={{ page.url }}">Sign in</a></p>
+      <p class="defi-gate__note">{{ include.note | default: "Signing in with a wallet is one signed message. It is not a transaction and costs no gas." }}</p>
+    </div>
+    <div data-gate-when="none-linked" hidden>
+      <p><button type="button" class="defi-btn defi-btn--primary defi-gate__action" data-link-wallet>Link a wallet</button></p>
+      <p class="defi-gate__note">You are signed in, but no wallet is linked to your account yet. Linking is one signed message. It is not a transaction and costs no gas.</p>
+    </div>
+    {%- if include.lookup %}
+    <p class="defi-gate__note"><a href="/dashboard/score/#score-lookup-address">Check the score of any address</a> without signing in.</p>
+    {%- endif %}
+  </div>
+  <div data-gate-when="unreadable" role="alert" hidden>
+    <h2 class="defi-gate__title">Your sign-in could not be checked</h2>
+    <p>We could not find out whether you are signed in. You were not signed out, and nothing was changed.</p>
+    <p><button type="button" class="defi-btn defi-btn--primary defi-gate__action" data-gate-retry>Try again</button></p>
+  </div>
+</div>

@@ -75,6 +75,7 @@
     var model = (data && data.model) || "";
     var wrap = el("score-factors");
     if (!wrap) return;
+    var scored = !data || (data.scored !== false && data.score != null); // without a score no pillar has a value
     // Every row keeps the four data-factor-* attributes score-breakdown.js
     // delegates on, plus data-factor-real and data-factor-failed so the modal
     // can tell an observed pillar, one the wallet has no activity in and one
@@ -83,14 +84,15 @@
     wrap.innerHTML = factors.map(function (f) {
       var src = B.sourceFor(f.real, f.value != null, f.failed);
       var tier = B.pillarTier(f.value);
-      var improve = window.DefiScoreBreakdown
+      var improve = scored && window.DefiScoreBreakdown
         ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.failed)
         : "";
       var fill = f.value == null ? 0 : Math.max(0, Math.min(100, Number(f.value) || 0));
       return '<div class="defi-factor' + (src.key === "observed" ? "" : " is-" + src.key) + '"' +
         ' role="button" tabindex="0"' +
         ' data-factor-name="'   + esc(f.name) + '"' +
-        ' data-factor-value="'  + (f.value == null ? "" : esc(f.value)) + '"' +
+        ' data-factor-value="'  + (f.value == null || !scored ? "" : esc(f.value)) + '"' +
+        ' data-factor-scored="' + scored + '"' +
         ' data-factor-weight="' + esc(f.weight) + '"' +
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
@@ -104,22 +106,16 @@
                 src.glyph + '</span> ' + esc(f.name) +
             '</span>' +
             '<span class="defi-factor__num">' +
-              '<b style="color:' + tier.color + '">' + (f.value == null ? "—" : esc(f.value)) + '</b>' +
-              '<span class="defi-factor__of"> / 100</span>' +
+              (scored ? '<b style="color:' + tier.color + '">' + (f.value == null ? "—" : esc(f.value)) + '</b>' +
+              '<span class="defi-factor__of"> / 100</span>' : '<span class="defi-factor__of">' + esc(B.UNKNOWN.label) + '</span>') +
               '<span class="defi-factor__weight">' + esc(f.weight) + '% weight</span>' +
             '</span>' +
           '</div>' +
-          '<div class="defi-factor__bar"><div class="defi-factor__fill" style="width:' + fill + '%"></div></div>' +
-          C.foundHtml("defi-factor__detail", src, f.detail) +
-          (improve ? '<div class="defi-factor__improve"><span>Next</span> ' + esc(improve) + '</div>' : "") +
+          (scored ? '<div class="defi-factor__bar"><div class="defi-factor__fill" style="width:' + fill + '%"></div></div>' : "") +
+          C.foundHtml("defi-factor__detail", src, f.detail, scored) +
+          (improve ? '<div class="defi-factor__improve"><span>What moves it</span> ' + esc(improve) + '</div>' : "") +
         '</div>';
     }).join("");
-
-    wrap.querySelectorAll("[data-factor-name]").forEach(function (row) {
-      row.addEventListener("keydown", function (ev) {
-        if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); row.click(); }
-      });
-    });
   }
 
   /* ---------------- the ledger ---------------- */
@@ -343,6 +339,7 @@
         head.textContent = data.reason === "session_ended" ? "Session ended — sign in again to see your score."
           : data.reason === "access_denied" ? "Score access denied."
           : data.reason === "score_paused" ? "Current scores are paused — a price feed has stopped."
+          : data.reason === "rate_limited" ? C.unscoredHeadline(data)
           : data.unavailable ? "Score unavailable — our sources did not answer. This is not a zero."
           : C.unscoredHeadline(data);
       } else {
@@ -426,6 +423,7 @@
       var meta = drawGauge(scored ? data.score : null);
       drawCoverage(data.factors, data.coverage, scored);
       drawFactors(data.factors, data);
+      C.drawIncomplete(data);
       var ledgerShown = drawLedger(data);
       drawSummary(data, meta);
       drawShare(wallet, data, scored);
@@ -433,16 +431,14 @@
       // mapWalletScore pre-joins its notes with " • ", and one of them is a
       // prose flattening of the adjustments — which is exactly what the ledger
       // above renders, with the arithmetic and the clamp. Drop that clause here
-      // rather than telling the same story twice, worse the second time. Every
-      // other note (estimated pillars, unscored explanation) still shows.
-      var notes = String(data.notice || "").split(" • ")
-        .filter(function (n) { return ledgerShown ? !/^Adjustments:/.test(n) : true; });
-      setNotice("score-notice", notes.join(" • "));
+      // rather than telling the same story twice, worse the second time. What
+      // could not be read, or why there is no score, is said beside the number.
+      setNotice("score-notice", C.notesOf(data, ledgerShown).join(" • "));
       loadExplanation(wallet, data);
       drawTrend(wallet);
     } catch (e) {
       console.error(e);
-      setNotice("score-notice", "Unable to compute score: " + e.message);
+      setNotice("score-notice", "Your score could not be shown. Press Refresh to try again.");
     }
   }
 
@@ -473,7 +469,7 @@
       host.textContent = "";
       var tag = document.createElement("span");
       tag.textContent = "AI-generated summary";
-      tag.style.cssText = "display:inline-block;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--defi-accent-2,#a855f7);margin-bottom:4px";
+      tag.style.cssText = "display:inline-block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--defi-accent-2,#a855f7);margin-bottom:4px";
       var body = document.createElement("div");
       body.textContent = j.explanation;
       host.appendChild(tag);

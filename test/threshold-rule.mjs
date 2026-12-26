@@ -122,6 +122,10 @@ check("wallet alert: a score alert is called a drop or a rise only when it is li
 check("wallet alert: a kind without a word is an alert, its code is not shown", /^Wallet 0x2222…2222 · Alert Pause or delete it/.test(strip(row({ metric_label: "new_kind", comparator: null }))) && /· Alert /.test(strip(row({ metric_label: "constructor", comparator: null }))), row({ metric_label: "new_kind" }));
 check("wallet alert: id, wallet and level are escaped", !/<(img|script|b)\b/.test(row({ id: '"><img src=x>', subject_id: "<script>1</script>", trigger: "<b>1</b>" })) && /&lt;script&gt;/.test(row({ subject_id: "<script>1</script>" })), row({ id: '"><img src=x>' }));
 
+const where = [["email", "a…@example.test", "Email a…\u2060@example.test"], ["telegram", "…6789", "Telegram …6789"], ["webhook", "https://hooks.example.test/…", "Webhook hooks.example.test"], ["webhook", null, "Webhook"]];
+check("channels: without a label, the kind and the masked destination; a label comes first", where.every(([kind, destination_masked, name]) => R.channelName({ kind, label: null, destination_masked }) === name) &&
+  R.channelName({ kind: "email", label: "Work", destination_masked: "a…@example.test" }) === "Work", where.map(([kind, destination_masked]) => R.channelName({ kind, destination_masked })));
+
 // ── Replay, from the service's own answer ────────────────────────────────
 const past = (values) => rulesLib.dryRun({ subject_type: "asset", metric: "rating.value", comparator: "above", trigger: 60, clear: 55, dwell: null, notify_coverage_loss: true },
   values.map((v, i) => ({ at: Date.UTC(2026, 5, i + 1), state: v == null ? { state: "withheld", reasons: ["override_withholding"] } : { state: "rated", overall: { severity: v } } })));
@@ -146,7 +150,7 @@ check("replay: an unknown event shows no code, and the answer is escaped", /an e
 
 // ── Client rules ─────────────────────────────────────────────────────────
 check("no metric is hard-coded in the client (options come from the catalogue)", !/rating\.value|market_liquidity|"coverage"\s*:/.test(src), null);
-check("calls only /api/v1/alerts… with the session, no key", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/alerts")) && /credentials: "include"/.test(src) && !/x-api-key/i.test(src), null);
+check("calls only /api/v1/alerts…, and the watchlists to know whether they are there, with the session, no key", [...src.matchAll(/"(\/api\/[^"]*)"/g)].every((m) => m[1].startsWith("/api/v1/alerts") || m[1] === "/api/v1/watchlists/assets") && (src.match(/"\/api\/v1\/watchlists/g) || []).length === 1 && /api\("GET", "", null, "\/api\/v1\/watchlists\/assets"\)/.test(src) && /credentials: "include"/.test(src) && !/x-api-key/i.test(src), null);
 check("replay is labelled as past data, not a prediction", /Replay of past data, not a prediction/.test(src) && /Past values do not tell you what will happen next/.test(src), null);
 check("no claim of prediction or advice beyond the negations", !(src.replace(/not a prediction|not advice or forecasts|do not tell you what will happen next/g, "").match(/\b(predict|forecast|guarantee|recommend)/i)), null);
 check("fixture: portfolio has no live metric (the 'metric unavailable' state)", F.metrics.portfolio.length === 0, null);

@@ -20,11 +20,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 import {
   SCORE_MODEL_VERSION, BANDS, bandForScore, PILLAR_WEIGHTS, coverageOf,
 } from "../worker/lib/score.js";
+import { INTEL_RISK_PROFILES } from "../worker/handlers/intel-telemetry.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { BAND_META, UNKNOWN_BAND, MARK_PATHS, fractionOf } from "../worker/lib/bands.js";
+import { band as protocolBand } from "../worker/lib/protocol-score.js";
 import { builtSite, BUILT_SITE_TIME } from "./lib/built-site.mjs";
 import { publishedFiles } from "./lib/claims-lint.mjs";
 
@@ -69,6 +72,32 @@ check(
   new RegExp("`" + SCORE_MODEL_VERSION.replace(".", "\\.") + "`").test(methodology),
   { SCORE_MODEL_VERSION },
 );
+
+/* ---------- band ranges ---------- */
+
+// "What the numbers mean" repeats the band tables of §1.6 and §3.5, so all
+// three are held to the code that sets the bands.
+{
+  const between = (from, to) => { const i = methodology.indexOf(from); return i < 0 ? "" : methodology.slice(i, methodology.indexOf(to, i + 1)); };
+  const rangesIn = (text) => [...text.matchAll(/\*\*(\w+)\*\*(?: \|)? (\d+) – (\d+)/g)].map((m) => `${m[1]} ${m[2]}-${m[3]}`);
+  const summaryRow = (name) => between("## What the numbers mean", "\n---\n").split("\n").find((l) => l.startsWith(`| **${name}**`)) || "";
+  const wallet = BAND_META.map((b) => `${b.label} ${b.floor}-${b.ceil}`);
+  const protocol = [];
+  for (let n = 100, top = 100; n >= 0; n--) if (n === 0 || protocolBand(n - 1) !== protocolBand(n)) {
+    protocol.push(`${protocolBand(n).replace(/^./, (c) => c.toUpperCase())} ${n}-${top}`);
+    top = n - 1;
+  }
+  const same = (a, b) => a.length > 0 && a.join() === b.join();
+  check("methodology.md: the summary and §1.6 give every wallet band with the range of the code",
+    same(rangesIn(summaryRow("Wallet Score")), wallet) && same(rangesIn(between("### 1.6 Bands", "### 1.7")), wallet),
+    { wallet, summary: rangesIn(summaryRow("Wallet Score")), section: rangesIn(between("### 1.6 Bands", "### 1.7")) });
+  check("methodology.md: the summary and §3.5 give every protocol band with the range of the code",
+    same(rangesIn(summaryRow("Protocol Safety Score")), protocol) && same(rangesIn(between("### 3.5 Protocol bands", "### 3.6")), protocol),
+    { protocol, summary: rangesIn(summaryRow("Protocol Safety Score")), section: rangesIn(between("### 3.5 Protocol bands", "### 3.6")) });
+  const asset = summaryRow("Asset risk rating");
+  check("methodology.md: the summary says the asset scale is a demo, runs the other way and has no ranges yet",
+    /demo, not published/.test(asset) && /higher means more risk/.test(asset) && /not set yet/.test(asset) && rangesIn(asset).length === 0, asset);
+}
 
 /* ---------- scored chains ---------- */
 
@@ -381,7 +410,7 @@ check("an estimated pillar still contributes its neutral value",
  * failure. Pin the ordering instead.
  */
 const CONSUMERS = [
-  "landing.js", "dashboard.js", "dashboard-score.js", "dashboard-home.js",
+  "dashboard.js", "dashboard-score.js", "dashboard-home.js",
   "dashboard-watchlist.js", "defi-onchain.js", "health-score.js",
   // Reads DefiBands.pillarTier for the factor modal's badge.
   "score-breakdown.js",
@@ -391,12 +420,11 @@ const CONSUMERS = [
   "score-lookup.js",
 ];
 /* Match SCRIPT TAGS, not prose. This used to substring-search the whole file
- * for "/landing.js", so an HTML comment naming the file — "the TARGET
- * constant in assets/js/landing.js" — registered as a load site at the top of
- * the page and failed the ordering against a tag 17KB below it. The thing
+ * for "/<file>.js", so an HTML comment naming a file registered as a load
+ * site at the top of the page and failed the ordering against a tag 17KB below it. The thing
  * being asserted is tag order, so only src attributes count. */
 /* The srcs are Liquid, not plain paths:
- *   src="{{ '/assets/js/landing.js' | relative_url }}?v={{ site.time | … }}"
+ *   src="{{ '/assets/js/dashboard.js' | relative_url }}?v={{ site.time | … }}"
  * so anything that stops at the first quote inside the attribute matches
  * nothing at all and the whole check passes vacuously. Stay inside the tag
  * with [^>] and take the last path segment ending in .js. */
@@ -407,8 +435,7 @@ const scriptSrcs = (html) =>
 for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.html", "_includes/health-score.html"]) {
   const html = read(page);
   const tags = scriptSrcs(html);
-  // landing.js reads the bands only for the gauge; elsewhere it is the menu.
-  const used = CONSUMERS.filter((c) => tags.some((t) => t.file === c) && (c !== "landing.js" || html.includes("data-ds-gauge")));
+  const used = CONSUMERS.filter((c) => tags.some((t) => t.file === c));
   if (!used.length) continue;
   const vocab = tags.find((t) => t.file === "score-bands.js");
   check(`${page} loads score-bands.js`, !!vocab, { used });
@@ -453,11 +480,12 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
 /* ---------------------------------------------------------------------------
  * The landing page's sample wallet must be arithmetic, not art direction.
  *
- * index.html's hero publishes five pillar values and a coverage figure, and
- * assets/js/landing.js animates the gauge to a TARGET score. Before this,
- * TARGET was 782 with the comment "tuned for an excellent look" and no
- * pillars were shown — a number chosen because it looked good, on a page
- * whose headline promise is that we never invent one.
+ * index.html's hero publishes five pillar values, a coverage figure and a gauge
+ * with a score, a band word and an arc. The score was once 782, "tuned for an
+ * excellent look", with no pillars shown — a number chosen because it looked
+ * good, on a page whose headline promise is that we never invent one. A script
+ * also used to count it up from 300, so a phone showed "300 Poor" until the
+ * card was scrolled into view: the markup is now the only place it is written.
  *
  * So recompute the whole thing from the engine's own constants: the weighted
  * composite, the 300–850 mapping, the band, and coverageOf()'s weight sum.
@@ -499,15 +527,35 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
     for (const [key, weight] of Object.entries(PILLAR_WEIGHTS)) hs += weight * pillars[key].value;
     const expected = Math.max(300, Math.min(850, Math.round(300 + (hs / 100) * 550)));
 
-    const target = Number((read("assets/js/landing.js").match(/const TARGET = (\d+)/) || [])[1]);
-    check("landing.js TARGET is the score the hero's own pillars produce",
+    const target = Number((landing.match(/data-ds-gauge-value>([^<]*)</) || [])[1]);
+    check("the gauge shows the score the hero's own pillars produce",
       target === expected, { target, expected, hs: Number(hs.toFixed(2)) });
 
-    // The band word beside the gauge is rendered by landing.js from
-    // DefiBands, but the note copy states the band in prose too.
     const band = bandForScore(expected);
-    check(`the sample scores ${expected}, which is band "${band}"`,
-      BANDS.some((b) => b.key === band), band);
+    const word = (landing.match(/data-ds-gauge-grade>([^<]*)</) || [])[1];
+    check(`the sample scores ${expected}, and the word under it is that band's name and nothing else`,
+      BANDS.some((b) => b.key === band) && word === globalThis.DefiBands.forScore(expected).label, { band, word });
+
+    const arc = (landing.match(/<circle[^>]*data-ds-gauge-arc[^>]*>/) || [""])[0];
+    const [circle, rest] = ["dasharray", "dashoffset"].map((a) => Number((arc.match(new RegExp(`stroke-${a}="([\\d.]+)"`)) || [])[1]));
+    check("the gauge arc is drawn as far as the score",
+      Math.abs(rest - circle * (1 - (expected - 300) / 550)) < 0.01, { circle, rest });
+
+    // Only the arc moves, in CSS. No script may write another number or word there.
+    const scripts = [...landing.matchAll(/<script\b[^>]*\ssrc=[^>]*?\/([A-Za-z0-9_-]+\.js)/g)].map((m) => m[1]);
+    const writers = [...scripts.map((f) => read("assets/js/" + f)), ...[...landing.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])].filter((src) => /ds-gauge/i.test(src));
+    check("no script on the home page touches the gauge", scripts.includes("landing.js") && writers.length === 0, scripts);
+    const sweep = (read("assets/css/landing.css").match(/@keyframes ds-gauge-sweep \{ from \{ stroke-dashoffset: ([\d.]+); \} \}/) || [])[1];
+    check("the arc sweeps up from an empty circle, and not under reduced motion",
+      Number(sweep) === circle && /prefers-reduced-motion: reduce\) \{[^}]*\[data-ds-gauge-arc\] \{ animation: none !important; \}/.test(read("assets/css/landing.css")), sweep);
+
+    // The strip under the gauge is the band table itself.
+    const strip = [...landing.matchAll(/<span class="ds-gauge__band [^"]*">([^<]+)<br><em>(\d+)–(\d+)<\/em>/g)].map((m) => m.slice(1).join(" "));
+    const table = globalThis.DefiBands.BANDS.map((b, i, all) => `${b.label} ${Math.max(b.floor, 300)} ${i ? all[i - 1].floor - 1 : 850}`).reverse();
+    check("the band strip under the gauge matches the band table", strip.length === 4 && strip.join() === table.join(), { strip, table });
+
+    const figures = [...landing.matchAll(/ds-figure__value">([^<]*)<\/span>\s*<span class="ds-figure__label">([^<]*)</g)].map((m) => m.slice(1).join(" "));
+    check("the hero says that no sign-up is needed", figures.includes("0 Sign-ups needed"), figures);
 
     // coverageOf sums WEIGHTS, not pillars: four real pillars out of five is
     // 90% here, not 80%. The note says so in words, so pin the number.
@@ -539,6 +587,16 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
   const footerStatus = /-\s*name:\s*[^\n]*\bstatus\b/i.test(footerData);
   const apiNoStatus = /no separate status page/i.test(read("api.md"));
   check("footer and api.md agree on whether a status page exists", footerStatus !== apiNoStatus, { footerStatus, apiNoStatus });
+  // The Trust center says "Unknown" about everything until the Worker reports status.
+  const flagged = [...footerData.matchAll(/-\s*name:\s*(.+)\n\s*link:\s*(\S+)\n\s*flag:\s*(\S+)/g)].map((m) => m.slice(1).join(" "));
+  check("the footer links the Trust center only behind public_status",
+    flagged.join() === "Trust center /trust/ public_status" && (footerData.match(/\/trust\//g) || []).length === 1, flagged);
+  const siteStatus = (config.match(/^public_status:\s*(\S+)/m) || [])[1];
+  const workerStatus = [...read("wrangler.jsonc").matchAll(/^\s*"PUBLIC_STATUS_ENABLED"\s*:\s*"([^"]*)"/gm)].map((m) => String(m[1] === "true"));
+  check("the committed site and Worker values of the public status switch are the same",
+    (workerStatus.length ? workerStatus : ["false"]).every((v) => v === siteStatus), { siteStatus, workerStatus });
+  const titles = [...footerInc.matchAll(/<h(\d)[^>]*>([^<]+)</g)].map((m) => `h${m[1]} ${m[2]}`);
+  check("the footer has four link columns, each under a level 2 heading", titles.join() === "h2 Product,h2 Help,h2 For developers,h2 Legal", titles);
 }
 
 /* ---------- the same facts on the generated HTML (#79) ----------
@@ -602,6 +660,15 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
       const rendered = withFooter.filter((f) => !footerOf(f).includes(`Page rendered ${BUILT_SITE_TIME.slice(0, 10)} ${BUILT_SITE_TIME.slice(11, 16)} UTC`));
       check("generated: the build time appears only as the labelled render time", rendered.length === 0, rendered.slice(0, 5));
     }
+
+    // One header. It marks the page that is open, or the section above it.
+    const currentOf = (f) => { const h = site.read(f); const nav = h.slice(h.indexOf('<header class="ds-nav">'), h.indexOf("</header>")); return [...nav.matchAll(/<a href="([^"]+)" aria-current="(page|true)">/g)].map((m) => m[1] + (m[2] === "true" ? " above" : "")).join(); };
+    const marks = { "index.html": "", "pricing/index.html": "/pricing/", "account/index.html": "/account/", "account/privacy/index.html": "/account/ above",
+      "methodology/index.html": "/methodology/", "methodology/corrections/index.html": "/methodology/ above", "api/index.html": "", "badge/index.html": "" };
+    const wrongMark = Object.entries(marks).filter(([f, want]) => currentOf(f) !== want).map(([f]) => [f, currentOf(f)]);
+    check("generated: the public header marks the open section, and nothing elsewhere", wrongMark.length === 0, wrongMark);
+    const noHelp = withFooter.filter((f) => !["/account/", "/dashboard/report-issue/", "/pricing/", "/badge/"].every((l) => footerOf(f).includes(`<a href="${l}">`)));
+    check("generated: every footer links the account, the report form, pricing and the score badge", noHelp.length === 0, noHelp.slice(0, 5));
 
     // Landing page facts.
     const landingOut = site.read("index.html");
@@ -668,6 +735,16 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
   const header = live.split("\n").find((l) => /^\|\s*#\s*\|\s*Item/.test(l)) || "";
   check("#543 checklist asks for outcomes only: no value, hostname, key, secret or ID column",
     /Outcome/.test(header) && !/\b(?:value|hostname|host|key|secret|token|id|price id|client id)\b/i.test(header.replace(/Issue if it differs/i, "")), header);
+}
+
+/* ---------- the risk profiles that usage reports may name ----------
+ * The risk profiler sends the name of the selected profile. The Worker drops a
+ * name it does not know and keeps the rest of the report, so nothing fails when
+ * the two lists differ: the profile is only missing. */
+{
+  const offered = yaml.load(read("_data/risk_profiles.yml")).profiles.map((p) => p.name);
+  check("every risk profile the site offers is accepted in a usage report, and only Moderate is kept from older pages",
+    offered.length > 1 && JSON.stringify([...INTEL_RISK_PROFILES].sort()) === JSON.stringify([...offered, "Moderate"].sort()), { offered, INTEL_RISK_PROFILES });
 }
 
 const failed = results.filter((r) => !r.ok).length;

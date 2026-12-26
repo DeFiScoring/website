@@ -315,13 +315,14 @@ const NUM_RE = /\b\d{1,3}\b/;
 const SCANNER = fs.readFileSync(new URL("../assets/js/risk-scanner.js", import.meta.url), "utf8");
 /** What the scanner page shows for one /api/exposure answer: verdict kind and text, and the rows' text. */
 async function scanner(body) {
-  const els = {}, on = {};
-  const el = () => ({ className: "", innerHTML: "", textContent: "", hidden: true, kids: [], appendChild(k) { this.kids.push(k); }, addEventListener() {} });
-  const document = { readyState: "complete", head: el(), createElement: el, getElementById: (id) => (els[id] ??= el()), addEventListener: (t, f) => { on[t] = f; } };
-  const sandbox = { document, fetch: async () => ({ json: async () => body }), DEFI_RISK_WORKER_URL: "" };
+  const els = {};
+  let wallet;
+  const el = () => ({ className: "", innerHTML: "", textContent: "", hidden: true, kids: [], appendChild(k) { this.kids.push(k); }, addEventListener() {}, setAttribute() {}, focus() {} });
+  const document = { readyState: "complete", head: el(), createElement: el, getElementById: (id) => (els[id] ??= el()), addEventListener() {} };
+  const sandbox = { document, fetch: async () => ({ status: 200, json: async () => body }), DEFI_RISK_WORKER_URL: "", setInterval() {}, console, DefiWallet: { onPageWallet: (f) => { wallet = f; } } };
   sandbox.window = sandbox;
   vm.runInNewContext(SCANNER, sandbox);
-  on["defi:wallet-changed"]({ detail: { wallet: "0x" + "1".repeat(40) } });
+  wallet({ status: "wallet", wallet: "0x" + "1".repeat(40), signedIn: true });
   await new Promise((r) => setTimeout(r, 5));
   const text = (x) => x.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   return { kind: (els["defi-scanner-verdict"].className.match(/verdict--(\w+)/) || [])[1], text: text(els["defi-scanner-verdict"]), rows: els["defi-scanner-rows"]?.kids.map(text) || [] };
@@ -348,6 +349,8 @@ async function scanner(body) {
   const page = (rows) => scanner({ success: true, status: "observed", exposures: rows, summary: { chain_errors: null } });
   const safe = await page([row(80), row(70)]), mixed = await page([row(80), row(null)]), warn = await page([row(40), row(null)]), none = await page([]);
   check("every row scored 60 or above, every chain read · the safe verdict", safe.kind === "safe" && /^All 2 /.test(safe.text), safe);
+  const named = await page([row(80), row(50)]);
+  check("a scored row names its band by colour word, and says of what", /80 \/ 100 ?Green band$/.test(named.rows[0]) && /50 \/ 100 ?Yellow band/.test(named.rows[1]), named.rows);
   check("one scored, one not · no safe verdict; the unscored count is stated", mixed.kind === "info" && /1 of 2 could not be scored/.test(mixed.text) && /Too little data to score/.test(mixed.rows[1]), mixed);
   check("one below 60, one unscored · a warning that also states the unscored count", warn.kind === "warn" && /1 of 2 could not be scored/.test(warn.text), warn);
   check("every chain read, nothing found · the page says no interactions and names the chains", none.kind === "info" && /^No interactions .* Ethereum, Polygon and Arbitrum\./.test(none.text), none);

@@ -202,7 +202,7 @@ check("no actor wallet is returned", !JSON.stringify(body).includes("0xfixture")
   const evil = structuredClone(body); evil.timeline[0].reason = "<img src=x onerror=1>";
   check("all text is escaped", !renderIncidents(evil).includes("<img"));
   const LEAK = "fx-" + crypto.randomBytes(6).toString("hex");
-  check("401/403/5xx gates echo no server text", renderIncidents({ message: LEAK }, { httpStatus: 401 }).includes("Session ended") && renderIncidents({ message: LEAK }, { httpStatus: 403 }).includes("Not found")
+  check("401/403/5xx gates echo no server text", /<h2>Sign in required<.*or your session has ended.*href="\/account\/\?next=%2Fadmin%2F"/.test(renderIncidents({ message: LEAK }, { httpStatus: 401 })) && renderIncidents({ message: LEAK }, { httpStatus: 403 }).includes("Not found")
     && !renderIncidents({ message: LEAK }, { httpStatus: 500 }).includes(LEAK));
   const r = await handleAdminIncidentsRead(req("GET", cookies.auditor), { ...env, HEALTH_DB: new Proxy(db, { get: (t, k) => (k === "prepare" ? (sql) => (/FROM endpoint_transitions/.test(sql) ? { all: async () => { throw new Error(LEAK); } } : t.prepare(sql)) : t[k]) }) });
   const txt = await r.text();

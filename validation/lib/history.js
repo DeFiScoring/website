@@ -68,22 +68,28 @@ export function validationCell(report) {
 }
 
 /**
- * The wallet model's prose history (methodology.md §1.9, "Version history.")
- * as periods, without loss: each summary is the exact text for its version.
+ * The wallet model's history (methodology.md §1.9, "Version history.", one
+ * list item per version) as periods, without loss: each summary is the exact
+ * text for its version, and an item that is not a version makes it lossy.
  * Effective dates were never recorded, so they are null with a reason.
  */
 export function walletHistoryFromMethodology(methodologyText, currentVersion) {
-  const line = methodologyText.split("\n").find((l) => l.startsWith("**Version history.**"));
-  if (!line) return { ok: false, reason: "version_history_paragraph_missing" };
-  const body = line.slice("**Version history.**".length).trim();
-  const parts = [...body.matchAll(/`(\d{4}\.\d{2})` — ([\s\S]*?)(?=\s`\d{4}\.\d{2}` — |$)/g)];
+  const lines = methodologyText.split("\n");
+  const start = lines.findIndex((l) => l.startsWith("**Version history.**"));
+  if (start < 0) return { ok: false, reason: "version_history_missing" };
+  // The list is everything between the label and the next paragraph.
+  let end = start + 1;
+  while (end < lines.length && (!lines[end].trim() || /^(- |\s)/.test(lines[end]))) end++;
+  const body = lines.slice(start + 1, end).filter((l) => l.trim()).join("\n");
+  const parts = [...body.matchAll(/^- `(\d{4}\.\d{2})` — (.+)$/gm)];
+  if (!parts.length) return { ok: false, reason: "version_history_empty" };
   const periods = parts.map(([, version, summary]) => ({
     subject_type: "wallet", class: "wallet", version,
     status: version === currentVersion ? "active" : "retired",
     effective_from: null, effective_to: null, effective_date_status: "not_recorded",
     summary: summary.trim(),
   }));
-  const rebuilt = parts.map(([, v, s]) => `\`${v}\` — ${s.trim()}`).join(" ");
+  const rebuilt = parts.map(([, v, s]) => `- \`${v}\` — ${s.trim()}`).join("\n");
   return { ok: true, periods, lossless: rebuilt === body, body };
 }
 

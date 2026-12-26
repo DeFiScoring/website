@@ -392,9 +392,11 @@ async function scanRules(rawEnv, opts) {
 // What is stored as the rule's last reading. `at` is when the value was read, so
 // that the Alerts page does not show an old one as new: a reading that is kept
 // because nothing answered keeps its time, and one taken from a stored score has
-// the time of that score. Without an answer about approvals there is no time.
+// the time of that score.
 function datedReading(rule, state, { snapshot, held }) {
   if (!snapshot || held) return snapshot || null;
+  // No chain was read: the approvals in it are the ones of the last reading.
+  if (rule.kind === "approval_change" && state.approvals === null) return { ...snapshot, at: safeJson(rule.last_value)?.at };
   const from = { score_change: state.score, health_factor: state.health, liquidation_risk: state.health, approval_change: state.approvals }[rule.kind];
   return { ...snapshot, at: from && "readAt" in from ? from.readAt : Date.now() };
 }
@@ -926,7 +928,8 @@ async function fetchNewApprovals(env, wallet, shared, meter) {
     out.commits.push(() => writeApprovalCursor(env, chain.id, wallet, res.readTo, c));
     meter.hold(CURSOR_WRITE_D1);
   }
-  out.list.readAt = answered ? Date.now() : undefined;
+  // Nobody answered: null, never an empty list, which would read as "no approvals".
+  if (answered) out.list.readAt = Date.now(); else out.list = null;
   out.refused = shared.budget.refused;
   return out;
 }

@@ -336,11 +336,12 @@ async function loaded(browser, base, vp) {
 
   ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
-  ok(`${vp.name} wide tables scroll inside labelled, focusable regions`, await page.$$eval(".pf-scroll", (l) => l.length >= 7 && l.every((x) => x.getAttribute("role") === "region" && x.tabIndex === 0 && x.getAttribute("aria-label"))));
+  ok(`${vp.name} wide tables scroll inside labelled regions, Tab stops exactly while they scroll`, await page.$$eval(".pf-scroll", (l) => l.length >= 7 && l.every((x) => x.getAttribute("role") === "region" && (x.tabIndex === 0) === (x.scrollWidth > x.clientWidth || x.scrollHeight > x.clientHeight) && x.getAttribute("aria-label"))));
   ok(`${vp.name} one h1; h2 for each section`, (await page.$$("h1")).length === 1 && (await page.$$eval("#pf-body h2", (l) => l.map((h) => h.id))).join() === "pf-sum-h,pf-unc-h,pf-pos-h,pf-conc-h,pf-scn-h");
 
   // Keyboard: Tab reaches a route disclosure; Enter opens it and lists the routes.
-  await page.focus('[data-dimension="underlying"] .pf-scroll');
+  // The table is no Tab stop of its own while it fits, so the start is set by hand.
+  await page.$eval('[data-dimension="underlying"] .pf-scroll', (e) => { e.tabIndex = -1; e.focus(); });
   await page.keyboard.press("Tab");
   const f = await page.evaluate(() => document.activeElement.tagName + "|" + document.activeElement.textContent);
   await page.keyboard.press("Enter");

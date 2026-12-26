@@ -85,7 +85,8 @@ for (const [url, want] of [
   const { anchorsOf } = await import("./lib/published-url.mjs");
   const src = fs.readFileSync(path.join(root, "methodology.md"), "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").replace(/\{%-?\s*comment[\s\S]*?endcomment\s*-?%\}/g, "");
   const html = renderMarkdown(src);
-  const built = new Set([...html.matchAll(/<h[1-6][^>]*\bid="([^"]+)"/g)].map((m) => m[1]));
+  // Headings, and the one element of the page that carries an id of its own.
+  const built = new Set([...html.matchAll(/<(?:h[1-6]|div)\b[^>]*?\sid="([^"]+)"/g)].map((m) => m[1]));
   const mine = anchorsOf(src);
   const missing = [...built].filter((x) => !mine.has(x)), extra = [...mine].filter((x) => !built.has(x));
   check(`resolver heading ids equal the build's for methodology.md (${built.size} ids)`, built.size > 20 && missing.length === 0 && extra.length === 0, { missing, extra });

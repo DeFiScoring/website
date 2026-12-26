@@ -43,8 +43,8 @@ async function history(browser, base, vp) {
   ok(t("one table row per served record"), JSON.stringify(await page.evaluate(() => ["mh-models", "mh-trial", "mh-coverage", "mh-revisions"].map((id) => document.querySelectorAll(`#${id} tbody tr`).length))) ===
     JSON.stringify([A.model.data.model_history.length, A.model.data.versions_without_period.length, A.coverage_new.data.coverage_history.length, A.revisions.data.revisions.length]));
   ok(t("the rolled-back version is shown as such"), /Rolled back/.test(await page.innerText("#mh-models")));
-  ok(t("tables have a caption, row headers and a labelled scroll region reachable by keyboard"), await page.evaluate(() => [...document.querySelectorAll("#model-history table")].every((x) =>
-    x.caption && x.querySelector('tbody th[scope="row"]') && x.closest('[role="region"][tabindex="0"]'))));
+  ok(t("tables have a caption, row headers and a labelled scroll region, reachable by keyboard exactly while it scrolls"), await page.evaluate(() => [...document.querySelectorAll("#model-history table")].every((x) =>
+    x.caption && x.querySelector('tbody th[scope="row"]') && [x.closest('[role="region"]')].every((r) => r && (r.tabIndex === 0) === (r.scrollWidth > r.clientWidth || r.scrollHeight > r.clientHeight)))));
   ok(t("the page does not scroll sideways"), (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
   ok(t("phone tables have no empty sort bar"), (await H.emptySortBars(page)).length === 0);
   await shot(page, `history-${vp.name}`);

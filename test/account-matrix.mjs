@@ -186,7 +186,7 @@ for (const fkOn of [true, false]) {
     const h = harness(fkOn);
     const label = combo.join("+");
     const n = 10 + ci;                                   // this combo's wallet key
-    const subj = { email: `matrix${ci}@example.test`, google: `google-sub-${ci}` };
+    const subj = { email: `Matrix${ci}@example.test`, google: `google-sub-${ci}` };
     // A bystander account with its own data, which must survive.
     const bystander = await h.providerSignIn("email", `bystander${ci}@example.test`);
     const byId = await h.me(bystander);
@@ -209,6 +209,7 @@ for (const fkOn of [true, false]) {
       check(`${label}: each method signs in to the same account`, uid && ids.every((x) => x === uid), { uid, ids });
       const ident = (await h.call("GET", "/api/auth/identities", cookie)).json;
       check(`${label}: the account lists exactly its methods`, ["wallet", "email", "google"].every((k) => ident[k] === combo.includes(k)), ident);
+      check(`${label}: it is named by its sign-in email only when it has one`, ident.email_address === (combo.includes("email") ? subj.email : null), ident);
       if (results.slice(-3).every(Boolean)) built.linking.add(label);
     }
 
@@ -242,6 +243,12 @@ for (const fkOn of [true, false]) {
       if (ok) built.export.add(label);
     }
 
+    // Addresses given to an advisor: the one a code can sign in with, and one
+    // that was only typed into the account and may belong to somebody else.
+    const typed = `typed${ci}@example.test`, signInLead = subj.email.toLowerCase();
+    h.run("UPDATE users SET email = ? WHERE id = ?", typed, uid);
+    for (const e of [signInLead, typed]) h.run("INSERT INTO chatbot_leads (email, consented_at, last_seen_at) VALUES (?, 1, 1)", e);
+
     // Delete, then look everywhere.
     const del = await h.call("POST", "/api/account/delete", cookie);
     const left = {};
@@ -260,6 +267,9 @@ for (const fkOn of [true, false]) {
     }
     check(`${label} [FK ${fkOn ? "on" : "off"}]: the bystander account and its data are untouched`,
       (await h.me(bystander)) === byId && h.one("SELECT COUNT(*) AS n FROM watched_wallets WHERE user_id = ?", byId).n === 1 && h.one("SELECT COUNT(*) AS n FROM api_keys WHERE user_id = ?", byId).n === 1, null);
+    const leads = h.q("SELECT email FROM chatbot_leads ORDER BY email").map((r) => r.email);
+    check(`${label} [FK ${fkOn ? "on" : "off"}]: the address an advisor was given goes with the account only when the account signs in with it`,
+      JSON.stringify(leads) === JSON.stringify(combo.includes("email") ? [typed] : [signInLead, typed]), leads);
     check(`${label} [FK ${fkOn ? "on" : "off"}]: the old session no longer resolves`, (await h.me(cookie)) === null, null);
     if (fkOn) {
       const again = [];

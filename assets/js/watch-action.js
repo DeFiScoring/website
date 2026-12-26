@@ -38,7 +38,7 @@
     var r = await W.api("GET", "?visit=0");
     if (r.status === 401) { box.innerHTML = A.html(r, { feature: "Watching an asset" }); return; }
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {
-      box.innerHTML = '<p class="rs-sub" data-watch-state="unavailable">Asset watchlists are not available right now. Nothing was saved.</p>';
+      box.innerHTML = '<p class="rs-sub" data-watch-state="unavailable">Asset watchlists are not available ' + (r.status === 404 ? "yet" : "right now") + ". Nothing was saved.</p>";
       return;
     }
     var lists = r.body.lists;
@@ -67,12 +67,16 @@
       unsure = !(now.ok && now.body && Array.isArray(now.body.lists));
       if (l && l.items.some(function (x) { return x.asset_id === id; }) === want) r = { ok: true, status: 200 };
     }
-    if (r.ok || (want && r.status === 409)) {
+    if (r.ok || (want && r.status === 409 && r.body.error === "duplicate")) {
       msg.innerHTML = '<p class="rs-sub" role="status">' + esc(name) + (want ? " added to " : " removed from ") + esc(label) + ".</p>";
       return;
     }
     cb.checked = !want; // the server did not change: show what is true
-    msg.innerHTML = r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Watching an asset" })
+    var next = r.body && r.body.successor_id;
+    if (r.status === 409 && r.body.error === "asset_retired") {
+      msg.innerHTML = '<p class="aw-err" role="alert">' + esc(name) + " was not added to " + esc(label) + ": it is retired, so it cannot be added to a list." +
+        (next ? ' <a href="/research/asset/?id=' + encodeURIComponent(next) + '">Open the asset that replaced it</a>' : "") + "</p>";
+    } else msg.innerHTML = r.status === 401 || r.status === 402 || r.status === 429 ? A.html(r, { feature: "Watching an asset" })
       : '<p class="aw-err" role="alert">' + esc(name) + " was not " + (want ? "added to " : "removed from ") + esc(label) + (r.status === 404 ? ": the list or asset no longer exists." : ". Try again.") + "</p>";
     if (unsure) msg.innerHTML = '<p class="aw-err" role="alert">No answer arrived, so we cannot tell whether ' + esc(name) + " was " + (want ? "added to " : "removed from ") + esc(label) + ". Open this menu again to see.</p>";
     cb.focus();

@@ -217,6 +217,17 @@ async function filters(browser, base, vp) {
   ok(`${vp.name} no match: without a search it speaks of the filters only`, /No asset matches the filters in Fungible tokens, snapshot 2026-12-01\./.test(m) && !/Search covers/.test(m), m);
   m = await miss(`/research/?q=${encodeURIComponent("<img src=x>")}`);
   ok(`${vp.name} no match: a search is shown as text`, m.includes('No asset matches "<img src=x>"') && !(await page.$("#rs-results img")), m);
+  // A word the fixed lists do not have: they show their "all" choice, never a
+  // blank, and the message names the word. A class nobody has stays selected.
+  m = await miss("/research/?band=purple&status=%3Cb%3Erate&class=lp_token");
+  const lists = await page.$$eval("#rs-class, #rs-band, #rs-status", (l) => l.map((e) => e.selectedIndex < 0 ? "blank" : e.options[e.selectedIndex].value || e.options[e.selectedIndex].text));
+  ok(`${vp.name} no match: a mistyped band and status leave no blank list, a class nobody has stays chosen`, JSON.stringify(lists) === '["lp_token","All bands","All statuses"]', lists);
+  ok(`${vp.name} no match: the words that were not understood are named, as text, with the way to clear them`,
+    m.includes('There is no severity band "purple" and no rating status "<b>rate". No asset matches the filters in Fungible tokens') && /Clear filters/.test(m) && !(await page.$("#rs-results b")), m);
+  m = await miss(`/research/?band=${"x".repeat(300)}`);
+  ok(`${vp.name} no match: a very long word is cut, and nothing scrolls sideways`, m.includes(`"${"x".repeat(40)}…"`) && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), m.length);
+  m = await miss("/research/?band=severe&class=native");
+  ok(`${vp.name} no match: a band the list has is never called unknown`, !/There is no/.test(m) && await page.inputValue("#rs-band") === "severe", m);
   await miss("/research/?q=zzzz&chain=eip155:1");
   await page.click('#rs-results a:has-text("Clear filters")');
   await settled(page);
@@ -261,6 +272,8 @@ async function touch(browser, base, vp) {
     return [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3], [r.right - 3, r.top + 3]].some(([x, y]) => { const hit = document.elementFromPoint(x, y); return !(hit && (hit === e || e.contains(hit))); });
   }).map((e) => e.textContent.trim() || e.id));
   ok(`${vp.name}, touch screen: and it covers none of the row's other controls`, covered.length === 0, covered);
+  const views = await page.$eval(".vw-menu > summary", (e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; });
+  ok(`${vp.name}, touch screen: the Views button is a 44px target`, views.every((n) => n >= 44), views);
   await ctx.close();
 }
 

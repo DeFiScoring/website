@@ -29,7 +29,8 @@ const ME = {
 const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 // WCAG relative-luminance contrast of an element's text on its own solid
-// background, or on the nearest ancestor with one.
+// background, or on the nearest ancestor with one. On a gradient of solid
+// colours: the lowest contrast on any of them.
 function contrastOf(sel) {
   const el = document.querySelector(sel);
   if (!el) return null;
@@ -41,9 +42,9 @@ function contrastOf(sel) {
     const c = rgb(getComputedStyle(p).backgroundColor);
     if (c.length >= 3 && (c.length < 4 || c[3] > 0.95)) bg = c;
   }
-  bg = bg || [255, 255, 255];
-  const a = lum(rgb(getComputedStyle(el).color)), b = lum(bg);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const stops = (getComputedStyle(el).backgroundImage.match(/rgb\([^)]*\)/g) || []).map(rgb);
+  const a = lum(rgb(getComputedStyle(el).color));
+  return Math.min(...(stops.length ? stops : [bg || [255, 255, 255]]).map(lum).map((b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)));
 }
 
 (async () => {
@@ -57,7 +58,7 @@ function contrastOf(sel) {
       width, height,
       api: (u, r) => {
         if (r.request().resourceType() === "document") return r.continue(); // /api/ and /api/migration/ are pages
-        if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthenticated" });
+        if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthorized" });
         if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets });
         if (api) return api(u, r);
         return json(r, 404, { success: false, error: "stubbed" });
@@ -126,6 +127,72 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // The scanner: which wallet it reads and when, one Rescan button at a time,
+  // and a failure that is not taken for an empty wallet.
+  {
+    const TYPED = "0x" + "1".repeat(40);
+    let reply, asked = [];
+    const result = (more) => [200, { success: true, status: "observed", cached: true, timestamp: new Date(Date.now() - 190000).toISOString(), summary: { chain_errors: null }, exposures: [
+      { slug: "a", name: "First <b>protocol</b>", category: "lending", chain_id: 1, score: 55, band: "yellow", high_risk: true, status: "observed" },
+      { slug: "b", name: "Second", category: "dex", chain_id: 137, score: 90, band: "green", high_risk: false, status: "observed" }], ...more }];
+    const api = (u, r) => {
+      if (u.pathname !== "/api/exposure") return json(r, 404, { success: false, error: "stubbed" });
+      asked.push(JSON.parse(r.request().postData()).wallet);
+      return reply ? json(r, ...reply) : r.abort();
+    };
+    const look = (page) => page.evaluate(() => {
+      const seen = (e) => e && e.checkVisibility(), say = (id) => { const e = document.getElementById(id); return seen(e) ? e.innerText.replace(/\s+/g, " ").trim() : ""; };
+      return { wallet: say("defi-scanner-wallet"), verdict: say("defi-scanner-verdict"), notice: say("defi-scanner-notice"), when: say("defi-scanner-when"), rows: [...document.querySelectorAll("#defi-scanner-rows tr")].filter(seen).map((e) => e.innerText.replace(/\s+/g, " ").trim()),
+        rescans: [...document.querySelectorAll("button")].filter((e) => seen(e) && e.textContent.trim() === "Rescan").map((e) => e.id).join(), connect: say("defi-scanner-connect"), disconnect: say("defi-scanner-disconnect"), own: say("defi-scanner-own"), field: document.getElementById("defi-scanner-address-msg").textContent, focus: document.activeElement.id };
+    });
+    const until = async (page, right) => { let v; for (let i = 0; i < 40; i++) { v = await look(page); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
+
+    reply = result();
+    let { ctx, page, errors } = await open("/dashboard/scanner/", { me: ME.member, wallets: [{ wallet_address: WALLET, is_primary: 1 }], api });
+    let v = await until(page, (x) => x.when);
+    ok("scanner, signed in: the account's wallet is scanned on load, once", asked.join() === WALLET && v.wallet === "Wallet " + WALLET && v.when === "Last scanned 3 min ago." && v.verdict.startsWith("1 of 2 "), [asked, v]);
+    ok("scanner, signed in: one Rescan, in the bar, and nothing about connecting", v.rescans === "defi-scan-btn" && !v.connect && !v.disconnect, v);
+    ok("scanner: a flagged row says so in words, and a name is text", /^First <b>protocol<\/b> lending Ethereum 55 \/ 100 Yellow band Flagged: below 60$/.test(v.rows[0]) && !/Flagged/.test(v.rows[1]), v.rows);
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => /kept/.test(x.when));
+    ok("scanner: Rescan asks again, and says why the time did not change", asked.length === 2 && /^Last scanned 3 min ago\. A result is kept for 10 minutes, so a new scan can run after \d/.test(v.when), v.when);
+    reply = [502, { success: false, error: "Catalog unavailable" }];
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => x.notice);
+    ok("scanner: a scan that failed keeps the last result and says it is the last one", v.notice === "The scan did not finish because of a problem on our side. Press Rescan in a few minutes. The result below is from the scan before." && v.rows.length === 2 && v.when === "Last scanned 3 min ago.", v);
+    await page.fill("#defi-scanner-address", "0x12");
+    await page.keyboard.press("Enter");
+    v = await look(page);
+    ok("scanner: what is not an address is refused beside the field, and nothing is asked", /^That is not a wallet address\./.test(v.field) && v.focus === "defi-scanner-address" && asked.length === 3, v);
+    reply = null;
+    await page.fill("#defi-scanner-address", TYPED);
+    await page.keyboard.press("Enter");
+    v = await until(page, (x) => x.notice);
+    ok("scanner: no answer for another address: said in words, with nothing of the first wallet left", asked[3] === TYPED && v.wallet === "Wallet " + TYPED && v.notice === "No answer from DeFi Scoring. Check your connection, then press Rescan. There is no result to show." && !v.verdict && !v.when && !v.rows.length && v.focus === "defi-scanner", v);
+    reply = result();
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => x.when);
+    ok("scanner: the bar's Rescan reads the address on the page", asked[4] === TYPED && v.rows.length === 2 && v.rescans === "defi-scan-btn" && v.own === "Show my wallet", [asked, v]);
+    await page.click("#defi-scanner-own");
+    v = await until(page, (x) => x.wallet === "Wallet " + WALLET);
+    ok("scanner: back to the account's own wallet", asked[5] === WALLET && !v.own && v.focus === "defi-scanner", v);
+    ok("scanner, signed in: no page errors", errors.length === 0, errors);
+    await ctx.close();
+
+    asked = [];
+    ({ ctx, page, errors } = await open("/dashboard/scanner/", { api }));
+    v = await until(page, (x) => x.connect);
+    ok("scanner, signed out: connect or enter an address, and no empty box", v.connect === "Connect wallet" && /enter any address below/.test(v.wallet) && !v.verdict && !v.notice && !v.rescans && asked.length === 0 &&
+      await page.evaluate(() => ["defi-scanner-verdict", "defi-scanner-notice"].every((id) => getComputedStyle(document.getElementById(id)).display === "none")), v);
+    ok("scanner: its main button is the standard one", await page.evaluate(() => { const other = document.getElementById("defi-connect-btn"), mine = document.getElementById("defi-scanner-connect"); return ["backgroundImage", "borderTopLeftRadius", "color", "fontSize"].every((p) => getComputedStyle(other)[p] === getComputedStyle(mine)[p]) && mine.offsetHeight >= 44; }));
+    await page.fill("#defi-scanner-address", TYPED);
+    await page.click("#defi-scanner-form button");
+    v = await until(page, (x) => x.when);
+    ok("scanner, signed out: any address, with its own Rescan", asked.join() === TYPED && v.rescans === "defi-scanner-rescan", v);
+    ok("scanner, signed out: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+
   // #1032 admin console
   for (const width of [390, 1440]) {
     let { ctx, page } = await open("/admin/", { me: ME.admin, width });
@@ -144,7 +211,7 @@ function contrastOf(sel) {
   for (const [route, sel] of [["/dashboard/settings/", 'main a[href="/api/"]'], ["/dashboard/score/", 'main a[href="/api/"]'], ["/admin/nodes/", "main a"]]) {
     // Signed out: every API call answers 401, which is when /admin/nodes/
     // offers its "Sign in from the dashboard" link.
-    const { ctx, page } = await open(route, { api: (u, r) => json(r, 401, { success: false, error: "unauthenticated" }) });
+    const { ctx, page } = await open(route, { api: (u, r) => json(r, 401, { success: false, error: "unauthorized" }) });
     await page.waitForSelector(sel, { timeout: 5000 }).catch(() => {});
     const c = await page.evaluate(contrastOf, sel);
     ok(`#1033 ${route}: prose link contrast ≥ 4.5:1`, c !== null && c >= 4.5, c && c.toFixed(2));
@@ -161,6 +228,17 @@ function contrastOf(sel) {
     // Enter on anything else (the brand link on main) would navigate away.
     if (isSkip) { await page.keyboard.press("Enter"); await page.keyboard.press("Tab"); }
     ok(`#1034 ${route}: after the skip link, focus is inside <main>`, isSkip && await page.evaluate(() => !!document.activeElement.closest("main")));
+    await ctx.close();
+  }
+
+  // The browser's own controls are dark like the pages, except in print.
+  for (const route of ["/dashboard/alerts/", "/audits/", "/admin/"]) {
+    const { ctx, page } = await open(route, {});
+    const scheme = () => page.evaluate(() => { const s = getComputedStyle(document.documentElement); return [s.colorScheme, s.accentColor, getComputedStyle(document.body).backgroundColor]; });
+    const screen = await scheme();
+    await page.emulateMedia({ media: "print" });
+    const print = await scheme();
+    ok(`${route}: the browser draws its own controls dark on a screen and light in print`, screen[0] === "dark" && screen[1] === "rgb(0, 245, 255)" && screen[2] === "rgb(10, 10, 10)" && print[0] !== "dark", { screen, print });
     await ctx.close();
   }
 
@@ -226,7 +304,7 @@ function contrastOf(sel) {
     return { ctx, page };
   };
   {
-    const { ctx, page } = await alertsWith(401, "unauthenticated");
+    const { ctx, page } = await alertsWith(401, "unauthorized");
     ok("#1043 alerts 401: no 'No rules configured yet'", await page.locator("#rules-empty").isHidden());
     ok("#1043 alerts 401: no 'No delivery channels yet'", await page.locator("#channels-empty").isHidden());
     const t = await page.locator("#rules-error").innerText({ timeout: 3000 }).catch(() => "");
@@ -671,16 +749,21 @@ function contrastOf(sel) {
   // what happened and what to do next, never a code.
   {
     const W3 = "0x" + "3".repeat(40), linked = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: null, tags: [], is_primary: i === 0 }));
-    let answer; // [status, body], or null for no answer at all
+    let answer; // [status, body], null for no answer at all, or "nonce" for a session that is already gone
     const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, wallets: linked, api: (u, r) => {
+      if (u.pathname === "/api/auth/nonce" && answer === "nonce") return json(r, 401, { success: false, error: "unauthorized", reason: "session_not_found_or_expired" });
       if (u.pathname === "/api/auth/nonce") return json(r, 200, { success: true, nonce: "n12345678", address_checksum: W3 });
       if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
       return answer ? json(r, ...answer) : r.abort();
     } });
     const asked = [];
-    page.on("dialog", (d) => { asked.push(d.message()); d.accept(d.type() === "prompt" ? "Cold storage" : undefined); });
+    page.on("dialog", (d) => { asked.push(d.message()); d.accept(); });
     await page.clock.install();
     const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+    const rename = async () => {
+      await page.evaluate(() => { const c = document.querySelector("[data-edit-cancel]"); if (c) c.click(); document.querySelector("[data-rename]").click(); });
+      await page.evaluate(() => { document.querySelector("#defi-wallet-edit-label").value = "Cold storage"; document.querySelector("[data-edit] [type=submit]").click(); });
+    };
     const link = async (signs) => {
       await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
       await press("#defi-wallet-picker-add");
@@ -694,8 +777,8 @@ function contrastOf(sel) {
       ["unlink, no answer", () => press("[data-unlink]"), null, "No answer from DeFi Scoring, so we can't tell whether the wallet was unlinked. Check your connection and try again."],
       ["unlink", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 0 }], "Unlinked 0x2222\u20262222."],
       ["unlink, a wallet with alert rules", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 2 }], "Unlinked 0x2222\u20262222. 2 alert rules for it turned off."],
-      ["rename, a server error", () => press("[data-rename]"), no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
-      ["rename, unlinked in another tab", () => press("[data-rename]"), no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
+      ["rename, a server error", rename, no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
+      ["rename, unlinked in another tab", rename, no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
       ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
       ["sign out, no answer", () => press("#defi-wallet-picker-signout"), null, "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."],
       ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
@@ -708,6 +791,8 @@ function contrastOf(sel) {
       const got = await until(box, (v) => v === want);
       ok(`wallet menu: ${what}: says so in words`, got === want, got);
     }
+    ok("wallet menu: a label that was not saved stays in its field", await page.inputValue("#defi-wallet-edit-label") === "Cold storage");
+    ok("wallet menu: only unlinking asks in a dialog of the browser", asked.length === 6 && asked.every((q) => q.startsWith("Unlink ")), asked);
     ok("wallet menu: unlinking says first what happens to the alert rules", asked[0] === "Unlink 0x2222\u20262222? Alert rules for it are turned off. You can link it again later, but its rules stay off until you turn them on.", asked[0]);
     // How the buttons wrap depends on the width, and the menu hangs from one of them.
     if (!(await page.isVisible("#defi-wallet-picker-menu"))) await press("#defi-wallet-picker-toggle");
@@ -720,7 +805,8 @@ function contrastOf(sel) {
     await page.clock.runFor(5000);
     ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
     for (const [what, act, reply, want] of [
-      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes."],
+      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. You are still signed in. Try again and approve the request within 5 minutes."],
+      ["link, with no session left to ask from", () => link(true), "nonce", "The wallet was not linked because your session has ended. Sign in again first."],
       ["unlink, a session that has ended", () => press("[data-unlink]"), no(401, "unauthorized"), "The wallet was not unlinked because your session has ended. Sign in again first."],
     ]) {
       answer = reply;
@@ -732,10 +818,106 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // The bar and its menu, by keyboard: where the focus goes, and that a label is
+  // written in the menu itself.
+  {
+    const wallets = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: i ? null : "Main", tags: i ? ["ledger"] : [], is_primary: i === 0 }));
+    const sent = [];
+    const { ctx, page, errors } = await open("/dashboard/portfolio/", { me: { ...ME.member, user: { ...ME.member.user, primary_wallet: W1 } }, wallets, api: (u, r) => {
+      if (r.request().method() !== "PATCH") return json(r, 404, { success: false, error: "stubbed" });
+      sent.push([u.pathname, JSON.parse(r.request().postData())]);
+      Object.assign(wallets.find((w) => u.pathname.endsWith(w.wallet_address)), sent[sent.length - 1][1]);
+      return json(r, 200, { success: true });
+    } });
+    const at = () => page.evaluate(() => { const e = document.activeElement; return { on: e.id || e.getAttribute("aria-label") || e.dataset.pick || e.tagName, open: document.querySelector("#defi-wallet-picker-menu").checkVisibility(), expanded: document.querySelector("#defi-wallet-picker-toggle").getAttribute("aria-expanded") }; });
+    const button = "defi-wallet-picker-toggle", closed = (v) => v.on === button && !v.open && v.expanded === "false";
+    const said = await page.evaluate(() => { const t = document.querySelector("#defi-wallet-picker-toggle"); return t.textContent + "|" + t.getAttribute("aria-label") + "|" + [...document.querySelectorAll(".defi-topbar__buttons button")].filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()); });
+    ok("bar: the wallet in use is the button of the menu, and there is no other wallet button", said === "0x1111\u20261111|0x1111\u20261111, wallet menu|Refresh", said);
+    await page.focus("#" + button);
+    await page.keyboard.press("Enter");
+    let v = await at();
+    ok("wallet menu, by keyboard: opening it moves the focus to the wallet in use", v.on === W1 && v.open && v.expanded === "true", v);
+    await page.keyboard.press("Escape");
+    ok("wallet menu, by keyboard: Escape closes it and gives the focus back", closed(await at()), await at());
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    v = await at();
+    ok("wallet menu, by keyboard: the buttons of a wallet name the wallet", v.on === "Edit label of 0x2222\u20262222", v);
+    await page.keyboard.press("Enter");
+    v = await at();
+    ok("wallet menu, by keyboard: editing starts in the label field", v.on === "defi-wallet-edit-label" && v.open, v);
+    await page.keyboard.type("Vault");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("End");
+    await page.keyboard.type(", 2, 3, 4, 5, 6, 7, 8, 9");
+    await page.keyboard.press("Enter");
+    v = await at();
+    ok("wallet menu: a ninth tag, which would be dropped, is refused beside the field", v.on === "defi-wallet-edit-tags" && sent.length === 0 && await page.textContent("#defi-wallet-edit-error") === "Up to 8 tags are kept, and there are 9 here. Remove 1.", v);
+    await page.fill("#defi-wallet-edit-tags", "ledger, cold ");
+    await page.keyboard.press("Enter");
+    v = await until(at, (x) => /^Edit/.test(x.on));
+    ok("wallet menu: the label and tags are saved, shown, and the focus is back on their button", JSON.stringify(sent) === JSON.stringify([["/api/wallets/" + W2, { label: "Vault", tags: ["ledger", "cold"] }]]) &&
+      v.on === "Edit label of 0x2222\u20262222" && v.open && /Vault\s*Tags: ledger, cold/.test(await page.innerText("#defi-wallet-picker-list")), [sent, v]);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    v = await at();
+    ok("wallet menu, by keyboard: Escape leaves the form first", v.on === "Edit label of 0x2222\u20262222" && v.open, v);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    ok("wallet menu, by keyboard: choosing a wallet closes it and gives the focus back", closed(await at()) && await page.textContent("#" + button) === "0x2222\u20262222", await at());
+    await page.keyboard.press("Enter");
+    await page.focus("#defi-scan-btn");
+    v = await at();
+    ok("wallet menu: going to another control closes it and leaves the focus there", v.on === "defi-scan-btn" && !v.open, v);
+    await page.click("#" + button);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("defi:session-expired")));
+    v = await at();
+    ok("wallet menu: when the session ends it closes, and the focus is on Sign in again", v.on === "defi-connect-btn" && !v.open, v);
+    ok("wallet menu, by keyboard: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+  // The sidebar: the gas prices stay inside their pill, the open page is marked.
+  for (const [route, mark, label] of [["/dashboard/scanner/", "page", "Wallet Scanner"], ["/audits/", "true", "Audit Directory"]]) {
+    const { ctx, page } = await open(route, { api: (u, r) => u.pathname === "/api/gas"
+      ? json(r, 200, { success: true, timestamp: "2026-01-02T03:04:05.000Z", chains: [["ethereum", 123.4], ["arbitrum", 0.12], ["polygon", 1234.5]].map(([chain, gwei]) => ({ chain, gwei, real: true })) }) : json(r, 404, { success: false }) });
+    const v = await page.evaluate(() => { const pill = document.querySelector(".defi-sidebar__gas"), box = pill.getBoundingClientRect(), side = document.querySelector(".defi-sidebar").getBoundingClientRect();
+      return { text: pill.textContent, past: [...pill.children].map((e) => e.getBoundingClientRect()).filter((r) => r.right > box.right || r.left < box.left || r.bottom > box.bottom).length, inside: box.right <= side.right, current: [...document.querySelectorAll(".defi-sidebar [aria-current]")].map((e) => e.getAttribute("aria-current") + " " + e.textContent.trim()) }; });
+    ok(`sidebar on ${route}: the gas prices and their unit are inside the pill`, /ETH123.*POL1235.*gwei/.test(v.text) && v.past === 0 && v.inside, v);
+    ok(`sidebar on ${route}: one item is marked as the open ${mark === "page" ? "page" : "section"}`, v.current.join() === mark + " " + label, v.current);
+    await ctx.close();
+  }
+  {
+    // Which pages have a Refresh and the currency, and the size of the controls.
+    const { ctx, page } = await open("/dashboard/", { me: ME.member, width: 390, height: 844, wallets: [{ wallet_address: W1, is_primary: 1 }] });
+    const got = {}, small = [];
+    for (const route of ["", "score/", "portfolio/", "risk-profiler/", "scanner/", "approvals/", "alerts/", "watchlist/", "settings/", "rwa-asset-score/"]) {
+      await page.goto(base + "/dashboard/" + route);
+      await page.waitForFunction(() => document.querySelector("#defi-wallet-picker").checkVisibility());
+      const v = await page.evaluate(() => { const seen = (e) => !!e && e.checkVisibility(), scan = document.querySelector("#defi-scan-btn");
+        return { has: (seen(scan) ? scan.textContent.trim() : "-") + (seen(document.querySelector("#defi-fiat-pref-select")) ? " +currency" : ""),
+          small: [...document.querySelectorAll(".defi-topbar :is(button, a, select)")].filter(seen).filter((e) => e.offsetHeight < 44 || e.offsetWidth < 44).map((e) => e.id || e.textContent) }; });
+      got[route] = v.has; small.push(...v.small);
+    }
+    const want = { "": "Refresh +currency", "score/": "Refresh", "portfolio/": "Refresh +currency", "risk-profiler/": "Refresh", "scanner/": "Rescan", "approvals/": "Scan", "alerts/": "-", "watchlist/": "-", "settings/": "-", "rwa-asset-score/": "-" };
+    ok("bar: Refresh and the currency are only on the pages that follow them", JSON.stringify(got) === JSON.stringify(want), got);
+    ok("bar on a phone: every control is at least 44px", small.length === 0, small);
+    await ctx.close();
+    const failed = await open("/dashboard/alerts/", { me: ME.member, api: (u, r) => json(r, 404, { success: false }) });
+    await failed.page.unroute("**/*").catch(() => {});
+    await failed.ctx.route("**/api/wallets", (r) => json(r, 500, { success: false }));
+    const nobody = { ...ME.member, user: { ...ME.member.user, primary_wallet: null } };
+    await failed.ctx.route("**/api/auth/me", (r) => json(r, 200, nobody));
+    await failed.page.goto(base + "/dashboard/alerts/");
+    await failed.page.waitForFunction(() => document.querySelector("#defi-wallet-picker").checkVisibility());
+    const said = await failed.page.evaluate(() => { document.querySelector("#defi-wallet-picker-toggle").click(); return [document.querySelector("#defi-wallet-picker-toggle").textContent, document.querySelector("#defi-wallet-picker-list").innerText, document.querySelector("#defi-connect-btn").checkVisibility()]; });
+    ok("bar: linked wallets that could not be read are not called missing", said[0] === "Wallets not read" && /could not be read/.test(said[1]) && said[2] === false, said);
+    await failed.ctx.close();
+  }
+
   // #1043 wallet bar: once a data call answers 401 while /api/auth/me still
   // says signed in (a session that ended mid-task), the bar stops presenting
   // the wallet and plan as live and one shared notice says so.
-  const all401 = (u, r) => json(r, 401, { success: false, error: "unauthenticated" });
+  const all401 = (u, r) => json(r, 401, { success: false, error: "unauthorized", reason: "session_not_found_or_expired" });
   const bar = (page) => page.evaluate(() => {
     const vis = (s) => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== "none" && e.getClientRects().length > 0; };
     const link = document.querySelector("#defi-session-ended-signin");
@@ -771,10 +953,31 @@ function contrastOf(sel) {
     await page.waitForTimeout(600);
     const b = await bar(page);
     ok("#1043 bar control: a 503 leaves the session shown as live", !b.notice && b.tier && b.status !== "Session ended", b);
-    // A rejected sign-in code under /api/auth/ is not an ended session either.
-    await page.evaluate(() => fetch("/api/auth/email/verify", { method: "POST" }).catch(() => {}));
-    await page.waitForTimeout(300);
-    ok("#1043 bar control: a 401 from /api/auth/email/verify is ignored", !(await bar(page)).notice);
+    await ctx.close();
+  }
+  {
+    // A 401 for another reason than the session, by its code: the bar stays live.
+    let body = null;
+    const { ctx, page } = await open("/dashboard/watchlist/", { me: ME.member, width: 390, height: 844, api: (u, r) => (body ? json(r, 401, body) : json(r, 404, { success: false, error: "stubbed" })) });
+    const ask = (path) => page.evaluate((p) => fetch(p, { method: "POST" }).then((r) => r.json()).then((j) => [j, window.DefiAuth.isSessionExpired()]), path);
+    for (const [path, error, reason] of [
+      ["/api/auth/email/verify", "invalid_or_expired_code"],
+      ...["signature_address_mismatch", "malformed_signature", "message_expired", "unknown_or_expired_nonce", "domain_mismatch"].map((e) => ["/api/wallets/link", e]),
+      ["/api/quota", "unauthorized", "session_hmac_key_unset"],
+    ]) {
+      body = { success: false, error, ...(reason ? { reason } : {}) };
+      const [got, ended] = await ask(path);
+      const b = await bar(page);
+      ok(`#1043 bar control: 401 ${reason || error} from ${path} is not an ended session, and the page still reads the answer`, !ended && got.error === error && !b.notice && b.tier, [got, ended, b]);
+    }
+    // Each answer of requireSession() without a session ends it, before the page has read the answer.
+    for (const reason of ["no_session_cookie", "invalid_session_signature", "session_not_found_or_expired", "account_unavailable"]) {
+      body = null;
+      await page.evaluate(() => window.DefiAuth.refresh());
+      body = { success: false, error: "unauthorized", reason };
+      const [got, ended] = await ask("/api/wallets/link");
+      ok(`#1043 bar: 401 unauthorized, ${reason}, is an ended session`, ended && got.reason === reason && (await bar(page)).notice, [got, ended]);
+    }
     await ctx.close();
   }
   {
@@ -821,7 +1024,7 @@ function contrastOf(sel) {
     const CACHED = "cached-elsewhere";
     const answer = (status, except) => (u, r) => {
       if (except && except[u.pathname]) return json(r, except[u.pathname], { success: false });
-      if (status !== 200) return json(r, status, { success: false, error: "stubbed" });
+      if (status !== 200) return json(r, status, { success: false, error: status === 401 ? "unauthorized" : "stubbed" });
       if (u.pathname.startsWith("/api/votes/")) return json(r, 200, { success: true, total: 0, up: 0, down: 0, score: null, quorum: 25, verified: false });
       return EMPTY[u.pathname] ? json(r, 200, EMPTY[u.pathname]) : json(r, 404, { success: false });
     };
@@ -922,7 +1125,7 @@ function contrastOf(sel) {
       let status = 200;
       const LISTS = { ...EMPTY, "/api/alerts/channels": { success: true, channels: [{ id: "c1", kind: "email", destination: "a***@example.test", is_verified: 1 }, { id: "c2", kind: "telegram", destination: "4242424242", is_verified: 1 }] } };
       const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
-        if (status !== 200) return json(r, status, { success: false, error: "unauthenticated" });
+        if (status !== 200) return json(r, status, { success: false, error: "unauthorized" });
         if (u.pathname === "/api/auth/me") return json(r, 200, ME.member);
         if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
         return LISTS[u.pathname] ? json(r, 200, LISTS[u.pathname]) : json(r, 404, { success: false });
@@ -1140,15 +1343,80 @@ function contrastOf(sel) {
       const gap = async (id) => { for (let y = -1, i = 0; i < 30; i++) { const now = await page.evaluate(() => scrollY); if (now === y) break; y = now; await page.waitForTimeout(150); }
         return page.evaluate((h) => Math.round(document.getElementById(h).getBoundingClientRect().top - document.querySelector(".ds-nav").getBoundingClientRect().bottom), id); };
       const arrived = await gap("model-versioning");
-      await page.locator('main a[href="#protocol-safety-score-0100"]').first().click();
+      await page.locator('main a[href="#protocol-safety-score-0100"]:visible').first().click();
       const followed = await gap("protocol-safety-score-0100");
       ok(`methodology@${width}: a linked heading is just below the header`, [arrived, followed].every((g) => g >= 8 && g <= 40), { arrived, followed });
       await ctx.close();
     });
 
+    // The long documents: a list of sections that is always at hand. From
+    // 1100px it is a rail beside the text; below that a closed fold under the
+    // title, and a bar at the bottom edge that leads back to it.
+    const docState = () => {
+      const seen = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; };
+      const bar = document.querySelector(".doc-back__bar"), r = bar.getBoundingClientRect(), rail = document.querySelector(".doc-toc__box");
+      const text = [...document.querySelectorAll(".legal-page > p")].filter((p) => p.textContent.length > 300);
+      return { rail: seen(".doc-toc__box") && rail.getBoundingClientRect().top >= 60 && rail.getBoundingClientRect().bottom <= innerHeight, railSeen: seen(".doc-toc__box"),
+        fold: seen(".doc-toc__fold > summary"), open: document.querySelector(".doc-toc__fold").open, bar: seen(".doc-back__bar") && r.top < innerHeight, end: Math.round(innerHeight - r.bottom), solid: getComputedStyle(bar).backgroundColor, wide: r.width >= innerWidth - 1,
+        marked: [...document.querySelectorAll(".doc-toc a[aria-current]")].filter((a) => a.getClientRects().length || !document.querySelector(".doc-toc__fold").open).map((a) => a.textContent), here: document.querySelector("[data-doc-here]").textContent,
+        line: Math.max(...text.map((p) => p.textContent.length / (p.clientHeight / parseFloat(getComputedStyle(p).lineHeight)))), focus: document.activeElement === document.body, sideways: document.documentElement.scrollWidth - innerWidth };
+    };
+    for (const [route, width, height] of [["/methodology/", 1440, 900], ["/api/", 1100, 800], ["/api/", 390, 844], ["/methodology/", 820, 1000], ["/api/migration/", 320, 640]]) jobs.push(async () => {
+      const { ctx, page } = await open(route, { width, height });
+      const at = `${route}@${width}`, rail = width >= 1100;
+      const goTo = async (y) => { await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), y); await page.waitForTimeout(150); return page.evaluate(docState); };
+      const top = await page.evaluate(docState);
+      ok(`${at}: ${rail ? "the rail stands beside the text" : "the list is a closed fold, and no bar covers the first screen"}`, top.railSeen === rail && top.fold === !rail && !top.open && !top.bar && top.sideways <= 0, top);
+      ok(`${at}: a line of text has no more than about 80 characters`, top.line <= 84, top.line);
+      const second = await page.evaluate(() => { const h = document.querySelectorAll(".legal-page h2")[1]; return { y: h.getBoundingClientRect().top + scrollY - 88, text: h.textContent }; });
+      const mid = await goTo(second.y);
+      ok(`${at}: the section being read is marked, and the focus did not move`, mid.marked.length > 0 && mid.marked.every((t) => t === second.text) && mid.here === second.text && mid.focus, mid);
+      const far = await goTo(height * 3);
+      if (rail) ok(`${at}: the rail stays in view while the text moves`, far.rail && !far.bar, far);
+      else {
+        ok(`${at}: after a screen the bar is a solid strip at the bottom edge`, far.bar && far.end === 0 && far.wide && !/, 0(\.\d+)?\)$/.test(far.solid), far);
+        await page.locator("[data-doc-contents]").click();
+        await page.waitForFunction(() => { const y = scrollY; return y < innerHeight && y === (window.__y ?? -1) || ((window.__y = y), false); }, null, { polling: 200 });
+        const back = await page.evaluate(() => ({ open: document.querySelector(".doc-toc__fold").open, on: document.activeElement.textContent, top: document.activeElement.getBoundingClientRect().top }));
+        ok(`${at}: Contents opens the list and puts the focus on it, below the header`, back.open && back.on === "On this page" && back.top >= 69 && back.top < 200, back);
+        const small = await page.evaluate(() => [...document.querySelectorAll(".doc-toc__fold a, .doc-toc__fold summary, .doc-back a, .rs-crumbs a")].filter((e) => e.getBoundingClientRect().height < 24).length);
+        ok(`${at}: every link of the list is at least 24px high`, small === 0, small);
+      }
+      await page.emulateMedia({ media: "print" });
+      const printed = await page.evaluate(() => [".ds-nav", ".doc-toc", ".doc-back", ".rs-crumbs"].filter((s) => document.querySelector(s).getClientRects().length));
+      ok(`${at}: a print has the text without the list, the bar and the header`, printed.length === 0, printed);
+      await ctx.close();
+    });
+
+    // API samples: readable, whole on a phone, and copied as they stand.
+    for (const [width, height] of [[1440, 900], [390, 844]]) jobs.push(async () => {
+      const { ctx, page } = await open("/api/", { width, height });
+      await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { if (window.__deny) throw new Error("denied"); window.__copied.push(t); } } }); });
+      const m = await page.evaluate(() => { const pre = [...document.querySelectorAll(".legal-page pre")];
+        return { size: [...new Set(pre.map((e) => getComputedStyle(e.querySelector("code")).fontSize))].join(), cut: pre.filter((e) => e.scrollWidth > e.clientWidth + 1).length, all: pre.length,
+          bare: pre.filter((e) => { const h = e.closest(".highlighter-rouge").querySelector(".doc-code"), b = h?.querySelector("button"); return !b || h.textContent === "Copy" || b.getBoundingClientRect().height < 24 || !b.getAttribute("aria-label").startsWith("Copy "); }).length }; });
+      ok(`/api/@${width}: every sample is set in 13px, has a label and a Copy button${width === 390 ? ", and fits the screen" : ""}`, m.all > 100 && m.size === "13px" && m.bare === 0 && (width !== 390 || m.cut === 0), m);
+      const sample = () => page.evaluate(() => { const b = document.activeElement; return { word: b.textContent, said: document.querySelector(".doc-code__said").textContent, copied: window.__copied, code: b.closest(".highlighter-rouge").querySelector("pre").textContent, picked: String(getSelection()) }; });
+      const button = page.locator('[id="submitting-a-correction"] ~ .language-json .doc-code__copy').first();
+      await button.focus(); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.activeElement.textContent !== "Copy");
+      const done = await sample();
+      ok(`/api/@${width}: Copy takes the plain sample, says so and keeps the focus`, done.word === "Copied" && /^Copied/.test(done.said) && done.copied.length === 1 && done.copied[0] === done.code.trimEnd() && JSON.parse(done.copied[0]).data.recorded === true, done);
+      await page.evaluate(() => { window.__deny = true; }); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.activeElement.textContent === "Not copied");
+      const no = await sample();
+      ok(`/api/@${width}: without a clipboard it says that nothing was copied, and selects the sample`, /^Not copied/.test(no.said) && no.copied.length === 1 && no.picked.trim().startsWith("{"), no);
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      const { ctx, page } = await open("/api/migration/", { width: 390, height: 844 });
+      const narrow = await page.evaluate(() => [...document.querySelectorAll(".mh-prose td:nth-child(2)")].map((e) => e.clientWidth).filter((w) => w < 150));
+      const boxes = await page.evaluate(() => [...document.querySelectorAll(".mh-prose")].map((e) => [e.scrollWidth > e.clientWidth, e.getBoundingClientRect().right <= innerWidth]));
+      ok("/api/migration/@390: the wide tables scroll in their own box, with columns wide enough to read", boxes.length === 2 && boxes.flat().every(Boolean) && narrow.length === 0, { boxes, narrow });
+      await ctx.close();
+    });
+
     // Reading pages: a table or code block that is too wide is reached with Tab
     // and scrolled with the arrow keys, and one that fits is no Tab stop.
-    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, true], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
+    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, false], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
       const { ctx, page } = await open(route, { width, height: 844 });
       const m = await page.evaluate(() => {
         const boxes = [...document.querySelectorAll(".legal-page .mh-scroll, .legal-page pre")].map((e) => ({ wide: e.scrollWidth > e.clientWidth + 1, stop: e.tabIndex === 0, name: e.getAttribute("aria-label"), role: e.getAttribute("role") }));
@@ -1166,6 +1434,113 @@ function contrastOf(sel) {
         const s = await page.evaluate(() => ({ left: document.activeElement.scrollLeft, ring: getComputedStyle(document.activeElement).outlineStyle }));
         ok(`${route}@${width}: the arrow keys scroll a wide box, which shows that it has the focus`, s.left > 0 && s.ring !== "none", s);
       }
+      await ctx.close();
+    });
+
+    // Public pages: the header is one row or a menu, never wrapped, and the
+    // menu can be used, left and closed with the keyboard and the pointer.
+    jobs.push(async () => {
+      const { ctx, page, errors } = await open("/pricing/", { width: 390, height: 844 });
+      const bar = [];
+      for (let width = 320; width <= 1440; width += width < 1000 ? 20 : 110) {
+        await page.setViewportSize({ width, height: 800 });
+        const m = await page.evaluate(() => {
+          const seen = [...document.querySelectorAll(".ds-nav a, .ds-nav button")].filter((e) => e.getClientRects().length);
+          return { h: document.querySelector(".ds-nav").offsetHeight, wide: document.documentElement.scrollWidth - innerWidth, out: seen.some((e) => { const r = e.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }) };
+        });
+        if (m.h > 80 || m.wide > 0 || m.out) bar.push([width, m]);
+      }
+      ok("public header: one row, inside the window, at every width from 320 to 1440", bar.length === 0, bar);
+
+      await page.setViewportSize({ width: 390, height: 844 });
+      const at = () => page.evaluate(() => ({ focus: (document.activeElement.textContent || "").trim() || document.activeElement.getAttribute("aria-label"), name: document.querySelector("[data-ds-menu-toggle]").getAttribute("aria-label"),
+        expanded: document.querySelector("[data-ds-menu-toggle]").getAttribute("aria-expanded"), shown: document.getElementById("ds-menu").getClientRects().length > 0 }));
+      const button = page.locator("[data-ds-menu-toggle]");
+      const opened = (s) => s.shown && s.expanded === "true" && s.name === "Close menu", shut = (s) => !s.shown && s.expanded === "false" && s.name === "Open menu";
+      await button.focus(); await page.keyboard.press("Enter");
+      let s = await at();
+      ok("public menu: opening it puts focus on the first link, and the button says Close menu", opened(s) && s.focus === "Features", s);
+      await page.keyboard.press("Escape"); s = await at();
+      ok("public menu: Escape closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
+      await page.keyboard.press("Enter");
+      for (let i = await page.locator("#ds-menu a").count(); i > 1; i--) await page.keyboard.press("Tab");
+      s = await at();
+      ok("public menu: Tab reaches the last link", opened(s) && s.focus === "Open dashboard", s);
+      await page.keyboard.press("Tab"); s = await at();
+      ok("public menu: Tab past the last link closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
+      await page.keyboard.press("Enter"); await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Shift+Tab"); s = await at();
+      ok("public menu: Shift+Tab out of it does the same", shut(s) && s.focus === "Open menu", s);
+      await button.click(); await page.mouse.click(195, 800); s = await at();
+      ok("public menu: a click outside closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
+      await button.click(); await page.setViewportSize({ width: 1280, height: 800 });
+      await page.waitForFunction(() => document.querySelector("[data-ds-menu-toggle]").getAttribute("aria-expanded") === "false", null, { timeout: 5000 }).catch(() => {}); s = await at();
+      ok("public menu: a wider window does not keep it open", s.shown && s.expanded === "false" && s.name === "Open menu", s);
+      for (const [width, height] of [[640, 360], [320, 256]]) {
+        await page.setViewportSize({ width, height });
+        await button.click(); await page.waitForFunction(() => document.getElementById("ds-menu").contains(document.activeElement), null, { timeout: 5000 }).catch(() => {}); await page.locator("#ds-menu a").last().focus();
+        const last = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { text: document.activeElement.textContent, top: r.top, bottom: r.bottom, h: innerHeight }; });
+        ok(`public menu: the last link can be scrolled into view at ${width}x${height}`, last.text === "Open dashboard" && last.top >= 0 && last.bottom <= last.h, last);
+        await page.keyboard.press("Escape");
+      }
+      ok("public menu: no script error", errors.length === 0, errors);
+      await ctx.close();
+    });
+
+    // The sample score is the same number and word from the first paint on.
+    for (const [name, opts] of [["phone", { viewport: { width: 390, height: 844 } }], ["desktop", { viewport: { width: 1440, height: 900 } }], ["reduced motion", { viewport: { width: 390, height: 844 }, reducedMotion: "reduce" }], ["no script", { viewport: { width: 390, height: 844 }, javaScriptEnabled: false }]]) jobs.push(async () => {
+      const ctx = await browser.newContext(opts), page = await ctx.newPage();
+      await page.route((u) => u.origin !== base, (r) => r.abort());
+      await page.goto(base + "/", { waitUntil: "domcontentloaded" });
+      const read = async () => (await page.locator(".ds-gauge__center").innerText()).replace(/\s+/g, " ");
+      const seen = [await read()];
+      await page.waitForTimeout(500); seen.push(await read());
+      await page.locator(".ds-gauge__value").scrollIntoViewIfNeeded(); seen.push(await read());
+      await page.waitForTimeout(700); seen.push(await read());
+      ok(`home sample score, ${name}: 712 and Good at every moment`, seen.every((x) => /score 712 Good$/i.test(x)), seen);
+      if (name === "no script") ok("public header without scripts: the links are shown, the button is not", (await page.locator("#ds-menu a:visible").count()) >= 6 && !(await page.locator("[data-ds-menu-toggle]").isVisible()));
+      await ctx.close();
+    });
+
+    for (const [route, width] of [["/pricing/", 320], ["/pricing/", 390], ["/pricing/", 960], ["/dashboard/report-issue/", 390], ["/dashboard/report-issue/", 1100], ["/audits/", 600]]) jobs.push(async () => {
+      const { ctx, page } = await open(route, { width, height: 844 });
+      const m = await page.evaluate(() => {
+        const foot = document.querySelector(".df-footer"), links = [...foot.querySelectorAll("a")];
+        const lines = (e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].map((r) => Math.round(r.top))).size; };
+        return { heads: [...foot.querySelectorAll("h1,h2,h3,h4")].map((h) => h.tagName + parseFloat(getComputedStyle(h).fontSize)).join(), low: Math.min(...links.filter((a) => innerWidth <= 720 || !a.closest(".df-footer__disclaimer")).map((a) => a.getBoundingClientRect().height)),
+          broken: [...foot.querySelectorAll(".df-footer__col a")].filter((a) => lines(a) > 1).map((a) => a.textContent), wide: foot.scrollWidth - foot.clientWidth, page: document.documentElement.scrollWidth - innerWidth };
+      });
+      ok(`footer ${route}@${width}: titles are h2 of 12px, links are ${width <= 720 ? 44 : 24}px high, nothing is cut`,
+        m.heads === "H212,H212,H212,H212" && m.low >= (width <= 720 ? 44 : 24) && m.broken.length === 0 && m.wide <= 0 && m.page <= 0, m);
+      await ctx.close();
+    });
+
+    for (const width of [1440, 390]) jobs.push(async () => {
+      const { ctx, page, errors } = await open("/badge/", { width, height: 844 });
+      const field = page.locator("#badge-addr");
+      const st = () => page.evaluate(() => ({ error: document.getElementById("badge-error").textContent, invalid: document.getElementById("badge-addr").getAttribute("aria-invalid"),
+        off: [...document.querySelectorAll("[data-copy]")].map((b) => b.disabled), hints: [...document.querySelectorAll("[data-badge-wait]")].filter((p) => p.getClientRects().length).length, md: document.getElementById("snip-md").textContent }));
+      let s = await st();
+      ok(`badge@${width}: the steps are there from the start, disabled, with a hint`, s.off.length === 4 && s.off.every(Boolean) && s.hints === 2 && !s.error && !s.invalid && /0x…\.svg/.test(s.md), s);
+      await field.pressSequentially("0x12"); s = await st();
+      ok(`badge@${width}: an address that is still being typed is no error`, !s.error && !s.invalid, s);
+      await field.press("Tab"); s = await st();
+      const short = s;
+      await field.fill("name.eth"); s = await st();
+      ok(`badge@${width}: a short address and a name are refused in words`, [short, s].every((x) => /0x followed by 40 characters\. ENS names are not supported\./.test(x.error) && x.invalid === "true" && x.off.every(Boolean)), [short, s]);
+      const good = "0x" + "11".repeat(20);
+      await field.fill(good); s = await st();
+      ok(`badge@${width}: a full address enables the snippets`, !s.error && !s.invalid && s.hints === 0 && !s.off.some(Boolean) && s.md.includes(`/badge/${good}.svg`), s);
+      const over = await page.evaluate(() => [...document.querySelectorAll(".snippet-row")].filter((row) => { const a = row.querySelector("button").getBoundingClientRect(), b = row.querySelector(".snippet").getBoundingClientRect(); return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }).length);
+      const code = await page.evaluate(() => document.querySelector(".snippet").getBoundingClientRect().width / document.querySelector(".snippet-row").getBoundingClientRect().width);
+      ok(`badge@${width}: no Copy button covers its code, and a phone gives the code the full width`, over === 0 && (width > 640 || code > 0.99), { over, code });
+      await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } }));
+      await page.getByRole("button", { name: "Copy HTML", exact: true }).click(); await page.waitForFunction(() => [...document.querySelectorAll(".badge-said")].some((p) => p.textContent), null, { timeout: 5000 }).catch(() => {});
+      const said = await page.evaluate(() => ({ text: document.querySelector(".badge-said").textContent, picked: String(getSelection()), code: document.getElementById("snip-html").textContent }));
+      ok(`badge@${width}: a copy that fails says so and selects the text`, /^Could not copy\./.test(said.text) && said.picked.trim() === said.code, said);
+      await page.evaluate(() => { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
+      await page.getByRole("button", { name: "Copy Share link", exact: true }).click(); await page.waitForFunction(() => [...document.querySelectorAll(".badge-said")].some((p) => p.textContent), null, { timeout: 5000 }).catch(() => {});
+      ok(`badge@${width}: a copy that works says so`, (await page.evaluate(() => window.__copied)) === (await page.textContent("#snip-share")) && (await page.locator(".badge-said:visible").last().textContent()) === "Share link copied.");
+      ok(`badge@${width}: no script error`, errors.length === 0, errors);
       await ctx.close();
     });
 

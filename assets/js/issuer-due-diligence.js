@@ -174,7 +174,7 @@
       </div>
 
       <div class="defi-card">
-        <div style="font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+        <div style="font-size:12px;color:var(--defi-text-dim);line-height:1.5">
           Due-diligence scoring rewards regulated issuers and penalizes red flags (−35 each) and historical defaults
           (−55 each). The 12-month trend is reconstructed from public quarterly disclosures, on-chain TVL movement,
           and registry updates. Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ Elevated Risk · &lt;550 High Risk.

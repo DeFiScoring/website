@@ -177,7 +177,7 @@
       const rc = riskColor(lvl);
       return `
         <div style="padding:12px 10px;border-radius:12px;background:${rc.bg};color:${rc.fg};text-align:center">
-          <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.85">${esc(j)}</div>
+          <div style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;opacity:.85">${esc(j)}</div>
           <div style="font-size:16px;font-weight:700;margin-top:4px">${esc(lvl)}</div>
         </div>`;
     }).join("");
@@ -194,7 +194,7 @@
 
     const factsRow = (label, value) => `
       <div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,.1)">
-        <span style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);flex:0 0 38%">${esc(label)}</span>
+        <span style="font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);flex:0 0 38%">${esc(label)}</span>
         <span style="font-size:13px;text-align:right;flex:1">${esc(value)}</span>
       </div>`;
 
@@ -203,7 +203,7 @@
       : `<span class="defi-chip" style="background:rgba(252,100,100,.12);color:#fc6464;border-color:rgba(252,100,100,.3)">Issuer not in registry</span>`;
 
     const sourcesHtml = result.sources.length
-      ? `<div style="margin-top:12px;font-size:11px;color:var(--defi-text-dim);line-height:1.6">
+      ? `<div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">
            <strong style="color:var(--defi-text)">Sources:</strong> ${result.sources.map(esc).join(" · ")}
          </div>`
       : "";
@@ -221,7 +221,7 @@
           <div style="display:inline-block;margin-top:14px;padding:6px 14px;border-radius:999px;font-size:13px;font-weight:600;background:${c}22;color:${c}">${result.tier}</div>
           <div style="margin-top:14px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap">${matchBadge}</div>
           <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim)">Issuer: <strong style="color:var(--defi-text)">${esc(issuerDisplay)}</strong></div>
-          <div style="margin-top:10px;font-size:11px;color:var(--defi-text-dim);line-height:1.5" data-legal-disclaimer>
+          <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.5" data-legal-disclaimer>
             A research score summarising the public filings and registers listed below, as of the review date shown above.
             It is not a compliance determination and not legal advice.
           </div>
@@ -232,7 +232,7 @@
           <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:14px">
             ${riskCells}
           </div>
-          <div style="margin-top:14px;font-size:11px;color:var(--defi-text-dim);line-height:1.6">
+          <div style="margin-top:14px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">
             Aggregate risk per region across KYC/AML, MiCA/SEC posture, and transfer restrictions.
           </div>
         </div>
@@ -271,7 +271,7 @@
           ${factsRow("Transfer restrictions", result.transferRestrictions)}
         </div>
         ${sourcesHtml}
-        <div style="margin-top:12px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+        <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);line-height:1.5">
           Compliance assessments are based on public filings, regulatory registers, and issuer disclosures as of the latest review.
           Not legal advice. Full methodology in /methodology/.
         </div>

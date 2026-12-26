@@ -13,7 +13,7 @@
 .pr-eyebrow {
   display: inline-block;
   font-family: var(--ds-font-mono);
-  font-size: 11px;
+  font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--ds-cyan);
@@ -114,6 +114,7 @@
 }
 @media (max-width: 980px)  { .pr-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px)  { .pr-grid { grid-template-columns: 1fr; } }
+.pr-grid__note { grid-column: 1 / -1; margin: 0; text-align: center; color: var(--ds-text-dim); }
 
 .pr-tier {
   position: relative;
@@ -143,7 +144,7 @@
   transform: translateX(-50%);
   background: linear-gradient(135deg, var(--ds-cyan), var(--ds-purple));
   color: #0a0a0a;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -210,7 +211,7 @@
   border-radius: 50%;
   background: var(--tok-accent-soft);
   color: var(--ds-cyan);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
   display: grid;
   place-items: center;
@@ -225,7 +226,7 @@
   content: "◷";
   background: rgba(250, 204, 21, 0.14);
   color: var(--ds-gold, #facc15);
-  font-size: 11px;
+  font-size: 12px;
 }
 .pr-soon {
   display: inline-block;
@@ -235,7 +236,7 @@
   border: 1px solid rgba(250, 204, 21, 0.35);
   background: rgba(250, 204, 21, 0.1);
   color: var(--ds-gold, #facc15);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -352,7 +353,7 @@
 }
 .pr-two__pick { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; }
 .pr-two__pick label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ds-text-dim); }
-.pr-two__pick select { min-height: 44px; font: inherit; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--ds-radius); padding: 0 8px; }
+.pr-two__pick select { min-height: 44px; font: inherit; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--tok-border-control); border-radius: var(--ds-radius); padding: 0 8px; }
 .pr-two__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
 .pr-two__table th, .pr-two__table td { padding: 8px 4px; border-bottom: 1px solid var(--ds-border); overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: top; }
 .pr-two__table thead th { text-align: center; color: var(--ds-text-dim); }
@@ -418,10 +419,10 @@
 
 /* ---------- Toast: what a button or a return from Stripe led to -----------*/
 
-/* Below the sticky header (69px at most), so neither covers the other. */
+/* Below the sticky header (73px at most), so neither covers the other. */
 .pr-toasts {
   position: fixed;
-  top: 84px; left: 16px; right: 16px;
+  top: 88px; left: 16px; right: 16px;
   z-index: 9999;
   pointer-events: none;
 }
@@ -540,7 +541,7 @@ td.is-soon-cell { color: var(--ds-gold, #facc15); font-weight: 700; }
   .pr-compare__table tbody tr td::before {
     content: attr(data-tier-label);
     flex: 0 0 auto; color: var(--ds-text-dim, #8b8b99);
-    font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+    font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
   }
   .pr-compare__table tbody tr:last-child td { border-bottom: none; }
 }

@@ -71,11 +71,11 @@ There were 96 matches in 52 entries:
 | `pending_decision` | 20: 17 product-name lines awaiting #545, 2 "Instant" tagline lines (#539), and "SLA by contract" (#223) |
 | `reword_proposed` | 9 |
 
-The `reword_proposed` entries (nine at proposal; eight remain):
+The `reword_proposed` entries (nine at proposal; six remain):
 - "Real-time TVL" on the dashboard;
 - "free score instantly" on pricing;
-- "Every protocol score linked to its … audits";
-- "detect every protocol you've interacted with";
+- ~~"Every protocol score linked to its … audits"~~: reworded 2026-12-26 (the page names the summaries it lists). The entry is removed;
+- ~~"detect every protocol you've interacted with"~~: reworded 2026-12-26. The entry is removed;
 - the "AI-powered" badge;
 - ~~the disclaimer's "AI-driven analysis"~~: reworded 2026-12-16 (scores are rule-based; AI-written text is labelled as commentary). The entry is removed;
 - three issuer compliance or grade phrases in the RWA scripts (#128).

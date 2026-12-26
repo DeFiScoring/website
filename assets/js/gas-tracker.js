@@ -11,7 +11,7 @@
   const POLL_MS = 20000;
   const STYLE_ID = "defi-gas-style";
   const CSS = `
-    .defi-gas{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:999px;background:var(--defi-card-bg,rgba(15,23,42,.4));font:600 11px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--defi-text-dim,#94a3b8);white-space:nowrap}
+    .defi-gas{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:999px;background:var(--defi-card-bg,rgba(15,23,42,.4));font:600 12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--defi-text-dim,#94a3b8);white-space:nowrap}
     .defi-gas__dot{width:6px;height:6px;border-radius:50%;background:#4ade80;box-shadow:0 0 6px rgba(74,222,128,.8);animation:defi-gas-pulse 2s ease-in-out infinite}
     @keyframes defi-gas-pulse{0%,100%{opacity:1}50%{opacity:.4}}
     .defi-gas__chain{display:inline-flex;align-items:center;gap:4px;color:var(--defi-text,#e6ebff)}

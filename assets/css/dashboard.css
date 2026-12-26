@@ -7,6 +7,11 @@
 --------------------------------------------------------------------------- */
 @import url("tokens.css");
 
+/* The browser draws its own controls (checkboxes, date pickers, scroll bars) dark
+   too. On screen only: the print layout is light. After the @import, which a
+   browser ignores behind any other rule. */
+@media screen { :root { color-scheme: dark; accent-color: var(--defi-accent); } }
+
 /* Colour, font-family and numeric tokens come from tokens.css (generated from
    docs/design/tokens.json, #533). The --ds-* and --defi-* colour and font names
    are aliases declared there; only layout values remain here. */
@@ -97,22 +102,18 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-sidebar__link:hover { background: var(--defi-card); color: var(--defi-text); }
 .defi-sidebar__link.is-active { background: var(--defi-card-hover); color: var(--defi-text); }
-.defi-icon { font-size: 11px; opacity: 0.85; }
 .defi-sidebar__footer { padding: 16px 20px; border-top: 1px solid var(--defi-border); color: var(--defi-text-dim); font-size: 12px; }
 .defi-chip {
   display: inline-block;
   background: var(--defi-card); color: var(--defi-text);
-  padding: 4px 10px; border-radius: 999px; font-size: 11px;
+  padding: 4px 10px; border-radius: 999px; font-size: 12px;
   border: 1px solid var(--defi-border);
   font-weight: 600; letter-spacing: 0.02em;
 }
-.defi-chip--danger, .defi-chip--risk-high { background: rgba(255,93,108,0.14);  color: var(--defi-danger);  border-color: rgba(255,93,108,0.45); }
-.defi-chip--warning, .defi-chip--risk-medium { background: rgba(250,204,21,0.14);  color: var(--defi-warning); border-color: rgba(250,204,21,0.45); }
-.defi-chip--ok, .defi-chip--risk-low { background: rgba(43,212,164,0.14);  color: var(--defi-ok);      border-color: rgba(43,212,164,0.45); }
 /* Risk levels are readings, not data status, so they take the severity colours (#533). */
-.defi-chip--risk-high { color: var(--tok-severity-severe); }
-.defi-chip--risk-medium { color: var(--tok-severity-elevated); }
-.defi-chip--risk-low { color: var(--tok-severity-low); }
+.defi-chip--risk-high { background: rgba(255,93,108,0.14);  color: var(--tok-severity-severe);  border-color: rgba(255,93,108,0.45); }
+.defi-chip--risk-medium { background: rgba(250,204,21,0.14);  color: var(--tok-severity-elevated); border-color: rgba(250,204,21,0.45); }
+.defi-chip--risk-low { background: rgba(43,212,164,0.14);  color: var(--tok-severity-low);      border-color: rgba(43,212,164,0.45); }
 .defi-chip--muted   { background: var(--defi-bg-2);       color: var(--defi-text-dim); border-color: var(--defi-border); }
 
 /* Market-intel consent banner — pinned above the dashboard footer. Sits in
@@ -156,31 +157,40 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-consent[hidden] { display: none; }
 
 /* Stat-card variant used by the market-intel admin dashboard. */
-.defi-card--stat .defi-card__label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--defi-text-dim); font-weight: 600; }
+.defi-card--stat .defi-card__label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--defi-text-dim); font-weight: 600; }
 .defi-card--stat .defi-card__big   { font-size: 32px; font-weight: 700; margin-top: 6px; color: var(--defi-text); }
 
-.defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
+/* The page and the site footer under it, beside the sidebar. */
+.defi-column { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
+.defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .defi-topbar {
   display: flex; align-items: center; justify-content: space-between;
   flex-wrap: wrap; gap: 12px;
-  padding: 22px 32px; border-bottom: 1px solid var(--defi-border);
+  padding: 16px 32px; border-bottom: 1px solid var(--defi-border);
   background: rgba(10, 10, 10, 0.6); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   position: sticky; top: 0; z-index: 10;
 }
 .defi-topbar__title h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.defi-topbar__title p { margin: 4px 0 0; color: var(--defi-text-dim); font-size: 13px; }
+.defi-subtitle { margin: 0 0 20px; max-width: 80ch; color: var(--defi-text-dim); font-size: 14px; line-height: 1.5; }
 /* With less room than this for the title, the account controls move under it.
    Squeezed beside them it became a column of words and the sticky bar covered
    most of a small laptop screen. */
 .defi-topbar__title { min-width: 0; flex: 1 1 270px; }
-.defi-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; line-height: 1; color: var(--defi-text-dim); }
+.defi-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; line-height: 1; color: var(--defi-text-dim); }
 .defi-breadcrumb__section { color: #00f5ff; }
 .defi-breadcrumb__sep { opacity: .5; }
 .defi-breadcrumb__page { color: var(--defi-text-dim); }
-@media (max-width: 700px) { .defi-breadcrumb { font-size: 10px; } }
 .defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
 .defi-topbar__buttons { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
+/* Until the session is known these keep their room and are not offered. */
+[data-session-unknown] { visibility: hidden; }
+.defi-topbar__buttons [hidden] { display: none; }
+.defi-topbar__buttons:not(:has(> :not([hidden]))) { display: none; } /* an empty row on a phone */
+.defi-topbar__buttons .defi-btn { min-height: 44px; }
+.defi-topbar__actions .defi-fiat-pref__select { width: auto; min-height: 44px; }
+/* Filled in by a script. */
+#defi-fiat-pref { min-width: 115px; min-height: 44px; }
 .defi-wallet-status {
   font-size: 12px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--defi-border); background: var(--defi-card);
@@ -224,7 +234,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-btn--ghost:hover { border-color: var(--defi-accent); color: var(--defi-accent); background: rgba(0, 245, 255, 0.06); }
 .defi-content { padding: 28px 32px; flex: 1; }
-.defi-footer { padding: 18px 32px; border-top: 1px solid var(--defi-border); color: var(--defi-text-dim); }
 
 .defi-grid { display: grid; gap: 18px; }
 .defi-grid--stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
@@ -245,49 +254,51 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-card__title { font-size: 12px; color: var(--defi-text-dim); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; }
 .defi-card__value { font-size: 28px; font-weight: 700; }
+/* A plan that does not include the figure: a link takes its place. */
+.defi-card__value[data-state="tier-limited"] { font-size: 16px; line-height: 1.4; padding: 5px 0; }
+.defi-card__value[data-state="tier-limited"] a { color: var(--defi-accent); text-decoration: underline; }
 .defi-card__delta { font-size: 12px; margin-top: 6px; }
-.defi-delta--up { color: var(--tok-direction-up); }
-.defi-delta--down { color: var(--tok-direction-down); }
 /* ---------- Score credential (/dashboard/score/) ---------- */
 .defi-cred__head {
   display: flex; align-items: flex-start; gap: 30px; flex-wrap: wrap;
   padding-bottom: 20px; margin-bottom: 20px;
   border-bottom: 1px solid var(--defi-border);
 }
-.defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; height: 255px; }
-/* The tick label at the top of the arc sits a hair above the drawing. */
-.defi-cred__gauge svg { overflow: visible; }
-/* No rotate() here, unlike the old full-circle gauge: this arc is positioned
-   in polar coordinates by dashboard-score.js, so the SVG stays upright and
-   the tick labels stay readable. */
+.defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; min-height: 201px; }
+/* The arc is placed, not rotated, so its labels stay upright. The words give
+   the height: enlarged text makes the gauge grow. */
+.defi-cred__gauge svg { position: absolute; left: 0; }
 .defi-cred__tick {
   font-family: var(--defi-font-mono); font-size: 9px; font-weight: 700;
   fill: var(--defi-text-muted); letter-spacing: .04em;
 }
 .defi-cred__readout {
-  position: absolute; left: 0; right: 0; top: 96px; text-align: center; pointer-events: none;
+  position: relative; padding-top: 107px; text-align: center; pointer-events: none;
 }
 .defi-cred__score {
   font-family: var(--defi-font-mono); font-size: 54px; font-weight: 700;
   line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums;
 }
 .defi-cred__scale {
-  margin-top: 8px; font-family: var(--defi-font-mono); font-size: 10px;
+  margin-top: 8px; font-family: var(--defi-font-mono); font-size: 12px;
   font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
   color: var(--defi-text-muted);
 }
 .defi-cred__summary { flex: 1; min-width: 280px; display: flex; flex-direction: column; gap: 12px; }
 .defi-cred__band {
   align-self: flex-start; padding: 5px 13px; border-radius: 999px;
-  font-family: var(--defi-font-mono); font-size: 11px; font-weight: 700;
+  font-family: var(--defi-font-mono); font-size: 12px; font-weight: 700;
   letter-spacing: .12em; text-transform: uppercase;
 }
 .defi-cred__headline { font-size: 20px; font-weight: 700; line-height: 1.35; text-wrap: pretty; }
+.defi-cred__miss { display: grid; gap: 8px; justify-items: start; font-size: 13px; }
+.defi-cred__miss:empty { margin-top: -12px; }
+.defi-cred__miss .defi-btn { min-height: 44px; }
 .defi-cred__stamp {
-  font-family: var(--defi-font-mono); font-size: 11px; color: var(--defi-text-muted);
+  font-family: var(--defi-font-mono); font-size: 12px; color: var(--defi-text-muted);
 }
 .defi-cred__actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
-.defi-cred__share-note { font-size: 11px; color: var(--defi-text-muted); line-height: 1.45; }
+.defi-cred__share-note { font-size: 12px; color: var(--defi-text-muted); line-height: 1.45; }
 
 /* Coverage as a weighted meter: each pillar occupies its own weight, so the
    picture answers "which part of my score is a guess", which a percentage
@@ -298,7 +309,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   line-height: 1; font-variant-numeric: tabular-nums;
 }
 .defi-cov__cap {
-  font-family: var(--defi-font-mono); font-size: 10px; font-weight: 700;
+  font-family: var(--defi-font-mono); font-size: 12px; font-weight: 700;
   letter-spacing: .14em; text-transform: uppercase; color: var(--defi-text-muted);
 }
 .defi-cov__bar { display: flex; gap: 3px; margin-top: 8px; height: 8px; }
@@ -310,7 +321,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 /* Read, and the wallet does nothing there: an empty slot, not the hatch of a
    pillar nobody could read. The legend names both in words. */
 .defi-cov__seg.is-inactive { background: none; box-shadow: inset 0 0 0 1px var(--defi-text-muted); }
-.defi-cov__legend { margin-top: 7px; font-size: 11.5px; color: var(--defi-text-dim); line-height: 1.45; }
+.defi-cov__legend { margin-top: 7px; font-size: 12px; color: var(--defi-text-dim); line-height: 1.45; }
 
 /* ---------- Pillar rows ---------- */
 .defi-factors { display: flex; flex-direction: column; gap: 14px; }
@@ -318,7 +329,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-factor__row { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; align-items: baseline; }
 .defi-factor__name { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
 /* One width for every source mark, so the names start on one line. */
-.defi-factor__src { font-size: 11px; line-height: 1; flex: 0 0 12px; text-align: center; }
+.defi-factor__src { font-size: 12px; line-height: 1; flex: 0 0 12px; text-align: center; }
 .defi-factor__num { flex: 0 0 auto; white-space: nowrap; font-family: var(--defi-font-mono); font-size: 12.5px; }
 .defi-factor__num b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .defi-factor__of { color: var(--defi-text-muted); }
@@ -329,7 +340,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-pillar-note { color: var(--defi-text); }
 .defi-factor__improve { font-size: 12px; color: var(--defi-text-muted); line-height: 1.5; }
 .defi-factor__improve span {
-  font-family: var(--defi-font-mono); font-size: 9px; font-weight: 700;
+  font-family: var(--defi-font-mono); font-size: 12px; font-weight: 700;
   letter-spacing: .12em; text-transform: uppercase; color: var(--defi-accent);
   margin-right: 6px;
 }
@@ -339,7 +350,33 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-factor.is-inactive .defi-factor__fill {
   background: repeating-linear-gradient(45deg, #3a3a45 0 4px, #2a2a33 4px 8px);
 }
-.defi-factor.is-absent .defi-factor__fill { background: transparent; }
+/* A pillar that opens its breakdown when pressed. */
+.defi-factor[data-factor-name] {
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.05s ease;
+  border-radius: 8px;
+  padding: 8px;
+  margin: -8px;
+}
+/* Room for the chevron, so it never sits on the text. */
+.defi-factor[data-factor-name] .defi-factor__row { padding-right: 18px; }
+.defi-factor[data-factor-name]:hover {
+  background-color: var(--tok-surface-2);
+}
+.defi-factor[data-factor-name]:active {
+  transform: translateY(1px);
+}
+.defi-factor[data-factor-name]::after {
+  content: "›";
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  color: var(--defi-text-dim);
+  font-size: 18px;
+  line-height: 1;
+  opacity: 0.6;
+}
 
 /* ---------- Pillar contribution (dashboard home) ----------
    Weight × value, in points. The track is scaled to the pillar's weight so a
@@ -355,10 +392,10 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-contrib__name { min-width: 0; }
 .defi-contrib__src { display: inline-block; min-width: 1em; text-align: center; }
 .defi-contrib__weight {
-  font-family: var(--defi-font-mono); font-size: 10px; color: var(--defi-text-muted);
+  font-family: var(--defi-font-mono); font-size: 12px; color: var(--defi-text-muted);
   margin-left: 8px; letter-spacing: .06em;
 }
-.defi-contrib__pts { flex: 0 0 auto; font-family: var(--defi-font-mono); font-size: 11.5px; color: var(--defi-text-muted); }
+.defi-contrib__pts { flex: 0 0 auto; font-family: var(--defi-font-mono); font-size: 12px; color: var(--defi-text-muted); }
 .defi-contrib__pts b { font-size: 14px; color: var(--defi-text); font-variant-numeric: tabular-nums; }
 .defi-contrib__track { height: 8px; background: var(--defi-bg-2); border-radius: 999px; overflow: hidden; }
 .defi-contrib__fill { height: 100%; background: linear-gradient(90deg, rgba(0,245,255,.55), var(--defi-accent)); border-radius: 999px; }
@@ -366,13 +403,14 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-contrib.is-inactive .defi-contrib__fill {
   background: repeating-linear-gradient(45deg, #3a3a45 0 4px, #2a2a33 4px 8px);
 }
-.defi-contrib.is-absent .defi-contrib__fill { background: transparent; }
-.defi-contrib__why { font-size: 11.5px; color: var(--defi-text-dim); line-height: 1.45; }
+.defi-contrib__why { font-size: 12px; color: var(--defi-text-dim); line-height: 1.45; }
 .defi-contrib__total {
   display: flex; justify-content: space-between; align-items: baseline;
   padding-top: 12px; margin-top: 2px; border-top: 1px solid var(--defi-border);
   font-size: 13px; font-weight: 700;
 }
+.defi-contrib__steps { margin: -4px 0 0; font-size: 12px; line-height: 1.5; color: var(--defi-text-dim); }
+.defi-contrib__steps a { color: var(--defi-accent); text-decoration: underline; display: inline-block; padding: 4px 0; }
 .defi-contrib__total b { font-family: var(--defi-font-mono); font-size: 18px; font-variant-numeric: tabular-nums; }
 
 /* ---------- The ledger ---------- */
@@ -383,7 +421,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-ledger__row:last-child { border-bottom: 0; }
 .defi-ledger__label { font-size: 13.5px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.defi-ledger__detail { font-size: 11.5px; color: var(--defi-text-muted); line-height: 1.45; }
+.defi-ledger__detail { font-size: 12px; color: var(--defi-text-muted); line-height: 1.45; }
 .defi-ledger__amt {
   flex: 0 0 auto; font-family: var(--defi-font-mono); font-size: 15px; font-weight: 700;
   font-variant-numeric: tabular-nums; text-align: right; min-width: 64px;
@@ -405,7 +443,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-trend__svg { width: 100%; height: 120px; display: block; overflow: visible; }
 .defi-trend__mark {
   position: absolute; top: 0; transform: translateX(4px);
-  font-family: var(--defi-font-mono); font-size: 9px; font-weight: 700;
+  font-family: var(--defi-font-mono); font-size: 12px; font-weight: 700;
   letter-spacing: .08em; color: var(--defi-accent-2);
   background: var(--defi-bg); padding: 1px 4px; border-radius: 3px; white-space: nowrap;
 }
@@ -433,19 +471,18 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 /* No risk number, so no colour from the risk scale either. */
 .defi-heat-cell--unrated { background: var(--defi-bg-3); border-color: var(--defi-border-hi); color: var(--defi-text); }
 .defi-heat-cell__name { font-weight: 700; font-size: 13px; }
-.defi-heat-cell__val { font-size: 11px; opacity: 0.8; }
+.defi-heat-cell__val { font-size: 12px; opacity: 0.8; }
 .defi-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .defi-table th, .defi-table td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--defi-border); }
-.defi-table th { color: var(--defi-text-dim); font-weight: 500; text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; }
+.defi-table th { color: var(--defi-text-dim); font-weight: 500; text-transform: uppercase; font-size: 12px; letter-spacing: 0.5px; }
 .defi-input, .defi-select {
   background: rgba(255, 255, 255, 0.03); color: var(--defi-text);
-  border: 1px solid var(--defi-border); border-radius: 10px;
+  border: 1px solid var(--tok-border-control); border-radius: 10px;
   padding: 11px 14px; font-size: 13px; width: 100%; line-height: 1.3;
   font-family: inherit;
   transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
   outline: none;
 }
-.defi-input::placeholder { color: var(--defi-text-dim); opacity: .8; }
 .defi-input:hover, .defi-select:hover {
   border-color: rgba(0, 245, 255, 0.4);
 }
@@ -482,7 +519,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-form-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: end; }
 .defi-form-group { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 180px; }
 .defi-form-group label {
-  font-size: 11px; color: var(--defi-text-dim);
+  font-size: 12px; color: var(--defi-text-dim);
   text-transform: uppercase; letter-spacing: .06em; font-weight: 600;
 }
 .defi-alert-item {
@@ -494,13 +531,38 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-alert-item__body { flex: 1; }
 .defi-alert-item__title { font-weight: 600; }
 .defi-alert-item__meta { color: var(--defi-text-dim); font-size: 12px; margin-top: 4px; }
-.defi-dot--info { background: var(--defi-accent); }
-.defi-dot--warn { background: var(--defi-warn); }
-.defi-dot--bad { background: var(--defi-bad); }
 .defi-empty {
   padding: 40px; text-align: center; color: var(--defi-text-dim);
   border: 1px dashed var(--defi-border); border-radius: 12px;
 }
+
+/* A page without a wallet to describe: _includes/dashboard/signed-out.html. */
+.defi-gate { max-width: 460px; margin: 0 auto; line-height: 1.5; }
+.defi-gate [hidden] { display: none; }
+/* The one with a sample is high from the start, so the page below it stays put. */
+.defi-gate:has([data-gate-sample]) { min-height: 474px; display: grid; align-content: center; }
+/* On a phone the button comes first, so it is on the first screen. */
+@media (max-width: 480px) {
+  .defi-gate > :has(> .defi-gate__sample):not([hidden]) { display: flex; flex-direction: column; }
+  .defi-gate > div > .defi-gate__sample { order: 1; margin: 18px 0 0; }
+}
+.defi-gate__title { margin: 0 0 8px; font-size: 20px; line-height: 1.3; color: var(--defi-text); }
+.defi-gate p { margin: 0 0 14px; }
+.defi-gate__action { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 160px; text-decoration: none; }
+.defi-empty .defi-gate__note { margin: 0 0 8px; font-size: 13px; }
+.defi-gate__note a { color: var(--defi-accent); text-decoration: underline; display: inline-block; padding: 4px 0; }
+.defi-gate__sample { margin: 0 0 18px; }
+.defi-gate__sample .defi-cred__gauge { margin: 0 auto; }
+.defi-gate__sample figcaption { font-size: 13px; }
+.defi-gate__skeleton { display: grid; gap: 12px; justify-items: center; padding: 24px 0; }
+.defi-gate__skeleton span { height: 14px; width: 60%; border-radius: 7px; background: var(--defi-border-hi); }
+.defi-gate__skeleton span:first-child { height: 24px; width: 80%; }
+.defi-gate__skeleton span:last-child { height: 44px; width: 160px; border-radius: 22px; }
+@media (prefers-reduced-motion: no-preference) {
+  .defi-gate__skeleton span { animation: defi-gate-pulse 1.4s ease-in-out infinite alternate; }
+}
+@keyframes defi-gate-pulse { to { opacity: .4; } }
+@media (max-width: 720px) { .defi-empty:has(> .defi-gate) { padding: 24px 16px; } }
 
 /* ---- Mobile header (hamburger) ------------------------------------------- */
 
@@ -628,7 +690,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
     font-size: 14px;
     white-space: normal;
   }
-  .defi-sidebar__link .defi-icon { display: inline; }
 
   .defi-sidebar__footer { display: block; }
 
@@ -655,25 +716,17 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   }
   .defi-topbar__title { flex: 0 0 auto; }
   .defi-topbar__title h1 { font-size: 18px; }
-  .defi-topbar__title p  { font-size: 12px; }
-  .defi-topbar__actions { width: 100%; gap: 8px; }
+  .defi-subtitle { margin-bottom: 16px; font-size: 13px; }
+  .defi-topbar__actions { position: relative; width: 100%; gap: 8px; }
   .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
-  .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
-  /* Takes the rest of its row, so that its menu, which hangs from the right
-     edge, stays on the screen. */
-  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
+  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; position: static; }
+  /* As wide as the bar and under all of it: the button can be anywhere in the row. */
+  .defi-topbar__actions .defi-wallet-picker__menu { left: 0; width: auto; max-width: none; max-height: none; }
   .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
-  .defi-topbar__gas {
-    width: 100%;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .defi-topbar__gas::-webkit-scrollbar { display: none; }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
-    width: 100%;
+    flex: 1 1 auto;
   }
   .defi-topbar__buttons .defi-btn {
     flex: 1 1 0;
@@ -685,7 +738,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   }
 
   .defi-content { padding: 16px; }
-  .defi-footer  { padding: 16px; font-size: 12px; }
 
   /* Cards & sections: trim chrome to give content more room. */
   .defi-card { padding: 16px; border-radius: 10px; }
@@ -694,9 +746,9 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 
   /* Score panel: stack dial above factor bars on mobile. */
   .defi-cred__head { flex-direction: column; align-items: center; gap: 20px; }
-  .defi-cred__gauge { width: 200px; height: 212px; }
-  .defi-cred__gauge svg { width: 200px; height: 212px; }
-  .defi-cred__readout { top: 78px; }
+  .defi-cred__gauge { width: 200px; min-height: 167px; }
+  .defi-cred__gauge svg { width: 200px; height: 167px; }
+  .defi-cred__readout { padding-top: 87px; }
   .defi-cred__score { font-size: 44px; }
   .defi-cred__summary { min-width: 0; width: 100%; }
   .defi-factors { min-width: 0; width: 100%; }
@@ -745,7 +797,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-sidebar__group-caption {
   display: block; padding: 2px 10px 6px;
   font-family: var(--defi-font-mono);
-  font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
+  font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
   color: var(--defi-text-muted); line-height: 1.45; text-wrap: pretty;
 }
 .defi-sidebar__group-items .defi-sidebar__link {
@@ -754,7 +806,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-sidebar__group-items .defi-sidebar__link.is-active {
   color: var(--defi-text); background: var(--defi-card-hover);
 }
-.defi-sidebar__divider { height: 1px; background: var(--defi-border); margin: 10px 4px; }
 
 /* ---------- RWA module tile grid (Overview) ---------- */
 .defi-module-tiles {
@@ -790,32 +841,12 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-sidebar__chevron svg { width: 14px; height: 14px; }
 .defi-sidebar__group[open] > summary > .defi-sidebar__chevron { transform: rotate(180deg); }
 
-/* ---------- Sidebar footer: chain selector + gas pill ---------- */
+/* ---------- Sidebar footer: gas pill and what the scores read ---------- */
 .defi-sidebar__footer { display: flex; flex-direction: column; gap: 10px; }
-.defi-chain-selector {
-  display: flex; gap: 6px; padding: 4px;
-  background: rgba(15,23,42,.5); border: 1px solid var(--defi-border);
-  border-radius: 10px;
-}
-.defi-chain-btn {
-  flex: 1;
-  padding: 6px 8px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
-  background: transparent; color: var(--defi-text-dim);
-  border: 0; border-radius: 6px; cursor: pointer;
-  transition: background .15s ease, color .15s ease;
-}
-.defi-chain-btn:hover { color: var(--defi-text); background: rgba(255,255,255,.04); }
-.defi-chain-btn.is-active { background: linear-gradient(135deg, var(--defi-accent), var(--defi-accent-2)); color: #05060a; font-weight: 700; }
-.defi-sidebar__gas { width: 100%; }
-.defi-sidebar__gas .defi-gas { width: 100%; justify-content: center; }
-/* Coverage line under the chain selector: the selector picks a view, this
-   states what the score actually reads. */
-.defi-sidebar__scope {
-  margin: 0; display: block; text-align: center;
-  font-family: var(--defi-font-mono);
-  font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-  color: var(--defi-text-muted); line-height: 1.5; text-wrap: pretty;
-}
+/* The three chains and the unit need more than one line at some widths and text
+   sizes, and the pill has to hold them. */
+.defi-sidebar__gas.defi-gas { width: 100%; max-width: 100%; flex-wrap: wrap; justify-content: center; gap: 6px 8px; border-radius: 14px; white-space: normal; }
+.defi-sidebar__scope { margin: 0; color: var(--defi-text-dim); font-size: 12px; line-height: 1.5; text-wrap: pretty; }
 
 /* ---------- Tables as cards ----------
    Where the columns do not fit, each row becomes a card and each cell a line
@@ -897,14 +928,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 @media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
 
 /* ---------- Generic tab strip ---------- */
-.defi-tabs {
-  display: flex; gap: 2px;
-  background: rgba(15,23,42,.4);
-  padding: 4px; border-radius: 10px;
-  border: 1px solid var(--defi-border);
-  margin-bottom: 14px;
-  overflow-x: auto;
-}
 .defi-tab {
   flex: 0 0 auto;
   padding: 8px 14px;
@@ -961,7 +984,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 
 .defi-provenance__sources {
   margin-top: 8px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--ds-muted, #9ca3af);
 }
@@ -975,7 +998,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   flex: 0 1 auto;
   min-width: 0;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--ds-muted, #9ca3af);
   white-space: nowrap;
 }
@@ -1026,7 +1049,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 
 .ds-keys__table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .ds-keys__table th {
-  text-align: left; padding: 8px 10px; font-size: 11px; letter-spacing: .04em;
+  text-align: left; padding: 8px 10px; font-size: 12px; letter-spacing: .04em;
   text-transform: uppercase; color: var(--ds-muted, #9ca3af);
   border-bottom: 1px solid var(--ds-border, #2a2a35);
 }
@@ -1037,7 +1060,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .ds-keys__table tr.is-revoked { opacity: .5; }
 .ds-keys__table code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
 .ds-keys__tag {
-  padding: 1px 7px; border-radius: 999px; font-size: 10px; font-weight: 700;
+  padding: 1px 7px; border-radius: 999px; font-size: 12px; font-weight: 700;
   background: rgba(255, 93, 108, .12); color: var(--defi-bad, #ff5d6c);
 }
 .ds-keys__revoke {
@@ -1050,7 +1073,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .ds-keys__create { display: flex; gap: 10px; margin-top: 16px; flex-wrap: wrap; }
 .ds-keys__create input {
   flex: 1 1 240px; padding: 9px 12px; border-radius: 8px;
-  background: var(--ds-bg, #0a0a0a); border: 1px solid var(--ds-border, #2a2a35);
+  background: var(--ds-bg, #0a0a0a); border: 1px solid var(--tok-border-control);
   color: var(--ds-text, #e5e7eb); font-size: 13px;
 }
 .ds-keys__create input:focus { outline: none; border-color: var(--ds-cyan, #00f5ff); }

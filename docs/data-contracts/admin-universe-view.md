@@ -54,7 +54,7 @@ Per cohort: the latest `published` snapshot header (`n_catalogued` … `n_pendin
 - Coverage that is not available reads "Not available", never 0%. A stored ratio is shown by moving the decimal point, with no float rounding.
 - The register reads as not built; each basis cell reads "Not recorded"; each source says "Cannot be enabled" and names the missing fields. No text says terms were checked or met.
 - Freshness labels map the evaluator's result; neither the handler nor the view compares an age with a budget.
-- 401 reads "Session ended"; 403 and 404 read "Not found" (never a sign-in prompt); other failures read "Service unavailable … not an empty result". No server text is echoed.
+- 401 reads "Sign in required" and links to sign-in, which leads back to this page; 403 and 404 read "Not found" (never a sign-in prompt); other failures read "Service unavailable … not an empty result". No server text is echoed.
 - No control, form or inline handler; every table has column headers; all text is escaped.
 
 ## Not in this slice

@@ -2,8 +2,8 @@
 layout: null
 permalink: /
 title: "DeFi Scoring — Your on-chain credit score. Instant. Verifiable. Actionable."
-description: "DeFiScore gives any wallet an on-chain credit score (300–850), portfolio risk heatmaps, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon."
-keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk heatmap, DeFiScore, on-chain FICO, Aave risk, Compound risk"
+description: "DeFiScore gives any wallet an on-chain credit score (300–850), a comparison of your holdings with a target risk profile, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon."
+keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk profile, DeFiScore, on-chain FICO, Aave risk, Compound risk"
 sitemap: true
 priority: "1.0"
 changefreq: "weekly"
@@ -79,31 +79,7 @@ changefreq: "weekly"
   <div class="ds-bg__scanline"></div>
 </div>
 
-<!-- Navigation -->
-<header class="ds-nav">
-  <div class="ds-nav__inner">
-    <a class="ds-brand" href="/">
-      <span class="ds-brand__mark">
-        <img src="{{ '/assets/defiscoring-logo-white-100x100.png' | relative_url }}" alt="DeFi Scoring logo" width="32" height="32">
-      </span>
-      <span class="ds-brand__text">DeFi <span class="ds-brand__accent">Scoring</span></span>
-    </a>
-    <nav class="ds-nav__links" aria-label="Primary">
-      <a href="#features">Features</a>
-      <a href="#how">How it works</a>
-      <a href="#chains">Chains</a>
-      <a href="#who">Who it's for</a>
-      {%- if site.research_entry %}
-      <a href="/research/">Research</a>
-      {%- endif %}
-      <a href="/account/">Account / Sign in</a>
-        <a class="ds-btn ds-btn--ghost-sm" href="/dashboard/">Open App →</a>
-    </nav>
-    <button class="ds-nav__toggle" type="button" aria-label="Open menu" aria-expanded="false" data-ds-menu-toggle>
-      <span></span><span></span><span></span>
-    </button>
-  </div>
-</header>
+{% include site-header.html %}
 
 <!-- Hero -->
 <main id="main">
@@ -126,12 +102,7 @@ changefreq: "weekly"
       </p>
       <div class="ds-hero__cta">
         <a class="ds-btn ds-btn--primary ds-btn--lg" href="/dashboard/">
-          <svg class="ds-btn__icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/>
-            <path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/>
-            <path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>
-          </svg>
-          Connect Wallet
+          Open dashboard
         </a>
         <a class="ds-btn ds-btn--ghost ds-btn--lg" href="#how">See how it works</a>
         {%- comment -%}
@@ -139,7 +110,7 @@ changefreq: "weekly"
           when _config.yml sets research_entry, so it never points at /research/
           on a build that does not have the page. The index runs on invented
           sample data and this hero says "We never invent a number", so the
-          button says what it opens and stays secondary: Connect Wallet is the
+          button says what it opens and stays secondary: Open dashboard is the
           only primary action. Drop "(sample data)" when real snapshots are
           published.
         {%- endcomment -%}
@@ -180,7 +151,7 @@ changefreq: "weekly"
         </div>
         <div class="ds-figure">
           <span class="ds-figure__value">0</span>
-          <span class="ds-figure__label">Accounts to scan</span>
+          <span class="ds-figure__label">Sign-ups needed</span>
         </div>
       </div>
 
@@ -208,21 +179,21 @@ changefreq: "weekly"
           <circle cx="100" cy="100" r="84" stroke="rgba(255,255,255,0.06)" stroke-width="10" fill="none"/>
           <circle cx="100" cy="100" r="84"
                   stroke="url(#ds-gauge-grad)" stroke-width="10" fill="none"
-                  stroke-linecap="round" stroke-dasharray="527.79" stroke-dashoffset="527.79"
+                  stroke-linecap="round" stroke-dasharray="527.79" stroke-dashoffset="132.43"
                   data-ds-gauge-arc
                   transform="rotate(-90 100 100)" filter="url(#ds-gauge-glow)"/>
         </svg>
         <div class="ds-gauge__center">
           <div class="ds-gauge__label">DeFi Credit Score</div>
-          <div class="ds-gauge__value" data-ds-gauge-value>300</div>
-          <div class="ds-gauge__grade" data-ds-gauge-grade>—</div>
+          <div class="ds-gauge__value" data-ds-gauge-value>712</div>
+          <div class="ds-gauge__grade" data-ds-gauge-grade>Good</div>
         </div>
       </div>
       <!-- Boundaries mirror worker/lib/score.js's exported BANDS (canonical:
            720/660/580). Previously read 580–669/670–739/740–850 with a
            "Great" top label — a stale set that predated the scoring
            backend and disagreed with the real score/badge/dashboard. Keep
-           in sync with the copies in assets/js/{dashboard,landing,defi-onchain}.js. -->
+           in sync with assets/js/score-bands.js (test/facts.mjs checks both). -->
       <div class="ds-gauge__bands">
         <span class="ds-gauge__band ds-gauge__band--poor">Poor<br><em>300–579</em></span>
         <span class="ds-gauge__band ds-gauge__band--fair">Fair<br><em>580–659</em></span>
@@ -232,8 +203,9 @@ changefreq: "weekly"
       {%- comment -%}
         The five pillars behind the number above. These are not decoration:
         0.35·65 + 0.25·90 + 0.15·79 + 0.15·85 + 0.10·50 = 74.85, and
-        round(300 + 74.85 × 5.5) = 712, which is what the gauge animates to
-        (the TARGET constant in landing.js). Governance is the one estimated pillar
+        round(300 + 74.85 × 5.5) = 712, which is the number, the band word and
+        the arc in the gauge above: 712 is 74.9% of the way from 300 to 850, and
+        stroke-dashoffset is the rest of the circle (2πr = 527.79). Governance is the one estimated pillar
         and carries 10 of the 100 weight, so coverage reads 90% — coverageOf()
         sums weights, not pillars, so this is 90 and not 4/5 = 80.
 
@@ -368,15 +340,15 @@ changefreq: "weekly"
         <div class="ds-feature__icon ds-feature__icon--purple">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </div>
-        <h3>Portfolio Heatmap</h3>
-        <p>Every position colored by protocol risk — green to red — sortable across Aave, Compound, GMX, Uniswap, Curve, and more.</p>
+        <h3>Risk Profiler</h3>
+        <p>See your wallet's holdings by value, and compare how they are split between asset classes and protocols with a target risk profile. Limits that are exceeded are listed.</p>
       </article>
       <article class="ds-card ds-feature">
         <div class="ds-feature__icon ds-feature__icon--gold">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h7l-1 8 10-12h-7l1-8Z"/></svg>
         </div>
         <h3>Wallet Alerts</h3>
-        <p>On Pro and Plus, alert rules are evaluated on a 5-minute schedule. Get an email or Telegram message when your score moves, your health factor crosses a threshold, or a new token approval appears.</p>
+        <p>On Pro and Plus, alert rules are evaluated on a 5-minute schedule. Get an email or Telegram message when your score moves, your health factor crosses a threshold, or a new token approval appears. <a class="ds-card__link" href="/pricing/">See plans</a></p>
       </article>
       <article class="ds-card ds-feature">
         <div class="ds-feature__icon ds-feature__icon--cyan">
@@ -389,8 +361,8 @@ changefreq: "weekly"
         <div class="ds-feature__icon ds-feature__icon--gold">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         </div>
-        <h3>Exportable Reports</h3>
-        <p>Download a PDF credit report or CSV of every scored position — useful for treasuries, audits, and protocol underwriting.</p>
+        <h3>RWA Research Export</h3>
+        <p>Download what the tokenized-asset (RWA) pages show for your wallet as PDF, CSV and JSON files. Free on every plan during the open beta.</p>
       </article>
     </div>
   </div>
@@ -450,7 +422,7 @@ changefreq: "weekly"
     </div>
     <div class="ds-chains">
       <div class="ds-chains__group">
-        <h4>Scored by default</h4>
+        <h3>Scored by default</h3>
         <div class="ds-chains__row">
           <span class="ds-chip ds-chip--live"><span class="ds-chip__dot"></span>Ethereum</span>
           <span class="ds-chip ds-chip--live"><span class="ds-chip__dot"></span>Optimism</span>
@@ -460,7 +432,7 @@ changefreq: "weekly"
         </div>
       </div>
       <div class="ds-chains__group">
-        <h4>Scanned on request</h4>
+        <h3>Scanned on request</h3>
         <div class="ds-chains__row">
           <span class="ds-chip ds-chip--live"><span class="ds-chip__dot"></span>BNB Chain</span>
           <span class="ds-chip ds-chip--live"><span class="ds-chip__dot"></span>Avalanche</span>
@@ -471,7 +443,7 @@ changefreq: "weekly"
         </div>
       </div>
       <div class="ds-chains__group">
-        <h4>Not supported</h4>
+        <h3>Not supported</h3>
         <div class="ds-chains__row">
           <span class="ds-chip ds-chip--soon">Solana</span>
         </div>
@@ -529,7 +501,7 @@ changefreq: "weekly"
         <p>The score is free. No account, no email — just connect and scan.</p>
       </div>
       <a class="ds-btn ds-btn--primary ds-btn--lg" href="/dashboard/">
-        Open the Dashboard →
+        Open dashboard
       </a>
     </div>
   </div>
@@ -540,7 +512,6 @@ changefreq: "weekly"
 {% include site-footer.html %}
 {% include dashboard/intel-consent.html %}
 
-<script src="{{ '/assets/js/score-bands.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
 <script src="{{ '/assets/js/landing.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
 
 </body>

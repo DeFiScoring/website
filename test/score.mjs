@@ -3,7 +3,7 @@
 // subrequest count, and persistence.
 import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
-import { BANDS, bandForScore, coverageOf, PILLAR_WEIGHTS, pillarLoanReliability, pillarLiquidityProvision, SCORE_MODEL_VERSION } from "../worker/lib/score.js";
+import { BANDS, bandForScore, coverageOf, PILLAR_WEIGHTS, pillarLoanReliability, pillarLiquidityProvision, pillarPortfolioHealth, SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 import { getUniV3LpCount } from "../worker/lib/defi.js";
 import { COMPOUND_V3_MARKETS } from "../worker/lib/defi-protocols.js";
 
@@ -1061,6 +1061,52 @@ async function call(path) {
 
   // ---- pillar prefers activeLpCount --------------------------------------
   const chainRow = (row) => [{ protocols: [{ protocol: "uniswap-v3-lp", ...row }] }];
+
+  // A chain without an answer about the count is named, and never read as "none".
+  const lpRow = (chain, row) => ({ chain: chain.toLowerCase(), chainName: chain, protocols: [{ protocol: "uniswap-v3-lp", deployed: true, hasPosition: false, ...row }] });
+  const says = (...rows) => pillarLiquidityProvision(rows).rationale;
+  const same = ({ rationale, ...rest }) => JSON.stringify(rest);
+  const zero = lpRow("Ethereum", { lpCount: 0 }), failedCount = lpRow("Base", { lpCountFailed: true }), noNode = lpRow("Polygon", { lpCountUnread: true });
+  check("LP sentence: every chain answered, none found", says(zero) === "No Uniswap V3 LP positions found — neutral score.", says(zero));
+  check("LP sentence: a chain without an answer is named",
+    says(zero, failedCount, noNode) === "No Uniswap V3 LP positions found where they could be read; positions on Base and Polygon could not be read — neutral score.", says(zero, failedCount, noNode));
+  check("LP sentence: nobody answered, so nothing is said to be missing", says(failedCount, { chain: "polygon", chainName: "Polygon", protocols: [], error: "x" }) === "Uniswap V3 LP positions on Base and Polygon could not be read — neutral score.",
+    says(failedCount, { chain: "polygon", chainName: "Polygon", protocols: [], error: "x" }));
+  check("LP sentence: a chain without Uniswap is no answer beside one that failed",
+    says(lpRow("Base", { deployed: false }), lpRow("Polygon", { lpCountFailed: true })) === "Uniswap V3 LP positions on Polygon could not be read — neutral score.", says(lpRow("Base", { deployed: false }), lpRow("Polygon", { lpCountFailed: true })));
+  check("LP sentence: closed positions beyond the first 20 are not said to be empty",
+    says(lpRow("Ethereum", { lpCount: 30, activeLpCount: 0, lpCountTruncated: true })) === "30 Uniswap V3 position NFT(s) held, but none of those checked (the first 20 per chain) hold liquidity — neutral score.", says(lpRow("Ethereum", { lpCount: 30, activeLpCount: 0, lpCountTruncated: true })));
+
+  {
+    // Lending and balances: the same rule, and only the sentence differs.
+    const lend = (chain, ...rows) => ({ chain: chain.toLowerCase(), chainName: chain, protocols: rows });
+    const loan = (...rows) => pillarLoanReliability(rows), none = { protocol: "aave-v3", deployed: true, hasPosition: false }, dead = { protocol: "spark", error: "x" };
+    const LENDING = "Aave V3, Spark, Compound V3 or Morpho Blue";
+    for (const [name, rows, want] of [
+      ["all answered", [lend("Ethereum", none)], `No ${LENDING} positions found across any chain — neutral score.`],
+      ["one without an answer", [lend("Ethereum", none), lend("Base", none, dead)], `No ${LENDING} positions found where they could be read; not every position on Base could be read — neutral score.`],
+      ["a read that broke off", [lend("Ethereum", none), lend("Base", { ...none, readFailed: true })], `No ${LENDING} positions found where they could be read; not every position on Base could be read — neutral score.`],
+      ["no answer at all", [{ chain: "base", chainName: "Base", protocols: [], error: "x" }, lend("Polygon", dead, { protocol: "compound-v3", deployed: false })], "Aave V3, Spark, Compound V3 and Morpho Blue positions on Base and Polygon could not be read — neutral score."],
+    ]) check(`lending sentence, ${name}`, loan(...rows).rationale === want && same(loan(...rows)) === same(loan(lend("Ethereum", none))), loan(...rows));
+    const saver = { protocol: "aave-v3", deployed: true, hasPosition: true, collateralUsd: 500, debtUsd: 0, healthFactor: null };
+    check("lending sentence, a supplier: no debt is only said of what was read",
+      loan(lend("Ethereum", saver)).rationale === "Aave V3 supplier with no outstanding debt." &&
+      loan(lend("Ethereum", saver), lend("Base", dead)).rationale === "Aave V3 supplier; no debt found where it could be read. Not every position on Base could be read." &&
+      same(loan(lend("Ethereum", saver), lend("Base", dead))) === same(loan(lend("Ethereum", saver))), loan(lend("Ethereum", saver), lend("Base", dead)));
+    const held = (chain, o = {}) => ({ chain: chain.toLowerCase(), chainName: chain, tokens: [], errors: [], totalFiat: 0, ...o }), broke = { errors: [{ source: "erc20", message: "x" }] };
+    const worth = (...chains) => pillarPortfolioHealth({ success: true, portfolioFiat: 0, chains });
+    for (const [name, got, want] of [
+      ["empty", worth(held("Ethereum")), "No portfolio value detected — neutral score."],
+      ["one chain without an answer", worth(held("Ethereum"), held("Base", broke)), "No portfolio value detected where balances could be read; not every balance on Base could be read — neutral score."],
+      ["no chain in full", worth(held("Ethereum", broke), held("Base", broke)), "Token balances on Ethereum and Base could not be read in full — neutral score."],
+      ["tokens without a price", worth(held("Ethereum", { tokens: [{ priceStatus: "unpriced" }] })), "Tokens found, but no price for them could be read — neutral score."],
+      ["no answer", pillarPortfolioHealth({ success: false }), "Token balances could not be read — neutral score."],
+    ]) check(`balances sentence, ${name}`, got.rationale === want && same(got) === same(worth(held("Ethereum"))), got);
+  }
+  const some = lpRow("Ethereum", { hasPosition: true, lpCount: 1, activeLpCount: 1, lpValueUsd: 5000, lpValuedCount: 1 });
+  check("LP sentence: a value read on some chains says which are not in it", /across 1 chain\(s\), .* Positions on Base could not be read, so they are not counted\.$/.test(says(some, failedCount)), says(some, failedCount));
+  check("only the sentence differs: value, flag and counts are those of the chains that answered",
+    same(pillarLiquidityProvision([zero, failedCount])) === same(pillarLiquidityProvision([zero])) && same(pillarLiquidityProvision([some, failedCount])) === same(pillarLiquidityProvision([some])));
 
   const live1of3 = pillarLiquidityProvision(chainRow(
     { lpCount: 3, activeLpCount: 1, positionsRead: 3, lpCountTruncated: false }));

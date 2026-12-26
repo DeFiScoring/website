@@ -32,7 +32,11 @@ const NOW = "2026-12-10T12:00:00Z";
 
 /* ============ #809 shell ============ */
 const nav = navFor({ signedIn: true, flags: { pro_reports: true } });
-check("#809 five primary destinations, Reports one action away", nav.map((n) => n.label).join() === "Overview,Positions,Alerts,Reports,More" && nav.find((n) => n.id === "reports").path === "/dashboard/reports/");
+check("#809 five primary destinations, Reports one action away", nav.map((n) => n.label).join() === "Overview,Portfolio Heatmap,Alerts,Reports,More" && nav.find((n) => n.id === "reports").path === "/dashboard/reports/");
+const titleOf = (p) => /^dashboard_title: (.+)$/m.exec(fs.readFileSync(new URL(`..${p === "/dashboard/" ? "/dashboard/index" : p.slice(0, -1)}.html`, import.meta.url), "utf8"))[1];
+check("#809 each label is the title of the page it opens; More opens the sidebar, not a page", nav.every((n) => (n.id === "more" ? !n.path && n.opens === "defi-sidebar" : titleOf(n.path) === n.label)), nav);
+const barSource = fs.readFileSync(new URL("../_includes/dashboard/pro-shell.html", import.meta.url), "utf8");
+check("#809 the bottom bar has the same labels and paths", nav.every((n) => barSource.includes(`<span>${n.label}</span>`) && (!n.path || barSource.includes(`href="${n.path}"`))) && [...barSource.matchAll(/<li/g)].length === nav.length);
 check("#809 dates, codes and figures are words for a reader", dateText("2026-12-10T11:58:00Z") === "10 Dec 2026, 11:58 UTC" && dateText("2026-06-01") === "1 Jun 2026" && dateText("soon") === "soon" && codeText("no_price") === "No price available" && codeText("some_new_code") === "Some new code" && percentText("0.7529") === "75.3%" && percentText("0.64") === "64%" && moneyText("1234567.5") === "1,234,567.50 USD" && healthText("0.99999") === "0.99" && healthText("1.0625") === "1.06" && marketText("aave-v3:base") === "Aave V3 on Base");
 check("#809 review controls need ?review=1", isReview("?review=1") && !isReview("?review=0") && !isReview("") && !isReview(undefined));
 check("#809 flag off: Reports hidden, legacy entries unchanged", !navFor({ signedIn: true }).some((n) => n.id === "reports") && navFor({}).find((n) => n.id === "overview").path === "/dashboard/");

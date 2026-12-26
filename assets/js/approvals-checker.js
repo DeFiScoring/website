@@ -230,9 +230,9 @@
       html +=     '<tr>' +
                     '<td><strong>' + escapeHtml(r.token.symbol) + "</strong> " +
                       '<span style="color:var(--defi-text-dim);font-size:12px">' + escapeHtml(r.token.name) + "</span> " +
-                      '<span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.tokenAddr) + "</span></td>" +
+                      '<span style="display:block;color:var(--defi-text-dim);font-size:12px;font-family:monospace">' + shorten(r.tokenAddr) + "</span></td>" +
                     '<td>' + escapeHtml(r.spender.name) +
-                      ' <span style="display:block;color:var(--defi-text-dim);font-size:11px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
+                      ' <span style="display:block;color:var(--defi-text-dim);font-size:12px;font-family:monospace">' + shorten(r.spenderAddr) + "</span></td>" +
                     '<td style="text-align:right;font-family:monospace">' +
                       (r.isUnlimited ? "∞" : r.token.decimals === null ? "Amount not readable" : fmtAllowance(r.allowance, r.token.decimals) + " " + escapeHtml(r.token.symbol)) +
                     "</td>" +
@@ -517,6 +517,8 @@
 
     const btn = document.getElementById("approvals-scan-btn");
     if (btn) btn.addEventListener("click", connectAndScan);
+    // The Scan button in the bar at the top.
+    document.addEventListener("defi:scan", connectAndScan);
   }
 
   if (document.readyState === "loading") {

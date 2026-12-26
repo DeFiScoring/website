@@ -17,6 +17,7 @@ noindex: true
   .pf-drawer{max-width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);width:100%;box-sizing:border-box;background:#0b1624;color:#f5f9ff;border:1px solid rgba(0,245,255,.35);border-radius:12px;padding:16px;overflow-wrap:anywhere}
   .pf-drawer::backdrop{background:rgba(0,0,0,.6)}
   .pf-legs summary{cursor:pointer;min-height:24px}
+  @media (pointer:coarse){.pf-legs summary{min-height:44px}}
   .pf-route-link{display:inline-flex;align-items:center;text-decoration:underline}
   .pf-chart-summary{min-height:44px;cursor:pointer;font-weight:700;padding:8px 0;color:#f5f9ff}
   .pf-timeline{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}
@@ -100,7 +101,7 @@ noindex: true
 {% else %}
 <section aria-labelledby="pf-disabled-h">
   <h2 id="pf-disabled-h">Flow preview unavailable</h2>
-  <p>The flow explorer is disabled in this build.</p>
+  <p>The flow explorer is not available yet.</p>
   <p><a href="/dashboard/portfolio/">Return to portfolio</a></p>
 </section>
 {% endif %}

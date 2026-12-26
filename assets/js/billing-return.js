@@ -1,56 +1,60 @@
 /* ---------------------------------------------------------------------------
-   Tiny dashboard helper: when Stripe redirects back here with
-   ?billing=success&tier=pro, show a confirmation toast and clean the URL.
-   Lives standalone so the (already heavy) dashboard JS files don't have to
-   pull it in. Safe to load on every dashboard page.
+   The way back from Stripe to the dashboard: ?billing=success&tier=pro.
+   Anyone can write such a link, and Stripe reports a payment to the Worker a
+   moment after the person is back. So the plan is only called active when the
+   account says so, and the address is never quoted. Messages go through
+   DefiToast (toast.js), which is announced.
 --------------------------------------------------------------------------- */
 (function () {
   "use strict";
 
-  var qs = new URLSearchParams(window.location.search);
-  var status = qs.get("billing");
-  if (!status) return;
+  var url = new URL(window.location.href);
+  var status = url.searchParams.get("billing");
+  if (status === null) return;
+  var wanted = url.searchParams.get("tier");
+  // Used once, so a reload or Back does not repeat the message.
+  url.searchParams.delete("billing");
+  url.searchParams.delete("tier");
+  history.replaceState(null, "", url.pathname + url.search + url.hash);
 
-  function toast(msg, kind) {
-    var el = document.createElement("div");
-    el.style.cssText = [
-      "position:fixed", "top:20px", "left:50%",
-      "transform:translate(-50%,-120%)", "z-index:9999",
-      "background:rgba(15,15,20,0.95)", "color:#e8e8f0",
-      "border:1px solid " + (kind === "ok" ? "rgba(43,212,164,0.5)"
-                            : kind === "warn" ? "rgba(250,204,21,0.5)"
-                            : "rgba(255,93,108,0.5)"),
-      "backdrop-filter:blur(14px)", "-webkit-backdrop-filter:blur(14px)",
-      "padding:14px 22px", "border-radius:12px",
-      "font:600 14px/1.4 Inter,system-ui,sans-serif",
-      "box-shadow:0 18px 50px rgba(0,0,0,0.5)",
-      "transition:transform 280ms cubic-bezier(0.34,1.56,0.64,1)",
-    ].join(";");
-    el.textContent = msg;
-    document.body.appendChild(el);
-    requestAnimationFrame(function () {
-      el.style.transform = "translate(-50%,0)";
-    });
-    setTimeout(function () {
-      el.style.transform = "translate(-50%,-120%)";
-      setTimeout(function () { el.remove(); }, 320);
-    }, 4500);
+  var PLANS = { pro: "Pro", plus: "Plus" };
+  var WAIT_MS = [2000, 3000, 5000, 10000, 15000];   // between the questions
+
+  // The plan that is paid for, "" while there is none, null without an answer.
+  async function paidPlan() {
+    var r;
+    try { r = await window.DefiAuth.api("/api/auth/me"); } catch (e) { return null; }
+    if (r.__status === 401) return "signed-out";
+    var sub = r.success && r.subscription;
+    if (!sub) return null;
+    var plan = sub.status === "active" || sub.status === "trialing" ? sub.tier : "";
+    if (!Object.hasOwn(PLANS, plan)) return "";
+    return Object.hasOwn(PLANS, wanted) && plan !== wanted ? "" : plan;
   }
 
-  if (status === "success") {
-    var tier = (qs.get("tier") || "").trim();
-    var label = tier ? tier.charAt(0).toUpperCase() + tier.slice(1) : "paid";
-    toast("Welcome to " + label + "! Your new features are unlocking now.", "ok");
-  } else if (status === "cancelled") {
-    toast("Checkout cancelled — you weren't charged.", "warn");
+  async function confirmPlan() {
+    for (var i = 0; ; i++) {
+      var plan = await paidPlan();
+      if (plan === "signed-out") {
+        return window.DefiToast("Checkout finished. Sign in to see your plan.", "warn");
+      }
+      if (plan) {
+        // The page was drawn with the old plan.
+        await window.DefiAuth.refresh().catch(function () {});
+        return window.DefiToast("Your " + PLANS[plan] + " plan is active.", "ok");
+      }
+      if (i === WAIT_MS.length) {
+        return window.DefiToast((plan === null ? "We could not check whether your payment is confirmed." : "Your payment is still being confirmed.")
+          + " Your new plan starts by itself once it is. To see your plan, open the Pricing page in a few minutes.", "warn");
+      }
+      if (i === 0) window.DefiToast("Checkout finished. Waiting for the payment to be confirmed…", "ok");
+      await new Promise(function (done) { setTimeout(done, WAIT_MS[i]); });
+    }
   }
 
-  if (history.replaceState) {
-    qs.delete("billing");
-    qs.delete("tier");
-    var clean = window.location.pathname +
-      (qs.toString() ? "?" + qs.toString() : "") +
-      window.location.hash;
-    history.replaceState(null, "", clean);
-  }
+  // auth.js comes after this file, and before this event.
+  document.addEventListener("DOMContentLoaded", function () {
+    if (status === "success") confirmPlan();
+    else if (status === "cancelled") window.DefiToast("Checkout cancelled. You have not been charged.", "ok");
+  });
 })();

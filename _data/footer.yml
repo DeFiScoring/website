@@ -5,7 +5,7 @@
 product:
   - name: Dashboard
     link: /dashboard/
-  - name: Portfolio Heatmap
+  - name: Portfolio
     link: /dashboard/portfolio/
   - name: Audit Directory
     link: /dashboard/audits/
@@ -13,14 +13,27 @@ product:
     link: /dashboard/risk-profiler/
   - name: Token Approvals
     link: /dashboard/approvals/
+  - name: Pricing
+    link: /pricing/
+  - name: Score badge
+    link: /badge/
+
+# "Contact support" follows these once _config.yml names a support_email. An entry
+# with a `flag` is shown only while that _config.yml flag is true.
+help:
+  - name: Account
+    link: /account/
+  - name: Report a problem
+    link: /dashboard/report-issue/
+  - name: Trust center
+    link: /trust/
+    flag: public_status
 
 developers:
   - name: API Documentation
     link: /api/
   - name: Methodology
     link: /methodology/
-  - name: Report an Issue
-    link: /dashboard/report-issue/
 
 legal:
   - name: Financial Disclaimer

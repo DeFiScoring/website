@@ -84,6 +84,7 @@ import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
 } from "./handlers/api-keys.js";
 import { anySanctioned, refreshSanctionsList } from "./lib/sanctions.js";
+import { blockedResponse } from "./lib/blocked-response.js";
 import { handleAdminHealth } from "./handlers/admin/health.js";
 import { handleOnchainSnapshot } from "./handlers/onchain-snapshot.js";
 import { handleQuota } from "./handlers/quota.js";
@@ -327,14 +328,7 @@ export default {
       // multiple addresses tripped the check.
       const peekedAddrs = await extractAddressesFromRequest(request);
       if (await anySanctioned(peekedAddrs, env)) {
-        return finalizeResponse(
-          new Response(
-            JSON.stringify({ success: false, error: "Request blocked." }),
-            { status: 403, headers: { "Content-Type": "application/json" } }
-          ),
-          request,
-          env
-        );
+        return finalizeResponse(blockedResponse(request), request, env);
       }
       const peekedAddr = peekedAddrs[0] || null;
       const response = await dispatch(request, env, peekedAddr);
@@ -872,9 +866,10 @@ async function dispatch(request, env, peekedAddr) {
     //   GET /badge/{0x…}.svg
     // Sourced from the latest persisted health_scores row; never triggers
     // a fresh scan. Same domain we already serve assets from, so it
-    // unfurls correctly in Discord/Slack/etc.
+    // unfurls correctly in Discord/Slack/etc. /badge/ itself is the page that
+    // builds the embed code, so it goes to the static site.
     // -----------------------------------------------------------------------
-    if (request.method === "GET" && url.pathname.startsWith("/badge/")) {
+    if (request.method === "GET" && url.pathname.startsWith("/badge/") && url.pathname !== "/badge/") {
       return handleScoreBadge(request, env, url.pathname.slice("/badge/".length));
     }
 
@@ -1072,8 +1067,11 @@ async function dispatch(request, env, peekedAddr) {
       return handleAccountDelete(request, env);
     }
 
-    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") &&
-        (url.pathname !== "/api/" || !["GET", "HEAD"].includes(request.method)))) {
+    // Two built pages live under /api/: the API reference and the migration
+    // notes it links to. Every other path here without an owner is a typed 404.
+    const apiPage = ["GET", "HEAD"].includes(request.method) &&
+      (url.pathname === "/api/" || url.pathname === "/api/migration/");
+    if (url.pathname === "/api" || (url.pathname.startsWith("/api/") && !apiPage)) {
       return json({ success: false, error: "not_found" }, 404);
     }
 

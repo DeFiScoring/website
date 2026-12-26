@@ -289,7 +289,18 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const OFF2 = path.resolve(OUT + "-research-off");
   await build({ out: OUT + "-research-off", time: "2026-12-08T00:00:00Z" });
   check("overlay does not leak: the next default build is flag-off again", researchLinks(path.join(OFF2, "index.html")) === 0);
-  for (const d of [ON, OFF2, ovDir]) fs.rmSync(d, { recursive: true, force: true });
+  // The two footer links that wait for the owner: an address to write to, and public status.
+  const waiting = path.join(ovDir, "footer.yml");
+  fs.writeFileSync(waiting, 'support_email: "help@example.test"\npublic_status: true\n');
+  const FOOT = path.resolve(OUT + "-footer-on");
+  await build({ out: OUT + "-footer-on", time: "2026-12-08T00:00:00Z", config: `_config.yml,${waiting}` });
+  const footLinks = (dir) => ["index.html", "pricing/index.html", "dashboard/index.html", "audits/aave-v3-openzeppelin/index.html"].map((f) => {
+    const h = fs.readFileSync(path.join(dir, f), "utf8"), foot = h.slice(h.indexOf('<footer class="df-footer">'));
+    return [(foot.match(/<a href="mailto:help@example\.test">Contact support<\/a>/g) || []).length, (foot.match(/<a href="\/trust\/">Trust center<\/a>/g) || []).length, (foot.match(/mailto:|Contact support|\/trust\//g) || []).length].join();
+  });
+  check("the footer shows Contact support and the Trust center only once _config.yml has an address and public_status",
+    footLinks(FOOT).every((x) => x === "1,1,3") && (base.support_email || base.public_status || footLinks(DIST).every((x) => x === "0,0,0")), { on: footLinks(FOOT), off: footLinks(DIST) });
+  for (const d of [ON, OFF2, FOOT, ovDir]) fs.rmSync(d, { recursive: true, force: true });
 
   // ---- output guard: build() empties its output first, so the output path
   // must never be the checkout, a parent of it, / or $HOME, and must be a
@@ -369,6 +380,14 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     ["2. “Limits” &amp; GET /a, code example 1", "Next, code example 1", "Next, code example 2"].every((n) => boxed.includes(`<pre class="highlight" role="group" tabindex="0" aria-label="${n}">`)), boxed);
   check("without a heading the names still say what the box is",
     /aria-label="Table: A, B"/.test(renderMarkdown("| A | B |\n|---|---|\n| 1 | 2 |\n")) && /aria-label="Code example 1"/.test(renderMarkdown("```\nx\n```\n")));
+  const label = (src) => { const h = renderMarkdown(src); return [/<p class="doc-code">([^<]*)<\/p>/.exec(h)?.[1], /<code>([\s\S]*?)<\/code>/.exec(h)?.[1]]; };
+  const labels = [["```http\nGET /a\n```\n", "Request", "GET /a\n"], ["```json\n// 200\n{}\n```\n", "Response 200", "{}\n"], ["```json\n// 503 — storage <b> unavailable\n{}\n```\n", "Response 503, storage &lt;b&gt; unavailable", "{}\n"],
+    ["```json\n// alert.fired\n{}\n```\n", "alert.fired", "{}\n"], ["```json\n{}\n```\n", "JSON", "{}\n"], ["```text Formula\na\n```\n", "Formula", "a\n"], ["```bash\n// a\n```\n", "Shell", "// a\n"], ["```\na\n```\n", "Example", "a\n"]];
+  check("a code block says what it is: a request, a response with its status, or its caption; the status line is no part of the sample",
+    labels.every(([src, name, code]) => { const [n, c] = label(src); return n === name && c === code; }), labels.map(([src]) => label(src)));
+  const table = (...cells) => renderMarkdown(`| A | B | C | D |\n|---|---|---|---|\n| ${cells.join(" | ")} |\n`);
+  check("a table with sentences in several of its columns is marked to scroll rather than be squeezed",
+    table("a", "word ".repeat(9), "word ".repeat(9), "b").includes("mh-prose") && !table("a", "word ".repeat(9), "b", "c").includes("mh-prose"));
   const rows = (...codes) => renderMarkdown(`| Code | Meaning |\n|---|---|\n${codes.map((c) => `| ${c} | text |\n`).join("")}`);
   check("codes too long to stand beside their meaning are marked, two in a cell included; short codes and words are not",
     / mh-codes"/.test(rows("`GET /a`, `GET /api/v1/assets/{id}`")) && ![rows("`needs-evidence`"), rows("`GET /api/v1/assets/{id}`", "Free"), rows("the asset risk methodology")].some((h) => h.includes("mh-codes")));
@@ -378,6 +397,30 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     const html = read(f), names = [...html.matchAll(/<div class="mh-scroll[^"]*" role="region" tabindex="0" aria-label="([^"]+)">\n<table>/g)].map((m) => m[1]);
     check(`${f}: every table is in a box, and no two boxes share a name`, names.length > 0 && names.length === (html.match(/<table/g) || []).length && new Set(names).size === names.length, names);
   }
+
+  // ---- the contents list of a long document
+  for (const [f, crumbs, current] of [["methodology/index.html", ["/"], "page"], ["api/index.html", ["/"], null], ["api/migration/index.html", ["/", "/api/"], null],
+    ["methodology/capitalization/index.html", ["/", "/methodology/"], "true"], ["methodology/corrections/index.html", ["/", "/methodology/"], "true"], ["methodology/inclusion-policy/index.html", ["/", "/methodology/"], "true"]]) {
+    const html = read(f), part = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
+    const ids = (s, re) => [...s.matchAll(re)].map((m) => m[1]);
+    const body = html.slice(html.indexOf("</nav>", html.indexOf('class="doc-toc"')));
+    const wanted = ids(body, /<h[23] id="([^"]+)"/g), fold = ids(part('<details class="doc-toc__fold">', "</details>"), /href="#([^"]+)"/g), rail = ids(part('<div class="doc-toc__rail">', "</nav>"), /href="#([^"]+)"/g);
+    check(`${f}: the contents list names every section and sub-section in order, in the fold and in the rail`,
+      wanted.length > 2 && fold.join() === wanted.join() && rail.join() === wanted.join() && (html.match(/id="contents"/g) || []).length === 1 && html.indexOf("</h1>") < html.indexOf('id="contents"'), { wanted, fold, rail });
+    check(`${f}: the fold is closed without a script, and the lists are balanced`, html.includes('<details class="doc-toc__fold"><summary id="contents">') &&
+      ["ul", "li"].every((t) => { const s = part('<nav class="doc-toc"', "</nav>"); return (s.match(new RegExp(`<${t}>`, "g")) || []).length === (s.match(new RegExp(`</${t}>`, "g")) || []).length; }));
+    const trail = part('<nav class="rs-crumbs"', "</nav>");
+    check(`${f}: the breadcrumb leads back up and ends on this page`, ids(trail, /<a href="([^"]+)"/g).join() === crumbs.join() && /<span aria-current="page">[^<]+<\/span>$/.test(trail.trim()), trail);
+    const mark = /<a href="\/methodology\/"(?: aria-current="(\w+)")?>Methodology<\/a>/.exec(html);
+    check(`${f}: the header marks Methodology only inside that section`, !!mark && (mark[1] || null) === current, mark && mark[0]);
+  }
+  // What an integrator reads names nothing that only a maintainer can open.
+  for (const f of ["api/index.html", "api/migration/index.html"]) {
+    const html = read(f), main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+    const inner = main.replace(/<pre[\s\S]*?<\/pre>/g, "").replace(/<[^>]+>|&#\d+;/g, " ").match(/#\d{2,}|\b(?:docs|test|worker|assets|scripts|migrations)\/[\w./-]+|[\w-]+\.(?:mjs|cjs|js|sql|md)\b/g);
+    check(`${f}: no repository path, issue number or test name`, inner === null && !main.includes("<!--"), inner);
+  }
+  check("a page that does not ask for a contents list has none", !read("privacy/index.html").includes("doc-toc") && !read("privacy/index.html").includes("doc-back"));
 
   // ---- what a page loads only when it has a use for it
   // Every dashboard page used to load the score pill and the AI review of a

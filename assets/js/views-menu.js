@@ -77,7 +77,7 @@
 
     function render(r) {
       if (r.status === 401) return A.html(r, { feature: "Saving views" }).replace("Sign in to use this", "Sign in to save views") + copyBlock();
-      if (!r.ok || !Array.isArray(r.body.views)) return '<p class="rs-sub" data-vw-state="unavailable">Saved views are not available right now. The link below still opens exactly this screen.</p>' + copyBlock();
+      if (!r.ok || !Array.isArray(r.body.views)) return '<p class="rs-sub" data-vw-state="unavailable">Saved views are not available ' + (r.status === 404 ? "yet" : "right now") + '. The link below still opens exactly this screen.</p>' + copyBlock();
       var views = r.body.views, q = r.body.quota;
       var asOf = byRun(kind) && !view.dataset.run ? "" : view.dataset.asOf || "";
       var h = views.length ? '<ul class="vw-list">' + views.map(function (v) {

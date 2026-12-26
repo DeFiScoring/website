@@ -7,6 +7,10 @@
      defi_scan_count       -> integer (wallet scans on this browser)
      defi_nudge_state      -> { dismissed_at:ms, last_shown_scan:int }
 
+   The dialog opens by itself only on /dashboard/ for someone who is signed out,
+   and for a tour that is under way. Anyone else who never took it gets one line
+   that offers it. Settings has a button that starts it again.
+
    Modal walks 4 steps:
      1. Welcome → Sign in via SIWE (DefiAuth)
      2. First scan → fetch /api/wallet-score (GET), show 300-850 number,
@@ -14,7 +18,7 @@
      3. Stay protected → pre-fill HF<1.3 rule for largest borrow position;
         Pro+ users can one-click create, and add the address they sign in
         with when there is none for alerts (onboarding-rule.js). Free users
-        see upgrade CTA.
+        see what Pro adds, and go on.
      4. Unlock more → soft upsell to /pricing/ + "Done"
 
    Soft nudge: after the user's 5th scan on the free tier we show a
@@ -62,8 +66,11 @@
   var domReady = document.readyState === "complete";
   document.addEventListener("DOMContentLoaded", function () { domReady = true; });
 
+  function lessMotion() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+
   /* ---------- Confetti ---------- */
   function confetti() {
+    if (lessMotion()) return;
     var canvas = document.createElement("canvas");
     canvas.className = "defi-ob-confetti";
     canvas.width = window.innerWidth;
@@ -249,7 +256,8 @@
       var dlg = document.getElementById("defi-ob");
       var target = returnFocusTo;
       returnFocusTo = null;
-      if (target && document.contains(target)) target.focus({ preventScroll: true });
+      if (target && !document.contains(target)) target = document.getElementById("defi-main"); // the line that offered the tour is gone
+      if (target) target.focus({ preventScroll: true });
       else if (dlg.contains(document.activeElement)) document.activeElement.blur();
     }
   }
@@ -269,6 +277,20 @@
     if (isOpen()) focusDialogStart();
   }
 
+  var SIGN_IN = "Sign in with a wallet →";
+
+  // Why the sign-in did not finish, in words. A wallet refuses with a number, and
+  // DefiAuth throws "nonce_failed:<code>" or "verify_failed:<code>".
+  function signInFailed(e) {
+    var msg = String((e && e.message) || "");
+    if ((e && typeof e.code === "number") || /user_rejected|user denied|cancel/i.test(msg)) {
+      return "Your wallet did not sign the request, so you are not signed in. Try again and approve it there.";
+    }
+    if (e instanceof TypeError) return "No answer from DeFi Scoring, so you are not signed in. Check your connection and try again.";
+    if (/^verify_failed:/.test(msg)) return "The signature was not accepted, so you are not signed in. Try again and approve the request within 5 minutes.";
+    return "The sign-in did not finish, so you are not signed in. Try again, or use another way to sign in.";
+  }
+
   function renderStep1(body) {
     var signedIn = window.DefiAuth && window.DefiAuth.snapshot().isSignedIn;
     var accountUrl = '/account/?next=' + encodeURIComponent(location.pathname + location.search + location.hash);
@@ -279,22 +301,22 @@
         'We turn your on-chain history into a 300–850 credit score, monitor your ' +
         'positions, and alert you before things go wrong.' +
       '</p>' +
+      (signedIn ? '' :
       // Two different asks, kept apart: connecting a wallet only reveals a
-      // public address, while the dashboard (score history, alerts, linked
-      // wallets) is keyed to an account that the SIWE signature creates. The
-      // old copy folded both into "sign in", which read as if scanning itself
-      // needed a signature — the home page says it does not.
+      // public address; the dashboard is keyed to the account that signing in
+      // creates. Scanning itself needs no signature.
       '<p class="defi-ob__desc">' +
         'Connecting a wallet shares only its public address. To keep your score, alerts and ' +
         'linked wallets on this dashboard we then ask you to sign one message, which proves ' +
         'you control that address. Signing is not a transaction: it costs no gas, moves no ' +
         'funds and never reveals your private keys.' +
-      '</p>' +
+      '</p>') +
+      '<p class="defi-ob__error" id="ob-signin-error" role="alert"></p>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip">Skip for now</button>' +
         (signedIn ? '' : '<a class="defi-ob__skip" id="ob-account">Other sign-in options</a>') +
         '<button class="defi-btn defi-btn--primary" id="ob-signin">' +
-          (signedIn ? "Continue →" : "Connect wallet →") +
+          (signedIn ? "Continue →" : SIGN_IN) +
         '</button>' +
       '</div>';
 
@@ -313,10 +335,11 @@
       }
       var session = window.DefiAuth.snapshot();
       if (session.isSignedIn) {
-        if (session.primaryWallet) renderStep(2);
-        else finishOnboarding("skipped");
+        renderStep(2);
         return;
       }
+      var error = document.getElementById("ob-signin-error");
+      error.textContent = "";
       btn.disabled = true; btn.textContent = "Connecting…";
       try {
         // Route through the wallet modal — on desktop it shows the wallet
@@ -326,13 +349,13 @@
         // "no_wallet_extension" on every iOS user since Safari has no
         // extensions.
         if (!window.DefiWallet || typeof window.DefiWallet.connect !== "function") {
-          throw new Error("Wallet picker is still loading — try again in a moment.");
+          throw new Error("wallet_picker_missing");
         }
         var addr = await window.DefiWallet.connect(btn);
         if (!addr) {
           // User closed the modal or rejected the request — silently reset
           // the button instead of throwing.
-          btn.disabled = false; btn.textContent = "Connect wallet →";
+          btn.disabled = false; btn.textContent = SIGN_IN;
           return;
         }
         btn.textContent = "Signing…";
@@ -343,13 +366,12 @@
         await window.DefiAuth.signIn(addr, signFn);
         renderStep(2);
       } catch (e) {
-        btn.disabled = false; btn.textContent = "Connect wallet →";
-        var msg = (e && e.message) || "Sign-in failed";
-        // Filter out the noisy user-rejected case — modal already showed
-        // the error inline if relevant.
-        if (!/user_rejected|user denied|cancel/i.test(msg)) {
-          alert("Couldn't sign in: " + msg);
-        }
+        btn.disabled = false; btn.textContent = SIGN_IN;
+        console.warn("[tour] sign-in did not finish:", e);
+        if (!error.isConnected) return; // closed, and opened again since
+        error.textContent = signInFailed(e);
+        btn.focus();
+        btn.scrollIntoView({ block: "nearest" }); // the message can push it out of a low dialog
       }
     });
   }
@@ -368,7 +390,18 @@
     document.getElementById("ob-skip2").addEventListener("click", function () { finishOnboarding("skipped"); });
     document.getElementById("ob-next2").addEventListener("click", function () { renderStep(3); });
 
+    if (!window.DefiAuth.snapshot().primaryWallet) { noWallet(body); return; }
     runFirstScan();
+  }
+
+  // Signed in by email or Google, with no wallet linked: there is no address to score.
+  function noWallet(body) {
+    body.querySelector(".defi-ob__desc").remove();
+    var area = document.getElementById("ob-score-area");
+    area.classList.remove("defi-ob__loading");
+    area.innerHTML = '<p class="defi-ob__desc">Your score is worked out from a wallet, and your account has none yet. ' +
+      'Use “Link a wallet” at the top of the dashboard to add one. You can still continue.</p>';
+    document.getElementById("ob-next2").disabled = false;
   }
 
   async function runFirstScan() {
@@ -452,6 +485,7 @@
   function renderStep3(body) {
     var snap = window.DefiAuth.snapshot();
     var isPaid = snap.tier && snap.tier !== "free";
+    var canMake = isPaid && snap.primaryWallet;
 
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 3 of 4</div>' +
@@ -461,11 +495,11 @@
         'Alert rules are evaluated on a 5-minute schedule, and we can email you when yours drops below 1.3, giving you time to top up collateral or repay.' +
       '</p>' +
       '<div class="defi-ob__alert-preview">' +
-        '<strong>Suggested rule:</strong> Alert me when <code>health_factor &lt; 1.3</code>' +
-        ' on <code>' + (snap.primaryWallet ? snap.primaryWallet.slice(0, 10) + "…" : "your wallet") + '</code>' +
-        ' via email, with a 1-hour cooldown.' +
+        '<strong>Suggested rule:</strong> we email you when your health factor falls below 1.3' +
+        (snap.primaryWallet ? ' on wallet <code>' + snap.primaryWallet.slice(0, 10) + '…</code>' : '') +
+        ', at most once an hour.' +
       '</div>' +
-      (isPaid ?
+      (canMake ?
         '<div id="ob-alert-result" role="status" style="margin-bottom:14px;font-size:13px;overflow-wrap:anywhere"></div>' : '') +
       (!isPaid ?
         '<div class="defi-ob__upsell">' +
@@ -476,25 +510,29 @@
         '</div>' : '') +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip3">Skip</button>' +
-        (isPaid ?
+        (canMake ?
           '<button class="defi-btn defi-btn--ghost" id="ob-skip-rule">Maybe later</button>' +
           '<button class="defi-btn defi-btn--primary" id="ob-create-rule">Create rule →</button>' :
-          '<a class="defi-btn defi-btn--primary" href="/pricing/" id="ob-go-pricing" style="text-decoration:none">See plans →</a>'
+          (isPaid ? '' : '<a class="defi-btn defi-btn--ghost" href="/pricing/" id="ob-go-pricing" style="text-decoration:none">See plans</a>') +
+          '<button class="defi-btn defi-btn--primary" id="ob-next3">Next →</button>'
         ) +
       '</div>';
 
     document.getElementById("ob-skip3").addEventListener("click", function () { finishOnboarding("skipped"); });
 
-    if (isPaid) {
+    if (canMake) {
       loadRuleFile();
       document.getElementById("ob-skip-rule").addEventListener("click", function () { renderStep(4); });
       document.getElementById("ob-create-rule").addEventListener("click", function () { createRule(this); });
     } else {
-      document.getElementById("ob-go-pricing").addEventListener("click", function () {
-        // We mark complete BEFORE the navigation so the modal doesn't pop again on return.
-        finishOnboarding("complete");
-      });
+      document.getElementById("ob-next3").addEventListener("click", function () { renderStep(4); });
+      if (!isPaid) seePlans("ob-go-pricing");
     }
+  }
+
+  // The tour is over BEFORE the navigation, so that it doesn't pop up again on return.
+  function seePlans(id) {
+    document.getElementById(id).addEventListener("click", function () { finishOnboarding("complete"); });
   }
 
   // What "Create rule" does is in a file of its own, because few page views open
@@ -541,16 +579,19 @@
       '<div class="defi-ob__upsell">' +
         '<h4>Want longer history & more wallets?</h4>' +
         '<ul>' +
-          '<li><strong>Pro $15/mo</strong> — 30-day history, 3 wallets, 10 alert rules</li>' +
-          '<li><strong>Plus $49/mo</strong> — 1-year history, 10 wallets, webhook delivery</li>' +
+          '<li><strong>Pro $15/mo</strong> — 30-day history, 3 wallets, 10 alert rules, email and Telegram</li>' +
+          '<li><strong>Plus $49/mo</strong> — 1-year history, 10 wallets, 100 alert rules, webhook delivery</li>' +
         '</ul>' +
       '</div>' +
       '<div class="defi-ob__actions">' +
-        '<a class="defi-btn defi-btn--ghost" href="/pricing/" style="text-decoration:none">See plans</a>' +
-        '<button class="defi-btn defi-btn--primary" id="ob-finish">Open dashboard →</button>' +
+        '<a class="defi-btn defi-btn--ghost" href="/pricing/" id="ob-plans" style="text-decoration:none">See plans</a>' +
+        '<button class="defi-btn defi-btn--primary" id="ob-finish">' + (atHome() ? "Open dashboard →" : "Finish") + '</button>' +
       '</div>';
+    seePlans("ob-plans");
     document.getElementById("ob-finish").addEventListener("click", function () { finishOnboarding("complete"); });
   }
+
+  function atHome() { return /^\/dashboard\/?$/.test(location.pathname); }
 
   function finishOnboarding(status) {
     setOb({ status: status, finished_at: Date.now() });
@@ -582,14 +623,61 @@
     return true;
   }
 
-  function renderNudge() {
-    if (document.getElementById("defi-nudge")) return;
-    if (!shouldShowNudge()) return;
+  function showBanner(banner) {
+    // Inserting a banner ABOVE existing content pushes everything below it
+    // down, which is a layout shift for every element on the page. Paint it
+    // collapsed, then expand on the next frame: the expansion is a height
+    // transition, and transitions the browser can attribute to an animation
+    // are not counted as unexpected layout shift.
+    banner.style.overflow = "hidden";
+    banner.style.maxHeight = "0px";
+    banner.style.opacity = "0";
     var host = document.querySelector(".defi-main") || document.querySelector(".defi-content") || document.body;
-    if (!host) return;
-    // Target the inner content wrapper if present so the banner sits above
-    // the topbar instead of beside the sidebar.
+    // Under the top bar, inside the content, instead of beside the sidebar.
     var topbar = host.querySelector(".defi-topbar");
+    if (topbar && topbar.parentNode) topbar.parentNode.insertBefore(banner, topbar.nextSibling);
+    else host.insertBefore(banner, host.firstChild);
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        banner.style.transition = "max-height 220ms ease, opacity 220ms ease";
+        banner.style.maxHeight = banner.scrollHeight + "px";
+        banner.style.opacity = "1";
+        // Its text can take another line later, when the window gets narrower.
+        setTimeout(function () { banner.style.maxHeight = banner.style.overflow = ""; }, 260);
+      });
+    });
+  }
+
+  /* ---------- The line that offers the tour ---------- */
+
+  function removeLine() {
+    var line = document.getElementById("defi-tour-line");
+    if (line) line.remove();
+  }
+
+  function renderTourLine() {
+    if (document.getElementById("defi-tour-line")) return;
+    var line = document.createElement("div");
+    line.id = "defi-tour-line";
+    line.className = "defi-nudge defi-nudge--line";
+    line.innerHTML =
+      '<p class="defi-nudge__body">New here? <button type="button" class="defi-nudge__open">Take the 1-minute tour</button></p>' +
+      '<button type="button" class="defi-nudge__close" aria-label="Dismiss the tour">×</button>';
+    showBanner(line);
+    line.querySelector(".defi-nudge__open").addEventListener("click", function () {
+      window.DefiOnboarding.open();
+      removeLine();
+    });
+    line.querySelector(".defi-nudge__close").addEventListener("click", function () {
+      setOb({ status: "skipped", finished_at: Date.now() });
+      removeLine();
+      document.getElementById("defi-main").focus({ preventScroll: true });
+    });
+  }
+
+  function renderNudge() {
+    if (document.getElementById("defi-nudge") || document.getElementById("defi-tour-line")) return;
+    if (!shouldShowNudge()) return;
     var banner = document.createElement("div");
     banner.id = "defi-nudge";
     banner.className = "defi-nudge";
@@ -601,23 +689,7 @@
       '</div>' +
       '<a href="/pricing/" class="defi-nudge__cta">Upgrade →</a>' +
       '<button type="button" class="defi-nudge__close" aria-label="Dismiss">×</button>';
-    // Inserting a banner ABOVE existing content pushes everything below it
-    // down, which is a layout shift for every element on the page. Paint it
-    // collapsed, then expand on the next frame: the expansion is a height
-    // transition, and transitions the browser can attribute to an animation
-    // are not counted as unexpected layout shift.
-    banner.style.overflow = "hidden";
-    banner.style.maxHeight = "0px";
-    banner.style.opacity = "0";
-    if (topbar && topbar.parentNode) topbar.parentNode.insertBefore(banner, topbar.nextSibling);
-    else host.insertBefore(banner, host.firstChild);
-    requestAnimationFrame(function () {
-      requestAnimationFrame(function () {
-        banner.style.transition = "max-height 220ms ease, opacity 220ms ease";
-        banner.style.maxHeight = banner.scrollHeight + "px";
-        banner.style.opacity = "1";
-      });
-    });
+    showBanner(banner);
     banner.querySelector(".defi-nudge__close").addEventListener("click", function () {
       writeJson(KEY_NUDGE, { dismissed_at: Date.now() });
       banner.remove();
@@ -629,13 +701,16 @@
   function maybeOpenModal() {
     var st = getOb();
     var session = window.DefiAuth && window.DefiAuth.snapshot();
-    if (session && session.isSignedIn && !session.primaryWallet) return;
     if (st.status === "complete" || st.status === "skipped") return;
-    // The audit directory and its articles are public reading pages: a first
-    // visit there is not met with a wallet prompt (#108). Someone already part
-    // way through the steps still resumes them.
-    if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
     if (isAddressLookup()) return;
+    if (st.status === "new") {
+      // The audit directory and its articles are public reading pages, and the
+      // report form needs no wallet: a first visit there is not met with the
+      // tour (#108). Someone already part way through the steps still resumes them.
+      if (/^\/(audits|dashboard\/report-issue)(\/|$)/.test(location.pathname)) return;
+      // `error`: the sign-in could not be checked, so this may be a member.
+      if (!atHome() || (session && (session.isSignedIn || session.error))) { renderTourLine(); return; }
+    } else if (session && session.isSignedIn && !session.primaryWallet) return;
     ensureModal();
     renderStep(st.step || 1);
     openModal();
@@ -668,7 +743,7 @@
     });
   }
 
-  // Public API for tests / "Reset onboarding" footer link if we add one later.
+  // Settings starts the tour again with these, and tests use them.
   window.DefiOnboarding = {
     open: function () {
       writeJson(KEY_OB, { status: "in_progress", step: 1 });

@@ -1,11 +1,11 @@
 ---
 layout: dashboard
 permalink: /audits/
-title: Audit Directory
-description: Published security audits of the protocols we cover, with the auditor, report date, scope and findings by severity.
+title: Audit summaries
+description: Our summaries of published security audits of protocols we cover, with the auditor, report date, scope and findings by severity.
 dashboard_section: audits
-dashboard_title: Audit Directory
-dashboard_subtitle: Every protocol score linked to its real-world security audits.
+dashboard_title: Audit summaries
+dashboard_subtitle: Our summaries of published audit reports, with their scope and findings by severity.
 sitemap: false
 ---
 
@@ -27,19 +27,27 @@ sitemap: false
     gap: 6px 10px;
     margin-bottom: 10px;
   }
-  .defi-audit-group__head h3 { flex: 1 1 9rem; min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+  .defi-audit-group__head h2 { flex: 1 1 9rem; min-width: 0; margin: 0; font-size: 16px; overflow-wrap: anywhere; }
   .defi-audit-group__score { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
   .defi-audit-group__score .defi-risk-badge__cite { margin-left: 0; }
 </style>
 
 <div class="defi-card" style="margin-bottom:18px">
-  <div class="defi-card__title">Why this matters</div>
+  <div class="defi-card__title">What this page shows</div>
   <p style="margin:6px 0 0;color:var(--defi-text-dim);line-height:1.6">
-    DeFi credit scores tell you <em>what</em> a protocol's risk looks like. Audits
-    tell you <em>why</em>. We track the latest published audits from firms like
-    Trail of Bits, OpenZeppelin, ChainSecurity and ABDK and link each one back
-    to the protocol's live composite score so you can underwrite with both the
-    quantitative and qualitative picture in front of you.
+    The <a href="{{ '/methodology/#protocol-safety-score-0100' | relative_url }}">Protocol Safety Score</a>
+    runs from 0 to 100, and higher is safer. It is a coarse screen of a few public
+    signals. It does not read these reports. An audit report tells you what its
+    reviewers checked and what they found on that date.
+  </p>
+  <p style="margin:6px 0 0;color:var(--defi-text-dim);line-height:1.6">
+    {%- assign newest = audits | first -%}{%- assign oldest = audits | last %}
+    This page lists {{ audits | size }} reports on {{ protocols_grouped | size }} protocols, dated from
+    {{ oldest.date | date: "%B %Y" }} to {{ newest.date | date: "%B %Y" }}. Newer reports may exist.
+  </p>
+  <p style="margin:10px 0 0;color:var(--defi-text-dim);line-height:1.6">
+    More audits, and the firms behind them, are in the
+    <a href="/dashboard/audits/#tracked" style="color:var(--defi-accent)">audit directory</a>.
   </p>
 </div>
 
@@ -48,7 +56,7 @@ sitemap: false
     {% assign first = group.items | first %}
     <div class="defi-card">
       <div class="defi-audit-group__head">
-        <h3>{{ group.name }}</h3>
+        <h2>{{ group.name }}</h2>
         <span class="defi-audit-group__score"><span data-protocol="{{ first.protocol_slug }}" class="defi-badge defi-badge--loading">Loading…</span></span>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
@@ -56,7 +64,7 @@ sitemap: false
           <a href="{{ audit.url | relative_url }}" style="display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--defi-border,rgba(148,163,184,.2));border-radius:8px;text-decoration:none;color:inherit;transition:background .15s" onmouseover="this.style.background='rgba(148,163,184,.06)'" onmouseout="this.style.background=''">
             <div>
               <div style="font-weight:600;font-size:13px">{{ audit.auditor }}</div>
-              <div style="font-size:11px;color:var(--defi-text-dim);margin-top:2px">
+              <div style="font-size:12px;color:var(--defi-text-dim);margin-top:2px">
                 {{ audit.date | date: "%b %Y" }} ·
                 {% assign sev = audit.severity_breakdown %}
                 {% if sev.high and sev.high > 0 %}<span style="color:#fca5a5">{{ sev.high }} high</span> · {% endif %}

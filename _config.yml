@@ -14,8 +14,8 @@ url: "https://defiscoring.com"
 # Brand.
 title: "DeFi Scoring"
 tagline: "Your on-chain credit score. Instant. Verifiable. Actionable."
-description: "DeFiScore gives any wallet an on-chain credit score (300–850), portfolio risk heatmaps, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
-keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk heatmap, on-chain FICO, Aave risk, Compound risk, DeFi underwriting, DeFiScore"
+description: "DeFiScore gives any wallet an on-chain credit score (300–850), a comparison of your holdings with a target risk profile, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
+keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk profile, on-chain FICO, Aave risk, Compound risk, DeFi underwriting, DeFiScore"
 lang: en_US
 
 # Canonical social image used by Open Graph + Twitter cards when a page does
@@ -32,6 +32,10 @@ organization:
   name: "DeFi Scoring"
   alternate_name: "DeFiScore"
   logo: "/assets/defiscoring-logo-white-2_1776667771148.png"
+
+# The address that people can write to for help. Empty: no contact link is shown
+# anywhere. With a value the footer of every page shows "Contact support".
+support_email: ""
 
 # DeFi Scoring runtime configuration. Override per-environment if needed.
 defi:
@@ -92,8 +96,10 @@ pro_reports: false
 # own switch is client_books in PRO_REPORT_FLAGS; the page says so while it is off.
 client_books: false
 
-# Responsive product shell (#809): phone bottom bar with Overview, Positions,
-# Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
+# Responsive product shell (#809): phone bottom bar with Overview, Portfolio
+# Heatmap, Alerts, Reports (needs pro_reports) and More (the sidebar), and the
+# Preview group of sample pages. Off: layout unchanged, and those pages say
+# that they are not available yet.
 pro_shell: false
 
 # Portfolios page (#845). Builds /dashboard/portfolios/ and links it in the
@@ -105,6 +111,11 @@ portfolios_page: false
 # Runs also need the Worker's PORTFOLIO_RISK_API_ENABLED. Off until the owner
 # releases both. Rollback: set false.
 stress_lab: false
+
+# Public service status (#820). Shows the Trust center link in the footer. The
+# page says something only once the Worker's PUBLIC_STATUS_ENABLED is "true", so
+# set both together: test/facts.mjs fails when they differ. Rollback: set false.
+public_status: false
 
 # Research assistant (#806). Builds /dashboard/research-assistant/, links it in
 # the sidebar and points to it from the Risk Profiler and the AI Risk Advisor.

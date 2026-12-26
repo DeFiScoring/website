@@ -640,6 +640,9 @@ jobs:
       - name: Confirming an alert channel, on the real Worker handlers (browser)
         run: node test/alert-channels-ui.cjs
 
+      - name: What Report an Issue says when a report is filed or refused (browser)
+        run: node test/report-issue-ui.cjs
+
       - name: Public score of any address (browser)
         run: node test/score-lookup.cjs
 

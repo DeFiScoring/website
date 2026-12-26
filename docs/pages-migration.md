@@ -32,7 +32,7 @@ same artifact): [`docs/release-promote.md`](release-promote.md).
 | Config overlay (Jekyll's `--config a,b`, later files win, deep merge), so the research flag-on rehearsal needs no Ruby | `scripts/build-site.mjs` (`SITE_CONFIG`, `--config`) | `test/site-build.mjs` (a flag-on build links `/research/`; nothing leaks into the next build); `test/research-entry.mjs` accepts the Node form of the rehearsal step |
 | Output-dir delete guard: the build refuses to empty `/`, the home directory, the repository or any in-repo directory but `dist`, `_site` and `test-dist-*`, and (without `--force-out` / `SITE_OUT_FORCE=1`) anything outside the repo and the temp dir | `outputProblem()` in `scripts/build-site.mjs`; overlaps #682, which adds the same `path.resolve(ROOT, out)` line and `test-dist-` ignore | `test/site-build.mjs` (pure cases, plus the CLI against a throwaway copy with a canary file) |
 | Facts, claims and RWA provenance also checked on the generated HTML, not only the sources | `test/lib/built-site.mjs` | `test/facts.mjs`, `test/claims.mjs`, `test/rwa-provenance.mjs` |
-| Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 93/98 requests identical to production end to end; the other 5 are the documented deviations |
+| Router: static on Pages, dynamic to the API Worker | `functions-src/pages-router.js` → `dist/_worker.js` | `test/pages-router.mjs`: 128/133 requests identical to production end to end; the other 5 are the documented deviations |
 | Preview isolation | same router | no binding → every dynamic route answers `503 api_not_bound`. `test/preview-isolation.mjs`: the router reads only `ASSETS` and `API`; every Worker binding type has a preview counterpart or is a recorded owner gap (today: KV, D1, crons and AI have no preview/staging counterpart, and there is no preview environment), and a new binding type fails the suite until it is classified |
 | Sign-in is bound to the page's host: a SIWE message signed for one allowlisted host is refused when presented from another (`401 domain_mismatch`) | `siweDomainsFor()` in `worker/lib/auth.js`, used by SIWE verify and wallet link | `test/pages-router.mjs` (apex, `www` 301, pages.dev and a foreign origin, through the router to the Worker); `test/flow2.mjs` |
 | Canonical host: a request on `www` is one 301 to the same path and query on the apex, from the router as from the Worker | `canonicalRedirect()` in `worker/lib/edge-headers.js`, called by both | `test/pages-router.mjs`: every matrix row as GET, HEAD and POST on `www`, router compared with the Worker, each `Location` followed once; pages.dev hosts are not redirected. `test/smoke.mjs`: the Worker canary through router + Worker |
@@ -61,7 +61,7 @@ After the cutover, ownership by path is what `routeFor()` in
 `functions-src/pages-router.js` decides, and what every row's `owner` in
 `docs/pages-smoke-matrix.json` records: **Pages** answers static pages,
 assets, `release.json` and 404s. The **Worker** answers `/health`, `/api/*`
-(except the `/api/` docs page), `/onchain/*`, `/badge/*` (except the
+(except the pages `/api/` and `/api/migration/`), `/onchain/*`, `/badge/*` (except the
 `/badge/` page), `/card/*` and `/share/*`, every non-GET/HEAD request, and its
 crons. Release identity: Pages stamps `release.json` with the build revision;
 the Worker reports its own `RELEASE_SHA` on `/health`. They are separate
@@ -270,7 +270,6 @@ fail the row.
 
 | Request | Today (Worker) | Pages |
 |---|---|---|
-| `GET /badge/` | **400 SVG** — the badge handler claims all of `/badge/`, so the embed page was unreachable | the embed page |
 | unknown page | home page, **200** (SPA fallback) | `404.html`, **404** |
 | `HEAD /badge/<addr>.svg`, `/card/*`, `/share/*` | HTML fallback (why the old smoke test failed) | GET's status and headers, empty body |
 | `/SECRETS.md`, `/threat_model.md`, `/AUDIT.md`, `/CHANGELOG.md`, `/docs/*`, `/package.json` | not published (`_config.yml` excludes them and `release-assets.mjs check-publish` refuses a `_site` holding them); the Worker answers **404** `text/plain`, not the home page, once its `isInternalPath()` guard is deployed (#555) | not published, `404.html` |
