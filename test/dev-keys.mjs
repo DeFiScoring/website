@@ -83,18 +83,21 @@ check("a revoked key is refused immediately on all three endpoints", rv.every((x
 check("authenticate names the reason internally", auth(c2.raw).code === "revoked", null);
 const d3 = K.draftKey(ks, req(), { now, random });
 const c3 = K.confirmKey(ks, d3.draft_id, { now, random, pepper: PEPPER, actor: "usr_dev" });
-const tight = ratingsClient({ base: "https://sandbox.invalid", key: c3.raw, fetchImpl: fetchVia(deps(3)), maxRetries: 0 });
+// The limit is the customer's, so the calls of the walk-through above count too (#798).
+const usedBefore = K.usageSeries(counter, c3.key.quota_id, ["2026-12-15"])[0].requests;
+check("the calls made with the first key already count for the second", usedBefore > 0 && c3.key.quota_id === c1.key.quota_id, usedBefore);
+const tight = ratingsClient({ base: "https://sandbox.invalid", key: c3.raw, fetchImpl: fetchVia(deps(usedBefore + 3)), maxRetries: 0 });
 const first = await Promise.all(endpoints.map((f) => f(tight)));
 const after = await Promise.all(endpoints.map((f) => f(tight)));
-check("three calls fit a quota of 3, across endpoints", first.every((x) => x.kind !== "no_value"), first);
+check("three calls fit the three that are left, across endpoints", first.every((x) => x.kind !== "no_value"), first);
 check("the fourth call on any endpoint is refused with quota + retry", after.every((x) => x.reason === "quota" && x.retry_after_s > 0), after);
 counter.lost = true;
 const lostR = await Promise.all(endpoints.map((f) => f(ratingsClient({ base: "https://sandbox.invalid", key: c1.raw, fetchImpl: fetchVia(deps()), maxRetries: 0 }))));
 check("a lost counter fails closed on every endpoint", lostR.every((x) => x.reason === "quota_unavailable"), lostR);
-const series = K.usageSeries(counter, c3.key.key_id, ["2026-12-15"]);
+const series = K.usageSeries(counter, c3.key.quota_id, ["2026-12-15"]);
 check("usage chart with a lost counter shows unknown, not zero", series[0].requests === null && series[0].reason === "counter_unavailable", series);
 counter.lost = false;
-check("a day with no record is null with reason not_recorded", K.usageSeries(counter, c3.key.key_id, ["2026-12-01"])[0].reason === "not_recorded", null);
+check("a day with no record is null with reason not_recorded", K.usageSeries(counter, c3.key.quota_id, ["2026-12-01"])[0].reason === "not_recorded", null);
 
 console.log("rotate and revoke need a key admin of the key's own tenant (S12 criterion 23)");
 {
