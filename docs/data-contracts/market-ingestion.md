@@ -81,6 +81,9 @@ requested.
   - An existing row with that key is `unchanged`.
   - The same key with a different value is appended with `supersedes`
     pointing at the row it restates. No row is ever updated.
+  - Runs may overlap. The check and the append are one statement: a row is
+    written only while the newest row with its key is the one the run read.
+    A run that loses reads again.
   - A record without a source time is stored at its receipt time with
     `reason = source-time-missing`. It is deduplicated by the response's
     content hash, so replaying that response writes nothing.
