@@ -11,6 +11,7 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { eip191Digest } from "../worker/lib/auth.js";
 import { validateWebhookUrl, signPayload } from "../worker/lib/webhook.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
+import { evaluateRule } from "../worker/lib/alerts.js";
 import worker from "../worker/index.js";
 import { MAIL_SETTINGS, mailFetch } from "./lib/mailbox.mjs";
 
@@ -605,7 +606,21 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     const t4 = await scanAlertRules(env9, { waitUntil() {} });
     check("a failed log scan does not fire", t4.fired === 0, t4);
     const failed9 = await reading(env9, rule9.json.id);
-    check("approvals have a time only when a chain answered", quiet.at > 0 && !("at" in failed9), { quiet, failed9 });
+    check("no chain could be read: the last reading and its time stay", quiet.at > 0 && JSON.stringify(failed9) === JSON.stringify(quiet), { quiet, failed9 });
+    const forget = () => env9.HEALTH_DB.prepare("UPDATE alert_rules SET last_value = NULL WHERE id = ?").bind(rule9.json.id).run();
+    const raw = async () => (await env9.HEALTH_DB.prepare("SELECT last_value FROM alert_rules WHERE id = ?").bind(rule9.json.id).first()).last_value;
+    await forget();
+    await scanAlertRules(env9, { waitUntil() {} });
+    check("no chain could be read and there is no earlier reading: nothing is stored, not zero approvals", await raw() === null, await raw());
+    // What was found in the cooldown is still sent when it ends, and is not lost with an unread run.
+    const held9 = { approvals: ["ethereum:a:b"], waiting: [{ chain: "ethereum", token: TOKEN9, spender: SPENDER, blockNumber: 7 }], told: ["ethereum:c:d:1"], at: 5 };
+    const rule = { kind: "approval_change", params: {}, last_value: JSON.stringify(held9) };
+    const late = evaluateRule(rule, { approvals: null, revoked: [] });
+    check("no chain could be read: a waiting approval is still sent, with the approvals of the last reading",
+      late.fire && late.snapshot.new.length === 1 && late.snapshot.approvals[0] === held9.approvals[0] && late.snapshot.told[0] === held9.told[0], late);
+    const again = evaluateRule({ ...rule, last_value: JSON.stringify(late.snapshot) }, { approvals: null, revoked: [] });
+    check("and is not sent a second time by the next unread run", !again.fire && again.held === true, again);
+    check("an empty answer from a chain is still a reading of none", evaluateRule({ ...rule, last_value: null }, { approvals: [], revoked: [] }).snapshot.approvals.length === 0);
     const curAfterFail = await env9.DEFI_CACHE.get("apprcur:v1:ethereum:" + w.toLowerCase());
     check("a failed log scan keeps its cursor for retry", curAfterFail === curBefore,
       { before: curBefore, after: curAfterFail });
