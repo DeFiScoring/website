@@ -195,17 +195,31 @@ async function states(browser, base, vp) {
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));
   ok(`${vp.name} service error: unavailable, nothing changed`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /Nothing was changed/.test(await page.textContent("#pf-body")));
-  ok(`${vp.name} service error: says that the service did not answer, never "not available yet", and prints no status number`, /The portfolio service did not answer\./.test(await page.textContent("#pf-body")) && !/not available yet|\b500\b/.test(await page.textContent("#pf-body")), await page.textContent("#pf-body"));
+  ok(`${vp.name} service error: says that the service did not answer, never "not available yet", and prints no status number`, /The portfolio service did not answer\./.test(await page.textContent("#pf-body")) && !/not available yet|\b500\b/.test(await page.textContent("#pf-body")) &&
+    (await page.$$eval("#pf-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Try again this page", await page.textContent("#pf-body"));
   await ctx.close();
 
-  ({ ctx, page } = await open(browser, base, vp, url(ID), null));
-  ok(`${vp.name} no API yet: unavailable`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /not available yet/.test(await page.textContent("#pf-body")));
-  await ctx.close();
+  for (const [on, way] of [[false, "Back to the asset index /research/"], [true, "Your portfolios /dashboard/portfolios/"]]) {
+    ({ ctx, page } = await open(withPortfolios(browser, on), base, vp, url(ID), null));
+    ok(`${vp.name} no API yet, list of portfolios ${on ? "on" : "off"}: unavailable, and a way on instead of a retry that cannot help`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /not available yet/.test(await page.textContent("#pf-body")) &&
+      (await page.$$eval("#pf-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === way, await page.textContent("#pf-body"));
+    await ctx.close();
+  }
 
   const empty = clone(G); empty.inputs.position_count = 0; empty.lookthrough.legs = []; empty.totals.valued = "0";
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ payload: empty })));
   ok(`${vp.name} empty portfolio: no rows, no sample figure`, !!(await page.$('#pf-body [data-state="empty"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#pf-body")));
   await ctx.close();
+
+  // An import is offered only for a portfolio the service has answered for.
+  const into = "/research/portfolio/import/?id=" + ID;
+  for (const [what, st, want] of [["signed out", stub({ status: 401, body: { error: "sign_in_required" } }), null], ["portfolio not found", stub({ status: 404, body: { error: "not_found" } }), null], ["no API yet", null, null],
+    ["inputs missing", stub({ status: 422, body: miss }), into], ["no positions", stub({ payload: empty }), into], ["loaded", stub(), into]]) {
+    ({ ctx, page } = await open(browser, base, vp, url(ID), st));
+    const link = await page.$eval("#pf-import", (p) => (p.getClientRects().length ? p.querySelector("a").getAttribute("href") : null));
+    ok(`${vp.name} ${what}: ${want ? "an import into this portfolio is offered" : "no import is offered"}`, link === want, link);
+    await ctx.close();
+  }
 }
 
 async function loaded(browser, base, vp) {

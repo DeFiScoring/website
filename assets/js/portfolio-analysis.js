@@ -431,7 +431,10 @@
   var id = /^prt_[A-Za-z0-9_-]{1,64}$/.test(q.get("id") || "") ? q.get("id") : "";
   function say(m) { S.announce(view, m); }
   var imp = doc.getElementById("pf-import");
-  if (imp && id) { imp.querySelector("a").href = "/research/portfolio/import/?id=" + encodeURIComponent(id); imp.hidden = false; }
+  if (imp && id) imp.querySelector("a").href = "/research/portfolio/import/?id=" + encodeURIComponent(id);
+  // Offered once the service has answered for this portfolio: an import without
+  // an account, or into a portfolio that is not there, can only fail.
+  function offerImport() { if (imp) imp.hidden = false; }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, ""); }
 
   async function get(path) {
@@ -492,15 +495,17 @@
       concentration(a, labelsOf(a));
     view.dataset.run = run;
     view.dataset.asOf = String(d.run.as_of).slice(0, 10);
+    offerImport();
     say("Pinned portfolio run of " + day(d.run.as_of) + " loaded.");
   }
 
   async function load() {
+    var list = view.dataset.portfolios; // set by the page only when the list of portfolios exists
+    var on = list ? { label: "Your portfolios", href: list } : { label: "Back to the asset index", href: "/research/" };
     if (!id) {
-      var list = view.dataset.portfolios; // set by the page only when the list of portfolios exists
       body.removeAttribute("aria-busy");
-      body.innerHTML = list ? S.block("empty", { title: "Portfolio analysis", detail: "No portfolio chosen. This page shows one portfolio at a time.", action: { label: "Your portfolios", href: list } })
-        : S.block("unavailable", { title: "Portfolio analysis", detail: "Portfolios are not available yet, so there is no exposure to show.", action: { label: "Back to the asset index", href: "/research/" } });
+      body.innerHTML = list ? S.block("empty", { title: "Portfolio analysis", detail: "No portfolio chosen. This page shows one portfolio at a time.", action: on })
+        : S.block("unavailable", { title: "Portfolio analysis", detail: "Portfolios are not available yet, so there is no exposure to show.", action: on });
       say(list ? "No portfolio chosen." : "Portfolios are not available yet.");
       return;
     }
@@ -522,18 +527,20 @@
     }
     if (r.status === 422 && r.body.error === "insufficient_inputs") {
       var miss = r.body.missing || [];
+      offerImport();
       body.innerHTML = '<div data-state-root>' + S.block("unavailable", { title: "Portfolio analysis", detail: "There is not enough data for this analysis. No figures are shown, because a partial figure would be misleading." }) +
         '<h2 id="pf-miss-h">Missing</h2><ul class="pf-unc" data-missing aria-labelledby="pf-miss-h">' + miss.map(function (m) { return "<li>" + esc(missingText(m, {})) + "</li>"; }).join("") + "</ul></div>";
       say("Not enough data: " + miss.length + " input" + (miss.length === 1 ? "" : "s") + " missing.");
       return;
     }
     if (!r.ok || r.body.kind !== "portfolio_analysis") {
-      body.innerHTML = S.block("unavailable", { title: "Portfolio analysis", detail: r.status === 404 ? "The portfolio service is not available yet." : r.ok ? "The portfolio service answered without an analysis." : "The portfolio service did not answer.",
-        rely: "Nothing was changed on your portfolio.", action: { label: "Try again", href: root.location.href } });
+      body.innerHTML = S.block("unavailable", { title: "Portfolio analysis", detail: r.status === 404 ? "This analysis is not available yet." : r.ok ? "The portfolio service answered without an analysis." : "The portfolio service did not answer.",
+        rely: "Nothing was changed on your portfolio.", action: r.status === 404 ? on : { label: "Try again", href: root.location.href } });
       say("Portfolio analysis unavailable.");
       return;
     }
     var a = r.body;
+    offerImport();
     if (isEmpty(a)) {
       body.innerHTML = S.block("empty", { title: "Portfolio analysis", detail: "This portfolio has no positions yet. Import a file or add an address to see exposure; no sample figures are shown." });
       say("This portfolio has no positions.");

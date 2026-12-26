@@ -245,7 +245,7 @@
       if (!r.ok || !r.body.report) {
         done();
         body.innerHTML = S.block("unavailable", { title: "Report", detail: (r.status === 404 ? "The report service is not available yet." : r.ok ? "The report service answered without the report." : "The report service did not answer.") + " Nothing was changed.",
-          action: { label: "Try again", href: root.location.href } });
+          action: r.status === 404 ? { label: "Back to the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
         say("Report service unavailable.");
         return;
       }

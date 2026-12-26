@@ -349,8 +349,9 @@
       return;
     }
     if (!rr.ok || !mr.ok) {
-      body.innerHTML = S.block("unavailable", { title: "Threshold rules", detail: (rr.ok ? mr : rr).status === 404 ? "The alert service for assets is not available yet." : "The alert service did not answer, so your rules cannot be shown or changed here.",
-        rely: "Existing wallet alerts on the dashboard are not affected.", action: { label: "Try again", href: root.location.href } });
+      var missing = (rr.ok ? mr : rr).status === 404;
+      body.innerHTML = S.block("unavailable", { title: "Threshold rules", detail: missing ? "The alert service for assets is not available yet." : "The alert service did not answer, so your rules cannot be shown or changed here.",
+        rely: "Existing wallet alerts on the dashboard are not affected.", action: missing ? { label: "Back to the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
       say("Threshold rules unavailable.");
       return;
     }

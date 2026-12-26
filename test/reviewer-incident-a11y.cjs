@@ -125,10 +125,11 @@ async function states(browser, base, vp) {
   ok(`${vp.name} not found / not yours: one neutral message`, /Incident not found/.test(await page.textContent("#ri-body")) && !/scope/i.test(await page.textContent("#ri-body")));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 503, body: { error: "store_unavailable" } })));
-  ok(`${vp.name} service down: said in words, without its code`, /The review service did not answer\. Nothing was changed\./.test((await page.textContent("#ri-body")).replace(/\s+/g, " ")) && !/503|store/.test(await page.textContent("#ri-body")), await page.textContent("#ri-body"));
+  ok(`${vp.name} service down: said in words, without its code`, /The review service did not answer\. Nothing was changed\./.test((await page.textContent("#ri-body")).replace(/\s+/g, " ")) && !/503|store/.test(await page.textContent("#ri-body")) && (await page.$$eval("#ri-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Try again this page", await page.textContent("#ri-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, null));
-  ok(`${vp.name} service missing: unavailable, nothing changed`, !!(await page.$('#ri-body [data-state="unavailable"]')) && /Nothing was changed/.test(await page.textContent("#ri-body")));
+  ok(`${vp.name} service missing: not available yet, nothing changed, and a way on instead of a retry that cannot help`, !!(await page.$('#ri-body [data-state="unavailable"]')) && /not available yet\. Nothing was changed/.test(await page.textContent("#ri-body")) &&
+    (await page.$$eval("#ri-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Back to the asset index /research/", await page.textContent("#ri-body"));
   await ctx.close();
 }
 

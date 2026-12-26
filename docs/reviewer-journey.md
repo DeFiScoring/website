@@ -83,7 +83,8 @@ reviewer role exists, #232 restricts the queue to existing administrators.
 | Incident | an action the service refused, or did not answer: the reason in words, entries kept; no answer is "we cannot tell whether this was saved" | built | `reviewer-incident.mjs`; `reviewer-incident-a11y.cjs` |
 | Incident | evidence diff, attached reports, assignee | frames only | handlers exist |
 | Report | verified, corrected or superseded banner, inputs not retained, integrity failure | built | `reviewer-report.mjs` |
-| Report | deleted or expired (`410`), service not available, regeneration refused | built | `reviewer-report-a11y.cjs` |
+| Incident, report | service not available yet (a link to the asset index), or no answer ("Try again"); nothing was changed | built | `reviewer-incident-a11y.cjs`; `reviewer-report-a11y.cjs` |
+| Report | deleted or expired (`410`), regeneration refused | built | `reviewer-report-a11y.cjs` |
 | Report | generating, failed, expired artifact | frames only | — |
 | Queue | empty, loading, filtered with no matches, grouped incident | frames only | list handler in `reviewer-api.mjs` |
 

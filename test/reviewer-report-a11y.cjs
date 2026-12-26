@@ -89,10 +89,12 @@ async function report(browser, base, vp) {
   ok(`${vp.name} 200 without a hash match: announced as failed, never as verified`, (await heard(page, "reviewer-report", /Verification failed/)) && !/Hash verified/.test(await page.textContent("#reviewer-report [data-defi-live]")));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, null, rurl(RID), "rr-body"));
-  ok(`${vp.name} service missing: unavailable`, !!(await page.$('#rr-body [data-state="unavailable"]')) && /not available yet\. Nothing was changed/.test(await page.textContent("#rr-body")));
+  ok(`${vp.name} service missing: unavailable, and a way on instead of a retry that cannot help`, !!(await page.$('#rr-body [data-state="unavailable"]')) && /not available yet\. Nothing was changed/.test(await page.textContent("#rr-body")) &&
+    (await page.$$eval("#rr-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Back to the asset index /research/", await page.textContent("#rr-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 503, body: { error: "reports_unavailable" } } }), rurl(RID), "rr-body"));
-  ok(`${vp.name} service down: said in words, without its code`, /The report service did not answer\. Nothing was changed\./.test(await page.textContent("#rr-body")) && !/503|_/.test(await page.textContent("#rr-body")), await page.textContent("#rr-body"));
+  ok(`${vp.name} service down: said in words, without its code`, /The report service did not answer\. Nothing was changed\./.test(await page.textContent("#rr-body")) && !/503|_/.test(await page.textContent("#rr-body")) &&
+    (await page.$$eval("#rr-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Try again this page", await page.textContent("#rr-body"));
   await ctx.close();
   // A report that is gone was answered for: it is neither "not found" nor an outage.
   for (const [error, at, re] of [["deleted", "deleted_at", /Report deleted.*deleted on 2026-12-05 09:30 UTC\. Its content is no longer stored\./], ["expired", "expired_at", /Report expired.*kept until 2026-12-05 09:30 UTC and can no longer be opened\./]]) {

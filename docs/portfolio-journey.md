@@ -86,7 +86,7 @@ checked; "frames only" means no page renders it yet. Browser suites
 | Screen | State | Built? | Evidence |
 |---|---|---|---|
 | Exposure | signed out / not on plan (401, 402, 403) | built | `portfolio-analysis.js` access block; `portfolio-analysis-a11y.cjs` |
-| Exposure | loading, unavailable, empty portfolio (no rows, no sample) | built | `portfolio-analysis-a11y.cjs`; `portfolio-analysis.mjs` "empty portfolio is detected" |
+| Exposure | loading; not available yet (a link that leads on); no answer ("Try again"); empty portfolio (no rows, no sample). The link to import is shown once the service has answered for the portfolio | built | `portfolio-analysis-a11y.cjs`; `portfolio-analysis.mjs` "empty portfolio is detected" |
 | Exposure | partial: failed read, unpriced, unknown rows | built | `portfolio-analysis.mjs` ("failed read: no value, says not zero", "unpriced and unknown: no $ figure") |
 | Exposure | nothing read at all | built | `portfolio-analysis.mjs` ("no subtotal and no $0, with the reason") |
 | Look-through | wrapped and bridged legs counted once, route named | built | `portfolio-analysis.mjs`; `lookthrough.mjs` |

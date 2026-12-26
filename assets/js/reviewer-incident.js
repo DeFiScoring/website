@@ -445,7 +445,7 @@
     if (!r.ok || !r.body.incident) {
       done();
       body.innerHTML = S.block("unavailable", { title: "Incident", detail: (r.status === 404 ? "The review service is not available yet." : "The review service did not answer.") + " Nothing was changed.",
-        action: { label: "Try again", href: root.location.href } });
+        action: r.status === 404 ? { label: "Back to the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
       say("Review service unavailable.");
       return;
     }
