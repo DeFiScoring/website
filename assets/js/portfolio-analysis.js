@@ -448,7 +448,8 @@
 
   async function rules() {
     if (!rulesEl) return;
-    var create = '<a class="pf-act" href="/research/alerts/rule/?subject_type=portfolio&amp;subject_id=' + encodeURIComponent(id) + '">Create a threshold alert for this portfolio</a>';
+    var page = "/research/alerts/rule/?subject_type=portfolio&amp;subject_id=" + encodeURIComponent(id);
+    var create = '<a class="pf-act" href="' + page + '">Create a threshold alert for this portfolio</a>';
     if (!TR) { rulesEl.innerHTML = ""; return; }
     var r = await TR.api("GET", "/rules");
     var h = '<h2 id="pf-rules-h">Threshold alerts on this portfolio</h2>';
@@ -460,7 +461,7 @@
     if (!mine.length) { rulesEl.innerHTML = h + '<p data-rules="none">No threshold alerts on this portfolio yet.</p><p>' + create + "</p>"; return; }
     rulesEl.innerHTML = h + '<ul class="pf-rules">' + mine.map(function (x) {
       return '<li data-rule-id="' + esc(x.id) + '"><span>' + esc(x.metric_label || x.metric) + " " + esc(x.comparator) + " " + esc(TR.fmt(x.trigger, x)) + "</span> " + TR.chipHtml(x) + "</li>";
-    }).join("") + "</ul><p>" + create + ' <a href="/research/alerts/rule/">All your threshold alerts</a></p>';
+    }).join("") + "</ul><p>" + create + ' <a href="' + page + '#tr-list-h">All your threshold alerts</a></p>';
   }
 
   // A saved view pinned to one stored run (#233). Only that run is read: when
@@ -521,7 +522,7 @@
       return;
     }
     if (r.status === 404 && r.body.error === "not_found") {
-      body.innerHTML = S.block("empty", { title: "Portfolio not found", detail: "There is no portfolio with this link on your account. It may have been deleted." });
+      body.innerHTML = S.block("empty", { title: "Portfolio not found", detail: "There is no portfolio with this link on your account. It may have been deleted.", action: on });
       say("Portfolio not found.");
       return;
     }

@@ -179,6 +179,12 @@ async function states(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 404, body: { error: "not_found" } })));
   ok(`${vp.name} not found: says so`, /Portfolio not found/.test(await page.textContent("#pf-body")));
   await ctx.close();
+  for (const [on, way] of [[false, "Back to the asset index /research/"], [true, "Your portfolios /dashboard/portfolios/"]]) {
+    ({ ctx, page } = await open(withPortfolios(browser, on), base, vp, url(ID), stub({ status: 404, body: { error: "not_found" } })));
+    const ways = await page.$$eval("#pf-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + a.pathname));
+    ok(`${vp.name} not found, list of portfolios ${on ? "on" : "off"}: one way on that exists`, ways.join() === way, ways);
+    await ctx.close();
+  }
 
   const miss = { ok: false, error: "insufficient_inputs", http: 422, missing: [{ evidence: "depth", asset_id: "ast_stab1" }, { evidence: "value", position_id: "pos_addrfail", status: "unavailable" }] };
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 422, body: miss })));
@@ -264,6 +270,8 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC$/.test(chips[0].text) && chips[0].why === "The price feed is stale" && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
   const levels = await page.$$eval("[data-rule-id] > span:first-child", (l) => l.map((s) => s.textContent));
   ok(`${vp.name} rules: each level has its unit; an armed rule says so without a 0 in front`, levels.join(" | ") === "Largest underlying share above 60% | Scenario value change below -100 USD" && chips[1].text === "Armed", { levels, chips });
+  const all = await page.$eval("#pf-rules > p a:last-child", (a) => a.textContent + " " + a.getAttribute("href"));
+  ok(`${vp.name} rules: the link to all alerts opens their list, not an alert page with nothing on it`, all === `All your threshold alerts /research/alerts/rule/?subject_type=portfolio&subject_id=${ID}#tr-list-h`, all);
   ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
 
   ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));
