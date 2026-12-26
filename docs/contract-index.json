@@ -439,18 +439,18 @@
   {
    "slot": "0051",
    "file": "0051_deployment_evidence.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 506,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/deployment-evidence/proposed-deployment-evidence.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416; landed by DFS-20261223-S06 (issuecomment-7997837021). Changed from the proposal: every column of an open row is immutable, a closed row names what closed it, one open row per deployment and report, and the correspondence basis keeps commit, code hash and change date apart; additive",
+   "sha256": "96956f1aeecb164c8d120994c8af9581c21164e30671685027c6a7cc07009db6"
   },
   {
    "slot": "0052",
    "file": "0052_loss_events.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 507,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416; landed by DFS-20261223-S06 (issuecomment-7997837021). Changed from the proposal: change_reason, an unknown loss estimate without a source, consecutive revisions sealed by their event row, and the taxonomy version 1 terms; additive",
+   "sha256": "d7c0a218cef2cb93166838bec051c6467f532754c8f82efd9a5cf6f407e4fa2d"
   },
   {
    "slot": "0053",
@@ -575,6 +575,14 @@
    "sha256": "e86d8efa198eab767780a2865f1dd9644e7b5ecfb26c080875ba9e688d08f5ee"
   },
   {
+   "slot": "0068",
+   "file": "0068_registry_attributions.sql",
+   "status": "main",
+   "owner_issue": 513,
+   "note": "claimed by DFS-20261223-S06 on #200 (issuecomment-7998351184); registry_attributions, registry_attribution_events and registry_entity_roles; public network participants only, no customer wallet; 0065 to 0067 are claimed by S05 and S07; additive",
+   "sha256": "2ddb6f97605f6a8ce5fb042ecce668815717b194d9830c7cbcb3d892f63d05fd"
+   },
+   {
    "slot": "0069",
    "file": "0069_portfolio_views.sql",
    "status": "main",
@@ -629,6 +637,14 @@
    "owner_issue": 238,
    "note": "requested by DFS-20261223-S02N on #200 (issuecomment-8035558304); verified identity link and passkeys; no personal data; additive, enables nothing: IDENTITY_LINK_MODE is off",
    "sha256": "568e7d24dd320e5bac8e51a7fdfad1bcbc1d142d0692dd15573379f3b1a7bdff"
+    },
+    {
+   "slot": "0089",
+   "file": "0089_endpoint_health.sql",
+   "status": "main",
+   "owner_issue": 209,
+   "note": "endpoint_health_daily: stored endpoint health, one bounded row per endpoint per UTC day; additive, read by the admin node routes, nothing in the Worker writes it yet",
+   "sha256": "2aae69de325d53c1e497d90feec89247ac4d9087760ce3de4c970a0427c54ec6"
   }
  ],
  "tables": [
@@ -1163,6 +1179,12 @@
    "status": "implemented"
   },
   {
+   "name": "endpoint_health_daily",
+   "owner_issue": 209,
+   "migration": "0089",
+   "status": "implemented"
+  },
+  {
    "name": "batch_guards",
    "owner_issue": 214,
    "migration": "0035",
@@ -1442,49 +1464,49 @@
    "name": "protocol_deployments",
    "owner_issue": 506,
    "migration": "0051",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_control_observations",
    "owner_issue": 506,
    "migration": "0051",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_audit_records",
    "owner_issue": 506,
    "migration": "0051",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_taxonomy",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_events",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_subjects",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_sources",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_reviews",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "review_queue_items",
@@ -1708,6 +1730,24 @@
    "status": "implemented"
   },
   {
+   "name": "registry_attributions",
+   "owner_issue": 513,
+   "migration": "0068",
+   "status": "implemented"
+  },
+  {
+   "name": "registry_attribution_events",
+   "owner_issue": 513,
+   "migration": "0068",
+   "status": "implemented"
+  },
+  {
+   "name": "registry_entity_roles",
+   "owner_issue": 513,
+   "migration": "0068",
+    "status": "implemented"
+   },
+   {
    "name": "portfolio_view_jobs",
    "owner_issue": 847,
    "migration": "0069",
@@ -2742,7 +2782,7 @@
    "id": "reliability-restore-fencing",
    "owner_issue": 755,
    "status": "merged",
-   "doc": "docs/data-contracts/reliability-reconciliation.md"
+   "doc": "docs/data-contracts/recovery-fence.md"
   },
   {
    "id": "reliability-version-compat",
@@ -2876,6 +2916,105 @@
    "owner_issue": 1113,
    "status": "draft",
    "doc": "docs/intel/chain-accounting.md"
+  },
+  {
+   "id": "ratings-v2",
+   "owner_issue": 797,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/ratings-v2.js",
+    "docs/api/v2/openapi.json",
+    "scripts/v2-openapi.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 799
+    },
+    {
+     "issue": 800
+    },
+    {
+     "issue": 807
+    },
+    {
+     "issue": 872
+    }
+   ]
+  },
+  {
+   "id": "developer-keys",
+   "owner_issue": 798,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/dev-keys.js",
+    "docs/api/v2/client.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 797
+    }
+   ]
+  },
+  {
+   "id": "distribution",
+   "owner_issue": 799,
+   "status": "draft",
+   "doc": "docs/api/v2/README.md",
+   "files": [
+    "worker/lib/distribution-batch.js",
+    "worker/lib/distribution-events.js",
+    "worker/lib/rating-card.js"
+   ]
+  },
+  {
+   "id": "mcp-read-only",
+   "owner_issue": 800,
+   "status": "draft",
+   "doc": "docs/api/v2/mcp.md",
+   "files": [
+    "worker/mcp/server.js",
+    "worker/mcp/portfolio-tools.js",
+    "worker/lib/mcp-grants.js",
+    "worker/lib/mcp-hosts.js",
+    "docs/api/v2/mcp-tools.schema.json",
+    "scripts/mcp-schema.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 867
+    },
+    {
+     "issue": 868
+    },
+    {
+     "issue": 869
+    },
+    {
+     "issue": 872
+    }
+   ]
+  },
+  {
+   "id": "offline-packet",
+   "owner_issue": 870,
+   "status": "draft",
+   "doc": "docs/data-contracts/offline-packet.md",
+   "files": [
+    "worker/lib/offline-packet.js",
+    "worker/lib/pro/offline-export.js",
+    "assets/js/pro/offline-reader.js",
+    "scripts/offline-reader.mjs"
+   ],
+   "consumers": [
+    {
+     "issue": 869
+    },
+    {
+     "issue": 872
+    }
+   ]
   }
  ],
  "shared_files": [
@@ -6359,6 +6498,54 @@
    "pr": 1194,
    "status": "main",
    "note": "runner line applied by session 03 from the #200 queue (2026-12-23)"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "distribution-batch-events",
+   "test": "test/distribution-batch-events.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-portfolio",
+   "test": "test/mcp-portfolio.mjs",
+   "status": "main",
+   "note": "DFS-20261223-S15: runner line applied by #1673",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "mcp-hosts",
+   "test": "test/mcp-hosts.mjs",
+   "status": "main",
+   "note": "DFS-20261223-S15: runner line applied by #1673",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "channel-policy",
+   "test": "test/channel-policy.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "api-v2-canonical",
+   "test": "test/api-v2-canonical.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "workerd-distribution",
+   "test": "test/workerd-distribution.mjs",
+   "status": "requested",
+   "note": "DFS-20261223-S15: line requested on #200 (session 03 applies it)",
+   "pr": 1438
   },
   {
    "file": "test/run.mjs",

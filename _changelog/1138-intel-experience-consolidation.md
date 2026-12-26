@@ -10,3 +10,4 @@
   revoked record for the same lesson always wins.
 - Internal tooling only; nothing is deployed or published.
 - Reads the published INT-029 notice. An expired notice is refused as `notice_invalid`.
+- Lessons that contradict each other are found also when one scope is a pattern such as `worker/*.js`.

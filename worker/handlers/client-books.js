@@ -48,8 +48,10 @@ export async function handleClientBooks(request, parts, c) {
 
 const member = (c, book_id, action) => B.authorizeBook(c.db, { user_id: c.user.id, book_id, action, now: c.now });
 const denied = (a) => refuse(a.reason, a.status);
+/** A plan or grant that could not be read is unknown, not refused. Thrown, so a route answers 503 and a run tries again. */
+const readable = (x) => { if (x.unreadable) throw new Error("permission_unreadable"); return x; };
 async function permitted(c, action, book_id) {
-  const r = can({ account: c.account, flags: c.flags, grants: await c.grantsFor(book_id), quota: c.quota }, action);
+  const r = can({ account: readable(c.account), flags: c.flags, grants: readable(await c.grantsFor(book_id)), quota: c.quota }, action);
   return r.ok ? null : refuse(r.reason, 403, { action, message: DENIAL_REASONS[r.reason] });
 }
 const count = async (c, sql, ...args) => Number((await c.db.prepare(sql).bind(...args).first()).n);
@@ -254,9 +256,9 @@ export const PERSONAL = "personal";
 
 /** The same question when a schedule is made, resumed and run: plan, saved-draft consent and book access. */
 async function schedulePermission(c, s) {
-  const personal = can({ account: c.account, flags: c.flags, grants: {}, quota: {} }, "create");
+  const personal = can({ account: readable(c.account), flags: c.flags, grants: {}, quota: {} }, "create");
   if (!personal.ok) return personal;
-  if (!(await c.grantsFor(null)).sync) return { ok: false, reason: "sync_consent_required" };
+  if (!readable(await c.grantsFor(null)).sync) return { ok: false, reason: "sync_consent_required" };
   if (s.book_id === PERSONAL) return { ok: true };
   if (!c.flags.client_books) return { ok: false, reason: "feature_disabled" };
   return B.authorizeBook(c.db, { user_id: s.owner_user_id, book_id: s.book_id, action: "edit", now: c.now });

@@ -11,7 +11,7 @@
 //      \--withdraw / refute-----+--withdraw--> withdrawn
 //   confirmed --reopen (recurrence after the repair)--> under_test
 //
-// Confirmation rules (rc/1). The evidence bundle binds:
+// Confirmation rules (rc/2). The evidence bundle binds:
 //   history       the default branch's first-parent commits, oldest first,
 //                 as the caller read them (authenticity is the caller's; see
 //                 docs/intel/failure-intelligence.md)
@@ -49,7 +49,11 @@ import { FailureCatalogue, fingerprintOf, basisOf, credentialShapes } from "./fa
 
 export const CONTRACT_ID = "intel.root-causes.v1";
 export const STATUS = "provisional";
-export const RULES = "rc/1";
+export const RULES = "rc/2";
+// The rules an entry was judged by, from its `v`. An older entry replays under
+// its own rules; new ones are always written under the current rules.
+const RULES_BY_VERSION = { 1: "rc/1", 2: RULES };
+const ENTRY_VERSION = 2;
 export const STATES = Object.freeze(["proposed", "under_test", "confirmed", "refuted", "withdrawn"]);
 export const TYPES = Object.freeze(["propose", "begin_test", "confirm", "refute", "withdraw", "reopen", "refused"]);
 const FROM = Object.freeze({
@@ -68,9 +72,9 @@ export const REFUSAL_CODES = Object.freeze([
   "repair_not_merged", "repair_merge_not_in_history", "repair_repository_mismatch",
   "repair_unreviewed", "repair_self_approved", "repair_review_stale", "repair_changes_requested",
   "reproduction_missing", "reproduction_untrusted_only",
-  "verification_missing", "recurred_after_repair",
+  "verification_missing", "recurred_after_repair", "occurrence_outside_history",
   "confirmer_not_independent",
-  "history_rewritten", "recurrence_missing",
+  "history_rewritten", "recurrence_missing", "recurrence_omitted", "review_after_confirmation",
 ]);
 // Codes of rejections that are not logged (the request itself is malformed or unsafe).
 export const REJECTION_CODES = Object.freeze([
@@ -87,6 +91,12 @@ const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && 
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const exactKeys = (o, keys) => isObj(o) && Object.keys(o).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(o, k));
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+/** Milliseconds of a UTC timestamp, or NaN when it is not one or names no real date. Text order is not time order: "00Z" sorts after "00.900Z". */
+export const instant = (s) => {
+  if (typeof s !== "string" || !ISO.test(s)) return NaN;
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === s.slice(0, 19) ? ms : NaN;
+};
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ACTOR = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
@@ -165,7 +175,7 @@ function repairShape(r) {
   if (!Array.isArray(r.reviews) || r.reviews.length > 200) return "malformed";
   for (const v of r.reviews) {
     if (!exactKeys(v, ["reviewer", "state", "commit_id", "submitted_at"])) return "malformed";
-    if (!ACTOR.test(v.reviewer) || !REVIEW_STATES.includes(v.state) || !HEX40.test(v.commit_id) || !ISO.test(v.submitted_at)) return "malformed";
+    if (!ACTOR.test(v.reviewer) || !REVIEW_STATES.includes(v.state) || !HEX40.test(v.commit_id) || Number.isNaN(instant(v.submitted_at))) return "malformed";
   }
   return null;
 }
@@ -178,7 +188,7 @@ function repairShape(r) {
 export function reviewStatus(repair) {
   if (repairShape(repair)) return { ok: false, code: "malformed", approvers: [] };
   const latest = new Map();
-  const ordered = repair.reviews.map((v, i) => ({ v, i })).sort((a, b) => (a.v.submitted_at === b.v.submitted_at ? a.i - b.i : a.v.submitted_at < b.v.submitted_at ? -1 : 1));
+  const ordered = repair.reviews.map((v, i) => ({ v, i, t: instant(v.submitted_at) })).sort((a, b) => a.t - b.t || a.i - b.i);
   for (const { v } of ordered) if (v.state !== "COMMENTED") latest.set(v.reviewer.toLowerCase(), v);
   const finals = [...latest.values()];
   if (finals.some((v) => v.state === "CHANGES_REQUESTED")) return { ok: false, code: "repair_changes_requested", approvers: [] };
@@ -197,9 +207,9 @@ function historyShape(h) {
 const OCC_KEYS = ["occurrence", "fingerprint", "repository", "run_id", "attempt", "commit", "source_trust"];
 const PASS_KEYS = ["record", "kind", "key", "repository", "run_id", "attempt", "commit", "source_trust"];
 
-function bundleShape(b) {
+function bundleShape(b, version = ENTRY_VERSION) {
   if (!exactKeys(b, ["rules", "fingerprint", "basis", "history", "repair", "occurrences", "passes"])) return "unknown_field";
-  if (b.rules !== RULES || !HEX64.test(b.fingerprint) || !exactKeys(b.basis, ["test_key", "assertion_key", "kind", "message"])) return "malformed";
+  if (b.rules !== RULES_BY_VERSION[version] || !HEX64.test(b.fingerprint) || !exactKeys(b.basis, ["test_key", "assertion_key", "kind", "message"])) return "malformed";
   if (!historyShape(b.history) || repairShape(b.repair)) return "malformed";
   if (!Array.isArray(b.occurrences) || !b.occurrences.every((o) => exactKeys(o, OCC_KEYS))) return "malformed";
   if (!Array.isArray(b.passes) || !b.passes.every((p) => exactKeys(p, PASS_KEYS))) return "malformed";
@@ -207,10 +217,10 @@ function bundleShape(b) {
 }
 
 /**
- * The rc/1 confirmation rules over one bundle. Returns { codes, summary }.
+ * The rc/2 confirmation rules over one bundle. Returns { codes, summary }.
  * `codes` is empty when the bundle confirms the hypothesis.
  */
-export function checkConfirmation(hypothesis, bundle, confirmer) {
+export function checkConfirmation(hypothesis, bundle, confirmer, version = ENTRY_VERSION) {
   const codes = [];
   const add = (c) => { if (!codes.includes(c)) codes.push(c); };
   const b = bundle;
@@ -241,6 +251,8 @@ export function checkConfirmation(hypothesis, bundle, confirmer) {
     else if (!before.some((o) => o.source_trust === TRUSTED)) add("reproduction_untrusted_only");
     if (!afterPass.length) add("verification_missing");
     if (afterFail.length) add("recurred_after_repair");
+    // Before or after the repair? Unknown, so it cannot be passed over.
+    if (version >= 2 && b.occurrences.some((o) => o.source_trust === TRUSTED && at(o.commit) < 0)) add("occurrence_outside_history");
   }
   // Independence.
   if (same(confirmer, hypothesis.proposer) || same(confirmer, r.author)) add("confirmer_not_independent");
@@ -253,6 +265,9 @@ export function checkConfirmation(hypothesis, bundle, confirmer) {
     },
   };
 }
+
+// A review submitted after the confirmation was not there to rely on.
+const lateReviews = (repair, at) => (repair.reviews.some((r) => r.state !== "COMMENTED" && Date.parse(r.submitted_at) > Date.parse(at)) ? ["review_after_confirmation"] : []);
 
 function statementCheck(s) {
   if (!isStr(s, 500)) return "malformed";
@@ -278,7 +293,19 @@ const hashOf = (e) => sha(canon(Object.fromEntries(ENTRY_KEYS.filter((k) => k !=
  *   { ok: false, logged: false, code }                rejected, nothing appended
  */
 export class RootCauseLedger {
-  constructor() { this.log = []; this.hyps = new Map(); }
+  constructor() { this.log = []; this.hyps = new Map(); this.recurrences = []; }
+
+  // A recurrence this ledger has recorded cannot be left out of later evidence
+  // for the same failure, under this hypothesis or another one.
+  #knownRecurrences(fingerprint, evidence, version) {
+    const codes = [];
+    for (const r of this.recurrences) {
+      if (r.fingerprint !== fingerprint || (r.refused && version < 2)) continue;
+      if (evidence.history.length < r.history.length || r.history.some((c, i) => evidence.history[i] !== c)) codes.push("history_rewritten");
+      if (r.occurrences.some((o) => !evidence.occurrences.some((x) => canon(x) === canon(o)))) codes.push("recurrence_omitted");
+    }
+    return codes;
+  }
 
   /** Loads and replays a ledger. Returns { ok, ledger, errors: [{ seq, code }] }. */
   static load(entries) {
@@ -295,12 +322,14 @@ export class RootCauseLedger {
     const errors = [];
     const l = new RootCauseLedger();
     if (!Array.isArray(entries)) return { ledger: l, errors: [{ seq: 0, code: "entry_malformed" }] };
-    let prev = GENESIS;
+    let prev = GENESIS, version = 0;
     for (let i = 0; i < entries.length; i++) {
       const e = entries[i], seq = i + 1;
       const fail = (code) => { errors.push({ seq, code }); };
-      if (!exactKeys(e, ENTRY_KEYS) || e.v !== 1 || !TYPES.includes(e.type) || typeof e.hash !== "string") { fail("entry_malformed"); break; }
+      if (!exactKeys(e, ENTRY_KEYS) || !Object.hasOwn(RULES_BY_VERSION, e.v) || typeof e.v !== "number" || !TYPES.includes(e.type) || typeof e.hash !== "string") { fail("entry_malformed"); break; }
       if (e.type === "refused" && (!exactKeys(e.body, ["attempted", "codes", "request"]) || !TYPES.includes(e.body.attempted) || e.body.attempted === "refused")) { fail("entry_malformed"); break; }
+      if (e.v < version) { fail("entry_malformed"); break; } // no older rules after newer ones
+      version = e.v;
       if (e.seq !== seq) { fail("seq_gap"); break; }
       if (e.prev !== prev) { fail("prev_mismatch"); break; }
       if (hashOf(e) !== e.hash) { fail("hash_mismatch"); break; }
@@ -348,7 +377,7 @@ export class RootCauseLedger {
   }
 
   #request(type, req) {
-    const entry = { v: 1, seq: this.log.length + 1, prev: this.head(), at: req.at, actor: req.actor, type, hypothesis: req.hypothesis, body: req.body };
+    const entry = { v: ENTRY_VERSION, seq: this.log.length + 1, prev: this.head(), at: req.at, actor: req.actor, type, hypothesis: req.hypothesis, body: req.body };
     return this.#apply(type, entry, false);
   }
 
@@ -358,9 +387,9 @@ export class RootCauseLedger {
     const reject = (code) => ({ ok: false, logged: false, code });
     const inputs = given.type === "refused" ? { ...given, type, body: given.body.request } : given;
     if (!TYPES.includes(type) || type === "refused") return reject("malformed");
-    if (!isStr(inputs.at, 30) || !ISO.test(inputs.at) || !isStr(inputs.actor, 50) || !ACTOR.test(inputs.actor)) return reject("malformed");
+    if (Number.isNaN(instant(inputs.at)) || !isStr(inputs.actor, 50) || !ACTOR.test(inputs.actor)) return reject("malformed");
     const last = this.log[this.log.length - 1];
-    if (last && inputs.at < last.at) return reject("time_regressed");
+    if (last && instant(inputs.at) < instant(last.at)) return reject("time_regressed");
     const body = inputs.body;
     const keys = { propose: ["fingerprint", "statement", "suspects"], begin_test: [], confirm: ["evidence"], refute: ["reason"], withdraw: [], reopen: ["history", "occurrences"] }[type];
     if (!exactKeys(body, keys)) return reject(isObj(body) ? "unknown_field" : "malformed");
@@ -372,7 +401,7 @@ export class RootCauseLedger {
     } else {
       if (!isStr(inputs.hypothesis, 28) || !HYP.test(inputs.hypothesis)) return reject("malformed");
       if (type === "refute") { const sc = statementCheck(body.reason); if (sc) return reject(sc); }
-      if (type === "confirm") { const sc = bundleShape(body.evidence); if (sc) return reject(sc); }
+      if (type === "confirm") { const sc = bundleShape(body.evidence, inputs.v); if (sc) return reject(sc); }
       if (type === "reopen" && (!historyShape(body.history) || !Array.isArray(body.occurrences) || !body.occurrences.every((o) => exactKeys(o, OCC_KEYS)))) return reject("malformed");
     }
 
@@ -391,7 +420,7 @@ export class RootCauseLedger {
       else {
         if (!FROM[type].includes(h.state)) codes.push("state_not_allowed");
         if (type === "withdraw" && !same(inputs.actor, h.proposer)) codes.push("not_proposer");
-        if (type === "confirm") { const c = checkConfirmation(h, body.evidence, inputs.actor); codes.push(...c.codes); summary = c.summary; }
+        if (type === "confirm") { const c = checkConfirmation(h, body.evidence, inputs.actor, inputs.v); codes.push(...c.codes, ...this.#knownRecurrences(h.fingerprint, body.evidence, inputs.v), ...lateReviews(body.evidence.repair, inputs.at)); summary = c.summary; }
         if (type === "reopen" && h.state === "confirmed") {
           const prior = this.log[h.confirmation.seq - 1].body.evidence;
           if (body.history.length < prior.history.length || prior.history.some((c, i) => body.history[i] !== c)) codes.push("history_rewritten");
@@ -406,10 +435,10 @@ export class RootCauseLedger {
 
     let entry;
     if (codes.length) {
-      entry = { v: 1, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type: "refused", hypothesis: type === "propose" ? null : id,
+      entry = { v: inputs.v, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type: "refused", hypothesis: type === "propose" ? null : id,
         body: { attempted: type, codes: [...new Set(codes)], request: body } };
     } else {
-      entry = { v: 1, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type, hypothesis: id, body };
+      entry = { v: inputs.v, seq: inputs.seq, prev: inputs.prev, at: inputs.at, actor: inputs.actor, type, hypothesis: id, body };
     }
     entry.hash = hashOf(entry);
     if (replay && canon(entry) !== canon(given)) return { ok: false, logged: false, code: "replay_mismatch" };
@@ -417,6 +446,14 @@ export class RootCauseLedger {
     this.log.push(entry);
     if (codes.length) {
       if (h) { h.refusals++; h.entries.push(entry.seq); }
+      // A confirmation refused only for a recurrence still told the ledger about
+      // it: the next request may not leave it out. Untrusted runs do not count,
+      // or anybody could block a confirmation.
+      if (h && type === "confirm" && entry.body.codes.every((c) => c === "recurred_after_repair" || c === "recurrence_omitted")) {
+        const { history, occurrences, repair } = body.evidence, merge = history.indexOf(repair.merge_commit);
+        const seen = occurrences.filter((o) => o.source_trust === TRUSTED && history.indexOf(o.commit) >= merge);
+        if (seen.length) this.recurrences.push({ refused: true, fingerprint: h.fingerprint, history: structuredClone(history), occurrences: structuredClone(seen) });
+      }
       return { ok: false, logged: true, codes: entry.body.codes, entry: structuredClone(entry) };
     }
     if (type === "propose") {
@@ -425,8 +462,11 @@ export class RootCauseLedger {
     } else {
       h.state = TO[type];
       h.entries.push(entry.seq);
-      if (type === "confirm") h.confirmation = { seq: entry.seq, hash: entry.hash, by: inputs.actor, at: inputs.at, rules: RULES, evidence_digest: sha(canon(body.evidence)), ...summary };
-      if (type === "reopen") h.confirmation = null;
+      if (type === "confirm") h.confirmation = { seq: entry.seq, hash: entry.hash, by: inputs.actor, at: inputs.at, rules: RULES_BY_VERSION[inputs.v], evidence_digest: sha(canon(body.evidence)), ...summary };
+      if (type === "reopen") {
+        h.confirmation = null;
+        this.recurrences.push({ fingerprint: h.fingerprint, history: structuredClone(body.history), occurrences: body.occurrences.filter((o) => o.fingerprint === h.fingerprint).map((o) => structuredClone(o)) });
+      }
     }
     return { ok: true, entry: structuredClone(entry), hypothesis: this.get(id) };
   }

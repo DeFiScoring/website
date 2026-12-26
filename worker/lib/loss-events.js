@@ -105,6 +105,7 @@ export const FIELD_SPECS = Object.freeze({
   remediation_status: { type: 'enum REMEDIATION_STATES', unit: 'none', unknown: "'unknown'" },
   timeline:           { type: 'list of { at, description, source_ref }', unit: 'UTC', unknown: 'empty list allowed; each entry needs a source' },
   sources:            { type: 'list of { source_ref, role: evidence | pointer }', unit: 'none', unknown: 'at least one admitted evidence source required' },
+  change_reason:      { type: 'string or null', unit: 'none', unknown: 'null; required when a revision changes event_kind, root_cause or taxonomy_version' },
   reviewer:           { type: 'string', unit: 'none', unknown: 'required; record rejected' },
   reviewed_at:        { type: 'ISO-8601 date-time', unit: 'UTC', unknown: 'required; record rejected' },
   review_by:          { type: 'ISO-8601 date', unit: 'UTC date', unknown: 'required; record rejected' },

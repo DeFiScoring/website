@@ -26,6 +26,7 @@ sitemap: false
       <a class="ds-admin__tab" href="{{ '/admin/universe/' | relative_url }}">Universe</a></nav>
   </header>
   <main class="ds-admin__main" id="nodes-root" tabindex="-1" aria-live="polite"><p>Loading…</p></main>
+  <script src="{{ '/assets/js/private-page.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script type="module" src="{{ '/assets/js/admin-nodes.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
 </body>
 </html>
