@@ -544,6 +544,7 @@ const SUITES = [
   ["reliability-verify-259", "verification on fixtures: fencing of late replies, failure domains, drain coverage loss, fresh failback evidence (#259)"],
   ["reliability-verify-e", "verification of #753–#759 on fixtures (items 9–20 of the reliability batch) (#753)"],
   ["report-regenerate", "regenerate-and-verify from stored inputs, on committed fixtures (#234)"],
+  ["report-runs", "reports on stored look-through and scenario runs: make, rebuild, refuse altered or foreign runs (#234)"],
   ["report-render", "report renderers: HTML, CSV, JSON and PDF from one stored record (#234)"],
   ["residual-cap-quality", "residual verification of the capitalization and market-quality contracts: #160–#168 and #512 (#160)"],
   ["residual-risk-batch2", "residual verification, S15 batch 2 (2026-12-16): S14's risk ledgers and the #509 liquidation reference case (#760)"],
