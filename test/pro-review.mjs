@@ -335,7 +335,7 @@ check("review: a reviewer can withdraw an approved review (approved>withdrawn re
 
 // Schedules: a failed draft creation is retried, and a stale claim is recovered.
 const db5 = freshDb();
-await createSchedule(db5, { schedule_id: "sr1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+await createSchedule(db5, { schedule_id: "sr1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: "2026-11-10T00:00:00Z" });
 const T1 = "2026-12-01T06:00:00Z";
 const f1 = await tick(db5, { now: T1, permitted: async () => ({ ok: true }), createDraft: async () => { throw new Error("draft store down"); } });
 const sf = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: T1 });
@@ -343,7 +343,7 @@ check("schedules: a draft-creation failure leaves no claimed period and is repor
 const f2 = await tick(db5, { now: "2026-12-01T07:00:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_retry" });
 const sr = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: "2026-12-01T07:00:00Z" });
 check("schedules: the next tick retries the period and records the draft", f2.created === 1 && sr.periods[0].draft_id === "dr_retry" && sr.missed.length === 0, { f2, sr });
-await createSchedule(db5, { schedule_id: "sr2", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+await createSchedule(db5, { schedule_id: "sr2", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: "2026-11-10T00:00:00Z" });
 await db5.prepare("UPDATE pro_schedules SET state = 'paused' WHERE schedule_id = 'sr1'").run();
 await db5.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, created_at) VALUES ('sr2', 1, 'bk_p', '2026-11', '2026-12-01T00:00:00.000Z', 'draft_created', '2026-12-01T06:00:00Z')").run();
 const fresh = await tick(db5, { now: "2026-12-01T06:05:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_dup" });
@@ -351,6 +351,54 @@ const st5 = await status(db5, { schedule_id: "sr2", owner_user_id: "solo", now: 
 check("schedules: a recent claim without a draft is left to its run, but status does not call it done", fresh.existing === 1 && fresh.created === 0 && st5.missed.includes("2026-11"));
 const stale = await tick(db5, { now: "2026-12-01T06:30:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_recovered" });
 check("schedules: a stale claim (run died before recording its draft) is retried once", stale.created === 1 && (await status(db5, { schedule_id: "sr2", owner_user_id: "solo", now: "2026-12-01T06:30:00Z" })).periods[0].draft_id === "dr_recovered");
+
+// Schedules: one outcome per period whatever the version, and older missed periods (#782).
+{
+  const db6 = freshDb(), id = { schedule_id: "sv", owner_user_id: "solo" };
+  let made = 0;
+  const run = (now, createDraft = async () => `dr_v${++made}`) => tick(db6, { now, permitted: async () => ({ ok: true }), createDraft });
+  const set = (action, now, period_key) => setState(db6, { ...id, action, now, period_key }), at = (now) => status(db6, { ...id, now });
+  await createSchedule(db6, { ...id, book_id: "personal", cadence: "monthly", tz: "UTC", template_id: "blank", now: "2026-11-10T00:00:00Z" });
+  await run("2026-12-01T03:17:00Z");
+  await set("skip", "2026-12-05T00:00:00Z", "2026-12");
+  await set("pause", "2026-12-06T00:00:00Z"); await set("resume", "2026-12-07T00:00:00Z");
+  check("schedules: a period drafted before a pause gets no second draft after the resume", (await run("2026-12-08T03:17:00Z")).created === 0 && made === 1);
+  await set("pause", "2026-12-20T00:00:00Z"); await set("resume", "2026-12-21T00:00:00Z");
+  const jan = await run("2027-01-01T03:17:00Z"), st6 = await at("2027-01-01T04:00:00Z");
+  check("schedules: a skip survives pause, resume and later versions, with one outcome per period",
+    jan.created === 0 && made === 1 && st6.version === 3 && st6.missed.length === 0 && st6.periods.map((p) => `${p.period_key} ${p.state}`).join() === "2026-11 draft_created,2026-12 skipped", { jan, st6 });
+  const late = await set("skip", "2027-01-02T00:00:00Z", "2026-11");
+  check("schedules: a period that already has its draft is not reported as skipped", late.status === 409 && late.reason === "already_prepared" && (await at("2027-01-02T00:00:00Z")).periods[0].draft_id === "dr_v1", late);
+  // The period that closed before the schedule was made is for the first daily run, so it is not missed before that run was due.
+  await createSchedule(db6, { schedule_id: "sn", owner_user_id: "new", book_id: "personal", cadence: "monthly", tz: "UTC", template_id: "blank", now: "2026-12-26T12:00:00Z" });
+  const seenAt = async (now) => (await status(db6, { schedule_id: "sn", owner_user_id: "new", now })).missed.join();
+  check("schedules: a new schedule has missed nothing until the daily run was due", await seenAt("2026-12-26T12:00:00Z") === "" && await seenAt("2026-12-27T11:59:00Z") === "" && await seenAt("2026-12-27T12:00:00Z") === "2026-11" && await seenAt("2027-01-01T01:00:00Z") === "2026-12", null);
+  await db6.prepare("DELETE FROM pro_schedules WHERE schedule_id = 'sn'").run();
+  // No run in January and February; the March run prepares February only.
+  await run("2027-03-02T03:17:00Z");
+  const mar = await at("2027-03-02T04:00:00Z");
+  check("schedules: an older missed period stays visible after a later draft", mar.missed.join() === "2027-01" && mar.missed_earlier === 0, mar);
+  const long = await at("2028-01-02T00:00:00Z");
+  check("schedules: the list of missed periods is bounded, newest kept, and the rest is counted", long.missed.join() === "2027-07,2027-08,2027-09,2027-10,2027-11,2027-12" && long.missed_earlier === 5, long);
+  // Paused from 10 March to 20 June: March and April are recorded as paused, May is due again.
+  await set("pause", "2027-03-10T00:00:00Z"); await set("pause", "2027-04-10T00:00:00Z");
+  const held = await at("2027-06-19T00:00:00Z");
+  await set("resume", "2027-06-20T00:00:00Z");
+  const back = await at("2027-06-20T00:00:00Z");
+  check("schedules: a pause adds no missed period, and what was missed before it is still shown",
+    held.missed.join() === "2027-01" && back.missed.join() === "2027-01,2027-05" && back.periods.filter((p) => p.state === "paused").map((p) => p.period_key).join() === "2027-03,2027-04", { held, back });
+  // The owner skips while the run is still preparing that period.
+  const race = await run("2027-06-20T01:00:00Z", async () => { await set("skip", "2027-06-20T01:00:00Z", "2027-05"); return "dr_late"; });
+  const raced = await at("2027-06-20T02:00:00Z");
+  check("schedules: a skip made while the run prepares the draft wins, and no draft is recorded", race.created === 0 && raced.periods.at(-1).state === "skipped" && raced.periods.at(-1).draft_id === null && raced.last_success_cutoff === "2027-03-01T00:00:00.000Z", { race, raced });
+  // A run that died under version 1 leaves its claim; the next version finishes that one instead of adding another.
+  await createSchedule(db6, { schedule_id: "sw", owner_user_id: "solo", book_id: "personal", cadence: "monthly", tz: "UTC", template_id: "blank", now: "2027-05-10T00:00:00Z" });
+  await db6.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, created_at) VALUES ('sw', 1, 'personal', '2027-05', '2027-06-01T00:00:00.000Z', 'draft_created', '2027-06-01T03:17:00Z')").run();
+  for (const [action, now] of [["pause", "2027-06-02T00:00:00Z"], ["resume", "2027-06-03T00:00:00Z"]]) await setState(db6, { schedule_id: "sw", owner_user_id: "solo", action, now });
+  await run("2027-06-20T03:17:00Z");
+  const sw = await status(db6, { schedule_id: "sw", owner_user_id: "solo", now: "2027-06-20T04:00:00Z" });
+  check("schedules: a dead claim from an earlier version is finished, not doubled", sw.periods.length === 1 && sw.periods[0].draft_id && sw.missed.length === 0, sw);
+}
 
 // Handler: paid-period cutoff, issuance grant and archive consent come from the server.
 const dbG = freshDb();

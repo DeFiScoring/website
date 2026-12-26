@@ -1,21 +1,21 @@
 # Programme closure register
 
-Generated from [`closure-register.json`](closure-register.json) by `node scripts/closure-register.mjs --write`. Do not edit by hand. States as of 2026-12-25, against `main` at `bab31889` plus the pull request that adds this file.
+Generated from [`closure-register.json`](closure-register.json) by `node scripts/closure-register.mjs --write`. Do not edit by hand. States as of 2026-12-26, against `main` at `d740b725` plus the pull request that adds this file.
 
-This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.
+This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.
 
-**125 of 235 criteria are met across 49 issues.** Ready to close: #740, #855. Closed: #720, #738, #853, #862, #863, #864, #1023.
+**148 of 235 criteria are met across 49 issues.** Ready to close: #740. Closed: #720, #738, #853, #855, #862, #863, #864, #1023.
 
 ## What is blocking, by kind
 
 | Kind | Criteria waiting |
 |---|---|
-| Unbuilt work | 33 |
 | Owner decision | 29 |
 | Participants or buyers | 20 |
 | Live provider or production | 18 |
 | Independent human review | 10 |
 | Another issue | 8 |
+| Unbuilt work | 7 |
 | Assistive technology | 4 |
 | Physical device | 3 |
 | Emulated browser | 1 |
@@ -24,7 +24,7 @@ This register closes nothing and approves nothing. A criterion is met only when 
 
 | Issue | Criteria met | Open children | Status |
 |---|---|---|---|
-| [#105](https://github.com/DeFiScoring/website/issues/105) Roadmap parent | 0 of 4 | 100 of 136 | Open |
+| [#105](https://github.com/DeFiScoring/website/issues/105) Roadmap parent | 0 of 4 | 93 of 136 | Open |
 | [#195](https://github.com/DeFiScoring/website/issues/195) Decision: licensed price and supply feeds | 3 of 6 | none listed | Open |
 | [#528](https://github.com/DeFiScoring/website/issues/528) Decision: compute and storage outside Cloudflare | 6 of 7 | none listed | Open |
 | [#539](https://github.com/DeFiScoring/website/issues/539) Decision: public positioning and naming | 3 of 6 | none listed | Open |
@@ -34,45 +34,45 @@ This register closes nothing and approves nothing. A criterion is met only when 
 | [#543](https://github.com/DeFiScoring/website/issues/543) Decision: live configuration and external security review | 2 of 7 | none listed | Open |
 | [#544](https://github.com/DeFiScoring/website/issues/544) Decision: regulatory perimeter | 4 of 6 | none listed | Open |
 | [#545](https://github.com/DeFiScoring/website/issues/545) Decision: wallet credit score name and use claims | 2 of 6 | none listed | Open |
-| [#546](https://github.com/DeFiScoring/website/issues/546) Roadmap addendum, December research | 0 of 2 | 31 of 41 | Open |
-| [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 15 of 27 | Open |
-| [#715](https://github.com/DeFiScoring/website/issues/715) Delivery plan: risk management and Pro reporting | 2 of 4 | 80 of 95 | Open |
+| [#546](https://github.com/DeFiScoring/website/issues/546) Roadmap addendum, December research | 0 of 2 | 28 of 41 | Open |
+| [#713](https://github.com/DeFiScoring/website/issues/713) Design R&D: 203 coverage checks | 2 of 5 | 12 of 27 | Open |
+| [#715](https://github.com/DeFiScoring/website/issues/715) Delivery plan: risk management and Pro reporting | 2 of 4 | 77 of 95 | Open |
 | [#720](https://github.com/DeFiScoring/website/issues/720) Design P04: health factor and scenario comparison | 4 of 4 | none listed | Closed |
 | [#738](https://github.com/DeFiScoring/website/issues/738) Design P23: research questions to evidence or a person | 4 of 4 | none listed | Closed |
 | [#740](https://github.com/DeFiScoring/website/issues/740) Design P25: model governance, support and cost | 4 of 4 | none listed | Ready to close |
-| [#742](https://github.com/DeFiScoring/website/issues/742) Design P12: device audit and handoff | 1 of 5 | none listed | Open |
-| [#797](https://github.com/DeFiScoring/website/issues/797) Distribution I1: ratings, evidence and stress API | 1 of 3 | none listed | Open |
+| [#742](https://github.com/DeFiScoring/website/issues/742) Design P12: device audit and handoff | 2 of 5 | none listed | Open |
+| [#797](https://github.com/DeFiScoring/website/issues/797) Distribution I1: ratings, evidence and stress API | 3 of 3 | none listed | Open: criteria met, scope left |
 | [#798](https://github.com/DeFiScoring/website/issues/798) Distribution I2: developer sandbox and keys | 3 of 4 | none listed | Open |
-| [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 2 of 4 | none listed | Open |
-| [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 3 of 5 | none listed | Open |
+| [#799](https://github.com/DeFiScoring/website/issues/799) Distribution I3: batch reads, events and rating cards | 3 of 4 | none listed | Open |
+| [#800](https://github.com/DeFiScoring/website/issues/800) Distribution I4: read-only assistant connections | 5 of 5 | none listed | Open: criteria met, scope left |
 | [#801](https://github.com/DeFiScoring/website/issues/801) Validation S1: will advisors and risk teams pay | 1 of 5 | none listed | Open |
 | [#802](https://github.com/DeFiScoring/website/issues/802) Validation S2: measure completed reviews without logging holdings | 4 of 6 | none listed | Open |
 | [#804](https://github.com/DeFiScoring/website/issues/804) Validation S4: written explanations against templates and people | 3 of 5 | none listed | Open |
 | [#805](https://github.com/DeFiScoring/website/issues/805) Validation S5: mobile report comprehension and handoff | 1 of 6 | none listed | Open |
 | [#806](https://github.com/DeFiScoring/website/issues/806) Distribution I5: cited research assistant | 3 of 4 | none listed | Open |
-| [#807](https://github.com/DeFiScoring/website/issues/807) Distribution I6: one revision explained the same everywhere | 1 of 4 | none listed | Open |
+| [#807](https://github.com/DeFiScoring/website/issues/807) Distribution I6: one revision explained the same everywhere | 3 of 4 | none listed | Open |
 | [#821](https://github.com/DeFiScoring/website/issues/821) Assurance X1: evidence register | 2 of 3 | none listed | Open |
 | [#830](https://github.com/DeFiScoring/website/issues/830) Validation S6: three-team pilot | 0 of 5 | none listed | Open |
 | [#831](https://github.com/DeFiScoring/website/issues/831) Validation S7: renewal economics and expansion | 0 of 5 | none listed | Open |
-| [#833](https://github.com/DeFiScoring/website/issues/833) Decision V2: mobile and desktop coverage gate | 3 of 5 | none listed | Open |
+| [#833](https://github.com/DeFiScoring/website/issues/833) Decision V2: mobile and desktop coverage gate | 4 of 5 | none listed | Open |
 | [#834](https://github.com/DeFiScoring/website/issues/834) Decision V3: each paid release and later expansion | 2 of 4 | none listed | Open |
-| [#843](https://github.com/DeFiScoring/website/issues/843) Portfolio intelligence parent | 2 of 5 | 23 of 30 | Open |
+| [#843](https://github.com/DeFiScoring/website/issues/843) Portfolio intelligence parent | 3 of 5 | 17 of 30 | Open |
 | [#853](https://github.com/DeFiScoring/website/issues/853) Evidence N1: admit news sources by permitted use | 4 of 4 | none listed | Closed |
 | [#854](https://github.com/DeFiScoring/website/issues/854) Evidence N2: group reports by origin | 3 of 4 | none listed | Open |
-| [#855](https://github.com/DeFiScoring/website/issues/855) Evidence N3: map disputed news to holdings | 5 of 5 | none listed | Ready to close |
+| [#855](https://github.com/DeFiScoring/website/issues/855) Evidence N3: map disputed news to holdings | 5 of 5 | none listed | Closed |
 | [#862](https://github.com/DeFiScoring/website/issues/862) Agents A1: an analysis plan from one frozen portfolio | 4 of 4 | none listed | Closed |
 | [#863](https://github.com/DeFiScoring/website/issues/863) Agents A2: three specialists and one optional editor | 4 of 4 | none listed | Closed |
 | [#864](https://github.com/DeFiScoring/website/issues/864) Agents A3: agent claims checked against the risk ledger | 4 of 4 | none listed | Closed |
 | [#865](https://github.com/DeFiScoring/website/issues/865) Agents A4: the mobile analysis studio | 4 of 5 | none listed | Open |
 | [#866](https://github.com/DeFiScoring/website/issues/866) Agents A5: templates, one model and a panel on 120 held-out cases | 0 of 4 | none listed | Open |
-| [#867](https://github.com/DeFiScoring/website/issues/867) Connectors H1: portfolio, model, flow and claim reads | 1 of 4 | none listed | Open |
-| [#868](https://github.com/DeFiScoring/website/issues/868) Connectors H2: ChatGPT and Claude connections | 3 of 5 | none listed | Open |
-| [#869](https://github.com/DeFiScoring/website/issues/869) Connectors H3: a user's own desktop agent | 3 of 5 | none listed | Open |
-| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 1 of 5 | none listed | Open |
-| [#872](https://github.com/DeFiScoring/website/issues/872) Acceptance Q2: one decision across app, API, assistants and files | 1 of 4 | none listed | Open |
+| [#867](https://github.com/DeFiScoring/website/issues/867) Connectors H1: portfolio, model, flow and claim reads | 4 of 4 | none listed | Open: criteria met, scope left |
+| [#868](https://github.com/DeFiScoring/website/issues/868) Connectors H2: ChatGPT and Claude connections | 4 of 5 | none listed | Open |
+| [#869](https://github.com/DeFiScoring/website/issues/869) Connectors H3: a user's own desktop agent | 4 of 5 | none listed | Open |
+| [#870](https://github.com/DeFiScoring/website/issues/870) Connectors H4: an offline snapshot that can be checked | 5 of 5 | none listed | Open: criteria met, scope left |
+| [#872](https://github.com/DeFiScoring/website/issues/872) Acceptance Q2: one decision across app, API, assistants and files | 3 of 4 | none listed | Open |
 | [#873](https://github.com/DeFiScoring/website/issues/873) Acceptance Q3: independent launch decisions | 4 of 6 | none listed | Open |
 | [#1023](https://github.com/DeFiScoring/website/issues/1023) Integration: news permission in paid analysis | 5 of 5 | none listed | Closed |
-| [#1025](https://github.com/DeFiScoring/website/issues/1025) Integration: overlapping usage, assistant and ratings code | 1 of 4 | none listed | Open |
+| [#1025](https://github.com/DeFiScoring/website/issues/1025) Integration: overlapping usage, assistant and ratings code | 3 of 4 | none listed | Open |
 
 ## Evidence by criterion
 
@@ -205,7 +205,7 @@ One owner sentence completes this issue. See [owner packets](owner-packets.md).
 |---|---|---|---|
 | 1 | An editable shared design system and a clickable mobile-first prototype with desktop variants | Repository record: `docs/design/issue-713/README.md`<br>Emulated browser: `test/prototype-713-pass5.cjs`<br>Emulated browser: `test/prototype-713-p20-p25.cjs` | Nothing. Met. |
 | 2 | Existing navigation and role boundaries kept; proposed and available capabilities labelled | Repository record: `docs/design/issue-713/coverage-map.md` | Nothing. Met. |
-| 3 | Every U001 to U203 entry maps to phone and desktop frames, recovery cases and a result | Repository record: `docs/design/issue-713/coverage.json` | **Unbuilt work:** 199 of 203 rows are design-complete in the release map, and no row has a test result there. *Owner: design, with #833.* Next: Reconcile the coverage list with the release map row by row. |
+| 3 | Every U001 to U203 entry maps to phone and desktop frames, recovery cases and a result | Repository record: `docs/design/issue-713/coverage.json` | **Unbuilt work:** 200 of 204 rows are design-complete, and each now lists its code and suites. 44 are not built and 119 only partly. No named reviewer has recorded a result for any row. *Owner: design, with #833.* Next: Build the missing states, then have a named reviewer role record each row in docs/validation/ui-release-gate.json. |
 | 4 | Borrower, advisor, reviewer and integration tasks are run and defects filed | Nothing | **Participants or buyers:** No participant task has been run. Scripted journeys do not count. *Owner: designated owner, then the study moderator.* Next: Decide #542, then run the protocol. |
 | 5 | The handoff, gaps and release recommendation are returned | Repository record: `docs/design/issue-713/README.md`<br>Repository record: `docs/decisions/s15-programme-review-2026-12-21.md` | **Another issue:** 15 of 27 design tasks are open. *Owner: design sessions.* Next: Issue the final recommendation after #742. |
 
@@ -256,25 +256,27 @@ Queue growth was missing from the usage board and is added with this register.
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | Physical iOS Safari and Android Chrome results apart from emulation, with keyboard, zoom, focus, motion and assistive technology per flow | Nothing | **Physical device:** No physical phone has been used. *Owner: designated owner (names a tester).* Next: Run the #742 device script on a physical iPhone and Android phone and file the results by flow.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
-| 2 | An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360 | Fixture test: `test/cross-channel.mjs`<br>Emulated browser: `docs/validation/route-coverage/matrix.md` | **Unbuilt work:** The outage-during-export test across all four channels is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 2 | An oracle outage during export: badges, API, report and MCP agree; pricing reflows at 320 and 360 | Fixture test: `test/cross-channel.mjs`<br>Emulated browser: `docs/validation/route-coverage/matrix.md`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 3 | The counterbalanced study with 6 borrowers, 6 advisors and 4 engineers, when authorized | Nothing | **Participants or buyers:** Not authorized and not run. *Owner: designated owner, then the study moderator.* Next: Decide #542 and approve the protocol. |
 | 4 | Before and after frames, ranked defects, field mapping and independent retest decisions | Repository record: `docs/validation/route-coverage/matrix.md` | **Independent human review:** No independent person has retested. *Owner: designated owner (names a reviewer).* Next: Name a tester after the device run. |
 | 5 | Clickable phone and desktop, paths, keyboard order, state table and exclusions | Emulated browser: `test/prototype-713-pass5.cjs`<br>Repository record: `docs/design/issue-713/README.md` | Nothing. Met. |
 
 ### #797 Distribution I1: ratings, evidence and stress API
 
+**Open scope, not covered by a criterion:** No Worker serves /v2, and ratings live only in a fixture store. *Owner: Session 08, with the integrator for the migration slot.* Next: Add the route behind an off-by-default flag and the D1 store after the migration hold is lifted.
+
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | All four kinds, unavailable part, denied book, 422, 429, 503, supersession and history; null never becomes a score | Fixture test: `test/ratings-v2.mjs` | Nothing. Met. |
-| 2 | EX-104 at -15% gives 1.0625 and matches the report; cross-book and unfinal evidence refused | Fixture test: `test/ratings-v2.mjs` | **Unbuilt work:** Withholding evidence and stress results that would reveal a licensed value is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 3 | Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md` | **Unbuilt work:** One rounding rule is on main since DeFiScoring/website#1693 (ties to even). The API page that still describes two rules is corrected in DeFiScoring/website#1438. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 2 | EX-104 at -15% gives 1.0625 and matches the report; cross-book and unfinal evidence refused | Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet)<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 3 | Older paths keep their meaning; no private caching, raw upstream data or unbounded work; versions explained | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md`<br>Fixture test: `test/api-v2-canonical.mjs` (not in `npm test` yet) | Nothing. Met. |
 
 ### #798 Distribution I2: developer sandbox and keys
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | A new developer reaches a fixture call and an evidence lookup; missing and stale states handled | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
-| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs` | **Unbuilt work:** Keeping the quota across a key rotation, and a revocation across a restore is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Owner decision:** Quota is counted per key and per grant, so a second key gets a second allowance. *Owner: designated owner.* Next: Decide whether the limit applies to the customer. |
+| 2 | Revocation and quota hold on every endpoint; a lost counter refuses | Fixture test: `test/dev-keys.mjs`<br>Fixture test: `test/ratings-v2.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | **Owner decision:** Quota is counted per key and per grant, so a second key gets a second allowance. *Owner: designated owner.* Next: Decide whether the limit applies to the customer. |
 | 3 | Narrow and wide layouts, cancellation, rotation overlap and permission loss; production needs approval | Fixture test: `test/dev-keys.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -282,18 +284,20 @@ Queue growth was missing from the usage board and is added with this register.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs` | **Unbuilt work:** Rechecking rights and the environment on stored rows is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 1 | An interrupted batch with mixed rows never bills twice or returns a forbidden row | Fixture test: `test/distribution-batch-events.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 2 | Repeated, late and out-of-order events are recorded; strict tenants send nothing | Fixture test: `test/distribution-batch-events.mjs` | Nothing. Met. |
-| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** Withdrawing a live card after a pending event, or when its source goes quiet is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
+| 3 | At 280 and 390 px a card moves from live to withheld without the old value | Fixture test: `test/distribution-batch-events.mjs`<br>Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | **Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #800 Distribution I4: read-only assistant connections
 
+**Open scope, not covered by a criterion:** No Worker serves the assistant endpoint, and no authorization server is chosen. *Owner: designated owner (authorization server), Session 08 (Worker).* Next: Choose the authorization server, then build the separate Worker configuration without deploying it.
+
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs` | **Unbuilt work:** One data-rights rule for REST and assistants is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 1 | A permitted answer matches REST; wrong scope, expiry, revocation or tenant returns nothing private | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet)<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 2 | No identity, address, note or file shared by default; the exact fields shown first | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
-| 3 | Compatibility table by host, protocol and device, with untested cases marked; no key asked for in chat | Fixture test: `test/mcp-server.mjs` | **Unbuilt work:** The host suite crashes on main. Its fix is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 3 | Compatibility table by host, protocol and device, with untested cases marked; no key asked for in chat | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-hosts.mjs` | Nothing. Met. |
 | 4 | A mock connect, ask, inspect, revoke and retry; a host never changes publication or permissions | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
 | 5 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -348,14 +352,14 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 | 1 | Seven cases compared; a draft that cannot be checked falls back to the approved text | Fixture test: `test/risk-research-assistant.mjs` | Nothing. Met. |
 | 2 | Every statement resolves to permitted evidence; no model changes a score or advises a trade | Fixture test: `test/risk-research-assistant.mjs` | Nothing. Met. |
 | 3 | An internal-only tenant calls no outside provider; corrections name their model and evidence; reports work without AI | Fixture test: `test/risk-research-assistant.mjs`<br>Fixture test: `test/pro-reports.mjs` | Nothing. Met. |
-| 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** The page is in DeFiScoring/website#1603, and not on main. Challenge and human review are built in DeFiScoring/website#1669, which waits for the migration hold and the owner. *Owner: Session 08 and the author of the page.* Next: Merge the page. Merge the review after the hold is lifted and the owner answers question 8 of the answer sheet. |
+| 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | **Unbuilt work:** The page is on main. Challenge and human review are built in DeFiScoring/website#1669, which waits for the migration hold and the owner. *Owner: Session 08 and the designated owner.* Next: Merge the review after the hold is lifted and the owner answers question 8 of the answer sheet. |
 
 ### #807 Distribution I6: one revision explained the same everywhere
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Baseline and -15% results and every missing reason match on each permitted surface | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/cross-channel.mjs` | **Unbuilt work:** The Worker run that compares all surfaces is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 2 | A stalled source hides live values; a replaced branch retires old answers; a revoked client stays denied after a restore | Fixture test: `test/risk-surface-parity.mjs` | **Unbuilt work:** Restoring grants and keys with their revocations is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 1 | Baseline and -15% results and every missing reason match on each permitted surface | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 2 | A stalled source hides live values; a replaced branch retires old answers; a revoked client stays denied after a restore | Fixture test: `test/risk-surface-parity.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 3 | Uptime, fresh results, recovery, data loss and mismatches measured apart; a reviewer signs or refuses | Fixture test: `test/risk-surface-parity.mjs` | **Live provider or production:** Nothing is deployed to measure. *Owner: designated owner.* Next: Measure after an approved isolated deployment.<br>**Independent human review:** No reviewer has signed. *Owner: designated owner (names a reviewer).* Next: Name a reviewer for the parity record. |
 | 4 | Frames, working and denied paths, keyboard and reflow recorded | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
@@ -393,7 +397,7 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 |---|---|---|---|
 | 1 | Fail on missing IDs, unowned routes, hidden actions, uncovered states and unreviewed exclusions | Fixture test: `test/risk-release-gates.mjs`<br>Repository record: `docs/validation/ui-release-gate.json` | Nothing. Met. |
 | 2 | Seven widths plus real phones, keyboard, text zoom, motion, interruption and screen reader | Emulated browser: `docs/validation/route-coverage/matrix.md` | **Physical device:** No physical phone has been used. *Owner: designated owner (names a tester).* Next: Run the #742 device script on a physical iPhone and Android phone and file the results by flow.<br>**Assistive technology:** No screen reader or other assistive technology has been used. *Owner: designated owner (names a tester).* Next: Run the #742 flows with a screen reader and keyboard, with a named role and date. |
-| 3 | Mobile report preview, pricing, client and cutoff, stress, cancelled export, stale source and correction | Emulated browser: `docs/design/issue-713/portfolio-events/README.md`<br>Emulated browser: `docs/design/issue-713/launch-review/README.md` | **Unbuilt work:** The eight report checks are still marked unrun in the release map. *Owner: #871 and #833 owners.* Next: Run them on the built Reports route and record each one. |
+| 3 | Mobile report preview, pricing, client and cutoff, stress, cancelled export, stale source and correction | Emulated browser: `docs/validation/route-coverage/mobile-report.json`<br>Emulated browser: `docs/design/issue-713/portfolio-events/README.md`<br>Emulated browser: `docs/design/issue-713/launch-review/README.md` | Nothing. Met. |
 | 4 | Failures are published with fixture, route, screenshot, severity, owner and retest | Repository record: `docs/validation/route-coverage/matrix.md` | Nothing. Met. |
 | 5 | Frames linked; working and denied paths tested; unrun tests labelled | Emulated browser: `docs/design/issue-713/launch-review/README.md`<br>Repository record: `docs/validation/ui-release-gate.json` | Nothing. Met. |
 
@@ -413,7 +417,7 @@ The checks pass on fixtures. Turning the assistant on for any tenant is a separa
 | 1 | Two lending accounts: the breached loan is found though the pooled factor exceeds one; a transfer and swap survive a replaced block | Fixture test: `test/loan-health.mjs`<br>Fixture test: `test/launch-matrix.mjs` | **Another issue:** The parent waits for #849 and #850 acceptance. *Owner: portfolio sessions.* Next: Verify both children on main. |
 | 2 | A dated Pro report without any agent or external model; gaps stay visible | Fixture test: `test/pro-reports.mjs` | Nothing. Met. |
 | 3 | Every paid inference traces to an authorization, an accepted result and a receipt | Fixture test: `test/usage-settlement.mjs`<br>Fixture test: `test/usage-statement.mjs`<br>Fixture test: `test/agent-orchestrator.mjs` | Nothing. Met. |
-| 4 | The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | **Unbuilt work:** The recovered work for #867 to #870 and #872 is in DeFiScoring/website#1438 and not on main. mcp-portfolio fails one check on main until then. *Owner: Session 15.* Next: Merge DeFiScoring/website#1438, then recheck. |
+| 4 | The same facts in a local file, a mock remote client and a hosted explanation; a revoked grant gets nothing | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet)<br>Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
 | 5 | Separate release decisions for portfolio, pricing, agents, news and each client | Repository record: `docs/decisions/launch-matrix.json` | **Owner decision:** All 15 rows are pending. *Owner: designated owner.* Next: Decide each row on its own. |
 
 ### #853 Evidence N1: admit news sources by permitted use
@@ -498,19 +502,21 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 
 ### #867 Connectors H1: portfolio, model, flow and claim reads
 
+**Open scope, not covered by a criterion:** The portfolio tools have no Worker, and grants, revisions and the data counter are not stored durably. *Owner: Session 08, with the integrator for the migration slot.* Next: Build on the endpoint of #800 once the migration hold is lifted.
+
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Each tool states schema, scope, budget, status, coverage, cutoff, revision and origin; no raw notes | Fixture test: `test/mcp-server.mjs` | **Unbuilt work:** mcp-portfolio fails one check on main. Its fix is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 1 | Each tool states schema, scope, budget, status, coverage, cutoff, revision and origin; no raw notes | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 | 2 | Comparing finished scenarios needs no AI binding or budget and moves no money | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
-| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs` | **Unbuilt work:** Checking policy again after every access change is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 4 | Stale evidence or a spent quota gives a typed result and never starts a paid run | Fixture test: `test/mcp-server.mjs` | **Unbuilt work:** The current source policy and quota result is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 3 | An expired, withdrawn, other-book or restricted grant cannot recover earlier data | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/mcp-portfolio.mjs`<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 4 | Stale evidence or a spent quota gives a typed result and never starts a paid run | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-portfolio.mjs` | Nothing. Met. |
 
 ### #868 Connectors H2: ChatGPT and Claude connections
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Mock connect, inspect, ask, disconnect, deny and reconnect per host; untested accounts marked | Nothing | **Unbuilt work:** The working host suite is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck.<br>**Live provider or production:** No real host account has been connected. *Owner: designated owner.* Next: Approve a test account per host, or keep both marked unverified. |
-| 2 | Exact fields and book shown first; strict tenants see no enable path; one host's withdrawal leaves others alone | Fixture test: `test/mcp-server.mjs` | **Unbuilt work:** The working host suite is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 1 | Mock connect, inspect, ask, disconnect, deny and reconnect per host; untested accounts marked | Fixture test: `test/mcp-hosts.mjs` | **Live provider or production:** No real host account has been connected. *Owner: designated owner.* Next: Approve a test account per host, or keep both marked unverified. |
+| 2 | Exact fields and book shown first; strict tenants see no enable path; one host's withdrawal leaves others alone | Fixture test: `test/mcp-server.mjs`<br>Fixture test: `test/mcp-hosts.mjs` | Nothing. Met. |
 | 3 | Data quota, zero hosted tokens and possible host fees shown; no key pasted into chat | Fixture test: `test/mcp-server.mjs` | Nothing. Met. |
 | 4 | One stress question and one disagreement match the web view; no endorsement or universal access claimed | Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
@@ -522,26 +528,28 @@ CI does not run `agent-security` yet. It passed 87 of 87 on `main` on 2026-12-25
 | 1 | Client, model location, transport and sign-in profile recorded; mock and verified clients told apart | Fixture test: `test/mcp-desktop-client.mjs` | **Live provider or production:** No real desktop client has been connected. *Owner: designated owner.* Next: Approve one client and version to test. |
 | 2 | List, read, compare, revoke, then the next read fails; limits of the app stated | Fixture test: `test/mcp-desktop-client.mjs` | Nothing. Met. |
 | 3 | No AI request or charge; strict mode refuses; a permitted file path exists | Fixture test: `test/mcp-desktop-client.mjs`<br>Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
-| 4 | Missing capability, failed renewal, network loss, denied book and old protocol; no keys requested | Fixture test: `test/mcp-desktop-client.mjs` | **Unbuilt work:** The renewal and network-loss cases is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 4 | Missing capability, failed renewal, network loss, denied book and old protocol; no keys requested | Fixture test: `test/mcp-desktop-client.mjs` | Nothing. Met. |
 | 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Emulated browser: `docs/design/issue-713/qa/emulation.md`<br>Repository record: `docs/design/issue-713/qa/emulation.md` | Nothing. Met. |
 
 ### #870 Connectors H4: an offline snapshot that can be checked
 
+**Open scope, not covered by a criterion:** The export runs on a preview page. The Reports page does not offer it. *Owner: Session 08, with the owner of the Reports page.* Next: Offer the packet next to the JSON export on Reports, under the same permission check.
+
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
 | 1 | A reader without a network gets the same subtotal, breached loan, return and unsupported holding; checksum first | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
-| 2 | Restricted text, notes, addresses and credentials left out; no extra seat or hosted signing for personal export | Fixture test: `test/offline-packet.mjs` | **Unbuilt work:** The export that checks each field's rights is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 3 | Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current | Fixture test: `test/offline-packet.mjs` | **Unbuilt work:** The unconfirmed status for a file exported during an outage is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 4 | No inference used; a warning that copies cannot be recalled; a denied policy wins | Fixture test: `test/offline-packet.mjs` | **Unbuilt work:** Applying the denied policy in the export itself is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Nothing | **Unbuilt work:** The export frames is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 2 | Restricted text, notes, addresses and credentials left out; no extra seat or hosted signing for personal export | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
+| 3 | Unknown issuer, bad digest, unknown version and old data look different; an old file never claims to be current | Fixture test: `test/offline-packet.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 4 | No inference used; a warning that copies cannot be recalled; a denied policy wins | Fixture test: `test/offline-packet.mjs` | Nothing. Met. |
+| 5 | Frames, role, paths, keyboard, reflow and denied path attached to #833 | Emulated browser: `docs/design/issue-713/connections/own-agent/offline-export/README.md`<br>Repository record: `docs/design/issue-713/connections/own-agent/offline-export/README.md` | Nothing. Met. |
 
 ### #872 Acceptance Q2: one decision across app, API, assistants and files
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | Values, signs, denominators, times, references, exclusions and revision match; omissions explained by policy | Fixture test: `test/cross-channel.mjs` | **Unbuilt work:** The Worker run over every channel is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 1 | Values, signs, denominators, times, references, exclusions and revision match; omissions explained by policy | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 2 | Only the confirmed hosted run can post a debit | Fixture test: `test/cross-channel.mjs` | Nothing. Met. |
-| 3 | A grant withdrawn mid-session and a replaced block; other grants and offline files behave as stated | Fixture test: `test/cross-channel.mjs` | **Unbuilt work:** The Worker run over every channel is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
+| 3 | A grant withdrawn mid-session and a replaced block; other grants and offline files behave as stated | Fixture test: `test/cross-channel.mjs`<br>Fixture test: `test/workerd-distribution.mjs` (not in `npm test` yet)<br>Fixture test: `test/channel-policy.mjs` (not in `npm test` yet) | Nothing. Met. |
 | 4 | Case results, a billing trace without content, open gaps and one reviewer per enabled channel | Repository record: `docs/decisions/launch-matrix.md` | **Independent human review:** No reviewer has signed for any channel. *Owner: designated owner (names a reviewer).* Next: Name one reviewer for each channel to be enabled. |
 
 ### #873 Acceptance Q3: independent launch decisions
@@ -573,7 +581,7 @@ Session 08 repeated the checks on `main` at `89ee1cf5` with its own probes, then
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
-| 1 | The landing order and one owner per shared file are recorded on #200 | Nothing | **Owner decision:** Everything except DeFiScoring/website#1438 has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it. *Owner: designated owner.* Next: Merge that pull request and confirm the file owners. |
+| 1 | The landing order and one owner per shared file are recorded on #200 | Nothing | **Owner decision:** All the overlapping work has landed. The owner of each shared file is proposed in docs/contract-index.json, and no owner has confirmed it. *Owner: designated owner.* Next: Confirm the file owners. |
 | 2 | The agent work is rebuilt on main without undoing its ledger and price fixes | Fixture test: `test/usage-billing.mjs`<br>Fixture test: `test/usage-ledger.mjs`<br>Fixture test: `test/integration-pi-s36.mjs` | Nothing. Met. |
-| 3 | One OpenAPI document, checked against the assistant tool schema | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md` | **Unbuilt work:** The single document and its drift check is in DeFiScoring/website#1438 and not on main. *Owner: Session 08.* Next: Merge that pull request, then recheck. |
-| 4 | Merging everything into main gives no conflict and the full runner passes | Nothing | **Unbuilt work:** Only DeFiScoring/website#1438 is left. It merges into main at bab31889 without a conflict. The full runner has not been run on that combination. *Owner: the integrator.* Next: Merge it, then run the full runner on main. |
+| 3 | One OpenAPI document, checked against the assistant tool schema | Fixture test: `test/ratings-v2.mjs`<br>Repository record: `docs/api/v2/README.md`<br>Fixture test: `test/api-v2-canonical.mjs` (not in `npm test` yet) | Nothing. Met. |
+| 4 | Merging everything into main gives no conflict and the full runner passes | Repository record: `docs/verification/2026-12-26-main-full-suite.md` | Nothing. Met. |

@@ -75,7 +75,9 @@ for (const p of ["dashboard/reports", "dashboard/client-reports"]) H.requireBuil
     };
     const library = async (s) => { await s.page.goto(`${base}/dashboard/reports/`); await s.page.waitForSelector("#pro-library h2"); };
     // Another page hands its book over in this browser's session storage.
+    // The device clock stands six hours after the book's cutoff: a book older than a day needs the dated mode first.
     const handOver = async (s, input) => {
+      await s.page.clock.setFixedTime(Date.parse(input.cutoff) + 6 * 3600e3);
       const h = { schema: "report-handoff/1", input, view: { book_id: input.book_id, cutoff: input.cutoff, selected: input.positions.map((p) => ({ id: p.id, kind: p.kind, label: p.asset })), excluded: [] } };
       await library(s);
       await s.page.evaluate((v) => sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(v)), h);
