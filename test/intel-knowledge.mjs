@@ -7,12 +7,14 @@
  *   node --no-warnings test/intel-knowledge.mjs
  */
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { MemoryR2 } from "../tools/intel/lib/backup.js";
 import worker from "../tools/intel/worker/index.js";
 import { COMMANDS, OPEN_LIMIT, createKnowledge, loadGrants } from "../tools/intel/lib/knowledge.mjs";
+import { loadExport, planImport } from "../tools/intel/lib/register.mjs";
 import { loadLog, saveLogs } from "../tools/intel/lib/event-log.mjs";
 import { ADMISSION_CONTRACT, admissionRecord, verifyAudit } from "../tools/intel/lib/admission.mjs";
 import { pending } from "../tools/intel/lib/crosswalk.js";
@@ -202,5 +204,17 @@ console.log("how much is listed");
 
 check("nothing a reviewer typed reaches the Worker's log", !logs.some((l) => /Evidence reproduced|licence withdrawn|synthetic-reviewer/.test(l)));
 const failed = results.filter((x) => !x).length;
+// ── A whole register export is linked through the store ─────────────────────
+{
+  const s = system(), dir = path.join(root, "test/fixtures/intel-register/v1"), contract = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/contracts/master-register.v2.json"), "utf8"));
+  const files = new Map(fs.readdirSync(dir).filter((f) => f !== "manifest.json").map((f) => [f, new Uint8Array(fs.readFileSync(path.join(dir, f)))]));
+  const bundle = await loadExport({ manifestBytes: new Uint8Array(fs.readFileSync(path.join(dir, "manifest.json"))), files }, contract);
+  const input = { plan: planImport(bundle, contract), manifest: bundle.manifest, contract };
+  const first = await s.k.linkRegister(input), n = s.rows(), again = await s.k.linkRegister(input);
+  check("register: an export is linked and saved in the event log", first.ok && first.linked > 0 && n > 0, first);
+  check("register: linking the same export again saves nothing new", again.ok && again.linked === first.linked && s.rows() === n);
+  check("register: a refused snapshot saves nothing", (await s.k.linkRegister({ ...input, plan: { refused: true, sheets: [] } })).ok === false && s.rows() === n);
+}
+
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
