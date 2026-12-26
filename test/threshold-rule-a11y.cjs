@@ -106,6 +106,15 @@ async function states(browser, base, vp) {
   ok(`${vp.name} no confirmed channel: banner, and the channel is shown as not confirmed and is not selectable`, /^No confirmed channel\. /.test(await page.innerText('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled && i.parentNode.textContent.trim().endsWith(" (not confirmed)"))));
   await ctx.close();
 
+  // A label is optional, and the service never sends the destination.
+  const plain = clone(F.rulesAnswer);
+  plain.channels = [["a", "email", null, true], ["b", "email", null, true], ["c", "telegram", null, false], ["d", "email", "Work", true]].map(([id, kind, label, verified]) => ({ id, kind, label, verified }));
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
+  await page.check('input[name="channels"][value="b"]');
+  const names = await page.$$eval('input[name="channels"]', (l) => l.map((i) => i.parentNode.textContent.trim()));
+  ok(`${vp.name} channels without a label are named by their kind`, names.join() === "Email 1,Email 2,Telegram (not confirmed),Work", names);
+  await ctx.close();
+
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));
   ok(`${vp.name} subject not scored: banner says the rule shows No data until rated`, /No data/.test(await page.textContent('[data-banner="withheld"]')));
   await ctx.close();
