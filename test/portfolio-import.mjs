@@ -52,6 +52,8 @@ ok("one candidate is still asked, with the reason", /we ask rather than guess/.t
 ok("blocked until the choice and the merge are made", I.blockers(m, none).length === 2);
 ok("still blocked with only the choice", I.blockers(m, { choices: { 3: "ast_stab1" }, merge: {} }).length === 1);
 ok("leave-out counts as a decision", I.blockers(m, { choices: { 3: "" }, merge: { ast_stab1: true } }).length === 0);
+ok("rows that go in: the chosen row counts, an undecided or left-out one does not", I.rowsIn(m, none) === 4 && I.rowsIn(m, { choices: { 3: "" }, merge: {} }) === 4 &&
+  I.rowsIn(m, { choices: { 3: "ast_stab1" }, merge: {} }) === 5 && I.rowsIn(C.clean.result, none) === C.clean.result.positions.length);
 ok("clean file has nothing to decide", I.blockers(C.clean.result, none).length === 0 && !/data-section="decisions"/.test(cl));
 ok("decisions are kept on redraw", /value="ast_stabb1" checked/.test(I.preview(m, L, { choices: { 3: "ast_stabb1" }, merge: { ast_stab1: true } })) && /value="ast_stab1" checked/.test(I.preview(m, L, { choices: {}, merge: { ast_stab1: true } })));
 

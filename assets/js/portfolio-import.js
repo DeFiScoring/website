@@ -161,6 +161,11 @@
     });
     return out;
   }
+  // How many rows go in, given the decisions. Rows of one asset become one
+  // position, so this is not the number of positions the import will add.
+  function rowsIn(res, decisions) {
+    return (res.positions || []).length + (res.needs_choice || []).filter(function (n) { return decisions.choices[n.row]; }).length;
+  }
 
   function refusal(r) {
     var b = r.body || {};
@@ -192,7 +197,7 @@
     return "<strong>Not imported.</strong> " + esc(words(NOT_IMPORTED, b.error) || (r.status === 404 ? NOT_IMPORTED.not_found : "The import service did not accept it. Your decisions are kept, so you can try again."));
   }
 
-  root.DefiPortfolioImport = { preview: preview, blockers: blockers, refusal: refusal, notImported: notImported, addDec: addDec, MAX_BYTES: MAX_BYTES, MAX_ROWS: MAX_ROWS };
+  root.DefiPortfolioImport = { preview: preview, blockers: blockers, rowsIn: rowsIn, refusal: refusal, notImported: notImported, addDec: addDec, MAX_BYTES: MAX_BYTES, MAX_ROWS: MAX_ROWS };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -228,7 +233,7 @@
       '<section aria-labelledby="pi-go-h" data-section="confirm"><h2 id="pi-go-h">Confirm</h2>' +
       (b.length ? '<div class="tr-errsum" id="pi-blockers" tabindex="-1" role="group" aria-labelledby="pi-blk-h"><p id="pi-blk-h"><strong>Before importing:</strong></p><ul>' +
         b.map(function (x) { return '<li><a href="#' + esc(x.id) + '">' + esc(x.text) + "</a></li>"; }).join("") + "</ul></div>" : "") +
-      '<p><button type="button" class="pf-act" data-confirm' + (b.length ? ' aria-disabled="true"' : "") + ">Import " + esc(count((state.res.positions || []).length, "position", "positions")) + "</button> " +
+      '<p><button type="button" class="pf-act" data-confirm' + (b.length ? ' aria-disabled="true"' : "") + ">Import" + (b.length ? "" : " " + esc(count(rowsIn(state.res, state.decisions), "row", "rows"))) + "</button> " +
       '<span class="pi-note">Reads quantities only. Nothing moves, and no wallet is connected.</span></p><div id="pi-msg"></div></section>';
     // Anchor ids for the merge checkboxes.
     out.querySelectorAll('input[name="merge"]').forEach(function (c) { c.id = "pi-merge-" + c.value; });

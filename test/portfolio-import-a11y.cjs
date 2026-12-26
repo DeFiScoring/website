@@ -129,6 +129,8 @@ async function run(browser, base, vp) {
   ok(`${vp.name} merge: the merged quantity reads as part of its sentence`, line);
 
   // Confirm while blocked: list of decisions, focus on it, nothing sent.
+  const button = () => page.innerText("[data-confirm]");
+  ok(`${vp.name} blocked confirm: the button names no number while a row is undecided`, (await button()) === "Import", await button());
   await page.focus("[data-confirm]");
   await page.keyboard.press("Enter");
   ok(`${vp.name} blocked confirm: decisions listed with links, focused, nothing sent`, (await page.evaluate(() => document.activeElement.id)) === "pi-blockers" &&
@@ -146,6 +148,7 @@ async function run(browser, base, vp) {
   await page.waitForFunction(() => document.activeElement && document.activeElement.name === "merge" && document.activeElement.checked);
   ok(`${vp.name} merge: exact merged lot shown`, (await page.getAttribute("[data-merged]", "data-merged")) === "1000.25");
   ok(`${vp.name} nothing left to decide`, !(await page.$("#pi-blockers")) && !(await page.$('[data-confirm][aria-disabled="true"]')));
+  ok(`${vp.name} the button counts the rows that go in, the chosen one too`, (await button()) === "Import 5 rows", await button());
   await page.click("[data-confirm]");
   await page.waitForSelector('[data-banner="imported"]');
   const conf = st.calls.find((c) => c.path.endsWith("/confirm"));
