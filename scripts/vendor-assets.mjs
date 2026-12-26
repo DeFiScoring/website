@@ -52,6 +52,7 @@ const UNUSED = "assets/revolution/";
 
 const OUTSIDE = /^\s*(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i; // has a scheme, or starts with //
 const lineOf = (text, index) => text.slice(0, index).split("\n").length;
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const LITERAL = /^\s*(["'`])((?:\\.|(?!\1)[^\\])*)\1\s*(?:[;,)\n]|$)/;
 
 /** Scripts from another site that `text` loads. `file` is its path in the site. */
@@ -71,7 +72,7 @@ export function outsideScripts(file, text, reviewed = REVIEWED_LOADERS) {
   // read, or a constant holding one; anything else needs a reviewed entry.
   for (const m of text.matchAll(/(?:([\w$]+)\s*=\s*)?[\w$.]*\bcreateElement\s*\(\s*(["'`])script\2/gi)) {
     if (!m[1]) { add("unreadable_loader", m.index, m[0]); continue; }
-    const name = m[1].replace(/\$/g, "\\$");
+    const name = escapeRegExp(m[1]);
     // Up to the next script element: a later one may reuse the name.
     const from = m.index + m[0].length;
     const next = text.slice(from).search(/createElement\s*\(\s*["'`]script\b/i);
@@ -83,7 +84,7 @@ export function outsideScripts(file, text, reviewed = REVIEWED_LOADERS) {
       let lit = LITERAL.exec(value);
       if (!lit) {
         const id = /^\s*([\w$]+)\s*[;,)\n]/.exec(value);
-        const decl = id && [...text.matchAll(new RegExp(`(?<![\\w$.])${id[1].replace(/\$/g, "\\$")}\\s*=(?!=)`, "g"))];
+        const decl = id && [...text.matchAll(new RegExp(`(?<![\\w$.])${escapeRegExp(id[1])}\\s*=(?!=)`, "g"))];
         // A name assigned twice could hold either value.
         if (decl && decl.length === 1) lit = LITERAL.exec(text.slice(decl[0].index + decl[0][0].length));
       }
