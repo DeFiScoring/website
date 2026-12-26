@@ -194,6 +194,8 @@ async function run(browser, base, vp) {
   for (const [o, name] of [[{ status: 503, body: { state: "unavailable" } }, "unavailable (503)"], [{ status: 404, body: { error: "stubbed" } }, "route not wired yet (404)"]]) {
     r = await open(browser, base, vp, "?subject=ast_c1&depth=3&as_of=2026-12-01", stub(o));
     ok(`${vp.name} ${name}: unavailable state, nothing drawn as empty`, !!(await r.page.$('#dx-body [data-state="unavailable"]')) && !(await r.page.$('[data-empty]')) && /unavailable/.test(await live(r.page)));
+    const said = await r.page.textContent("#dx-body");
+    ok(`${vp.name} ${name}: says that the service did not answer, without its status number`, /The dependency service did not answer, so no dependencies can be shown\./.test(said) && !/\b(503|404)\b|unserved/.test(said), said);
     await r.ctx.close();
   }
 }

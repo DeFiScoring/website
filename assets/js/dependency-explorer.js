@@ -250,7 +250,7 @@
         say("Request not valid.");
       } else {
         body.innerHTML = S.block("unavailable", { title: "Dependencies",
-          missing: "The dependency service did not answer (" + (r.error.httpStatus || k) + ").",
+          detail: "The dependency service did not answer, so no dependencies can be shown.",
           rely: "Asset pages and ratings are not affected.", action: { label: "Try again", href: root.location.href } });
         say("Dependencies unavailable.");
       }

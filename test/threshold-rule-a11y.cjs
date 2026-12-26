@@ -165,7 +165,7 @@ async function formFlow(browser, base, vp) {
     (await page.getAttribute("#tr-errsum a", "href")) === "#tr-clear" && (await page.getAttribute("#tr-clear", "aria-invalid")) === "true" && !writes(st).length);
   ok(`${vp.name} validation: the clear field is described by its hint and its error`, (await page.getAttribute("#tr-clear", "aria-describedby")) === "tr-clear-hint tr-clear-err");
   ok(`${vp.name} validation: entries kept`, (await page.inputValue("#tr-clear")) === "70" && (await page.inputValue("#tr-trigger")) === "80");
-  ok(`${vp.name} validation announced`, await announced(page, /not saved/));
+  ok(`${vp.name} validation announced`, await announced(page, /^Rule not saved: 1 field needs attention\.$/));
 
   // Replay.
   await page.fill("#tr-clear", "85");

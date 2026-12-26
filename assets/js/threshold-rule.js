@@ -338,7 +338,12 @@
     e.preventDefault();
     if (saving) return;
     var v = readForm(), m = ctx.metrics.find(function (x) { return x.key === v.metric; }), res = validate(v, m);
-    if (!res.ok) { draw(v, res.errors, "tr-errsum"); doc.getElementById("tr-errsum").tabIndex = -1; doc.getElementById("tr-errsum").focus(); say("Rule not saved: " + Object.keys(res.errors).length + " field(s) need attention."); return; }
+    if (!res.ok) {
+      var bad = Object.keys(res.errors).length;
+      draw(v, res.errors, "tr-errsum"); doc.getElementById("tr-errsum").tabIndex = -1; doc.getElementById("tr-errsum").focus();
+      say("Rule not saved: " + bad + (bad === 1 ? " field needs" : " fields need") + " attention.");
+      return;
+    }
     if (!v.channels.length && !asked) {
       asked = true;
       delivery(v);
