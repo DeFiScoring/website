@@ -17,7 +17,7 @@ import { Q } from "./liquidation-journal.js";
 import { parseImportFile, validateImport } from "../portfolio-import.js";
 import { canonicalJson } from "../scenarios.js";
 
-export const MANDATE_VERSION = "mandate/2";
+export const MANDATE_VERSION = "mandate/3";
 const q = Q.of, ZERO = q(0);
 const GROUPS = ["issuer", "custodian", "oracle", "bridge", "market", "asset"];
 const DENOMS = ["portfolio_value", "assessed_value"];
@@ -105,11 +105,10 @@ export function evaluatePolicy(policy, listed, { at }) {
   }
   const group = (p) => p.assessed === false ? null : p.groups?.[by] || null;
   const unassessed = positions.filter((p) => p.value == null || !group(p)).map((p) => p.position_id);
-  const valued = positions.filter((p) => p.value != null);
-  const included = policy.denominator === "assessed_value" ? valued.filter((p) => p.assessed !== false) : valued;
+  const inScope = policy.denominator === "assessed_value" ? positions.filter((p) => p.assessed !== false) : positions;
+  const included = inScope.filter((p) => p.value != null), missing = inScope.filter((p) => p.value == null);
   const denomKnown = included.reduce((a, p) => a.add(p.value), ZERO);
   const unattributed = included.filter((p) => !group(p)).reduce((a, p) => a.add(p.value), ZERO);
-  const missingCount = positions.filter((p) => p.value == null).length;
   const pct = q(policy.threshold.percent).div(100);
   const keys = tested(positions);
   const decisions = keys.map((k) => {
@@ -117,11 +116,15 @@ export function evaluatePolicy(policy, listed, { at }) {
     if (denomKnown.isZero()) return { key: k, state: "indeterminate", reason: "zero_or_unknown_denominator" };
     const share = num.div(denomKnown);
     const hit = (s) => (policy.threshold.op === "gt" ? s.cmp(pct) > 0 : s.cmp(pct) >= 0);
-    // Missing valuations: the true share lies between num/(den+M) and (num+M)/(den+M) for unknown M ≥ 0.
-    // If any position's value is missing, a clear result cannot be confirmed (adding value to this group could breach,
-    // and adding elsewhere could clear a breach), so the result is indeterminate unless the policy's denominator excludes them.
-    if (missingCount > 0 && policy.denominator === "portfolio_value")
-      return { key: k, state: "indeterminate", reason: "missing_valuation", known_share: share.toString(), missing_positions: missingCount };
+    // A missing value may be anything from zero up. Outside this group it can only lower the share, inside it can only
+    // raise it. So a breach stands when every missing value is inside the group, and nothing else is certain. The rule is
+    // the same for both denominators: a holding that cannot be assessed at all is outside assessed_value, one without a price is not.
+    if (missing.length) {
+      const known = { known_share: share.toString(), missing_positions: missing.length };
+      return hit(share) && missing.every((p) => group(p) === k)
+        ? { key: k, state: "breach", reason: "breach_whatever_the_missing_values", ...known, threshold: pct.toString(), op: policy.threshold.op }
+        : { key: k, state: "indeterminate", reason: "missing_valuation", ...known };
+    }
     if (!unattributed.isZero()) {
       const maximum = num.add(unattributed).div(denomKnown);
       if (hit(share) !== hit(maximum))

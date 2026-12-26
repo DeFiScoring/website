@@ -56,6 +56,19 @@ const at = "2026-12-10T00:00:00Z";
   check("an invalid cutoff cannot evaluate the policy", evaluatePolicy(policy(), book("8004", "1996"), { at: "unknown" }).reason === "invalid_cutoff");
   const assessed = evaluatePolicy(policy({ denominator: "assessed_value" }), book("8000", "1000", [{ position_id: "p3", value: "1000", groups: { issuer: "iss_C" }, assessed: false }]), { at });
   check("a changed denominator (assessed value only) changes the result: 80/90 → breach", assessed.decisions.find((d) => d.key === "iss_A").state === "breach" && assessed.denominator === "assessed_value");
+  // An assessed holding without a price is not outside the assessed value: nobody knows how much of it there is (#827).
+  const gap = (groups, over = {}, a = "7000") => [...book(a, "2000"), { position_id: "p3", value: null, groups, ...over }];
+  const by = (positions, denominator, key = "iss_A") => evaluatePolicy(policy({ denominator, threshold: { percent: "75", op: "gt" } }), positions, { at }).decisions.find((d) => d.key === key);
+  for (const denominator of ["portfolio_value", "assessed_value"]) {
+    check(`${denominator}: a missing price leaves a limit undecided, never clear`, ["iss_A", "iss_B"].every((k) => by(gap({ issuer: "iss_A" }, {}, "5000"), denominator, k).reason === "missing_valuation"));
+    check(`${denominator}: a breach elsewhere is undecided too, because the missing value could undo it`, by(gap({ issuer: "iss_B" }), denominator).state === "indeterminate");
+    const sure = by([...book("8000", "2000"), { position_id: "p3", value: null, groups: { issuer: "iss_A" } }], denominator);
+    check(`${denominator}: a breach that a missing price can only make larger stays a breach, with its known share`,
+      sure.state === "breach" && sure.reason === "breach_whatever_the_missing_values" && sure.known_share === "4/5" && sure.share === undefined, sure);
+    check(`${denominator}: a missing holding whose group is unknown leaves the breach undecided`, by([...book("8000", "2000"), { position_id: "p3", value: null, groups: {} }], denominator).state === "indeterminate");
+  }
+  check("a holding that cannot be assessed at all is outside the assessed value, with or without a price", by(gap({ issuer: "iss_C" }, { assessed: false }), "assessed_value").state === "breach"
+    && by(gap({ issuer: "iss_C" }, { assessed: false }), "portfolio_value").state === "indeterminate");
   check("the policy version is preserved with the decision", miss.policy_version === "v1");
   const dr = dryRun(policy(), policy({ version: "v2", threshold: { percent: "80", op: "ge" } }), book("8000", "2000"), { at });
   check("dry run on a frozen portfolio shows the revision's effect before acceptance", dr.changes.find((c) => c.key === "iss_A").changed && dr.accepted === false);
@@ -136,8 +149,8 @@ const at = "2026-12-10T00:00:00Z";
   const { limits } = JSON.parse(readFileSync(new URL("./fixtures/risk-exit-mandate-oracle.json", import.meta.url), "utf8"));
   const run = (c, positions) => evaluatePolicy(policy(c.policy), positions, { at }).decisions.map((d) => [d.key, d.state, d.reason ?? null]);
   const wrong = limits.filter((c) => JSON.stringify(run(c, c.positions)) !== JSON.stringify(c.expected) || JSON.stringify(run(c, [...c.positions].reverse())) !== JSON.stringify(c.expected));
-  check(`the Python oracle agrees on all ${limits.length} portfolios, in both orders`, limits.length === 120 && !wrong.length, wrong[0] && { ...wrong[0], got: run(wrong[0], wrong[0].positions) });
-  check("the oracle portfolios reach every state", ["clear", "breach", "missing_valuation", "zero_or_unknown_denominator", "unattributed_exposure"].every((x) => limits.some((c) => c.expected.some((e) => e.includes(x)))));
+  check(`the Python oracle agrees on all ${limits.length} portfolios, in both orders`, limits.length === 240 && !wrong.length, wrong[0] && { ...wrong[0], got: run(wrong[0], wrong[0].positions) });
+  check("the oracle portfolios reach every state", ["clear", "breach", "missing_valuation", "breach_whatever_the_missing_values", "zero_or_unknown_denominator", "unattributed_exposure"].every((x) => limits.some((c) => c.expected.some((e) => e.includes(x)))));
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
