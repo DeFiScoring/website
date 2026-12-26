@@ -129,9 +129,6 @@
     "colour": 21,
     "numeric": 1
   },
-  "assets/js/risk-chatbot.js": {
-    "colour": 2
-  },
   "assets/js/risk-scanner.js": {
     "colour": 46,
     "font": 1,
@@ -142,9 +139,6 @@
   },
   "assets/js/rwa-audit-toolkit.js": {
     "colour": 5
-  },
-  "assets/js/rwa-chatbot.js": {
-    "colour": 25
   },
   "assets/js/rwa-research-record.js": {
     "colour": 1

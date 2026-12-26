@@ -1,0 +1,74 @@
+{%- comment -%}
+  Start step, conversation and report of the two AI advisors, run by
+  assets/js/risk-chatbot.js. One file, so that both pages say the same about
+  what happens with the answers and with the email address.
+  advisor: "risk" | "rwa" (names what else the RWA advisor's model reads)
+  The inputs carry no name: a form sent before its script runs puts nothing
+  into the address bar.
+{%- endcomment -%}
+<div class="chat" data-advisor="{{ include.advisor }}">
+
+  <form id="chat-consent" class="defi-card chat-card" novalidate>
+    <h2 id="chat-consent-title" class="defi-card__title" tabindex="-1">Before you start</h2>
+    <p>The advisor asks 5 to 7 short questions about your goals, your experience and how much risk you accept. Then it writes a short report. You can read it here and download it as a PDF.</p>
+    <ul class="chat-facts">
+      <li>An AI model reads what you type. Cloudflare runs it for us.</li>
+      {%- if include.advisor == "rwa" %}
+      <li>The model also gets the research results of this site and, if your wallet is connected, the names and issuers of the RWA tokens found in it. It does not get your wallet address or any amounts.</li>
+      {%- endif %}
+      <li>The conversation is deleted as soon as your report is ready, or one hour after your last message. The report is not kept or emailed, so download it if you want to have it later.</li>
+      <li>The model can be wrong. Nothing it writes is financial advice.</li>
+      <li>Never type a seed phrase or a private key.</li>
+    </ul>
+
+    <label class="chat-check" for="chat-consent-checkbox">
+      <input id="chat-consent-checkbox" type="checkbox">
+      <span>DeFi Scoring may email me about product updates (optional)</span>
+    </label>
+    <div id="chat-email-field" class="chat-field" hidden>
+      <label for="chat-email">Email address</label>
+      <input id="chat-email" class="defi-input" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" maxlength="254" aria-describedby="chat-email-error chat-email-note">
+      <p id="chat-email-error" class="chat-error" role="alert"></p>
+      <p id="chat-email-note" class="defi-note">Used only for product updates. The chat and the report do not need it. To stop the updates or have the address deleted, see <a href="{{ '/privacy/' | relative_url }}#contact-us">how to contact us</a>. An address that has opted out stays opted out.</p>
+    </div>
+
+    <p id="chat-start-error" class="chat-error" role="alert"></p>
+    <div class="defi-actions">
+      <button id="chat-start" type="submit" class="defi-btn defi-btn--primary">Start the chat</button>
+      <button id="chat-start-without" type="button" class="defi-btn defi-btn--ghost" hidden>Start without updates</button>
+      <span id="chat-start-status" class="defi-note" role="status"></span>
+    </div>
+  </form>
+
+  <section id="chat-panel" class="defi-card chat-card" aria-labelledby="chat-title" hidden>
+    <h2 id="chat-title" class="defi-card__title">Conversation</h2>
+    <div id="chat-messages" class="chat-window" role="log" aria-labelledby="chat-title" tabindex="0"></div>
+    <form id="chat-form" class="chat-field" novalidate>
+      <label for="chat-input">Your answer</label>
+      <div class="chat-row-input">
+        <input id="chat-input" class="defi-input" type="text" autocomplete="off" enterkeyhint="send" maxlength="1500">
+        <button id="chat-send" type="submit" class="defi-btn defi-btn--primary">Send</button>
+        <button id="chat-finish" type="button" class="defi-btn defi-btn--ghost">Finish &amp; report</button>
+      </div>
+      <div class="chat-problem">
+        <p id="chat-error" class="chat-error" role="alert"></p>
+        <button id="chat-retry" type="button" class="defi-btn defi-btn--ghost" hidden>Try again</button>
+      </div>
+      <p id="chat-status" class="defi-note" role="status"></p>
+    </form>
+    <p class="defi-note">The advisor is a language model. It can be wrong, and nothing it writes is financial advice.</p>
+  </section>
+
+  <section id="chat-report" class="defi-card chat-card" aria-labelledby="chat-report-title" hidden>
+    <h2 id="chat-report-title" class="chat-report__title" tabindex="-1">Your risk profile</h2>
+    <p class="defi-note">Written by a language model from your answers. It can be wrong and is not financial advice. The projects and their risk levels are the model's view, not DeFi Scoring ratings.</p>
+    <div id="chat-report-body"></div>
+    <p id="chat-report-error" class="chat-error" role="alert"></p>
+    <div class="defi-actions">
+      <button id="chat-report-download" type="button" class="defi-btn defi-btn--primary">Download PDF</button>
+      <button id="chat-report-restart" type="button" class="defi-btn defi-btn--ghost">Start a new chat</button>
+      <span id="chat-report-status" class="defi-note" role="status"></span>
+    </div>
+  </section>
+
+</div>

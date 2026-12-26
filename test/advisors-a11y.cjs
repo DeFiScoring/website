@@ -21,15 +21,16 @@ const words = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const focused = (page) => page.evaluate(() => { const a = document.activeElement; return a ? a.id || a.tagName : null; });
 // The page's one live region is written a frame after the content.
 const heard = (page, re) => page.waitForFunction((src) => new RegExp(src).test((document.querySelector("[data-defi-live]") || {}).textContent || ""), re.source, { timeout: 3000 }).then(() => true, () => false);
-const within = (page, sel) => page.evaluate((s) => { const box = document.querySelector(s); return !!box && box.contains(document.activeElement); }, sel);
 
-// me: null signs the visitor out. api(path, request) answers what is left:
-// [status, body], "drop" for a request that never gets an answer, or nothing.
-async function open(browser, base, vp, route, { me = {}, api = () => null, ai } = {}) {
+// me: null signs the visitor out; `account` is awaited before the account
+// answers. api(path, request) answers what is left: [status, body], "drop" for
+// a request that never gets an answer, or nothing.
+async function open(browser, base, vp, route, { me = {}, account, api = () => null, ai } = {}) {
   const sent = [];
   const user = me && { id: "m", primary_wallet: WALLET, email: "member@example.test", is_admin: false, ...me };
   const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, r) => {
     const body = r.request().postDataJSON();
+    if (u.pathname === "/api/auth/me") await account;
     if (u.pathname === "/api/auth/me") return user ? json(r, 200, { success: true, user, subscription: { tier: "pro", status: "active" } }) : json(r, 401, { success: false, error: "unauthenticated" });
     if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: user && user.primary_wallet ? [{ wallet_address: WALLET, is_primary: 1 }] : [] });
     if (r.request().method() === "POST" && u.pathname.startsWith("/api/chatbot/")) sent.push({ path: u.pathname, body });
@@ -170,13 +171,250 @@ async function profiler(browser, base, vp) {
   }
 }
 
+/* ---------- The two AI advisors ---------- */
+
+const REPORT = { riskProfile: "Moderate", pdfTitle: "Your report", summary: "You want steady <b>yield</b> and would hold after a loss.",
+  recommendations: [{ project: "Aave <i>", reason: "Deep liquidity.", riskLevel: "Low" }, { project: "GMX", reason: "Only a small part.", riskLevel: "High" }] };
+const says = (reply, finalReport = null) => [200, { success: true, reply, finalReport }];
+const fails = (status, error) => [status, { success: false, error }];
+const SAVED = [200, { success: true, message: "Email address saved." }];
+// answers: what the message endpoint gives back, one after another.
+const chatApi = (answers, consent = SAVED) => { const left = answers.slice(); return (path) => (path === "/api/chatbot/consent" ? (typeof consent === "function" ? consent() : consent) : path === "/api/chatbot/message" ? left.shift() : null); };
+
+// null for a text that is hidden or empty.
+const chatState = (page) => page.evaluate(() => {
+  const at = (id) => document.getElementById(id);
+  const seen = (id) => at(id).getClientRects().length > 0;
+  const text = (id) => (seen(id) && at(id).innerText.replace(/\s+/g, " ").trim()) || null;
+  const input = at("chat-input");
+  return { step: seen("chat-consent"), panel: seen("chat-panel"), report: text("chat-report"), title: text("chat-report-title"), focus: document.activeElement.id,
+    email: seen("chat-email") ? at("chat-email").value : null, emailError: text("chat-email-error"), emailInvalid: at("chat-email").getAttribute("aria-invalid"),
+    startError: text("chat-start-error"), start: text("chat-start"), without: text("chat-start-without"),
+    field: input.value, disabled: input.disabled, invalid: input.getAttribute("aria-invalid"), describedby: (input.getAttribute("aria-describedby") || "").split(" "),
+    error: text("chat-error"), retry: text("chat-retry"), status: text("chat-status"), pdfError: text("chat-report-error"), pdfStatus: text("chat-report-status"),
+    messages: [...document.querySelectorAll("#chat-messages .chat-bubble")].map((b) => b.textContent) };
+});
+// Every control that can be pressed right now, with its size.
+const smallTargets = (page, min) => page.evaluate((m) => [...document.querySelectorAll(".chat button, .chat input, .chat label.chat-check")]
+  .filter((n) => n.getClientRects().length && !(n.type === "checkbox")).map((n) => [n.id || n.className, Math.round(n.getBoundingClientRect().height)]).filter(([, h]) => h < m), min);
+// Waits give up quietly: the check that follows says what was there instead.
+const until = (page, fn, arg = null) => page.waitForFunction(fn, arg, { timeout: 5000 }).then(() => true, () => false);
+const appears = (page, id) => until(page, (i) => document.getElementById(i).getClientRects().length > 0, id);
+const filled = (page, id) => until(page, (i) => document.getElementById(i).textContent !== "", id);
+const answered = (page, n) => until(page, (k) => document.querySelectorAll("#chat-messages .chat-bubble").length === k && !document.getElementById("chat-send").hasAttribute("aria-disabled"), n);
+const idle = (page) => until(page, () => !document.getElementById("chat-send").hasAttribute("aria-disabled"));
+const write = async (page, text) => { await page.locator("#chat-input").fill(text); await page.keyboard.press("Enter"); };
+
+async function advisor(browser, base, vp, kind) {
+  const at = `${vp.name} ${kind} advisor`, route = `/dashboard/${kind === "rwa" ? "rwa" : "risk"}-chatbot/`;
+  const narrow = async (page, state) => ok(`${at}, ${state}: no sideways scrolling`, (await H.horizontalOverflow(page)) <= 0);
+
+  { // signed out: what is said and asked before the first message
+    const { ctx, page, errors, sent } = await open(browser, base, vp, route, { me: null, api: chatApi([says("How long?")]) });
+    await page.locator("#chat-start").waitFor();
+    const facts = (await page.locator(".chat-facts li").allInnerTexts()).map(words);
+    ok(`${at}, before the start: who reads the answers, how long they are kept, that they can be wrong and are not financial advice`,
+      /^An AI model reads what you type\. Cloudflare runs it for us\.$/.test(facts[0]) && facts.some((f) => /deleted as soon as your report is ready, or one hour after your last message\. The report is not kept or emailed/.test(f)) &&
+      facts.some((f) => /can be wrong\. Nothing it writes is financial advice/.test(f)) && facts.some((f) => /Never type a seed phrase or a private key/.test(f)), facts);
+    ok(`${at}, before the start: ${kind === "rwa" ? "names the other things the model gets, and what it does not get" : "nothing else is sent, so nothing else is named"}`,
+      facts.some((f) => /names and issuers of the RWA tokens found in it\. It does not get your wallet address or any amounts/.test(f)) === (kind === "rwa") && facts.length === (kind === "rwa" ? 5 : 4), facts);
+    const all = words(await page.locator("body").innerText()) + " " + words(await page.locator(".chat").evaluate((n) => n.textContent));
+    ok(`${at}: no internal wording, and nothing that promises an email with the report`, !/module 10|flagship|gated|institutional|mailing list|\blead\b|unlock|we.ll (send|email)|emailed to you/i.test(all), all.match(/.{30}(module 10|flagship|gated|institutional|mailing list|\blead\b|unlock).{30}/i));
+    let v = await chatState(page);
+    ok(`${at}, before the start: no email is asked for, the box for updates is not ticked`, v.step && !v.panel && v.email === null && !(await page.locator("#chat-consent-checkbox").isChecked()) && /product updates \(optional\)/.test(words(await page.locator(".chat-check").innerText())), v);
+    ok(`${at}, before the start: every control is at least 44 px high`, !(await smallTargets(page, 44)).length, await smallTargets(page, 44));
+
+    // Keyboard only: tick, leave the address wrong, correct the choice.
+    await page.locator("#chat-consent-checkbox").focus();
+    await page.keyboard.press("Space");
+    v = await chatState(page);
+    ok(`${at}, box ticked, signed out: an empty email field appears and says what it is for`, v.email === "" && /^Used only for product updates\. The chat and the report do not need it\./.test(words(await page.locator("#chat-email-note").innerText())), v);
+    const contact = new URL(await page.locator("#chat-email-note a").evaluate((a) => a.href));
+    const target = await (await page.request.get(contact.href)).text();
+    ok(`${at}, box ticked: "how to contact us" leads to a section that names an address`, contact.origin === base && contact.hash.length > 1 && new RegExp(`id="${contact.hash.slice(1)}"[^]{0,400}\\S@\\S`).test(target), contact.href);
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("member@example");
+    await page.keyboard.press("Enter");
+    v = await chatState(page);
+    ok(`${at}, wrong address: Enter shows the reason under the field, marks it and keeps focus there`, v.step && !v.panel && v.focus === "chat-email" && v.email === "member@example" && v.emailInvalid === "true" && /^Enter an email address such as .*or untick the box above\. The chat does not need one\.$/.test(v.emailError) &&
+      await page.evaluate(() => { const f = document.getElementById("chat-email"), e = document.getElementById("chat-email-error"); return e.getAttribute("role") === "alert" && f.getAttribute("aria-describedby").split(" ").includes(e.id) && e.getBoundingClientRect().top >= f.getBoundingClientRect().bottom && !e.closest("#chat-panel"); }), v);
+    await narrow(page, "wrong address");
+    await page.locator("#chat-consent-checkbox").focus();
+    await page.keyboard.press("Space");
+    v = await chatState(page);
+    ok(`${at}, box unticked again: the field and its error are gone`, v.email === null && v.emailError === null && v.emailInvalid === null, v);
+    await page.locator("#chat-start").focus();
+    await page.keyboard.press("Enter");
+    v = await chatState(page);
+    ok(`${at}, started without updates: no address and no consent is sent`, v.panel && !v.step && !sent.length, [v, sent]);
+    ok(`${at}, started: focus is on the answer field, which carries the first question`, v.focus === "chat-input" && await page.evaluate((ids) => /^Advisor: First question: /.test(document.getElementById(ids[0]).textContent), v.describedby) && v.messages.length === 2, v);
+    ok(`${at}, started: messages are a log, and the field and both buttons are at least 44 px high`, (await page.locator("#chat-messages").getAttribute("role")) === "log" && !(await smallTargets(page, 44)).length, await smallTargets(page, 44));
+
+    await page.keyboard.press("Enter");
+    v = await chatState(page);
+    ok(`${at}, empty answer: says so at the field, sends nothing`, v.error === "Type your answer first." && v.invalid === "true" && v.focus === "chat-input" && v.retry === null && !sent.length, v);
+    await page.locator("#chat-finish").click();
+    v = await chatState(page);
+    ok(`${at}, finished before the first answer: says why there is no report yet`, /^Answer the first question before you finish\./.test(v.error) && v.focus === "chat-input" && !sent.length, v);
+    ok(`${at}, signed out: no page errors`, !errors.length, errors);
+    await ctx.close();
+  }
+
+  { // signed in, address not saved, then a conversation up to the report
+    let store = fails(503, "D1 binding HEALTH_DB unavailable");
+    const long = "w".repeat(180);
+    const { ctx, page, errors, sent } = await open(browser, base, vp, route, { api: chatApi([says("How long have you used DeFi?"), says("And your time horizon?"), says("Before I write it: any chain you avoid?"), says(JSON.stringify(REPORT), REPORT)], () => store) });
+    await until(page, () => window.DefiAuth && window.DefiAuth.snapshot().isSignedIn);
+    await page.locator("#chat-consent-checkbox").check();
+    let v = await chatState(page);
+    ok(`${at}, box ticked, signed in: the account's address is filled in`, v.email === "member@example.test", v);
+    await page.locator("#chat-email").fill("other@example.test");
+    await page.keyboard.press("Enter");
+    await filled(page, "chat-start-error");
+    v = await chatState(page);
+    ok(`${at}, address not saved: a sentence, the typed address and two ways on`, v.step && !v.panel && v.startError === "Your email address could not be saved. Try again, or start the chat without updates." && v.start === "Try again" && v.without === "Start without updates" && v.email === "other@example.test", v);
+    await narrow(page, "address not saved");
+    store = SAVED;
+    await page.locator("#chat-start").click();
+    await appears(page, "chat-panel");
+    v = await chatState(page);
+    ok(`${at}, address saved: the request says exactly what was ticked, and the page says that it was saved`, sent.length === 2 && sent.every((x) => x.path === "/api/chatbot/consent" && JSON.stringify(x.body) === JSON.stringify({ email: "other@example.test", marketing: true })) && v.status === "Your email address was saved.", [sent, v.status]);
+
+    await write(page, "I want steady yield.");
+    await answered(page, 4);
+    await write(page, "Two years. " + long);
+    await answered(page, 6);
+    v = await chatState(page);
+    ok(`${at}, conversation: each message says who wrote it, and focus stays in the empty field`, v.messages[2] === "You: I want steady yield." && v.messages[3] === "Advisor: How long have you used DeFi?" && v.focus === "chat-input" && v.field === "" && v.error === null, v);
+    await narrow(page, "conversation with a very long word");
+    const asked = sent.slice(2).map((x) => x.body);
+    ok(`${at}, conversation: a message carries the session and the text, never the address`, asked.length === 2 && asked.every((b) => Object.keys(b).sort().join() === "message,sessionId") && asked[0].sessionId === asked[1].sessionId && !JSON.stringify(asked).includes("example.test"), asked);
+    const first = asked[0].message;
+    ok(`${at}, conversation: ${kind === "rwa" ? "the research results go along once, without the wallet's address, within the Worker's limit" : "the text goes out as it was typed"}`,
+      kind === "rwa" ? /^PORTFOLIO CONTEXT[\s\S]*Wallet connected: yes[\s\S]*\n\nUSER: I want steady yield\.$/.test(first) && !first.toLowerCase().includes(WALLET) && first.length <= 1500 && asked[1].message === "Two years. " + long && /^rwa-[0-9a-f]{16}$/.test(asked[0].sessionId)
+        : first === "I want steady yield." && /^[0-9a-f]{16}$/.test(asked[0].sessionId), asked);
+
+    await page.locator("#chat-finish").focus();
+    await page.keyboard.press("Enter");
+    await answered(page, 7);
+    v = await chatState(page);
+    ok(`${at}, one more question instead of the report: shown, with what to do next`, v.report === null && v.messages[6] === "Advisor: Before I write it: any chain you avoid?" && /another question before the report\. Answer it, or press Finish & report again\.$/.test(v.status), v);
+    await page.locator("#chat-input").fill("No new chains.");
+    await page.locator("#chat-finish").click();
+    await appears(page, "chat-report");
+    v = await chatState(page);
+    ok(`${at}, Finish & report: asks for the report without a message that says "finish"`, sent.slice(-2).map((x) => x.body.message).join("|") === "finish|No new chains.\n\nfinish" && !v.messages.some((m) => /finish$/i.test(m)) && v.messages[7] === "You: No new chains." && v.messages.length === 8, [sent.slice(-2), v.messages]);
+    ok(`${at}, report: focus is on its heading, in view, and the field is switched off`, v.focus === "chat-report-title" && v.title === "Your risk profile: Moderate" && v.disabled && await page.evaluate(() => { const r = document.getElementById("chat-report-title").getBoundingClientRect(), top = document.elementFromPoint(r.left + 5, r.top + 5); return r.top >= 0 && r.bottom <= innerHeight && !!top && !!top.closest("#chat-report"); }), v);
+    ok(`${at}, report: names its author, says it can be wrong and whose risk levels these are, and prints text as text`, /Written by a language model from your answers\. It can be wrong and is not financial advice\. The projects and their risk levels are the model's view, not DeFi Scoring ratings\./.test(v.report) && /steady <b>yield<\/b>/.test(v.report) && /Aave <i> ?Low risk/.test(v.report) && /GMX ?High risk/.test(v.report), v.report);
+    ok(`${at}, report: both buttons are at least 44 px high`, !(await smallTargets(page, 44)).filter(([id]) => /^chat-report/.test(id)).length);
+    await narrow(page, "report");
+
+    // The PDF library cannot be reached here; then a stand-in is there.
+    await page.locator("#chat-report-download").focus();
+    await page.keyboard.press("Enter");
+    await filled(page, "chat-report-error");
+    v = await chatState(page);
+    ok(`${at}, PDF library not reached: says so, and the report stays`, v.pdfError === "The PDF could not be made. Your report is still here. Press Download PDF to try again." && v.focus === "chat-report-download" && /Moderate/.test(v.title), v);
+    const pdf = await page.evaluate(async () => {
+      const out = [];
+      class Pdf { internal = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; lastAutoTable = { finalY: 200 };
+        splitTextToSize(t) { return [String(t)]; } text(t) { out.push([].concat(t).join(" ")); } autoTable(o) { out.push(JSON.stringify(o.body)); } save(name) { out.push("saved " + name); } }
+      for (const m of ["setFont", "setFontSize", "setTextColor", "setDrawColor", "setFillColor", "line", "rect", "roundedRect", "addPage", "setPage"]) Pdf.prototype[m] = () => {};
+      Pdf.API = { autoTable: Pdf.prototype.autoTable };
+      window.jspdf = { jsPDF: Pdf };
+      document.getElementById("chat-report-download").click();
+      await new Promise((r) => setTimeout(r, 50));
+      return out.join("\n");
+    });
+    v = await chatState(page);
+    ok(`${at}, PDF: holds the report, says a language model wrote it, and the page says it has started`, /steady <b>yield<\/b>/.test(pdf) && /Aave <i>/.test(pdf) && !/&lt;|&amp;/.test(pdf) && /written by a language model/i.test(pdf) && /saved .+\.pdf$/.test(pdf) && v.pdfStatus === "Your PDF download has started." && v.pdfError === null, [pdf.slice(0, 600), v.pdfStatus]);
+
+    await page.locator("#chat-report-restart").focus();
+    await page.keyboard.press("Enter");
+    v = await chatState(page);
+    ok(`${at}, a new chat: back at the first step with focus on its title, nothing left over, the box unticked`, v.step && !v.panel && v.report === null && v.focus === "chat-consent-title" && !v.messages.length && !v.disabled && !(await page.locator("#chat-consent-checkbox").isChecked()), v);
+    await page.locator("#chat-start").click();
+    await write(page, "Again.");
+    await page.waitForTimeout(150);
+    ok(`${at}, a new chat: is a new conversation for the service too`, sent.at(-1).body.sessionId !== asked[0].sessionId && sent.filter((x) => x.path === "/api/chatbot/consent").length === 2, sent.at(-1));
+    ok(`${at}, conversation: no page errors`, !errors.length, errors);
+    await ctx.close();
+  }
+  if (kind !== "risk") return;
+
+  { // the service fails in every way it can; the same script runs both advisors
+    const { ctx, page, errors, sent } = await open(browser, base, vp, route, { api: chatApi([says("How long have you used DeFi?"), fails(502, "AI call failed"), fails(429, "Rate limit exceeded. Try again shortly."), "drop", [200, { success: true, reply: "" }], fails(403, "Request blocked."), says('{"riskProfile":"Wild","summary":'), says(JSON.stringify(REPORT), REPORT)]) });
+    await page.locator("#chat-start").click();
+    await write(page, "I want steady yield.");
+    await answered(page, 4);
+    await write(page, "Two years.");
+    await idle(page);
+    let v = await chatState(page);
+    ok(`${at}, service fails: a sentence with Try again, and the answer is back in the field`, v.error === "The advisor did not answer. Try again in a moment. Your text is still in the field." && v.retry === "Try again" && v.field === "Two years." && v.messages.length === 4 && v.focus === "chat-input", v);
+    ok(`${at}, service fails: the sentence is an alert and Try again is at least 44 px high`, (await page.locator("#chat-error").getAttribute("role")) === "alert" && !(await smallTargets(page, 44)).length, await smallTargets(page, 44));
+    await narrow(page, "service fails");
+    const again = async () => { await page.locator("#chat-retry").focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(60); await idle(page); return chatState(page); };
+    v = await again();
+    ok(`${at}, too many messages: says so and how long to wait, and Try again sent the same answer`, v.error === "Too many messages were sent from your connection. Wait a minute, then try again. Your text is still in the field." && v.field === "Two years." && sent.at(-1).body.message === "Two years." && sent.length === 3 && v.focus === "chat-input", [v, sent.length]);
+    v = await again();
+    ok(`${at}, no connection: says that no answer arrived`, v.error === "No answer arrived. Check your connection, then try again. Your text is still in the field." && v.field === "Two years." && v.retry === "Try again", v);
+    v = await again();
+    ok(`${at}, an empty answer is a failure, not a message`, /^The advisor did not answer\./.test(v.error) && v.messages.length === 4, v);
+    v = await again();
+    ok(`${at}, answer refused: asks for a change and offers no pointless Try again`, v.error === "The advisor did not accept this answer. Change it, then send it again." && v.retry === null && v.invalid === "true" && v.field === "Two years.", v);
+    const shown = words(await page.locator(".chat").innerText());
+    ok(`${at}, failures: no code and no wording of the service is shown`, !/\b(4\d\d|5\d\d)\b|AI call failed|Rate limit|Request blocked|Error/i.test(shown), shown);
+    await page.locator("#chat-input").fill("");
+    await page.locator("#chat-finish").click();
+    await filled(page, "chat-error");
+    v = await chatState(page);
+    ok(`${at}, a report that cannot be read: says so and never shows the raw data`, v.error === "The advisor wrote your report, but it could not be read." && v.retry === "Try again" && v.report === null && !v.messages.some((m) => /riskProfile/.test(m)), v);
+    await page.locator("#chat-retry").click();
+    await appears(page, "chat-report");
+    ok(`${at}, a report that cannot be read: Try again asks for the report once more`, sent.at(-1).body.message === "finish" && (await chatState(page)).title === "Your risk profile: Moderate");
+    ok(`${at}, failures: no page errors`, !errors.length, errors);
+    await ctx.close();
+  }
+
+  { // an account that answers late, a service that never does, an idle hour
+    let signIn;
+    let store = "drop";
+    const { ctx, page, errors, sent } = await open(browser, base, vp, route, { account: new Promise((r) => { signIn = r; }), api: chatApi([says("How long have you used DeFi?")], () => store) });
+    await page.locator("#chat-consent-checkbox").check();
+    const before = (await chatState(page)).email;
+    signIn();
+    const came = await until(page, () => document.getElementById("chat-email").value === "member@example.test");
+    ok(`${at}, account answers after the box was ticked: the address is filled in then`, before === "" && came, before);
+    await page.locator("#chat-start").click();
+    await filled(page, "chat-start-error");
+    let v = await chatState(page);
+    ok(`${at}, no answer about the address: does not claim that it was not saved`, v.startError === "No answer arrived, so we do not know whether your email address was saved. Try again, or start the chat without updates.", v);
+    await page.locator("#chat-start-without").focus();
+    await page.keyboard.press("Enter");
+    v = await chatState(page);
+    ok(`${at}, Start without updates: the chat starts, with no second request`, v.panel && v.focus === "chat-input" && sent.length === 1 && v.status === null, [v, sent]);
+    await write(page, "I want steady yield.");
+    await answered(page, 4);
+    await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 61 * 60 * 1000; });
+    await write(page, "Two years.");
+    v = await chatState(page);
+    ok(`${at}, more than an hour later: says that the conversation was deleted, sends nothing, offers a new one`, /^This conversation was deleted because an hour passed without a message\./.test(v.error) && v.retry === "Start a new chat" && sent.length === 2 && v.messages.length === 4, [v, sent.length]);
+    await page.locator("#chat-retry").focus();
+    await page.keyboard.press("Enter");
+    v = await chatState(page);
+    ok(`${at}, more than an hour later: the button goes back to the first step`, v.step && !v.panel && v.focus === "chat-consent-title", v);
+    ok(`${at}, late account: no page errors`, !errors.length, errors);
+    await ctx.close();
+  }
+}
+
 (async () => {
-  H.requireBuilt("dashboard/risk-profiler/index.html");
+  for (const page of ["risk-profiler", "risk-chatbot", "rwa-chatbot"]) H.requireBuilt(`dashboard/${page}/index.html`);
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    const jobs = SIZES.map((vp) => () => profiler(browser, base, vp));
+    const jobs = SIZES.flatMap((vp) => [() => profiler(browser, base, vp), () => advisor(browser, base, vp, "risk"), () => advisor(browser, base, vp, "rwa")]);
     await Promise.all([0, 1].map(async () => { let job; while ((job = jobs.shift())) await job(); }));
   } finally {
     await browser.close();

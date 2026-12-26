@@ -15,7 +15,7 @@
       "model_originated_numbers": ["safetyScore", "adminPrivileges.score", "upgradeability.score", "oracleReliance.score"],
       "rule": "remove_numbers", "rule_detail": "Drop the four model numbers; keep findings, summary and tags as narrative with provenance and an explicit partial-input statement when source is truncated." },
     { "id": "chatbot", "file": "worker/handlers/chatbot.js", "handler": "handleChatbotMessage", "route": "POST /api/chatbot/message",
-      "model": "@cf/meta/llama-3.1-8b-instruct-fast", "prompt_version": null, "cache": "DEFI_CACHE chatbot:<session> transcript, 1 h; final report persisted to chatbot_leads.last_risk_profile",
+      "model": "@cf/meta/llama-3.1-8b-instruct-fast", "prompt_version": null, "cache": "DEFI_CACHE chatbot:<session> transcript, 1 h after the last message, deleted with the final report; chatbot_leads.last_risk_profile only when a page sends an email address with the message (no page does)",
       "fields": ["reply", "finalReport.riskProfile", "finalReport.summary", "finalReport.recommendations[]", "finalReport.pdfTitle", "finalReport.overallPortfolioScore (rwa-chatbot context only)"],
       "model_originated_classifications": ["finalReport.riskProfile", "finalReport.recommendations[].riskLevel"],
       "model_originated_numbers": ["finalReport.overallPortfolioScore"],
@@ -29,8 +29,8 @@
   "client_consumers": [
     { "file": "assets/js/profiler.js", "endpoint": "profile", "renders": ["summary", "recommendations with riskLevel", "not riskProfile"], "surface": "summary card of the risk profiler, labelled as written by an AI model; no request while the alignment score is withheld" },
     { "file": "assets/js/ai-auditor.js", "endpoint": "audit", "renders": ["safetyScore as number with Low/Medium/High risk band", "three sub-scores with bands", "summary", "tags"], "surface": "AI Insights box on every dashboard page (_layouts/dashboard.html)" },
-    { "file": "assets/js/risk-chatbot.js", "endpoint": "chatbot", "renders": ["riskProfile chip", "recommendations with riskLevel chips", "summary", "PDF export of riskProfile"], "surface": "risk profiler chatbot and PDF" },
-    { "file": "assets/js/rwa-chatbot.js", "endpoint": "chatbot", "renders": ["Profile chip", "AI score chip (overallPortfolioScore)", "PDF AI score", "context: scraped three-digit numbers averaged into a composite"], "surface": "RWA chatbot and PDF" },
+    { "file": "assets/js/risk-chatbot.js", "endpoint": "chatbot", "renders": ["riskProfile in the report heading", "recommendations with riskLevel chips, labelled as the model's view", "summary", "reply texts in the conversation", "PDF export of the report"], "surface": "conversation and report of both AI advisors, PDF of the AI Risk Advisor" },
+    { "file": "assets/js/rwa-chatbot.js", "endpoint": "chatbot", "renders": ["AI score chip (overallPortfolioScore)", "PDF AI score", "context: typed module results and token names from the report snapshot"], "surface": "report facts and PDF of the AI RWA Advisor" },
     { "file": "assets/js/dashboard-score.js", "endpoint": "explain", "renders": ["explanation text under the score"], "surface": "dashboard score page" }
   ],
   "open_defects": [
