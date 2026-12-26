@@ -50,12 +50,14 @@ export function createMemoryStore(seed = {}) {
  *   drainRequires    "process" | "machine" | "site" (default): how independent a
  *                    spare must be for a drain to keep coverage (#423 topology data)
  *   store            createMemoryStore()
+ *   isHealthy        optional (instanceId) => boolean (#209). Without it health plays no part. With it an
+ *                    unhealthy instance keeps its session but is not promoted, and tick moves the route off it.
  */
 export const INDEPENDENCE = Object.freeze(["process", "machine", "site"]);
 
 export function createHaController({
   nodes, instances, expected, checkpoint, credentialState, readValue, clock,
-  minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, store = createMemoryStore(), drainRequires = "site",
+  minVersion = 2, leaseSeconds = 30, maxStandbyLag = 2, store = createMemoryStore(), drainRequires = "site", isHealthy = null,
 }) {
   if (!INDEPENDENCE.includes(drainRequires)) throw new Error("drainRequires must be one of " + INDEPENDENCE.join("/"));
   const N = new Map(nodes.map((n) => [n.id, n]));
@@ -110,7 +112,7 @@ export function createHaController({
   const leased = (i) => i.leaseUntil >= clock();
   function eligible(id) {
     const i = I.get(id);
-    return !!i && i.state === "online" && leased(i) && !isRevoked(i.cred) && !draining(id);
+    return !!i && i.state === "online" && leased(i) && !isRevoked(i.cred) && !draining(id) && (!isHealthy || isHealthy(id));
   }
   async function standbyFresh(id) {
     const f = await finalizedOf(I.get(id).node);
@@ -229,6 +231,9 @@ export function createHaController({
           if (route.serving === id) await promote("credential_revoked");
         }
       }
+      if (!isHealthy || route.routing !== "enabled") return;
+      if (route.serving && !isHealthy(route.serving)) await promote("unhealthy");
+      else if (!route.serving && [...I.keys()].some(eligible)) await promote("healthy_again");
     },
     async disconnect(id) {
       if (!offline(id)) return;

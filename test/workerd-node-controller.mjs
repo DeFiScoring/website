@@ -16,6 +16,7 @@ import * as H from "../scripts/workerd-harness.mjs";
 import { reconcile } from "../scripts/node-manifest-check.mjs";
 import { addCredential, verifyCredential, activateCredential, retireCredential, revokeCredential } from "../worker/lib/chain/credentials.js";
 import { guard } from "../worker/lib/chain/enrollment.js";
+import { storedHealthView } from "../worker/lib/chain/health-view.js";
 import { DEFAULT_POLICY } from "../worker/lib/alert-delivery.js";
 
 let pass = 0, fail = 0;
@@ -78,7 +79,8 @@ async function nodeHost(request) {
   if (q.op === "call") calls.push({ ...q, credential: request.headers.get("authorization") });
   const i = holds.findIndex((h) => Object.entries(h.match).every(([k, v]) => q[k] === v));
   if (i >= 0) { const [h] = holds.splice(i, 1); h.arrived(); await h.gate; }
-  if (broken[q.op]) return broken[q.op](q);
+  const instead = broken[q.op]?.(q);
+  if (instead) return instead;
   const block = (n) => ({ number: n, hash: "a" + n, parentHash: "a" + (n - 1), timestamp: n });
   if (q.op === "identify") return json({ ok: true, value: { networkId: NET, genesisHash: G } });
   if (q.op === "head") return json({ ok: true, value: block(5) });
@@ -94,14 +96,14 @@ async function noticeHost(request) {
   return new Response("", { status: await channel(m) });
 }
 
-async function boot(name, topology = TOPOLOGY) {
+async function boot(name, vars = {}) {
   const mf = new Miniflare({ ...convertV4MiniflareOptions({
     name: "node-controller", modules: true, modulesRoot: TMP, scriptPath: script,
     compatibilityDate: PROD.compatibility_date, compatibilityFlags: PROD.compatibility_flags,
     d1Databases: { HEALTH_DB: "node-controller-db" }, kvNamespaces: ["NODE_CACHE"],
     durableObjects: { NODE_CONTROLLER: { className: "NodeControllerDO", useSQLite: true } },
     serviceBindings: { NODE_RELAY: nodeHost, NOTICE_SENDER: noticeHost },
-    bindings: { ...SECRETS, NODE_TOPOLOGY: JSON.stringify(topology), CP_DEPLOYMENT: JSON.stringify({ environment: "staging", activation: "shadow", service_identity: service, consumers: [], triggers: [] }) },
+    bindings: { ...SECRETS, NODE_TOPOLOGY: JSON.stringify(TOPOLOGY), ...vars, CP_DEPLOYMENT: JSON.stringify({ environment: "staging", activation: "shadow", service_identity: service, consumers: [], triggers: [] }) },
     outboundService: () => new Response("outbound disabled", { status: 503 }),
   }), ...H.OFFLINE_RUNTIME_OPTIONS, resourcePersistencePath: path.join(TMP, name) });
   await mf.ready;
@@ -151,10 +153,10 @@ const drains = async (rt) => Object.fromEntries((await rt.db.prepare("SELECT ins
 const history = async (rt) => (await rt.db.prepare("SELECT seq, instance_id id, state FROM ha_drain_events ORDER BY seq").all()).results;
 const routeRow = (rt) => rt.db.prepare("SELECT * FROM ha_routes").first();
 
-async function run(name, fn) {
+async function run(name, fn, vars) {
   fs.cpSync(path.join(TMP, "seeded"), path.join(TMP, name), { recursive: true });
-  const rt = await boot(name);
-  rt.restart = async () => { await rt.mf.dispose(); Object.assign(rt, await boot(name)); };
+  const rt = await boot(name, vars);
+  rt.restart = async () => { await rt.mf.dispose(); Object.assign(rt, await boot(name, vars)); };
   try { await fn(rt); } catch (e) { check(`${name}: runs to the end`, false, String(e.stack || e)); } finally { for (const h of holds.splice(0)) h.release(); await rt.mf.dispose(); }
 }
 
@@ -554,6 +556,94 @@ await run("host-alarm", async (rt) => {
   for (let i = 0; i < 50 && seen !== "sent"; i++) { await new Promise((r) => setTimeout(r, 100)); seen = (await rt.db.prepare("SELECT n.status FROM endpoint_events e JOIN endpoint_notices n ON n.event_id = e.id WHERE e.endpoint_id = 'w2'").first())?.status; }
   check("start sets a real alarm: a host that cannot open still sends notices", seen === "sent", seen);
 });
+
+// ---- the scheduled probe, its window, and routing on health (#209) ----
+const down = (node) => (q) => (q.node === node ? json({ ok: false, error: { code: "unavailable" } }) : null);
+const otherHash = (nodes) => (q) => (nodes.includes(q.node) ? json({ ok: true, value: { number: q.block, hash: "z" + q.block, parentHash: "z", timestamp: 1 } }) : null);
+const healthOf = (round) => Object.fromEntries(round.rows.map((r) => [r.endpoint_id, r.health]));
+const states = async (rt) => Object.fromEntries((await rt.db.prepare("SELECT id, enrollment_state s FROM provider_endpoints WHERE chain_id = 'fixture-evm'").all()).results.map((r) => [r.id, r.s]));
+
+await run("probe", async (rt) => {
+  const one = await rt.ha("X", "probe"), view = await storedHealthView(rt.db, {});
+  const shown = view.rows.filter((r) => ["a1", "a2", "b1"].includes(r.endpoint_id));
+  check("a round measures every node and stores it where the admin routes read it", Object.values(healthOf(one)).join() === "healthy,healthy,healthy" && one.stored.written === 3 && shown.length === 3 && shown.every((r) => r.health === "healthy" && r.metrics.last_verified.number === 5), { one: one.stored, shown });
+  const requests = (r) => r.rows.map((x) => x.metrics.errors.requests).join();
+  await rt.restart();
+  const two = await rt.ha("X", "probe");
+  check("after a restart the window goes on: requests and samples of both rounds count", requests(one) === "4,4,4" && requests(two) === "8,8,8" && two.rows[0].metrics.latency.head.samples === 6, { one: requests(one), two: requests(two) });
+  await rt.restart();
+  await rt.ha("X", "scribble", { id: "a1" });
+  const three = await rt.ha("X", "probe");
+  check("a saved window that cannot be read starts again, and the others are kept", requests(three) === "4,12,12", requests(three));
+  await rt.ha("X", "skew", { seconds: 16 * 60 });
+  const later = await rt.ha("X", "probe");
+  check("measurements older than the window no longer count", requests(later) === "4,4,4", requests(later));
+
+  broken.head = (q) => (q.tag === "latest" ? down("node-b")(q) : null);
+  const sick = await rt.ha("X", "probe");
+  await rt.ha("X", "connect", { id: "b1" });
+  check("a node that fails its probe is unhealthy; routing ignores that unless it is switched on", healthOf(sick).b1 === "unhealthy" && healthOf(sick).a1 === "healthy" && (await rt.ha("X", "state")).route.serving === "b1", healthOf(sick));
+  delete broken.head;
+
+  broken.block = otherHash(["node-a", "node-b"]);
+  const all = await rt.ha("X", "probe");
+  check("no node has the checkpoint's block: all are unhealthy, and none is quarantined", all.checkpoint_unconfirmed && Object.values(healthOf(all)).every((h) => h === "unhealthy") && !all.guarded.length && Object.values(await states(rt)).every((s) => s === "serving"), { all: healthOf(all), g: all.guarded });
+  broken.block = otherHash(["node-b"]);
+  const fork = await rt.ha("X", "probe"), again = await rt.ha("X", "probe");
+  const events = (await rt.db.prepare("SELECT endpoint_id id, signal FROM endpoint_events WHERE kind = 'guard_quarantine'").all()).results;
+  check("one node on another fork is quarantined once, with an event for the operator notice", fork.guarded.length === 1 && !again.guarded.length && events.length === 1 && events[0].id === "b1" && events[0].signal === "finalized_divergence" && (await states(rt)).b1 === "quarantined", { fork: fork.guarded, again: again.guarded, events });
+  delete broken.block;
+  const over = await rt.ha("X", "tick");
+  check("…and the route leaves it", over.route.serving !== "b1", over.route);
+
+  broken.identify = (q) => (q.instance === "a2" ? json({ ok: true, value: { networkId: "eip155:1", genesisHash: G } }) : null);
+  const wrong = await rt.ha("X", "probe");
+  check("a node of another network is quarantined", wrong.guarded.length === 1 && wrong.guarded[0].signal === "wrong_network" && (await states(rt)).a2 === "quarantined", wrong.guarded);
+  delete broken.identify;
+
+  await rt.db.prepare("UPDATE provider_endpoints SET enrollment_state = 'retired', traffic_bps = 0, locator_ref = NULL WHERE id = 'b1'").run();
+  await rt.ha("X", "probe");
+  const keys = (await rt.ha("X", "stored")).keys;
+  check("a retired endpoint leaves the window", keys.includes("health:a1") && !keys.includes("health:b1"), keys);
+  await rt.db.prepare("DROP TABLE endpoint_health_daily").run();
+  const bare = await rt.ha("X", "probe");
+  check("without migration 0089 the probe still measures, and says that nothing was stored", bare.stored.error === "table_missing" && healthOf(bare).a1 === "healthy", bare.stored);
+});
+
+await run("route-on-health", async (rt) => {
+  await connectAll(rt, "X");
+  check("before the first probe an unmeasured node is used, when that is the setting", (await rt.ha("X", "state")).route.serving === "a1");
+  broken.head = down("node-a");
+  await rt.ha("X", "alarm");
+  const moved = await rt.ha("X", "state");
+  check("the alarm moves the route to a healthy node", moved.route.serving === "b1" && (await rt.ha("X", "read", { key: "h1" })).instance === "b1", moved.route);
+  const no = await rt.ha("X", "failback", { id: "a1" });
+  check("an unhealthy node cannot be failed back to", !no.ok && no.reason === "not_eligible", no);
+  broken.head = (q) => down(q.node)(q);
+  await rt.ha("X", "alarm");
+  const none = await rt.ha("X", "read", { key: "h2" }), epoch = (await routeRow(rt)).epoch;
+  await rt.ha("X", "alarm");
+  check("every node is unhealthy: nothing is read, and the route is not rewritten each minute", none.reason === "no_eligible_instance" && (await routeRow(rt)).epoch === epoch, { none });
+  delete broken.head;
+  await rt.ha("X", "alarm");
+  check("once a node is healthy it serves again, without a new session", (await rt.ha("X", "read", { key: "h2" })).stored);
+}, { NODE_HEALTH_ROUTING: "allow_unknown" });
+
+await run("route-on-measured-health", async (rt) => {
+  await connectAll(rt, "X");
+  const before = await rt.ha("X", "read", { key: "m1" });
+  await rt.ha("X", "alarm");
+  const after = await rt.ha("X", "read", { key: "m1" });
+  check("with refuse_unknown nothing serves before a probe, and a healthy node does after it", before.reason === "no_eligible_instance" && after.stored, { before, after });
+  await rt.ha("X", "skew", { seconds: 151 });
+  const old = await rt.ha("X", "tick");
+  check("a measurement that is too old is unknown again", old.route.serving === null, old.route);
+}, { NODE_HEALTH_ROUTING: "refuse_unknown" });
+
+await run("route-on-health-typo", async (rt) => {
+  const r = await rt.ha("X", "connect", { id: "a1" });
+  check("a setting that is not known refuses", !r.ok && r.reason === "health_routing_invalid", r);
+}, { NODE_HEALTH_ROUTING: "on" });
 
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`\nworkerd-node-controller: ${pass}/${pass + fail} passed`);

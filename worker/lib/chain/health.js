@@ -39,7 +39,7 @@ export const OP_CLASSES = Object.freeze({
 export const LATENCY_CLASSES = Object.freeze([...new Set(Object.values(OP_CLASSES)), "other"]);
 /** The closed set of evaluation reasons, before any ":detail". */
 export const REASON_CODES = Object.freeze(["stale_or_never_probed", "quarantined", "probe_failed", "divergence", "head_lag", "error_rate", "p95"]);
-export const DEFAULTS = Object.freeze({ windowMs: 15 * 60 * 1000, ringSize: 256, probeIntervalMs: 60 * 1000 });
+export const DEFAULTS = Object.freeze({ windowMs: 15 * 60 * 1000, ringSize: 256, probeIntervalMs: 150 * 1000 });
 
 /** Nearest-rank p95 of a list of numbers (null for none). */
 export function p95(samples) {
@@ -60,8 +60,11 @@ function ring(size) {
 /**
  * createHealthRecorder({ windowMs, ringSize, probeIntervalMs, clock, notify })
  * `notify(event)` receives operator notifications, once per incident.
+ * `saved` is what dump() of an earlier recorder returned: the window continues
+ * across processes. An entry that is not in that shape is left out, so its
+ * endpoint starts unmeasured, never healthy.
  */
-export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = DEFAULTS.ringSize, probeIntervalMs = DEFAULTS.probeIntervalMs, clock = () => Date.now(), notify = () => {} } = {}) {
+export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = DEFAULTS.ringSize, probeIntervalMs = DEFAULTS.probeIntervalMs, clock = () => Date.now(), notify = () => {}, saved = null } = {}) {
   const eps = new Map();          // endpointId -> state
   const incidents = new Map();    // key -> open incident
   const notifications = [];
@@ -254,7 +257,37 @@ export function createHealthRecorder({ windowMs = DEFAULTS.windowMs, ringSize = 
     return { latency, buckets: s.errors.size, total: latency + s.errors.size };
   }
 
-  return { record, observeHeads, probeFailed, compareFinalized, fromCheckpoint, setQuarantined, metrics, evaluate, footprint, notifications, endpoints: () => [...eps.keys()] };
+  /** The window as plain JSON, one entry per endpoint: { endpoints: { id: … }, incidents: [[key, event]] }. */
+  function dump(now = clock()) {
+    const endpoints = {};
+    for (const s of eps.values()) {
+      prune(s, now);
+      const { latency, errors, ...rest } = s;
+      endpoints[s.id] = {
+        ...rest,
+        latency: Object.fromEntries(Object.entries(latency).map(([c, r]) => [c, r.values().filter((x) => x.at >= now - windowMs).map((x) => [x.at, x.ms])])),
+        errors: [...errors],
+      };
+    }
+    return JSON.parse(JSON.stringify({ endpoints, incidents: [...incidents] }));
+  }
+  const num = (v) => Number.isFinite(v), nat = (v) => Number.isSafeInteger(v) && v >= 0, opt = (f) => (v) => v === null || f(v);
+  const head = opt((h) => nat(h?.number) && typeof h.hash === "string" && num(h.at));
+  function restore(id, e) {
+    const ok = e && e.id === id && typeof e.chainId === "string" && head(e.lastVerified) && head(e.head) && head(e.finalized) && opt(num)(e.lastProbeAt)
+      && opt((v) => typeof v === "boolean")(e.probeOk) && opt((v) => typeof v === "string")(e.probeError) && typeof e.quarantined === "boolean"
+      && opt(nat)(e.reorg.latest) && opt(nat)(e.reorg.max) && nat(e.divergence.count) && FALLBACK_STATES.includes(e.fallback.state)
+      && Object.entries(e.latency).every(([c, l]) => LATENCY_CLASSES.includes(c) && l.every(([at, ms]) => num(at) && num(ms)))
+      && e.errors.every(([m, b]) => nat(m) && nat(b.total) && nat(b.ok) && b.ok <= b.total && Object.entries(b.byCode).every(([c, n]) => ERROR_CODES.includes(c) && nat(n)));
+    if (!ok) return;
+    const s = ep(id, e.chainId);
+    Object.assign(s, e, { latency: {}, errors: new Map(e.errors) });
+    for (const [c, l] of Object.entries(e.latency)) for (const [at, ms] of l) (s.latency[c] ||= ring(ringSize)).push({ at, ms });
+  }
+  for (const [id, e] of Object.entries(saved?.endpoints ?? {})) { try { restore(id, e); } catch { /* unmeasured */ } }
+  for (const i of Array.isArray(saved?.incidents) ? saved.incidents : []) if (typeof i?.[0] === "string" && i[1]) incidents.set(i[0], i[1]);
+
+  return { record, observeHeads, probeFailed, compareFinalized, dump, fromCheckpoint, setQuarantined, metrics, evaluate, footprint, notifications, endpoints: () => [...eps.keys()] };
 }
 
 /**

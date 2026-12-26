@@ -72,17 +72,18 @@ async function ask(env, body, { credential = null, timeoutMs = DEFAULT_LIMITS.re
   try { return await Promise.race([asked, late]); } finally { clearTimeout(timer); }
 }
 
-function relayAdapter(env, node, opts) {
+/** A #205 adapter that reads one node through the relay, as `id`; `instance` picks the connector. */
+export function relayAdapter(env, node, { id = node, instance, clock, ...opts } = {}) {
   const op = (name, pinned) => async (request) => {
-    const r = await ask(env, { node, op: name, ...request }, opts);
+    const r = await ask(env, { node, ...(instance ? { instance } : {}), op: name, ...request }, opts);
     if (!r.ok) throw new ChainError(r.error.code, r.error.detail);
     return { value: r.value, ...(pinned ? { block: r.value } : {}) };
   };
-  return defineAdapter({ id: node, operations: { identifyNetwork: op("identify", false), getHead: op("head", true), getBlock: op("block", true) } });
+  return defineAdapter({ id, clock, operations: { identifyNetwork: op("identify", false), getHead: op("head", true), getBlock: op("block", true) } });
 }
 
 /**
- * openNodeHost(env, chainId, { persist, clock, timeoutMs }) → host
+ * openNodeHost(env, chainId, { persist, isHealthy, clock, timeoutMs }) → host
  *
  *   persist(result, { sql, binds }) → a D1 statement that stores one accepted
  *     read and carries the fence condition. Its table needs a unique key per
@@ -94,7 +95,7 @@ function relayAdapter(env, node, opts) {
  * Throws NodeHostError, or HaStoreError("version_conflict") when another host
  * has the chain; the caller must then drop this host and open a new one.
  */
-export async function openNodeHost(env, chainId, { persist = null, clock = () => Math.floor(Date.now() / 1000), timeoutMs } = {}) {
+export async function openNodeHost(env, chainId, { persist = null, isHealthy = null, clock = () => Math.floor(Date.now() / 1000), timeoutMs } = {}) {
   const db = env.HEALTH_DB, topology = topologyOf(env, chainId);
   const ids = topology.instances.map((i) => i.id), marks = ids.map(() => "?").join(", ");
   let chain = null, checkpoint = null, endpoints = new Map(), creds = new Map();
@@ -142,7 +143,7 @@ export async function openNodeHost(env, chainId, { persist = null, clock = () =>
       if (!r.ok) return r;
       return isStr(r.value) && Number.isSafeInteger(r.block?.number) && isStr(r.block.hash) ? r : { ok: false, error: { code: "malformed" } };
     },
-    clock, leaseSeconds: topology.leaseSeconds, drainRequires: topology.drainRequires, store,
+    clock, leaseSeconds: topology.leaseSeconds, drainRequires: topology.drainRequires, store, isHealthy,
   });
 
   let saved = null;   // the epoch this host last committed

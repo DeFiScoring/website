@@ -33,6 +33,8 @@ export class NodeControllerDO extends Host {
     };
   }
 
+  probeOptions() { return { clock: () => Date.now() + this.skew * 1000, timeoutMs: 2000 }; }
+
   // Operations a deployment does not have.
   async fetch(request) {
     const o = await request.clone().json();
@@ -41,6 +43,9 @@ export class NodeControllerDO extends Host {
     if (o.op === "break-store") { this.breakStore = true; return Response.json({ ok: true }); }
     if (o.op === "break-commit") { const { durable: d } = await this.host, real = d.commit; d.commit = async () => { d.commit = real; throw new Error("fixture: database gone"); }; return Response.json({ ok: true }); }
     if (o.op === "alarm") { await this.alarm(); return Response.json({ ok: true, next: await this.ctx.storage.getAlarm() }); }
+    if (o.op === "probe") return Response.json(await this.chainFor(o.chain).then(() => this.probe()).catch((e) => ({ ok: false, reason: e.code || e.message })));
+    if (o.op === "stored") return Response.json({ keys: [...(await this.ctx.storage.list()).keys()] });
+    if (o.op === "scribble") { await this.ctx.storage.put("health:" + o.id, { id: o.id, probeOk: true }); return Response.json({ ok: true }); }
     if (o.op === "sizes") { const { controller: c } = await this.host; return Response.json({ observations: c.observations.size, counts: c.acceptCount.size, events: c.events.length }); }
     try {
       if (o.op === "publish") {

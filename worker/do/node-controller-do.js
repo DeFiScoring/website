@@ -1,24 +1,25 @@
 // One chain's replica controller (#259) as a Durable Object: requests for a
-// chain meet in one place, and an alarm keeps leases, revocations and operator
-// notices moving. The route itself lives in D1 (migration 0083), so a new
+// chain meet in one place, and an alarm probes the nodes and keeps leases,
+// revocations and operator notices moving. The route itself lives in D1 (migration 0083), so a new
 // object continues where the old one stopped.
 //
 // Nothing binds this class. Binding it, and sending `start`, are owner
 // decisions. Reached only through the binding; there is no public route.
 import { openNodeHost, runNotices, NodeHostError } from "../lib/chain/node-host.js";
+import { probeNodes, routingHealth } from "../lib/chain/node-probe.js";
 
 export const TICK_MS = 60_000;
 const REFUSED = new Set(["unknown_operation", "chain_required", "wrong_chain"]);
 
 export class NodeControllerDO {
-  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.host = null; }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.host = null; this.health = null; }
 
   /** What a deployment supplies: `persist` for accepted reads. See openNodeHost. */
   hostOptions() { return {}; }
 
   open(chain) {
     if (!this.host) {
-      const opening = openNodeHost(this.env, chain, this.hostOptions());
+      const opening = (async () => openNodeHost(this.env, chain, { isHealthy: routingHealth(this.env, () => this.health, this.probeOptions()), ...this.hostOptions() }))();
       this.host = opening;
       // A failed start is not kept, or the object would refuse until it is evicted.
       opening.catch(() => { if (this.host === opening) this.host = null; });
@@ -64,9 +65,31 @@ export class NodeControllerDO {
     }
   }
 
+  /**
+   * One round of the probe. Its window is kept here, one entry per endpoint,
+   * because this object may be evicted between two rounds.
+   */
+  async probe() {
+    const chain = await this.chainFor(), { storage } = this.ctx, prefix = "health:";
+    const entries = await storage.list({ prefix });
+    const saved = { endpoints: Object.fromEntries([...entries].map(([k, v]) => [k.slice(prefix.length), v])), incidents: await storage.get("health-incidents") };
+    const round = await probeNodes(this.env, chain, { saved, ...this.probeOptions() });
+    this.health = { rows: round.rows, at: round.at };
+    const now = new Map(Object.entries(round.saved.endpoints).map(([id, v]) => [prefix + id, v]));
+    for (const [k, v] of now) await storage.put(k, v);
+    const gone = [...entries.keys()].filter((k) => !now.has(k));
+    if (gone.length) await storage.delete(gone);
+    await storage.put("health-incidents", round.saved.incidents);
+    if (!round.stored.ok) console.error("node health not stored", round.stored.error ?? "row_refused");
+    if (round.checkpoint_unconfirmed) console.error("no node has the finalized checkpoint's block", chain);
+    return round;
+  }
+  probeOptions() { return {}; }
+
   /** Each part runs whatever the other does; a failure is logged and tried again at the next alarm. */
   async alarm() {
     const part = async (name, fn) => { try { await fn(); } catch (e) { console.error("node controller alarm", name, e?.code ?? e?.message); } };
+    await part("probe", () => this.probe());   // first, so that the tick knows the current health
     await part("tick", () => this.run("tick"));
     await part("notices", () => runNotices(this.env));
     if (!(await this.ctx.storage.get("stopped"))) await this.ctx.storage.setAlarm(Date.now() + TICK_MS);
