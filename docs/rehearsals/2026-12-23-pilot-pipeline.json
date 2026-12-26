@@ -1,0 +1,186 @@
+{
+  "schema": "pilot-rehearsal/1",
+  "issues": [
+    712,
+    788,
+    789,
+    793
+  ],
+  "mode": "synthetic_local",
+  "source": "fixture gateway, Sepolia test identity",
+  "network_calls": 0,
+  "deployed": false,
+  "plan": {
+    "from": 1000,
+    "to": 1299,
+    "window": 10,
+    "ancestor": 1284,
+    "finalized_before": 1279,
+    "reorg_growth": 1,
+    "seed": "pilot-rehearsal"
+  },
+  "ok": true,
+  "steps": [
+    {
+      "id": "forward_read",
+      "ok": true,
+      "status": "complete",
+      "reason": null,
+      "blocks": 300
+    },
+    {
+      "id": "dead_letter_holds_the_watermark",
+      "ok": true,
+      "dead": 1
+    },
+    {
+      "id": "dead_letter_replayed_once",
+      "ok": true,
+      "outcome": "applied"
+    },
+    {
+      "id": "redelivery_is_one_effect",
+      "ok": true,
+      "duplicates": 9
+    },
+    {
+      "id": "release_stops_at_finalized",
+      "ok": true,
+      "height": 1279
+    },
+    {
+      "id": "fork_classified",
+      "ok": true,
+      "kind": "shallow_reorg",
+      "ancestor": 1284,
+      "replaced": 15
+    },
+    {
+      "id": "new_branch_ingested",
+      "ok": true,
+      "resumed_from": 1280,
+      "windows_retracted": 2
+    },
+    {
+      "id": "rebuilds_agree",
+      "ok": true,
+      "reason": null
+    },
+    {
+      "id": "old_branch_cannot_be_activated",
+      "ok": true
+    },
+    {
+      "id": "release_reaches_the_new_branch",
+      "ok": true,
+      "height": 1300
+    },
+    {
+      "id": "every_window_applied_once",
+      "ok": true
+    },
+    {
+      "id": "simulated_namespace_only",
+      "ok": true
+    }
+  ],
+  "counts": {
+    "blocks_forward": 300,
+    "blocks_replaced": 15,
+    "rpc_calls": 783,
+    "rpc_by_method": {
+      "eth_chainId": 1,
+      "eth_getBlockByNumber": 746,
+      "eth_getLogs": 34
+    },
+    "windows_written": 33,
+    "windows_retracted": 2,
+    "r2_objects": 33,
+    "r2_bytes": 74413,
+    "queue_messages": 33,
+    "queue_deliveries": 47,
+    "queue_bytes": 9939,
+    "max_queue_depth": 30,
+    "retry_amplification": "1.424"
+  },
+  "cost": {
+    "basis": "one test network, forward ingestion only; prices from docs/architecture/load-prices.json",
+    "assumptions": {
+      "blocks_per_month": 216000,
+      "d1_rows_per_window": 5,
+      "r2_class_a_per_window": 1,
+      "queue_operations_per_window": 3,
+      "worker_requests_per_window": 2,
+      "not_counted": [
+        "retries",
+        "reorg re-reads",
+        "D1 index rows",
+        "D1 and R2 storage",
+        "Durable Object duration",
+        "logs",
+        "every read by users",
+        "allowances already used by the rest of the platform"
+      ]
+    },
+    "by_window": [
+      {
+        "window_blocks": 1,
+        "rpc_calls_per_block": "5.000",
+        "usage": {
+          "rpc_calls": "1080000",
+          "d1_rows_written": "1080000",
+          "r2_class_a": "216000",
+          "queue_operations": "648000",
+          "worker_requests": "432000"
+        },
+        "plan_fee_usd": "5",
+        "usage_above_allowance_usd": "0",
+        "lower_bound": true,
+        "unpriced": [
+          "rpc_calls"
+        ]
+      },
+      {
+        "window_blocks": 10,
+        "rpc_calls_per_block": "1.400",
+        "usage": {
+          "rpc_calls": "302400",
+          "d1_rows_written": "108000",
+          "r2_class_a": "21600",
+          "queue_operations": "64800",
+          "worker_requests": "43200"
+        },
+        "plan_fee_usd": "5",
+        "usage_above_allowance_usd": "0",
+        "lower_bound": true,
+        "unpriced": [
+          "rpc_calls"
+        ]
+      },
+      {
+        "window_blocks": 100,
+        "rpc_calls_per_block": "1.040",
+        "usage": {
+          "rpc_calls": "224640",
+          "d1_rows_written": "10800",
+          "r2_class_a": "2160",
+          "queue_operations": "6480",
+          "worker_requests": "4320"
+        },
+        "plan_fee_usd": "5",
+        "usage_above_allowance_usd": "0",
+        "lower_bound": true,
+        "unpriced": [
+          "rpc_calls"
+        ]
+      }
+    ]
+  },
+  "not_measured": [
+    "hosted latency (p50, p95)",
+    "Worker CPU",
+    "queue age on a real queue",
+    "restore time on Cloudflare",
+    "real gateway limits, archive depth and price"
+  ]
+}

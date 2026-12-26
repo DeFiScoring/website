@@ -85,7 +85,11 @@ export function validateAdmission(doc) {
   const fams = new Map((doc?.node_families ?? []).map((f) => [f.family, f]));
   for (const r of prod) if (!fams.has(r.family)) bad("node_family_missing", `${r.slug}:${r.family}`);
   for (const f of fams.values()) {
-    for (const k of NODE_FAMILY_FIELDS) if (!f[k] || !("value" in f[k])) bad("node_family_field_missing", `${f.family}.${k}`);
+    for (const k of NODE_FAMILY_FIELDS) {
+      if (!f[k] || !("value" in f[k])) bad("node_family_field_missing", `${f.family}.${k}`);
+      // "Not applicable" is a dated decision that holds only while the node cannot be hosted, never a figure.
+      else if (f[k].status === "not_applicable" && (f[k].value !== null || !f[k].decided_on || f.cloudflare_hosting !== "unsupported")) bad("not_applicable_unfounded", `${f.family}.${k}`);
+    }
     if (f.cloudflare_hosting !== "unsupported") bad("node_hosting_not_excluded", f.family);
     for (const l of f.vendor_links ?? []) if (!/^https:\/\//.test(l.url ?? "") || !("checked_on" in l)) bad("vendor_link_shape", f.family);
   }
@@ -154,6 +158,7 @@ function matches(r, network) {
 
 const cell = (v) => {
   if (v == null) return "—";
+  if (typeof v === "object" && v.status === "not_applicable") return "not applicable";
   if (typeof v === "object" && "value" in v) return v.value == null ? `unverified${v.note ? ` (${v.note})` : ""}` : `${v.value}${v.note ? ` (${v.note})` : ""}`;
   if (Array.isArray(v)) return v.length ? v.map((x) => `\`${x}\``).join(", ") : "none";
   return String(v);
@@ -192,7 +197,7 @@ export function renderAdmissionView(doc) {
   L.push("| Namespace | Network | Chain ID | Purpose |", "|---|---|---|---|");
   for (const t of doc.test_namespaces) L.push(`| ${t.namespace} | ${esc(t.network)} | ${esc(cell(t.chain_id))} | ${esc(t.purpose)} |`);
   L.push("", "## Node families", "");
-  L.push("Running any of these clients is node hosting, which the strict policy excludes on Cloudflare. Vendor figures are recorded only with a dated link; `unverified` means no reviewer has dated one yet.", "");
+  L.push("Running any of these clients is node hosting, which the strict policy excludes on Cloudflare. Vendor figures are recorded only with a dated link; `unverified` means no reviewer has dated one yet, and `not applicable` is the owner's decision D04 for clients that cannot be hosted here.", "");
   L.push("| Family | Clients | RAM | Persistent disk | Peer transport | Resync | Operator | Vendor links |");
   L.push("|---|---|---|---|---|---|---|---|");
   for (const f of doc.node_families) {
