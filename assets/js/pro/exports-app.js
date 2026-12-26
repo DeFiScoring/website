@@ -13,9 +13,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const say = (t) => { const l = $("#ex-live"); l.textContent = ""; setTimeout(() => (l.textContent = t), 30); };
 const when = (iso) => `<time datetime="${esc(iso)}">${esc(String(iso).slice(0, 16).replace("T", " "))} UTC</time>`;
 const warn = (t) => `<p class="pr-warn" role="alert">${esc(t)}</p>`;
-const TYPES = { asset: "Asset", comparison: "Comparison", portfolio_exposure: "Portfolio exposure", scenario_run: "Scenario", incident: "Incident" };
+const TYPES = { asset: "Asset", comparison: "Comparison", portfolio_exposure: "Portfolio exposure", lookthrough: "Look-through", scenario_run: "Scenario", incident: "Incident" };
 const STATUS = {
-  current: ["Current", "good"], superseded: ["Newer rating published", "warn"], corrected: ["Rating was corrected", "warn"],
+  current: ["Current", "good"], superseded: ["Newer rating published", "warn"], corrected: ["Rating was corrected or withdrawn", "warn"],
   inputs_not_retained: ["Source data no longer kept", "unknown"], unavailable: ["Status not checked", "unknown"],
 };
 const FORMATS = ["pdf", "csv", "json", "html"];
@@ -76,7 +76,7 @@ function failed(r) {
 
 function notice(x) {
   const b = x.banner, link = ownPath(b?.changelog_url);
-  if (b) return `<p class="pr-warn">${b.kind === "corrected" ? "A rating in this report was corrected" : "A newer rating replaced one in this report"}${b.at ? ` on ${when(b.at)}` : ""}. The saved figures are unchanged.${link ? ` <a href="${esc(link)}">See what changed</a>` : ""}</p>`;
+  if (b) return `<p class="pr-warn">${b.kind === "corrected" ? "A rating in this report was corrected or withdrawn" : "A newer rating replaced one in this report"}${b.at ? ` on ${when(b.at)}` : ""}. The saved figures are unchanged.${link ? ` <a href="${esc(link)}">See what changed</a>` : ""}</p>`;
   return x.status === "unavailable" ? `<p class="pr-muted">We could not check whether this report is still current.</p>` : "";
 }
 
@@ -86,7 +86,7 @@ function render(message = "") {
   $("#ex-list").innerHTML = `<h2 class="pr-h" id="ex-h" tabindex="-1">Saved exports</h2>
   ${rows.length || any ? `<form id="ex-filter"><label class="pr-label" for="ex-type">Type</label><select class="pr-input" id="ex-type">${options("All types", TYPES, filter.type)}</select>
     <label class="pr-label" for="ex-status">Status</label><select class="pr-input" id="ex-status">${options("All statuses", Object.fromEntries(Object.entries(STATUS).filter(([k]) => k !== "unavailable")), filter.status)}</select>
-    <label class="pr-label" for="ex-subject">Subject ID</label><input class="pr-input" id="ex-subject" value="${esc(filter.subject)}" maxlength="120" autocomplete="off"><button class="pr-btn">Apply</button></form>` : ""}
+    <label class="pr-label" for="ex-subject">Subject ID</label><input class="pr-input" id="ex-subject" value="${esc(filter.subject)}" maxlength="130" autocomplete="off"><button class="pr-btn">Apply</button></form>` : ""}
   <div id="ex-msg">${message}</div>
   ${rows.length ? `<table class="pr-table pr-stack" id="ex-rows"><caption class="sr-only">Saved exports, newest first</caption><thead><tr><th scope="col">Report</th><th scope="col">Made</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead><tbody>${rows.map((x) => { const [label, tone] = STATUS[x.status] || STATUS.unavailable;
     return `<tr data-id="${esc(x.id)}"><th scope="row">${esc(TYPES[x.type] || x.type)}<br><span class="pr-muted">${esc(x.subject?.id ?? "")}</span></th><td data-label="Made">${when(x.created_at)}</td>
@@ -101,7 +101,7 @@ function render(message = "") {
   $("#ex-filter")?.addEventListener("submit", (e) => {
     e.preventDefault();
     Object.assign(filter, { type: $("#ex-type").value, status: $("#ex-status").value, subject: $("#ex-subject").value.trim() });
-    if (filter.subject && !/^[A-Za-z0-9_.:-]{1,120}$/.test(filter.subject)) { filter.subject = ""; $("#ex-msg").innerHTML = warn("A subject ID has only letters, digits and . _ : -"); return; }
+    if (filter.subject && !/^[A-Za-z0-9_.:-]{1,130}$/.test(filter.subject)) { filter.subject = ""; $("#ex-msg").innerHTML = warn("A subject ID has only letters, digits and . _ : -"); return; }
     load({ focus: "#ex-h" });
   });
   $("#ex-more")?.addEventListener("click", () => load({ more: true }));

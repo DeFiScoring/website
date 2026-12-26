@@ -139,7 +139,8 @@ Tests: `test/report-records-route.mjs`. Everything is off until three things exi
 | `REPORT_RECORDS_ENABLED` = `"true"` | owner, after migration 0072 | the dispatcher's `404`, and no table is read |
 | `REPORT_RETENTION_DAYS`, a whole number from 1 to 9999 | owner (#114) | `503 retention_not_set`: nothing is saved |
 | `PORTFOLIO_RISK_API_ENABLED` | owner | `503 source_unavailable` for `lookthrough` and `scenario_run`, which read the member's own stored runs |
-| a source for the other types (`opts.reportSources`) | engineering, once snapshots are published (#217) | `503 source_unavailable` |
+| published ratings (migrations 0019 and 0021) | the publication job (#217) | `asset` and `comparison` answer `404 not_found`: there is no rating to report on |
+| a source for `portfolio_exposure` (`opts.reportSources`) | engineering | `503 source_unavailable` |
 
 | Route | Answer |
 |---|---|
@@ -188,7 +189,33 @@ lookup goes through `deps`, and no clock, fetch or storage is read.
 | `incident` | `build(loadIncident(incident_id), { created_at })` in `worker/lib/incident-report.js`; the cited snapshots must still pass their hashes. Made at `POST /api/v1/review/incidents/{id}/reports` only (`incidents.md`, "Reports") | `incident-report/1` |
 | `lookthrough` | `lookThrough()` over the positions and relationships the run stored; the id it gives must be the stored one | `lookthrough-report/1` |
 | `scenario_run` | the stress-lab engine over that look-through, with the request read back from the run; every figure must equal the stored run | `scenario-report/1` |
-| anything else | none yet | answers `unsupported_kind` |
+| `comparison` | the public comparison (#219) of two to four assets, checked against the snapshots, model versions and time the record cites | `comparison-report/1` |
+| `incident` | in review (#1600) | answers `unsupported_kind` |
+
+### Reports on published ratings (`worker/lib/report-ratings-source.js`)
+
+An `asset` report has subject `{type: "asset", id}`; a `comparison` has
+`{type: "comparison", id}` with two to four different asset ids joined by `:`, kept in that order.
+Both take `as_of`, a date, read as the start of that day. Test: `test/report-ratings.mjs`.
+
+- **Same figures as the site.** Every figure comes from `GET /api/v1/assets/{id}/evidence` or
+  `GET /api/v1/compare`, called in-process, with the same licence register. An input whose licence
+  does not allow it is named and left out.
+- **Rebuilt as of the moment it was made.** A comparison also stores `as_of` in its `inputs`. A
+  revision or a withdrawal that came later changes the status, never the content. A report made
+  under another version of the licence register answers `inputs_not_retained`; only the current
+  version is kept.
+- **Never a rating that was taken back.** When the newest rating by date is not the one in force
+  (after a rollback), a new comparison answers `409 rating_not_in_force`, and an asset report
+  `404`. A dated report under a model withdrawn since is made, and says `model_withdrawn`.
+- **Consent for a withheld rating** is needed when any compared asset has one (`422 subject_withheld`).
+
+| What happened after the report was made | Status |
+|---|---|
+| a correction of the snapshot (a revision) was published | `corrected`, with the replacement |
+| the model behind the rating was withdrawn | `corrected`, without a replacement |
+| a later snapshot of the same list rates the same asset again | `superseded`, with that snapshot |
+| a later snapshot leaves the asset out | no change |
 
 A scenario report is asked for with `run_id`; a look-through report takes the run that stood at
 `as_of` (a date is the start of that day, as on the portfolio page), or the newest. A run that

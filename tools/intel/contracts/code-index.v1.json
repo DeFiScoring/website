@@ -1,5 +1,5 @@
 {
-  "$comment": "Code index contract (INT-035, #1103). Provisional: the snapshot interface belongs to INT-031 (#1099) and the extractor to INT-032 (#1100), both unclaimed at main 681edb54; this contract states what the index consumes from them. Checked by test/intel-code-index.mjs.",
+  "$comment": "Code index contract (INT-035, #1103). Provisional. The snapshot interface belongs to INT-031 (#1099, tools/intel/code/repo-index.mjs) and the structural extractor to INT-032 (#1100, tools/intel/code/graph.mjs); this contract states what the index consumes from them. The command uses both. Checked by test/intel-code-index.mjs.",
   "schema": "intel.code-index.v1",
   "status": "provisional",
   "issue": 1103,
@@ -8,7 +8,7 @@
     "snapshot": {
       "owner": "INT-031 (#1099)",
       "interface": ["commit", "paths()", "blob(path) -> git blob id", "read(path) -> text"],
-      "provided_here": ["gitSnapshot (local clone, git plumbing only)", "memorySnapshot (synthetic fixtures)"]
+      "provided_here": ["gitSnapshot (local clone, git plumbing only, no exclusion policy)", "memorySnapshot (synthetic fixtures)"]
     },
     "extractor": {
       "owner": "INT-032 (#1100)",
@@ -16,12 +16,13 @@
       "pure": "extract must depend only on (path, text)"
     }
   },
-  "extractor": { "reference": "ref-js-regex", "version": "1", "status": "stand-in until INT-032" },
+  "extractor": { "reference": "ref-js-regex", "version": "2", "status": "stand-in; the command uses INT-032 structuralExtractor" },
   "document": {
-    "fields": ["schema", "commit", "extractor", "files", "edges"],
+    "fields": ["schema", "commit", "policy_sha256", "extractor", "files", "edges"],
     "file": ["blob", "language", "symbols", "imports", "chunks"],
     "import": ["specifier", "line", "kind", "resolved"],
     "chunk": ["id", "start_line", "end_line", "digest", "symbol", "text"],
+    "order": "paths, edges and same-line imports sort by UTF-16 code unit, never by locale",
     "digest": "sha256 of canonical JSON (sorted keys) without delta and parent"
   },
   "delta": ["added", "changed", "deleted", "reresolved", "affected", "full_rebuild"],
@@ -30,6 +31,6 @@
     "publish_order": ["object", "revision pointer", "CURRENT"],
     "write": "temporary file in the same directory, then rename"
   },
-  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision"],
-  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/"]
+  "refusals": ["stale_base", "bad_previous_index", "object_digest_mismatch", "revision_commit_mismatch", "current_commit_mismatch", "bad_commit", "bad_digest", "bad_current", "invalid_index", "cannot_drop_current", "store_inside_repository", "bad_revision", "index_policy_outdated"],
+  "always_excluded": ["node_modules/", ".git/", "heldout/", "held-out/", "eval-answers/", "tools/intel/bench/", "tools/intel/replay/data/", "answer-key.* files", "scripts/validation/build-explanation-corpus.mjs"]
 }

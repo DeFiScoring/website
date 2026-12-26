@@ -59,10 +59,11 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
     - The independent oracle is numref's exact rationals and its own rounding code, compared as strings with no tolerance: 700 seeded cases and 35 constructed ties, across all seven modes.
   - Staging (SICR) is **pending**: it is a methodology decision for INT-048 (#1116).
 - **Historical VaR** is the type-1 (inverse empirical CDF) quantile of losses: the k-th smallest loss, with k = ⌈nα⌉.
+- **Variance** is a corrected two-pass sum: the rounding error of the mean is taken out, which matters when values differ by a few units in the last place.
 - **Historical ES** follows Acerbi & Tasche (2002). It is the average of the empirical loss quantile function over (α, 1):
   `ES = [Σ of the ⌊m⌋ worst losses + (m − ⌊m⌋)·next worst] / m`, where `m = n(1−α)` is computed exactly.
   - With fewer than one tail observation, ES is exactly the worst loss.
-  - ES ≥ VaR always holds, and ES is subadditive. A test shows a case where VaR is not subadditive.
+  - VaR ≤ ES ≤ worst loss always holds: the division can miss either bound by one rounding step, so the result is clamped to them. ES is subadditive. A test shows a case where VaR is not subadditive.
 - **Parametric normal**, for P&L ~ N(μ, σ²) over the horizon of μ and σ:
   - `VaR = −μ + σ·z_α`
   - `ES = −μ + σ·φ(z_α)/(1−α)`
@@ -71,7 +72,8 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
 - **Normal CDF**: an all-positive erf series for z < 1, and the Laplace continued fraction for z ≥ 1.
   - In the tail, `e^{−x²/2}` uses Cody's split, `x = h + l` with h a multiple of 1/16, so x² is not rounded. Without the split, the error is 1e-13 relative at x = 37.
   - Relative error is ≤ 1e-14 for normal-range results. The measured worst case against INT-044 is 2.6e-15.
-  - `normCdf(−37) ≈ 5.7e-300`, not 0. Results that fall in the subnormal range keep only the few bits a subnormal has. `normCdf(−40)` underflows to 0.
+  - `normCdf(−37) ≈ 5.7e-300`, not 0. Results that fall in the subnormal range keep only the few bits a subnormal has. From |x| = 40 the tail is 0, so `normCdf` is defined for every finite input.
+- **Overflow:** a result too large for a double is refused with `non_finite`, like a non-finite input.
 - **Inverse normal**: starts from Abramowitz & Stegun 26.2.23, then applies Halley steps on `normCdf`.
   - Below p = 1e-250 it solves `log N(x) = log p` by Newton in log space. Without that, `e^{x²/2}` overflows, and the boundary fixtures caught exactly this: `normInv(5e-324)` returned NaN before the fix.
   - p = 0 and p = 1 are refused with `out_of_range`. Infinite inputs are refused as well, not mapped to 0 or 1.
@@ -81,7 +83,7 @@ node --import ./test/lib/net-guard.mjs test/intel-finmath.mjs
 Each entry in `METHODS` has a `status`.
 
 - **`qualified`** means implemented, with boundary fixtures, property tests and an INT-044 independent-reference comparison in this repository. Each qualified entry lists its units, rounding, assumptions, failure modes, references and evidence (test sections).
-- **`pending`** means not implemented. `pending[id]()` and `requireQualified(id)` raise `methodology_pending`, with the reason.
+- **`pending`** means not implemented. `pending[id]()` and `requireQualified(id)` raise `methodology_pending`, with the reason. The registry is frozen all the way down, so a caller cannot change a status.
 
 The pending methods are:
 - `var_monte_carlo`, `var_cornish_fisher`, `var_evt_pot`, `var_filtered_historical`, `var_sqrt_time_scaling`;

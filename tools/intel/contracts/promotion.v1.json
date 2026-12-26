@@ -84,6 +84,7 @@
     "approval_missing",
     "approval_for_other_decision",
     "approval_expired",
+    "approval_before_evidence",
     "approver_not_independent",
     "contract_provisional",
     "notice_invalid"
@@ -103,11 +104,13 @@
   "log_refusals": [
     "log_invalid",
     "at_invalid",
+    "decided_at_another_time",
     "notice_invalid",
     "notice_sequence_regressed",
     "notice_required",
     "decision_blocked",
     "decision_not_effective",
+    "approval_reused",
     "baseline_not_current",
     "already_at_baseline"
   ]
