@@ -99,6 +99,41 @@ ok(valueObjectProblems({ status: "insufficient", value: null }).some((p) => /no 
 ok(freshnessProblems({ status: "observed", as_of: "2026-12-09T12:10:00Z" }, { stale_after_ms: 1, withhold_after_ms: 2 }, Date.parse("2026-12-09T12:00:00Z")).some((p) => /invalid-age/.test(p)),
    "an as_of beyond clock skew in the future is invalid-age");
 
+console.log("evidence that proves less than it seems (#246)");
+{
+  const LATE = "2099-01-01T00:00:00.000Z";
+  const change = (fn) => { const b = clone(pass); fn(b); return evaluate(b); };
+  const row = (b) => b.gates.top25_reconciliation.rows[0];
+  const outage = (condition, output) => (b) => { b.gates.no_fabrication.cases.push({ path: "asset", condition, output }); };
+  const refused = [
+    ["provenance", "a snapshot dated after the evaluation", (b) => { b.gates.provenance.snapshots[0].as_of = LATE; }, "after the evaluation"],
+    ["provenance", "a value beside an insufficient status", (b) => { Object.assign(b.gates.provenance.snapshots[0].items[0], { status: "insufficient" }); }, "carries value"],
+    ["top25_reconciliation", "a price dated after the evaluation", (b) => { row(b).capitalization.price.as_of = LATE; }, "after the evaluation"],
+    ["top25_reconciliation", "one row with no word on the other 24", (b) => { const g = b.gates.top25_reconciliation; g.rows = g.rows.slice(0, 1); delete g.eligible_rows; }, "eligible_rows"],
+    ["top25_reconciliation", "an eligible count that differs from the rows", (b) => { b.gates.top25_reconciliation.eligible_rows = 25; }, "eligible_rows"],
+    ["top25_reconciliation", "one asset ranked twice", (b) => { const g = b.gates.top25_reconciliation; g.rows[1] = { ...clone(g.rows[0]), rank: 2 }; }, "more than once"],
+    ["top25_reconciliation", "a price and a supply both below zero", (b) => { const c = row(b).capitalization; c.price.value = "-1"; c.supply.value = "-1"; c.value = "1"; }, "below zero"],
+    ["no_fabrication", "a score beside insufficient", outage("partial", { status: "insufficient", value: null, score: 700, reason: "x" }), "score 700 beside insufficient"],
+    ["no_fabrication", "a score beside conflicting", outage("conflicting", { status: "conflicting", value: null, score: 700, reason: "x" }), "score 700 beside conflicting"],
+    ["no_fabrication", "a stale answer with no status", outage("stale", { score: 700 }), "no status"],
+    ["no_fabrication", "a stale value dated after the evaluation", outage("stale", { status: "stale", value: 1, as_of: LATE, source: "x" }), "after the evaluation"],
+    ["control_plane", "no list of mutations", (b) => { delete b.gates.control_plane.mutations; }, "no list of mutations"],
+    ["control_plane", "a route that does not say whether it changes anything", (b) => { b.gates.control_plane.routes.push({ method: "POST", path: "/api/admin/x" }); }, "does not say"],
+    ["control_plane", "an audit row dated after the evaluation", (b) => { b.gates.control_plane.mutations[0].audit_rows[0].at = LATE; }, "after the evaluation"],
+    ["workflows", "a failing run after a passing one", (b) => { const g = b.gates.workflows; const r = clone(g.runs.find((x) => x.viewport === "390")); r.steps[0].reached = false; g.runs.push(r); }, "unreachable"],
+  ];
+  for (const [gate, name, fn, match] of refused) {
+    const g = change(fn).gates[gate];
+    ok(g.status === "fail" && g.failures.join(" | ").includes(match), `${gate}: ${name} fails`, JSON.stringify(g));
+  }
+  ok(change((b) => { b.gates.control_plane.mutations = []; }).gates.control_plane.status === "pass", "an empty list of mutations says there were none");
+  ok(change((b) => { b.gates.provenance.snapshots[0].as_of = "2026-12-09T12:04:00.000Z"; }).gates.provenance.status === "pass", "five minutes of clock skew are allowed");
+  for (const c of CONTRACTS) {
+    const r = change((b) => { b.contracts[c] = {}; });
+    ok(r.contracts[c].status === "fail" && r.blocking.includes(`contract:${c}`), `contract ${c}: nothing to check is not a pass`);
+  }
+}
+
 console.log("CLI");
 {
   const cli = path.join(root, "scripts", "release-gates.mjs");
@@ -124,6 +159,44 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   ok(G.every((g) => good.gates[g.key].producer === GATE_POLICY[g.key].producer
     && good.notes.includes(`${g.key}: no evidence producer yet (${GATE_POLICY[g.key].producer_issue})`) === (GATE_POLICY[g.key].producer === null)),
     "the artifact names each gate's producer and notes each gate that has none", good.notes);
+  const early = candidateArtifact(dated(pass, "2099-01-01T00:00:00.000Z"), { commit: SHA });
+  ok(early.result === "fail" && G.every((g) => early.gates[g.key].status === "error"), "evidence dated after the evaluation is an evaluation error");
+  const noContract = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), contracts: undefined }, { commit: SHA });
+  ok(noContract.result === "fail" && CONTRACTS.every((c) => noContract.blocking.includes(`contract:${c}`)), "a candidate with no contract evidence blocks");
+  const fewer = dated(clone(pass), "2026-12-09T11:00:00.000Z");
+  fewer.gates.no_fabrication.cases = fewer.gates.no_fabrication.cases.filter((c) => c.path !== "nft");
+  const gap = candidateArtifact(fewer, { commit: SHA });
+  ok(gap.gates.no_fabrication.status === "error" && gap.gates.no_fabrication.failures.some((f) => f.startsWith("path nft:")), "an outage path nobody tried blocks", JSON.stringify(gap.gates.no_fabrication.failures));
+  fewer.gates.no_fabrication.not_covered = [{ path: "nft", reason: "not shipped" }, { condition: "error", reason: "same handler as timeout" }, { condition: "empty", reason: "not shipped" }];
+  const named = candidateArtifact(fewer, { commit: SHA });
+  ok(named.gates.no_fabrication.status === "pass" && named.gates.no_fabrication.not_covered.length === 3, "named with a reason, it passes and the report shows it");
+  // Outage evidence from a suite with its own pinned clock (scripts/outage-evidence.mjs).
+  {
+    const { addOutageSuite, runOutageSuite } = await import("../scripts/outage-evidence.mjs");
+    const clockAt = (at, as_of) => {
+      const b = dated(clone(pass), "2026-12-09T11:00:00.000Z");
+      b.gates.no_fabrication.cases.push({ path: "asset", condition: "stale", evaluated_at: at, output: { status: "stale", value: 1, as_of, source: "x", reason: "older" } });
+      return candidateArtifact(b, { commit: SHA, now: "2026-12-10T00:00:00.000Z" }).gates.no_fabrication;
+    };
+    const later = clockAt("2026-12-09T20:00:00.000Z", "2026-12-09T19:00:00.000Z");
+    ok(later.status === "pass", "an outage case is judged at the clock its suite states", JSON.stringify(later.failures));
+    ok(clockAt("2026-12-09T20:00:00.000Z", "2026-12-09T21:00:00.000Z").status === "fail", "an answer dated after its own suite's clock fails");
+    ok(clockAt("2026-12-11T00:00:00.000Z", "2026-12-09T19:00:00.000Z").status === "error", "a suite clock after the evaluation is refused, so it cannot excuse a future date");
+    ok(clockAt("soon", "2026-12-09T19:00:00.000Z").status === "fail" && clockAt(null, "2026-12-09T19:00:00.000Z").status === "fail", "a suite clock that cannot be read fails");
+    const one = { evaluated_at: "2026-12-09T20:00:00.000Z", gates: { no_fabrication: { cases: [{ path: "asset", condition: "error", output: {} }] } } };
+    const add = (r) => { const b = { gates: {} }; const p = addOutageSuite(b, r); return [p.status, b.gates.no_fabrication?.cases.length ?? 0].join(); };
+    ok(add({ exit: 0, bundle: one }) === "ran,1", "a passing outage suite adds its cases");
+    ok([{ exit: 1, bundle: one }, { exit: null, signal: "SIGTERM", bundle: one }, { exit: 0, bundle: null }, { exit: 0, bundle: { ...one, evaluated_at: undefined } }, { exit: 0, bundle: { ...one, gates: { no_fabrication: { cases: [] } } } }]
+      .every((r) => add(r) === "error,0"), "a suite that failed, was stopped, wrote nothing or states no clock adds no case");
+    const real = runOutageSuite(root);
+    const b = dated(clone(pass), "2026-12-09T11:00:00.000Z");
+    b.gates.no_fabrication.cases = [];
+    const rec = addOutageSuite(b, real);
+    const g = candidateArtifact(b, { commit: SHA, now: "2099-01-01T00:00:00.000Z" }).gates.no_fabrication;
+    ok(rec.status === "ran" && rec.cases >= 20 && !(g.failures || []).some((f) => /no outage case|unknown|produced|after the evaluation/.test(f)),
+      "the real outage suite tries every condition and path, and its answers pass the gate", JSON.stringify([rec, g.failures]));
+    ok(runOutageSuite(root, { suite: "test/no-such-suite.mjs" }).exit !== 0, "an outage suite that does not exist is not a pass");
+  }
   const other = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), { commit: "1234567" });
   ok(other.result === "fail" && other.blocking.includes("candidate"), "evidence produced for another commit blocks");
   const none = candidateArtifact(dated(pass, "2026-12-09T11:00:00.000Z"), {});
@@ -133,6 +206,15 @@ console.log("candidate artifact (fail-closed, candidate-specific)");
   const stale = candidateArtifact(dated(pass, "2026-12-01T00:00:00.000Z"), { commit: SHA, now: "2026-12-09T12:00:00.000Z" });
   ok(stale.gates.provenance.status === "error" && stale.gates.restore_rehearsal.status === "pass", "evidence past a gate's max age errors; a periodic gate's longer window still holds");
   const OFF = Object.fromEntries(Object.keys(pass.flags).map((k) => [k, false]));
+  for (const now of ["soon", "", 0]) {
+    const unclear = candidateArtifact(dated(pass, "2026-12-01T00:00:00.000Z"), { commit: SHA, now });
+    ok(unclear.result === "fail" && unclear.blocking.includes("clock"), `a clock that reads ${JSON.stringify(now)} blocks, whatever the evidence says`, unclear.blocking);
+  }
+  const waiverCase = clone(pass);
+  for (const [keys, value] of failing.find((c) => c.name.startsWith("waiver: named role")).set) setPath(waiverCase, keys, value);
+  const waivedAt = (now) => candidateArtifact(dated(waiverCase, "2026-12-15T23:00:00.000Z"), { commit: SHA, now });
+  ok(waivedAt("2026-12-15T23:59:59.000Z").gates.control_plane.status === "waived" && waivedAt("2026-12-16T00:00:00.000Z").gates.control_plane.status === "error" && waivedAt("2026-12-16T00:00:00.000Z").blocking.includes("control_plane"),
+    "a waiver that was valid when the bundle was written blocks once it has expired");
   const off = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: OFF, flags_source: undefined }, { commit: SHA });
   ok(off.gates.provenance.status === "error" && off.result === "fail", "not_applicable without a declared flags source is an error");
   const offOk = candidateArtifact({ ...dated(pass, "2026-12-09T11:00:00.000Z"), flags: OFF }, { commit: SHA });

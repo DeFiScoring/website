@@ -119,6 +119,7 @@ the owner's read posted on #126 on 2026-12-13T23:06Z.
 | `PROFILE_CACHE`, `DEFI_CACHE` | KV bindings | Worker | present | same log (namespace ids withheld) |
 | `AI` | Workers AI binding | Worker | present | same log |
 | `ASSETS` → `_site` | static assets | Worker | present | same log |
+| `CF_VERSION_METADATA` | version metadata binding | Worker `/health` | added to `wrangler.jsonc` 2026-12-23 (#585), after this record's reads; present from the next deploy | the Worker's own version id; nothing to provision |
 | Routes `defiscoring.com/*`, `www.defiscoring.com/*` | Worker routes | Worker | present | same log, "Deployed defiscoring triggers" |
 | 4 crons (`17 3 * * *`, `*/5`, `*/15`, `*/30`) | triggers | Worker | present | same log |
 | `workers.dev` alias (`defiscoring.<account>.workers.dev`) | `workers_dev: true` | — | present; it is the **production** Worker, not staging | `wrangler.jsonc`; same log |

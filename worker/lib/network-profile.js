@@ -11,6 +11,11 @@
  * `FACTORS`, `FACTOR_STATES` and `PROFILE_STATES`.
  */
 
+import { isStatedValue } from './stated-value.js';
+
+// Every quantity in these profiles is a share, a count, a time or an amount paid: none can be below zero.
+const usableValue = (v) => isStatedValue(v, { negative: false });
+
 const draft = (() => {
 /**
  * Network risk profile (#514): research draft, pure functions only.
@@ -127,7 +132,7 @@ function overallRating(P = DRAFT_PARAMS) {
  * More than one distinct value at the latest as_of of each source → conflicting.
  */
 function resolveFact(observations, { as_of = null, max_age_days = null, later_first_party = false } = {}) {
-  const usable = (observations || []).filter((o) => o && o.source && !Number.isNaN(ms(o.as_of)) && o.value !== undefined && o.value !== null
+  const usable = (observations || []).filter((o) => o && o.source && !Number.isNaN(ms(o.as_of)) && usableValue(o.value)
     && (as_of === null || ms(o.as_of) <= ms(as_of)));
   if (!usable.length) return { state: 'insufficient', value: null, reason: 'no_dated_sourced_observation' };
   const obs = latestPerSource(usable);
@@ -205,6 +210,7 @@ function networkDependency(network_id, profiles, { max_depth = MAX_SETTLEMENT_DE
     if (chain.length >= max_depth) return { state: 'insufficient', reason: 'settlement_depth_exceeded', chain };
     seen.add(id); chain.push(id);
     const p = profiles?.[id];
+    if (p?.network_id && p.network_id !== id) return { state: 'insufficient', reason: 'profile_for_other_network', at: id, chain };
     if (!p || p.state !== 'dimensions_only') return { state: 'insufficient', reason: child ? 'parent_profile_withheld' : 'network_profile_withheld', at: id, chain };
     const resolved = p.mechanism === 'settles_to_parent' ? inheritSettlement(p, profiles?.[p.parent]) : p;
     states.push(resolved.dimensions[SETTLEMENT_DIMENSION]);
@@ -277,16 +283,16 @@ const ALL = { applies: true };
  * availability tag, failure modes, and applicability per mechanism.
  */
 export const FACTORS = Object.freeze([
-  { key: 'consensus_mechanism', dimension: 'consensus_security', question: 'How does the network agree on the next block?', unit: 'enum: pow | pos | settles_elsewhere', required: 1,
+  { key: 'consensus_mechanism', dimension: 'consensus_security', question: 'How does the network agree on the next block?', unit: 'enum: pow | pos | settles_elsewhere', values: ['pow', 'pos', 'settles_elsewhere'], required: 1,
     sources: [{ name: 'protocol documentation', licence_class: 'public_documentation' }], availability: 'M2-external',
     failure_modes: ['undocumented hybrid mechanism → unclassified'], applies: { pow: ALL, pos: ALL, settles_elsewhere: ALL } },
   { key: 'stake_or_hash_participation', dimension: 'consensus_security', question: 'How much stake or hashrate secures consensus, and how much of it participates?', unit: 'share of total stake participating, or network hashrate (H/s)', required: 1,
     sources: [{ name: 'public RPC / explorer', licence_class: 'public_api_terms_unreviewed' }, { name: 'own node', licence_class: 'first_party' }], availability: 'M2-external',
     failure_modes: ['explorer estimate without method', 'participation sampled outside the window'], applies: { pow: ALL, pos: ALL, settles_elsewhere: NA('security comes from the parent network and the proof system') } },
-  { key: 'proof_system', dimension: 'consensus_security', question: 'Which proof makes the parent network reject an invalid state: fraud proofs, validity proofs, or none?', unit: 'enum: fraud | validity | none', required: 1,
+  { key: 'proof_system', dimension: 'consensus_security', question: 'Which proof makes the parent network reject an invalid state: fraud proofs, validity proofs, or none?', unit: 'enum: fraud | validity | none', values: ['fraud', 'validity', 'none'], required: 1,
     sources: [{ name: 'protocol documentation', licence_class: 'public_documentation' }, { name: 'independent rollup research dataset', licence_class: 'third_party_dataset_unreviewed' }], availability: 'M2-external',
     failure_modes: ['proof system documented but not live', 'permissioned provers only'], applies: { pow: NA('no parent network'), pos: NA('no parent network'), settles_elsewhere: ALL } },
-  { key: 'proof_system_maturity', dimension: 'consensus_security', question: 'Is the proof system live, and can anyone submit a proof or challenge?', unit: 'enum: not_live | permissioned | permissionless', required: 1,
+  { key: 'proof_system_maturity', dimension: 'consensus_security', question: 'Is the proof system live, and can anyone submit a proof or challenge?', unit: 'enum: not_live | permissioned | permissionless', values: ['not_live', 'permissioned', 'permissionless'], required: 1,
     sources: [{ name: 'protocol documentation', licence_class: 'public_documentation' }, { name: 'parent-chain contract reads', licence_class: 'public_api_terms_unreviewed' }], availability: 'M2-external',
     failure_modes: ['allow-list hidden in contract'], applies: { pow: NA('no parent network'), pos: NA('no parent network'), settles_elsewhere: ALL } },
   { key: 'producer_concentration', dimension: 'decentralisation_control', question: 'What share of block production do the largest producers (pools, operators, sequencers) hold?', unit: 'share held by the top 1, 3 and 5 producers', required: 1,
@@ -310,7 +316,7 @@ export const FACTORS = Object.freeze([
   { key: 'challenge_window', dimension: 'settlement_finality', question: 'How long is the challenge or proof window before a state is final on the parent?', unit: 'seconds', required: 1,
     sources: [{ name: 'parent-chain contract reads', licence_class: 'public_api_terms_unreviewed' }], availability: 'M2-external',
     failure_modes: ['window changeable by an upgrade key'], applies: { pow: NA('no parent network'), pos: NA('no parent network'), settles_elsewhere: ALL } },
-  { key: 'data_availability', dimension: 'settlement_finality', question: 'Where is transaction data published?', unit: 'enum: parent_chain | external_committee | none', required: 1,
+  { key: 'data_availability', dimension: 'settlement_finality', question: 'Where is transaction data published?', unit: 'enum: parent_chain | external_committee | none', values: ['parent_chain', 'external_committee', 'none'], required: 1,
     sources: [{ name: 'protocol documentation', licence_class: 'public_documentation' }], availability: 'M2-external',
     failure_modes: ['fallback to off-chain data without notice'], applies: { pow: NA('data is the chain itself'), pos: NA('data is the chain itself'), settles_elsewhere: ALL } },
   { key: 'forced_exit', dimension: 'settlement_finality', question: 'Can users force inclusion and exit without the operator, and after what delay?', unit: 'boolean and delay in seconds', required: 1,
@@ -355,16 +361,25 @@ const ms = (t) => Date.parse(t);
 const DAY = 86400000;
 const { canon, latestPerSource } = draft;
 
-function factorState(f, obs, { as_of, max_age_days }) {
+function factorState(f, all, { as_of, max_age_days, network }) {
   const T = ms(as_of);
-  const known = obs.filter((o) => o.factor === f.key && o.source && o.as_of && !Number.isNaN(ms(o.as_of)) && ms(o.as_of) <= T && o.value !== undefined && o.value !== null);
-  const future = obs.filter((o) => o.factor === f.key && o.as_of && ms(o.as_of) > T).length;
-  if (!known.length) return { key: f.key, state: 'insufficient', reason: future ? 'observation_after_evaluation_time' : 'no_sourced_observation' };
+  const mine = all.filter((o) => o?.factor === f.key);
+  // An observation may name its network. Another network's observation is never borrowed.
+  const obs = mine.filter((o) => o.network === undefined || o.network === network.chain);
+  const visible = obs.filter((o) => o.source && o.as_of && !Number.isNaN(ms(o.as_of)) && ms(o.as_of) <= T);
+  const known = visible.filter((o) => usableValue(o.value) && (!f.values || f.values.includes(o.value)));
+  const future = obs.filter((o) => o.as_of && ms(o.as_of) > T).length;
+  if (!known.length) {
+    return { key: f.key, state: 'insufficient', reason: visible.some((o) => o.value !== undefined && o.value !== null) ? 'value_not_usable'
+      : future ? 'observation_after_evaluation_time' : mine.length > obs.length ? 'observation_for_other_network' : 'no_sourced_observation' };
+  }
   // Latest observations per source; identical values from different sources agree.
   const latest = latestPerSource(known);
   const values = new Set(latest.map((o) => canon(o.value)));
   const sources = latest.filter((o, i) => i === latest.findIndex((x) => x.source === o.source)).map((o) => ({ source: o.source, as_of: o.as_of }));
   if (values.size > 1) return { key: f.key, state: 'conflicting', sources, values: latest.map((o) => ({ source: o.source, value: o.value })) };
+  // The mechanism decides which factors apply, so evidence for another mechanism is a conflict with the classification.
+  if (f.key === 'consensus_mechanism' && latest[0].value !== network.mechanism) return { key: f.key, state: 'conflicting', reason: 'mechanism_differs_from_classification', sources };
   const newest = latest.reduce((a, b) => (ms(b.as_of) > ms(a.as_of) ? b : a));
   const age = (T - ms(newest.as_of)) / DAY;
   if (age > max_age_days) return { key: f.key, state: 'stale', age_days: +age.toFixed(3), sources };
@@ -386,7 +401,7 @@ export function evaluateNetwork(network, observations, { as_of, params }) {
   if (network.mechanism === 'settles_elsewhere' && !network.parent) return { ...base, profile_state: 'withheld', reason: 'parent_network_unknown', dimensions: [] };
   const obs = observations || [];
   const factors = FACTORS.map((f) => (f.applies[network.mechanism].applies
-    ? { ...factorState(f, obs, { as_of, max_age_days: params.max_age_days }), dimension: f.dimension, required: f.required > 0, availability: f.availability }
+    ? { ...factorState(f, obs, { as_of, max_age_days: params.max_age_days, network }), dimension: f.dimension, required: f.required > 0, availability: f.availability }
     : { key: f.key, dimension: f.dimension, state: 'not_applicable', reason: f.applies[network.mechanism].reason }));
   const dimensions = DIMENSIONS.map((d) => {
     const fs = factors.filter((x) => x.dimension === d && x.state !== 'not_applicable');
@@ -418,6 +433,7 @@ export function inheritNetworkDependency(chain, profiles, { max_depth = 4 } = {}
     path.push(at);
     const p = profiles[at];
     if (!p) return { dimension: 'operational_dependencies', state: 'insufficient', reason: path.length === 1 ? 'network_profile_missing' : 'parent_profile_missing', path };
+    if (p.network !== at) return { dimension: 'operational_dependencies', state: 'insufficient', reason: 'profile_for_other_network', path };
     if (p.profile_state === 'withheld') return { dimension: 'operational_dependencies', state: 'insufficient', reason: path.length === 1 ? 'network_profile_withheld' : 'parent_profile_withheld', withheld: at, path };
     at = p.mechanism === 'settles_elsewhere' ? p.parent : null;
   }

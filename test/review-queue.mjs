@@ -35,7 +35,7 @@ const ctx = (user_id, role, if_match, extra = {}) => ({ actor: { user_id, role }
 /* ---------- one contract, one item per type ---------- */
 let items = [];
 for (const [n, t] of ITEM_TYPES.entries()) items.push(createItem(items, req(t, n, { due_at: NOW + DAY }), NOW - n * DAY).item);
-check("one item of each type through the one contract", items.length === 6 && eq(items.map((i) => i.type), [...ITEM_TYPES]) &&
+check("one item of each type through the one contract", items.length === 7 && eq(items.map((i) => i.type), [...ITEM_TYPES]) &&
   items.every((i) => i.state === STATE.OPEN && i.version === 1 && /^rqi_[0-9a-f]{24}$/.test(i.id)));
 {
   const dup = createItem(items, req("correction_request", 2), NOW);
@@ -184,7 +184,7 @@ check("one item of each type through the one contract", items.length === 6 && eq
   const m = queueMetrics(items, NOW);
   check("metrics: counts and oldest active age per type",
     m.model_card_review_due.open === 1 && m.model_card_review_due.oldest_active_age_ms === 5 * DAY &&
-    m.evidence_review_due.oldest_active_age_ms === 0 && Object.keys(m).length === 6, m);
+    m.evidence_review_due.oldest_active_age_ms === 0 && Object.keys(m).length === 7, m);
   const pub = publicResearchStatus(items, "ast_s5");
   check("public view: research pending for a withheld subject, and nothing else",
     eq(pub, { research_pending: true }) && eq(publicResearchStatus(items, "ast_nobody"), { research_pending: false }));
