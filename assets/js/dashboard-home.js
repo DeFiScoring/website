@@ -751,6 +751,36 @@
       refresh().finally(() => { pBtn.disabled = false; pBtn.textContent = orig; });
     });
   }
+  // Few visits open the breakdown of a pillar (assets/js/score-breakdown.js), so it
+  // arrives with the first press on one. From then on it answers the presses itself.
+  let breakdown = null;
+  function firstPress(ev) {
+    const row = ev.target.closest && ev.target.closest("#score-contribs [data-factor-name]");
+    if (!row || window.DefiScoreBreakdown) return;
+    if (ev.type === "keydown") {
+      if (ev.key !== "Enter" && ev.key !== " ") return;
+      ev.preventDefault();
+      if (ev.repeat) return;
+    }
+    if (breakdown) return;
+    const { breakdownJs, breakdownCss } = document.getElementById("score-contribs").dataset;
+    const add = (tag, props) => new Promise((done, fail) => {
+      document.head.appendChild(Object.assign(document.createElement(tag), props, { onload: done, onerror: fail }));
+    });
+    breakdown = Promise.all([add("link", { rel: "stylesheet", href: breakdownCss }), add("script", { src: breakdownJs })]).then(() => {
+      // The rows may have been drawn anew meanwhile.
+      const rows = [...document.querySelectorAll("#score-contribs [data-factor-name]")];
+      const now = rows.find((r) => r.dataset.factorName === row.dataset.factorName);
+      if (now) { now.focus({ preventScroll: true }); now.click(); }
+    }).catch((e) => {
+      breakdown = null;
+      console.warn("[dashboard] breakdown not loaded:", e);
+      window.DefiToast("The explanation of this part could not be loaded. Check your connection and try again.", "bad");
+    });
+  }
+  document.addEventListener("click", firstPress);
+  document.addEventListener("keydown", firstPress);
+
   document.addEventListener("DOMContentLoaded", () => { bindButtons(); refresh(); });
   document.addEventListener("defi:wallet-changed", refresh);
   document.addEventListener("defi:scan", refresh);

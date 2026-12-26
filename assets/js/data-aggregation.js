@@ -162,8 +162,10 @@
     );
   }
 
-  function renderError(title, source, msg) {
-    return card(title, source, '<div class="defi-dataagg__error">Couldn\'t load: ' + escapeHtml(msg) + '</div>');
+  function renderError(title, source, reason) {
+    console.warn("[data-aggregation] " + title + " not read:", reason);
+    return card(title, source, '<div class="defi-dataagg__error"><p style="margin:0 0 10px">' + escapeHtml(source) + ' did not answer, so these figures could not be loaded.</p>' +
+      '<button type="button" class="defi-btn defi-btn--ghost" data-dataagg-retry aria-label="Try again: ' + escapeHtml(title) + '">Try again</button></div>');
   }
   function renderLoading(title, source) {
     return card(title, source, '<div class="defi-dataagg__loading">Loading…</div>');
@@ -189,12 +191,18 @@
 
     const html =
       '<div class="defi-dataagg">' +
-        (top.status === "fulfilled"    ? renderTopProtocols(top.value) : renderError("Top TVL Protocols", "DeFiLlama", top.reason && top.reason.message || "fetch failed")) +
-        (prices.status === "fulfilled" ? renderPrices(prices.value)    : renderError("Spot prices", "CoinGecko", prices.reason && prices.reason.message || "fetch failed")) +
-        (aave.status === "fulfilled"   ? renderAaveV3(aave.value)      : renderError("Aave V3 TVL by chain", "DeFiLlama", aave.reason && aave.reason.message || "fetch failed")) +
+        (top.status === "fulfilled"    ? renderTopProtocols(top.value) : renderError("Top TVL Protocols", "DeFiLlama", top.reason)) +
+        (prices.status === "fulfilled" ? renderPrices(prices.value)    : renderError("Spot prices", "CoinGecko", prices.reason)) +
+        (aave.status === "fulfilled"   ? renderAaveV3(aave.value)      : renderError("Aave V3 TVL by chain", "DeFiLlama", aave.reason)) +
       '</div>' +
       '<div class="defi-dataagg__meta">Updated ' + new Date().toLocaleTimeString() + ' · auto-refreshes every 60s while visible</div>';
     container.innerHTML = html;
+    container.querySelectorAll("[data-dataagg-retry]").forEach((b) => b.addEventListener("click", async () => {
+      await fetchDeFiData();
+      // The pressed button was drawn anew, or its card has figures now.
+      container.tabIndex = -1;
+      (container.querySelector("[data-dataagg-retry]") || container).focus({ preventScroll: true });
+    }));
   }
 
   // ── Auto-refresh, but only while tab visible ──────────────────────────

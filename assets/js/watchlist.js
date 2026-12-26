@@ -8,8 +8,8 @@
  *
  *   2. localStorage             ← fallback when the Worker is unreachable
  *      (network down, Worker not deployed, D1 binding missing, etc.).
- *      A clear banner tells the user they're in offline mode so they don't
- *      assume their list is syncing when it isn't.
+ *      A clear banner tells the user that the list is in this browser only, so
+ *      they don't assume their list is syncing when it isn't.
  *
  * Mount point: any element with id="defi-watchlist". The wallet is read from
  * window.DefiState.wallet and the widget re-renders on `defi:wallet-changed`.
@@ -45,6 +45,8 @@
     .defi-wl__remove:hover{background:rgba(252,165,165,.12);color:#fca5a5}
     .defi-wl__empty{text-align:center;color:var(--defi-text-dim,#94a3b8);font-size:13px;padding:20px;font-style:italic}
     .defi-wl__hint{font-size:11px;color:var(--defi-text-dim,#94a3b8);line-height:1.5}
+    .defi-wl__error{font-size:13px;color:var(--defi-bad)}
+    .defi-wl__error:empty{display:none}
     .defi-wl__hint code{overflow-wrap:anywhere}
   `;
 
@@ -143,15 +145,15 @@
   // ── Render ───────────────────────────────────────────────────────────────
   function banner() {
     const addr = wallet();
-    if (!addr) return '<div class="defi-wl__banner defi-wl__banner--warn">Connect a wallet to start a watchlist.</div>';
-    if (mode === "remote") return '<div class="defi-wl__banner defi-wl__banner--ok">Synced to your account · ' + items.length + ' item' + (items.length === 1 ? '' : 's') + '</div>';
+    if (!addr) return '<div class="defi-wl__banner defi-wl__banner--warn">Link a wallet to keep a watchlist.</div>';
+    if (mode === "remote") return '<div class="defi-wl__banner defi-wl__banner--ok">Saved to your account · ' + items.length + ' item' + (items.length === 1 ? '' : 's') + '</div>';
     if (mode === "refused") {
       const change = refusal.unsaved ? " Your last change was not saved." : " Nothing was deleted.";
       return '<div class="defi-wl__banner defi-wl__banner--warn" role="status">' + (refusal.status === 401
         ? "Your session has ended, so your watchlist could not be loaded." + change + " Sign in again to see it."
         : "You do not have access to this watchlist." + change) + '</div>';
     }
-    if (mode === "local")  return '<div class="defi-wl__banner defi-wl__banner--warn">Syncing locally only — DeFi Scoring backend offline. Items live in this browser until the server is reachable again.</div>';
+    if (mode === "local")  return '<div class="defi-wl__banner defi-wl__banner--warn">Your account could not be reached. This list, and any change you make now, is saved in this browser only.</div>';
     return '';
   }
 
@@ -166,7 +168,7 @@
             <span>${esc(it.item)}</span>
           </div>
         </div>
-        <button class="defi-wl__remove" type="button" aria-label="Remove" data-remove="${esc(it.item)}">×</button>
+        <button class="defi-wl__remove" type="button" aria-label="Remove ${esc(label)}" data-remove="${esc(it.item)}">×</button>
       </li>`;
   }
 
@@ -185,14 +187,16 @@
       <div class="defi-wl">
         ${banner()}
         ${editable ? `
-          <div class="defi-wl__add">
+          <form class="defi-wl__add" novalidate>
             <select class="defi-wl__select" id="defi-wl-protocol" aria-label="Protocol">
               <option value="">Add protocol…</option>
               ${protocolOptions}
             </select>
-            <input class="defi-wl__input" id="defi-wl-token" type="text" aria-label="Token (chain:address)" placeholder="…or token: ethereum:0x…" autocomplete="off">
-          </div>
-          <div class="defi-wl__hint">Protocols use DeFiLlama slugs. Tokens use <code>chain:0xaddress</code> (e.g. <code>ethereum:0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48</code> for USDC).</div>
+            <input class="defi-wl__input" id="defi-wl-token" type="text" aria-label="Token contract address" aria-describedby="defi-wl-hint defi-wl-error" placeholder="…or token contract: 0x…" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <button class="defi-btn defi-btn--ghost" type="submit">Add token</button>
+          </form>
+          <div class="defi-wl__error" id="defi-wl-error" role="alert"></div>
+          <div class="defi-wl__hint" id="defi-wl-hint">Paste the contract address of the token. Is it not on Ethereum? Put the chain in front, for example <code>base:0x…</code>.</div>
         ` : ''}
         ${itemsHtml}
       </div>`;
@@ -202,31 +206,47 @@
       const slug = e.target.value;
       if (!slug) return;
       const meta = POPULAR_PROTOCOLS.find((p) => p.slug === slug);
-      addItem({ item: slug, kind: "protocol", label: meta ? meta.name : slug, added_at: Date.now() });
       e.target.value = "";
+      if (addItem({ item: slug, kind: "protocol", label: meta ? meta.name : slug, added_at: Date.now() })) host.querySelector("#defi-wl-protocol").focus();
+      else sayError(host, (meta ? meta.name : slug) + " is already on your list.");
     });
-    host.querySelector("#defi-wl-token").addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      const raw = e.target.value.trim();
-      if (!raw) return;
-      const m = /^([a-z0-9-]+):(0x[a-fA-F0-9]{40})$/.exec(raw);
-      if (!m) {
-        alert("Token format is chain:0xaddress, e.g. ethereum:0xa0b8…");
-        return;
-      }
-      addItem({ item: m[1].toLowerCase() + ":" + m[2].toLowerCase(), kind: "token", label: raw, added_at: Date.now() });
-      e.target.value = "";
+    const token = host.querySelector("#defi-wl-token");
+    host.querySelector(".defi-wl__add").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const raw = token.value.trim();
+      // Without a chain in front it is a token on Ethereum, as the hint says.
+      const m = /^(?:([a-z0-9-]+):)?(0x[a-f0-9]{40})$/i.exec(raw);
+      const refusal = !raw ? "Paste a contract address first."
+        : !m ? "That is not a contract address, so nothing was added. It starts with 0x and has 42 characters." : "";
+      if (refusal) { sayError(host, refusal, token); return; }
+      const item = (m[1] || "ethereum").toLowerCase() + ":" + m[2].toLowerCase();
+      if (addItem({ item, kind: "token", label: raw, added_at: Date.now() })) host.querySelector("#defi-wl-token").focus();
+      else sayError(host, "That token is already on your list.", token);
     });
+    token.addEventListener("input", () => sayError(host, "", token));
     host.querySelectorAll("[data-remove]").forEach((b) => {
-      b.addEventListener("click", () => removeItem(b.dataset.remove));
+      b.addEventListener("click", () => {
+        removeItem(b.dataset.remove);
+        // The pressed button is gone with its row.
+        (host.querySelector("[data-remove]") || host.querySelector("#defi-wl-protocol")).focus();
+      });
     });
   }
 
-  async function addItem(it) {
-    if (items.find((x) => x.item === it.item)) return; // dedupe
+  function sayError(host, text, field) {
+    host.querySelector("#defi-wl-error").textContent = text;
+    if (!field) return;
+    if (text) { field.setAttribute("aria-invalid", "true"); field.focus(); }
+    else field.removeAttribute("aria-invalid");
+  }
+
+  // False: it is on the list already.
+  function addItem(it) {
+    if (items.find((x) => x.item === it.item)) return false;
     items.unshift(it);
     renderInto(document.getElementById("defi-watchlist"));
-    await persist();
+    persist();
+    return true;
   }
   async function removeItem(key) {
     items = items.filter((x) => x.item !== key);

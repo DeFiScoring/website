@@ -402,7 +402,7 @@
     var area = document.getElementById("ob-score-area");
     area.classList.remove("defi-ob__loading");
     area.innerHTML = '<p class="defi-ob__desc">Your score is worked out from a wallet, and your account has none yet. ' +
-      'Use “Link wallet” at the top of the dashboard to add one. You can still continue.</p>';
+      'Use “Link a wallet” at the top of the dashboard to add one. You can still continue.</p>';
     document.getElementById("ob-next2").disabled = false;
   }
 

@@ -34,7 +34,10 @@ All states are visible on the gallery page `/dashboard/states-gallery/`
    that field.
 5. **`.defi-empty` means empty.** The legacy placeholder class stays only for
    the `empty` meaning; every other meaning moves to a state-block as pages
-   adopt it.
+   adopt it. A dashboard page without a wallet to describe carries
+   `_includes/dashboard/signed-out.html` in that box. `assets/js/session-gate.js`
+   shows one part of it: checking, signed out, signed in without a wallet, or
+   the check failed. A failed check is never worded as "not signed in".
 6. **Times are UTC.** `since` renders as `YYYY-MM-DD HH:MM UTC` with a
    machine-readable `<time datetime>`.
 

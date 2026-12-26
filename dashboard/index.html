@@ -14,7 +14,7 @@ sitemap: false
   It renders only when _config.yml sets research_entry.
 {%- endcomment %}
 <div id="defi-home-empty" class="defi-empty">
-  Connect a wallet to load your overview.
+  {% include dashboard/signed-out.html sample=true lookup=true title="See your score and what it is built on" text="Your score with the points of each part, what your tokens are worth, how the score moved, and the alerts that fired." %}
   {%- if site.research_entry %}
   <p style="margin:12px 0 0">
     <a href="/research/" class="defi-btn defi-btn--ghost" style="display:inline-block;line-height:1.3;text-wrap:balance;text-decoration:none">Preview the asset index (sample data)</a>
@@ -57,7 +57,9 @@ sitemap: false
          a reader anything about their own score. These are weight × value,
          and they sum to the weighted pillar score the /dashboard/score/ ledger
          opens on. -->
-    <div class="defi-contribs" id="score-contribs"></div>
+    <div class="defi-contribs" id="score-contribs"
+         data-breakdown-js="{{ '/assets/js/score-breakdown.js' | relative_url }}?v={{ site.time | date: '%s' }}"
+         data-breakdown-css="{{ '/assets/css/score-breakdown.css' | relative_url }}?v={{ site.time | date: '%s' }}"></div>
   </div>
 </div>
 
@@ -133,11 +135,11 @@ sitemap: false
   <div id="home-status" class="defi-card__delta" style="margin-top:14px;font-size:12px;color:var(--defi-text-dim);display:none"></div>
 </div>
 
-<div style="margin-top:32px">
+<div style="margin-top:32px" data-signed-in-only data-session-unknown>
   <div class="defi-card">
     <div class="defi-card__title">Watchlist</div>
     <p style="color:var(--defi-text-dim);font-size:13px;margin:6px 0 14px">
-      Track protocols and tokens. Synced to your account when the backend is online; otherwise saved in this browser.
+      Keep a list of protocols and tokens that you want to come back to.
     </p>
     <div id="defi-watchlist"></div>
   </div>
