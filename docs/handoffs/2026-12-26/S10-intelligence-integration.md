@@ -1,6 +1,6 @@
 # DFS-20261226-S10: one intelligence branch, checked again
 
-**Claim:** [#200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8094635643). **Branch:** `claude/inspiring-turing-x5jzab` (#1418). It contains every commit of #1677 and #1325, and `main` at `541c5be0`. Merge only #1418. Continues `docs/handoffs/2026-12-25/S10B-intelligence-qualification.md`.
+**Claim:** [#200](https://github.com/DeFiScoring/website/issues/200#issuecomment-8094635643). **Branch:** `claude/inspiring-turing-x5jzab` (#1418). It contains every commit of #1677 and #1325, and `main` at `033cc8bb`. Merge only #1418. Continues `docs/handoffs/2026-12-25/S10B-intelligence-qualification.md`.
 
 Nothing is qualified, admitted, promoted or deployed. No model was run. No issue is closed: each still needs a review by an independent person.
 
@@ -19,7 +19,7 @@ The tests of the finished branch were run on the tools from before the fixes (`9
 | A run that never started counts as completed | `intel-sandbox`, `intel-patch-verification` |
 | Test-only changes count as repairs | `intel-repair-patterns`, `intel-regression-fixtures` |
 
-Of the 12 fixes from the second review, the re-run shows those in `intel-http-provider`, `intel-improvement-cycle`, `intel-repair-patterns`, `intel-repo-index`, `intel-research-gaps`, `intel-root-causes` and `intel-sandbox`. The rest have no test that fails on the older tools, so they were only read: identities with a space in `submit.mjs`, `report_outdated` in `curriculum.mjs`, `tree_paths` in `replay.mjs`, and the message of `cli.mjs symbol`.
+All 12 fixes from the second review now have a test that fails without them. Four had none: names with a space in `submit.mjs`, `report_outdated` in `curriculum.mjs`, `tree_paths` in `replay.mjs`, and the outdated-index message of `cli.mjs symbol`. An older check in `intel-curriculum` passed only because its test report had a wrong digest; it is sealed properly now.
 
 ## Three more holes, found and fixed
 

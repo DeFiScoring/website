@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extract, mask, referenceExtractor } from "../tools/intel/code/extract.mjs";
 import { blobId, memorySnapshot, gitSnapshot, gitChangedPaths, makeScope } from "../tools/intel/code/snapshot.mjs";
-import { build, update, digest, findSymbol, chunks, dependents, dependencies, candidates, validateIndex, SCHEMA } from "../tools/intel/code/index.mjs";
+import { build, update, canonical, digest, findSymbol, chunks, dependents, dependencies, candidates, validateIndex, SCHEMA } from "../tools/intel/code/index.mjs";
 import { openStore } from "../tools/intel/code/store.mjs";
 import { main as cli } from "../tools/intel/code/cli.mjs";
 
@@ -300,6 +300,13 @@ const snap = (commit, files) => memorySnapshot(commit, files, scope);
   openStore(dir).publish(old); // no policy recorded
   const lines = [], run = (...a) => cli([...a, "--store", dir], { out: (x) => lines.push(JSON.parse(x)) });
   check("policy: symbols of an index made under another policy are not served", throws(() => run("symbol", "a"), "index_policy_outdated"));
+  {
+    // As an older version stored it: the object verifies against its digest, but holds a file that is held out now.
+    const at = path.join(tmp, "oldheldout"), d = digest(heldout);
+    openStore(at).publish(old); fs.writeFileSync(path.join(at, "objects", d + ".json"), canonical({ ...heldout, delta: undefined, parent: undefined }));
+    fs.writeFileSync(path.join(at, "revisions", heldout.commit), d + "\n"); fs.writeFileSync(path.join(at, "CURRENT"), JSON.stringify({ commit: heldout.commit, digest: d }) + "\n");
+    check("policy: a stored index with a file held out since is called outdated, not damaged", throws(() => cli(["symbol", "a", "--store", at], { out: () => {} }), "index_policy_outdated"));
+  }
   const src = path.join(tmp, "policyrepo"); fs.mkdirSync(src); const g = (...a) => execFileSync("git", ["-C", src, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] });
   g("init", "-q"); fs.writeFileSync(path.join(src, "b.js"), "export const b = 1;\n"); g("add", "-A"); g("commit", "-qm", "x");
   run("index", "--repo", src);

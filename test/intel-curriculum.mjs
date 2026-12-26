@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { plan, masteryFrom, describe, REFUSAL_CODES } from "../tools/intel/eval/curriculum.mjs";
@@ -257,7 +258,13 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   const m = masteryFrom(errs, LEARNER).mastery;
   check("mastery: tasks that errored count against the skill", m?.parsing.status === "failed" && m.parsing.k === 10 && m.parsing.n === 30, m?.parsing);
   check("mastery: one skipped task of 30 is counted, not hidden", m?.caching.n === 30 && m.caching.k === 29, m?.caching);
-  const forged = clone(errs); delete forged.by_skill.skills.parsing.excluded; forged.digest = digestOf(Object.fromEntries(Object.entries(forged).filter(([k]) => k !== "digest")));
+  // Sealed again after the edit, so that the content is what is judged and not the digest.
+  const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
+  const edited = (edit) => { const { digest, ...x } = clone(errs); edit(x); return { ...x, digest: createHash("sha256").update(canon(x)).digest("hex") }; };
+  check("control: a report sealed again without an edit is accepted", masteryFrom(edited(() => {}), LEARNER).ok, masteryFrom(edited(() => {}), LEARNER));
+  const older = edited((x) => { delete x.heldout_totals; });
+  check("mastery: a report from before the totals is outdated, not rejected as broken", masteryFrom(older, LEARNER).code === "report_outdated", masteryFrom(older, LEARNER));
+  const forged = edited((x) => { delete x.heldout_totals.candidate.parsing.scored; });
   check("mastery: a report that does not say how many were left out is refused", masteryFrom(forged, LEARNER).code === "report_rejected", masteryFrom(forged, LEARNER));
 }
 

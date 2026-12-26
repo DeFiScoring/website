@@ -150,6 +150,9 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
   check("text in a string, and a line break after return, are part of the program", !sameProgram('f("// a");', 'f("// b");') && !sameProgram("() => { return 1; }", "() => { return\n1; }") && !sameProgram("x\n++y", "x++\ny") && !sameProgram("f(1) `", "f(1) ` // x"));
   g("reset", "-q", "--hard", failing); put("worker/a.js", "export const f = () => 2;\n"); g("commit", "-qam", "real fix");
   const real = replayFixture(made(g("rev-parse", "HEAD")), { repo, scratch });
+  const viaTree = made(g("rev-parse", "HEAD")); viaTree.subject.paths = ["test/a.mjs"];
+  const tree = replayFixture(reid(viaTree), { repo, scratch });
+  check("a fix in a file that the subject only loads counts", tree.verdict === VERDICTS.REPRODUCED, tree);
   check("control: the same fixture with a change to the subject is reproduced", real.verdict === VERDICTS.REPRODUCED, real);
   fs.rmSync(repo, { recursive: true, force: true });
 }
