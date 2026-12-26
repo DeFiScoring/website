@@ -738,7 +738,7 @@ function contrastOf(sel) {
     jobs.push(async () => {
       // A rule half typed when the session ended is still there after signing in.
       let status = 200;
-      const LISTS = { ...EMPTY, "/api/alerts/channels": { success: true, channels: [{ id: "c1", kind: "email", destination: "a***@example.test", is_verified: 1 }, { id: "c2", kind: "webhook", destination: "https://hooks.example.test", is_verified: 1 }] } };
+      const LISTS = { ...EMPTY, "/api/alerts/channels": { success: true, channels: [{ id: "c1", kind: "email", destination: "a***@example.test", is_verified: 1 }, { id: "c2", kind: "telegram", destination: "4242424242", is_verified: 1 }] } };
       const { ctx, page } = await H.newPage(browser, base, { width: 1280, height: 900, api: (u, r) => {
         if (status !== 200) return json(r, status, { success: false, error: "unauthenticated" });
         if (u.pathname === "/api/auth/me") return json(r, 200, ME.member);
