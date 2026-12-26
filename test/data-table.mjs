@@ -188,7 +188,7 @@ check("download not live: demo false only when meta says so", T.download({ ...pa
   check("plain paged table: API order kept, only the server-sorted column has a button, aria-sort from the request",
     s.indexOf(">z<") < s.indexOf(">a<") && (s.match(/<button/g) || []).length === 1 && s.includes('data-key="name" data-sort="text" aria-sort="descending"><button type="button" class="rs-sort">Name</button>'), s);
   const page$ = (p) => fs.readFileSync(path.join(root, "research", p, "index.html"), "utf8");
-  const SCREENS = { ".": "research-index", compare: "research-compare", watchlists: "asset-watchlist", views: "views-list", portfolio: "portfolio-analysis", "review/incident": "reviewer-incident" };
+  const SCREENS = { ".": "research-index", compare: "research-compare", watchlists: "asset-watchlist-page", views: "views-list", portfolio: "portfolio-analysis", "review/incident": "reviewer-incident" };
   for (const [p, js] of Object.entries(SCREENS)) {
     const src = fs.readFileSync(path.join(root, "assets/js", js + ".js"), "utf8"), html = page$(p);
     check(`${js}: rendered through DefiTable, which its page loads first`, /DefiTable\.html\(/.test(src) && !/<table\b/.test(src)

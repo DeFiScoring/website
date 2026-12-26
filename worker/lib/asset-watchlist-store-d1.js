@@ -140,7 +140,7 @@ export class D1AssetWatchlistStore {
     const by = new Map(lists.map((l) => [l.list_id, { ...l, items: [] }]));
     for (const it of items) {
       const a = this.resolver.byId(it.asset_id);
-      by.get(it.list_id)?.items.push({ ...it, lifecycle: a?.lifecycle ?? (a ? { status: "active" } : { status: "unknown" }) });
+      by.get(it.list_id)?.items.push({ ...it, name: a?.name ?? null, symbol: a?.symbol ?? null, lifecycle: a?.lifecycle ?? (a ? { status: "active" } : { status: "unknown" }) });
     }
     return [...by.values()];
   }

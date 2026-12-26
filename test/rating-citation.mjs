@@ -143,7 +143,7 @@ check("lint catches an uncited rating (mutation)", citable({ ...rated, model_ver
 // in its records. Adding a rating renderer means adding it here.
 const RENDERERS = {
   "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
-  "asset-watchlist.js": "citation",
+  "asset-watchlist-page.js": "citation",
   "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "score-lookup.js": "dated", "reviewer-report.js": "dated",
   "research-export.js": "export", "subject-search.js": "line",
 };

@@ -61,7 +61,7 @@ does not depend on foreign-key enforcement.
   `json_each`, so a 150-item import binds a fixed number of parameters (D1
   allows 100).
 - **No browser storage.** This is the only write path; the client
-  (`assets/js/asset-watchlist.js`) never writes a list locally.
+  (`assets/js/asset-watchlist.js`, `asset-watchlist-page.js`) never writes a list locally.
 
 ## Methods
 
@@ -81,7 +81,11 @@ does not depend on foreign-key enforcement.
 The handler adds what the store does not hold: the session check
 (`requireSession`: signed-out, revoked and expired sessions are refused before
 the store is called), the item read model (the same rating object as the index
-row, rank, cap, coverage), and the quota value from the tier.
+row, rank, cap), and the quota value from the tier. The store itself gives each
+item its registry `name` and `symbol`, null when none is recorded. In the item
+read model a field that could not be read is left out, and the page says it was
+not loaded; `rating: null` means that no rating is published. Coverage and the
+ratings at the time of adding and of the last visit are not served yet.
 
 ## Legacy wallet-keyed list: retirement plan
 
