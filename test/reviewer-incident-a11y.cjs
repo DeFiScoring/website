@@ -64,7 +64,7 @@ function stub(o) {
     if (u.pathname === `/api/v1/review/incidents/${ID}/actions` && method === "POST") {
       const refuse = (s, err, extra) => { rec({ incident_id: ID, action: body.type, actor: "u_rev", at: 1796904000000, refused: err }); return json(s, Object.assign({ error: err }, extra || {})); };
       if (o.scope === false) return refuse(403, "out_of_scope", { subject: INC.subject });
-      if (o.bumpOnce) { o.bumpOnce = false; st.inc.version += 1; }
+      if (o.bumpOnce) { const change = o.bumpOnce; o.bumpOnce = false; st.inc.version += 1; if (typeof change === "function") change(st.inc); }
       if (Number(req.headers()["if-match"]) !== st.inc.version) return refuse(409, "stale_version", { current_version: st.inc.version, status: st.inc.status });
       if (body.type === "disposition") {
         if (!["market_movement", "model_revision", "evidence_loss", "data_error", "false_positive", "unresolved", "escalated"].includes(body.code)) return refuse(422, "code_required");
@@ -122,7 +122,8 @@ async function states(browser, base, vp) {
     (await page.$$("#reviewer-incident form, #reviewer-incident textarea, #reviewer-incident select, #reviewer-incident button[type=submit]")).length === 0, await page.textContent("#ri-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 404, body: P.report_read_not_permitted.body })));
-  ok(`${vp.name} not found / not yours: one neutral message`, /Incident not found/.test(await page.textContent("#ri-body")) && !/scope/i.test(await page.textContent("#ri-body")));
+  ok(`${vp.name} not found / not yours: one neutral message and a way on`, /Incident not found/.test(await page.textContent("#ri-body")) && !/scope/i.test(await page.textContent("#ri-body")) &&
+    (await page.$$eval("#ri-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + a.pathname).join())) === "Back to the asset index /research/", await page.textContent("#ri-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 503, body: { error: "store_unavailable" } })));
   ok(`${vp.name} service down: said in words, without its code`, /The review service did not answer\. Nothing was changed\./.test((await page.textContent("#ri-body")).replace(/\s+/g, " ")) && !/503|store/.test(await page.textContent("#ri-body")) && (await page.$$eval("#ri-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Try again this page", await page.textContent("#ri-body"));
@@ -201,6 +202,8 @@ async function conflicts(browser, base, vp) {
   let { ctx, page } = await open(browser, base, vp, st);
   await page.check('input[name="code"][value="data_error"]');
   await page.fill("#ri-reason", "feed glitch");
+  await page.click("[data-replay-btn]");
+  await page.waitForSelector("#ri-replay [data-replay]");
   await page.click('#ri-form button[type="submit"]');
   await page.waitForSelector('[data-banner="stale"]');
   ok(`${vp.name} stale: banner names the new version, entries kept, focus on reload`, /now version 3/.test(await page.textContent('[data-banner="stale"]')) &&
@@ -209,9 +212,22 @@ async function conflicts(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /version 3/.test((document.querySelector("[data-incident-status]") || {}).textContent || ""));
   ok(`${vp.name} stale: reload shows their change and keeps my entries`, (await page.inputValue("#ri-reason")) === "feed glitch");
+  ok(`${vp.name} stale: the replay of the same attribution stays`, !!(await page.$("#ri-replay [data-replay]")));
   await page.click('#ri-form button[type="submit"]');
   await page.waitForSelector('[data-incident-status="dispositioned"]');
   ok(`${vp.name} stale: resend with the new version succeeds`, posts(st).pop().ifMatch === "3");
+  await ctx.close();
+
+  // The new version carries another attribution: a replay of the old one says nothing about it.
+  ({ ctx, page } = await open(browser, base, vp, stub({ bumpOnce: (inc) => { inc.attribution = Object.assign({}, inc.attribution, { status: "unavailable", reason: "before snapshot has no recorded lineage" }); } })));
+  await page.click("[data-replay-btn]");
+  await page.waitForSelector("#ri-replay [data-replay]");
+  await page.check('input[name="code"][value="data_error"]');
+  await page.fill("#ri-reason", "feed glitch");
+  await page.click('#ri-form button[type="submit"]');
+  await page.click("[data-reload]");
+  await page.waitForSelector('[data-attribution="unavailable"]');
+  ok(`${vp.name} stale: a new attribution takes the replay of the old one with it, my entries stay`, !(await page.$("#ri-replay [data-replay]")) && (await page.inputValue("#ri-reason")) === "feed glitch", await page.textContent("#ri-replay"));
   await ctx.close();
 
   // Out of scope.

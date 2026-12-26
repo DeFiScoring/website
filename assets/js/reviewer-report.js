@@ -211,9 +211,9 @@
   if (rv && A) {
     var body = doc.getElementById("rr-body");
     var id = new URLSearchParams(root.location.search).get("id") || "";
-    var say = function (m) { S.announce(rv, m); };
+    var say = function (m) { S.announce(rv, m); }, onward = { label: "Back to the asset index", href: "/research/" };
     (async function () {
-      if (!RID.test(id)) { body.removeAttribute("aria-busy"); body.innerHTML = S.block("empty", { title: "Report", detail: "No report chosen. This page opens from a link to one report.", action: { label: "Back to the asset index", href: "/research/" } }); say("No report chosen."); return; }
+      if (!RID.test(id)) { body.removeAttribute("aria-busy"); body.innerHTML = S.block("empty", { title: "Report", detail: "No report chosen. This page opens from a link to one report.", action: onward }); say("No report chosen."); return; }
       S.render(body, "loading", { title: "Report", view: rv });
       var r = await call("GET", "/api/v1/reports/" + encodeURIComponent(id));
       var done = function () { body.removeAttribute("aria-busy"); };
@@ -232,11 +232,11 @@
         var expired = r.body.error === "expired";
         done();
         body.innerHTML = S.block("empty", { title: expired ? "Report expired" : "Report deleted", detail: expired ? "This report was kept until " + when(r.body.expired_at) + " and can no longer be opened." :
-          "This report was deleted" + (r.body.deleted_at ? " on " + when(r.body.deleted_at) : "") + ". Its content is no longer stored." });
+          "This report was deleted" + (r.body.deleted_at ? " on " + when(r.body.deleted_at) : "") + ". Its content is no longer stored.", action: onward });
         say(expired ? "Report expired." : "Report deleted.");
         return;
       }
-      if (r.status === 404 && r.body.error === "not_found") { done(); body.innerHTML = S.block("empty", { title: "Report not found", detail: "There is no report with this link that you can open." }); say("Report not found."); return; }
+      if (r.status === 404 && r.body.error === "not_found") { done(); body.innerHTML = S.block("empty", { title: "Report not found", detail: "There is no report with this link that you can open.", action: onward }); say("Report not found."); return; }
       if (r.status === 500 && r.body.error === "integrity_check_failed") {
         done();
         body.innerHTML = '<div class="ri-error" role="alert" data-integrity="failed"><p><strong>This report failed its integrity check.</strong> Its stored copy no longer matches the hash it was issued with, so nothing from it is shown. The failure has been recorded.</p></div>';
@@ -246,7 +246,7 @@
       if (!r.ok || !r.body.report) {
         done();
         body.innerHTML = S.block("unavailable", { title: "Report", detail: (r.status === 404 ? "The report service is not available yet." : r.ok ? "The report service answered without the report." : "The report service did not answer.") + " Nothing was changed.",
-          action: r.status === 404 ? { label: "Back to the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
+          action: r.status === 404 ? onward : { label: "Try again", href: root.location.href } });
         say("Report service unavailable.");
         return;
       }

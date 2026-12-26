@@ -406,6 +406,8 @@
       tell("failed", "<strong>We could not load the latest version.</strong> " + (r.status === 401 ? "You are signed out." : "The review service did not answer.") + " Your entries are kept.", kept, "The latest version could not be loaded. Your entries are kept.");
       return;
     }
+    // A replay speaks of the attribution it was compared with.
+    if (JSON.stringify(r.body.incident.attribution) !== JSON.stringify(state.inc.attribution)) state.replay = null;
     state.inc = r.body.incident;
     await loadHistory();
     banners.innerHTML = "";
@@ -420,9 +422,10 @@
   }
 
   async function load() {
+    var onward = { label: "Back to the asset index", href: "/research/" };
     if (!id) {
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Incident", detail: "No incident chosen. This page opens from a link to one incident.", action: { label: "Back to the asset index", href: "/research/" } });
+      body.innerHTML = S.block("empty", { title: "Incident", detail: "No incident chosen. This page opens from a link to one incident.", action: onward });
       say("No incident chosen.");
       return;
     }
@@ -439,14 +442,14 @@
     if ((r.status === 404 && r.body.error === "not_found") || r.status === 403) {
       // Not yours and missing read the same (no existence leak).
       done();
-      body.innerHTML = S.block("empty", { title: "Incident not found", detail: "There is no incident with this link that you can review." });
+      body.innerHTML = S.block("empty", { title: "Incident not found", detail: "There is no incident with this link that you can review.", action: onward });
       say("Incident not found.");
       return;
     }
     if (!r.ok || !r.body.incident) {
       done();
       body.innerHTML = S.block("unavailable", { title: "Incident", detail: (r.status === 404 ? "The review service is not available yet." : "The review service did not answer.") + " Nothing was changed.",
-        action: r.status === 404 ? { label: "Back to the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
+        action: r.status === 404 ? onward : { label: "Try again", href: root.location.href } });
       say("Review service unavailable.");
       return;
     }

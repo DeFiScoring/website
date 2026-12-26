@@ -76,7 +76,8 @@ async function report(browser, base, vp) {
   ok(`${vp.name} signed-out: says whose account opens it, never that a free one is enough`, /only for the account that made it, or for a reviewer/.test(await page.textContent("#rr-body")) && !/free account/i.test(await page.textContent("#rr-body")), await page.textContent("#rr-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: P.report_read_not_permitted }), rurl(RID), "rr-body"));
-  ok(`${vp.name} not found / not yours: one neutral message`, /Report not found/.test(await page.textContent("#rr-body")));
+  const wayOn = () => page.$$eval("#rr-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + a.pathname).join());
+  ok(`${vp.name} not found / not yours: one neutral message and a way on`, /Report not found/.test(await page.textContent("#rr-body")) && (await wayOn()) === "Back to the asset index /research/", await wayOn());
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: P.report_integrity_failure }), rurl(RID), "rr-body"));
   ok(`${vp.name} integrity failure: alert, no content at all`, !!(await page.$('[data-integrity="failed"][role="alert"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#rr-body")));
@@ -99,7 +100,8 @@ async function report(browser, base, vp) {
   // A report that is gone was answered for: it is neither "not found" nor an outage.
   for (const [error, at, re] of [["deleted", "deleted_at", /Report deleted.*deleted on 2026-12-05 09:30 UTC\. Its content is no longer stored\./], ["expired", "expired_at", /Report expired.*kept until 2026-12-05 09:30 UTC and can no longer be opened\./]]) {
     ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 410, body: { error, report_id: RID, [at]: "2026-12-05T09:30:00.000Z" } } }), rurl(RID), "rr-body"));
-    ok(`${vp.name} ${error}: said with its date, announced`, re.test(await page.textContent("#rr-body")) && !(await page.$('[data-state="unavailable"]')) && (await heard(page, "reviewer-report", new RegExp("Report " + error))), await page.textContent("#rr-body"));
+    ok(`${vp.name} ${error}: said with its date, announced, and a way on`, re.test(await page.textContent("#rr-body")) && !(await page.$('[data-state="unavailable"]')) && (await heard(page, "reviewer-report", new RegExp("Report " + error))) &&
+      (await wayOn()) === "Back to the asset index /research/", await page.textContent("#rr-body"));
     await ctx.close();
   }
 
