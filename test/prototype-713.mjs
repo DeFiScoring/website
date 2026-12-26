@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildAll } from "../scripts/build-prototype-713.mjs";
-import { register, serialize, frames, boards } from "../scripts/prototype-713-coverage.mjs";
+import { register, serialize, frames, boards, states } from "../scripts/prototype-713-coverage.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -92,9 +92,15 @@ check("frame resolution: a note after a frame name is not a frame", JSON.stringi
 check("frame resolution: P4 and P5 prefixes resolve to pass 4 and pass 5 boards", JSON.stringify(frames("P4 · D10Phone · sandbox | P5 · P03_1440", new Map([["pass4/D10Phone", 1], ["pass5/P03_1440", 1]]))) ===
   JSON.stringify({ frames: ["pass4/D10Phone", "pass5/P03_1440"], unresolved: [] }));
 check("frame resolution: an unknown board name is reported, never dropped", frames("Q99Desk", new Map()).unresolved.length === 1);
+check("states: the three parts are read apart, and a missing one is null, never assumed",
+  JSON.stringify([states("Empty: None yet · Failure: Feed down · → Try again · then reopen"), states("Failure: Stale"), states("Failure: —"), states("Not recorded")]) ===
+  JSON.stringify([{ empty: "None yet", failure: "Feed down", recovery: "Try again · then reopen" }, { empty: null, failure: "Stale", recovery: null }, { empty: null, failure: null, recovery: null }, { empty: null, failure: null, recovery: null }]));
+check("an entry with no recorded way back or state says so under open", reg.entries.every((e) => ["back", "empty", "failure", "recovery"].every((k) =>
+  (e[k] === null) === e.open.includes(k === "back" ? "back path not recorded" : `${k} state not recorded`))));
 const readme = fs.readFileSync(path.join(DESIGN, "README.md"), "utf8").replace(/\s+/g, " ");
 const t = reg.totals;
 check("README coverage totals match the register", readme.includes(`${t.both} are designed on phone and desktop`) && readme.includes(`${t.no_phone_frame} entries`) &&
+  readme.includes(`${t.not_recorded.back} entries have no way back, ${t.not_recorded.empty} no empty state, ${t.not_recorded.failure} no failure state and ${t.not_recorded.recovery} no recovery state`) &&
   readme.includes(`${t.no_desktop_frame} entries`) && readme.includes(`${t.partial} in part`), t);
 // The emulated audit is never presented as a device, assistive-technology or participant test.
 const ev = path.join(DESIGN, "qa/emulation.json");

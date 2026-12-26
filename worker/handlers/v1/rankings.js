@@ -31,7 +31,7 @@ import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
 // #164: how wrapped, bridged and receipt tokens are kept from counting twice.
 const COUNTING_RULES_URL = '/methodology/#counting-once';
 const PREFIX = '/api/v1';
-const COHORTS = new Set(['fungible', 'nft', 'rwa']);
+const COHORTS = new Set(['fungible', 'nft', 'rwa-distributed', 'rwa-represented']);
 const PUBLIC_STATUSES = "('published', 'restated', 'superseded')";
 const DEFAULT_LIMIT = 100, MAX_LIMIT = 500;
 export const CAP_UNIT = 'USD';
@@ -41,8 +41,15 @@ export const MEASURE_KEY = 'circulating_market_cap';
 // "indicative" on every row, and never under MEASURE_KEY.
 export const NFT_MEASURE_KEY = 'indicative_value';
 export const NFT_LABEL = 'Indicative (floor × eligible supply), not market cap';
-export function measureKeyFor(cohort) { return cohort === 'nft' ? NFT_MEASURE_KEY : MEASURE_KEY; }
-function measureTag(cohort) { return cohort === 'nft' ? { measure: 'indicative', label: NFT_LABEL } : {}; }
+// #171 (owner decision, 11 Dec): real-world assets are two cohorts, by
+// tokenization type, both valued as supply × the issuer's NAV per token. That
+// is not a capitalization either, so it has its own key and label.
+export const RWA_MEASURE_KEY = 'rwa_nav_value';
+export const RWA_LABEL = 'Supply × issuer NAV per token, not market cap';
+const RWA = Object.freeze({ key: RWA_MEASURE_KEY, measure: 'supply-at-nav', label: RWA_LABEL });
+const OWN_MEASURE = Object.freeze({ nft: { key: NFT_MEASURE_KEY, measure: 'indicative', label: NFT_LABEL }, 'rwa-distributed': RWA, 'rwa-represented': RWA });
+export function measureKeyFor(cohort) { return OWN_MEASURE[cohort]?.key ?? MEASURE_KEY; }
+function measureTag(cohort) { const m = OWN_MEASURE[cohort]; return m ? { measure: m.measure, label: m.label } : {}; }
 const METHODOLOGY_URL = '/methodology/capitalization/';
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
@@ -153,7 +160,7 @@ function snapshotMeta(h, prev) {
   return {
     snapshot_id: h.snapshot_id, cohort: h.cohort_id, snapshot_at: h.snapshot_at, revision: h.revision,
     status: h.status, published_at: h.published_at, content_hash: h.content_hash,
-    measure: h.cohort_id === 'nft' ? NFT_MEASURE_KEY : h.measure, ...(h.cohort_id === 'nft' ? { label: NFT_LABEL } : {}), unit: CAP_UNIT, tie_policy: JSON.parse(h.tie_policy),
+    measure: OWN_MEASURE[h.cohort_id]?.key ?? h.measure, ...(OWN_MEASURE[h.cohort_id] ? { label: OWN_MEASURE[h.cohort_id].label } : {}), unit: CAP_UNIT, tie_policy: JSON.parse(h.tie_policy),
     universe: {
       catalogued: h.n_catalogued, eligible: h.n_eligible, ranked: h.n_ranked,
       withheld: h.n_withheld, excluded: h.n_excluded, pending: h.n_pending,
@@ -272,7 +279,10 @@ async function displayFields(ctx, h) {
 // its source and time, or why it is missing. A licence hides every figure and
 // the status that would give a zero away.
 const NFT_PARTS = Object.freeze({ executed_sales: 'sales', bid_depth: 'bids' });
-function nftParts(ctx, inputs, cohort) {
+function ownParts(ctx, inputs, cohort) {
+  // #171: whose review placed the asset, and how old its NAV was (navEvidence
+  // in cohort-transforms.js). No amounts, so a licence hides nothing here.
+  if (OWN_MEASURE[cohort] === RWA) return { valuation: inputs.rwa ?? null, valuation_reason: inputs.rwa ? null : 'not-recorded' };
   if (cohort !== 'nft') return {};
   const out = {};
   for (const [field, kind] of Object.entries(NFT_PARTS)) {
@@ -300,7 +310,7 @@ function rowOut(r, { ctx, tieValues, prevRanks, cohort, cited, display }) {
     previous_rank: prevRanks.has(r.subject_id) ? prevRanks.get(r.subject_id) : null,
     reason: r.reason ?? null,
     [measureKeyFor(cohort)]: capFields(r, cohort),
-    ...nftParts(ctx, inputs, cohort),
+    ...ownParts(ctx, inputs, cohort),
     inputs: {
       price_obs_id: inputs.price_obs_id ?? null, supply_obs_id: inputs.supply_obs_id ?? null, fx_obs_id: inputs.fx_obs_id ?? null,
       ...src('price'), ...src('supply'), ...src('fx'),
@@ -607,7 +617,7 @@ async function capitalization(ctx, raw) {
     price: summary(ctx, 'price', price, lic.price),
     supply: summary(ctx, 'supply', supply, lic.supply),
     fx: summary(ctx, 'fx', fx, lic.fx),
-    ...nftParts(ctx, inputs, cohort),
+    ...ownParts(ctx, inputs, cohort),
     staleness: {
       max_observation_age_s: r.max_observation_age_s,
       price_age_s: price ? Math.floor((atMs - price.observed_at) / 1000) : null,
