@@ -390,6 +390,17 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   check("the tour sells webhooks with the plan that has them, and not what Pro has too", webhookTier === "plus" && /webhook/i.test(plus) && !/webhook/i.test(step3 + step4) && !/telegram|email/i.test(plus), { plus, step4 });
 }
 
+/* What one page says that another one is for has to be there. */
+{
+  const account = read("account/index.html"), alerts = read("dashboard/alerts.html"), settings = read("dashboard/settings.html");
+  const signedOut = alerts.slice(alerts.indexOf('id="alerts-signin-required"'), alerts.indexOf('id="alerts-paywall"'));
+  check("the Alerts page does not say that signing in takes a wallet, because an email address is enough",
+    account.includes('id="account-email"') && signedOut.includes("Sign in") && !/wallet/i.test(signedOut), signedOut);
+  const card = (settings.match(/<h2[^>]*>Account<\/h2>([\s\S]*?)<\/div>/) || [])[1] || "";
+  check("the account card in Settings leads to the Alerts page for the addresses that alerts go to, which the account page does not have",
+    /alerts are on the <a href="\/dashboard\/alerts\/">/.test(card) && !/<label[^>]*>[^<]*alert/i.test(account) && alerts.includes('id="channel-destination"'), card);
+}
+
 /* ---------------------------------------------------------------------------
  * No blocking dialog may run inside the task that handles a click.
  *
