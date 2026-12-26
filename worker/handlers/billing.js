@@ -292,16 +292,34 @@ async function markPastDue(env, invoice) {
     });
     return;
   }
-  // No API key: the invoice is all we have. Errors propagate so a failed write
-  // releases the claim and Stripe retries, instead of being acked as done.
+  // No API key: the invoice is all we have, and it says nothing about any other
+  // subscription than its own. Errors propagate so a failed write releases the
+  // claim and Stripe retries, instead of being acked as done.
   await env.HEALTH_DB.prepare(
-    "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ?"
-  ).bind(Date.now(), invoice.customer).run();
+    "UPDATE subscriptions SET status = 'past_due', updated_at = ? WHERE stripe_customer_id = ? AND stripe_subscription_id IS COALESCE(?, stripe_subscription_id)"
+  ).bind(Date.now(), invoice.customer, invoice.subscription?.id ?? invoice.subscription ?? null).run();
   const row = await env.HEALTH_DB.prepare("SELECT user_id FROM subscriptions WHERE stripe_customer_id = ?").bind(invoice.customer).first();
   if (row) await syncPlanMembership(env, row.user_id);
 }
 
+/* May a report about another subscription take the row from the live one in it?
+ * Stripe reports on everything a person ever started: a first try that was never
+ * paid, a plan that ended, the one they pay for now, and it does so late or out
+ * of order. There is one row, so a paid subscription gives way only to another
+ * paid one, and one with an overdue payment also to another overdue one. */
+function mayReplace(held, status) {
+  const paid = ["active", "trialing"];
+  return paid.includes(status) || (status === "past_due" && !paid.includes(held.status));
+}
+
 async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
+  const held = await env.HEALTH_DB.prepare(
+    `SELECT stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+       FROM subscriptions WHERE user_id = ?`
+  ).bind(userId).first();
+  const heldId = held?.stripe_subscription_id ?? null;
+  if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return;
+
   const priceId = stripeSub.items?.data?.[0]?.price?.id;
   const tier = tierForPriceId(env, priceId) || "free";
   const status = stripeSub.status === "active" || stripeSub.status === "trialing"
@@ -312,7 +330,7 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
   const cancelAtEnd = stripeSub.cancel_at_period_end ? 1 : 0;
   const now = Date.now();
 
-  await env.HEALTH_DB.prepare(
+  const written = await env.HEALTH_DB.prepare(
     `INSERT INTO subscriptions
        (user_id, tier, stripe_customer_id, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -324,11 +342,14 @@ async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
        current_period_end = excluded.current_period_end,
        cancel_at_period_end = excluded.cancel_at_period_end,
        metadata = excluded.metadata,
-       updated_at = excluded.updated_at`
+       updated_at = excluded.updated_at
+     WHERE subscriptions.stripe_subscription_id IS ?`
   ).bind(
     userId, tier, customerId, stripeSub.id, status, periodEnd, cancelAtEnd,
     JSON.stringify({ price_id: priceId, stripe_status: stripeSub.status }),
-    now, now
+    now, now, heldId
   ).run();
+  // Another report put a different subscription there in the meantime: decide again.
+  if (written.meta.changes === 0) return upsertSubscriptionRow(env, { userId, customerId, stripeSub });
   await syncPlanMembership(env, userId);
 }
