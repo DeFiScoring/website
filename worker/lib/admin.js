@@ -51,7 +51,8 @@ export async function requireAdmin(request, env) {
 export async function requirePrincipal(request, env) {
   const auth = await requireSession(request, env);
   if (auth instanceof Response) return auth;
-  const mode = env.AUTHZ_MODE || "legacy";
+  // Only a missing or empty setting is "legacy". Anything else that is no mode is refused by authorize().
+  const mode = env.AUTHZ_MODE == null || env.AUTHZ_MODE === "" ? "legacy" : env.AUTHZ_MODE;
   const principal = { id: auth.user.id, is_admin: auth.user.is_admin, assignments: [] };
   if (mode !== "legacy") {
     const now = Date.now();
