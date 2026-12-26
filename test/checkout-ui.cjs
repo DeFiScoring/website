@@ -371,6 +371,16 @@ const read = (page) => page.evaluate(() => {
     ok("privacy: every report a page can send is named on the page", kinds.length > 0 && kinds.every((k) => NAMED[k] && NAMED[k].test(text)), kinds);
     ok("privacy: the profiler reports on opening as well, for the profile that is selected then", /opening or running the risk profiler sends us the selected profile \(Balanced unless you pick another\)/.test(text)
       && /let selectedId = "balanced"/.test(fs.readFileSync(path.join(H.SITE, "assets/js/dashboard-risk.js"), "utf8")), text);
+    // Another tab: the message about the last change here must not outlive it.
+    const other = await ctx.newPage();
+    await other.goto(base + "/account/privacy/");
+    await other.evaluate(() => localStorage.setItem("something-else", "1"));
+    await page.waitForFunction(() => localStorage.getItem("something-else") === "1");
+    const kept = await said(page);
+    await other.getByRole("switch", { name: "Share usage data" }).click();
+    await page.waitForFunction(() => document.getElementById("pref-usage-state").textContent === "Off");
+    same("privacy: switched off in another tab, this one no longer says that it shares", { kept, now: await said(page), on: (await setting(page)).on },
+      { kept: "Saved. This browser now shares usage data.", now: "", on: false });
     ok("privacy: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
