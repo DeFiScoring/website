@@ -90,7 +90,11 @@ function errorEnvelope(provider, req) {
 
 function rpcResult(method, params, empty) {
   switch (method) {
-    case "eth_call": return empty ? "0x" + "0".repeat(64) : "0x" + SYNTH.tokenRaw.slice(2).padStart(64, "0");
+    case "eth_call": {
+      const word = empty ? "0".repeat(64) : SYNTH.tokenRaw.slice(2).padStart(64, "0");
+      // A lending pool's getUserAccountData answers six words; one word is a cut-short read (#124).
+      return "0x" + word + (params?.[0]?.data?.startsWith("0xbf92857c") ? "0".repeat(64 * 5) : "");
+    }
     case "eth_getBalance": return empty ? "0x0" : SYNTH.wei;
     case "eth_getTransactionCount": return empty ? "0x0" : SYNTH.txCount;
     case "eth_blockNumber": return SYNTH.block;
@@ -116,7 +120,8 @@ function healthy(provider, req, empty) {
     }
     case "etherscan": {
       const p = req.params;
-      if (p.module === "proxy") return json({ jsonrpc: "2.0", id: 1, result: rpcResult(p.action, [p.address], empty) });
+      if (p.module === "proxy") return json({ jsonrpc: "2.0", id: 1, result: rpcResult(p.action, p.action === "eth_call" ? [{ to: p.to, data: p.data }] : [p.address], empty) });
+      if (p.action === "getLogs") return json({ status: "0", message: "No records found", result: [] });
       if (p.action === "balance") return json({ status: "1", message: "OK", result: empty ? "0" : BigInt(SYNTH.wei).toString() });
       if (p.action === "tokentx") {
         return empty
