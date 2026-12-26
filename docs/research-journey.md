@@ -58,8 +58,8 @@ Every view is reproducible from its URL, and reloading it restores the view.
 ### Desktop (1280px)
 
 ```
-Home        [Logo] Features Methodology Pricing Research | Open App
-            H1 …   [Connect Wallet]  (See how it works)  (Preview the asset index (sample data))
+Home        [Logo] Features · How it works · Research · Methodology · Pricing · Account / Sign in | Open dashboard
+            H1 …   [Open dashboard]  (See how it works)  (Preview the asset index (sample data))
             Sample gauge — "wallet credit score, not an asset risk rating"
 
 Index       Research › Asset index

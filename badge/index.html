@@ -14,14 +14,30 @@ description: Paste a live DeFi credit-score badge anywhere — forum signatures,
   .badge-card { background: var(--ds-surface, rgba(255,255,255,.035)); border: 1px solid var(--ds-border, rgba(255,255,255,.08)); border-radius: 14px; padding: 24px; margin-bottom: 20px; }
   .badge-card h2 { font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--ds-text-muted, #7a7a8c); margin: 0 0 12px; }
   .badge-input { width: 100%; padding: 12px 14px; background: var(--ds-bg-1, #0f0f14); border: 1px solid var(--ds-border, rgba(255,255,255,.1)); border-radius: 8px; color: var(--ds-text, #e8e8f0); font-size: 14px; font-family: var(--ds-font-mono, ui-monospace, monospace); }
-  .badge-input:focus { outline: none; border-color: var(--ds-cyan, #00f5ff); }
+  .badge-input:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+  .badge-input[aria-invalid="true"] { border-color: var(--tok-status-bad); }
+  .badge-card .badge-hint { margin-top: 8px; font-size: 13px; }
+  .badge-card .badge-error { margin-top: 8px; font-size: 13px; color: var(--tok-status-bad); }
+  .badge-card .badge-error:empty, .badge-card .badge-said:empty { display: none; }
   .badge-preview { display: flex; justify-content: center; padding: 32px 0; background: rgba(255,255,255,.02); border-radius: 8px; margin: 16px 0; }
+  .badge-preview[hidden] { display: none; }
   .badge-preview img { max-width: 100%; height: auto; }
-  .snippet { position: relative; background: var(--ds-bg-1, #0f0f14); border: 1px solid var(--ds-border, rgba(255,255,255,.1)); border-radius: 8px; padding: 14px 16px; font-family: var(--ds-font-mono, ui-monospace, monospace); font-size: 13px; color: var(--ds-text, #e8e8f0); white-space: pre-wrap; word-break: break-all; }
-  .snippet button { position: absolute; top: 8px; right: 8px; background: var(--ds-cyan-soft, rgba(0,245,255,.12)); color: var(--ds-cyan, #00f5ff); border: 1px solid rgba(0,245,255,.3); padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .snippet button:hover { background: rgba(0,245,255,.2); }
-  .snippet-row { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: start; margin-bottom: 12px; }
-  .snippet-row label { color: var(--ds-text-muted, #7a7a8c); font-size: 12px; font-weight: 600; padding-top: 14px; }
+  /* The Copy button has a column of its own, so it never covers the code. */
+  .snippet-row { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 12px; align-items: start; margin-bottom: 12px; }
+  .snippet-row h3 { margin: 0; padding-top: 14px; color: var(--ds-text-dim); font-size: 13px; font-weight: 600; letter-spacing: 0; }
+  .snippet { background: var(--ds-bg-1, #0f0f14); border: 1px solid var(--ds-border, rgba(255,255,255,.1)); border-radius: 8px; padding: 12px 14px; font-family: var(--ds-font-mono, ui-monospace, monospace); font-size: 13px; color: var(--ds-text, #e8e8f0); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .snippet-row .ds-btn { min-width: 88px; min-height: 44px; }
+  .snippet-row .ds-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .badge-wait .snippet { color: var(--ds-text-muted); }
+  .badge-card .badge-note { margin-bottom: 14px; }
+  .badge-card .badge-said { margin-top: 4px; }
+  @media (max-width: 640px) {
+    .badge-card { padding: 18px; }
+    .snippet-row { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; margin-bottom: 20px; }
+    .snippet-row h3 { padding-top: 0; }
+    .snippet-row .snippet { grid-column: 1 / -1; grid-row: 2; }
+    .badge-input { font-size: 16px; } /* below 16px iOS zooms the page on focus */
+  }
   .badge-card p { color: var(--ds-text-dim, #8b8b99); font-size: 14px; line-height: 1.6; margin: 0; }
 </style>
 
@@ -30,38 +46,49 @@ description: Paste a live DeFi credit-score badge anywhere — forum signatures,
   <p class="lede">A small SVG badge that auto-updates with your latest score. Paste it into a forum signature, GitHub README, Discord profile, or Twitter bio link card. Free, public, cached at the edge for 5 minutes.</p>
 
   <div class="badge-card">
-    <h2>1. Your wallet address</h2>
-    <input id="badge-addr" class="badge-input" aria-label="Your wallet address" placeholder="0x…" autocomplete="off" spellcheck="false" />
-    <div class="badge-preview" id="badge-preview" style="display:none;">
+    <h2><label for="badge-addr">1. Your wallet address</label></h2>
+    <input id="badge-addr" class="badge-input" type="text" placeholder="0x…" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="badge-hint" />
+    <p class="badge-hint" id="badge-hint">0x followed by 40 characters. ENS names are not supported.</p>
+    <p class="badge-error" id="badge-error" role="alert"></p>
+    <noscript><p class="badge-hint">This page needs JavaScript to write the snippets.</p></noscript>
+    <div class="badge-preview" id="badge-preview" hidden>
       <img id="badge-img" alt="DeFi Score badge" />
     </div>
   </div>
 
-  <div class="badge-card" id="badge-snippets" style="display:none;">
+  <div class="badge-card badge-wait" data-badge-step>
     <h2>2. Copy a snippet</h2>
+    <p class="badge-note" data-badge-wait>Enter an address above to get your snippets.</p>
     <div class="snippet-row">
-      <label>Markdown</label>
-      <div class="snippet"><button data-copy="md">Copy</button><span id="snip-md"></span></div>
+      <h3 id="snip-md-name">Markdown</h3>
+      <div class="snippet" id="snip-md"></div>
+      <button type="button" class="ds-btn ds-btn--ghost" id="snip-md-copy" data-copy="md" aria-labelledby="snip-md-copy snip-md-name" disabled>Copy</button>
     </div>
     <div class="snippet-row">
-      <label>HTML</label>
-      <div class="snippet"><button data-copy="html">Copy</button><span id="snip-html"></span></div>
+      <h3 id="snip-html-name">HTML</h3>
+      <div class="snippet" id="snip-html"></div>
+      <button type="button" class="ds-btn ds-btn--ghost" id="snip-html-copy" data-copy="html" aria-labelledby="snip-html-copy snip-html-name" disabled>Copy</button>
     </div>
     <div class="snippet-row">
-      <label>BBCode</label>
-      <div class="snippet"><button data-copy="bb">Copy</button><span id="snip-bb">[url={{ site.url }}/dashboard/score/][img]…[/img][/url]</span></div>
+      <h3 id="snip-bb-name">BBCode</h3>
+      <div class="snippet" id="snip-bb"></div>
+      <button type="button" class="ds-btn ds-btn--ghost" id="snip-bb-copy" data-copy="bb" aria-labelledby="snip-bb-copy snip-bb-name" disabled>Copy</button>
     </div>
+    <p class="badge-said" role="status"></p>
   </div>
 
-  <div class="badge-card" id="share-card-block" style="display:none;">
+  <div class="badge-card badge-wait" data-badge-step>
     <h2>3. Share it</h2>
-    <p style="margin-bottom:14px">Posting this link renders a full-size score card as the link preview, on the
+    <p class="badge-note">Posting this link renders a full-size score card as the link preview, on the
     platforms whose crawlers accept SVG (Slack, Discord, Telegram, LinkedIn, iMessage).</p>
+    <p class="badge-note" data-badge-wait>Enter an address above to get your link.</p>
     <div class="snippet-row">
-      <label>Share link</label>
-      <div class="snippet"><button data-copy="share">Copy</button><span id="snip-share"></span></div>
+      <h3 id="snip-share-name">Share link</h3>
+      <div class="snippet" id="snip-share"></div>
+      <button type="button" class="ds-btn ds-btn--ghost" id="snip-share-copy" data-copy="share" aria-labelledby="snip-share-copy snip-share-name" disabled>Copy</button>
     </div>
-    <div class="badge-preview"><img id="share-img" alt="Social score card preview" style="max-width:100%;border-radius:10px"></div>
+    <p class="badge-said" role="status"></p>
+    <div class="badge-preview" id="share-preview" hidden><img id="share-img" alt="Social score card preview" style="border-radius:10px"></div>
   </div>
 
   <div class="badge-card">
@@ -80,52 +107,75 @@ description: Paste a live DeFi credit-score badge anywhere — forum signatures,
      site.url so this page is not a fourth place the origin is typed out. */
   var ORIGIN = "{{ site.url }}".replace(/\/+$/, "");
   var BADGE_BASE = "/badge/";
-  var input = document.getElementById("badge-addr");
-  var preview = document.getElementById("badge-preview");
-  var img = document.getElementById("badge-img");
-  var snippets = document.getElementById("badge-snippets");
-  var snipMd = document.getElementById("snip-md");
-  var snipHtml = document.getElementById("snip-html");
-  var snipBb = document.getElementById("snip-bb");
-  var shareBlock = document.getElementById("share-card-block");
-  var snipShare = document.getElementById("snip-share");
-  var shareImg = document.getElementById("share-img");
-  function update() {
-    var v = input.value.trim().toLowerCase();
-    if (!/^0x[0-9a-f]{40}$/.test(v)) {
-      preview.style.display = "none"; snippets.style.display = "none";
-      shareBlock.style.display = "none"; return;
-    }
-    var badgePath = BADGE_BASE + v + ".svg";       // preview, same-origin
-    var badgeUrl  = ORIGIN + badgePath;            // snippets, absolute
-    var profileUrl = ORIGIN + "/dashboard/score/?wallet=" + v;
-    img.src = badgePath;
-    preview.style.display = "";
-    snippets.style.display = "";
-    snipMd.textContent  = "[![DeFi Score](" + badgeUrl + ")](" + profileUrl + ")";
+  var byId = function (id) { return document.getElementById(id); };
+  var input = byId("badge-addr"), error = byId("badge-error");
+  var preview = byId("badge-preview"), sharePreview = byId("share-preview");
+  var img = byId("badge-img"), shareImg = byId("share-img");
+  var snipMd = byId("snip-md"), snipHtml = byId("snip-html"), snipBb = byId("snip-bb"), snipShare = byId("snip-share");
+  var all = function (sel) { return [].slice.call(document.querySelectorAll(sel)); };
+  var NAMES = { md: "Markdown snippet", html: "HTML snippet", bb: "BBCode snippet", share: "Share link" };
+
+  // Without an address the snippets show their shape: "0x…" stands for it.
+  function write(address) {
+    var badgeUrl = ORIGIN + BADGE_BASE + address + ".svg";   // snippets, absolute
+    var profileUrl = ORIGIN + "/dashboard/score/?wallet=" + address;
+    snipMd.textContent = "[![DeFi Score](" + badgeUrl + ")](" + profileUrl + ")";
     snipHtml.textContent = '<a href="' + profileUrl + '"><img src="' + badgeUrl + '" alt="DeFi Score" /></a>';
-    snipBb.textContent  = "[url=" + profileUrl + "][img]" + badgeUrl + "[/img][/url]";
-    snipShare.textContent = ORIGIN + "/share/" + v;
-    shareImg.src = "/card/" + v + ".svg";
-    shareBlock.style.display = "";
+    snipBb.textContent = "[url=" + profileUrl + "][img]" + badgeUrl + "[/img][/url]";
+    snipShare.textContent = ORIGIN + "/share/" + address;
   }
-  input.addEventListener("input", update);
+
+  // An address that is still being typed is not an error yet: `done` says that
+  // the reader has left the field. One that can no longer become right is.
+  var shown = null;
+  function update(done) {
+    var v = input.value.trim().toLowerCase();
+    var ok = /^0x[0-9a-f]{40}$/.test(v);
+    var typing = /^(0|0x[0-9a-f]{0,40})?$/.test(v);
+    // Leaving the field with the same address must change nothing: images that
+    // load again move the page, and the Copy button away from under the pointer.
+    if (ok && v === shown) return;
+    shown = ok ? v : null;
+    var wrong = !ok && v !== "" && (done === true || !typing);
+    var text = wrong ? "Enter a full wallet address: 0x followed by 40 characters. ENS names are not supported." : "";
+    if (error.textContent !== text) error.textContent = text; // the same text is not announced twice
+    byId("badge-hint").hidden = wrong;
+    input.setAttribute("aria-describedby", wrong ? "badge-error" : "badge-hint");
+    if (wrong) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+    preview.hidden = sharePreview.hidden = !ok;
+    all("[data-badge-wait]").forEach(function (p) { p.hidden = ok; });
+    all("[data-badge-step]").forEach(function (card) { card.classList.toggle("badge-wait", !ok); });
+    all("[data-copy]").forEach(function (b) { b.disabled = !ok; });
+    all(".badge-said").forEach(function (p) { p.textContent = ""; });
+    write(ok ? v : "0x…");
+    if (!ok) return;
+    var badgePath = BADGE_BASE + v + ".svg";                 // previews, same-origin
+    img.src = badgePath;
+    shareImg.src = "/card/" + v + ".svg";
+  }
+  input.addEventListener("input", function () { update(false); });
+  input.addEventListener("change", function () { update(true); });
+
   document.addEventListener("click", function (ev) {
     var btn = ev.target.closest("[data-copy]");
     if (!btn) return;
-    var which = btn.dataset.copy;
-    var text = which === "md" ? snipMd.textContent
-             : which === "html" ? snipHtml.textContent
-             : which === "share" ? snipShare.textContent
-             : snipBb.textContent;
-    navigator.clipboard.writeText(text).then(function () {
-      var orig = btn.textContent;
-      btn.textContent = "Copied!";
-      setTimeout(function () { btn.textContent = orig; }, 1200);
+    var which = btn.dataset.copy, code = byId("snip-" + which);
+    var said = btn.closest(".badge-card").querySelector(".badge-said");
+    said.textContent = "";
+    // `clipboard` is missing on a page that is not served over HTTPS.
+    Promise.resolve().then(function () { return navigator.clipboard.writeText(code.textContent); }).then(function () {
+      said.textContent = NAMES[which] + " copied.";
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = "Copy"; }, 1500);
+    }, function (e) {
+      console.warn("[badge] copy failed:", e);
+      getSelection().selectAllChildren(code);
+      said.textContent = "Could not copy. The text is selected now, so that you can copy it yourself.";
     });
   });
   // Pre-fill from ?wallet= or signed-in user later
   var qs = new URLSearchParams(location.search);
-  if (qs.get("wallet")) { input.value = qs.get("wallet"); update(); }
+  if (qs.get("wallet")) input.value = qs.get("wallet");
+  update(true);
 })();
 </script>

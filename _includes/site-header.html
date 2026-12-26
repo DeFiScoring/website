@@ -1,0 +1,36 @@
+{%- comment -%}
+  The header of every public page: the home page and _layouts/default.html both
+  render this file, so there is one link set. The dashboard has a header of its
+  own (_layouts/dashboard.html). Styles: `.ds-nav` in assets/css/landing.css.
+  Menu behaviour on narrow screens: assets/js/landing.js.
+
+  The menu button comes before the links, so that Tab goes from the button into
+  the open menu.
+{%- endcomment -%}
+{%- assign url_section = page.url | slice: 0, 9 -%}
+{%- assign url_methodology = page.url | slice: 0, 13 %}
+<header class="ds-nav">
+  <div class="ds-nav__inner">
+    <a class="ds-brand" href="/">
+      <span class="ds-brand__mark">
+        <img src="{{ '/assets/defiscoring-logo-white-100x100.png' | relative_url }}" alt="" width="32" height="32">
+      </span>
+      <span class="ds-brand__text">DeFi <span class="ds-brand__accent">Scoring</span></span>
+    </a>
+    <button class="ds-nav__toggle" type="button" aria-label="Open menu" aria-controls="ds-menu" aria-expanded="false" data-ds-menu-toggle>
+      <span></span><span></span><span></span>
+    </button>
+    <nav class="ds-nav__links" id="ds-menu" aria-label="Primary">
+      <a href="/#features">Features</a>
+      <a href="/#how">How it works</a>
+      {%- if site.research_entry %}
+      {%- assign url_head = page.url | slice: 0, 10 %}
+      <a href="/research/"{% if url_head == '/research/' %} aria-current="page"{% endif %}>Research</a>
+      {%- endif %}
+      <a href="/methodology/"{% if url_methodology == '/methodology/' %} aria-current="page"{% endif %}>Methodology</a>
+      <a href="/pricing/"{% if url_section == '/pricing/' %} aria-current="page"{% endif %}>Pricing</a>
+      <a href="/account/"{% if url_section == '/account/' %} aria-current="page"{% endif %}>Account / Sign in</a>
+      <a class="ds-btn ds-btn--ghost-sm" href="/dashboard/">Open dashboard</a>
+    </nav>
+  </div>
+</header>

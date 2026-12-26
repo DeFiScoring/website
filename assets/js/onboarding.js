@@ -631,10 +631,10 @@
     var session = window.DefiAuth && window.DefiAuth.snapshot();
     if (session && session.isSignedIn && !session.primaryWallet) return;
     if (st.status === "complete" || st.status === "skipped") return;
-    // The audit directory and its articles are public reading pages: a first
-    // visit there is not met with a wallet prompt (#108). Someone already part
-    // way through the steps still resumes them.
-    if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
+    // The audit directory and its articles are public reading pages, and the
+    // report form needs no wallet: a first visit there is not met with a wallet
+    // prompt (#108). Someone already part way through the steps still resumes them.
+    if (st.status === "new" && /^\/(audits|dashboard\/report-issue)(\/|$)/.test(location.pathname)) return;
     if (isAddressLookup()) return;
     ensureModal();
     renderStep(st.step || 1);
