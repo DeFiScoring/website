@@ -172,7 +172,7 @@ const rejects = async (fn) => { try { await fn(); return null; } catch (e) { ret
     "test/causal-outage.mjs": "ttl", "test/cohorts.mjs": "ttl", "test/legacy-row-carryover.mjs": "ttl",
     "test/nft-status-matrix.mjs": "ttl", "test/nft-status.mjs": "ttl", "test/protocol-score-status.mjs": "ttl",
     "test/status-matrix.mjs": "ttl", "test/unavailable-inputs.mjs": "ttl", "test/wallet-score-inputs.mjs": "ttl",
-    "test/score-boundaries.mjs": "nostore", "test/v1-dispatch.mjs": "nostore", "test/coverage-inventory.mjs": "nostore",
+    "test/score-boundaries.mjs": "nostore", "test/live-scores-oracle.mjs": "nostore", "test/v1-dispatch.mjs": "nostore", "test/coverage-inventory.mjs": "nostore",
     "test/v1-payloads.mjs": "nostore", "test/lib/provider-faults.mjs": "nostore",
     "test/validation-ops-adapter.mjs": "untimed", "test/release-candidates.mjs": "untimed",
     "test/ingest-market-sink.mjs": "other", "test/ingest-market.mjs": "other", "test/source-trace.mjs": "other",
