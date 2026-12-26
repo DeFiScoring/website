@@ -1,8 +1,8 @@
 # Wallet-feature purpose binding (#745)
 
-Status: **fixture-only**, synthetic cases. The policy is not yet wired into any handler. Policy identifier: `purpose-policy/1.0.0`.
+Status: **connected to the `/v2` channels, which are not deployed**. Synthetic cases only. No production store of authorizations exists yet, so production customer reads on these channels are refused. Policy identifier: `purpose-policy/1.0.0`.
 
-Code: `worker/lib/purpose-policy.js`. Test: `test/purpose-policy.mjs`. Fixture: `test/fixtures/purpose-policy/cases.json`.
+Code: `worker/lib/purpose-policy.js`, `worker/lib/purpose-gate.js`. Tests: `test/purpose-policy.mjs`, `test/purpose-gate.mjs`. Fixture: `test/fixtures/purpose-policy/cases.json`.
 
 A public transaction does not establish who owns a wallet. It also gives no permission to profile a person. `decide(request, ctx)` is the one decision boundary. Reads, report jobs, the partner API and AI tool requests all call it with the same inputs and get the same answer.
 
@@ -91,6 +91,27 @@ A denial carries only the code, the policy version and the channel, plus the cha
 - `downstream_action` permits nothing for any purpose.
 - No purpose permits a sensitive-inference field (`SENSITIVE_FIELDS`): name, email, phone, IP, geolocation, nationality, age, gender, religion, health, political view, sexual orientation, income, creditworthiness or ethnicity.
 - **Owner decision (2026-12-16):** the retention figures above are approved as the product's retention. They are recorded here, not yet enforced, because no handler or storage job uses them.
+
+## Where it is asked
+
+`purposeAllows` in `worker/lib/ratings-v2.js` asks once per read, after tenant, scope and book are settled and before quota is charged. `purposeGate` in `worker/lib/purpose-gate.js` turns the question into one `decide()` call.
+
+| Outside channel | Policy channel | Action |
+|---|---|---|
+| REST key: rating | `partner_api` | `read_assessment` |
+| REST key: evidence | `partner_api` | `read_chain_fact` |
+| REST key: stress | `partner_api` | `compute_feature` |
+| AI tool: same three, report status, portfolio tools | `ai_tool` | same three; `read_assessment` for the last two |
+| Batch run, and each read of a stored batch row | `report_job` | `export_assessment` |
+
+- **The purpose follows the kind.** Asset and protocol are `protocol_monitoring`. Wallet, position and book are `customer_portfolio_analysis`. No request can name a purpose, action or channel.
+- **The recipient** is the AI host, or the tenant for its own key. An authorization for one does not cover the other.
+- **A denial** is 403 `purpose_denied`. REST adds `reason`, the policy's code. Nothing is charged. When every book is refused, the AI portfolio list is an error, not an empty list.
+- **No clear answer** is 503 `purpose_unavailable`: the policy throws, returns anything but a decision, or its audit record cannot be stored. A batch pauses.
+- **No policy in production** refuses customer data. Public asset and protocol ratings are still served. Only the fixture store may run without a policy.
+- **Another tenant's subject** stays 404, and the policy is not asked.
+
+Not connected: the site's own member pages (channel `read`), the retention figures, and a production store of authorizations.
 
 ## Synthetic purpose-by-action matrix
 

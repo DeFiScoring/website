@@ -117,7 +117,7 @@ export function portfolioQuotaResult(tool, quota) {
 
 // The transport checks authorization before metering and calls this again
 // after the counter returns. Only the authorized reply may save a next cursor.
-export function callPortfolioTool(grant, tool, args, { pstore, cursors, now, confirmed = false }) {
+export function callPortfolioTool(grant, tool, args, { pstore, cursors, now, confirmed = false, mayUse }) {
   const { name, _meta: { scope, data_budget: budget } } = tool;
   if (!grant.scopes.includes(scope)) return refuse('insufficient_scope');
   if (grant.purpose !== 'portfolio_review') return refuse('purpose_mismatch');
@@ -131,6 +131,8 @@ export function callPortfolioTool(grant, tool, args, { pstore, cursors, now, con
     if (!grant.books.includes(id)) return { r: refuse('denied_book') };
     if (!b.holders.has(grant.user)) return { r: refuse('access_withdrawn') };
     if (b.client_restricted) return { r: refuse('restricted_client') };
+    const purpose = mayUse(id);
+    if (!purpose.ok) return { r: purpose };
     const rev = b.revisions.find((r) => r.revision === portfolioRevision(grant, id));
     if (!rev) return { r: refuse('revision_not_found') };
     return { b, rev };
@@ -144,7 +146,14 @@ export function callPortfolioTool(grant, tool, args, { pstore, cursors, now, con
   const unavailable = () => typed('evidence_unavailable', tool);
 
   if (name === 'list_portfolios') {
-    const visible = grant.books.map(bookFor).flatMap(({ b, rev }) => b ? [{
+    const found = grant.books.map(bookFor);
+    // A policy nobody could ask is an outage, not an empty list.
+    const outage = found.find(({ r: no }) => no?.code === 'purpose_unavailable');
+    if (outage) return outage.r;
+    // Nor is a refusal: when no book is left, say why instead of "you have none".
+    const denied = found.every(({ b }) => !b) && found.find(({ r: no }) => no.code === 'purpose_denied');
+    if (denied) return denied.r;
+    const visible = found.flatMap(({ b, rev }) => b ? [{
       book: b.id, alias: publicAlias(b), revision: rev.revision, cutoff: cutoffFor(rev),
       status: stale(rev) ? 'stale_evidence' : 'ok',
     }] : []);
