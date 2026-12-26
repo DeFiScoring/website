@@ -62,19 +62,20 @@ export function failedInputs({ portfolio, defiByChain, pillars } = {}) {
   return out.map(({ _k, ...rest }) => rest);
 }
 
-// Position reads that got no answer and that failedInputs() does not count as
-// failures: the score takes them as "no position", and the result keeps its
-// status and is stored as before. They are named separately so that a page
-// never tells a reader "nothing found" about a market nobody could read.
-// `chain_not_scanned` is left out: it is a documented limit of the Morpho
-// reader, the same for every wallet, not a read that went wrong.
+// Position reads that got no answer and that failedInputs() does not name: the
+// score takes them as "no position" and keeps its status. They are named here
+// so that a page never tells a reader "nothing found" about a market nobody
+// could read. `chain_not_scanned` is left out: it is a documented limit of the
+// Morpho reader, the same for every wallet, not a read that went wrong.
 export function unreadInputs(defiByChain) {
+  const failed = failedInputs({ defiByChain });
   const out = [];
   for (const c of (isArr(defiByChain) ? defiByChain : [])) {
     for (const p of (c && isArr(c.protocols) ? c.protocols : [])) {
-      if (!p || p.error || !(p.unread || p.lpCountUnread || (p.unknown && p.reason !== 'chain_not_scanned'))) continue;
+      if (!p || !(p.readFailed || p.lpCountUnread || (p.unknown && p.reason !== 'chain_not_scanned'))) continue;
       const chain = c.chain || null, source = String(p.protocol || 'protocol');
-      if (!out.some((x) => x.chain === chain && x.source === source)) out.push({ input: 'defi', chain, source });
+      const named = (x) => x.chain === chain && x.source.split(':')[0] === source;
+      if (!failed.some(named) && !out.some(named)) out.push({ input: 'defi', chain, source });
     }
   }
   return out;

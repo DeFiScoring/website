@@ -364,10 +364,10 @@ pillar), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
 alerts only ever compare complete observations.
 
-**Unread positions.** `inputs_unread` lists, in the same form, the lending and
-liquidity reads that got no answer and that `status` does not count as failed.
-The score treats them as "no position". The field is absent when every such
-read answered, and it is not stored with the score.
+**Unread positions.** `inputs_unread` lists, in the same form, the position
+reads that got no answer and that `status` does not count as failed. The score
+treats them as "no position". The field is absent when there are none, and it
+is not stored with the score.
 
 **Unscored wallets.** A wallet with no on-chain footprint, or one for which
 every data source failed, is not given a number. The response is still `200`,

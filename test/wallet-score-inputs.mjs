@@ -60,17 +60,18 @@ function check(name, cond, detail) {
     failedInputs({ portfolio: { chains: [{ chain: "ethereum", tokens: [nat("priced")] }, { chain: "polygon", tokens: [nat("unpriced")] }] } }).length === 0);
   check("pricing: no holdings is not a pricing failure", pf([]).length === 0);
   check("an empty governance pillar is not a failure", failedInputs({ pillars: { governance: { real: false, rationale: "No Snapshot votes" } } }).length === 0);
-  // Position reads that got no answer: not failures (the score keeps its status
-  // and its row), but named, so a page never says "nothing found" about them.
+  // Position reads that got no answer. Between them, the two lists name each one
+  // once, so a page never says "nothing found" about a market nobody could read.
   const row = (protocol, extra) => ({ protocol, hasPosition: false, deployed: true, ...extra });
-  const unread = unreadInputs([
-    { chain: "ethereum", protocols: [row("aave-v3", { unread: true }), row("spark"), row("compound-v3", { unread: true }), row("compound-v3", { unread: true }), row("uniswap-v3-lp", { lpCountUnread: true })] },
-    { chain: "base", protocols: [row("morpho-blue", { unknown: true, reason: "market_discovery_failed" }), row("aave-v3", { error: "rpc 503", unread: true })] },
+  const scan = [
+    { chain: "ethereum", protocols: [row("aave-v3", { readFailed: true }), row("spark"), row("compound-v3", { readFailed: true }), row("compound-v3", { readFailed: true }), row("uniswap-v3-lp", { lpCountUnread: true })] },
+    { chain: "base", protocols: [row("morpho-blue", { unknown: true, reason: "market_discovery_failed" }), row("aave-v3", { error: "rpc 503", readFailed: true }), row("uniswap-v3-lp", { lpCountFailed: true, lpCountUnread: true })] },
     { chain: "polygon", protocols: [row("morpho-blue", { unknown: true, reason: "chain_not_scanned" })] },
-  ]);
-  check("unread position reads are listed once each, without failures and without Morpho's documented limit",
-    JSON.stringify(unread) === JSON.stringify([{ input: "defi", chain: "ethereum", source: "aave-v3" }, { input: "defi", chain: "ethereum", source: "compound-v3" },
-      { input: "defi", chain: "ethereum", source: "uniswap-v3-lp" }, { input: "defi", chain: "base", source: "morpho-blue" }]), unread);
+  ];
+  const named = [...failedInputs({ defiByChain: scan }), ...unreadInputs(scan)].map((x) => [x.input, x.chain, x.source.split(":")[0]].join("/")).sort();
+  check("unread position reads are named once each, and Morpho's documented limit is not one of them",
+    named.join() === "defi/base/aave-v3,defi/base/morpho-blue,defi/base/uniswap-v3-lp,defi/ethereum/aave-v3,defi/ethereum/compound-v3,defi/ethereum/uniswap-v3-lp", named);
+  check("a read the score already counts as failed is not listed again", !unreadInputs(scan).some((x) => x.chain === "base" && x.source !== "morpho-blue"), unreadInputs(scan));
   check("reads that answered, or no scan at all, name nothing", unreadInputs([{ chain: "ethereum", protocols: [row("aave-v3"), row("uniswap-v3-lp", { lpCount: 0 })] }, null, {}]).length === 0 && unreadInputs(undefined).length === 0);
 }
 
@@ -87,7 +88,6 @@ class TtlKV {
 }
 const W = "0x00000000000000000000000000000000000000c2";
 const down = new Set();
-let contractsAnswer = false;   // eth_call through the explorer; the default stub has no answer for it
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input) => {
   const u = String(input?.url || input);
@@ -97,7 +97,6 @@ globalThis.fetch = async (input) => {
   if (host === "api.etherscan.io") {
     const q = url.searchParams, a = q.get("action"), addr = (q.get("address") || "").toLowerCase();
     if (a === "txlist" && addr === W) return J({ status: "1", message: "OK", result: [{ to: "0x" + "1".repeat(40), timeStamp: String(Math.floor(clock / 1000) - 400 * 86400), isError: "0" }] });
-    if (q.get("module") === "proxy" && contractsAnswer) return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: "1000000000000000000" });
     if (q.get("module") === "account") return J({ status: "0", message: "No transactions found", result: [] });
     return J({ status: "0", message: "No records found", result: [] });
@@ -164,22 +163,34 @@ check("recovery: observed again, the same score as before the outage, persisted"
   (await rows()).length === 2, { s2: s2.score, s0: s0.score, rows: await rows() });
 check("recovery: score_change silent (no −50 back-fire)", !a2.fire, a2);
 
-// The runs above answer balances, history and logs but no contract read, so
-// nobody knows whether this wallet has loans or liquidity. The answer says so.
-const sources = (s) => [...new Set((s.inputs_unread || []).map((x) => x.input + ":" + x.source))].sort().join();
-check("no contract read answered: the lending protocols and the liquidity read are named in inputs_unread",
-  sources(s2) === "defi:aave-v3,defi:compound-v3,defi:spark,defi:uniswap-v3-lp", s2.inputs_unread);
-check("inputs_unread carries classes only", !/https?:|stub|No records/.test(JSON.stringify(s2.inputs_unread)), s2.inputs_unread);
-check("inputs_unread is served, not stored", !JSON.stringify((await env.HEALTH_DB.prepare("SELECT * FROM health_scores WHERE wallet = ?").bind(W).all()).results).includes("inputs_unread"));
-clock += 60e3;
-contractsAnswer = true;
-const s3 = await score();
-check("every contract read answers zero: nothing is named, and the score, status and pillars do not move",
-  !("inputs_unread" in s3) && !s3.inputs_failed && s3.score === s2.score && s3.status === s2.status && s3.coverage === s2.coverage &&
-  JSON.stringify(s3.pillars.loan_reliability) === JSON.stringify(s2.pillars.loan_reliability) && (await rows()).length === 3,
-  { unread: s3.inputs_unread, failed: s3.inputs_failed, score: [s2.score, s3.score], rows: await rows() });
-
 Date.now = realNow;
+
+// ---- position reads that got no answer --------------------------------------------------------
+// Balances, history and logs answer as above; only the contract reads change. Nobody knows then
+// whether this wallet has loans or liquidity, and the answer has to say so.
+let unanswered, s3;   // no contract read answered, and every one answered zero
+{
+  const others = globalThis.fetch;
+  let contracts = null;
+  globalThis.fetch = async (input) => /[?&]module=proxy(&|$)/.test(String(input?.url || input)) ? J(contracts) : others(input);
+  const named = (s) => [...new Set([].concat(s.inputs_failed || [], s.inputs_unread || []).map((x) => x.input + ":" + x.source.split(":")[0]))].sort().join();
+  const refused = "Max calls per sec rate limit reached (5/sec)";
+  for (const [how, answer] of [["not at all", { error: "down" }], ["with the explorer's rate limit message", { status: "0", message: "NOTOK", result: refused }]]) {
+    contracts = answer;
+    clock += 60e3;
+    const s = unanswered = await score();
+    check(`contract reads answer ${how}: the lending protocols and the liquidity read are named, by class only`,
+      named(s) === "defi:aave-v3,defi:compound-v3,defi:spark,defi:uniswap-v3-lp" && !/https?:|stub|rate limit/.test(JSON.stringify([s.inputs_failed, s.inputs_unread])), [s.inputs_failed, s.inputs_unread]);
+    check(`contract reads answer ${how}: both pillars stay neutral`, ["loan_reliability", "liquidity_provision"].every((k) => s.pillars[k].real === false && s.pillars[k].value === 50), s.pillars);
+  }
+  check("inputs_unread is served, not stored", !JSON.stringify((await env.HEALTH_DB.prepare("SELECT * FROM health_scores WHERE wallet = ?").bind(W).all()).results).includes("inputs_unread"));
+  contracts = { jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) };
+  clock += 60e3;
+  s3 = await score();
+  check("every contract read answers zero: nothing is named, and the score is the one from before",
+    named(s3) === "" && !("inputs_unread" in s3) && s3.status === "observed" && s3.score === s0.score && s3.coverage === s0.coverage, { failed: s3.inputs_failed, unread: s3.inputs_unread, score: [s0.score, s3.score] });
+  globalThis.fetch = others;
+}
 
 // ---- what the dashboard says about each pillar -----------------------------------------------
 // The page's own scripts, given one answer of the route. `said` is everything
@@ -205,7 +216,7 @@ async function page(answer) {
     headline: data.scored === false ? box.DefiCredential.unscoredHeadline(data) : null };
 }
 const NONE = "no activity found", UNREAD = "could not be read, estimated", READ = "observed";
-const lending = (source) => [{ input: "defi", chain: "arbitrum", source }];
+const failedRead = (source) => [{ input: "defi", chain: "arbitrum", source }];
 
 // Nothing failed: the wallet simply has no loans and no liquidity.
 const quiet = await page(s3);
@@ -217,11 +228,11 @@ check("no failed read: the reader is told the neutral 50 and what would move it"
 check("the engine's sentence follows the note without repeating the neutral score", /No Uniswap V3 LP positions found\.$/.test(quiet.liquidity.detail) && !/neutral score/.test(quiet.cards), quiet.cards);
 
 // The same wallet, one lending protocol did not answer.
-for (const source of ["aave-v3", "spark", "compound-v3", "compound-v3:price", "morpho-blue"]) {
-  const p = await page({ ...s3, status: "partial", inputs_failed: lending(source) });
+for (const source of ["aave-v3", "aave-v3:read", "spark", "compound-v3", "compound-v3:price", "compound-v3:collateral", "morpho-blue"]) {
+  const p = await page({ ...s3, status: "partial", inputs_failed: failedRead(source) });
   check(`failed ${source}: loan reliability could not be read, liquidity still has no activity`, p.states === [UNREAD, READ, NONE, READ, READ].join(" | "), p.states);
 }
-const lend = await page({ ...s3, status: "partial", inputs_failed: lending("aave-v3") });
+const lend = await page({ ...s3, status: "partial", inputs_failed: failedRead("aave-v3") });
 check("failed lending read: no reader says that no loans were found", !/No Aave|No activity found: loan|no activity found in loan/i.test(lend.legend + lend.cards + lend.data.notice) && lend.loan.detail === "", lend);
 check("failed lending read: the note, the notice, the legend and the advice agree",
   /Could not be read, so this is estimated at a neutral 50\./.test(lend.cards) && /Could not be read: loan reliability\. Estimated at a neutral 50/.test(lend.data.notice) &&
@@ -230,8 +241,8 @@ check("the state changes no number", lend.data.score === quiet.data.score && len
 
 // The other reads, each against its own pillar.
 const states = async (extra) => (await page({ ...s3, ...extra })).states;
-check("failed liquidity positions mark liquidity provision only", await states({ inputs_failed: lending("uniswap-v3-lp:positions") }) === [NONE, READ, UNREAD, READ, READ].join(" | "));
-check("a failed chain scan marks loans and liquidity", await states({ inputs_failed: lending("scan") }) === [UNREAD, READ, UNREAD, READ, READ].join(" | "));
+check("failed liquidity positions mark liquidity provision only", await states({ inputs_failed: failedRead("uniswap-v3-lp:positions") }) === [NONE, READ, UNREAD, READ, READ].join(" | "));
+check("a failed chain scan marks loans and liquidity", await states({ inputs_failed: failedRead("scan") }) === [UNREAD, READ, UNREAD, READ, READ].join(" | "));
 check("a read this page does not know leaves no pillar without activity", !(await states({ inputs_failed: [{ input: "something_new", chain: null, source: "x" }] })).includes(NONE));
 const poor = { ...s3.pillars, portfolio_health: { real: false, value: 50, weight: 0.25, rationale: "No portfolio value detected — neutral score." } };
 check("an empty portfolio has no activity; one whose balances or prices failed could not be read",
@@ -239,9 +250,11 @@ check("an empty portfolio has no activity; one whose balances or prices failed c
   (await page({ ...s3, pillars: poor, inputs_failed: [{ input: "portfolio", chain: "base", source: "tokens" }] })).portfolio.state === UNREAD &&
   (await page({ ...s3, pillars: poor, inputs_failed: [{ input: "pricing", chain: null, source: "all_unpriced" }] })).portfolio.state === UNREAD);
 
-// The answer above in which no contract read got through: observed, but named.
-const silent = await page(s2);
-check("inputs_unread alone is enough to say that loans and liquidity could not be read", silent.states === [UNREAD, READ, UNREAD, READ, READ].join(" | "), silent.states);
+const silent = await page(unanswered);
+check("no contract read answered: loans and liquidity could not be read", silent.states === [UNREAD, READ, UNREAD, READ, READ].join(" | "), silent.states);
+check("inputs_unread alone is enough to say so, for the pillar it names",
+  await states({ inputs_unread: [{ input: "defi", chain: "ethereum", source: "aave-v3" }] }) === [UNREAD, READ, NONE, READ, READ].join(" | ") &&
+  await states({ inputs_unread: [{ input: "defi", chain: "ethereum", source: "uniswap-v3-lp" }] }) === [NONE, READ, UNREAD, READ, READ].join(" | "));
 
 // Governance and account age: a neutral value only ever means a failed read.
 const govDown = { ...s3.pillars, governance: { real: false, value: 50, weight: 0.10, error: "http_503", rationale: "Snapshot API unavailable — neutral score." } };
@@ -256,7 +269,7 @@ check("governance and account age are unread even when no entry names them",
 const unscored = { ...s3, scored: false, score: null, coverage: undefined, pillars: { ...poor, account_age: { real: true, value: 20, weight: 0.15, rationale: "No transaction history found." } } };
 const nothing = await page({ ...unscored, reason: "no_onchain_history", explanation: "x" });
 check("unscored, everything answered: no on-chain activity was found", /no on-chain activity was found for this wallet/.test(nothing.headline) && /5 of 5 pillars read · no activity to measure yet/.test(nothing.legend), nothing);
-const partly = await page({ ...unscored, reason: "no_onchain_history", explanation: "x", inputs_failed: lending("aave-v3") });
+const partly = await page({ ...unscored, reason: "no_onchain_history", explanation: "x", inputs_failed: failedRead("aave-v3") });
 check("unscored with a failed read: the headline is limited to the sources that answered", /found in the sources that answered/.test(partly.headline) && /4 of 5 pillars read · loan reliability could not be read/.test(partly.legend) && !/to measure/.test(partly.legend), partly);
 const silentReason = await page({ ...unscored, explanation: "x" });
 check("unscored without a reason: no cause is claimed", silentReason.headline === "No score yet for this wallet. This is not a zero.", silentReason.headline);
