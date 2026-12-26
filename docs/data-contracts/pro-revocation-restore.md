@@ -5,7 +5,7 @@ Status: **not enabled in production**. The Pro tables are in
 
 Code: `worker/lib/pro/distribution.js`, `worker/lib/pro/books.js` and
 `worker/lib/pro/issuance.js`.
-Tests: `test/pro-revocation-restore.mjs` (63 checks) plus the existing
+Tests: `test/pro-revocation-restore.mjs` (69 checks) plus the existing
 `pro-review`, `pro-acceptance`, `pro-product` and `pro-reports` suites.
 
 Scope: issued report copies, recipient links (grants), mandates and consent
@@ -55,7 +55,7 @@ re-consent, only links created after it work.
 The log holds opaque ids and times, and the detail of a correction or
 withdrawal: `{ correction_id, replacement_id, reason }`. It holds no token,
 recipient, client alias, wallet or e-mail. The reason is the owner's own
-text, so it must not name a person.
+text, so it must not name a person; the form that asks for it says so.
 
 ## 3. Replay
 
@@ -90,7 +90,7 @@ recipient traffic resumes.
      unreadable detail still closes the copy.
 4. `restoreReport(...)` produces the offline record: affected objects per
    class, reads checked and denied, unauthorized open reads, copies served
-   before revocation, corrected and withdrawn copies with their recipients
+   before revocation, corrected and withdrawn copies with their links
    and pending notices, and elapsed time.
 5. **The restore fence may be lifted only when `resume_allowed` is true**:
    the log is verified and there are zero unauthorized open reads.
@@ -114,11 +114,22 @@ backup comes back with its id, reason, time and pending notices:
 - Links made after the backup are not in the restored database. They do not open and get no notice, so the counts are lower bounds.
 - If the replacement was issued after the backup, the copy is marked superseded with the reason and notices, and no replacement is named.
 - Withdrawal entries written before they carried a detail still close the copy. Their reason and notices cannot be rebuilt. They do not block `resume_allowed`; the report counts them as `without_record`.
+- A copy that is not in the restored database (erased with its account, or issued after the backup) is counted as `not_in_database`. Its links, notices and downloads are unknown, so a zero there does not mean that nobody had it.
+- A replacement is written back only when it is a copy of the same book.
 
-`restoreReport` returns `corrected` and `withdrawn`, each with `copies`,
-`recipients` (who had a link when the copy was marked), `pending_notices`
-(on links that are not revoked), `downloaded_links` and `without_record`,
-and `notices_restored`. Nothing in the report says that a downloaded copy
+`restoreReport` returns `notices_restored`, and `corrected` and `withdrawn`,
+each with:
+
+| Field | Counts |
+|---|---|
+| `copies` | copies the log marks, whether or not they are in this database |
+| `links` | links not revoked before the copy was marked. One person with two links counts twice: each link is made for a new recipient id, so people cannot be counted |
+| `pending_notices` | notices still to show, on links that are not revoked |
+| `downloaded_links` | links through which the file was downloaded, links revoked before the copy was marked included, because those files are still with their readers |
+| `without_record` | copies in this database whose entry gave no readable record |
+| `not_in_database` | copies that are not in this database |
+
+Nothing in the report says that a downloaded copy
 was deleted: such copies stay with their recipients.
 
 The attestation is what catches a lost entry. If the consent withdrawal is

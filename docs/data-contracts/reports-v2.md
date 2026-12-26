@@ -91,11 +91,15 @@ The owner of the book names the copy that replaces another, so its readers may k
 `artifact_id`, `format`, `sha256` (the file's fingerprint), `issued_at` and `status`, and nothing else:
 
 - It never holds the file, a link, the report revision, a reason, a later replacement, or anything about other readers. Opening the replacement needs a link of its own.
-- `status` is `issued`, `superseded` or `withdrawn`, read at each request. It does not promise that a link to that copy would open.
+- `status` is read at each request:
+  - `issued`: the copy is current, and its own plan, approval and reviewer checks pass now.
+  - `superseded` or `withdrawn`: the copy itself was replaced or withdrawn.
+  - `unavailable`: the copy was not replaced or withdrawn, but no link to it could open now, for example because its approval was withdrawn. The reason is not given.
+  - `unconfirmed`: those checks could not be made just now.
 - It is `null` when the named copy is not of the same book, is not in the database, or has a damaged record. `replaced_by` and the `replacement_id` of a correction are then `null` too.
 - A reader whose link is refused, or whose own copy was withdrawn, gets the same empty `404` as before.
 
-The page says that a newer copy exists only while `replacement.status` is `issued`. For a replacement that was itself replaced, was withdrawn or is not available, it says so and sends the reader to the sender.
+The page tells the reader to ask for a link to the other copy only while `replacement.status` is `issued`. In every other state it says what is known and sends the reader to the sender. It never calls a copy newer or earlier, because the owner may choose a replacement that was issued before the copy it replaces.
 
 Tests: `test/client-work.mjs` and `test/client-reports.cjs` (Chromium against the real router).
 
@@ -125,10 +129,10 @@ Personal reports (#774–#778) need **none** of these tables.
 
 **Account deletion** removes the member's own books and everything in them, the archived files first. If a file cannot be removed, nothing is deleted and the member can retry. In another owner's book, only the member's access and consents are removed.
 
-Two things stay, both as opaque ids. How long to keep them is an **owner decision**:
+Two things stay. They hold opaque ids and, in the second, the owner's reasons. How long to keep them is an **owner decision**:
 
 1. The approval record in another owner's book still names the id of a reviewer who deleted their account. Recommended: keep it, because the owner relies on that record.
-2. The revocation log stays whole, because a restore needs it to keep access closed (#751). The reason of a correction or withdrawal is part of its entry, so a reason must not name a person.
+2. The revocation log stays whole, because a restore needs it to keep access closed (#751). The reason of a correction or withdrawal is part of its entry, so a reason must not name a person. The form says so.
 
 If a queued job stores a file while its account is being deleted, the consumer finds the job gone and removes the file.
 

@@ -188,22 +188,26 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
  * The copy named as the replacement, or null: only one of the same book whose record is intact.
  * The reader learns which file it is, when it was issued and its state. Never the file, its report
  * revision, a reason, a later replacement or who may read it: that needs a link of its own.
+ * A current copy that no link could open now is "unavailable", or "unconfirmed" when that could not
+ * be worked out: the reader is never sent to ask for a link that cannot be made.
  */
-async function replacementOf(db, g, keyring) {
+async function replacementOf(db, g, now, keyring) {
   if (!g.replaced_by) return null;
   const r = await db.prepare(`SELECT i.*, j.review_id FROM pro_issued i LEFT JOIN pro_issue_jobs j ON j.job_id = i.job_id WHERE i.artifact_id = ? AND i.book_id = ?`).bind(g.replaced_by, g.book_id).first();
   if (!r || recordRefusal(r, keyring)) return null;
-  return { artifact_id: r.artifact_id, format: r.format, sha256: r.sha256, issued_at: r.issued_at, status: r.status };
+  const why = r.status === "issued" ? await readRefusal(db, { ...r, book_owner: g.book_owner }, now) : null;
+  const status = !why ? r.status : UNKNOWN_REASONS.includes(why) ? "unconfirmed" : "unavailable";
+  return { artifact_id: r.artifact_id, format: r.format, sha256: r.sha256, issued_at: r.issued_at, status };
 }
 
 /** The authorized reader's view: original timestamp, superseded status and the replacement. */
 export async function history(db, { token, now, keyring = {} }) {
-  const c = await checkGrant(db, token, timeOf(now), keyring);
+  const at = timeOf(now), c = await checkGrant(db, token, at, keyring);
   if (c.unknown) return unavailable(c.unknown);
   if (!c.row) return DENIED;
   const g = c.row;
   const corr = (await db.prepare(`SELECT kind, reason, replacement_id, at FROM pro_corrections WHERE artifact_id = ? ORDER BY at`).bind(g.artifact_id).all()).results;
-  const replacement = await replacementOf(db, g, keyring), known = (id) => (id && id === replacement?.artifact_id ? id : null);
+  const replacement = await replacementOf(db, g, at, keyring), known = (id) => (id && id === replacement?.artifact_id ? id : null);
   const notices = (await db.prepare(`SELECT n.notice_id, n.state FROM pro_notices n WHERE n.grant_id = ?`).bind(g.grant_id).all()).results;
   // A corrected copy names every version it superseded (the other direction of replaced_by).
   const supersedes = (await db.prepare(
@@ -262,7 +266,7 @@ function detailOf(r) {
 
 /** The links a copy had at that time. A link made later was made for a copy already marked. */
 async function linksAt(db, artifact_id, at) {
-  const rows = (await db.prepare(`SELECT grant_id, recipient_ref, revoked_at, created_at FROM pro_access_grants WHERE artifact_id = ?`).bind(artifact_id).all()).results;
+  const rows = (await db.prepare(`SELECT grant_id, revoked_at, created_at FROM pro_access_grants WHERE artifact_id = ?`).bind(artifact_id).all()).results;
   return rows.filter((g) => !(Date.parse(g.created_at) > Date.parse(at)));
 }
 
@@ -339,30 +343,35 @@ export async function reconcileAfterRestore(db, revocations, { attested } = {}) 
   return { ok: reasons.length === 0, applied, by_kind, notices_restored, rejected, reasons };
 }
 
-/** Who is affected by the logged corrections or withdrawals, as counts. */
+/**
+ * What the logged corrections or withdrawals affect, as counts. `links` were open when the copy was
+ * marked; one revoked at that same time counts, so none is missed. `downloaded_links` also has links
+ * revoked earlier, because their files are still with the reader.
+ */
 async function affectedBy(db, entries, logged, kind) {
-  const out = { copies: 0, recipients: 0, pending_notices: 0, downloaded_links: 0, without_record: 0 };
-  const people = new Set();
+  const out = { copies: 0, links: 0, pending_notices: 0, downloaded_links: 0, without_record: 0, not_in_database: 0 };
   const at = new Map(entries.filter((r) => r?.kind === logged && typeof r.ref_id === "string").map((r) => [r.ref_id, r.at]));
   for (const [id, when] of at) {
     out.copies++;
+    // Erased with its account, or issued after the backup: its links and notices are unknown, not none.
+    if (!await db.prepare(`SELECT 1 FROM pro_issued WHERE artifact_id = ?`).bind(id).first()) { out.not_in_database++; continue; }
     if (!await db.prepare(`SELECT 1 FROM pro_corrections WHERE artifact_id = ? AND kind = ?`).bind(id, kind).first()) out.without_record++;
     for (const g of await linksAt(db, id, when)) {
-      people.add(g.recipient_ref);
+      if (!(Date.parse(g.revoked_at) < Date.parse(when))) out.links++;
       if (await db.prepare(`SELECT 1 FROM pro_access_receipts WHERE grant_id = ? AND outcome = 'served'`).bind(g.grant_id).first()) out.downloaded_links++;
     }
     out.pending_notices += Number((await db.prepare(
       `SELECT COUNT(*) AS n FROM pro_notices n JOIN pro_corrections c ON c.correction_id = n.correction_id JOIN pro_access_grants g ON g.grant_id = n.grant_id
         WHERE c.artifact_id = ? AND c.kind = ? AND n.state = 'pending' AND g.revoked_at IS NULL`).bind(id, kind).first()).n);
   }
-  return { ...out, recipients: people.size };
+  return out;
 }
 
 /**
  * Offline reconciliation record for a restore rehearsal (#751 criterion 5):
  * affected objects per class, reads that are still denied, reads that would
  * still succeed although a closing revocation covers them, copies already
- * served before revocation (beyond service control), the recipients of
+ * served before revocation (beyond service control), the links of
  * corrected and withdrawn copies with the notices still pending, and elapsed time.
  * `resume_allowed` requires a verified log and zero unauthorized open reads.
  * Counts and opaque ids only: no token, recipient, client or wallet value.

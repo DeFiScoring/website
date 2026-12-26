@@ -41,11 +41,13 @@ async function load() {
 
 // What a reader of a replaced copy is told, by the state of the copy that replaced it.
 const NEXT = {
-  issued: "A newer copy exists. Ask the sender for a link to it.",
+  issued: "Another copy replaced it. Ask the sender for a link to it.",
   superseded: "The copy that replaced it has been replaced too. Ask the sender for the current one.",
   withdrawn: "The copy that replaced it was withdrawn. Do not rely on either; ask the sender.",
+  unavailable: "The copy that replaced it is not available now. Ask the sender.",
+  unconfirmed: "The copy that replaced it could not be checked just now. Try again later, or ask the sender.",
 };
-const STATE = { ...COPY_LABELS, superseded: "Replaced" };
+const STATE = { ...COPY_LABELS, superseded: "Replaced", unavailable: "Not available now", unconfirmed: "Not checked" };
 
 function render() {
   const current = copy.status === "issued", next = copy.replacement;
@@ -69,9 +71,9 @@ function render() {
   $("#sr-file").addEventListener("change", check);
   $("#sr-copy").addEventListener("click", () => copyText(copy.sha256, "File digest copied."));
   const events = [...copy.corrections.map((c) => ({ at: c.at, text: c.kind === "withdrawal" ? "Withdrawn" : "Replaced", reason: c.reason })),
-    ...copy.supersedes.map((c) => ({ at: c.at, text: "Replaced an earlier copy", digest: c.revision_digest, reason: c.reason, issued: c.issued_at })), { at: copy.issued_at, text: "Issued" }].sort((a, b) => (a.at < b.at ? 1 : -1));
+    ...copy.supersedes.map((c) => ({ at: c.at, text: "Replaced another copy", digest: c.revision_digest, reason: c.reason, issued: c.issued_at })), { at: copy.issued_at, text: "Issued" }].sort((a, b) => (a.at < b.at ? 1 : -1));
   draw($("#sr-history"), `<h2 class="pr-h" id="sr-history-h">History</h2><ul class="pr-list">${events.map((e) => `<li><strong>${esc(e.text)}</strong> · ${when(e.at)}
-    ${e.digest ? `<br><span class="pr-muted">Earlier copy ${shortDigest(e.digest)}, issued ${when(e.issued)}</span>` : ""}${e.reason ? `<br>Reason: ${esc(e.reason)}` : ""}</li>`).join("")}</ul>
+    ${e.digest ? `<br><span class="pr-muted">Replaced copy ${shortDigest(e.digest)}, issued ${when(e.issued)}</span>` : ""}${e.reason ? `<br>Reason: ${esc(e.reason)}` : ""}</li>`).join("")}</ul>
     ${copy.limitation ? `<p class="pr-warn">${esc(copy.limitation)}</p>` : ""}<p class="pr-muted">${esc(copy.manifest.attestation)}</p>`);
   say(current ? "This is the current version of the report." : "This version of the report was replaced.");
 }

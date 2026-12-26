@@ -8,7 +8,7 @@ SITE_OUT=_site node scripts/build-site.mjs
 SHOTS=<dir> node test/client-reports.cjs
 ```
 
-`test/client-reports.cjs` drives the three pages in Chromium against the real router and migrations: 114/114.
+`test/client-reports.cjs` drives the three pages in Chromium against the real router and migrations: 124/124.
 
 | Page | Phone | Desktop |
 |---|---|---|
@@ -28,8 +28,8 @@ SHOTS=<dir> node test/client-reports.cjs
 | Reflow | No sideways scrolling at 320, 390 and 1440 px, or at 1440 px with 200% text |
 | Keyboard, `/dashboard/report-periods/` | Tab, arrows and Enter only: compare, the reminder (set, pause, resume, remove, skip), the permission, and a schedule (add, pause, resume, skip, cancel). Each step checks where focus is, that it is visible, and what is announced |
 | Recovery | No connection, then "Try again" |
-| Recovery, `/trust/shared-report/` | At 320, 390 and 1440 px, by keyboard. No connection: "Try again" fails and says so, then opens the report, which is announced and has focus. Download is the next stop and keeps focus after a download and after a failed one. A damaged file is not handed over. A stopped link closes the open page |
-| Corrected copy | The reader sees the fingerprint, date and state of the copy that replaced theirs. When that copy was replaced or withdrawn, the page says so and does not say that a newer copy exists |
+| Recovery, `/trust/shared-report/` | At 320, 390 and 1440 px, by keyboard. No connection: "Try again" fails and says so, then opens the report, which is announced and has focus. Download is the next stop and keeps focus after a download and after a failed one. A damaged file is not handed over, and focus stays on Download. A stopped link closes the open page, and focus moves to the message |
+| Corrected copy | The reader sees the fingerprint, date and state of the copy that replaced theirs. When that copy was replaced or withdrawn, or no link to it can open, the page says so and does not offer it. No copy is called newer or earlier |
 | Restore from a backup | `test/pro-revocation-restore.mjs`: corrections, withdrawals and their pending notices come back once; a notice already shown stays shown |
 | Recovery, `/dashboard/report-periods/` | One request fails: the reason is announced, the choices stay, focus is back on the same button, and the retry adds one schedule. No connection at all: "Try again" brings the section back with the same choices. A failed pause changes nothing. The schedule is stored but its answer is lost: one more Enter adds nothing, and the page says the schedule is already there |
 | Recovery, opening a prepared draft | The server answers late, at 390 and 1440 px: an open report, its text, unsaved work and focus stay, and the draft waits behind a button |
