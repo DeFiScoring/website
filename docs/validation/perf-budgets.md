@@ -186,9 +186,9 @@ Measured against `main` @ `aa109725e`, both builds in one container, three runs 
 
 | Route | Requests | Style | Script | Total | CLS |
 |---|---|---|---|---|---|
-| research-index | 25 → 26 | 82.0 → 83.0 | 166.1 → 174.3 | 324.6 → 334.1 / 274.8 → 284.3 | 0.089 → 0.000 |
-| asset-detail | 27 → 27 | 82.0 → 82.8 | 185.5 → 176.4 | 331.5 → 323.3 / 292.6 → 284.3 | 0.111 → 0.000 |
-| comparison | 26 → 26 | 82.0 → 77.4 | 154.9 → 159.7 | 312.4 → 312.6 / 261.7 → 261.9 | 0.060 → 0.060 |
+| research-index | 25 → 26 | 82.0 → 83.5 | 166.1 → 174.9 | 324.6 → 335.1 / 274.8 → 285.3 | 0.089 → 0.000 |
+| asset-detail | 27 → 27 | 82.0 → 82.8 | 185.5 → 176.5 | 331.5 → 323.4 / 292.6 → 284.5 | 0.111 → 0.000 |
+| comparison | 26 → 26 | 82.0 → 77.4 | 154.9 → 159.9 | 312.4 → 312.7 / 261.7 → 262.0 | 0.060 → 0.060 |
 | watchlist | 16 → 16 | 82.0 → 77.4 | 78.0 → 79.9 | 184.4 → 181.8 / 184.4 → 181.8 | 0.000 → 0.000 |
 
 The comparison page itself did not change. Its layout shift was counted over 16 further runs at 390px: with either build, 3 reach 0.060 and the others 0.022.
