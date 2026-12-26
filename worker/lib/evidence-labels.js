@@ -23,3 +23,24 @@ export function evidenceTypeOf(kind, source) {
 }
 
 export const LABELLED_SOURCES = Object.freeze(Object.fromEntries(Object.entries(LABELS).map(([k, m]) => [k, Object.freeze(Object.keys(m))])));
+
+// The protocol score (GET /api/score/{slug}). The score itself is a
+// computation; each input is typed by what was read, because one source name
+// covers several. An explorer's source-verification record is in no type of the
+// taxonomy, so contract_source has no entry and is served as null.
+const SCORE_INPUTS = Object.freeze({
+  tvl_usd: "protocol_aggregate", tvl_change_7d_pct: "protocol_aggregate", audit_count: "protocol_aggregate", mcap_usd: "protocol_aggregate",
+  contract_age_days: "chain_index", // the explorer's record of the creation transaction
+});
+
+/** The protocol score body as served: a copy with the types added. Stored entries stay as they are. */
+export function withScoreEvidenceTypes(body) {
+  // An answer without a source (the feed could not be read) has nothing to type.
+  if (!body || typeof body !== "object" || typeof body.source !== "string") return body;
+  const out = { ...body, evidence_type: typeof body.score === "number" ? "derived" : null };
+  if (body.inputs && typeof body.inputs === "object") {
+    out.inputs = Object.fromEntries(Object.entries(body.inputs).map(([k, v]) =>
+      [k, v && typeof v === "object" ? { ...v, evidence_type: Object.hasOwn(SCORE_INPUTS, k) ? SCORE_INPUTS[k] : null } : v]));
+  }
+  return out;
+}
