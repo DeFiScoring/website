@@ -161,6 +161,12 @@
   var subject = { type: SUBJECT[q.get("subject_type")] ? q.get("subject_type") : "", id: q.get("subject_id") || "" };
   var up = parentCrumb(subject.type, subject.id), upLink = doc.querySelector('[data-crumb="parent"]');
   if (up && upLink) { upLink.textContent = up.text; upLink.href = up.href; }
+  // The asset's name is public, so the way back carries it in every state of the page.
+  var named = up && subject.type === "asset" && SRC ? SRC.asset(subject.id).then(function (a) {
+    if (!a || !a.ok) return null;
+    if (upLink) upLink.textContent = a.asset.name;
+    return a;
+  }, function () { return null; }) : null;
   var ctx = { metrics: [], rules: [], channels: [], quota: null, subjectName: subject.id, subjectRating: null };
   // The two choices that outlive a form without a metric, which does not show them.
   var picked = { channels: [], notify_coverage_loss: true };
@@ -168,6 +174,21 @@
   var asked = false, saving = false;
 
   function say(m) { S.announce(view, m); }
+
+  // A refusal that concerns the account: signed out, the plan, its number of
+  // rules, too many requests. The shared sign-in text says that a free account
+  // is enough. The Free plan has no alert rules, so this page has its own.
+  var FEATURE = "Creating a threshold alert";
+  function refused(r) {
+    var box = doc.createElement("div"), full = r.body.error === "quota_reached" ? A.quotaRefusal(r.body.quota, "alerts.rules", FEATURE) : "";
+    box.innerHTML = full || A.html(r, { feature: FEATURE });
+    if (box.querySelector('[data-access-reason="sign_in_required"]')) {
+      box.querySelector(".defi-access__text").textContent = "Threshold alerts need an account on a paid plan.";
+      box.querySelector(".defi-access__action a").textContent = "Sign in";
+      box.querySelector(".defi-access__action").insertAdjacentHTML("beforeend", ' · <a href="/pricing/">Compare plans</a>');
+    }
+    return box.innerHTML;
+  }
 
   function ruleList() {
     var h = '<section aria-labelledby="tr-list-h" data-section="rules"><h2 id="tr-list-h">Your threshold rules</h2>';
@@ -197,7 +218,7 @@
     var m = ctx.metrics.find(function (x) { return x.key === values.metric; }) || null;
     var verified = ctx.channels.filter(function (c) { return c.verified; });
     var h = '<section aria-labelledby="tr-form-h" data-section="form"><h2 id="tr-form-h">New rule on ' + esc(SUBJECT[subject.type]) + ": " + esc(ctx.subjectName) + "</h2>";
-    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No verified channel.</strong> To be told when this rule fires, verify an email or Telegram channel in <a href="/dashboard/alerts.html">alert settings</a> before you save it. A channel you verify later is not added to the rule.</div>';
+    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No verified channel.</strong> To be told when this rule fires, verify an email or Telegram channel in <a href="/dashboard/alerts/">alert settings</a> before you save it. A channel you verify later is not added to the rule.</div>';
     if (ctx.subjectRating && ctx.subjectRating.value == null) h += '<div class="rs-historical" data-banner="withheld"><strong>This asset is not scored in the latest snapshot.</strong> A rule can be saved; it shows “No data” until a rating is published.</div>';
     var errCount = Object.keys(errors).length;
     h += '<div id="tr-errsum" role="alert"' + (errCount ? "" : " hidden") + ">" + (errCount ? "<p><strong>" + errCount + " field" + (errCount === 1 ? " needs" : "s need") + " attention:</strong></p><ul>" +
@@ -277,8 +298,8 @@
     body.removeAttribute("aria-busy");
     if (rr.status === 401 || rr.status === 402 || mr.status === 401 || mr.status === 402) {
       var r = rr.status === 401 || mr.status === 401 ? (rr.status === 401 ? rr : mr) : (rr.status === 402 ? rr : mr);
-      body.innerHTML = A.html(r, { feature: "Threshold alerts" }) + '<p>The asset pages and their ratings stay open without an account. <a href="/research/">Asset index</a></p>';
-      say(A.reason(r) === "sign_in_required" ? "Sign in to create threshold alerts." : "Threshold alerts are not on your plan.");
+      body.innerHTML = refused(r) + '<p>The asset pages and their ratings stay open without an account. <a href="/research/">Asset index</a></p>';
+      say({ sign_in_required: "Sign in to create threshold alerts.", tier_required: "Threshold alerts are not on your plan." }[A.reason(r)] || "Threshold alerts are not available right now.");
       return;
     }
     if (!rr.ok || !mr.ok) {
@@ -291,22 +312,17 @@
     ctx.channels = rr.body.channels || [];
     ctx.quota = rr.body.quota || null;
     ctx.metrics = (mr.body.metrics || []).filter(function (x) { return x.live !== false; });
-    if (subject.type === "asset" && SRC) {
-      var a = await SRC.asset(subject.id);
-      if (a && a.ok) {
-        ctx.subjectName = a.asset.name; ctx.subjectRating = a.snapshot ? a.snapshot.rating : null;
-        if (up && upLink) upLink.textContent = a.asset.name;
-      }
-    }
+    var a = await named;
+    if (a) { ctx.subjectName = a.asset.name; ctx.subjectRating = a.snapshot ? a.snapshot.rating : null; }
     banners.innerHTML = "";
     if (!ctx.metrics.length) {
       body.innerHTML = S.block("empty", { title: "Metrics", detail: "No metric for a " + SUBJECT[subject.type].toLowerCase() + " has a live source yet, so no rule can be created on it." }) + ruleList();
       say("No metric available for this subject.");
       return;
     }
-    var refusal = A.quotaRefusal(ctx.quota, "alerts.rules", "Threshold alerts");
-    if (refusal) {
-      body.innerHTML = refusal + ruleList();
+    var full = A.quotaRefusal(ctx.quota, "alerts.rules", FEATURE);
+    if (full) {
+      body.innerHTML = full + (ctx.rules.length ? ruleList() : "");
       say(A.quota(ctx.quota).state === "exhausted" ? "Rule limit reached." : "Threshold alerts are not included on your plan.");
       return;
     }
@@ -360,6 +376,13 @@
       if (added) r = { ok: true, body: { rule: added } };
       unsure = !list.ok;
     }
+    if (r.body.error === "quota_reached") {
+      // The places went to rules that the list on this page does not show yet.
+      var full = await api("GET", "/rules");
+      if (full.ok) ctx.rules = full.body.rules || [];
+      ctx.quota = (full.ok && full.body.quota) || r.body.quota || ctx.quota;
+      view.querySelector('[data-section="rules"]').outerHTML = ruleList();
+    }
     saving = false;
     if (r.ok) {
       await load();
@@ -378,7 +401,7 @@
     if (r.status === 400 && r.body.error === "unsupported_metric") msg.innerHTML = '<p class="tr-err" role="alert">That metric is no longer offered for this subject. Choose another.</p>';
     else if (r.status === 403) msg.innerHTML = '<p class="tr-err" role="alert">You cannot create a rule on this subject.</p>';
     else if (r.status === 409) msg.innerHTML = '<p class="tr-err" role="alert">You already have the same rule on this subject.</p>';
-    else if (r.status === 401 || r.status === 402 || r.status === 429) msg.innerHTML = A.html(r, { feature: "Threshold alerts" });
+    else if (r.status === 401 || r.status === 402 || r.status === 429) msg.innerHTML = '<p class="tr-err" role="alert">The rule was not saved. Your entries are kept while this page stays open.</p>' + refused(r);
     else if (r.status === 422) msg.innerHTML = '<p class="tr-err" role="alert">The rule was not saved: the service did not accept one of your entries. Check the levels, the number of checks and the channels.</p>';
     else msg.innerHTML = '<p class="tr-err" role="alert">The rule was not saved. Your entries are kept; try again.</p>';
     say("Rule not saved.");
@@ -393,9 +416,16 @@
       var v = readForm(), m = ctx.metrics.find(function (x) { return x.key === v.metric; }), res = validate(v, m), box = doc.getElementById("tr-dry");
       if (!res.ok) { draw(v, res.errors, "tr-errsum"); return; }
       box.innerHTML = '<p class="rs-sub">Replaying…</p>';
-      var r = await api("POST", "/rules/dry-run", payload(v));
-      if (!r.ok || r.body.available === false) {
-        box.innerHTML = S.block("insufficient", { title: "Replay", detail: (r.body && r.body.reason === "insufficient_history") || r.ok ? "Not enough published history for this subject to replay the rule." : "The replay could not run just now.", rely: "You can still save the rule." });
+      var r = await api("POST", "/rules/dry-run", payload(v)), said = "Replay finished.";
+      if (r.status === 401 || r.status === 402 || r.status === 429) {
+        box.innerHTML = refused(r);
+        said = "The replay did not run.";
+      } else if (!r.ok) {
+        box.innerHTML = S.block("unavailable", { title: "Replay", detail: "The replay could not run just now.", rely: "You can still save the rule." });
+        said = "The replay did not run.";
+      } else if (r.body.available === false) {
+        box.innerHTML = S.block("empty", { title: "Replay", detail: "Not enough published history for this subject to replay the rule.", rely: "You can still save the rule." });
+        said = "Not enough published history to replay the rule.";
       } else {
         var b = r.body;
         box.innerHTML = '<section data-replay aria-labelledby="tr-replay-h"><h3 id="tr-replay-h">Replay of past data, not a prediction</h3><p>Over ' + esc(b.from.slice(0, 10)) + " to " + esc(b.to.slice(0, 10)) + " (" + esc(b.snapshots) +
@@ -403,14 +433,35 @@
           (b.events && b.events.length ? "<ul>" + b.events.map(function (x) { return "<li>" + esc(x.at.slice(0, 10)) + ": " + esc(x.type.replace("_", " ")) + " at " + esc(fmt(x.value, m)) + "</li>"; }).join("") + "</ul>" : "") +
           '<p class="rs-sub">Past values do not tell you what will happen next.</p></section>';
       }
-      say("Replay finished.");
+      say(said);
     } else if (t.hasAttribute("data-pause") || t.hasAttribute("data-delete-rule")) {
-      var id = t.getAttribute("data-pause") || t.getAttribute("data-delete-rule"), li = t.closest("li");
-      var del = t.hasAttribute("data-delete-rule");
+      var del = t.hasAttribute("data-delete-rule"), id = t.getAttribute(del ? "data-delete-rule" : "data-pause"), li = t.closest("li"), path = "/rules/" + encodeURIComponent(id);
+      var to = t.getAttribute("data-paused") === "1" ? "active" : "paused", word = del ? "deleted" : to === "paused" ? "paused" : "resumed";
       if (del && t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the rule."); return; }
-      var rr = del ? await api("DELETE", "/rules/" + encodeURIComponent(id)) : await api("PUT", "/rules/" + encodeURIComponent(id), { status: t.getAttribute("data-paused") === "1" ? "active" : "paused" });
-      if (rr.ok) { var keep = readForm(); await load(); if (keep.metric) draw(keep, {}); var b = view.querySelector('[data-rule-id="' + id + '"] [data-pause]') || doc.getElementById("tr-list-h"); if (b) { b.tabIndex = b.tabIndex || -1; b.focus(); } say(del ? "Rule deleted." : "Rule updated."); }
-      else { li.querySelector("[data-rule-msg]").innerHTML = '<p class="tr-err" role="alert">Not saved. Try again.</p>'; say("Rule not updated."); }
+      var rr = del ? await api("DELETE", path) : await api("PUT", path, { status: to });
+      var done = rr.ok, unsure = false, gone = false, silent = rr.status === 0 || rr.status >= 500;
+      if (silent || rr.status === 404) {
+        // No answer is not a no, and the rule may be gone already: the list tells.
+        var now = await api("GET", "/rules"), left = (now.body.rules || []).filter(function (x) { return x.id === id; })[0];
+        unsure = !now.ok;
+        gone = now.ok && !left;
+        done = gone ? del : now.ok && !del && left.status === to;
+      }
+      if (done) {
+        var keep = readForm();
+        await load();
+        if (keep.metric) draw(keep, {});
+        var b = view.querySelector('[data-rule-id="' + id + '"] [data-pause]') || doc.getElementById("tr-list-h");
+        if (b) { b.tabIndex = b.tabIndex || -1; b.focus(); }
+        say("Rule " + word + ".");
+        return;
+      }
+      var account = rr.status === 401 || rr.status === 402 || rr.status === 429;
+      li.querySelector("[data-rule-msg]").innerHTML = '<p class="tr-err" role="alert">' + (unsure ? "The service did not answer, so we cannot tell whether the rule was " + word + ". Load this page again to see your rules."
+        : gone ? "This rule no longer exists. Load this page again to see your rules."
+        : silent ? "The rule was not " + word + ". Try again."
+        : "The rule was not " + word + (account ? "." : ": the service did not accept the change." + (word === "paused" ? " You can delete it instead." : ""))) + "</p>" + (account ? refused(rr) : "");
+      say(unsure ? "We cannot tell whether the rule was " + word + "." : "Rule not " + word + ".");
     }
   });
 

@@ -9,6 +9,9 @@
 // replay unavailable, save, save failed (entries kept), save with a lost
 // answer, duplicate, pause, delete in two presses, and delivery: every verified
 // channel starts chosen, and a rule that reaches nobody takes a second press.
+// Also a plan without alert rules, a list that filled up or a session that
+// ended before saving, and a pause or delete that was refused, came too late or
+// got no answer.
 // The metric options must equal the catalogue.
 //
 // Not part of `npm test` (needs a built site and a browser). CI runs it in the
@@ -16,6 +19,7 @@
 "use strict";
 
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
 const { build } = require("./fixtures/threshold-rules/build.cjs");
@@ -25,6 +29,7 @@ const T = H.counter();
 const ok = T.check;
 const F = build(path.join(H.SITE, "assets/fixtures/research"));
 const clone = (x) => JSON.parse(JSON.stringify(x));
+const worker = (f) => import(pathToFileURL(path.join(__dirname, "../worker/lib", f)).href);
 const VIEWPORTS = [
   { name: "1280px", width: 1280, height: 900 },
   { name: "390px", width: 390, height: 844 },
@@ -40,10 +45,15 @@ function stub(o) {
     const json = (s, b) => route.fulfill({ status: s, contentType: "application/json", body: JSON.stringify(b) });
     if (!u.pathname.startsWith("/api/v1/alerts")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body);
-    const key = method + " " + u.pathname;
+    const key = method + " " + u.pathname, id = u.pathname.split("/").pop(), r = st.rules.rules.find((x) => x.id === id);
+    const change = () => {
+      if (method === "PUT") Object.assign(r, body);
+      if (method === "DELETE") { st.rules.rules = st.rules.rules.filter((x) => x !== r); st.rules.quota.used--; }
+    };
     if (st.fail[key]) {
       const f = st.fail[key];
       if (!f.always) delete st.fail[key];
+      if (f.applied) change();
       if (f.stored) st.rules.rules.unshift(Object.assign({ id: "rule_stored", subject_name: "Aurelia", metric_label: body.metric, unit: "/100", state: "armed", coverage: "ok", status: "active", last_tick_at: null }, body));
       return f.status ? json(f.status, f.body || { error: "server_error" }) : route.abort("connectionreset");
     }
@@ -57,11 +67,10 @@ function stub(o) {
       st.rules.quota.used++;
       return json(201, { rule: made });
     }
-    const id = u.pathname.split("/").pop(), r = st.rules.rules.find((x) => x.id === id);
     if (!r) return json(404, { error: "not_found" });
-    if (method === "PUT") { Object.assign(r, body); return json(200, {}); }
-    if (method === "DELETE") { st.rules.rules = st.rules.rules.filter((x) => x !== r); st.rules.quota.used--; return json(204, {}); }
-    return json(400, { error: "bad_request" });
+    if (method !== "PUT" && method !== "DELETE") return json(400, { error: "bad_request" });
+    change();
+    return method === "PUT" ? json(200, {}) : json(204, {});
   };
   return st;
 }
@@ -98,6 +107,24 @@ async function states(browser, base, vp) {
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, public pages offered, no form`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("#tr-form")) && !!(await page.$('#tr-body a[href="/research/"]')));
+  const { TIERS } = await worker("tiers.js"), out = await page.textContent('[data-access-reason="sign_in_required"]');
+  const ways = await page.$$eval('[data-access-reason="sign_in_required"] a', (l) => l.map((a) => [a.textContent, a.getAttribute("href")]));
+  ok(`${vp.name} signed-out: says that a paid plan is needed, as the Free plan has no alert rules, and links to both`, TIERS.free.limits["alerts.rules"] === 0 && TIERS.pro.limits["alerts.rules"] > 0 &&
+    /Threshold alerts need an account on a paid plan\./.test(out) && !/free account/i.test(out) && ways.length === 2 && ways[0][0] === "Sign in" && ways[0][1].startsWith("/account/?next=%2Fresearch%2Falerts%2Frule%2F") &&
+    JSON.stringify(ways[1]) === '["Compare plans","/pricing/"]' && (await announced(page, /^Sign in to create threshold alerts\.$/)), [out, ways]);
+  ok(`${vp.name} signed-out: the breadcrumb names the asset and leads back to it`, (await page.textContent('[data-crumb="parent"]')) === "Aurelia" && (await page.getAttribute('[data-crumb="parent"]', "href")) === "/research/asset/?id=" + F.ids.AUR, await page.textContent('[data-crumb="parent"]'));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 401, body: { error: "unauthorized", reason: "session_hmac_key_unset" } })));
+  ok(`${vp.name} no session can be made: not available right now, and nothing is said about a plan`, /not available right now/.test(await page.textContent('[data-access-reason="unknown"]')) &&
+    (await announced(page, /^Threshold alerts are not available right now\.$/)) && !/your plan|Sign in/.test(await page.textContent("#tr-body")), await page.textContent("#tr-body"));
+  await ctx.close();
+
+  const free = clone(F.rulesAnswer); free.rules = []; free.channels = []; free.quota = { key: "alerts.rules", used: 0, limit: TIERS.free.limits["alerts.rules"] };
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: free })));
+  ok(`${vp.name} Free plan: not included, a link to the plans, no form, announced`, /Creating a threshold alert is not included on your plan\./.test(await page.textContent('[data-access-reason="tier_required"]')) && !!(await page.$('[data-access-reason="tier_required"] a[href="/pricing/"]')) &&
+    !(await page.$("#tr-form")) && (await announced(page, /^Threshold alerts are not included on your plan\.$/)), await page.textContent("#tr-body"));
+  ok(`${vp.name} Free plan: an empty list is not offered as a place where rules will appear`, !(await page.$('[data-section="rules"]')) && !/Rules you create/.test(await page.textContent("#tr-body")), await page.textContent("#tr-body"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 402, body: { success: false, error: "upgrade_required", current_tier: "free", required_tier: "pro", upgrade_url: "/pricing/" } })));
@@ -115,6 +142,10 @@ async function states(browser, base, vp) {
   const lim = clone(F.rulesAnswer); lim.quota.limit = lim.quota.used;
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: lim })));
   ok(`${vp.name} quota reached: limit refusal, no form`, /5 of 5 alert rules/.test(await page.textContent('[data-access-reason="quota_exhausted"]')) && !(await page.$("#tr-form")));
+  await page.click('[data-delete-rule="rule_armed"]');
+  await page.click('[data-delete-rule="rule_armed"]');
+  await page.waitForSelector("#tr-form");
+  ok(`${vp.name} quota reached: deleting a rule makes room, and the form appears`, !(await page.$('[data-access-reason="quota_exhausted"]')) && /4 of 5 rules/.test(await page.textContent("[data-quota]")) && (await announced(page, /^Rule deleted\.$/)));
   await ctx.close();
 
   const none = clone(F.rulesAnswer); none.rules = []; none.channels = [F.channels[1]]; none.quota.used = 0;
@@ -196,6 +227,7 @@ async function formFlow(browser, base, vp) {
   // The list is redrawn after the PUT (loading block in between), so the row is briefly absent.
   await page.waitForFunction(() => { const li = document.querySelector('[data-rule-id="rule_armed"]'); return !!li && /Paused/.test(li.textContent); });
   ok(`${vp.name} pause: PUT status paused, button now Resume`, writes(st).some((c) => c.method === "PUT" && c.body.status === "paused") && /Resume/.test(await page.textContent('[data-rule-id="rule_armed"] [data-pause]')));
+  ok(`${vp.name} pause: announced, focus on the button that takes it back`, (await announced(page, /^Rule paused\.$/)) && (await page.evaluate(() => document.activeElement.dataset.pause)) === "rule_armed");
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-rule-id="rule_breached"] [data-delete-rule]')) && !writes(st).some((c) => c.method === "DELETE"));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
@@ -206,13 +238,19 @@ async function formFlow(browser, base, vp) {
 
   await delivery(browser, base, vp);
   await answers(browser, base, vp);
+  await changes(browser, base, vp);
 
   // Replay unavailable.
   const s2 = stub({ dry: { replay: true, available: false, reason: "insufficient_history" } });
   const o = await open(browser, base, vp, url("asset", F.ids.AUR), s2);
   await o.page.click("[data-dry-run]");
-  await o.page.waitForSelector('#tr-dry [data-state="insufficient"]');
+  await o.page.waitForSelector('#tr-dry [data-state="empty"]');
   ok(`${vp.name} replay unavailable: not enough history, can still save`, /Not enough published history/.test(await o.page.textContent("#tr-dry")) && /still save/.test(await o.page.textContent("#tr-dry")));
+  ok(`${vp.name} replay unavailable: nothing is said about a withheld rating, and no replay is announced as finished`, !/rating/i.test(await o.page.textContent("#tr-dry")) && (await announced(o.page, /^Not enough published history to replay the rule\.$/)), await o.page.textContent("#tr-dry"));
+  s2.fail["POST /api/v1/alerts/rules/dry-run"] = { status: 503 };
+  await o.page.click("[data-dry-run]");
+  await o.page.waitForSelector('#tr-dry [data-state="unavailable"]');
+  ok(`${vp.name} replay not answered: could not run, never "not enough history"`, /The replay could not run just now\./.test(await o.page.textContent("#tr-dry")) && !/history/.test(await o.page.textContent("#tr-dry")) && (await announced(o.page, /^The replay did not run\.$/)));
   await o.ctx.close();
 }
 
@@ -300,6 +338,25 @@ async function answers(browser, base, vp) {
   await page.waitForSelector("[data-form-msg] [role=alert]");
   ok(`${vp.name} refused entries: says so and what to check, no code`, /^The rule was not saved: the service did not accept one of your entries\./.test(await msg()) && !/_|invalid|422/.test(await msg()), await msg());
 
+  // The answers of create() and requireSession() in the Worker.
+  const five = st.rules, ten = clone(five);
+  ten.rules.push(...five.rules.map((x) => ({ ...x, id: x.id + "_other_tab" }))); ten.quota = { ...five.quota, used: 10, limit: 10 };
+  st.rules = ten;
+  st.fail[key] = { status: 402, body: { error: "quota_reached", quota: ten.quota } };
+  await page.fill("#tr-trigger", "61");
+  await page.click(saveBtn);
+  await page.waitForSelector("[data-form-msg] [data-access-reason]");
+  ok(`${vp.name} the list filled up before saving: not saved, the plan's limit is the reason, entries kept`, /^The rule was not saved\. Your entries are kept while this page stays open\./.test(await msg()) && /You are using 10 of 10 alert rules on your plan/.test(await msg()) &&
+    !/not available/.test(await msg()) && (await page.inputValue("#tr-trigger")) === "61" && (await announced(page, /^Rule not saved\.$/)), await msg());
+  ok(`${vp.name} the list filled up before saving: the list below shows the rules that take the places; the focus stays on the button`, (await page.$$("[data-rule-id]")).length === 10 && /10 of 10 rules/.test(await page.textContent("[data-quota]")) &&
+    (await page.evaluate(() => document.activeElement.type)) === "submit", await page.textContent("[data-quota]"));
+  st.rules = five;
+  st.fail[key] = { status: 401, body: { error: "unauthorized", reason: "session_not_found_or_expired" } };
+  await page.click(saveBtn);
+  await page.waitForSelector('[data-form-msg] [data-access-reason="sign_in_required"]');
+  ok(`${vp.name} the session ended before saving: not saved, a link to sign in, entries kept`, /^The rule was not saved\. Your entries are kept while this page stays open\./.test(await msg()) && !!(await page.$('[data-form-msg] a[href^="/account/"]')) && (await page.inputValue("#tr-trigger")) === "61", await msg());
+  await page.fill("#tr-trigger", "60");
+
   st.fail[key] = {}; st.fail["GET /api/v1/alerts/rules"] = { status: 503 };
   await page.click(saveBtn);
   await page.waitForFunction(() => /cannot tell/.test(document.querySelector("[data-form-msg]").textContent));
@@ -313,12 +370,58 @@ async function answers(browser, base, vp) {
   st.fail[key] = { stored: true };
   await page.click(saveBtn);
   await page.waitForSelector('[data-rule-id="rule_stored"]');
-  ok(`${vp.name} lost answer, rule in the list: saved, that rule focused, sent once per press`, (await announced(page, /^Rule saved\.$/)) && (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_stored" && posts(st).length === 4);
+  ok(`${vp.name} lost answer, rule in the list: saved, that rule focused, sent once per press`, (await announced(page, /^Rule saved\.$/)) && (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_stored" && posts(st).length === 6);
 
   await page.click(saveBtn);
   await page.waitForSelector('[data-rule-id="rule_6"]');
   await page.waitForFunction(() => document.activeElement.hasAttribute("data-rule-id"));
   ok(`${vp.name} save: the new rule gets the focus, also when others are listed after it`, (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_6");
+  await ctx.close();
+}
+
+// Pause and Delete when the service refuses, has lost the rule or does not
+// answer. The list tells what became of the rule before the page says so.
+async function changes(browser, base, vp) {
+  const st = stub();
+  const { ctx, page, errors } = await open(browser, base, vp, url("asset", F.ids.AUR), st);
+  const at = (id) => "/api/v1/alerts/rules/" + id, msg = (id) => page.textContent(`[data-rule-id="${id}"] [data-rule-msg]`);
+  const pause = (id) => page.click(`[data-pause="${id}"]`), del = async (id) => { await page.click(`[data-delete-rule="${id}"]`); await page.click(`[data-delete-rule="${id}"]`); };
+  const says = (id, re) => page.waitForFunction(([i, s]) => new RegExp(s).test(document.querySelector(`[data-rule-id="${i}"] [data-rule-msg]`).textContent), [id, re.source], { timeout: 5000 }).then(() => true, () => false);
+
+  st.fail["PUT " + at("rule_armed")] = { status: 503 };
+  await pause("rule_armed");
+  ok(`${vp.name} pause, no answer, rule unchanged: not paused, try again`, (await says("rule_armed", /^The rule was not paused\. Try again\.$/)) && (await announced(page, /^Rule not paused\.$/)), await msg("rule_armed"));
+  st.fail["PUT " + at("rule_armed")] = {}; st.fail["GET /api/v1/alerts/rules"] = { status: 503 };
+  await pause("rule_armed");
+  ok(`${vp.name} pause, no answer, list not readable: cannot tell, never "not paused"`, (await says("rule_armed", /cannot tell whether the rule was paused\. Load this page again/)) && !/not paused/.test(await msg("rule_armed")) &&
+    (await announced(page, /^We cannot tell whether the rule was paused\.$/)), await msg("rule_armed"));
+  st.fail["PUT " + at("rule_armed")] = { status: 422, body: { ok: false, error: "invalid_rule", fields: { channels: "unknown_channel" } } };
+  await pause("rule_armed");
+  ok(`${vp.name} pause refused: says so, offers to delete, no code`, (await says("rule_armed", /^The rule was not paused: the service did not accept the change\. You can delete it instead\.$/)), await msg("rule_armed"));
+  st.fail["PUT " + at("rule_armed")] = { applied: true };
+  await pause("rule_armed");
+  await page.waitForFunction(() => (document.querySelector('[data-pause="rule_armed"]') || {}).dataset?.paused === "1");
+  ok(`${vp.name} pause done, answer lost: paused`, await announced(page, /^Rule paused\.$/));
+  await pause("rule_armed");
+  await page.waitForFunction(() => (document.querySelector('[data-pause="rule_armed"]') || {}).dataset?.paused === "0");
+  ok(`${vp.name} resume: announced as such`, (await announced(page, /^Rule resumed\.$/)) && writes(st).pop().body.status === "active");
+
+  st.fail["DELETE " + at("rule_armed")] = { status: 401, body: { error: "unauthorized", reason: "session_not_found_or_expired" } };
+  await del("rule_armed");
+  ok(`${vp.name} delete, session ended: not deleted, a link to sign in`, (await says("rule_armed", /^The rule was not deleted\.Sign in/)) && !!(await page.$('[data-rule-id="rule_armed"] a[href^="/account/"]')) && (await announced(page, /^Rule not deleted\.$/)), await msg("rule_armed"));
+  st.fail["DELETE " + at("rule_armed")] = { applied: true };
+  await page.click('[data-delete-rule="rule_armed"]');
+  await page.waitForFunction(() => document.querySelector("[data-rule-id]") && !document.querySelector('[data-rule-id="rule_armed"]'));
+  ok(`${vp.name} delete done, answer lost: deleted, focus on the list`, (await announced(page, /^Rule deleted\.$/)) && (await page.evaluate(() => document.activeElement.id)) === "tr-list-h");
+
+  // Deleted in another tab.
+  st.rules.rules = st.rules.rules.filter((x) => x.id !== "rule_breached" && x.id !== "rule_nodata");
+  await pause("rule_breached");
+  ok(`${vp.name} pause, rule gone: says that it no longer exists`, (await says("rule_breached", /^This rule no longer exists\. Load this page again to see your rules\.$/)), await msg("rule_breached"));
+  await del("rule_nodata");
+  await page.waitForFunction(() => document.querySelector("[data-rule-id]") && !document.querySelector('[data-rule-id="rule_nodata"]'));
+  ok(`${vp.name} delete, rule gone already: deleted, the list is up to date`, (await announced(page, /^Rule deleted\.$/)) && !(await page.$('[data-rule-id="rule_breached"]')));
+  ok(`${vp.name} changes: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   await ctx.close();
 }
 
