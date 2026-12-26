@@ -4,6 +4,7 @@
 // Contract: docs/data-contracts/report-record.md ("Storage and routes").
 //
 //   create(record, { request_key, request_digest, expires_at })
+//   byKey(user_id, key)     what a retried request made before, or null
 //   get(id)                 the stored record, its tombstone, or null
 //   listFor(user_id)        the owner's records without the snapshot
 //   hashOf(id, now)         { content_hash, created_at } | null, for the public check
@@ -58,6 +59,11 @@ export class D1ReportRecords {
       throw e;
     }
     return { ok: true, record: await this.get(record.id) };
+  }
+
+  /** What an earlier request with this key made, its tombstone included, or null. */
+  async byKey(user_id, request_key) {
+    return fromRow(await this.db.prepare("SELECT * FROM report_records WHERE owner_user_id = ? AND request_key = ?").bind(user_id, request_key).first());
   }
 
   async get(id) { return fromRow(await this.db.prepare("SELECT * FROM report_records WHERE id = ?").bind(id).first()); }

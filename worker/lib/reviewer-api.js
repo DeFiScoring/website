@@ -131,7 +131,7 @@ export async function regenerateReport(store, { report_id, session, now, regener
 
 /* ---------- #232 incidents ---------- */
 
-export async function incidentAction(store, { incident_id, action, session, if_match, now, assign_policy, isAssignable }) {
+export async function incidentAction(store, { incident_id, action, session, if_match, now, assign_policy, isAssignable, assignee_lapsed }) {
   const incident = await store.getIncident(incident_id);
   const refuse = (r) => {
     try { store.append({ incident_id, action: action?.type ?? null, actor: session?.user_id ?? null, at: now, refused: r.body.error }); }
@@ -143,7 +143,7 @@ export async function incidentAction(store, { incident_id, action, session, if_m
   if (!incident || !isReviewer(session)) return refuse(err(404, "not_found"));
   if (!inScope(session, incident.subject)) return refuse(err(403, "out_of_scope", { subject: incident.subject }));
 
-  const out = applyAction(incident, action, { session, now, if_match, assign_policy, isAssignable, writeAudit: (e) => store.append(e) });
+  const out = applyAction(incident, action, { session, now, if_match, assign_policy, isAssignable, assignee_lapsed, writeAudit: (e) => store.append(e) });
   if (!out.ok) {
     const { ok, http, error, ...extra } = out;
     return http === 500 ? err(500, error) : refuse(err(http, error, extra));
@@ -258,6 +258,7 @@ export async function incidentReports(store, { incident_id, session, now }) {
     let status;
     if (!rec) status = "missing";
     else if (rec.deleted_at) status = "deleted";
+    else if (rec.expires_at && Date.parse(rec.expires_at) <= now) status = "expired"; // before the daily purge has run
     else if (!verifyStored(rec).matches || rec.content_hash !== link.content_hash || rec.inputs?.incident_id !== incident_id) status = "hash_mismatch";
     else status = "verified";
     reports.push({ report_id: link.report_id, attached_hash: link.content_hash, attached_at: link.attached_at,

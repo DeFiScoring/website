@@ -397,6 +397,37 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 }
 [data-panel="health"] .ds-admin__table th { white-space: nowrap; }
 
+/* ---------- review queue (#235, admin/review-queue.html) ---------- */
+.ds-queue__live { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ds-queue form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0; }
+.ds-queue label { display: grid; gap: 4px; color: var(--ds-muted); font-size: 13px; }
+.ds-queue select, .ds-queue input, .ds-queue textarea {
+  min-height: 44px; max-width: 100%; padding: 8px 10px; font: inherit; font-size: 16px;
+  color: var(--ds-text); background: var(--ds-surface-2); border: 1px solid var(--ds-muted); border-radius: 6px;
+}
+.ds-queue textarea { width: min(480px, 100%); }
+.ds-queue button { min-height: 44px; }
+.ds-queue button[aria-pressed="true"] { border-color: var(--ds-cyan); color: var(--ds-cyan); }
+.ds-queue a { color: var(--ds-cyan); }
+.ds-queue :is(button, select, input, textarea, a, h2, [tabindex]):focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.ds-queue table { width: 100%; border-collapse: collapse; }
+.ds-queue caption { text-align: left; color: var(--ds-muted); padding: 8px 0; }
+.ds-queue th, .ds-queue td { text-align: left; vertical-align: top; padding: 10px; border-bottom: 1px solid var(--ds-border); overflow-wrap: anywhere; }
+.ds-queue__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ds-queue__late { color: var(--ds-gold); }
+.ds-queue__error { border-left: 3px solid var(--ds-red); padding: 8px 12px; background: var(--ds-surface); }
+.ds-queue__note { color: var(--ds-muted); }
+@media (max-width: 760px) {
+  .ds-queue thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .ds-queue table, .ds-queue tbody, .ds-queue tr, .ds-queue th, .ds-queue td, .ds-queue caption { display: block; }
+  .ds-queue tbody tr { border: 1px solid var(--ds-border); border-radius: 8px; margin-bottom: 12px; }
+  .ds-queue td::before { content: attr(data-label); display: block; color: var(--ds-muted); font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { .ds-queue *, .ds-admin__tab { transition: none; } }
+.ds-queue__pick { display: inline-grid !important; place-items: center; width: 44px; height: 44px; vertical-align: middle; }
+.ds-queue input[type="checkbox"] { width: 22px; min-height: 22px; height: 22px; accent-color: var(--ds-cyan); }
+.ds-queue [aria-disabled="true"] { opacity: .7; }
+
 /* ---------- step-up dialog (#242, assets/js/admin-step-up.js) ---------- */
 .ds-stepup { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; padding: 18px; border: 1px solid var(--ds-muted); border-radius: 10px; background: var(--ds-surface); color: var(--ds-text); }
 .ds-stepup::backdrop { background: var(--ds-bg); opacity: .8; }

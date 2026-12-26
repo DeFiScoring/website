@@ -623,6 +623,14 @@
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   },
   {
+   "slot": "0073",
+   "file": "0073_review_incidents.sql",
+   "status": "main",
+   "owner_issue": 232,
+   "note": "claimed on #200 (issuecomment-8013319949); reviewer incidents, their events and the scan's place per cohort; history goes into review_queue_history (0053); unused unless REVIEW_INCIDENTS_ENABLED is \"true\"",
+   "sha256": "76ffa1ad650ad1159e9a74b69969db9237781b7203a62b4af919b8cb4d87cd4f"
+    },
+    {
    "slot": "0089",
    "file": "0089_endpoint_health.sql",
    "status": "main",
@@ -1748,6 +1756,24 @@
    "owner_issue": 164,
    "migration": "0074",
    "status": "implemented"
+  },
+  {
+   "name": "review_incidents",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_events",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
+  },
+  {
+   "name": "review_incident_cursors",
+   "owner_issue": 232,
+   "migration": "0073",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -2533,6 +2559,83 @@
    "owner_issue": 243,
    "status": "planned",
    "note": "staff, recovery.execute, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/v1/review/history",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/acknowledge",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/actions",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/attribution/replay",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/reports",
+   "method": "GET",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Making a report also needs REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS (0072). Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/incidents/{id}/reports",
+   "method": "POST",
+   "owner_issue": 232,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_INCIDENT_ROUTES (worker/handlers/review-incidents.js), not in V1_ROUTES, and dispatched by handleV1 only when REVIEW_INCIDENTS_ENABLED is \"true\"; off by default. Making a report also needs REPORT_RECORDS_ENABLED and REPORT_RETENTION_DAYS (0072). Activation: migrations 0053 and 0073, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/items",
+   "method": "GET",
+   "owner_issue": 235,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/items/{id}",
+   "method": "GET",
+   "owner_issue": 235,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
+  },
+  {
+   "route": "/api/v1/review/items/{id}/actions",
+   "method": "POST",
+   "owner_issue": 235,
+   "status": "planned",
+   "note": "staff; declared in REVIEW_QUEUE_ROUTES (worker/handlers/review-queue.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REVIEW_QUEUE_API_ENABLED is \"true\"; off by default. Activation: migration 0053, AUTHZ_MODE roles and the variable (owner / session 03)"
   }
  ],
  "contracts": [

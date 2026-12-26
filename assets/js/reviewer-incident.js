@@ -14,6 +14,8 @@
  *          { current_version } | 409 invalid_transition | 422 code_required |
  *          reason_required | invalid_follow_up_at
  *   POST /api/v1/review/incidents/{id}/attribution/replay → { matches, stored, replayed }
+ *   GET  /api/v1/review/incidents/{id}/reports        → { reports[], can_make }
+ *   POST /api/v1/review/incidents/{id}/reports        If-Match: <version>  { request_key } → { report, incident }
  *   GET  /api/v1/review/history?ref=incident:{id}     → { entries[], chain }
  *
  * Rules kept: the attribution parts are shown with their sum and the page
@@ -52,7 +54,9 @@
     invalid_transition: "refused: not allowed from that status",
     invalid_follow_up_at: "refused: follow-up date not valid"
   };
-  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened" };
+  var ACTION_LABEL = { acknowledge: "Acknowledged", disposition: "Dispositioned", reopen: "Reopened", create: "Opened", event_added: "Event added", assign: "Assignment changed", replay_attribution: "Attribution replayed", attach_report: "Report attached" };
+  var EVENT_LABEL = { rating_changed: "Rating changed band", coverage_lost: "Rating lost: data is missing", coverage_restored: "Rating is back", override_expired: "Override expired" };
+  var NO_RATING = { coverage: "This incident says that data went missing. It does not say that the rating changed.", override: "This incident says that an override expired. It does not say that the rating changed." };
 
   /* ---------- attribution ---------- */
   // Through the shared table (#535): complete lists in the stored order, not sortable.
@@ -62,7 +66,8 @@
   function table(t) {
     return root.DefiTable.html(Object.assign({ plain: true, complete: true }, t, { caption: { text: t.caption }, region: { className: "ri-scroll", label: t.label }, tableAttrs: t.status ? { "data-attribution": t.status } : null }));
   }
-  function attribution(a) {
+  function attribution(a, kind) {
+    if (!a && NO_RATING[kind]) return '<p data-attribution="not-asserted">' + NO_RATING[kind] + "</p>";
     if (!a) return '<p data-attribution="none">No attribution is stored for this incident.</p>';
     var h = '<p class="ri-change">Rating <strong>' + esc(a.before && a.before.rating) + " → " + esc(a.after && a.after.rating) + "</strong> (" + esc(signed(a.total_delta)) + "). " +
       "Snapshot " + esc(a.before && a.before.snapshot_id) + " (model " + esc(a.before && a.before.model_version) + ") → " +
@@ -102,6 +107,54 @@
     return '<p class="ri-error" data-replay="differs">Replay differs from the stored attribution: total ' + esc(signed((r.stored || {}).total_delta)) + " stored, " + esc(signed(rp.total_delta)) + " replayed. Record this before dispositioning.</p>";
   }
 
+  /* ---------- events and evidence ---------- */
+  // Said before the attribution: a figure that we restated or put back did not move by itself.
+  function publishedAs(list) {
+    var by = (list || []).filter(function (e) { return e.published_as; }), h = "";
+    var restated = by.filter(function (e) { return e.published_as === "restated"; }), back = by.some(function (e) { return e.published_as === "rolled_back"; });
+    if (restated.length > 1) {
+      h += '<div data-published-as="restated"><p><strong>Correction.</strong> Published figures were restated ' + restated.length + ' times. These changes are not new observations.</p><ul>' +
+        restated.map(function (e) { return "<li>" + esc(when(e.at)) + ": " + (e.revision_reason ? "“" + esc(e.revision_reason) + "”" : "no reason recorded") + "</li>"; }).join("") + "</ul></div>";
+    } else if (restated.length) {
+      h += '<p data-published-as="restated"><strong>Correction.</strong> A published figure was restated' +
+        (restated[0].revision_reason ? ": “" + esc(restated[0].revision_reason) + "”" : ", with no reason recorded") + ". This change is not a new observation.</p>";
+    }
+    if (back) h += '<p data-published-as="rolled_back"><strong>Rolled back.</strong> An earlier published figure was made current again. This change is not a new observation.</p>';
+    return h;
+  }
+  function events(list) {
+    return !(list || []).length ? "" : '<ul data-events>' + list.map(function (e) {
+      return '<li data-event="' + esc(e.type) + '">' + esc(when(e.at)) + ": " + esc(EVENT_LABEL[e.type] || e.type) +
+        ((e.reasons || []).length ? " (" + esc(e.reasons.join(", ").replace(/_/g, " ")) + ")" : "") + "</li>";
+    }).join("") + "</ul>";
+  }
+  function evidence(d) {
+    if (!d) return '<p data-evidence="none">No evidence comparison is recorded for this incident.</p>';
+    var rows = [["added", "Added"], ["removed", "Removed"], ["aged_out", "Now out of date"], ["disagreeing", "Sources disagree"], ["changed", "Value changed"]]
+      .filter(function (r) { return (d[r[0]] || []).length; });
+    if (!rows.length) return '<p data-evidence="same">The same evidence, with the same values, on both sides.</p>';
+    return '<dl class="pf-facts" data-evidence="diff">' + rows.map(function (r) {
+      return '<div><dt>' + r[1] + '</dt><dd data-evidence-kind="' + r[0] + '">' + esc(d[r[0]].join(", ")) + "</dd></div>";
+    }).join("") + "</dl>";
+  }
+
+  /* ---------- reports ---------- */
+  var REPORT_STATUS = { hash_mismatch: "Does not match its record. Do not rely on it.", deleted: "Deleted by the person who made it.", expired: "No longer kept.", missing: "Not found." };
+  var CANNOT = { reports_off: "Reports are not switched on.", retention_not_set: "Reports cannot be saved yet: how long to keep them is not decided.", no_snapshots: "This incident has no published ratings to report on." };
+  var FAILED = { deleted: "that report was deleted; try again for a new one", expired: "that report is no longer kept; try again for a new one", attribution_not_reproduced: "the attribution shown here could not be reproduced, so no report was made", input_missing: "a record it needs is gone", report_limit_reached: "you have too many reports; delete one first", stale_version: "someone else changed this incident first; load it again" };
+  function reports(r, apiBase) {
+    if (!r) return '<p data-reports="unavailable">Reports could not be loaded.</p>';
+    var list = r.reports || [];
+    var h = !list.length ? '<p data-reports="none">No report has been made from this incident.</p>' : '<ul data-reports="list">' + list.map(function (x) {
+      var url = (apiBase || "") + "/api/v1/reports/" + encodeURIComponent(x.report_id) + "/download?format=";
+      return '<li data-report="' + esc(x.report_id) + '" data-report-status="' + esc(x.status) + '">' + esc(when(x.attached_at)) + ", by " + (x.yours ? "you" : esc(x.attached_by)) + ". " +
+        (x.status !== "verified" ? esc(REPORT_STATUS[x.status] || x.status) : "Checked against its record." + (x.yours ? " Download: " + ["html", "pdf", "csv", "json"].map(function (f) {
+          return '<a class="ri-dl" href="' + esc(url + f) + '" download>' + f.toUpperCase() + "</a>"; }).join(" ") : "")) + "</li>";
+    }).join("") + "</ul>";
+    return h + (r.can_make === "yes" ? '<p><button type="button" class="pf-act" data-make-report>Make a report</button> <span class="ri-note">Records the incident as it stands now. Only you can download it.</span></p>'
+      : '<p class="ri-note" data-cannot="' + esc(r.can_make) + '">' + esc(CANNOT[r.can_make] || "No report can be made now.") + "</p>");
+  }
+
   /* ---------- history ---------- */
   function history(hst) {
     if (!hst) return '<p data-history="unavailable">History could not be loaded.</p>';
@@ -109,7 +162,7 @@
       var e = x.entry || {};
       var what = e.refused
         ? '<span class="ri-refused">' + esc((e.action || "action") + " " + (REFUSED[e.refused] || "refused: " + e.refused)) + "</span>"
-        : esc(ACTION_LABEL[e.action] || e.action) + (e.before && e.after ? ": " + esc(STATUS_LABEL[e.before.status] || e.before.status) + " → " + esc(STATUS_LABEL[e.after.status] || e.after.status) : "") +
+        : esc(ACTION_LABEL[e.action] || e.action) + (e.before && e.after && e.before.status !== e.after.status ? ": " + esc(STATUS_LABEL[e.before.status] || e.before.status) + " → " + esc(STATUS_LABEL[e.after.status] || e.after.status) : "") +
           (e.code ? ", " + esc(CODE_LABEL[e.code] || e.code) : "") + (e.reason ? " — “" + esc(e.reason) + "”" : "");
       return '<li data-seq="' + esc(x.seq) + '"' + (e.refused ? ' data-refused="' + esc(e.refused) + '"' : "") + "><span class=\"ri-when\">" + esc(when(e.at)) + "</span> " +
         esc(e.actor || "unknown") + (e.role ? " (" + esc(e.role) + ")" : "") + ": " + what + "</li>";
@@ -167,10 +220,12 @@
       "<div><dt>Kind</dt><dd>" + esc(inc.kind) + (inc.rating_change_asserted ? ", rating changed" : "") + "</dd></div>" +
       "<div><dt>Severity</dt><dd>" + esc(inc.severity) + "</dd></div>" +
       "<div><dt>Opened</dt><dd>" + esc(when(inc.opened_at)) + "</dd></div>" +
-      "<div><dt>Events</dt><dd>" + esc((inc.event_ids || []).length) + ", last " + esc(when(inc.last_event_at)) + "</dd></div></dl>";
+      "<div><dt>Events</dt><dd>" + esc((inc.event_ids || []).length) + ", last " + esc(when(inc.last_event_at)) + "</dd></div>" +
+      ("assignee" in inc ? '<div><dt>Assigned to</dt><dd data-assignee>' + esc(inc.assignee || "Nobody") + "</dd></div>" : "") + "</dl>" + publishedAs(inc.events) + events(inc.events) +
+      ("assignee" in inc && inc.status !== "dispositioned" ? '<p><button type="button" class="pf-act" data-assign="' + (inc.assignee ? "release" : "take") + '">' + (inc.assignee ? "Clear the assignment" : "Assign to me") + "</button></p>" : "");
   }
 
-  root.DefiReviewerIncident = { attribution: attribution, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
+  root.DefiReviewerIncident = { attribution: attribution, events: events, evidence: evidence, reports: reports, replayText: replayText, history: history, form: form, validate: validate, header: header, CODES: CODES, CODE_LABEL: CODE_LABEL };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -180,7 +235,7 @@
   var body = doc.getElementById("ri-body"), banners = doc.getElementById("ri-banners");
   var id = (new URLSearchParams(root.location.search).get("id") || "").match(/^inc_[A-Za-z0-9]{1,64}$/);
   id = id ? id[0] : "";
-  var state = { inc: null, hist: null, replay: null };
+  var state = { inc: null, hist: null, replay: null, reports: null, reportKey: null };
   function say(m) { S.announce(view, m); }
   function base() { return (root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/review"; }
   async function call(method, path, bodyObj, headers) {
@@ -200,9 +255,11 @@
   function draw(v, errs) {
     var inc = state.inc;
     body.innerHTML = header(inc) +
-      '<section aria-labelledby="ri-attr-h" data-section="attribution"><h2 id="ri-attr-h">What changed</h2>' + attribution(inc.attribution) +
-      '<p><button type="button" class="pf-act" data-replay-btn>Replay the attribution</button></p><div id="ri-replay" aria-live="off">' + replayText(state.replay) + "</div></section>" +
+      '<section aria-labelledby="ri-attr-h" data-section="attribution"><h2 id="ri-attr-h">What changed</h2>' + attribution(inc.attribution, inc.kind) +
+      (inc.attribution || !NO_RATING[inc.kind] ? '<p><button type="button" class="pf-act" data-replay-btn>Replay the attribution</button></p>' : "") + '<div id="ri-replay" aria-live="off">' + replayText(state.replay) + "</div></section>" +
+      ("evidence_diff" in inc ? '<section aria-labelledby="ri-ev-h" data-section="evidence"><h2 id="ri-ev-h">Evidence before and after</h2>' + evidence(inc.evidence_diff) + "</section>" : "") +
       '<section aria-labelledby="ri-act-h" data-section="action"><h2 id="ri-act-h">Your decision</h2>' + form(inc, v, errs) + "</section>" +
+      '<section aria-labelledby="ri-rep-h" data-section="reports"><h2 id="ri-rep-h">Reports</h2>' + reports(state.reports, (root.DEFI_API_BASE || "").replace(/\/$/, "")) + '<div id="ri-rep-msg"></div></section>' +
       '<section aria-labelledby="ri-hist-h" data-section="history"><h2 id="ri-hist-h">History</h2>' + history(state.hist) + "</section>";
     wire();
   }
@@ -211,8 +268,12 @@
     if (f) f.addEventListener("submit", function (ev) { ev.preventDefault(); send(read(f)); });
     var ack = body.querySelector("[data-ack]");
     if (ack) ack.addEventListener("click", function () { send({ type: "acknowledge" }, ack); });
+    var as = body.querySelector("[data-assign]");
+    if (as) as.addEventListener("click", function () { send({ type: "assign", assignee: as.getAttribute("data-assign") === "take" ? "me" : null }, as); });
     var rb = body.querySelector("[data-replay-btn]");
     if (rb) rb.addEventListener("click", replay);
+    var mk = body.querySelector("[data-make-report]");
+    if (mk) mk.addEventListener("click", makeReport);
   }
 
   async function replay() {
@@ -227,11 +288,40 @@
     say(r.body.matches ? "Replay matches the stored attribution." : "Replay differs from the stored attribution.");
   }
 
+  // One key per report wanted: after a lost answer the same click cannot make a second one.
+  async function makeReport() {
+    var b = body.querySelector("[data-make-report]"), f = doc.getElementById("ri-form"), kept = f ? read(f) : {};
+    if (b.getAttribute("aria-busy")) return;
+    b.setAttribute("aria-busy", "true");
+    say("Making the report.");
+    state.reportKey = state.reportKey || "inc-" + root.crypto.randomUUID();
+    var r = await call("POST", "/incidents/" + encodeURIComponent(id) + "/reports", { request_key: state.reportKey }, { "if-match": String(state.inc.version) });
+    b.removeAttribute("aria-busy");
+    if (r.ok && r.body.incident) {
+      state.inc = r.body.incident; state.reportKey = null;
+      await Promise.all([loadHistory(), loadReports()]);
+      draw(kept, {});
+      var h = doc.getElementById("ri-rep-h"); h.tabIndex = -1; h.focus();
+      say("Report made and attached to this incident.");
+      return;
+    }
+    if (r.status === 410) state.reportKey = null;
+    doc.getElementById("ri-rep-msg").innerHTML = '<p class="ri-error" data-report-failed>' + (r.status === 0 ? "No answer: it is not known whether the report was made. Try again; it will not be made twice."
+      : "No report was attached: " + esc(FAILED[r.body.error] || CANNOT[r.body.error] || r.body.error || r.status) + ".") + "</p>";
+    say(r.status === 0 ? "No answer. Try again." : "No report was attached.");
+    b.focus();
+  }
+  async function loadReports() {
+    var r = await call("GET", "/incidents/" + encodeURIComponent(id) + "/reports");
+    state.reports = r.ok ? r.body : null;
+  }
+
   async function send(v, focusBack) {
     banners.innerHTML = "";
     var errs = validate(v);
     if (Object.keys(errs).length) { draw(v, errs); doc.getElementById("ri-errsum").focus(); say("Not sent: " + Object.keys(errs).length + " field(s) need attention."); return; }
     var payload = { type: v.type };
+    if (v.type === "assign") payload.assignee = v.assignee;
     if (v.code) payload.code = v.code;
     if (v.reason) payload.reason = v.reason.trim();
     if (v.follow_up) payload.follow_up_at = Date.parse(v.follow_up + "T00:00:00Z");
@@ -269,7 +359,7 @@
       say("Not saved: the server asked for a change.");
       return;
     }
-    banners.innerHTML = '<div class="rs-historical" data-banner="failed" role="status"><strong>Not saved</strong> (' + esc(e || r.status || "no answer") + "). Your entries are kept.</div>";
+    banners.innerHTML = '<div class="rs-historical" data-banner="failed" role="status"><strong>Not saved</strong> (' + esc(e === "assigned_to_other" ? "it is assigned to " + r.body.assignee : e || r.status || "no answer") + "). Your entries are kept.</div>";
     draw(v, {});
     say("Not saved. Your entries are kept.");
     if (focusBack) focusBack.focus();
@@ -307,7 +397,7 @@
       return;
     }
     state.inc = r.body.incident;
-    await loadHistory();
+    await Promise.all([loadHistory(), loadReports()]);
     draw(keep || {}, {});
     done();
     say("Incident " + (STATUS_LABEL[state.inc.status] || state.inc.status) + ". Rating change " + signed((state.inc.attribution || {}).total_delta) + ".");

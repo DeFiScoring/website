@@ -51,14 +51,15 @@ export const OVERRIDE_NOTICE_MS = 14 * 86400_000;
 const MAX_NEW_ITEMS_PER_RUN = 200;
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-const hashOf = (o) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJson(o))));
+/** entry_hash of a review_queue_history row: sha256 of the canonical { seq, ref, prev_hash, entry }. */
+export const hashOf = (o) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJson(o))));
 const missingTable = (e) => /no such table/i.test(String(e?.message || e));
 const ms = (t) => (t == null ? NaN : typeof t === "number" ? t : Date.parse(t));
 
 /** Recorded overrides with the fields the queue needs (ids and dates only; no severity). */
 export async function overrideRows(db) {
   const { results } = await db.prepare(
-    `SELECT o.override_id, o.subject_id, o.starts_at, o.expires_at, o.review_by, a.at AS recorded_at,
+    `SELECT o.override_id, o.subject_type, o.subject_id, o.starts_at, o.expires_at, o.review_by, a.at AS recorded_at,
             (SELECT MIN(e.at) FROM risk_override_events e WHERE e.override_id = o.override_id AND e.event = 'revoked') AS revoked_at
        FROM risk_overrides o JOIN risk_override_audit a ON a.override_id = o.override_id
       ORDER BY o.expires_at, o.override_id`).all();
@@ -138,7 +139,7 @@ export async function collectRequests(db, now, { feeds = EVIDENCE_FEEDS, noticeM
   return { requests, feeds_unavailable: [...new Set(unavailable)] };
 }
 
-const rowToItem = (r) => ({
+export const rowToItem = (r) => ({
   id: r.id, type: r.type, subject_id: r.subject_id, cause_key: r.cause_key, reason: r.reason, source: r.source,
   links: JSON.parse(r.links_json), created_at: r.created_at, due_at: r.due_at, state: r.state,
   holder: r.holder_json ? JSON.parse(r.holder_json) : null, resolution: r.resolution_json ? JSON.parse(r.resolution_json) : null,

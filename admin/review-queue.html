@@ -1,0 +1,29 @@
+---
+layout: null
+permalink: /admin/review-queue/
+sitemap: false
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Review queue · Admin · DeFi Scoring</title>
+  <link rel="stylesheet" href="{{ '/assets/css/admin.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+</head>
+<body class="ds-admin">
+  <a class="ds-admin__skip" href="#queue-root">Skip to content</a>
+  <header class="ds-admin__topbar">
+    <div class="ds-admin__brand">
+      <span class="ds-admin__brand-mark" aria-hidden="true">DS</span>
+      <h1 class="ds-admin__brand-text">Admin · Review queue</h1>
+    </div>
+    <nav class="ds-admin__tabs"><a class="ds-admin__tab" href="{{ '/admin/' | relative_url }}">Back to console</a></nav>
+  </header>
+  <main class="ds-admin__main ds-queue" id="queue-root" tabindex="-1"><p>Loading…</p></main>
+  <p class="ds-queue__live" id="queue-live" role="status" aria-live="polite"></p>
+  <script src="{{ '/assets/js/private-page.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
+  <script type="module" src="{{ '/assets/js/admin-review-queue.js' | relative_url }}?v={{ site.time | date: '%s' }}"></script>
+</body>
+</html>

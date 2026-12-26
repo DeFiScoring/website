@@ -186,6 +186,7 @@ lookup goes through `deps`, and no clock, fetch or storage is read.
 |---|---|---|
 | `asset` | `build(loadSnapshot(snapshot_ids[0]), loadRegister(registry_version))`; exactly one snapshot id | `research-export/1` (research-export's object with `schema_version` added) |
 | `portfolio_exposure` | `buildSnapshot({ wallet, generated_at: created_at, modules, holdings })` from the cited holdings and module snapshots | `rwa-report/1` |
+| `incident` | `build(loadIncident(incident_id), { created_at })` in `worker/lib/incident-report.js`; the cited snapshots must still pass their hashes. Made at `POST /api/v1/review/incidents/{id}/reports` only (`incidents.md`, "Reports") | `incident-report/1` |
 | `lookthrough` | `lookThrough()` over the positions and relationships the run stored; the id it gives must be the stored one | `lookthrough-report/1` |
 | `scenario_run` | the stress-lab engine over that look-through, with the request read back from the run; every figure must equal the stored run | `scenario-report/1` |
 | `comparison` | the public comparison (#219) of two to four assets, checked against the snapshots, model versions and time the record cites | `comparison-report/1` |

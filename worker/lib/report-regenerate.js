@@ -30,12 +30,15 @@
 //                             { as_of, comparability, subjects } (lib/report-ratings-source.js)
 //   computeScenario         → the stress-lab run over a stored look-through (worker/handlers/portfolio-risk-v1.js)
 //
+//   loadIncident(id)        → the recorded facts of that incident at the record's time, or null
+//   incidentBuilder         → worker/lib/incident-report.js (`build`)
+//
 // Supported report types: `asset` (research-export), `portfolio_exposure`
 // (#120 RWA report), `lookthrough` (#230) and `scenario_run` (#231). The last
 // two compute every figure again from the run's stored inputs; the run id is a
 // hash of those inputs, so a result that differs is refused, never shown.
 // `comparison` keeps the server's own comparison, checked against the snapshots and
-// model versions the record cites. `incident` answers `unsupported_kind` (#1600).
+// model versions the record cites. `incident` (#232) is built from the recorded facts.
 // ----------------------------------------------------------------------------
 
 import { canonicalJson, contentHash, verifyStored, verifyRegeneration } from "./report-record.js";
@@ -45,10 +48,11 @@ import { FORMATS, renderReport, verifyArtifact, parseRendered } from "./report-r
 
 /** Schema of the typed snapshot an `asset` record stores: research-export's object, versioned. */
 export const ASSET_SNAPSHOT_SCHEMA = "research-export/1";
-export const SUPPORTED_TYPES = Object.freeze(["asset", "comparison", "portfolio_exposure", "lookthrough", "scenario_run"]);
+export const SUPPORTED_TYPES = Object.freeze(["asset", "comparison", "portfolio_exposure", "lookthrough", "scenario_run", "incident"]);
 export const LOOKTHROUGH_SNAPSHOT_SCHEMA = "lookthrough-report/1";
 export const COMPARISON_SNAPSHOT_SCHEMA = "comparison-report/1";
 export const SCENARIO_SNAPSHOT_SCHEMA = "scenario-report/1";
+const NEEDED = { incident: ["incident_id", "snapshot_ids", "model_versions"] };
 
 const fail = (error, extra = {}) => ({ ok: false, error, ...extra });
 /** Canonical copy: drops undefined keys, refuses NaN/Infinity, so the stored and rebuilt forms compare cleanly. */
@@ -74,14 +78,14 @@ export function regenerateSnapshot(record, deps = {}) {
       return fail("regeneration_failed", { type: record.type });
     }
   }
-  for (const k of ["snapshot_ids", "model_versions", "registry_version"]) {
+  for (const k of NEEDED[record.type] ?? ["snapshot_ids", "model_versions", "registry_version"]) {
     const v = inputs[k];
     if (v == null || (Array.isArray(v) && !v.length)) return fail("input_missing", { input: k, reason: "not stored on the record" });
   }
-  if (record.type !== "comparison" && typeof deps.loadSnapshot !== "function") return fail("input_missing", { input: "snapshot_ids", reason: "no snapshot store" });
+  if (!["comparison", "incident"].includes(record.type) && typeof deps.loadSnapshot !== "function") return fail("input_missing", { input: "snapshot_ids", reason: "no snapshot store" });
   try {
     if (record.type === "comparison") return regenerateComparison(inputs, deps);
-    return record.type === "asset" ? regenerateAsset(record, inputs, deps) : regeneratePortfolio(record, inputs, deps);
+    return ({ asset: regenerateAsset, portfolio_exposure: regeneratePortfolio, incident: regenerateIncident })[record.type](record, inputs, deps);
   } catch (e) {
     // A producer that throws (for example non-finite numbers) is not a match.
     return fail("regeneration_failed", { detail: String(e?.message || e) });
@@ -110,6 +114,17 @@ function regenerateAsset(record, inputs, deps) {
     register.register,
   );
   return { ok: true, snapshot: canon({ schema_version: ASSET_SNAPSHOT_SCHEMA, ...x }) };
+}
+
+function regenerateIncident(record, inputs, deps) {
+  if (typeof deps.incidentBuilder?.build !== "function") return fail("producer_missing", { producer: "incident-report" });
+  const f = typeof deps.loadIncident === "function" ? deps.loadIncident(inputs.incident_id) : null;
+  if (!f) return fail("input_missing", { input: "incident_id", id: inputs.incident_id, reason: "incident not retained" });
+  if (f.gone) return fail("input_missing", { input: "snapshot_ids", id: f.gone, reason: "snapshot not retained" });
+  for (const k of ["snapshot_ids", "model_versions"]) {
+    if (canonicalJson(deps.inputs?.[k] ?? null) !== canonicalJson(inputs[k])) return fail("input_mismatch", { input: k, expected: inputs[k], found: deps.inputs?.[k] ?? null });
+  }
+  return { ok: true, snapshot: canon(deps.incidentBuilder.build(f, { created_at: record.created_at })) };
 }
 
 function regenerateComparison(inputs, deps) {
