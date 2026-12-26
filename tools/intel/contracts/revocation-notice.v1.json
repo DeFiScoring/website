@@ -97,6 +97,7 @@
     "revoked generations are dropped from the retained list and pruned",
     "applied notice expired: retrieval fails closed (stale)",
     "the applied notice is kept as its signed envelope and re-verified on every read",
+    "applied notice whose signing key was revoked or has ended: serves nothing, but stays the floor (sequence, entries, min_generation) for the next notice, which a usable key must have signed; its signature and recorded digest must still match",
     "state.json without the applied notice (recoverState, local edit): the highest-sequence stored notice that verifies is the floor; deleting the whole client directory resets it",
     "a failed-closed client rolls back when a later notice names a retained, verified rollback_to",
     "a release whose created_at is later than the applied notice issued_at (+ clock_skew_s) is refused (notice-older-than-release); the publisher issues a notice with every release (architecture proposal section 09: current revocations override old snapshots)"

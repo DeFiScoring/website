@@ -14,6 +14,8 @@ import { DETECTORS } from './redaction.js';
  *   - belongs to the generation and its bytes hash to the recorded digest;
  *   - is admitted (INT-025), not revoked (generation revocations are applied
  *     first), not quarantined, not a held-out evaluation record (INT-062);
+ *   - builds only on such records: one whose `depends_on` reaches, in any number
+ *     of steps, a revoked record or one the generation does not hold is left out;
  *   - is permitted for the `rag` use by the rights check (INT-023; injected,
  *     default deny);
  *   - holds no credential in a known format (INT-015);
@@ -36,7 +38,7 @@ export const EXCLUSIONS = Object.freeze([
   'below_relevance', 'revision_incompatible',
   'not_in_generation', 'digest_mismatch', 'not_admitted', 'revoked', 'quarantined', 'heldout_evaluation',
   'rights_denied', 'class_not_releasable', 'provenance_invalid', 'duplicate_content', 'over_budget',
-  'injection_excluded', 'delimiter_collision', 'malformed_hit', 'credential_detected',
+  'injection_excluded', 'delimiter_collision', 'malformed_hit', 'credential_detected', 'dependency_unavailable',
 ]);
 export const REFUSALS = Object.freeze(['generation_unverified', 'generation_revoked', 'invalid_generation', 'invalid_budget', 'budget_too_small', 'invalid_query', 'invalid_tokenizer', 'invalid_options']);
 /** Why checkClaims() withholds a claim. */
@@ -157,7 +159,8 @@ const itemClose = (nonce, it) => `\n<<END ITEM ${nonce} [${it.cid}]>>\n`;
  * Assemble context. Options:
  *   query            string (used for the nonce; never placed in the context)
  *   hits             [{ record_id, score }] from retrieval, any order
- *   generation       { generation_id, manifest_sha256, verified, revoked, revocations:[record_id|digest], records:[record] }
+ *   generation       { generation_id, manifest_sha256, verified, revoked, revocations:[record_id|digest], records:[record] };
+ *                    from the sync client's contextGeneration(), which alone sets verified
  *   budget_tokens    integer > 0, for the whole assembled text
  *   count_tokens     tokenizer (default estimateTokens)
  *   rights           (record, 'rag') => boolean; default denies everything
@@ -196,6 +199,24 @@ export function assembleContext({
     if (typeof id !== 'string' || !id || byId.has(id)) return { ok: false, code: 'invalid_generation' };
     byId.set(id, record);
   }
+  const holds = (r) => !revoked.has(r.record_id) && !revoked.has(r.digest) && r.state === 'admitted'
+    && typeof r.text === 'string' && digestOf(r.text) === r.digest;
+  /** Everything `record` builds on, in any number of steps, is admitted content of this generation. */
+  const dependenciesHold = (record) => {
+    const seen = new Set([record.record_id]);
+    for (const todo = [record]; todo.length;) {
+      const deps = todo.pop().depends_on ?? [];
+      if (!Array.isArray(deps)) return false;
+      for (const id of deps) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const d = byId.get(id);
+        if (!d || !holds(d)) return false;
+        todo.push(d);
+      }
+    }
+    return true;
+  };
   const sorted = (Array.isArray(hits) ? hits : [])
     .map((h, i) => ({ h, i }))
     .sort((a, b) => (Number(b.h?.score) || 0) - (Number(a.h?.score) || 0) || byCodeUnit(String(a.h?.record_id), String(b.h?.record_id)) || a.i - b.i)
@@ -234,6 +255,7 @@ export function assembleContext({
     if (typeof r.text !== 'string' || !DIGEST.test(r.digest || '') || digestOf(r.text) !== r.digest) { exclude(r.record_id, 'digest_mismatch'); continue; }
     if (r.state === 'quarantined') { exclude(r.record_id, 'quarantined'); continue; }
     if (r.state !== 'admitted') { exclude(r.record_id, 'not_admitted', { state: r.state ?? null }); continue; }
+    if (!dependenciesHold(r)) { exclude(r.record_id, 'dependency_unavailable'); continue; }
     if (isHeldoutRecord(r, heldout)) { exclude(r.record_id, 'heldout_evaluation'); continue; }
     const trust = typeof r.class === 'string' && Object.hasOwn(CLASS_TRUST, r.class) ? CLASS_TRUST[r.class] : null;
     if (!trust) { exclude(r.record_id, 'class_not_releasable', { class: r.class ?? null }); continue; }
