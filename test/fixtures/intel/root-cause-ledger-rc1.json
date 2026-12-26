@@ -1,0 +1,296 @@
+{
+ "$comment": "INT-038 (#1106): two synthetic ledgers written by the rc/1 code at 29d893008. Both hold a confirmation that rc/2 would refuse; they must still load.",
+ "ledgers": {
+  "outside history": [
+   {
+    "v": 1,
+    "seq": 1,
+    "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+    "at": "2026-12-19T10:05:00Z",
+    "actor": "dev-c",
+    "type": "propose",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {
+     "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+     "statement": "stale cache",
+     "suspects": []
+    },
+    "hash": "203a8e7519c13468e27f65013d1b999936ada820e1a79b17e20204a2c2a70763"
+   },
+   {
+    "v": 1,
+    "seq": 2,
+    "prev": "203a8e7519c13468e27f65013d1b999936ada820e1a79b17e20204a2c2a70763",
+    "at": "2026-12-19T10:06:00Z",
+    "actor": "dev-c",
+    "type": "begin_test",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {},
+    "hash": "2e36916778f92a36f4818842997f247524b59ded2126e7aa06ada870858ba103"
+   },
+   {
+    "v": 1,
+    "seq": 3,
+    "prev": "2e36916778f92a36f4818842997f247524b59ded2126e7aa06ada870858ba103",
+    "at": "2026-12-19T10:07:00Z",
+    "actor": "lead-d",
+    "type": "confirm",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {
+     "evidence": {
+      "rules": "rc/1",
+      "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+      "basis": {
+       "test_key": "tk_031ad527ef2b22b2cb477cd1",
+       "assertion_key": "ak_a54ff1929ef5997c69f805fd",
+       "kind": "assertion",
+       "message": "rejects: expected 3 got 4 after <duration> at <time> (run /actions/runs/<id>)"
+      },
+      "history": [
+       "1111111111111111111111111111111111111111",
+       "2222222222222222222222222222222222222222",
+       "3333333333333333333333333333333333333333",
+       "4444444444444444444444444444444444444444"
+      ],
+      "repair": {
+       "repository": "example/fingerprint-fixture",
+       "number": 41,
+       "author": "dev-a",
+       "merged": true,
+       "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "merge_commit": "3333333333333333333333333333333333333333",
+       "reviews": [
+        {
+         "reviewer": "rev-b",
+         "state": "APPROVED",
+         "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "submitted_at": "2026-12-19T10:02:00Z"
+        }
+       ]
+      },
+      "occurrences": [
+       {
+        "occurrence": "fal_783d2bb641b6dbadebac2cd0",
+        "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+        "repository": "example/fingerprint-fixture",
+        "run_id": "1",
+        "attempt": 1,
+        "commit": "1111111111111111111111111111111111111111",
+        "source_trust": "trusted-default-branch"
+       },
+       {
+        "occurrence": "fal_4b53a69cf142a61882d18344",
+        "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+        "repository": "example/fingerprint-fixture",
+        "run_id": "9",
+        "attempt": 1,
+        "commit": "cccccccccccccccccccccccccccccccccccccccc",
+        "source_trust": "trusted-default-branch"
+       }
+      ],
+      "passes": [
+       {
+        "record": "asr_8fe3b9f37fa1abc74ba5218d",
+        "kind": "assertion",
+        "key": "ak_a54ff1929ef5997c69f805fd",
+        "repository": "example/fingerprint-fixture",
+        "run_id": "2",
+        "attempt": 1,
+        "commit": "3333333333333333333333333333333333333333",
+        "source_trust": "trusted-default-branch"
+       }
+      ]
+     }
+    },
+    "hash": "e54ef3e07c5234414e6a4b3c2ca66b0b47546847df153c95c7cdfe08988e3ab6"
+   }
+  ],
+  "recurrence left out": [
+   {
+    "v": 1,
+    "seq": 1,
+    "prev": "0000000000000000000000000000000000000000000000000000000000000000",
+    "at": "2026-12-19T10:05:00Z",
+    "actor": "dev-c",
+    "type": "propose",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {
+     "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+     "statement": "stale cache",
+     "suspects": []
+    },
+    "hash": "203a8e7519c13468e27f65013d1b999936ada820e1a79b17e20204a2c2a70763"
+   },
+   {
+    "v": 1,
+    "seq": 2,
+    "prev": "203a8e7519c13468e27f65013d1b999936ada820e1a79b17e20204a2c2a70763",
+    "at": "2026-12-19T10:06:00Z",
+    "actor": "dev-c",
+    "type": "begin_test",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {},
+    "hash": "2e36916778f92a36f4818842997f247524b59ded2126e7aa06ada870858ba103"
+   },
+   {
+    "v": 1,
+    "seq": 3,
+    "prev": "2e36916778f92a36f4818842997f247524b59ded2126e7aa06ada870858ba103",
+    "at": "2026-12-19T10:07:00Z",
+    "actor": "lead-d",
+    "type": "refused",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {
+     "attempted": "confirm",
+     "codes": [
+      "recurred_after_repair"
+     ],
+     "request": {
+      "evidence": {
+       "rules": "rc/1",
+       "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+       "basis": {
+        "test_key": "tk_031ad527ef2b22b2cb477cd1",
+        "assertion_key": "ak_a54ff1929ef5997c69f805fd",
+        "kind": "assertion",
+        "message": "rejects: expected 3 got 4 after <duration> at <time> (run /actions/runs/<id>)"
+       },
+       "history": [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333",
+        "4444444444444444444444444444444444444444"
+       ],
+       "repair": {
+        "repository": "example/fingerprint-fixture",
+        "number": 41,
+        "author": "dev-a",
+        "merged": true,
+        "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "merge_commit": "3333333333333333333333333333333333333333",
+        "reviews": [
+         {
+          "reviewer": "rev-b",
+          "state": "APPROVED",
+          "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "submitted_at": "2026-12-19T10:02:00Z"
+         }
+        ]
+       },
+       "occurrences": [
+        {
+         "occurrence": "fal_783d2bb641b6dbadebac2cd0",
+         "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+         "repository": "example/fingerprint-fixture",
+         "run_id": "1",
+         "attempt": 1,
+         "commit": "1111111111111111111111111111111111111111",
+         "source_trust": "trusted-default-branch"
+        },
+        {
+         "occurrence": "fal_9dd187125837f0a061bfaa34",
+         "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+         "repository": "example/fingerprint-fixture",
+         "run_id": "8",
+         "attempt": 1,
+         "commit": "4444444444444444444444444444444444444444",
+         "source_trust": "trusted-default-branch"
+        }
+       ],
+       "passes": [
+        {
+         "record": "asr_8fe3b9f37fa1abc74ba5218d",
+         "kind": "assertion",
+         "key": "ak_a54ff1929ef5997c69f805fd",
+         "repository": "example/fingerprint-fixture",
+         "run_id": "2",
+         "attempt": 1,
+         "commit": "3333333333333333333333333333333333333333",
+         "source_trust": "trusted-default-branch"
+        }
+       ]
+      }
+     }
+    },
+    "hash": "8a48099e2ea273bf0052a8ba3bfe1ccf475fb5d7d5ed1ad9e2a79b7c620d43c4"
+   },
+   {
+    "v": 1,
+    "seq": 4,
+    "prev": "8a48099e2ea273bf0052a8ba3bfe1ccf475fb5d7d5ed1ad9e2a79b7c620d43c4",
+    "at": "2026-12-19T10:08:00Z",
+    "actor": "lead-d",
+    "type": "confirm",
+    "hypothesis": "rch_8a411cd7e409ebec9e2606da",
+    "body": {
+     "evidence": {
+      "rules": "rc/1",
+      "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+      "basis": {
+       "test_key": "tk_031ad527ef2b22b2cb477cd1",
+       "assertion_key": "ak_a54ff1929ef5997c69f805fd",
+       "kind": "assertion",
+       "message": "rejects: expected 3 got 4 after <duration> at <time> (run /actions/runs/<id>)"
+      },
+      "history": [
+       "1111111111111111111111111111111111111111",
+       "2222222222222222222222222222222222222222",
+       "3333333333333333333333333333333333333333",
+       "4444444444444444444444444444444444444444"
+      ],
+      "repair": {
+       "repository": "example/fingerprint-fixture",
+       "number": 41,
+       "author": "dev-a",
+       "merged": true,
+       "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "merge_commit": "3333333333333333333333333333333333333333",
+       "reviews": [
+        {
+         "reviewer": "rev-b",
+         "state": "APPROVED",
+         "commit_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "submitted_at": "2026-12-19T10:02:00Z"
+        }
+       ]
+      },
+      "occurrences": [
+       {
+        "occurrence": "fal_783d2bb641b6dbadebac2cd0",
+        "fingerprint": "0bdca59052da72439774b96133372609dbc0c616529f0c8d1cc7f3ccc268bf22",
+        "repository": "example/fingerprint-fixture",
+        "run_id": "1",
+        "attempt": 1,
+        "commit": "1111111111111111111111111111111111111111",
+        "source_trust": "trusted-default-branch"
+       }
+      ],
+      "passes": [
+       {
+        "record": "asr_03ff9016c611343c66bf72cf",
+        "kind": "assertion",
+        "key": "ak_a54ff1929ef5997c69f805fd",
+        "repository": "example/fingerprint-fixture",
+        "run_id": "3",
+        "attempt": 1,
+        "commit": "4444444444444444444444444444444444444444",
+        "source_trust": "trusted-default-branch"
+       },
+       {
+        "record": "asr_8fe3b9f37fa1abc74ba5218d",
+        "kind": "assertion",
+        "key": "ak_a54ff1929ef5997c69f805fd",
+        "repository": "example/fingerprint-fixture",
+        "run_id": "2",
+        "attempt": 1,
+        "commit": "3333333333333333333333333333333333333333",
+        "source_trust": "trusted-default-branch"
+       }
+      ]
+     }
+    },
+    "hash": "2eb35a5efd6a090e592e7e32c28c9d51997bda10266a06d40fdff316c0682659"
+   }
+  ]
+ }
+}

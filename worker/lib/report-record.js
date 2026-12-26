@@ -22,8 +22,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 
 export const RECORD_SCHEMA = "report-record/1";
 
-// Inputs a type may also store: a look-through made from a stored run names that run.
-const OPTIONAL_INPUTS = Object.freeze({ lookthrough: ["run_id"] });
+// Inputs a type may also store: a look-through made from a stored run names that run, a comparison the time it is about.
+const OPTIONAL_INPUTS = Object.freeze({ lookthrough: ["run_id"], comparison: ["as_of"] });
 
 // Inputs that must be stored for each report type so that it can be
 // regenerated. Each list names the identifiers, not the values.

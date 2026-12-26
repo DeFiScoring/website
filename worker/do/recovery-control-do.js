@@ -55,3 +55,9 @@ export function durableControlRecord(stub) {
   };
   return Object.fromEntries(["initialise", "get", "cas", "begin", "finish", "effects"].map((op) => [op, call(op)]));
 }
+
+/** The record behind env.RECOVERY_CONTROL, or null when nothing is bound. Null refuses every publication. */
+export function recoveryControlFromEnv(env) {
+  const ns = env?.RECOVERY_CONTROL;
+  return ns ? durableControlRecord(ns.get(ns.idFromName("recovery"))) : null;
+}

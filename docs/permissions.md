@@ -175,6 +175,10 @@ recorded decision.
 | `dual` | the flag **and** a role must both allow; a disagreement is denied and logged | verification period |
 | `roles` | role assignments only; the flag is not read | after cut-over |
 
+Any other value, a different case or an extra space included, refuses every
+admin action with `authz_mode_invalid`. Check a value before setting it:
+`node scripts/security-config.mjs --vars <file.json>`.
+
 Applying migration `0029` changes nobody's access. No assignment is seeded,
 and the initial mapping of today's flag holders is made by the designated
 owner through the bootstrap ceremony (#243). In `legacy` mode nobody can grant

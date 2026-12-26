@@ -22,7 +22,7 @@ const errorsFor = (codes) => Object.fromEntries([...new Set(codes.map((c) => V.E
   return [String(h), { ...err(cs[0]), description: cs.join(" | ") }];
 }));
 const dec = { type: ["string", "null"], pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$" };
-const common = ["unauthenticated", "missing_scope", "wrong_environment", "not_found", "invalid_subject", "quota_exhausted", "stale", "quota_unavailable"];
+const common = ["unauthenticated", "missing_scope", "wrong_environment", "not_found", "invalid_subject", "quota_exhausted", "stale", "quota_unavailable", "rights_unavailable"];
 
 const spec = {
   openapi: "3.1.0",

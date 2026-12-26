@@ -8,3 +8,7 @@
 - Reports can be made from a member's own stored look-through and scenario runs.
   Every figure is computed again from what the run stored; a run that no longer
   gives the same figures makes no report. Off by default.
+- Reports can be made on a published asset rating, and on a comparison of two to
+  four assets. The figures are the ones on the public pages, and the saved
+  history says when a rating was later corrected, withdrawn or replaced. Off by
+  default.

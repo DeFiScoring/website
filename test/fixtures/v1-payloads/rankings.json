@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"ece840ba1e00e83d69c143584dd887a1\""
+    "etag": "\"10c401b86435896d291703aafe7c1c33\""
   },
   "body": {
     "data": [
@@ -216,6 +216,7 @@
           "restatement_note": null,
           "previous_snapshot_id": null,
           "corrections_policy_url": "/methodology/corrections/",
+          "inclusion_policy_url": "/methodology/inclusion-policy/",
           "counting_rules_url": "/methodology/#counting-once",
           "current_alias": "latest",
           "coverage_metrics": [
@@ -339,6 +340,7 @@
             }
           ],
           "current_alias": "string",
+          "inclusion_policy_url": "string",
           "measure": "string",
           "policy_versions": {
             "arithmetic": "string",
