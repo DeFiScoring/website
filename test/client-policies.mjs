@@ -127,7 +127,8 @@ const row = async (share = 81) => (await act("u-owner", "review", undefined, sha
 // ── what is kept, limits and failures ───────────────────────────────────────
 {
   const kept = JSON.stringify(["pro_policy_revisions", "pro_policy_exceptions", "pro_policy_exception_events"].map((t) => db.db.prepare(`SELECT * FROM ${t}`).all()));
-  check("no position or value is stored", !/"p1"|\\"p1|8100|1900/.test(kept) && /positions_digest/.test(kept), kept);
+  // Quoted, because a random id or digest can hold the same four digits.
+  check("no position or value is stored", !/"(p1|p2|8100|1900)\\*"/.test(kept) && /positions_digest/.test(kept), kept);
   const ex = db.db.prepare("SELECT exception_id FROM pro_policy_exceptions").get().exception_id;
   check("another book's owner reaches neither the policy nor the exception", same(await said([call("u-stranger", "GET", ONE), decide("u-stranger", ex, "withdrawn", 3), call("u-owner", "GET", `/books/${OTHER}/policies`)]), ["404 not_found", "404 not_found", "404 not_found"]), null);
   for (let i = 0; i < POLICY_LIMITS.policies - 1; i++) run("INSERT INTO pro_policy_revisions (book_id, policy_id, version, based_on, policy_json, policy_digest, proposed_by, proposed_at) VALUES (?, ?, 1, 0, '{}', 'x', 'u-owner', ?)", BOOK, `fill-${i}`, AT);
