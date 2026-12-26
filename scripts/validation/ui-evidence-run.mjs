@@ -4,7 +4,7 @@
 //
 //   node scripts/validation/ui-evidence-run.mjs [--only id,id] [--jobs 3] [--out result.json]
 //
-// Exit 1 when a suite fails or a quoted check was not seen to pass. Needs Chromium; takes about 5 minutes.
+// Exit 1 when a suite fails or a quoted check was not seen to pass. Needs Chromium; set PLAYWRIGHT_CHROMIUM_EXECUTABLE when Playwright has no own copy. Takes about 5 minutes.
 // Builds the same flag-on sites as .github/workflows/tests.yml in a temporary folder, and _site/ if it is missing.
 import fs from "node:fs";
 import os from "node:os";
