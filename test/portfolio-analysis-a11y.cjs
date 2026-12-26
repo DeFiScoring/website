@@ -29,7 +29,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells, touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/index.html");
 const T = H.counter();
@@ -91,6 +91,11 @@ async function open(browser, base, vp, u, st) {
 }
 
 async function states(browser, base, vp) {
+  if (vp.width < 500) {
+    const t = await open(touch(browser), base, vp, url(ID), stub()), small = await smallTargets(t.page, "#pf-import a, #pf-rules a");
+    ok(`${vp.name} touch screen: the links to import and to alerts are at least 44px high`, !small.length, small);
+    await t.ctx.close();
+  }
   let { ctx, page } = await open(browser, base, vp, url(""), stub());
   ok(`${vp.name} no id: empty state, no figures`, !!(await page.$('#pf-body [data-state="empty"]')) && !/\$/.test(await page.textContent("#pf-body")));
   await ctx.close();

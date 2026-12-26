@@ -1,0 +1,116 @@
+/* DeFi Scoring – research-account.css
+ *
+ * Styles of the research pages that work with your own records: portfolio
+ * exposure, import, threshold alerts, and the review and report pages. They
+ * load it after research.css. It is apart from that file so that the public
+ * index, asset and comparison pages do not carry it (their weight is budgeted,
+ * docs/validation/perf-budgets.md).
+ */
+
+/* Threshold rules (#227). */
+.tr-field { margin: 12px 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 40ch; }
+.tr-field label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
+.tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
+.tr-num { display: inline-flex; gap: 6px; align-items: center; }
+.tr-num input { width: 8em; }
+.tr-field input[id^="rv-"], button.pf-act { min-height: 32px; }
+.tr-err { color: var(--tok-status-bad); margin: 0; }
+[aria-invalid="true"] { border-color: var(--tok-status-bad) !important; }
+#tr-errsum { border-left: 3px solid var(--tok-status-bad); padding: 6px 10px; margin: 10px 0; }
+.tr-preview { border-left: 2px solid var(--ds-cyan); padding: 6px 10px; max-width: 70ch; }
+.tr-delivery { margin: 12px 0; max-width: 70ch; }
+.tr-rules { list-style: none; padding: 0; }
+.tr-rules > li { border-top: 1px solid var(--ds-border); padding: 10px 0; overflow-wrap: anywhere; }
+
+/* ---- portfolio exposure (#224) ---- */
+.pf-summary .pf-subtotal { margin: .25rem 0; }
+.pf-big { font-size: clamp(1.25rem, 7vw, 1.75rem); font-weight: 700; font-variant-numeric: var(--tok-numeric); }
+.pf-note, .pf-src, .pf-basis, .pf-once { color: var(--ds-text-dim); font-size: .875rem; }
+.pf-src, .pf-basis, .pf-once { display: block; font-weight: 400; }
+.pf-facts { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; margin: .75rem 0; }
+.pf-facts div { min-width: 0; }
+.pf-facts dt { font-size: .8125rem; color: var(--ds-text-dim); }
+.pf-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pf-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
+.pf-scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.pf-table { border-collapse: collapse; width: 100%; }
+.pf-table caption { text-align: left; font-weight: 600; padding: .25rem 0; }
+.pf-table th, .pf-table td { border-bottom: 1px solid var(--defi-border); padding: .4rem .5rem; text-align: left; vertical-align: top; }
+.pf-table .pf-num { text-align: right; font-variant-numeric: var(--tok-numeric); white-space: nowrap; }
+.pf-table tfoot td { font-size: .875rem; }
+.pf-none { font-style: italic; }
+.pf-st { display: inline-block; padding: .05rem .4rem; border-radius: .25rem; border: 1px solid currentColor; font-size: .8125rem; }
+.pf-st[data-status="observed"], .pf-st[data-status="observed_zero"] { color: var(--tok-status-ok); }
+.pf-st[data-status="stale"], .pf-st[data-status="insufficient"] { color: var(--tok-status-warn); }
+.pf-st[data-status="unavailable"] { color: var(--ds-text-dim); border-style: dashed; }
+.pf-st[data-status="error"] { color: var(--tok-status-bad); background: var(--ds-surface-2); font-weight: 600; }
+.pf-paths summary { font-weight: 400; font-size: .8125rem; line-height: 24px; cursor: pointer; }
+.pf-paths ul { margin: .25rem 0 0; padding-left: 1rem; font-weight: 400; font-size: .8125rem; }
+.pf-disclaimer { border-left: 4px solid var(--ds-gold); padding: .5rem .75rem; background: var(--ds-surface-2); color: var(--ds-text); font-weight: 600; }
+.pf-unc li { margin: .2rem 0; overflow-wrap: anywhere; }
+.pf-rules { list-style: none; padding: 0; }
+.pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
+.pf-rules-wrap:empty { display: none; }
+/* Phones and 200% zoom: every row of the exposure and import tables is a card.
+   Each value sits under its own column name, so nothing is off screen beside
+   the name it belongs to. A field takes a whole line when its text needs one,
+   and a figure never breaks. */
+@media (max-width: 760px) {
+  .pf-scroll > .pf-table, .pf-scroll > .pf-table > caption, .pf-scroll > .pf-table > tbody, .pf-scroll > .pf-table > tfoot { display: block; }
+  .pf-scroll > .pf-table > thead { display: none; }
+  .pf-scroll > .pf-table > caption { padding: 0 0 8px; }
+  .pf-scroll > .pf-table tr { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--ds-border); border-radius: 10px; }
+  .pf-scroll > .pf-table th, .pf-scroll > .pf-table td { flex: 1 1 7rem; padding: 0; border: 0; text-align: left; overflow-wrap: anywhere; }
+  .pf-scroll > .pf-table th, .pf-scroll > .pf-table td[data-wide], .pf-scroll > .pf-table td[colspan] { flex-basis: 100%; }
+  .pf-scroll > .pf-table .pf-num { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
+  .pf-scroll > .pf-table td:empty { display: none; }
+  .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
+  .pf-scroll > .pf-table tr:has(> td[colspan]) { padding: 0; border: 0; }
+}
+
+/* ---- portfolio import preview (#224/#229) ---- */
+#portfolio-import textarea { display: block; width: 100%; max-width: 40rem; font-family: var(--tok-font-mono); }
+#portfolio-import [aria-disabled="true"] { opacity: .65; }
+#pi-out code { overflow-wrap: anywhere; word-break: break-all; }
+.pi-note { color: var(--ds-text-dim); font-size: .875rem; }
+.pi-error { margin: .75rem 0; color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }
+/* On a card the row number is its title, and a row that needs attention is
+   marked at the edge as well as in its note. */
+@media (max-width: 760px) {
+  #pi-out .pf-table th[data-label]::before { display: inline; content: attr(data-label) " "; color: inherit; font: inherit; letter-spacing: normal; text-transform: none; }
+  #pi-out tr[data-unknown], #pi-out tr[data-duplicate] { border-left: 4px solid var(--tok-status-warn); }
+  #pi-out tr[data-row-error] { border-left: 4px solid var(--tok-status-bad); }
+}
+.pi-codes { border: 1px solid var(--defi-border); padding: .5rem .75rem; margin: .5rem 0; min-width: 0; }
+.pi-codes legend { white-space: normal; }
+.pi-codes label { display: block; padding: .3rem 0; min-height: 24px; overflow-wrap: anywhere; }
+
+/* ---- reviewer incident (#225) ---- */
+.ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
+.ri-scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.ri-change { font-size: 1.05rem; }
+.ri-note { color: var(--ds-text-dim); font-size: .875rem; }
+.ri-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }
+.ri-history { padding-left: 1.25rem; }
+.ri-history li { margin: .3rem 0; overflow-wrap: anywhere; }
+.ri-when { font-variant-numeric: var(--tok-numeric); color: var(--ds-text-dim); }
+.ri-refused { font-style: italic; }
+.ri-codes { border: 1px solid var(--defi-border); padding: .5rem .75rem; margin: .5rem 0; }
+.ri-codes label { display: block; padding: .3rem 0; min-height: 24px; }
+#reviewer-incident textarea, #reviewer-incident input[type="date"] { display: block; width: 100%; max-width: 32rem; }
+#report-verify input { display: block; width: 100%; max-width: 40rem; font-family: var(--tok-font-mono); }
+#rr-body code, #rv-out code { overflow-wrap: anywhere; word-break: break-all; }
+#rr-regen { overflow-wrap: anywhere; }
+#rr-body a[download] + .ri-note { display: block; }
+#rr-body button:disabled { opacity: .65; cursor: not-allowed; }
+
+/* On touch screens these controls get a 44px target too, like the others in
+   research.css. */
+.pf-rules-wrap > p { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+#tr-errsum a, .tr-errsum a { display: block; width: fit-content; padding: 4px 0; }
+#portfolio-import input[type="file"], #reviewer-incident input[type="date"] { min-height: 32px; }
+@media (pointer: coarse) {
+  button.pf-act, a.pf-act, #pf-import a, .pf-rules-wrap > p > a, .tr-num input, #tr-dwell, .tr-field input[id^="rv-"], #portfolio-import input[type="file"], #reviewer-incident input[type="date"] { min-height: 44px; }
+  a.pf-act, #pf-import a, .pf-rules-wrap > p > a { display: inline-flex; align-items: center; }
+  .pf-facts dd a { display: inline-block; margin: -4px 0; padding: 4px 0; }
+}

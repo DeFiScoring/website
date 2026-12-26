@@ -13,6 +13,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 const T = H.counter();
 const ok = T.check;
@@ -134,6 +135,16 @@ async function ratingPages(browser, base, vp) {
   ok(`${vp.name} no snapshot: two ratings of one day are told apart, a missing outcome is not made up`, JSON.stringify(twins) === JSON.stringify([
     "2026-12-01 · 18/100 severity, Low risk Snapshot ds-demo-2026-12-01", "2026-12-01 Snapshot ds-demo-2026-11-24"]), twins);
   await ctx.close();
+
+  if (vp.width < 500) {
+    const small = [];
+    for (const [u, sel] of [["/research/rating/?id=" + KEL, "#rr-body a"], [rr(KEL, KELROW.rating.snapshot_id), "[data-copy], [data-detail], #rr-body p > a:only-child"]]) {
+      const t = await open(touch(browser), base, vp, u, "rr-body");
+      small.push(...await smallTargets(t.page, sel));
+      await t.ctx.close();
+    }
+    ok(`${vp.name} touch screen: ratings to choose, copy buttons and the ways on are at least 44px high`, !small.length, small);
+  }
 
   // An asset without any published rating: nothing to choose from, so it does not ask.
   ({ ctx, page, errors } = await open(browser, base, vp, `/research/rating/?id=${GONE}`, "rr-body"));

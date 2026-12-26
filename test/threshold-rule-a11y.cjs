@@ -19,6 +19,7 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
 const { build } = require("./fixtures/threshold-rules/build.cjs");
+const { touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 const T = H.counter();
 const ok = T.check;
@@ -248,6 +249,13 @@ async function delivery(browser, base, vp) {
   ok(`${vp.name} no channel: the next rule starts with the verified channel again`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await box(page)));
   ok(`${vp.name} delivery: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   await ctx.close();
+
+  if (vp.width < 500) {
+    const t = await open(touch(browser), base, vp, url("asset", F.ids.AUR), stub());
+    const small = [...await smallTargets(t.page, "#tr-body button, #tr-form select, #tr-form input:not([type=checkbox]):not([type=radio])"), ...await smallTargets(t.page, "#tr-form input", 24)];
+    ok(`${vp.name} touch screen: every field and button is at least 44px high, every choice 24px`, !small.length, small);
+    await t.ctx.close();
+  }
 
   // Nothing to choose: the same second press, and no advice to choose a channel.
   const none = clone(F.rulesAnswer); none.channels = [];

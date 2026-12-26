@@ -26,6 +26,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/dependencies/index.html");
 const T = H.counter();
@@ -112,6 +113,13 @@ async function run(browser, base, vp) {
     ok(`${vp.name} not served yet, ${at}: says that nothing was looked up, not that nothing was found`,
       /so no dependencies were looked up\./.test(await r.page.textContent("#dx-body")) && !/did not answer|went wrong|not a zero|Missing:/.test(await r.page.textContent("#dx-body")));
     await common(r.page, vp, "not served yet, " + at, r.errors); await r.ctx.close();
+  }
+
+  if (vp.width < 500) {
+    r = await open(touch(browser), base, vp, "", stub(), true, true);
+    const small = await smallTargets(r.page, "#dx-body a");
+    ok(`${vp.name} not served yet, touch screen: the way back is at least 44px high`, !small.length, small);
+    await r.ctx.close();
   }
 
   // no subject

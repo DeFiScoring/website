@@ -1,6 +1,6 @@
-// What a reader can really see on a rendered page, for the browser suites:
-// text contrast (WCAG 1.4.3) and table cells that are on screen with the name
-// of their column.
+// What a reader can really see and press on a rendered page, for the browser
+// suites: text contrast (WCAG 1.4.3), table cells that are on screen with the
+// name of their column, and the size of a control on a touch screen.
 "use strict";
 
 // The selectors whose text is below `min` against the colour behind it, as
@@ -49,4 +49,18 @@ const tableCells = (page, selector) => page.evaluate((sel) => {
   return out;
 }, selector);
 
-module.exports = { lowContrast, tableCells };
+// A browser whose pages run on a touch screen, where (pointer: coarse) holds.
+const touch = (browser) => ({ newContext: (o) => browser.newContext({ ...o, hasTouch: true, isMobile: true }) });
+
+// The visible controls matched by `selector` that are less than `min` px high,
+// as "name height". A box inside a label counts with it: both take the tap. A
+// selector that matches nothing visible is reported too.
+const smallTargets = (page, selector, min = 44) => page.evaluate(([sel, least]) => {
+  const seen = [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length);
+  if (!seen.length) return [`${sel} matches nothing visible`];
+  if (!matchMedia("(pointer: coarse)").matches) return ["not a touch screen"];
+  return seen.map((e) => [((/^(checkbox|radio)$/.test(e.type) && e.closest("label")) || e).getBoundingClientRect().height, e])
+    .filter(([h]) => h < least).map(([h, e]) => `${(e.textContent.trim() || e.name || e.id).slice(0, 40)} ${h.toFixed(1)}`);
+}, [selector, min]);
+
+module.exports = { lowContrast, tableCells, touch, smallTargets };

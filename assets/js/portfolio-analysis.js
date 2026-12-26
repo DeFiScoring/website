@@ -192,7 +192,7 @@
 
   /* ---------- render ---------- */
   // Through the shared table (#535): complete lists in the analysis's own order, not sortable.
-  // Its cells carry their column name, which research.css prints when rows stack into cards;
+  // Its cells carry their column name, which research-account.css prints when rows stack into cards;
   // WIDE marks a column whose text needs a whole line there.
   var WIDE = { "data-wide": "" };
   function table(label, spec) {

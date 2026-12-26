@@ -23,7 +23,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells, touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/review/incident/index.html");
 const T = H.counter();
@@ -100,6 +100,13 @@ const heard = (page, re) => page.waitForFunction((src) => new RegExp(src).test((
 const posts = (st) => st.calls.filter((c) => c.method === "POST" && c.path.endsWith("/actions"));
 
 async function states(browser, base, vp) {
+  if (vp.width < 500) {
+    const inc = acknowledged(); inc.status = "open"; inc.version = 1; inc.history = [];
+    const t = await open(touch(browser), base, vp, stub({ inc }));
+    const small = [...await smallTargets(t.page, "#ri-body button, #ri-body input[type=date]"), ...await smallTargets(t.page, "#ri-body input[type=checkbox], #ri-body input[type=radio], #ri-body dd a", 24)];
+    ok(`${vp.name} touch screen: every action is at least 44px high, every choice and link 24px`, !small.length, small);
+    await t.ctx.close();
+  }
   let { ctx, page } = await open(browser, base, vp, stub(), "");
   ok(`${vp.name} no id: empty state`, !!(await page.$('#ri-body [data-state="empty"]')));
   await ctx.close();

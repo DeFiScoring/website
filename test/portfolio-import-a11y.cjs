@@ -20,7 +20,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells, touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/import/index.html");
 const T = H.counter();
@@ -68,6 +68,14 @@ async function check(page, text) {
 }
 
 async function run(browser, base, vp) {
+  if (vp.width < 500) {
+    const t = await open(touch(browser), base, vp, stub());
+    await check(t.page, C.mixed.input);
+    await t.page.waitForSelector('[data-section="confirm"]');
+    const small = [...await smallTargets(t.page, "#portfolio-import button, #pi-file"), ...await smallTargets(t.page, "#pi-out input", 24)];
+    ok(`${vp.name} touch screen: file, check and import are at least 44px high, every choice 24px`, !small.length, small);
+    await t.ctx.close();
+  }
   let { ctx, page } = await open(browser, base, vp, stub(), "");
   ok(`${vp.name} no portfolio: empty state, no form`, !!(await page.$('#pi-out [data-state="empty"]')) && (await page.$eval("#pi-form", (f) => f.hidden)));
   await ctx.close();

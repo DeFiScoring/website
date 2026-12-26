@@ -102,7 +102,7 @@
   }
   function labels(assets) { var L = {}; (assets || []).forEach(function (a) { L[a.asset_id] = a.label || a.asset_id; }); return L; }
 
-  // A body cell names its column: rows stack into labelled cards on a phone (research.css).
+  // A body cell names its column: rows stack into labelled cards on a phone (research-account.css).
   function cell(label, html, attrs) { return "<td" + (attrs || "") + ' data-label="' + label + '">' + html + "</td>"; }
 
   // validateImport ok-result → preview html.

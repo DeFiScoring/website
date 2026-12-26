@@ -19,7 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
-const { lowContrast, tableCells } = require("./lib/rendered-text.cjs");
+const { lowContrast, tableCells, touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/review/report/index.html");
 const T = H.counter();
@@ -61,6 +61,12 @@ async function open(browser, base, vp, st, u, sel) {
 const rurl = (id) => "/research/review/report/" + (id ? "?id=" + id : "");
 
 async function report(browser, base, vp) {
+  if (vp.width < 500) {
+    const t = await open(touch(browser), base, vp, stub(), rurl(RID), "rr-body"), v = await open(touch(browser), base, vp, stub(), "/research/review/verify/");
+    const small = [...await smallTargets(t.page, "#rr-body button, #rr-body a[download]"), ...await smallTargets(v.page, "#rv-form button, #rv-form input")];
+    ok(`${vp.name} touch screen: download, regenerate and the verify form are at least 44px high`, !small.length, small);
+    await t.ctx.close(); await v.ctx.close();
+  }
   let { ctx, page } = await open(browser, base, vp, stub(), rurl(""), "rr-body");
   ok(`${vp.name} no id: empty state`, !!(await page.$('#rr-body [data-state="empty"]')));
   await ctx.close();
