@@ -1,0 +1,181 @@
+{
+  "schema": "node-rating-matrix/1",
+  "issue": 1714,
+  "note": "What each rating family reads from a chain, who reads it today and what has been shown. Uses, chains and approvals are not repeated here: they are in docs/decisions/rating-source-modes.json. Checked by scripts/node-rating-matrix.mjs.",
+  "families": {
+    "wallet_score": {
+      "read_class": "interactive",
+      "fallback": "The present path answers and is named as the source. An input that nobody could read makes the score unavailable; it is never zero.",
+      "issues": [1719],
+      "reads": [
+        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "present"},
+        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "present"},
+        {"what": "wallet age (first transaction)", "op": "indexFirstTransaction", "caller": "worker/lib/score.js#getFirstTxTimestamp", "path": "present"},
+        {"what": "lending positions", "op": "callAt", "caller": "worker/handlers/wallet-score.js#getAllDeFiPositions", "path": "present"}
+      ]
+    },
+    "lending": {
+      "read_class": "interactive",
+      "fallback": "The present path answers and is named as the source. A position that nobody could read is marked as failed, never as no debt.",
+      "issues": [1718],
+      "reads": [
+        {"what": "positions, health factors and pool settings", "op": "callAt", "caller": "worker/lib/defi.js#getAllDeFiPositions", "path": "reader"},
+        {"what": "Morpho markets of a wallet (borrow events)", "op": "getLogs", "caller": "worker/lib/morpho.js#getMorphoPosition", "path": "present"}
+      ]
+    },
+    "alerts": {
+      "read_class": "policy_depth",
+      "fallback": "The present path scans up to the newest block. A failed range leaves the cursor where it was.",
+      "issues": [1720],
+      "reads": [
+        {"what": "health factor before liquidation", "op": "callAt", "caller": "worker/handlers/cron.js#ethCall", "path": "present"},
+        {"what": "Compound position", "op": "callAt", "caller": "worker/handlers/cron.js#getCompoundV3Positions", "path": "present"},
+        {"what": "newest block", "op": "getHead", "caller": "worker/handlers/cron.js#getLatestBlockNumber", "path": "present"},
+        {"what": "new token approvals", "op": "getLogs", "caller": "worker/lib/approvals.js#scanApprovalLogs", "path": "present"}
+      ]
+    },
+    "portfolio": {
+      "read_class": "interactive",
+      "fallback": "The present path answers. A chain that nobody could read is named as missing.",
+      "issues": [1722],
+      "reads": [
+        {"what": "native balance", "op": "getBalanceAt", "caller": "worker/handlers/portfolio.js#getNativeBalance", "path": "present"},
+        {"what": "token list with amounts", "op": "indexTokenHoldings", "caller": "worker/handlers/portfolio.js#getErc20Balances", "path": "present"},
+        {"what": "NFT collections", "op": null, "kind": "index", "caller": "worker/handlers/nfts.js#getAllNftCollections", "path": "present"}
+      ]
+    },
+    "control_events": {
+      "read_class": "interactive",
+      "fallback": "None. A source failure leaves the cursor unchanged and is never read as no events.",
+      "issues": [508],
+      "reads": [
+        {"what": "newest block", "op": "getHead", "caller": "worker/lib/control-events.js#getHead", "path": "unscheduled"},
+        {"what": "block by number, to notice a replaced block", "op": "getBlock", "caller": "worker/lib/control-events.js#getBlock", "path": "unscheduled"},
+        {"what": "role, upgrade, pause and oracle events", "op": "getLogs", "caller": "worker/lib/control-events.js#getLogs", "path": "unscheduled"}
+      ]
+    },
+    "ingest": {
+      "read_class": "published",
+      "fallback": "None. A failed read is unavailable, and nothing is stored.",
+      "issues": [144, 1721],
+      "reads": []
+    },
+    "look_through": {
+      "read_class": null,
+      "fallback": null,
+      "issues": [1721],
+      "reads": []
+    },
+    "treasury": {
+      "read_class": null,
+      "fallback": null,
+      "issues": [1721],
+      "reads": []
+    },
+    "protocol_score": {
+      "read_class": null,
+      "fallback": "None today: an explorer failure leaves the input out.",
+      "issues": [1721],
+      "reads": [
+        {"what": "age of a contract (first transaction)", "op": "indexFirstTransaction", "caller": "worker/handlers/protocol-score.js#etherscanCall", "path": "present"},
+        {"what": "whether the source code is verified", "op": null, "kind": "explorer", "caller": "worker/handlers/protocol-score.js#getsourcecode", "path": "present"}
+      ]
+    },
+    "gas": {
+      "read_class": "interactive",
+      "fallback": "A missing fee is null with an error, never zero.",
+      "issues": [1722],
+      "reads": [
+        {"what": "gas price", "op": null, "kind": "node", "caller": "worker/handlers/gas.js#eth_gasPrice", "path": "present"}
+      ]
+    },
+    "lending_pilot": {
+      "read_class": "published",
+      "fallback": "None. The strict mode has one kind of source and refuses every other.",
+      "issues": [712, 787],
+      "reads": [
+        {"what": "contiguous blocks", "op": "getBlock", "caller": "worker/lib/chain/strict-gateway.js#getBlock", "path": "offline"},
+        {"what": "position and liquidation events", "op": "getLogs", "caller": "worker/lib/chain/strict-gateway.js#getLogs", "path": "offline"}
+      ]
+    }
+  },
+  "paths": {
+    "present": "production reads it without the chain reader",
+    "reader": "production can read it through the chain reader, which is off by default",
+    "unscheduled": "the code reads through an adapter, and no job calls it",
+    "offline": "only tests and the pilot tools use it"
+  },
+  "outside_ratings": {
+    "worker/handlers/contract-review.js": "contract source code from an explorer; not a rating input",
+    "worker/handlers/exposure.js": "transfer history of an address, for the approvals page (#1722)",
+    "worker/handlers/onchain.js": "older wallet page: native balance, token contracts and transfer history (#1722)",
+    "worker/handlers/onchain-snapshot.js": "older wallet page: native balance, transaction count and newest block (#1722)",
+    "worker/lib/auth.js": "sign-in with a contract wallet"
+  },
+  "simulator_evidence": [
+    {"family": "lending", "op": "callAt", "chains": ["ethereum", "optimism", "arbitrum", "base", "polygon"], "suite": "chain-reader"}
+  ],
+  "independent_reviews": [],
+  "live_verifications": [],
+  "owner_actions": [
+    {
+      "title": "Name the endpoints and set their addresses",
+      "who": "infrastructure operator",
+      "why": "Without an endpoint every read uses the present path.",
+      "steps": [
+        "For each tier-1 chain, name the node, where it runs (own machine, private server or a provider) and who can restore it.",
+        "Set its address as a Worker secret named `RPC_URL_` plus the chain number. Do not put the address in the repository, an issue or a chat.",
+        "**This changes production at once, without any reader switch:** the present path already uses these addresses as a fallback, and as its first source once #1753 is merged. So set one only for a node that may already answer users.",
+        "Record where it runs in the registry. Otherwise the reader takes an own node for a third-party one."
+      ],
+      "after": "The migrations of #82 are in production, and the enrollment routes of #214 exist.",
+      "issues": [82, 214]
+    },
+    {
+      "title": "Record the identity of each network",
+      "who": "infrastructure operator, checked by a second person",
+      "why": "No endpoint can be routed while the expected genesis hash is empty, and it is empty for every seeded chain.",
+      "steps": [
+        "Take the genesis hash of each tier-1 chain from two sources that do not depend on each other.",
+        "Record both sources on #214. The value goes into the registry through the enrollment route, never by hand in the database."
+      ],
+      "after": "The first action.",
+      "issues": [214]
+    },
+    {
+      "title": "Decide which source may feed which rating",
+      "who": "owner",
+      "why": "While the record is only proposed, the reader compares and never serves, whatever the switch says.",
+      "steps": [
+        "Answer the five questions in docs/decisions/rating-source-modes.md.",
+        "Question 1 asks about managed providers. Alchemy is being removed (#1753), so the answer now covers Moralis and Etherscan only.",
+        "Approve rows one family at a time. Lending on the tier-1 chains is the only family with a reader today."
+      ],
+      "after": "Nothing. It can be decided now.",
+      "issues": [1715, 1753]
+    },
+    {
+      "title": "Decide the final block for the chains other than Ethereum",
+      "who": "owner",
+      "why": "Only Ethereum has an approved rule (D07). Every other chain publishes nothing from a node until it has one.",
+      "steps": [
+        "Answer the question in the addendum on #208: draft depths for comparisons and alert scans, or Ethereum only."
+      ],
+      "after": "Nothing. It can be decided now.",
+      "issues": [208]
+    },
+    {
+      "title": "Qualify one real endpoint in comparison mode",
+      "who": "infrastructure operator",
+      "why": "Every result so far comes from a simulator. That shows the code, not a node.",
+      "steps": [
+        "Start with one chain and one family: Ethereum and lending, with `CHAIN_READER_MODE` set to `shadow`. Users see no change.",
+        "Check first that the plan allows the number of database statements and requests in docs/data-contracts/chain-reader.md.",
+        "Keep the log lines of a week. Every pair of contract function and chain must appear with `match: true`.",
+        "Hand the result to somebody who did not build the reader, and record the review in this file."
+      ],
+      "after": "The first four actions.",
+      "issues": [1718, 215]
+    }
+  ]
+}
