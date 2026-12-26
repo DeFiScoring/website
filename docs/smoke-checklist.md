@@ -82,7 +82,8 @@ all** — three chips asserting ignorance make an unscanned wallet look like a
 data failure.
 
 `/share/<addr>` must send you on to `/dashboard/score/?wallet=<addr>`, the
-public score of that address.
+public score of that address. With `?stay=1`, which is how the Share button on
+the score page opens it, the page must stay and show the card.
 
 Then paste a card URL into Slack or Discord. The mark is `<path>` geometry
 precisely because their renderers have no font we control; `★` and `◆` are

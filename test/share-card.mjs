@@ -201,6 +201,10 @@ check("a human is sent on to the public score of this address, at once and by th
   new RegExp(`http-equiv="refresh" content="0; url=${scorePage}`).test(page) && new RegExp(`<a href="${scorePage}`).test(page), null);
 check("the canonical URL is that page, not the share shim",
   new RegExp(`rel="canonical" href="${scorePage}`).test(page), null);
+const stay = await (await get(`/share/${WALLET}?stay=1`)).text();
+check("opened with ?stay, as the Share button does, it is the same page and sends nobody on",
+  !/http-equiv="refresh"/.test(stay) && stay.includes(`<img src="https://defiscoring.com/card/${WALLET}.svg"`) &&
+  stay === page.replace(/<meta http-equiv="refresh"[^>]*>/, ""), stay.slice(0, 200));
 
 r = await get("/share/nope");
 check("a malformed share URL 404s", r.status === 404, r.status);

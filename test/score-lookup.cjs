@@ -336,12 +336,19 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     last(); await page.waitForTimeout(300); now = await main(page);
     ok("another wallet: and so is a late score", /611/.test(now) && !/694/.test(now), now);
 
+    // Sharing a score that was saved.
+    const [tab] = await Promise.all([ctx.waitForEvent("page"), share.click()]);
+    ok("Share score card opens the card's page and asks it to stay", tab.url() === base + "/share/" + THIRD + "?stay=1", tab.url());
+    await tab.close();
+    ok("and says that the link has the whole address", /shortened address and no balances\. The link to it contains the full address\./.test(await text(page, "#score-share-note")), await text(page, "#score-share-note"));
+
     // A new scan that got less, while the summary is still about the score before.
     const asked = await page.evaluate(() => window.asked.splice(0));
     state.answer = (w) => [200, scored(w, { score: 578, scan_scope: { persisted: false }, inputs_failed: [{ input: "pricing", chain: null, source: "native_prices" }] })];
     await page.click("#defi-scan-btn"); await shows(page, "#score-main", /578/); await page.waitForTimeout(200); now = await main(page);
     ok("a summary of an earlier score is not shown under this one", !/Written about/.test(now), now);
     ok("Scan is a new request, not the copy the browser keeps", asked.every((c) => c === "default") && (await page.evaluate(() => window.asked)).join() === "reload", [asked, await page.evaluate(() => window.asked)]);
+    ok("a score that was not saved has no card to share, and says why", await share.isDisabled() && /Share unavailable Some sources did not answer, so this score was not saved and has no card\. Scan again later\./.test(now), now);
     ok("another wallet: no page errors", errors.length === 0, errors);
     await ctx.close();
   }

@@ -235,6 +235,9 @@
     return {
       wallet,
       scored: data.scored !== false,
+      // The share card shows the stored score. An incomplete one is not stored.
+      saved: !(data.scan_scope && data.scan_scope.persisted === false),
+      incomplete: !!(data.inputs_failed || []).length,
       score: data.score,
       band: data.scored === false ? window.DefiBands.UNKNOWN.label : bandFor(data.score),
       coverage: coverage,

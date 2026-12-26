@@ -306,22 +306,26 @@
 
   /* ---------------- share ---------------- */
 
-  function drawShare(wallet, scored) {
+  // The card is drawn from the stored score, so a score that was not stored has none.
+  function drawShare(wallet, data, scored) {
     var btn = el("score-share-btn");
     var note = el("score-share-note");
     if (!btn) return;
-    if (!scored) {
+    if (!scored || !data.saved) {
       btn.disabled = true;
       btn.textContent = "Share unavailable";
-      if (note) note.textContent = "There is no number to share yet.";
+      if (note) note.textContent = !scored ? "There is no number to share yet."
+        : data.incomplete ? "Some sources did not answer, so this score was not saved and has no card. Scan again later."
+        : "This score could not be saved, so it has no card yet. Scan again later.";
       return;
     }
     btn.disabled = false;
     btn.textContent = "Share score card";
-    if (note) note.textContent = "A 1200×630 image. Truncated address only — no balances, no full address.";
+    if (note) note.textContent = "A 1200×630 image with a shortened address and no balances. The link to it contains the full address.";
     btn.onclick = function () {
       var base = (window.DefiAPI && window.DefiAPI.apiBase) || "";
-      window.open(base + "/share/" + encodeURIComponent(wallet), "_blank", "noopener");
+      // `stay`: the card itself. Without it the page sends people on to the score.
+      window.open(base + "/share/" + encodeURIComponent(wallet) + "?stay=1", "_blank", "noopener");
     };
   }
 
@@ -424,7 +428,7 @@
       drawFactors(data.factors, data);
       var ledgerShown = drawLedger(data);
       drawSummary(data, meta);
-      drawShare(wallet, scored);
+      drawShare(wallet, data, scored);
       drawUpdated(data, scored);
       // mapWalletScore pre-joins its notes with " • ", and one of them is a
       // prose flattening of the adjustments — which is exactly what the ledger

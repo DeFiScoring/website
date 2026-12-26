@@ -333,6 +333,9 @@ for (const [name, fresh, cache] of [["a scan", true, "reload"], ["opening the pa
   await box.DefiAPI.getScore(W, fresh);
   check(`${name} ${fresh ? "does not take the copy the browser keeps" : "may use the copy the browser keeps"}`, asked.length === 1 && asked[0][0] === "/api/wallet-score?wallet=" + W && asked[0][1] === cache, asked);
 }
+const kept = async (extra) => { const { data } = await page({ ...s3, ...extra }); return [data.saved, data.incomplete].join(); };
+check("the page knows whether the score was stored, and whether that is because a source did not answer", await kept({}) === "true,false" &&
+  await kept({ scan_scope: { ...s3.scan_scope, persisted: false }, inputs_failed: failedRead("aave-v3") }) === "false,true" && await kept({ scan_scope: { ...s3.scan_scope, persisted: false } }) === "false,false", [await kept({}), s3.scan_scope]);
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through score-lookup.js: what the public view gets to show, and every
