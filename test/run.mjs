@@ -124,6 +124,7 @@ const SUITES = [
   ["gateway-eligibility", "Ethereum Gateway gates: silence is never approval, five uses without inheritance, lapse is restrictive, no activation (#786)"],
   ["ingest-outbox", "ingestion outbox in simulation: fenced lease, crash matrix, one logical effect, watermarks, release pointer, DLQ receipts (#788)"],
   ["lending-pilot", "lending pilot fixtures: Aave replay, alert comparison, cohort study, Morpho look-through, topology (#712, #785-#796)"],
+  ["morpho-contract", "Morpho model and event reader against what Morpho Blue v1.0.0 did in a local EVM (#795)"],
   ["lending-fail-closed", "lending pilot: finality across a restart, contradictory records, liquidation boundary, decision gate; own oracles (#712, #789, #790, #832)"],
   ["network-admission", "25 network admission decisions: strict opt-in policy, requested/effective source and reason, #258 default unchanged (#785)"],
   ["position-math", "exact LTV, health factor and buffer: protocol and display rounding, scenario boundaries, BigInt reference (#791)"],

@@ -73,6 +73,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | a reserve whose own threshold is not a whole number from 0 to 10,000 bps | `rule_value_missing` | the reserve is withheld |
 | a price round with no block | `missing_reserve_price` | the reserve and its holders are withheld |
 | an index or price older than a limit in the manifest's `limits` | `stale_index`, `stale_price` | the reserve is withheld |
+| a price that does not say its block, with or without a limit | `missing_reserve_price` | the reserve is withheld; the price may be newer than the cutoff or of any age |
 
 **Age of inputs.** Interest accrued after the last index event is not in the balances, so a debt is understated by that much. `freshness` reports how many blocks old each reserve's index and price are at the cutoff. The manifest may set `limits.index_lag_blocks` and `limits.oracle_lag_blocks`. Without them nothing is refused for age, because no limit has been approved.
 
@@ -200,6 +201,8 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 
 **Look-ahead and labels.**
 - Events after the cutoff are excluded, and so is anything that became available after it (c11, c12).
+- A position with no opening time is excluded as `opening_time_unknown`.
+- An event with no time is not dropped. The position is `unresolved` (`event_time_unknown`), unless a dated liquidation was seen. If the undated event is a liquidation too, the residual debt is unknown.
 - A label revision is kept in two forms: the historical choice as known at the cutoff, and the restated one.
 - When reviewers disagree on the latest revision, the label is `disputed`.
 
@@ -235,7 +238,7 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 
 ## C11 #795: Morpho market and vault look-through
 
-**Market identity.** A market is identified by the digest of (loan, collateral, oracle, IRM, LLTV). A config whose id does not hash from its parameters is `unknown_market_configuration`. A market with a protocol fee is `unsupported_market_fee`, because the fee shares are not modelled. A refused action changes nothing.
+**Market identity.** A market is identified by the digest of (loan, collateral, oracle, IRM, LLTV). A config whose id does not hash from its parameters is `unknown_market_configuration`. A protocol fee mints supply shares to its recipient. Without a known recipient, or above 25%, the market is `unsupported_market_fee`. A refused action changes nothing.
 
 **Share math.** `SharesMathLib` with virtual offsets: 1e6 virtual shares and 1 virtual asset.
 
@@ -246,7 +249,7 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 | `toAssetsDown` | supplier balance |
 | `toAssetsUp` | debt |
 
-Interest is `borrowAssets × wTaylorCompounded(rate, elapsed)`, added to both supply and borrow assets (fee 0).
+Interest is `borrowAssets × wTaylorCompounded(rate, elapsed)`, added to both supply and borrow assets.
 
 **Health.** `maxBorrow = collateral × price / 1e36 × LLTV / 1e18`, against debt rounded up.
 
@@ -257,6 +260,15 @@ Interest is `borrowAssets × wTaylorCompounded(rate, elapsed)`, added to both su
 - s10, after a 1-unit supply.
 
 The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
+
+**Checked against the contract.** `test/morpho-contract.mjs` repeats 960 seeded actions that Morpho Blue v1.0.0 (`55d2d993`) ran in a local EVM. Every amount, refusal, market total and position is equal to the unit. The actions cover supply, withdrawal, collateral, borrowing, repayment, liquidation, bad debt, protocol fees, dust, and amounts given in shares.
+
+- The vectors are in `morpho-solidity-vectors.json`. `scripts/oracle/morpho-solidity-vectors.mjs` writes them by hand from a checkout of the contract. The contract's source is not in this repository.
+- The contract does not accrue interest when collateral is added. The module did, and drifted by a few units. That is fixed.
+- The borrow rate is an input. The interest model is a separate contract and is not reproduced or checked.
+- A borrow or collateral withdrawal without a price returns `health_checked: false`. A liquidation without a price is refused.
+
+**Positions a second way.** `worker/lib/lending/morpho-events.js` adds up what the contract's events say moved. It uses no share math, rate or price, and imports nothing. `comparePositions()` names every difference between the two; a difference, or a withheld side, never agrees. It withholds on an unknown or malformed event, two different events at one place, fee shares without a known recipient, or sums that do not add up. It cannot prove that the range of events is complete.
 
 **Cross-check against `worker/lib/morpho.js`.** The live reader's `healthFactorFor` omits the virtual offsets. On the pilot inputs it agrees with this module to within 1e-6 in HF. The difference is under one part in 10⁶ of debt.
 
