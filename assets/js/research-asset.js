@@ -89,6 +89,7 @@
   function selfHref(changes) {
     var p = qs();
     Object.keys(changes).forEach(function (k) { if (changes[k] == null) p.delete(k); else p.set(k, changes[k]); });
+    if (!changes.snapshot) p.delete("snapshot"); // it belongs to this asset and this date
     p.delete("symbol"); p.delete("find"); // a search of the bar above the page stays where it was made
     return location.pathname + "?" + p.toString();
   }
@@ -154,7 +155,7 @@
         S.block(g.status === "unreadable" ? "unavailable" : "empty", { title: "Rating", detail: g.status === "unreadable" ? undefined : g.message,
           missing: g.status === "unreadable" ? g.message : undefined, rely: "The registry and capitalization figures on this page do not depend on it." }) + "</section>";
     }
-    var a = ans.asset, permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(a.asset_id) + "&as_of=" + day(snap.as_of);
+    var a = ans.asset, permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(a.asset_id) + "&as_of=" + day(snap.as_of) + "&snapshot=" + encodeURIComponent(snap.snapshot_id);
     var days = /^(\d+) days?$/.exec(horizon(g.horizon)), sub = function (t) { return '<span class="rs-sub">' + t + "</span>"; };
     // Kept when the score is withheld: date and method still apply to this asset.
     var line = '<p class="ra-rating__line">' + [esc(label(SUBJECT, a.subject_type || "asset", "Subject")) + " rating", 'as of <time datetime="' + esc(g.as_of) + '">' + esc(day(g.as_of)) + "</time>",
@@ -186,9 +187,13 @@
   function drivers(snap) {
     var g = snap.rating, dims = snap.dimensions || [];
     var h = ['<section aria-labelledby="ra-drivers-h"><h2 id="ra-drivers-h">What drives this rating</h2>'];
-    if (g.withheld_reason === "override_withholding" || dims.every(function (d) { return stateOf(d) === "withheld"; })) {
+    if (g.withheld_reason === "override_withholding" || (dims.length && dims.every(function (d) { return stateOf(d) === "withheld"; }))) {
       h.push(S.block("withheld", { title: "Dimensions", detail: "Dimensions are not shown while a reviewer withholds this rating.",
         rely: "Earlier published snapshots stay available from the snapshot selector and the timeline." }));
+      return h.join("") + "</section>";
+    }
+    if (!dims.length) {
+      h.push(S.block("empty", { title: "Dimensions", detail: g.withheld_reason ? "This snapshot carries no dimensions, for the reason given above." : "This snapshot carries no dimensions." }));
       return h.join("") + "</section>";
     }
     var contributing = dims.filter(function (d) { return d.contribution != null; });
@@ -259,7 +264,8 @@
     var h = ['<section aria-labelledby="ra-evidence-h"><h2 id="ra-evidence-h">Evidence</h2>'];
     if (!items.length) {
       h.push(S.block(snap.rating.withheld_reason === "override_withholding" ? "withheld" : "empty", { title: "Evidence",
-        detail: snap.rating.withheld_reason === "override_withholding" ? "Evidence is not shown while a reviewer withholds this rating." : "No evidence has been collected for this asset yet." }));
+        detail: snap.rating.withheld_reason === "override_withholding" ? "Evidence is not shown while a reviewer withholds this rating."
+          : snap.rating.coverage != null && Number(snap.rating.coverage) === 0 ? "No evidence has been collected for this asset yet." : "No evidence is shown for this rating." }));
       return h.join("") + "</section>";
     }
     // Shared table (#535): complete list, API order, no client sort needed.
@@ -325,7 +331,8 @@
       h.push('<li data-type="' + esc(e.type) + '">' + when(e.occurred_at) + ' <strong>' + esc(label(TL_TYPE, e.type, "Other change")) + "</strong> " + attributionLabel(e.attribution) +
         '<span class="ra-tl__sum">' + esc(e.summary) + "</span>" +
         (e.amends ? '<span class="rs-sub">Amends an earlier entry; both are kept.</span>' : "") +
-        (e.snapshot_id ? '<a class="rs-sub" href="' + esc(selfHref({ as_of: day(e.occurred_at) })) + '">View this asset as of ' + esc(day(e.occurred_at)) + "</a>" : "") + "</li>");
+        (e.snapshot_id ? '<a class="rs-sub" href="' + esc(selfHref({ as_of: day(e.occurred_at), snapshot: e.snapshot_id })) + '">View this asset as of ' + esc(day(e.occurred_at)) +
+          (e.recorded_at && day(e.recorded_at) !== day(e.occurred_at) ? ", published " + esc(day(e.recorded_at)) : "") + "</a>" : "") + "</li>");
     });
     h.push("</ol></section>");
     return h.join("");
@@ -405,10 +412,18 @@
     S.announce(view, list.length + " assets match ticker " + sym + ".");
   }
 
+  // A dated or named rating that no longer applies says so beside its date.
+  function ended(ans) {
+    var withdrawn = ans.snapshot.model_withdrawn;
+    return !withdrawn && !ans.not_in_force ? "" : ' <span data-not-in-force><strong>Not in force now.</strong>' + (withdrawn ? " The model version behind this rating was withdrawn." : "") +
+      (ans.not_in_force === "none" ? " No rating of this asset is in force." : ans.not_in_force ? " The current rating was set back to an earlier one." : "") + "</span>";
+  }
+
   var tlFilter = null, last = null, dimsSpec = null;
   var peersSeq = 0;
   async function load() {
-    var p = qs(), id = p.get("id"), asOf = p.get("as_of"), sym = p.get("symbol");
+    // An identifier copied from a sentence brings a space or its last mark along.
+    var p = qs(), id = (p.get("id") || "").trim().replace(/[.,;]+$/, ""), asOf = p.get("as_of"), named = p.get("snapshot"), sym = p.get("symbol");
     var body = $("ra-body");
     // The loading block stands where the first notice will, above an empty body,
     // so that nothing on screen moves when the asset lands (#537).
@@ -416,7 +431,7 @@
     body.setAttribute("aria-busy", "true");
     S.render($("ra-banners"), "loading", { title: "Asset", view: view });
     if (!id && sym) return symbolList(sym);
-    var ans = await SRC.asset(id, asOf);
+    var ans = await SRC.asset(id, asOf, named);
     S.render($("ra-banners"));
     view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research-asset.css)
     if (!ans.ok) {
@@ -437,6 +452,7 @@
     }
     last = ans;
     var a = ans.asset, snap = ans.snapshot;
+    if (named && !asOf && snap) asOf = day(snap.as_of);
     setTitle(a.name + (a.symbol && a.symbol !== a.name ? " (" + a.symbol + ")" : ""));
     var b = [];
     if (ans.demo) {
@@ -447,10 +463,10 @@
       b.push('<div class="rs-historical" data-banner="tombstoned"><strong>This identifier is retired.</strong> ' + esc(a.lifecycle.reason) + " on " + esc(a.lifecycle.date) + ". " +
         (a.lifecycle.successor_id ? 'Its successor is <a href="/research/asset/?id=' + esc(a.lifecycle.successor_id) + '">' + esc(a.lifecycle.successor_name || a.lifecycle.successor_id) + "</a>." : "") + "</div>");
     } else if (snap && ans.currency_unknown) {
-      b.push('<div class="rs-historical" data-banner="unknown"><strong>Dated view.</strong> Whether a newer rating exists could not be checked. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
+      b.push('<div class="rs-historical" data-banner="unknown"><strong>Dated view.</strong> Whether a newer rating exists could not be checked.' + ended(ans) + ' <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     } else if (snap && !ans.latest) {
-      b.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> in force on ' + esc(asOf) + ", published " + when(snap.as_of) +
-        (ans.superseded_by ? '. <span data-superseded>A newer rating, dated ' + when(ans.superseded_by.as_of) + ", has been published</span>" : "") + '. <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
+      b.push('<div class="rs-historical" data-banner="historical"><strong>Historical snapshot</strong> ' + (named ? "" : "in force on " + esc(asOf) + ", ") + (snap.published_at ? "published " + when(snap.published_at) + ", " : "") + "dated " + when(snap.as_of) +
+        (ans.superseded_by ? '. <span data-superseded>A newer rating, dated ' + when(ans.superseded_by.as_of) + ", has been published</span>" : "") + "." + ended(ans) + ' <a href="' + esc(selfHref({ as_of: null })) + '">Go to the most recent snapshot</a></div>');
     }
     $("ra-banners").innerHTML = b.join("");
     dimsSpec = null;

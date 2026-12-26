@@ -18,7 +18,7 @@ const T = H.counter();
 const ok = T.check;
 const VPS = [{ name: "320px", width: 320, height: 640 }, { name: "390px", width: 390, height: 844 }, { name: "768px", width: 768, height: 1024 },
   { name: "1280px", width: 1280, height: 900 }, { name: "200% zoom", width: 640, height: 400 }];
-let world, answer, past;
+let world, answer, past, reissued, gone, off;
 
 // over(url) may return { status, body } or "abort"; anything else is the real handler.
 async function open(browser, base, vp, url, { over = () => null, cleared = true } = {}) {
@@ -289,6 +289,44 @@ async function changes(browser, base, vp) {
   await o.ctx.close();
 }
 
+// A rating that was replaced, left out of the newest snapshot, or whose model version was withdrawn.
+async function ended(browser, base, vp) {
+  const from = (w) => async (u) => { const r = await answer(w, u.pathname + u.search); return { status: r.status, body: await r.text() }; };
+  const note = (page) => page.$$eval("[data-not-in-force]", (n) => n.map((e) => e.innerText.trim()).join(" | "));
+  let o = await open(browser, base, vp, "/research/asset/?id=" + reissued.A, { over: from(reissued) });
+  const links = await o.page.$$eval(".ra-tl a", (a) => a.filter((x) => /snapshot=/.test(x.href)).map((x) => [x.innerText, x.getAttribute("href")]));
+  ok(`${vp.name} history: a rating and its reissue of the same day have links of their own, told apart by their words`, links.length === 2 && links[0][0] !== links[1][0] && links.some((l) => l[1].includes(reissued.first)) && links.some((l) => l[1].includes(reissued.second)), links);
+  await o.page.goto(base + links.find((l) => l[1].includes(reissued.first))[1]);
+  await settled(o.page);
+  const link = await o.page.$eval("[data-permalink]", (a) => a.getAttribute("href"));
+  ok(`${vp.name} replaced rating: opened itself, says when it was published and that a newer one exists`, link.includes(reissued.first) && /published 2026-12-01/.test(await text(o.page)) && /A newer rating/.test(await text(o.page)), link);
+  await sound(o, vp, "replaced rating");
+  await o.page.goto(base + "/research/rating/?id=" + reissued.A + "&snapshot=" + reissued.second);
+  await settled(o.page);
+  ok(`${vp.name} reissued record: the day it was published is not its own date, and its details lead to the same snapshot`, /published|2026-12-08/.test(await text(o.page)) && /2026-12-08/.test(await text(o.page)) && (await o.page.getAttribute("[data-detail]", "href")).endsWith("&snapshot=" + reissued.second));
+  await sound(o, vp, "reissued record");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/asset/?id=" + gone.B + "&as_of=2026-12-01", { over: from(gone) });
+  ok(`${vp.name} left out of the newest snapshot: the dated page says it is not in force now`, /Not in force now\. No rating of this asset is in force\./.test(await note(o.page)), await note(o.page));
+  await sound(o, vp, "dated page, not in force");
+  await o.page.goto(base + "/research/rating/?id=" + gone.B + "&snapshot=" + gone.first);
+  await settled(o.page);
+  ok(`${vp.name} left out of the newest snapshot: the record and its citation say so`, Boolean(await o.page.$('[data-banner="not-in-force"]')) && /no longer in force/.test(await o.page.$eval("#research-rating", (e) => e.textContent)));
+  await sound(o, vp, "record, not in force");
+  await o.page.goto(base + `/research/compare/?ids=${gone.A},${gone.B}&as_of=2026-12-01`);
+  await settled(o.page);
+  ok(`${vp.name} left out of the newest snapshot: the dated comparison marks that asset only`, (await note(o.page)) === "Not in force now", await note(o.page));
+  await sound(o, vp, "dated comparison, not in force");
+  await o.ctx.close();
+
+  o = await open(browser, base, vp, "/research/", { over: from(off) });
+  const row = await o.page.innerText(`#rs-table tr[data-asset="${off.rated}"]`);
+  ok(`${vp.name} index: a rating of a withdrawn model version says so and that it is not in force`, /Model version withdrawn, not in force/.test(row), row);
+  await sound(o, vp, "index, withdrawn");
+  await o.ctx.close();
+}
+
 async function compare(browser, base, vp) {
   const url = (ids) => "/research/compare/?ids=" + ids.join(",");
   let o = await open(browser, base, vp, url([world.rated, world.stale])), page = o.page;
@@ -326,6 +364,8 @@ async function compare(browser, base, vp) {
   H.requireBuilt("research/asset/index.html");
   const L = await import("./lib/research-live-world.mjs");
   world = await L.buildLiveWorld(); answer = L.answer;
+  reissued = await L.buildEndedWorld({ reissue: true }); gone = await L.buildEndedWorld({ reissue: false });
+  off = await L.buildLiveWorld(); L.withdrawModel(off, off.rated);
   const P = await import("./lib/timeline-world.mjs");
   past = { ...(await P.buildTimelineWorld()), now: P.NOW };
   const { assertLabel } = await import("../worker/lib/classification.js");
@@ -338,7 +378,7 @@ async function compare(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); await ended(browser, base, vp); }
     }));
   } finally {
     await browser.close();

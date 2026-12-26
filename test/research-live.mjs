@@ -11,7 +11,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
-import { buildLiveWorld, answer } from "./lib/research-live-world.mjs";
+import { buildLiveWorld, buildEndedWorld, withdrawModel, answer } from "./lib/research-live-world.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let failed = 0, checked = 0;
@@ -159,6 +159,17 @@ const RANK = "/api/v1/rankings/fungible";
   check("index, real-world assets: valued at issuer NAV, and never called a market cap", n.ok && n.measure.key === "rwa_nav_value" && /not market cap/.test(n.measure.note) && Number(n.rows[0].cap_usd) > 0 && n.notices.some((y) => y.title === "Value at issuer NAV") && !n.notices.some((y) => y.title === "Indicative value"), n);
   const one = await x.S.asset(w.rated);
   check("asset, real-world: read from its own cohorts, with the NAV label", one.snapshot.measure?.key === "rwa_nav_value" && Number(one.snapshot.cap_usd) > 0 && ["rwa-distributed", "rwa-represented"].every((c) => x.calls.some((u) => u.includes("/capitalization?") && u.includes("cohort=" + c))), x.calls);
+  // The API has no such list yet: the page still says what that means, and offers the others.
+  const none = await load().S.rankings({ cohort: "rwa-distributed" });
+  check("index, a list the API does not know yet: nothing published for it, not an outage, and every list is offered", !none.ok && none.reason === "not-found" && none.message === "No ranking has been published for Real-world assets, distributed yet." && none.cohorts.length === 4 && none.snapshots.length === 0, none);
+  const kind = (over) => load({ over: async (p, q) => {
+    if (p === `/api/v1/assets/${w.rated}`) { const b = await (await answer(w, p)).json(); b.data.class = "rwa"; return json(200, b); }
+    return over ? over(p, q) : null;
+  } }).S.asset(w.rated);
+  const early = await kind();
+  check("asset, real-world, no list of its kind yet: said so, not that a request was refused", early.ok && early.snapshot.cap_usd === null && /No ranking is published for this kind of asset yet/.test(early.snapshot.rank_reason), early.snapshot);
+  const lost = await kind((p) => (/capitalization$/.test(p) ? json(503, {}) : null));
+  check("asset, real-world, lists down: still a service that did not answer", /did not answer/.test(lost.snapshot.rank_reason), lost.snapshot);
   const off = await world(false).S.asset(w.rated);
   check("asset, real-world, in neither cohort: no figure and a reason", off.ok && off.snapshot.cap_usd === null && !!off.snapshot.rank_reason, off.snapshot);
   const plainCalls = load({}); await plainCalls.S.asset(w.rated);
@@ -273,5 +284,29 @@ for (const [name, res] of Object.entries(BREAK)) {
   check("client script fails to load: unavailable, and no fixture is read in its place", !a.ok && a.reason === "unavailable" && scripts.length === 1 && calls.length === 0, { a, scripts, calls });
   await S.rankings({ cohort: "fungible" });
   check("…and the next attempt tries again", scripts.length === 2, scripts);
+}
+
+// ── A rating that no longer applies ─────────────────────────────────────────
+{ // The same day's snapshot was published again a week later, with a corrected input.
+  const x = await buildEndedWorld({ reissue: true }), of = (over = () => null) => load({ over: async (p, q) => (await over(p, q)) || answer(x, p + "?" + q) }).S;
+  const S = of(), old = await S.asset(x.A, "2026-12-01", x.first), now = await S.asset(x.A), again = await S.asset(x.A, null, x.second);
+  check("asset, by snapshot: the first publication of a day is opened, not its reissue", old.ok && old.snapshot.snapshot_id === x.first && old.latest === false && old.snapshot.published_at.startsWith("2026-12-01") && old.superseded_by.snapshot_id === x.second, old.snapshot);
+  check("asset, by snapshot: the reissue is the current rating, and carries the day it was published", again.ok && again.snapshot.snapshot_id === x.second && now.snapshot.snapshot_id === x.second && again.snapshot.published_at.startsWith("2026-12-08") && again.snapshot.as_of.startsWith("2026-12-01") && !again.superseded_by && !again.not_in_force, again.snapshot);
+  const none = await S.asset(x.A, null, "0".repeat(64));
+  check("asset, by a snapshot that is not this asset's: not found, never another rating", !none.ok && none.reason === "not-found", none);
+  const rows = (await S.asset(x.A)).timeline.events.filter((e) => e.snapshot_id);
+  check("asset: every rating in the history names its own snapshot", rows.some((e) => e.type === "rating_published" && e.snapshot_id === x.first) && rows.some((e) => e.snapshot_id === x.second), rows);
+}
+{ // The next day's snapshot leaves one asset out.
+  const x = await buildEndedWorld({ reissue: false }), of = (over = () => null) => load({ over: async (p, q) => (await over(p, q)) || answer(x, p + "?" + q) }).S;
+  const S = of(), a = await S.asset(x.B, "2026-12-01"), r = await S.rating(x.B, x.first), c = await S.compare([x.A, x.B], "2026-12-01");
+  check("left out of the newest snapshot: the dated asset page and the record say no rating is in force", [a, r].every((v) => v.ok && v.not_in_force === "none" && !v.superseded_by) && a.latest === false, [a.not_in_force, r.not_in_force]);
+  check("left out of the newest snapshot: a dated comparison marks that asset, and only it", c.ok && c.subjects.find((s) => s.asset_id === x.B).not_in_force === true && c.subjects.find((s) => s.asset_id === x.A).not_in_force === false && !c.currency_unknown, c.subjects.map((s) => s.not_in_force));
+  const down = await of((p, q) => (/\/compare$/.test(p) && !q.get("as_of") ? json(503, {}) : null)).compare([x.A, x.B], "2026-12-01");
+  check("dated comparison, today's ratings down: shown, and marked as not checked", down.ok && down.currency_unknown === true && down.subjects.every((s) => !s.not_in_force), down.currency_unknown);
+  withdrawModel(x, x.A);
+  const wa = await S.asset(x.A, "2026-12-02"), wc = await S.compare([x.A, x.B], "2026-12-02");
+  check("withdrawn model version: the dated page still opens it, marked withdrawn and not in force", wa.ok && wa.snapshot.model_withdrawn === true && wa.not_in_force === "none" && wa.latest === false, wa.snapshot && wa.snapshot.model_withdrawn);
+  check("withdrawn model version: a dated comparison marks it", wc.ok && wc.subjects.find((s) => s.asset_id === x.A).rating.model_withdrawn === true, wc.subjects.map((s) => s.rating));
 }
 suiteResult(checked - failed, failed);

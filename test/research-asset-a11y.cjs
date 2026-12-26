@@ -56,7 +56,7 @@ async function rated(browser, base, vp) {
   ok(`${vp.name} AUR: "About this rating" names subject, identifier, direction, horizon, model, as-of and snapshot, with a permalink`,
     /SUBJECT\s*asset/i.test(rating) && rating.includes(ID.AUR) && /Higher severity means more risk/.test(rating) &&
     /30 days/.test(rating) && /MODEL\s*asset-2026\.12-demo/i.test(rating) && /2026-12-01 00:00 UTC/.test(rating) && /SNAPSHOT\s*ds-demo-2026-12-01/i.test(rating) &&
-    await page.$eval("[data-permalink]", (a) => !!a.offsetParent && a.href === `${location.origin}/research/asset/?id=${new URLSearchParams(location.search).get("id")}&as_of=2026-12-01`), rating);
+    await page.$eval("[data-permalink]", (a) => !!a.offsetParent && a.href === `${location.origin}/research/asset/?id=${new URLSearchParams(location.search).get("id")}&as_of=2026-12-01&snapshot=ds-demo-2026-12-01`), rating);
   // The sample snapshot is named by its date. Its own name is where a reader needs it: the record and the file.
   const named = await page.evaluate(() => {
     const c = document.getElementById("research-asset").cloneNode(true);
@@ -218,7 +218,7 @@ async function cases(browser, base, vp) {
   o = await open(browser, base, vp, `/research/asset/?id=${ID.MIN}`);
   await settled(o.page);
   ok(`${vp.name} MIN: unranked with reason, no evidence yet, timeline empty`, /Unranked/.test(await text(o.page, ".ra-facts")) && /supply is not published/.test(await text(o.page, ".ra-facts")) &&
-    /No evidence has been collected/.test(await text(o.page, "#ra-body")) && /Nothing has been recorded/.test(await text(o.page, "#ra-body")));
+    /No evidence is shown for this rating/.test(await text(o.page, "#ra-body")) && /Nothing has been recorded/.test(await text(o.page, "#ra-body")));
   await o.ctx.close();
 
   o = await open(browser, base, vp, "/research/asset/?symbol=KEL");

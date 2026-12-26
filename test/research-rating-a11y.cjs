@@ -69,7 +69,7 @@ async function ratingPages(browser, base, vp) {
     escaped(base + rr(KEL, "ds-demo-2026-12-01")) + "; methodology " + escaped(base) + "\\/methodology\\/#asset-risk; demo data, not market data$").test(copy), copy);
   ok(`${vp.name} KEL current: the whole citation is in view`, await page.$eval("#rr-copy", (t) => t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth));
   const crumb = await parent(page);
-  ok(`${vp.name} KEL current: the breadcrumb leads back to the asset at that date`, crumb.name === "Kelvin Bridged AUR" && crumb.href === `/research/asset/?id=${KEL}&as_of=2026-12-01` &&
+  ok(`${vp.name} KEL current: the breadcrumb leads back to the asset at that date`, crumb.name === "Kelvin Bridged AUR" && crumb.href === `/research/asset/?id=${KEL}&as_of=2026-12-01&snapshot=ds-demo-2026-12-01` &&
     crumb.all === "Home › Research › Kelvin Bridged AUR › Rating of 2026-12-01", crumb);
   const cl = await page.$$eval('[data-section="changelog"] li a', (a) => a.map((x) => x.getAttribute("href")));
   ok(`${vp.name} KEL current: related changelog entries link to their anchors`, cl.length >= 2 && cl.every((h) => /^\/research\/changelog\/#cl-/.test(h)), cl);
@@ -111,7 +111,7 @@ async function ratingPages(browser, base, vp) {
   // The newer record withholds the rating: it is announced as a record, not as a rating.
   ({ ctx, page, errors } = await open(browser, base, vp, rr(FLX, "ds-demo-2026-11-24"), "rr-body"));
   const newer = await page.innerText('[data-banner="superseded"]');
-  ok(`${vp.name} superseded by a record without a rating: not called a newer rating`, /^Superseded\. This is the record as published on 2026-11-24\. A newer record was published on 2026-12-01\. Go to the record of 2026-12-01$/.test(newer), newer);
+  ok(`${vp.name} superseded by a record without a rating: not called a newer rating`, /^Superseded\. This record is dated 2026-11-24\. A newer record, dated 2026-12-01, has replaced it\. Go to the record of 2026-12-01$/.test(newer), newer);
   await ctx.close();
 
   // Reviewer-withheld: no number anywhere.
