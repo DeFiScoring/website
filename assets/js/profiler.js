@@ -307,9 +307,6 @@
       const data = await res.json();
       const answer = data && data.success && data.profile;
       if (!answer) throw new Error("Worker returned no profile");
-      // `_raw` marks a stand-in the Worker writes when the model's answer could
-      // not be read. Its text is about the failure, not about this wallet.
-      if ("_raw" in answer) throw new Error("the model's answer was not readable");
       const recs = (Array.isArray(answer.recommendations) ? answer.recommendations : []).filter(Boolean).map((r) => {
         if (typeof r === "string") return r;
         return (r.project || "Recommendation") + (r.riskLevel ? " (" + r.riskLevel + " risk)" : "") + (r.reason ? ": " + r.reason : "");
