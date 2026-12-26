@@ -214,7 +214,7 @@ async function main() {
 
     await withSite(paths.off, browser, capabilities, async (open) => {
       const page = await open(usage, 390, 844);
-      await page.getByRole("heading", { name: "Usage preview unavailable" }).waitFor();
+      await page.getByRole("heading", { name: "Usage and AI costs are not available yet" }).waitFor();
       assert.equal(await page.locator("#pu-root").count(), 0);
       assert.equal(await page.locator("script[src*='usage-app.js']").count(), 0);
       await frame(page, "U1-Denied-390", "#pu-disabled");

@@ -56,10 +56,10 @@ const inc = incidentAttachment(cb.reportSection(caseId), { book_id: BOOK });
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [inc] }));
   check("#811 incident: revision built and verifies", R.r.ok && verifyRevision(R.r.revision).ok, R.r);
   check("#811 incident: renders in the Incidents section", R.model.attachments.length === 1 && R.model.attachments[0].section === "incidents" && R.model.sections.some((s) => s.id === "incidents"));
-  check("#811 PDF: original fire time and its evidence id", R.html.includes("2026-12-10T10:00:00Z") && R.html.includes("ev_10_00"));
-  check("#811 PDF: the change explanation (replacement after reorg, original time kept)", /Evidence replaced \(original time kept\)/.test(R.html) && R.html.includes("reorg") && R.html.includes("ev_12_40"));
-  check("#811 PDF: the monitoring gap stays after recovery", /Monitoring gap — nothing checked/.test(R.html) && R.html.includes("stale_source") && /interrupted 1 time/.test(R.html));
-  check("#811 PDF: false recovery, reassignment and blocked delivery are listed", /false recovery/.test(R.html) && /analyst-2 \(by you\)/.test(R.html) && /Delivery to webhook/.test(R.html) && />blocked</.test(R.html));
+  check("#811 PDF: original fire time and its evidence id", R.html.includes("10 Dec 2026, 10:00 UTC") && R.html.includes("ev_10_00"));
+  check("#811 PDF: the change explanation (replacement after reorg, original time kept)", /Evidence replaced \(original time kept\)/.test(R.html) && R.html.includes("The network replaced the block it was in") && R.html.includes("ev_12_40"));
+  check("#811 PDF: the monitoring gap stays after recovery", /Monitoring gap — nothing checked/.test(R.html) && R.html.includes("The source was out of date") && !R.html.includes("stale_source") && /interrupted 1 time/.test(R.html));
+  check("#811 PDF: false recovery, reassignment and blocked delivery are listed", /false recovery/.test(R.html) && /analyst-2 \(by you\)/.test(R.html) && /Delivery to webhook/.test(R.html) && />Blocked</.test(R.html));
   check("#811 PDF: no stub line when a case is attached", !/Incidents recorded in this revision/.test(R.html));
   const rows = parseCSV(R.csv).filter((r) => r.record_type === "attachment_row");
   check("#811 CSV: one row per item with time, state, evidence and reason", rows.length === inc.rows.length && rows.some((r) => r.as_of === "2026-12-10T12:40:00Z" && r.reason === "reorg" && /evidence=ev_12_40/.test(r.detail)), rows.slice(0, 3));
@@ -92,7 +92,7 @@ const prot = protocolAttachment(evidenceSection(dossier, { cutoff: RESEARCH_AT }
 {
   const R = render(attachmentDraft({ book_id: BOOK, cutoff: CUTOFF, attachments: [prot] }));
   check("#813 protocol evidence: revision built, dated at the dossier cutoff", R.r.ok && prot.as_of === "2026-12-10T00:00:00Z");
-  check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 2026-12-10T00:00:00Z · from \/dashboard\/dossiers\/#protocol/.test(R.html));
+  check("#813 renders in the appendix with its date and source route", R.model.attachments[0].section === "appendix" && /as of 10 Dec 2026, 00:00 UTC · from \/dashboard\/dossiers\/#protocol/.test(R.html));
   check("#813 stale assessment withheld; proposed threshold not in effect", prot.rows.some((r) => /Assessment as1/.test(r.label) && r.state === "withheld") && prot.rows.some((r) => r.state === "proposed" && r.reason === "Proposed — not in effect"));
   check("#813 TVL, available withdrawals, credit limits and debt are separate rows", ["TVL", "Available withdrawals", "Credit limits", "Debt outstanding"].every((l) => prot.rows.filter((r) => r.label === l).length === 1));
   check("#813 audit does not cover the current version; no safety claim", prot.rows.some((r) => r.state === "does_not_cover_current_version") && /not a general safety guarantee/.test(prot.notes.join(" ")) && !/\bsafe\b/i.test(JSON.stringify(prot.rows)));

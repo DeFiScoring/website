@@ -6,15 +6,16 @@ header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
 h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
 thead{display:table-header-group}tr{break-inside:avoid}
-th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:normal}
+.long{overflow-wrap:anywhere}td.id{white-space:nowrap}td.id .long{white-space:normal}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{table-layout:fixed;font-size:9pt}
+.scoped-loans{font-size:9pt}
 .scoped-loans td.num{white-space:normal}
+@media screen{body{margin:12px}.wide{overflow-x:auto;max-width:100%}.wide:focus-visible{outline:3px solid;outline-offset:2px}}
 @media screen and (max-width:550px){
   .scoped-loans,.scoped-loans tbody{display:block}
   .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans colgroup{display:none}
   .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
   .scoped-loans td{display:block;text-align:left}
   .scoped-loans td::before{display:block;font-weight:600}
@@ -25,7 +26,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
   .scoped-loans td[colspan]::before{content:none}
 }
-.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
+.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt}p.id{overflow-wrap:anywhere}
 caption{text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
@@ -34,12 +35,13 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 </style></head><body>
 <header class="run"><h1>Lending stress (synthetic)</h1>
 <p><span class="mode">Exceptions-only report — not a complete book</span></p>
+<p class="why">Why exceptions only: 2 of 5 positions have no value.</p>
 <p class="omitted" data-left-out="positions subtotals">Not in this report's layout, so left out of every format: holdings (exposure section), subtotals (exposure section).</p>
 
-<p>Period 2026-11 · Cutoff 2026-12-01T00:00:00Z · Observed 2026-12-01T00:00:00Z · Currency USD · Mode current</p>
-
-<p class="id">Revision rev_75ce1ebe5e4ef01bf8aa2523 · sha256:75ce1ebe5e4ef01bf8aa25230edbc9868bb96d18f309c1d32964634fadf015fa</p></header>
-<main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 3 of 5 assessed.</p></section><section><h2>Loans</h2><table><caption>Loans at the cutoff</caption><thead><tr><th>Scenario</th><th>Shock</th><th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody><tr><td>Baseline</td><td>0</td><td>aave-v3:ethereum</td><td>0.64</td><td>1.2500</td><td class="num">2000.00 USD</td><td>computed</td><td>2 of 2 assessed</td></tr></tbody></table></section><section><h2>Scenario comparison</h2><table><caption>Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)</caption><thead><tr><th>Scenario</th><th>Shock</th><th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody><tr><td>Collateral −15%</td><td>-0.15</td><td>aave-v3:ethereum</td><td>0.752941</td><td>1.0625</td><td class="num">500.00 USD</td><td>computed</td><td>2 of 2 assessed</td></tr><tr><td>Collateral −20%</td><td>-0.2</td><td>aave-v3:ethereum</td><td>0.8</td><td>1.0000</td><td class="num">0.00 USD</td><td>At threshold</td><td>2 of 2 assessed</td></tr></tbody></table></section><section><h2>Coverage exceptions</h2><table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td class="id">h2</td><td>missing</td><td>no_price</td></tr><tr><td class="id">h3</td><td>excluded</td><td>deployment_not_admitted</td></tr></tbody></table>
-<ul><li>positions_not_assessed: h2, h3</li></ul></section><section><h2>Methodology</h2><p>Model lending-hf 1.0.0; methods hf-exact 1.0.0. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p></section></main>
-<footer class="disc"><h2>Disclosures</h2><ul><li>Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.</li><li>Figures are as of the stated cutoff and evidence times; they are not live values.</li><li>Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.</li><li>Personal report generated by the account owner. It carries no reviewer approval or issuer signature.</li></ul></footer>
+<p>Period 2026-11 · Cutoff 1 Dec 2026, 00:00 UTC · Observed 1 Dec 2026, 00:00 UTC · Currency USD · Mode current</p>
+</header>
+<main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 3 of 5 assessed.</p></section><section><h2>Loans</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Loans at the cutoff"><table><caption>Loans at the cutoff</caption><thead><tr><th>Scenario</th><th>Shock</th><th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody><tr><td>Baseline</td><td>0</td><td>aave-v3:ethereum</td><td>0.64</td><td>1.2500</td><td class="num">2000.00 USD</td><td>Computed</td><td>2 of 2 assessed</td></tr></tbody></table></div></section><section><h2>Scenario comparison</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)"><table><caption>Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)</caption><thead><tr><th>Scenario</th><th>Shock</th><th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody><tr><td>Collateral −15%</td><td>-0.15</td><td>aave-v3:ethereum</td><td>0.752941</td><td>1.0625</td><td class="num">500.00 USD</td><td>Computed</td><td>2 of 2 assessed</td></tr><tr><td>Collateral −20%</td><td>-0.2</td><td>aave-v3:ethereum</td><td>0.8</td><td>1.0000</td><td class="num">0.00 USD</td><td>At threshold</td><td>2 of 2 assessed</td></tr></tbody></table></div></section><section><h2>Coverage exceptions</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Coverage exceptions"><table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Asset</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td class="id">h2</td><td>SYN-B</td><td>No value</td><td>No price available</td></tr><tr><td class="id">h3</td><td>SYN-C</td><td>Excluded</td><td>This version is not covered yet</td></tr></tbody></table></div>
+<ul><li>2 of 5 positions have no value: h2, h3</li></ul></section><section><h2>Methodology</h2><p>Model lending-hf 1.0.0; methods hf-exact 1.0.0. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p></section></main>
+<footer class="disc"><h2>Disclosures</h2><ul><li>Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.</li><li>Figures are as of the stated cutoff and evidence times; they are not live values.</li><li>Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.</li><li>Personal report generated by the account owner. It carries no reviewer approval or issuer signature.</li></ul>
+<p class="id">Verification: revision rev_75ce1ebe5e4ef01bf8aa2523 · sha256:75ce1ebe5e4ef01bf8aa25230edbc9868bb96d18f309c1d32964634fadf015fa</p></footer>
 </body></html>

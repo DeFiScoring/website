@@ -2,14 +2,16 @@
 // ----------------------------------------------------------------------------
 // Stress lab screen (#231). Reads templates and the look-through, sends one
 // run request, and prints the answer with stress-lab-view.js.
-//   ?portfolio=prt_…  the portfolio to use; without it the page shows a sample
+//   ?portfolio=prt_…  the portfolio to use; without it the page asks for one,
+//                     hides the settings and shows a sample
 //   ?run=scn_…        opens a stored run (the page adds it after each run)
 // No browser storage is written.
 // ----------------------------------------------------------------------------
 
 import { STRESS_SAMPLE as SAMPLE } from "./stress-lab-sample.js";
-import { buildRequest, formHtml, holdingsOf, refusal, refusalHtml, resultHtml } from "./stress-lab-view.js";
+import { buildRequest, chooserHtml, formHtml, holdingsOf, refusal, refusalHtml, resultHtml } from "./stress-lab-view.js";
 import { esc } from "./export.js";
+import { dateText } from "./readable.js";
 
 const $ = (s) => document.querySelector(s);
 const out = $("#sl-result"), form = $("#sl-form"), err = $("#sl-err"), button = $("#sl-run"), pick = $("#sl-template"), live = $("#pro-live");
@@ -18,6 +20,8 @@ const query = new URLSearchParams(location.search);
 const idOf = (key, re) => (re.test(query.get(key) || "") ? query.get(key) : null);
 const portfolio = idOf("portfolio", /^prt_[A-Za-z0-9_-]{1,64}$/), storedRun = idOf("run", /^scn_[0-9a-f]{32}$/);
 const base = (window.DEFI_API_BASE || "").replace(/\/$/, "");
+const choose = $("#sl-choose");
+const signIn = "/account/?next=" + encodeURIComponent(location.pathname + location.search);
 let templates = [], labels = {}, assets = [], busy = false, latest = 0;
 
 async function api(method, path, body) {
@@ -30,8 +34,9 @@ async function api(method, path, body) {
 const show = (html) => { out.removeAttribute("aria-busy"); out.innerHTML = html; };
 const loading = (text) => { out.setAttribute("aria-busy", "true"); out.innerHTML = `<p data-state="loading">${esc(text)}</p>`; };
 const showRun = (run, extra = {}) => show(resultHtml(run, { labels, portfolio, ...extra }));
-function showSample(note) {
-  show(`<p class="pr-muted" data-sample-note>${esc(note)}</p>` + resultHtml(SAMPLE.run, { labels: SAMPLE.labels, sample: true }));
+function showSample() {
+  $("#sl-result-h").textContent = "Sample result";
+  show(`<p class="pr-warn" data-sample-note>This is a sample. The holdings are invented and none of the figures are yours.</p>` + resultHtml(SAMPLE.run, { labels: SAMPLE.labels, sample: true }));
 }
 function fail(message, field) {
   err.textContent = message;
@@ -67,10 +72,23 @@ async function run(event) {
     $("#sl-result-h").focus();
     return say("Scenario result ready.");
   }
-  const no = refusal(r, labels);
+  const no = refusal(r, labels, current());
   show(refusalHtml(no));
   if (no.state === "invalid") fail(no.detail, no.field); else $("#sl-result-h").focus();
   say(no.title);
+}
+
+/** The portfolios to choose from. Its answer is the only thing that says "none", "sign in" or "not available". */
+async function drawChooser() {
+  choose.innerHTML = `<p data-state="loading">Loading your portfolios…</p>`;
+  const r = await api("GET", "/portfolios");
+  choose.innerHTML = chooserHtml(r, { chosen: portfolio, page: choose.dataset.page, signIn });
+  choose.querySelector('[data-act="reread"]')?.addEventListener("click", async () => {
+    const again = await drawChooser();
+    say(again.status === 200 ? "Portfolios loaded." : "Your portfolios could not be read.");
+    (choose.querySelector("select, a, button") || $("#sl-h")).focus();
+  });
+  return r;
 }
 
 async function start() {
@@ -78,30 +96,32 @@ async function start() {
   const t = await api("GET", "/scenarios/templates");
   if (t.status !== 200 || !t.body.templates?.length) {
     $("#sl-subject").textContent = "Scenario runs are not available right now. You can still read the sample.";
-    return showSample("Invented holdings, for illustration.");
+    return showSample();
   }
   templates = t.body.templates;
   pick.innerHTML = templates.map((x) => `<option value="${esc(x.id)}@${esc(x.version)}">${esc(x.name)}</option>`).join("");
   pick.addEventListener("change", drawForm);
   if (!portfolio) {
-    drawForm();
-    form.hidden = false;
-    form.addEventListener("submit", (e) => { e.preventDefault(); fail("Open one of your portfolios to run a scenario on it."); });
-    $("#sl-subject").textContent = "No portfolio is selected. The settings below show what each scenario needs.";
-    return showSample("Invented holdings, for illustration.");
+    showSample();
+    const r = await drawChooser();
+    if (r.status === 200 && r.body.portfolios?.length) $("#sl-subject").textContent = "The scenario settings appear once a portfolio is chosen.";
+    return;
   }
-  const held = await api("GET", `/portfolios/${encodeURIComponent(portfolio)}/lookthrough`);
+  const [held] = await Promise.all([api("GET", `/portfolios/${encodeURIComponent(portfolio)}/lookthrough`), drawChooser()]);
   if (held.status !== 200) {
     const no = refusal(held, labels);
+    if (no.state === "signed-out") {
+      // The list may be switched off and answer "not available": the way in is still to sign in.
+      choose.innerHTML = chooserHtml({ status: 401 }, { signIn });
+      return showSample();
+    }
     $("#sl-subject").textContent = no.title + ".";
-    if (no.state !== "signed-out") return show(refusalHtml(no));
-    show(refusalHtml(no) + `<p class="pr-muted" data-sample-note>Invented holdings, for illustration.</p>` + resultHtml(SAMPLE.run, { labels: SAMPLE.labels, sample: true }));
-    return;
+    return show(refusalHtml(no));
   }
   ({ labels, assets } = holdingsOf(held.body.data));
   const st = held.body.status;
   $("#sl-subject").textContent = st === "empty" ? "This portfolio has no holdings yet." : st === "unavailable" ? "This portfolio cannot be used in a scenario yet."
-    : `Your portfolio, as of ${String(held.body.data.run?.as_of || held.body.meta?.as_of).slice(0, 16).replace("T", " ")} UTC.`;
+    : `Your portfolio, as of ${dateText(held.body.data.run?.as_of || held.body.meta?.as_of)}.`;
   if (st === "empty") return show(`<p data-state="empty">There is nothing to run a scenario on.</p>`);
   if (st === "unavailable") return show(refusalHtml(refusal({ status: 422, body: { missing: [{ input: "lookthrough_run" }] } })));
   drawForm();

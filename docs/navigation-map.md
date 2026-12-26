@@ -60,10 +60,10 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/audits/` | dashboard | not in the access map | protocol | sidebar, Reference |
 | `/dashboard/client-reports/` | dashboard | not in the access map | report | the Reports page (hidden until `client_books`) |
 | `/dashboard/custody-por/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
-| `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/exports/` | dashboard | not in the access map | report | none yet: waits for `REPORT_RECORDS_ENABLED` (#234) |
-| `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring (hidden until `pro_shell`) |
-| `/dashboard/inbox/` | dashboard | not in the access map | alert | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Preview (hidden until `pro_shell`) |
+| `/dashboard/inbox/` | dashboard | not in the access map | alert | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/issuer-due-diligence/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/legal-compliance/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/liquidity-redemption/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
@@ -83,9 +83,9 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/settings/` | dashboard | not in the access map | account | sidebar, Account |
 | `/dashboard/states-gallery/` | none | not in the access map | none | none: design review page, noindex |
 | `/dashboard/stress-lab/` | dashboard | not in the access map | portfolio | sidebar, Risk Tools (hidden until `stress_lab`) |
-| `/dashboard/usage/` | dashboard | not in the access map | account | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/usage/` | dashboard | not in the access map | account | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/watchlist/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
-| `/dashboard/workspace/` | dashboard | not in the access map | account | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/workspace/` | dashboard | not in the access map | account | sidebar, Preview (hidden until `pro_shell`) |
 | `/dashboard/yield-risk-adjusted/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 
 Open gaps: the incident and report pages wait for a list or queue page to link

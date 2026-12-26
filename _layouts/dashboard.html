@@ -86,10 +86,13 @@
   <script>
     (function () {
       var body = document.body;
-      var openBtn = document.querySelector('[data-defi-sidebar-open]');
+      // The menu button of the phone header, or More in the bottom bar where
+      // that replaces it. Focus goes back to the one that was pressed.
+      var openBtns = document.querySelectorAll('[data-defi-sidebar-open]');
+      var opener = openBtns[0];
       var closeEls = document.querySelectorAll('[data-defi-sidebar-close]');
       var sidebar = document.getElementById('defi-sidebar');
-      if (!openBtn || !sidebar) return;
+      if (!opener || !sidebar) return;
       // The open drawer covers the page with a backdrop, so the keyboard has
       // to follow it: focus moves in on open, Tab cycles inside it, and closing
       // returns focus to the menu button. Otherwise focus stayed on the hidden
@@ -106,19 +109,23 @@
           return el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
         });
       }
-      function open() {
+      function setExpanded(on) {
+        openBtns.forEach(function (b) { b.setAttribute('aria-expanded', String(on)); });
+      }
+      function open(e) {
+        opener = e.currentTarget;
         body.classList.add('defi-sidebar-open');
-        openBtn.setAttribute('aria-expanded', 'true');
+        setExpanded(true);
         var first = sidebar.querySelector('.defi-sidebar__close') || tabbables()[0];
         if (first) first.focus();
       }
       function close(restoreFocus) {
         var wasOpen = body.classList.contains('defi-sidebar-open');
         body.classList.remove('defi-sidebar-open');
-        openBtn.setAttribute('aria-expanded', 'false');
-        if (wasOpen && restoreFocus) openBtn.focus();
+        setExpanded(false);
+        if (wasOpen && restoreFocus) opener.focus();
       }
-      openBtn.addEventListener('click', open);
+      openBtns.forEach(function (b) { b.addEventListener('click', open); });
       function onLayoutChange() {
         // Focus stays where it is: the sidebar is visible in the wide layout.
         if (!drawerMq.matches) close(false);

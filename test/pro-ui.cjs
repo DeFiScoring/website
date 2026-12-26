@@ -212,6 +212,55 @@ H.requireBuilt("dashboard/reports/index.html");
     await ctx.close();
   }
 
+  // --- the document: whole words, tables in their own frame on screen, everything on the page when printed ---
+  // Words cut inside a table cell. A run marked .long (a hash, an address) is not a word.
+  const cutWords = (frame) => frame.evaluate(() => {
+    const cut = [], range = document.createRange(), walk = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      if (!n.parentElement.closest("td,th") || n.parentElement.closest(".long")) continue;
+      for (const m of n.data.matchAll(/[\p{L}\p{N}_.,]+/gu)) {
+        range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length);
+        if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) cut.push(m[0]);
+      }
+    }
+    return cut;
+  });
+  for (const [w, template] of [[320, "Personal risk review"], [390, "Personal risk review"], [390, "Lending stress"], [1440, "Personal risk review"], [1440, "Exceptions only"]]) {
+    const { ctx, page, errors } = await open({ width: w, height: 900, api: api("pro") });
+    await page.getByRole("button", { name: template }).click();
+    await page.getByRole("button", { name: "Preview report" }).click();
+    await page.waitForFunction(() => /Verification/.test(document.querySelector("#pr-doc")?.contentDocument?.body?.innerText || ""));
+    const frame = await (await page.$("#pr-doc")).contentFrame(), at = `${w}px ${template}`;
+    const cut = await cutWords(frame);
+    ok(`${at}: no word is broken inside a table cell`, cut.length === 0, cut);
+    const fit = await frame.evaluate(() => ({ doc: document.documentElement.scrollWidth - innerWidth, frames: [...document.querySelectorAll(".wide")].every((d) => d.scrollWidth <= d.clientWidth || getComputedStyle(d).overflowX === "auto"), named: [...document.querySelectorAll(".wide")].every((d) => d.tabIndex === 0 && d.getAttribute("aria-label").length > 7), tables: document.querySelectorAll("table").length === document.querySelectorAll(".wide > table").length }));
+    ok(`${at}: a wide table scrolls in its own frame, the document does not`, fit.doc <= 0 && fit.frames && fit.named && fit.tables, fit);
+    ok(`${at}: no stored date or code in the page or the document`, !/\d{4}-\d{2}-\d{2}T|\b(no_price|deployment_not_admitted|excluded_by_owner|positions_not_assessed)\b/.test(await page.locator("#pro-preview").innerText() + await page.locator("#pro-composer").innerText() + await frameText(page)));
+    if (w === 1440) {
+      // The same document on paper: the text width of an A4 and of a Letter page at the print margins.
+      const html = await page.locator("#pr-doc").getAttribute("srcdoc"), paper = await ctx.newPage();
+      await paper.emulateMedia({ media: "print" });
+      for (const [size, mm] of [["A4", 210 - 28], ["Letter", 215.9 - 28]]) {
+        await paper.setViewportSize({ width: Math.floor((mm / 25.4) * 96), height: 1000 });
+        await paper.setContent(html);
+        const over = await paper.evaluate(() => [...document.querySelectorAll("table")].filter((t) => t.getBoundingClientRect().right > innerWidth + 1 || getComputedStyle(t.parentElement).overflowX !== "visible").map((t) => t.caption?.textContent));
+        ok(`${template} on ${size}: every table prints whole, with no word broken`, over.length === 0 && (await cutWords(paper)).length === 0, [over, await cutWords(paper)]);
+      }
+      await paper.close();
+    }
+    ok(`${at}: no console error`, errors.length === 0, errors);
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await open({ width: 390, height: 844, api: api("pro") });
+    const caps = page.locator("#pro-caps"), fold = caps.locator("details");
+    ok("what is switched off is folded under Not available yet, closed at first", /^Not available yet \(\d+\)$/.test((await fold.locator("summary").innerText()).trim()) && !(await fold.locator("li").first().isVisible()) && !/not enabled/i.test(await caps.innerText()));
+    await fold.locator("summary").focus(); await page.keyboard.press("Enter");
+    const n = Number(/\d+/.exec(await fold.locator("summary").innerText())[0]);
+    ok("the fold opens by keyboard and lists each one; what works stays above", (await fold.locator("li").count()) === n && await fold.locator("li").first().isVisible() && /Personal PDF\s*✓ Included/.test(await caps.locator("table").innerText()), await caps.innerText());
+    await ctx.close();
+  }
+
   // --- storage denied ---
   {
     const { ctx, page } = await H.newPage(browser, base, { width: 390, height: 844, api: api("pro") });

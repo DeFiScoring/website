@@ -6,15 +6,16 @@ header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
 h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
 thead{display:table-header-group}tr{break-inside:avoid}
-th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:normal}
+.long{overflow-wrap:anywhere}td.id{white-space:nowrap}td.id .long{white-space:normal}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{table-layout:fixed;font-size:9pt}
+.scoped-loans{font-size:9pt}
 .scoped-loans td.num{white-space:normal}
+@media screen{body{margin:12px}.wide{overflow-x:auto;max-width:100%}.wide:focus-visible{outline:3px solid;outline-offset:2px}}
 @media screen and (max-width:550px){
   .scoped-loans,.scoped-loans tbody{display:block}
   .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans colgroup{display:none}
   .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
   .scoped-loans td{display:block;text-align:left}
   .scoped-loans td::before{display:block;font-weight:600}
@@ -25,7 +26,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
   .scoped-loans td[colspan]::before{content:none}
 }
-.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
+.id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt}p.id{overflow-wrap:anywhere}
 caption{text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
@@ -34,13 +35,14 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 </style></head><body>
 <header class="run"><h1>Personal risk review (synthetic)</h1>
 <p><span class="mode">Complete report</span></p>
+
 <p class="omitted" data-left-out="stress_scenarios">Not in this report's layout, so left out of every format: stress scenarios (scenarios section).</p>
 
-<p>Period 2026-11 · Cutoff 2026-12-01T00:00:00Z · Observed 2026-12-01T00:00:00Z · Currency USD · Mode current</p>
-
-<p class="id">Revision rev_65787f3f01454abba26eda2f · sha256:65787f3f01454abba26eda2fc680f2d344ec45071a31e34e05ad90b044426ff0</p></header>
-<main><section><h2>Summary</h2><p><strong>Complete report</strong>. Coverage: 3 of 3 assessed.</p></section><section><h2>Exposure</h2><table><caption>Positions (3 of 3 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody><tr><td class="id">c1</td><td>collateral</td><td>ethereum</td><td>WETH</td><td>assessed</td><td class="num">12500.00 USD</td><td>2026-12-01T00:00:00Z</td></tr><tr><td class="id">d1</td><td>debt</td><td>ethereum</td><td>USDC</td><td>assessed</td><td class="num">8000.00 USD</td><td>2026-12-01T00:00:00Z</td></tr><tr><td class="id">h1</td><td>holding</td><td>ethereum</td><td>SYN-A</td><td>assessed</td><td class="num">1250.00 USD</td><td>2026-12-01T00:00:00Z</td></tr></tbody></table>
-<table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody><tr><td>lending</td><td>collateral</td><td class="num">12500.00 USD</td><td>1 of 1 assessed</td></tr><tr><td>lending</td><td>debt</td><td class="num">8000.00 USD</td><td>1 of 1 assessed</td></tr><tr><td>wallet</td><td>holding</td><td class="num">1250.00 USD</td><td>1 of 1 assessed</td></tr></tbody></table></section><section><h2>Loans</h2><table><caption>Loans at the cutoff</caption><thead><tr><th>Scenario</th><th>Shock</th><th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody><tr><td>Baseline</td><td>0</td><td>aave-v3:ethereum</td><td>0.64</td><td>1.2500</td><td class="num">2000.00 USD</td><td>computed</td><td>2 of 2 assessed</td></tr></tbody></table></section><section><h2>Incidents</h2><p>Incidents recorded in this revision: none.</p></section><section><h2>Coverage exceptions</h2><table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td colspan="3">None</td></tr></tbody></table>
+<p>Period 2026-11 · Cutoff 1 Dec 2026, 00:00 UTC · Observed 1 Dec 2026, 00:00 UTC · Currency USD · Mode current</p>
+</header>
+<main><section><h2>Summary</h2><p><strong>Complete report</strong>. Coverage: 3 of 3 assessed.</p></section><section><h2>Exposure</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Positions (3 of 3 assessed)"><table><caption>Positions (3 of 3 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody><tr><td class="id">c1</td><td>collateral</td><td>ethereum</td><td>WETH</td><td>Assessed</td><td class="num">12500.00 USD</td><td>1 Dec 2026, 00:00 UTC</td></tr><tr><td class="id">d1</td><td>debt</td><td>ethereum</td><td>USDC</td><td>Assessed</td><td class="num">8000.00 USD</td><td>1 Dec 2026, 00:00 UTC</td></tr><tr><td class="id">h1</td><td>holding</td><td>ethereum</td><td>SYN-A</td><td>Assessed</td><td class="num">1250.00 USD</td><td>1 Dec 2026, 00:00 UTC</td></tr></tbody></table></div>
+<div class="wide" role="group" tabindex="0" aria-label="Table: Subtotals with coverage"><table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody><tr><td>lending</td><td>collateral</td><td class="num">12500.00 USD</td><td>1 of 1 assessed</td></tr><tr><td>lending</td><td>debt</td><td class="num">8000.00 USD</td><td>1 of 1 assessed</td></tr><tr><td>wallet</td><td>holding</td><td class="num">1250.00 USD</td><td>1 of 1 assessed</td></tr></tbody></table></div></section><section><h2>Loans</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Loans at the cutoff"><table><caption>Loans at the cutoff</caption><thead><tr><th>Scenario</th><th>Shock</th><th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody><tr><td>Baseline</td><td>0</td><td>aave-v3:ethereum</td><td>0.64</td><td>1.2500</td><td class="num">2000.00 USD</td><td>Computed</td><td>2 of 2 assessed</td></tr></tbody></table></div></section><section><h2>Incidents</h2><p>Incidents recorded in this revision: none.</p></section><section><h2>Coverage exceptions</h2><div class="wide" role="group" tabindex="0" aria-label="Table: Coverage exceptions"><table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Asset</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td colspan="4">None</td></tr></tbody></table></div>
 </section><section><h2>Notes</h2><div class="commentary"><p class="tag">Commentary — not a computed figure</p><p class="note">Recipient note: figures as of the cutoff.</p></div></section><section><h2>Methodology</h2><p>Model lending-hf 1.0.0; methods hf-exact 1.0.0. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p></section><section><h2>Appendix</h2><p class="id">Revision rev_65787f3f01454abba26eda2f<br>Digest sha256:65787f3f01454abba26eda2fc680f2d344ec45071a31e34e05ad90b044426ff0</p></section></main>
-<footer class="disc"><h2>Disclosures</h2><ul><li>Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.</li><li>Figures are as of the stated cutoff and evidence times; they are not live values.</li><li>Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.</li><li>Personal report generated by the account owner. It carries no reviewer approval or issuer signature.</li></ul></footer>
+<footer class="disc"><h2>Disclosures</h2><ul><li>Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.</li><li>Figures are as of the stated cutoff and evidence times; they are not live values.</li><li>Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.</li><li>Personal report generated by the account owner. It carries no reviewer approval or issuer signature.</li></ul>
+<p class="id">Verification: revision rev_65787f3f01454abba26eda2f · sha256:65787f3f01454abba26eda2fc680f2d344ec45071a31e34e05ad90b044426ff0</p></footer>
 </body></html>

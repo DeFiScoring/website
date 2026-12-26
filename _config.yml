@@ -96,8 +96,10 @@ pro_reports: false
 # own switch is client_books in PRO_REPORT_FLAGS; the page says so while it is off.
 client_books: false
 
-# Responsive product shell (#809): phone bottom bar with Overview, Positions,
-# Alerts, Reports (needs pro_reports) and More. Off: layout unchanged.
+# Responsive product shell (#809): phone bottom bar with Overview, Portfolio
+# Heatmap, Alerts, Reports (needs pro_reports) and More (the sidebar), and the
+# Preview group of sample pages. Off: layout unchanged, and those pages say
+# that they are not available yet.
 pro_shell: false
 
 # Portfolios page (#845). Builds /dashboard/portfolios/ and links it in the

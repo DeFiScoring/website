@@ -57,7 +57,7 @@ noindex: true
     <div class="pu-plan-grid">
       <div><label class="pr-label" for="pu-payer">Payer</label><select class="pr-input" id="pu-payer"></select></div>
       <div><label class="pr-label" for="pu-book-choice">Book</label><select class="pr-input" id="pu-book-choice"></select></div>
-      <div><label class="pr-label" for="pu-scenario">Sample state (for review)</label><select class="pr-input" id="pu-scenario"></select></div>
+      <div data-review hidden><label class="pr-label" for="pu-scenario">Sample state (for review)</label><select class="pr-input" id="pu-scenario"></select></div>
     </div>
     <nav class="pu-jump" aria-label="Usage sections">
       <a class="pu-link" id="pu-quote-link" href="#pu-hosted">Review quote</a>
@@ -71,7 +71,7 @@ noindex: true
   <section class="pr-card pu-plan-scroll" aria-labelledby="pu-plan-h" id="pu-plan">
     <h3 class="pr-h3" id="pu-plan-h">Plan and usage limits</h3>
     <div class="pu-plan-grid">
-      <div>
+      <div data-review hidden>
         <label class="pr-label" for="pu-account">Account rights sample</label>
         <select class="pr-input" id="pu-account"></select>
         <p class="pr-muted">This selection previews account rights. Billing examples below use the selected usage sample.</p>
@@ -198,8 +198,7 @@ noindex: true
 <script type="module" src="{{ '/assets/js/pro/usage-app.js' | relative_url }}"></script>
 {% else %}
 <section aria-labelledby="pu-disabled">
-  <h2 id="pu-disabled">Usage preview unavailable</h2>
-  <p>Usage is not available yet.</p>
+  <h2 id="pu-disabled">Usage and AI costs are not available yet</h2>
   <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
 </section>
 {% endif %}
