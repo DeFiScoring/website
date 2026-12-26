@@ -19,12 +19,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const arg = (k) => { const i = process.argv.indexOf(k); return i > -1 ? process.argv[i + 1] : null; };
 const ROOT = path.resolve(arg("--root") || path.join(here, "..", ".."));
-const DIST = path.join(ROOT, "dist");
-const need = ["functions-src/pages-router.js", "worker/index.js", "test/d1.mjs", "dist/index.html"];
-const missing = need.filter((f) => !fs.existsSync(path.join(ROOT, f)));
+// PAGES_DIST: a Pages build kept elsewhere (tests.yml). CI must have one, so a
+// missing build fails there instead of reporting "not tested".
+const DIST = process.env.PAGES_DIST || path.join(ROOT, "dist");
+const need = ["functions-src/pages-router.js", "worker/index.js", "test/d1.mjs", path.join(DIST, "index.html")];
+const missing = need.filter((f) => !fs.existsSync(path.resolve(ROOT, f)));
 if (missing.length) {
   console.log(`not tested: ${missing.join(", ")} missing under ${ROOT} (needs #86's router and a built dist/)`);
-  process.exit(0);
+  process.exit(process.env.PAGES_DIST || process.env.GITHUB_ACTIONS ? 1 : 0);
 }
 const imp = (rel) => import(pathToFileURL(path.join(ROOT, rel)).href);
 const { default: router, routeFor } = await imp("functions-src/pages-router.js");

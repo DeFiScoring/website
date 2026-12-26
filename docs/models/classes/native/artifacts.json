@@ -5,37 +5,44 @@
       {
         "id": "identity_unresolved",
         "description": "No registry subject or network identifier for the native asset (#110).",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "identity_unresolved" }
       },
       {
         "id": "token_claiming_native",
         "description": "A token contract presenting itself as a network's native asset (ticker clones); identity is by network, not ticker.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "token_claiming_native" }
       },
       {
         "id": "routed_to_derivative_model",
         "description": "Wrapped, bridged or staked representations of a native asset; assessed by look-through under #191.",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "routed_to_derivative_model" }
       },
       {
         "id": "security_derived_from_other_network",
         "description": "L2 gas tokens whose settlement security derives from another network; handled as a dependency, not rated here.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "security_derived_from_other_network" }
       },
       {
         "id": "not_a_native_asset",
         "description": "Subjects whose form is not a network's native asset.",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "not_a_native_asset" }
       },
       {
         "id": "insufficient_public_data",
         "description": "Networks without enough public data for the five factor groups.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "insufficient_public_data" }
       },
       {
         "id": "consensus_mechanism_outside_model",
         "description": "Networks whose consensus mechanism is not one this model has a finality rule for (PoS, PoW), or is unstated.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "consensus_mechanism_outside_model" }
       }
     ]
   },
