@@ -1,5 +1,7 @@
 /* DeFiScoring – Admin SPA styles. Standalone (does not load dashboard.css).
-   Uses the same dark/cyan/purple/gold tokens as the rest of the site. */
+   Uses the same dark/cyan/purple/gold tokens as the rest of the site; the
+   names tokens.css shares with it are set again below. */
+@import url("tokens.css");
 
 :root {
   --ds-bg:        #0a0a0a;

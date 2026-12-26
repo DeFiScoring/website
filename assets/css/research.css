@@ -211,6 +211,8 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .rl-filter select { min-height: 24px; padding: 2px 6px; }
 @media (pointer: coarse) {
   .rs-page .rs-btn, .rs-page .rs-btn--small, .rs-page .rs-sort, .rs-page select, .rl-filter select { min-height: 44px; }
+  .rs-page :is(.defi-watch, .vw-menu, .aw-menu, .defi-line) > summary { min-height: 44px; }
+  .defi-cite__d > summary { min-height: 44px; }
   .rs-page input[type="checkbox"] { width: 24px; height: 24px; }
   .rs-page .defi-state__action a, .rs-page .defi-access__action a, #research-rating p > a:only-child { display: inline-flex; align-items: center; min-height: 44px; }
   .rs-crumbs a { display: inline-block; padding: 5px 0; }

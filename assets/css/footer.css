@@ -86,10 +86,6 @@
   transform: translateY(-1px);
 }
 .df-footer__social svg { display: block; }
-.df-footer__stack {
-  margin: 0; font-size: 12px; color: #6f7aa0;
-}
-.df-footer__stack span { color: #c8d2f5; }
 
 .df-footer__title {
   margin: 0 0 14px;
@@ -178,4 +174,24 @@ select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--tok-accent);
   outline-offset: 2px;
+}
+
+/* Form controls, on every page. */
+::placeholder { color: var(--tok-text-dim); opacity: 1; }
+
+/* A finger needs 44px, and an iPhone zooms into a field whose text is under
+   16px. A component that asks for more height itself keeps it; the text size is
+   !important because the components set their own for a mouse. */
+@media (pointer: coarse) {
+  :where(button, summary, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], [role="menuitem"], [role="option"]) { min-height: 44px; }
+  :where(button) { min-width: 44px; }
+  input, select, textarea { font-size: 16px !important; }
+  /* A summary and a label put their one line in the middle of that height. */
+  :where(summary, label:has(> :is([type="checkbox"], [type="radio"]))) { align-content: center; min-height: 44px; }
+  /* A plain link: a taller area to press, while its line keeps its height. */
+  :where(a:not([class]), .btn-link) { padding-block: 5px; }
+  /* Links that look like buttons or are a row of a menu. */
+  :where(.defi-btn, .ds-btn, .ds-settings__action, .ds-admin__btn, .audit-firm__cta):not(button, [hidden]) { display: inline-flex; align-items: center; justify-content: center; }
+  :is(.defi-btn, .ds-btn, .ds-settings__action, .ds-admin__btn, .audit-firm__cta, .defi-sidebar__link, .pr-link) { align-content: center; min-height: 44px !important; }
+  button.defi-btn { min-width: 44px !important; }
 }

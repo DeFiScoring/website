@@ -97,7 +97,10 @@
 .ri-scroll { overflow-x: auto; max-width: 100%; margin: .5rem 0 1rem; }
 .ri-scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
 /* The four figures of a dimension share one line of its card. */
-@media (max-width: 760px) { #ri-dims td { flex-basis: auto; } }
+@media (max-width: 760px) {
+  #ri-dims td { flex-basis: auto; }
+  .pf-scroll > #ri-dims [data-label]::before { letter-spacing: 0; text-transform: none; }
+}
 .ri-change { font-size: 1.05rem; }
 .ri-note { color: var(--ds-text-dim); font-size: .875rem; }
 .ri-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }

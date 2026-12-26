@@ -102,7 +102,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-sidebar__link:hover { background: var(--defi-card); color: var(--defi-text); }
 .defi-sidebar__link.is-active { background: var(--defi-card-hover); color: var(--defi-text); }
-.defi-icon { font-size: 11px; opacity: 0.85; }
 .defi-sidebar__footer { padding: 16px 20px; border-top: 1px solid var(--defi-border); color: var(--defi-text-dim); font-size: 12px; }
 .defi-chip {
   display: inline-block;
@@ -111,13 +110,10 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   border: 1px solid var(--defi-border);
   font-weight: 600; letter-spacing: 0.02em;
 }
-.defi-chip--danger, .defi-chip--risk-high { background: rgba(255,93,108,0.14);  color: var(--defi-danger);  border-color: rgba(255,93,108,0.45); }
-.defi-chip--warning, .defi-chip--risk-medium { background: rgba(250,204,21,0.14);  color: var(--defi-warning); border-color: rgba(250,204,21,0.45); }
-.defi-chip--ok, .defi-chip--risk-low { background: rgba(43,212,164,0.14);  color: var(--defi-ok);      border-color: rgba(43,212,164,0.45); }
 /* Risk levels are readings, not data status, so they take the severity colours (#533). */
-.defi-chip--risk-high { color: var(--tok-severity-severe); }
-.defi-chip--risk-medium { color: var(--tok-severity-elevated); }
-.defi-chip--risk-low { color: var(--tok-severity-low); }
+.defi-chip--risk-high { background: rgba(255,93,108,0.14);  color: var(--tok-severity-severe);  border-color: rgba(255,93,108,0.45); }
+.defi-chip--risk-medium { background: rgba(250,204,21,0.14);  color: var(--tok-severity-elevated); border-color: rgba(250,204,21,0.45); }
+.defi-chip--risk-low { background: rgba(43,212,164,0.14);  color: var(--tok-severity-low);      border-color: rgba(43,212,164,0.45); }
 .defi-chip--muted   { background: var(--defi-bg-2);       color: var(--defi-text-dim); border-color: var(--defi-border); }
 
 /* Market-intel consent banner — pinned above the dashboard footer. Sits in
@@ -185,7 +181,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-breadcrumb__section { color: #00f5ff; }
 .defi-breadcrumb__sep { opacity: .5; }
 .defi-breadcrumb__page { color: var(--defi-text-dim); }
-@media (max-width: 700px) { .defi-breadcrumb { font-size: 10px; } }
 .defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
 .defi-topbar__buttons { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
 /* Until the session is known these keep their room and are not offered. */
@@ -237,7 +232,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-btn--ghost:hover { border-color: var(--defi-accent); color: var(--defi-accent); background: rgba(0, 245, 255, 0.06); }
 .defi-content { padding: 28px 32px; flex: 1; }
-.defi-footer { padding: 18px 32px; border-top: 1px solid var(--defi-border); color: var(--defi-text-dim); }
 
 .defi-grid { display: grid; gap: 18px; }
 .defi-grid--stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
@@ -262,8 +256,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-card__value[data-state="tier-limited"] { font-size: 16px; line-height: 1.4; padding: 5px 0; }
 .defi-card__value[data-state="tier-limited"] a { color: var(--defi-accent); text-decoration: underline; }
 .defi-card__delta { font-size: 12px; margin-top: 6px; }
-.defi-delta--up { color: var(--tok-direction-up); }
-.defi-delta--down { color: var(--tok-direction-down); }
 /* ---------- Score credential (/dashboard/score/) ---------- */
 .defi-cred__head {
   display: flex; align-items: flex-start; gap: 30px; flex-wrap: wrap;
@@ -536,9 +528,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-alert-item__body { flex: 1; }
 .defi-alert-item__title { font-weight: 600; }
 .defi-alert-item__meta { color: var(--defi-text-dim); font-size: 12px; margin-top: 4px; }
-.defi-dot--info { background: var(--defi-accent); }
-.defi-dot--warn { background: var(--defi-warn); }
-.defi-dot--bad { background: var(--defi-bad); }
 .defi-empty {
   padding: 40px; text-align: center; color: var(--defi-text-dim);
   border: 1px dashed var(--defi-border); border-radius: 12px;
@@ -698,7 +687,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
     font-size: 14px;
     white-space: normal;
   }
-  .defi-sidebar__link .defi-icon { display: inline; }
 
   .defi-sidebar__footer { display: block; }
 
@@ -732,13 +720,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   /* As wide as the bar and under all of it: the button can be anywhere in the row. */
   .defi-topbar__actions .defi-wallet-picker__menu { left: 0; width: auto; max-width: none; max-height: none; }
   .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
-  .defi-topbar__gas {
-    width: 100%;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-  }
-  .defi-topbar__gas::-webkit-scrollbar { display: none; }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
@@ -754,7 +735,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   }
 
   .defi-content { padding: 16px; }
-  .defi-footer  { padding: 16px; font-size: 12px; }
 
   /* Cards & sections: trim chrome to give content more room. */
   .defi-card { padding: 16px; border-radius: 10px; }
@@ -946,14 +926,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 @media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
 
 /* ---------- Generic tab strip ---------- */
-.defi-tabs {
-  display: flex; gap: 2px;
-  background: rgba(15,23,42,.4);
-  padding: 4px; border-radius: 10px;
-  border: 1px solid var(--defi-border);
-  margin-bottom: 14px;
-  overflow-x: auto;
-}
 .defi-tab {
   flex: 0 0 auto;
   padding: 8px 14px;
@@ -1068,7 +1040,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .ds-keys__fresh p { margin: 0 0 10px; font-size: 13px; color: var(--ds-text, #e5e7eb); }
 .ds-keys__secret {
   display: block; padding: 10px 12px; margin-bottom: 10px; border-radius: 8px;
-  background: var(--ds-bg, #0a0a0a); border: 1px solid var(--tok-border-control);
+  background: var(--ds-bg, #0a0a0a); border: 1px solid var(--ds-border, #2a2a35);
   font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12.5px;
   color: var(--ds-green, #2bd4a4); word-break: break-all;
 }
