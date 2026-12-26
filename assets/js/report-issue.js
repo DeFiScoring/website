@@ -95,17 +95,20 @@
         form.reset();
       } else if (res.status === 503) {
         result.innerHTML = panel(
-          "Issue reporting is not configured on the server yet. " +
-          "An administrator needs to set <code>GITHUB_TOKEN</code> on the Worker.",
+          "We can't take reports here right now, so nothing was sent. Copy your text and try again later.",
           "error"
         );
       } else {
-        const msg = (data && data.error) ? data.error : ("HTTP " + res.status);
-        result.innerHTML = panel("Could not create the issue: " + msg, "error");
+        console.warn("[report-issue] not created:", res.status, data && data.error);
+        result.innerHTML = panel(res.status === 429
+          ? "You have sent several reports in a short time, so this one was not sent. Your text is still in the form. Try again later."
+          : "The report was not sent because of a problem on our side. Your text is still in the form. Try again in a few minutes.", "error");
       }
     } catch (e) {
+      console.warn("[report-issue] no answer:", e);
       result.innerHTML = panel(
-        "Network error reaching the Worker: " + (e.message || e) + ". Please retry.",
+        "No answer from DeFi Scoring, so we can't tell whether your report was sent. Your text is still in the form. " +
+        "Look at the open issues on GitHub before you send it again.",
         "error"
       );
     } finally {
@@ -130,7 +133,7 @@
   // to + focus the form.
   window.openReportIssue = function () {
     const t = document.getElementById("issue-title");
-    if (t) { t.focus(); t.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+    if (t) { t.focus(); t.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" }); return; }
     window.location.href = "/dashboard/report-issue/";
   };
 })();
