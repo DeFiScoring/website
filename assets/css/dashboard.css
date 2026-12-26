@@ -66,7 +66,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-shell, .defi-mobile-header { position: relative; z-index: 1; }
 
-body.defi-market-open { --defi-market-strip-h: 96px; }
 
 .defi-shell {
   display: flex;
@@ -101,7 +100,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-sidebar__link.is-active { background: var(--defi-card-hover); color: var(--defi-text); }
 .defi-icon { font-size: 11px; opacity: 0.85; }
 .defi-sidebar__footer { padding: 16px 20px; border-top: 1px solid var(--defi-border); color: var(--defi-text-dim); font-size: 12px; }
-.defi-chain-tags { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
 .defi-chip {
   display: inline-block;
   background: var(--defi-card); color: var(--defi-text);
@@ -932,45 +930,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-switch input:checked + span::after { content: "On"; }
 @media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
 
-/* ---------- Bottom Live Market strip ---------- */
-.defi-market-strip {
-  position: fixed; left: 0; right: 0; bottom: 0;
-  z-index: 40;
-  background: linear-gradient(180deg, rgba(15,23,42,.92), rgba(11,18,32,.98));
-  border-top: 1px solid var(--defi-border);
-  backdrop-filter: blur(10px);
-  font-size: 12px;
-  display: flex; flex-direction: column;
-  transition: transform .25s ease;
-}
-.defi-market-strip__toggle {
-  display: inline-flex; align-items: center; gap: 8px;
-  align-self: flex-start; margin-left: 16px; margin-top: -28px;
-  padding: 5px 12px;
-  background: var(--defi-card); color: var(--defi-text-dim);
-  border: 1px solid var(--defi-border); border-bottom: 0;
-  border-top-left-radius: 8px; border-top-right-radius: 8px;
-  font: 600 11px/1 inherit; cursor: pointer; letter-spacing: .04em;
-}
-.defi-market-strip__toggle:hover { color: var(--defi-text); }
-.defi-market-strip__toggle svg { width: 14px; height: 14px; }
-.defi-market-strip__chevron { transition: transform .2s ease; }
-.defi-market-strip[data-collapsed="false"] .defi-market-strip__chevron { transform: rotate(180deg); }
-.defi-market-strip__body {
-  display: flex; align-items: center; gap: 18px;
-  padding: 10px 18px;
-  overflow: hidden;
-  max-height: 60px;
-  transition: max-height .25s ease, padding .25s ease, opacity .2s ease;
-}
-.defi-market-strip[data-collapsed="true"] .defi-market-strip__body {
-  max-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0;
-}
-.defi-market-strip__items { display: flex; gap: 18px; flex-wrap: wrap; flex: 1; min-width: 0; }
-.defi-market-strip__item { display: inline-flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-.defi-market-strip__label { color: var(--defi-text-dim); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-.defi-market-strip__value { color: var(--defi-text); font-weight: 700; font-variant-numeric: tabular-nums; }
-.defi-market-strip__updated { font-size: 10px; color: var(--defi-text-dim); white-space: nowrap; }
 
 /* ---------- Generic tab strip ---------- */
 .defi-tabs {
@@ -992,13 +951,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-tab:hover { color: var(--defi-text); background: rgba(255,255,255,.04); }
 .defi-tab.is-active { background: linear-gradient(135deg, var(--defi-accent), var(--defi-accent-2)); color: #05060a; font-weight: 700; }
 [data-defi-tab-panel][hidden] { display: none; }
-
-@media (max-width: 720px) {
-  .defi-market-strip__toggle { margin-left: 12px; }
-  .defi-market-strip__body { padding: 10px 12px; gap: 12px; }
-  .defi-market-strip__items { gap: 12px; }
-  body.defi-market-open { --defi-market-strip-h: 130px; }
-}
 
 /* ---- RWA provenance banner ------------------------------------------------
    Rendered by assets/js/rwa-provenance.js on every curated-research module.
