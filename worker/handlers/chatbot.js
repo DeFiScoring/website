@@ -24,6 +24,8 @@ import { json } from "../lib/json-response.js";
 const CHAT_HISTORY_TURNS_MAX = 16;     // user+assistant turns kept in context
 const CHAT_USER_MSG_MAX_LEN  = 1500;
 const CHAT_KV_TTL_SECONDS    = 3600;
+const CHAT_REPEAT_TTL_SECONDS = 600;   // the last answer, for a page that did not receive it
+const CHAT_LEVELS = { low: "Low", medium: "Medium", high: "High", "very high": "High", critical: "High", extreme: "High", severe: "High" };
 const CHAT_VALID_PROFILES    = new Set(["Conservative", "Moderate", "Aggressive"]);
 
 const CHAT_SYSTEM_PROMPT =
@@ -62,7 +64,7 @@ function chatExtractFinalReport(text) {
       return {
         project:   String((r && r.project)   || "").slice(0, 80),
         reason:    String((r && r.reason)    || "").slice(0, 400),
-        riskLevel: ["Low", "Medium", "High"].indexOf(r && r.riskLevel) !== -1 ? r.riskLevel : "Medium",
+        riskLevel: CHAT_LEVELS[String((r && r.riskLevel) || "").trim().toLowerCase()] || null,
       };
     });
     obj.pdfTitle = String(obj.pdfTitle || "Your Personalized DeFi Risk Profile Report").slice(0, 120);
@@ -129,6 +131,13 @@ export async function handleChatbotMessage(request, env) {
   if (message.length > CHAT_USER_MSG_MAX_LEN)   return json({ success: false, error: "message too long" }, 413);
 
   const kvKey = "chatbot:" + sessionId;
+  // The same message sent again, because its answer never arrived, gets that answer.
+  const messageId = /^[A-Za-z0-9_-]{8,64}$/.test(payload.messageId || "") ? payload.messageId : "";
+  const lastKey = kvKey + ":last";
+  if (messageId) {
+    const last = await env.DEFI_CACHE.get(lastKey, "json").catch(() => null);
+    if (last && last.id === messageId) return json(last.answer);
+  }
   let history = [];
   try {
     const raw = await env.DEFI_CACHE.get(kvKey, { type: "json" });
@@ -181,5 +190,7 @@ export async function handleChatbotMessage(request, env) {
     try { await env.DEFI_CACHE.delete(kvKey); } catch (_) {}
   }
 
-  return json({ success: true, reply: replyText, finalReport: finalReport });
+  const answer = { success: true, reply: replyText, finalReport: finalReport };
+  if (messageId) await env.DEFI_CACHE.put(lastKey, JSON.stringify({ id: messageId, answer }), { expirationTtl: CHAT_REPEAT_TTL_SECONDS }).catch(() => {});
+  return json(answer);
 }
