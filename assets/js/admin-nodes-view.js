@@ -77,6 +77,20 @@ function word(v, unknown = "Unknown") {
 function pill(kind, label) {
   return `<span class="pill pill--${e(String(kind || "unknown").replace(/[^a-z0-9_-]/gi, ""))}">${e(label)}</span>`;
 }
+// How a list treats an enrollment state: what needs a look first, then what is
+// on its way, then the normal states. The mark never stands without its word.
+const STATE_KIND = { quarantined: "bad", verification_failed: "bad", verifying: "wait", canary: "wait", shadow: "wait", serving: "ok", registered: "plain", retired: "plain" };
+const STATE_ORDER = ["quarantined", "verification_failed", "", "verifying", "canary", "shadow", "serving", "registered", "retired"];
+const stateRank = (st) => STATE_ORDER.indexOf(STATE_LABELS[st] ? st : "");
+/** "34 endpoints · 1 quarantined · 33 registered, not verified"; states only where every row reports one. */
+export function fleetSummary(rows) {
+  const total = `${rows.length} endpoint${rows.length === 1 ? "" : "s"}`;
+  if (!rows.length || rows.some((r) => !r.enrollment_state)) return total;
+  const n = new Map();
+  for (const r of rows) { const l = stateLabel(r.enrollment_state).replace(/:.*/, "").toLowerCase(); n.set(l, (n.get(l) || 0) + 1); }
+  return [total, ...[...n].map(([l, k]) => `${k} ${l}`)].join(" · ");
+}
+
 function readOnlyNote(payload) {
   if (payload.role === "auditor") return `<p class="ds-nodes__note" role="note">Auditor view: you can inspect but not change.</p>`;
   if (payload.width === "390" || payload.width === 390) return `<p class="ds-nodes__note" role="note">Triage view: read-only. Changes are made from a desktop session.</p>`;
@@ -99,13 +113,13 @@ export function errorCode(body) {
 /**
  * Gate states. `status` is an HTTP status or a gate name; `body` the parsed
  * error body, if any. Only whitelisted codes are read; server text is never
- * echoed. 401 means the session ended (sign in again, nothing about roles);
+ * echoed. 401 means the session ended (or there never was one: sign in, nothing about roles);
  * 403 and 404 read "Not found" so a role denial reveals nothing, except the
  * step-up and identity gates, which a signed-in operator can act on.
  */
 export function renderGate(status, body = null) {
   const gates = {
-    reauth: ["Session ended", "Sign in again to continue. Nothing has changed.", { href: "/dashboard/", text: "Sign in from the dashboard" }],
+    reauth: ["Sign in required", "You are not signed in, or your session has ended. Nothing has changed. After you sign in you come back here.", { href: "/account/?next=%2Fadmin%2F", text: "Sign in" }],
     identity_unverified: ["Identity not verified", "Node data is not shown until the identity check passes.", null],
     step_up_expired: ["Step-up expired", "Confirm again to continue. Read-only pages do not need step-up.", null],
     unavailable: ["Service unavailable", "Node data could not be loaded. Nothing has changed.", null],
@@ -123,8 +137,8 @@ export function renderGate(status, body = null) {
   else if (status === 503 && (code === "criteria_missing" || code === "criteria_invalid_ladder")) key = "not_configured";
   else if (typeof status === "number") key = "unavailable";
   const [title, msg, link] = gates[key] || gates.unavailable;
-  const a = link ? ` <a href="${e(link.href)}">${e(link.text)}</a>` : "";
-  return `<section class="ds-nodes__gate" data-gate="${e(gates[key] ? key : "unavailable")}"><h2>${e(title)}</h2><p>${e(msg)}${a}</p></section>`;
+  const a = link ? `<p><a data-sign-in href="${e(link.href)}">${e(link.text)}</a></p>` : "";
+  return `<section class="ds-nodes__gate" data-gate="${e(gates[key] ? key : "unavailable")}"><h2>${e(title)}</h2><p>${e(msg)}</p>${a}</section>`;
 }
 
 // What can happen next from each #359 workflow state (WORKFLOW_STATES / TRANSITIONS).
@@ -224,7 +238,8 @@ function revisionLine(p) {
 export function renderFleet(input) {
   const p = redact(input);
   if (!p || p.denied) return renderGate("not_found");
-  const rows = p.rows || [];
+  const rows = [...(p.rows || [])].sort((a, b) => (a.enrollment_state && b.enrollment_state ? stateRank(a.enrollment_state) - stateRank(b.enrollment_state) : 0));
+  const enrolled = rows.some((r) => r.enrollment_state);
   const owners = rows.filter((r) => r.owner_class === "designated_owner");
   // S08-32: zero owner nodes is healthy only while a managed source is reported
   // serving. Without that telemetry the view says it cannot confirm serving,
@@ -240,20 +255,22 @@ export function renderFleet(input) {
       : managedServing
       ? `<p class="ds-nodes__empty" data-state="no_owner_nodes">No owner nodes are enrolled. Managed sources are serving. This is a healthy state.</p>`
       : `<p class="ds-nodes__warn" data-state="no_owner_nodes_telemetry_unavailable" role="status">No owner nodes are enrolled, and managed provider telemetry does not show a serving source, so this page cannot confirm scoring is served.</p>`;
-  const head = `<tr><th scope="col">Endpoint</th><th scope="col">Source</th>${Object.values(DIMENSION_LABELS).map((l) => `<th scope="col">${e(l)}</th>`).join("")}<th scope="col">Health</th><th scope="col">Last verified</th><th scope="col">Fallback</th></tr>`;
+  const head = `<tr><th scope="col">Endpoint</th>${enrolled ? `<th scope="col">Enrollment</th>` : ""}<th scope="col">Health</th><th scope="col">Source</th>${Object.values(DIMENSION_LABELS).map((l) => `<th scope="col">${e(l)}</th>`).join("")}<th scope="col">Last verified</th><th scope="col">Fallback</th></tr>`;
   const body = rows.map((r) => {
     const cls = r.is_simulator ? "simulator" : r.owner_class;
     const sim = r.is_simulator ? ` ${pill("simulator", "Simulator: not eligible in production")}` : "";
     const health = (r.health_text && r.health_text.length ? r.health_text : [word(r.health)]).map(e).join("<br>");
-    const elig = r.eligibility_text && r.eligibility_text.length ? `<br><small>${r.eligibility_text.map(e).join("<br>")}</small>` : "";
-    return `<tr data-endpoint="${e(r.endpoint_id)}"><th scope="row">${e(r.endpoint_id)}</th><td>${e(r.provider_id)} · ${e(OWNER_CLASS[cls] || word(cls))}<br><small data-hosting="${e(HOSTING[r.hosting] ? r.hosting : "not_recorded")}">${e(hostingLabel(r.hosting))}</small>${sim}</td>${dimensionsCells(r.dimensions)}<td>${pill(r.health, word(r.health))}<br><small>${health}</small>${elig}</td><td>${e(r.last_verified_text || (r.last_verified_block == null ? "Unknown: not verified yet" : `Block ${r.last_verified_block}`))}</td><td>${e(word(r.fallback_state))}</td></tr>`;
+    const state = r.enrollment_state, notes = (r.eligibility_text || []).filter((t) => !enrolled || t !== `Enrollment: ${stateLabel(state)}`);
+    const enrollment = enrolled ? `<td data-enrollment="${e(STATE_LABELS[state] ? state : "unknown")}">${pill("node-" + (STATE_KIND[state] || "wait"), stateLabel(state))}</td>` : "";
+    const elig = notes.length ? `<br><small>${notes.map(e).join("<br>")}</small>` : "";
+    return `<tr data-endpoint="${e(r.endpoint_id)}"><th scope="row">${e(r.endpoint_id)}</th>${enrollment}<td>${pill(r.health, word(r.health))}<br><small>${health}</small>${elig}</td><td>${e(r.provider_id)} · ${e(OWNER_CLASS[cls] || word(cls))}<br><small data-hosting="${e(HOSTING[r.hosting] ? r.hosting : "not_recorded")}">${e(hostingLabel(r.hosting))}</small>${sim}</td>${dimensionsCells(r.dimensions)}<td>${e(r.last_verified_text || (r.last_verified_block == null ? "Unknown: not verified yet" : `Block ${r.last_verified_block}`))}</td><td>${e(word(r.fallback_state))}</td></tr>`;
   }).join("");
   const table = rows.length
     ? `<div class="ds-admin__table-wrap" role="region" aria-label="Blockchain nodes, scrollable" tabindex="0"><table class="ds-admin__table ds-nodes__fleet"><caption>Endpoints with connection, verification, routing, scoring and health shown separately</caption><thead>${head}</thead><tbody>${body}</tbody></table></div>`
     : `<p class="ds-nodes__empty" data-state="no_endpoints">No endpoints are registered.</p>`;
   const status = p.effective_status && p.effective_status !== "as_desired"
     ? `<p class="ds-nodes__warn" data-state="${e(p.effective_status)}">Effective configuration: ${e(word(p.effective_status))}.</p>` : "";
-  return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${readOnlyNote(p)}${revisionLine(p)}${status}${ownerNote}${table}</section>`;
+  return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${rows.length ? `<p class="ds-nodes__summary">${e(fleetSummary(rows))}</p>` : ""}${readOnlyNote(p)}${revisionLine(p)}${status}${ownerNote}${table}</section>`;
 }
 
 // S08-33/37: what actually serves, stated only from reported fields. #427's
@@ -344,6 +361,7 @@ export function fromEnrollmentList(json, { role = null } = {}) {
     owner_class: r.owner_class || null,
     hosting: r.hosting || null,
     is_simulator: false,
+    enrollment_state: r.state || "unknown",
     dimensions: {
       transport: null,
       chain_verification: r.last_verification === "pass" ? "verified" : r.last_verification === "fail" ? "failed" : null,
