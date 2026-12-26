@@ -289,7 +289,7 @@ emulation (`--local --persist-to` a temporary directory):
 - and on top of the prior schema (0001–0003, then the rest).
 
 It then checks:
-- that both runs reach the same 30 `ei_` tables and 61 `trg_ei_` triggers;
+- that both runs reach the same `ei_` tables and `trg_ei_` triggers (the suite holds the counts);
 - that an artifact row is immutable;
 - uniqueness, CHECK constraints and foreign keys.
 
