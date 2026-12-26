@@ -148,9 +148,18 @@
 
   /* ---------- core flows ---------- */
 
+  /* Who is signed in, for the other tabs: a browser tells them when this
+     changes. Only the account id, and none after signing out. An ended session
+     leaves it, so that the same person signing in again disturbs nothing. */
+  var WHO = "defi_session_user";
+  function tellTabs(id) {
+    try { if (id) localStorage.setItem(WHO, id); else localStorage.removeItem(WHO); } catch (e) { /* no storage: Back still asks */ }
+  }
+
   async function fetchMe() {
     var r = await api("/api/auth/me");
     if (r && r.success) {
+      if (r.user) tellTabs(r.user.id);
       state.user = r.user;
       state.subscription = r.subscription;
       state.error = null;
@@ -234,6 +243,7 @@
   async function signOut(all) {
     var result = await api("/api/auth/" + (all === "all" ? "sessions/revoke-all" : "logout"), { method: "POST" });
     if (!result.success) throw new Error("sign_out_failed");
+    tellTabs(null);
     state.user = null;
     state.subscription = null;
     state.wallets = [];
@@ -299,16 +309,26 @@
   async function recheck(always) {
     if (rechecking || !state.ready || !(always || state.expired)) return;
     rechecking = true;
+    var was = state.user && state.user.id;
     try {
       // A failing server says nothing about the session, and on an ended page
       // a 401 is no news: neither may redraw anything.
       var r = await api("/api/auth/me");
       if (r.success || (always && r.__status === 401)) await refresh();
+      // The page kept in memory still shows what the earlier person saw, and
+      // most pages draw that only once: load it again for whoever is here now.
+      // After refresh(), so that the new page starts from their wallet.
+      if (always && was && (r.__status === 401 || (r.success && r.user && r.user.id !== was))) global.location.reload();
     } catch (e) { /* offline: the page keeps what it said */ } finally { rechecking = false; }
   }
   global.addEventListener("pageshow", function (e) { if (e.persisted) recheck(true); });
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible") recheck(false); });
   global.addEventListener("focus", function () { recheck(false); });
+  // Another tab signed out, or signed in as someone else. This tab would still
+  // show the earlier person's data, and save into the new person's account.
+  global.addEventListener("storage", function (e) {
+    if (e.key === WHO && state.user && e.newValue !== state.user.id) recheck(true);
+  });
 
   function subscribe(cb) {
     if (typeof cb !== "function") return function () {};

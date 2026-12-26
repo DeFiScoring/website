@@ -16,6 +16,7 @@ flowchart LR
 |---|---|---|---|---|
 | Failure fingerprints | INT-037, #1105 | `tools/intel/lib/failure-fingerprint.mjs`, CLI `fingerprint-cli.mjs` | `failure-fingerprint.v1.json` (`intel.failure-fingerprint.v1`) | `test/intel-failure-fingerprint.mjs` |
 | Root causes | INT-038, #1106 | `tools/intel/lib/root-causes.mjs`, CLI `root-causes-cli.mjs` | `root-causes.v1.json` (`intel.root-causes.v1`) | `test/intel-root-causes.mjs` |
+| Failure dossier | #1106 to #1109 | `tools/intel/lib/failure-dossier.mjs` | none (`intel.failure-dossier.v1`, below) | `test/intel-failure-dossier.mjs` |
 | Repair patterns | INT-039, #1107 | `tools/intel/lib/repair-patterns.mjs`, CLI `repair-patterns-cli.mjs` | `repair-pattern.v1.json` (`intel.repair-pattern.v1`) | `test/intel-repair-patterns.mjs` |
 
 Where the stages sit in the INT-001 architecture:
@@ -117,7 +118,7 @@ A **hypothesis** is a proposal that a fingerprinted failure has a particular cau
 stateDiagram-v2
   [*] --> proposed: propose
   proposed --> under_test: begin_test
-  under_test --> confirmed: confirm (rc/1 rules)
+  under_test --> confirmed: confirm (rc/2 rules)
   proposed --> refuted: refute
   under_test --> refuted: refute
   proposed --> withdrawn: withdraw (proposer)
@@ -149,7 +150,9 @@ Each method has one of three outcomes:
 - **Refused.** The request is well formed but breaks a rule. It is appended as a `refused` entry with reason codes, so refused attempts are auditable.
 - **Rejected.** The request is malformed or unsafe: bad shape, time going backwards, an unknown bundle field, or a credential-shaped statement. Nothing is appended, so nothing unsafe is stored.
 
-### Confirmation rules (`rc/1`)
+### Confirmation rules (`rc/2`)
+
+Each entry records the rules it was written under in `v`: 1 is `rc/1`, 2 is `rc/2`. An older ledger still loads, each entry judged by its own rules. New entries always follow `rc/2`, and a `v` 1 entry after a `v` 2 entry is refused. `rc/2` added `occurrence_outside_history` and remembers a recurrence from a refused confirmation. A cause confirmed under `rc/1` must be confirmed again before a repair pattern can cite it (`link_unverified`).
 
 `confirm` takes an evidence bundle built by `buildEvidence`. The bundle is stored whole in the entry. The rules are re-run on it at confirmation and again every time the ledger is loaded.
 
@@ -165,12 +168,16 @@ Each method has one of three outcomes:
 | **Reproduction:** the failure occurred on a trusted default-branch run at a history commit before the merge commit | `reproduction_missing`, `reproduction_untrusted_only` |
 | **Verification:** the same assertion passed on a trusted default-branch run at or after the merge commit | `verification_missing` |
 | **No recurrence:** no occurrence at or after the merge commit | `recurred_after_repair` |
+| Every trusted occurrence in the evidence is on a commit of the history given. One that is not could be a recurrence | `occurrence_outside_history` |
 | The confirmer is neither the proposer nor the repair author (case-insensitive) | `confirmer_not_independent` |
+| No approval or change request was submitted after the confirmation | `review_after_confirmation` |
 | The hypothesis is `under_test` | `state_not_allowed` |
 
 All failed rules are reported together.
 
-`reopen` returns a confirmed cause to `under_test` when an occurrence is found at or after its merge commit. The new history must extend the confirmed one (`history_rewritten`, `recurrence_missing`). The old repair can then no longer re-confirm the cause.
+A confirmation refused only because the failure came back is remembered too: a later request that leaves that occurrence out gets `recurrence_omitted`. Occurrences from untrusted runs are not, so that nobody can block a confirmation with one.
+
+`reopen` returns a confirmed cause to `under_test` when an occurrence is found at or after its merge commit. The new history must extend the confirmed one (`history_rewritten`, `recurrence_missing`). The old repair can then no longer re-confirm the cause. The ledger remembers the recurrence for the fingerprint: any later confirmation, also of a new hypothesis, must extend that history (`history_rewritten`) and hold those occurrences (`recurrence_omitted`).
 
 **INT-034 suspects.** A hypothesis can record suspected locations (repository-relative path and line) from INT-034 (#1102). They are shown as `unresolved`, no rule reads them, and a bundle that carries them is rejected (`unknown_field`).
 
@@ -255,12 +262,13 @@ CLI: `node tools/intel/lib/repair-patterns-cli.mjs derive <request.json>`, `veri
 
 | Rule | Refusal code |
 |---|---|
-| The ledger replays: every `rc/1` rule is re-run | `ledger_invalid` |
+| The ledger replays: every entry is judged again by the rules it was written under | `ledger_invalid` |
 | Each link is a known hypothesis that is confirmed now. Reopened, withdrawn, refuted or untested links do not count | `link_unknown`, `link_not_confirmed` |
-| The link's stored evidence still passes `rc/1`. This is re-checked here, not taken from the state | `link_unverified` |
+| The link's stored evidence still passes `rc/2`, and it was confirmed under those rules. This is re-checked here, not taken from the state | `link_unverified` |
 | **Review gate**, applied again: an independent approval on the head commit and no outstanding changes requested | `repair_unreviewed`, `repair_self_approved`, `repair_review_stale`, `repair_changes_requested` |
 | **No passing-only claims:** a trusted failure before the fix *and* a trusted pass after it | `passing_only` |
-| The change is not test-only: a change touching only `test/`, `fixtures/`, `*.test.*` or `*.spec.*` files fails | `test_only_repair` |
+| The change has at least one added or removed line in a file that is neither a test nor a document. Documents, changelog notes, a rename or a mode change repair nothing. A change of comments only is **not** detected, because the input holds line counts and not text: a loosened test beside an edited comment therefore passes this rule. Replaying the regression fixture does see it (`fix_changes_no_subject_code`, `docs/intel/regression-fixtures.md`); without a fixture the independent review has to catch it. A lockfile does count, because a dependency change alters what runs | `no_code_change` |
+| The change is not test-only: a change touching only test files (`test/`, `spec/`, `e2e/`, `__snapshots__/`, `fixtures/`, `*.test.*`, `*_test.*`, `*.cy.*`, `*.snap`, `*.golden.*` and similar, in any letter case), with or without documents and changelog notes beside them, fails | `test_only_repair` |
 | The changed files belong to the linked PR (repository, number, head commit) and are not empty | `changes_mismatch`, `changes_missing` |
 | All links share one repository and one failure kind | `scope_mismatch` |
 
@@ -313,7 +321,7 @@ The shape matches INT-025's validator in PR #1307 (`intel.admission-state.v1`, S
 - **Pattern = observed cases.** A candidate generalises nothing beyond the cases it lists. Grouping similar repairs across different paths is left to reviewers and later work.
 - **Test-path rule.** It is a heuristic for this repository's layout. A code change that is effectively test-only (for example, a mock under `worker/`) is not caught.
 - **Changed-file data.** It is caller-supplied, as GitHub returns it, and is checked only against the PR number, head commit and repository bound in the ledger.
-- **Defence in depth.** The `rc/1` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
+- **Defence in depth.** The `rc/2` re-check and review gate cannot be reached through public inputs, because INT-038's replay already refuses such ledgers. The suite exercises them white-box by stubbing the loader.
 - **Admission adapter.** It is provisional until INT-025 lands. A repair authored by a bot account cannot be submitted, because INT-025's identifiers do not allow `[bot]`.
 - **Regression fixtures.** INT-040 (#1108, PR #1177) builds replayable fixtures from historical failures. A later change could attach one to a case as further before/after evidence; that is not done here.
 
@@ -336,3 +344,32 @@ The suite makes 89 checks (90 once INT-025's validator is on main) over syntheti
 - the contract drift check and the CLI.
 
 I ran the suite against 18 hand-made mutants of the module, and later 10 of the admission handoff; every one was caught.
+
+## Failure dossier: the joined story
+
+`dossier({ fingerprint, entries, patterns, fixtures, verdicts, rejected, admissions, context })` joins one INT-037 fingerprint to its confirmed cause, reviewed repair, regression fixture and rejected solutions. It joins only through keys the stores verify:
+
+| From | To | Key |
+|---|---|---|
+| Fingerprint | Confirmed cause and repair | The INT-038 ledger, replayed; one that does not replay is refused (`ledger_invalid`) |
+| Cause | INT-039 repair pattern | Same hypothesis, same `confirm` entry, same merge commit |
+| Repair | INT-040 regression fixture | The repair's merge commit is the fixture's `revisions.fixing` |
+| Fixture | INT-041 rejected solution | The record's `problem.regression_fixture` |
+
+It never joins on an issue number, a path, wording or an `fp1:` value (INT-010's fingerprint, a different hash). Hypotheses that are not confirmed are listed apart. A pattern is `admitted` only with an INT-025 record for its digest from a reviewer who is neither the submitter nor anyone who wrote, approved or confirmed the repair. A fixture has `guards_repair: true` only when a replay returned `reproduced`.
+
+**`gaps`** says what the story lacks: `no_confirmed_cause`, `no_repair_pattern`, `no_admitted_pattern`, `no_regression_fixture`, `fixture_not_replayed`, `fixture_not_reproduced`.
+
+**`unresolved`** lists records that name this failure but do not join:
+
+| Reason | When |
+|---|---|
+| `pattern_invalid` | The candidate was edited or is malformed |
+| `cause_not_confirmed_now` | The pattern's cause is not confirmed in this ledger, for example after a recurrence |
+| `confirmation_differs` | The cause was confirmed again since the pattern was derived |
+| `repair_differs` | The pattern names another merge commit |
+| `fixture_invalid`, `rejection_invalid` | The record fails its own validation |
+| `rejection_not_admitted` | No independent admission |
+| `rejection_retired` | The decision behind the rejection was reversed |
+
+**Limits.** No confirmed root cause exists for this repository yet, so every dossier so far is synthetic. A fixture whose fixing revision is a commit inside the pull request, rather than its merge commit, does not join.
