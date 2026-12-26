@@ -125,6 +125,7 @@
   {"id": "cost-model", "file": "test/cost-model.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#793", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "coverage", "file": "test/coverage.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#397", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "coverage-inventory", "file": "test/coverage-inventory.mjs", "lane": "runner", "prerequisites": [], "owner": "#141", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "wiring-report", "file": "test/wiring-report.mjs", "lane": "deferred", "prerequisites": [], "owner": "#1733", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120, "deferred": {"reason": "Holds the list of Worker modules nothing deployed imports. Offline; waits for its runner line.", "issue": "#200"}},
   {"id": "coverage-oracle", "file": "test/coverage-oracle.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#420", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "cron-completion", "file": "test/cron-completion.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#142", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "cross-channel", "file": "test/cross-channel.mjs", "lane": "runner", "prerequisites": [], "owner": "#872", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},

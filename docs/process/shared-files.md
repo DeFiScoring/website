@@ -29,6 +29,18 @@ one.
    one-commit checkout, which is what CI uses. A suite that needs git history
    (`git-history`) or a browser cannot run there.
 
+## Add a Worker module
+
+`test/wiring-report.mjs` fails when nothing deployed imports a file under
+`worker/`. Import the file, or add one line to
+`test/fixtures/wiring/unwired.json`: its path, the issue that owns it, and why
+nothing imports it yet. Remove the line when the file is imported or deleted.
+Do not put security remarks in the reason. This shows the current state:
+
+```bash
+node scripts/wiring-report.mjs
+```
+
 ## Queue report
 
 It reads the open pull requests, not the comments on #200, so it also finds a
