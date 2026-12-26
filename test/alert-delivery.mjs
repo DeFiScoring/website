@@ -398,6 +398,7 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     [fired("health_factor", { threshold: 2, direction: "above" }, hf(2.5), { hf: 1.9 }), "Health factor was 2.5, above 2"],
     // Rounding never puts a reading on the other side of its limit.
     [fired("health_factor", { threshold: 1.3, direction: "below" }, hf(1.2996)), "Health factor was 1.2996, below 1.3"],
+    [fired("health_factor", { threshold: 1.3, direction: "below" }, hf(0.9997)), "Health factor was 0.9997, below 1.3"],
     [fired("liquidation_risk", { threshold: 1.1 }, hf(1.05)), "Liquidation risk: health factor was 1.05, below 1.1"],
     [fired("price", { token, chain: "ethereum", threshold: 1800, direction: "below" }, price(1790.5)), "Token price was $1,790.50, below $1,800 (token 0x2222\u20262222)"],
     [fired("price", { token, chain: "ethereum", threshold: 0.00002, direction: "below" }, price(0.00001234)), "Token price was $0.0000123, below $0.00002 (token 0x2222\u20262222)"],

@@ -284,6 +284,16 @@ const rB = await tick(dbB, reg);
   await run(r);
   const again = JSON.parse(last().detail);
   check("cost record: a replay reads rows and writes none", again.rows_written === 0 && again.rows_read > 0, again);
+  // The evidence store fails at the second body of a source: the first page's rows are already in.
+  const broken = freshDb(), mem = memStore();
+  let bodies = 0;
+  const failing = new Proxy(mem, { get: (o, k) => (k === "put" ? async (...a) => { if (++bodies === 2) throw new Error("r2 unavailable"); return o.put(...a); } : typeof o[k] === "function" ? o[k].bind(o) : o[k]) });
+  const part = marketRegistrations(srcs(), { evidence: failing, subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  await quiet(() => runScheduledJob(envFor(broken), "ingest", () => runScheduledIngest(envFor(broken), {}, { ...part, now: NOW, clock: () => (t += 250) })));
+  const row = one(broken, "SELECT outcome, detail FROM job_runs ORDER BY id DESC LIMIT 1");
+  const inDb = one(broken, "SELECT (SELECT COUNT(*) FROM price_observations) + (SELECT COUNT(*) FROM supply_observations) n").n;
+  check("cost record: a run in which one page failed still counts every row it stored, and is not ok",
+    bodies >= 2 && row.outcome !== "ok" && inDb > 0 && JSON.parse(row.detail).rows_written === inDb, { row, inDb, bodies });
   const other = freshDb();
   const res = await tick(other, { sources: [{ source_id: "s", adapter: "a", sink: "plain", partitions: ["p"] }],
     adapters: { a: { id: "a", costPerPage: 1, fetchObservations: async () => ({ observations: [{}], nextCursor: null, asOf: NOW, status: "ok", subrequests: 1 }) } }, sinks: { plain: { id: "plain", write: async () => ({ written: 1 }) } } });

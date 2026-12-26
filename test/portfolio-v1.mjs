@@ -7,10 +7,15 @@
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { handleV1 } from "../worker/handlers/v1/index.js";
+import { handleAccountRiskV1 } from "../worker/handlers/account-risk-v1.js";
 import { handleStripeWebhook } from "../worker/handlers/billing.js";
-import { signSessionToken } from "../worker/lib/auth.js";
+import { signSessionToken, eip191Digest } from "../worker/lib/auth.js";
+import { handleAuthNonce } from "../worker/handlers/auth-siwe.js";
+import { handleWalletLink, handleWalletUnlink } from "../worker/handlers/wallets.js";
+import { handleWatchedWalletsAdd, handleWatchedWalletsDelete } from "../worker/handlers/watched-wallets.js";
 import { D1MembershipStore } from "../worker/lib/membership-store-d1.js";
 import { D1PortfolioViewStore, MAX_PENDING_JOBS } from "../worker/lib/portfolio-view-store-d1.js";
+import { D1SharedObservationStore } from "../worker/lib/shared-observation-store-d1.js";
 import { syncPlanMembership } from "../worker/lib/plan-membership-sync.js";
 import { CEILINGS } from "../worker/handlers/portfolio-v1.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
@@ -19,6 +24,8 @@ import * as R from "../worker/lib/registry.js";
 import { mintId } from "../worker/lib/ids.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
+import { keccak_256 } from "@noble/hashes/sha3.js";
+import { secp256k1 } from "@noble/curves/secp256k1";
 
 const results = [];
 function check(name, cond, detail) {
@@ -58,7 +65,9 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   const create = async (name = "Main", o) => (await call("POST", "/portfolios", { name }, o)).body.portfolio.portfolio_id;
   const join = (id, h, source, v, extra = {}) => call("POST", `/portfolios/${id}/members`, { op: "join", chain: 1, address: W(h), source, ...extra }, { v });
   const n = (t) => all(`SELECT COUNT(*) AS n FROM ${t}`)[0].n;
-  return { db, run, all, call, views, membership, create, join, n };
+  const rule = (id, status = "active", user = "usr_a") => run(`INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at)
+    VALUES (?, ?, 'portfolio', ?, 'largest_exposure', 'above', 50, 40, ?, 1, 1, 1)`, `sar_${user}_${id}_${status}`, user, id, status);
+  return { db, run, all, call, views, membership, create, join, n, rule };
 }
 
 /* ---------- gate, session, method ---------- */
@@ -276,6 +285,136 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   check("account deletion removes them", w.n("portfolio_view_jobs") === 0 && w.n("portfolio_views") === 0);
 }
 
+/* ---------- a member change keeps the plan hold and the alert lane (#1024, #848) ---------- */
+{
+  const w = world({ linked: ["a1", "a2", "a3"], watched: ["d1", "d2"], tier: "plus" });
+  const pf = await w.create();
+  let v = 0;
+  for (const h of ["a1", "a2", "a3"]) v = (await w.join(pf, h, "linked", v)).body.version;
+  v = (await w.join(pf, "d1", "watched", v)).body.version;
+  const observed = () => w.all("SELECT DISTINCT account_id FROM shared_observation_subscriptions ORDER BY account_id").map((r) => r.account_id.slice(-2)).join();
+  const lanes = () => w.all("SELECT lane, COUNT(*) AS n FROM shared_observation_jobs WHERE active = 1 GROUP BY lane ORDER BY lane").map((r) => `${r.lane}:${r.n}`).join();
+  w.rule(pf);
+  await new D1SharedObservationStore(w.db, w.membership, { clock: () => clock }).syncBook("usr_a", pf);
+  check("before: every wallet is read in the alert lane", observed() === "a1,a2,a3,d1" && lanes() === "risk_alert:4", [observed(), lanes()]);
+  const edit = (body) => w.call("POST", `/portfolios/${pf}/members`, { chain: 1, ...body }, { v });
+  let r = await edit({ op: "correct", address: W("d1"), source: "watched", purpose: "report" }); v = r.body.version;
+  check("a member change leaves the reads in the alert lane", r.status === 200 && lanes() === "risk_alert:4", lanes());
+  r = await edit({ op: "join", address: W("d2"), source: "watched" }); v = r.body.version;
+  check("a wallet that joins an alerting portfolio is read in the alert lane", r.status === 200 && lanes() === "risk_alert:5", lanes());
+
+  w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+  await syncPlanMembership({ HEALTH_DB: w.db, ...ON }, "usr_a");
+  check("over the plan and nothing chosen: only the watched wallets are read", observed() === "d1,d2", observed());
+  const after = [];
+  for (const body of [{ op: "correct", address: W("d1"), source: "watched", purpose: "monitor" }, { op: "correct", address: W("a1"), source: "linked", include: false }, { op: "remove", address: W("d2") }, { op: "join", address: W("d2"), source: "watched" }]) {
+    clock += MIN;
+    r = await edit(body); v = r.body.version ?? v;
+    after.push([body.op, r.status, observed()]);
+  }
+  check("no edit starts reading a linked wallet before the choice is made", after.every(([, s, o]) => s === 200 && !o.includes("a")), after);
+  clock += MIN;
+  const undo = await w.call("POST", `/portfolios/${pf}/members/revert`, { seq: v }, { v }); v = undo.body.version ?? v;
+  check("neither does undoing a change", undo.status === 200 && !observed().includes("a"), [undo.status, undo.body, observed()]);
+  check("an edit chooses nothing for the account", (await w.call("GET", "/portfolio-capacity")).body.selection_required === true);
+  check("the wallets still read stay in the alert lane", /^risk_alert:\d+$/.test(lanes()), lanes());
+
+  // The plan ran out with no event: the edit is the first thing to notice.
+  const q = world({ linked: ["a1", "a2"], watched: ["d1"], tier: "plus" });
+  const p2 = await q.create();
+  await q.join(p2, "a1", "linked", 0); await q.join(p2, "a2", "linked", 1);
+  q.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+  const late = await q.join(p2, "d1", "watched", 2);
+  check("an edit after a plan ran out unnoticed applies the hold", late.status === 200 && q.all("SELECT account_id FROM shared_observation_subscriptions").map((x) => x.account_id.slice(-2)).join() === "d1", late.body);
+
+  // The change is stored even when the plan cannot be applied afterwards.
+  const f = world({ linked: ["a1"] }), p3 = await f.create();
+  f.db.db.exec("CREATE TRIGGER fail_index BEFORE INSERT ON shared_observation_subscriptions BEGIN SELECT RAISE(ABORT, 'index down'); END");
+  const kept = await f.join(p3, "a1", "linked", 0);
+  check("a failed index update does not undo or refuse the change", kept.status === 200 && kept.body.version === 1 && f.n("portfolio_membership_events") === 1, kept.body);
+}
+
+/* ---------- two requests at once, and the lane after a hold (#1024, #848) ---------- */
+{
+  const read = (w) => w.all("SELECT account_id AS a, alerting AS al FROM shared_observation_subscriptions ORDER BY a").map((r) => r.a.slice(-2) + (r.al ? "!" : "")).join();
+  const lanes = (w) => w.all("SELECT DISTINCT lane FROM shared_observation_jobs WHERE active = 1").map((r) => r.lane).join();
+  const sync = (w) => syncPlanMembership({ HEALTH_DB: w.db, ...ON }, "usr_a");
+  const plus = async () => { const w = world({ linked: ["a1", "a2"], watched: ["d1"], tier: "plus" }), id = await w.create(); await w.join(id, "a1", "linked", 0); await w.join(id, "a2", "linked", 1); clock += MIN; return { w, id }; };
+  // Stops the next index write until `during` has finished, as a slower request would.
+  const overtake = (w, during) => { const batch = w.db.batch.bind(w.db); w.db.batch = async (st) => { if (st.some((x) => /INTO shared_observation_subscriptions/.test(x.sql))) { w.db.batch = batch; await during(); } return batch(st); }; };
+
+  { const { w, id } = await plus(); let inner;
+    overtake(w, async () => { inner = await w.call("POST", `/portfolios/${id}/members`, { op: "remove", chain: 1, address: W("a2") }, { v: 3 }); });
+    const r = await w.join(id, "d1", "watched", 2);
+    check("a wallet removed while another edit is still finishing is not read", r.status === 200 && inner.status === 200 && read(w) === "a1,d1", [r.body, inner.body, read(w)]); }
+  { const { w, id } = await plus();
+    overtake(w, () => w.call("POST", `/portfolios/${id}/members`, { op: "remove", chain: 1, address: W("a2") }, { v: 2 }));
+    await sync(w);
+    check("a slower rebuild does not bring back a wallet removed meanwhile", read(w) === "a1" && w.n("portfolio_membership_events") === 3, read(w)); }
+  { const { w, id } = await plus();
+    // One wallet unread and one watched wallet not yet indexed, so an overtaken write has something to add and something to delete.
+    await sync(w); await w.membership.applyChange("usr_a", id, { op: "remove", chain: 1, address: W("a2"), effective_at: clock, known_at: clock, actor: "usr_a" }, { expected_version: 2 });
+    await w.membership.applyChange("usr_a", id, { op: "join", chain: 1, address: W("d1"), source: "watched", effective_at: clock, known_at: clock, actor: "usr_a" }, { expected_version: 3 });
+    const store = new D1SharedObservationStore(w.db, w.membership, { clock: () => clock }), batch = w.db.batch.bind(w.db);
+    const state = () => [read(w), w.n("shared_observation_jobs")], seen = []; let first = true;
+    w.db.batch = async (st) => {
+      if (!first || !st.some((x) => /INTO shared_observation_subscriptions/.test(x.sql))) return batch(st);
+      first = false; seen.push(state());
+      // The other request changes the membership and dies before its own sync.
+      await w.membership.applyChange("usr_a", id, { op: "remove", chain: 1, address: W("d1"), effective_at: clock, known_at: clock, actor: "usr_a" }, { expected_version: 4 });
+      const out = await batch(st); seen.push(state()); return out;
+    };
+    const r = await store.syncBook("usr_a", id);
+    check("a write from an overtaken membership version adds and deletes nothing", eq(seen[0], ["a1,a2", 2]) && eq(seen[1], seen[0]), seen);
+    check("and the rebuild starts again from the newer version, even when nobody else finishes it", r.ok && r.version === 5 && read(w) === "a1", [r, read(w)]); }
+  { const { w } = await plus();
+    overtake(w, async () => { w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'"); await sync(w); });
+    await sync(w);
+    check("a slower rebuild does not undo the hold of a downgrade that finished first", read(w) === "", read(w)); }
+  { const { w } = await plus();
+    w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+    // The slower request has found "nothing chosen yet"; the choice is made and applied before it writes.
+    const plan = D1MembershipStore.prototype.applyPlanCapacity; let once = true;
+    D1MembershipStore.prototype.applyPlanCapacity = async function (...a) { const r = await plan.apply(this, a); if (once) { once = false; await w.call("POST", "/portfolio-capacity", { selection: [W("a1")] }); } return r; };
+    try { await sync(w); } finally { D1MembershipStore.prototype.applyPlanCapacity = plan; }
+    check("a slower rebuild does not put back the hold after the owner has chosen", read(w) === "a1", read(w)); }
+  { const { w, id } = await plus();
+    const apply = D1MembershipStore.prototype.applyPlanCapacity;
+    D1MembershipStore.prototype.applyPlanCapacity = async () => ({ ok: false, error: "stale_version", http: 409 });
+    let r; try { r = await w.call("POST", `/portfolios/${id}/members`, { op: "remove", chain: 1, address: W("a2") }, { v: 2 }); await w.join(id, "d1", "watched", 3); } finally { D1MembershipStore.prototype.applyPlanCapacity = apply; }
+    check("when the plan cannot be applied, a removed wallet stops being read and no new one starts", r.status === 200 && read(w) === "a1", read(w));
+    await sync(w);
+    check("the next successful sync starts the wallet that was added", read(w) === "a1,d1", read(w)); }
+  { const { w, id } = await plus();
+    w.rule(id); await sync(w);
+    const before = read(w); w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'"); await sync(w);
+    const held = read(w); await w.call("POST", "/portfolio-capacity", { selection: [W("a1")] });
+    check("after a hold and the owner's choice, the portfolio is back in the alert lane", before === "a1!,a2!" && held === "" && read(w) === "a1!" && lanes(w) === "risk_alert", [before, held, read(w), lanes(w)]); }
+  { const { w, id } = await plus();
+    w.rule(id, "paused"); w.rule(id, "active", "usr_b"); await sync(w);
+    check("a paused rule, or another account's rule naming the portfolio, does not use the alert lane", read(w) === "a1,a2" && lanes(w) === "background", [read(w), lanes(w)]);
+    const seen = [];
+    const store = new D1SharedObservationStore(w.db, w.membership, { clock: () => clock });
+    w.rule(id); await store.refreshAlertLanes("usr_a"); seen.push(read(w), lanes(w));
+    w.run("DELETE FROM subject_alert_rules WHERE user_id = 'usr_a'"); await store.refreshAlertLanes("usr_a"); seen.push(read(w), lanes(w));
+    check("the lane follows the rule when it is created and deleted", eq(seen, ["a1!,a2!", "risk_alert", "a1,a2", "background"]), seen); }
+  { const { w, id } = await plus();
+    await sync(w);
+    const rules = async (method, path, body, v, env = ON) => { const r = await handleAccountRiskV1(new Request("https://defiscoring.test/api/v1/alerts/rules" + path, { method, body: body && JSON.stringify(body),
+      headers: { cookie: "ds_session=" + signSessionToken("ses_a", KEY), ...(v ? { "if-match": String(v) } : {}) } }), { HEALTH_DB: w.db, SESSION_HMAC_KEY: KEY, ...env }, { portfolioSeries: async () => true }); const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
+    const body = { subject_type: "portfolio", subject_id: id, metric: "portfolio.unpriced_share", comparator: "above", trigger: 20, clear: 15, channels: [] };
+    const seen = [lanes(w)];
+    const made = await rules("POST", "", body); seen.push(lanes(w));
+    const rid = made.body.rule?.id, v = made.body.rule?.version;
+    const paused = await rules("PUT", "/" + rid, { ...body, status: "paused" }, v); seen.push(lanes(w));
+    const back = await rules("PUT", "/" + rid, { ...body, status: "active" }, paused.body.rule?.version); seen.push(lanes(w));
+    await rules("DELETE", "/" + rid); seen.push(lanes(w));
+    check("through the rule routes: create, pause, resume and delete each move the lane at once",
+      made.status === 201 && paused.status === 200 && back.status === 200 && eq(seen, ["background", "risk_alert", "background", "risk_alert", "background"]), [made, paused, back, seen]);
+    await rules("POST", "", body, undefined, {});
+    check("with the portfolio flag off a rule write leaves the schedule alone", lanes(w) === "background", lanes(w)); }
+}
+
 /* ---------- plan changes (#1024) ---------- */
 {
   const w = world({ linked: ["a1", "a2", "a3"], watched: ["d1", "d2", "d3", "d4", "d5", "d6"], tier: "plus" });
@@ -349,6 +488,52 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   const two = await w.call("POST", `/portfolios/${id}/snapshots`, {});
   check("a snapshot asked for in the minute a wallet was added includes it, and a second click finds it",
     one.status === 202 && one.body.job.required.filter((x) => x.kind === "wallet").length === 2 && two.body.job.job_id === one.body.job.job_id, [one.body, two.body]);
+}
+
+/* ---------- an edit keeps the plan's hold and the alert lane (#1024) ---------- */
+{
+  const subs = (w) => w.all("SELECT account_id AS a, alerting AS al FROM shared_observation_subscriptions ORDER BY a").map((r) => [r.a.slice(-2), r.al]);
+  const w = world({ linked: ["a1", "a2", "a3"], watched: ["d1", "d2"], tier: "plus" }), pf = await w.create();
+  let v = 0;
+  for (const h of ["a1", "a2", "a3"]) await w.join(pf, h, "linked", v++);
+  await w.join(pf, "d1", "watched", v++);
+  w.run("UPDATE subscriptions SET tier = 'free' WHERE user_id = 'usr_a'");
+  await syncPlanMembership({ HEALTH_DB: w.db, ...ON }, "usr_a");
+  const held = subs(w);
+  const edit = await w.join(pf, "d2", "watched", v);
+  check("over the plan with no choice made, an unrelated edit does not start observing the held linked wallets", eq(held, [["d1", 0]]) && edit.status === 200 && eq(subs(w), [["d1", 0], ["d2", 0]]), [held, edit.body, subs(w)]);
+
+  const x = world({ linked: ["a1"] }), px = await x.create();
+  await x.join(px, "a1", "linked", 0);
+  x.run(`INSERT INTO subject_alert_rules (id, user_id, target_type, target_id, metric, comparator, trigger_level, clear_level, status, version, created_at, updated_at)
+    VALUES ('sar_x', 'usr_a', 'portfolio', ?, 'm', 'above', 2, 1, 'active', 1, 1, 1)`, px);
+  await x.join(px, "d1", "watched", 1);
+  check("an edit keeps a portfolio that raises alerts in the alert lane", eq(subs(x), [["a1", 1], ["d1", 1]]) && x.all("SELECT DISTINCT lane FROM shared_observation_jobs").map((r) => r.lane).join() === "risk_alert", [subs(x), x.all("SELECT lane FROM shared_observation_jobs")]);
+}
+
+/* ---------- a wallet taken off the account and put back (#1024) ---------- */
+{
+  const w = world({ linked: ["a1"], watched: ["d1"] }), pf = await w.create();
+  const key = new Uint8Array(32).fill(7), addr = "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(key, false).slice(1))).toString("hex").slice(-40);
+  const env = { HEALTH_DB: w.db, SESSION_HMAC_KEY: KEY, ...ON };
+  w.run("UPDATE sessions SET created_at = ? WHERE id = 'ses_a'", Date.now());
+  const req = (path, method = "GET", body) => new Request("https://defiscoring.com" + path, { method, headers: { origin: "https://defiscoring.com", cookie: "ds_session=" + signSessionToken("ses_a", KEY) }, body: body && JSON.stringify(body) });
+  const link = async () => {
+    const { nonce, address_checksum } = await (await handleAuthNonce(req(`/api/auth/nonce?address=${addr}&intent=link`), env)).json();
+    const message = `defiscoring.com wants you to sign in with your Ethereum account:\n${address_checksum}\n\nLink this wallet to your DeFi Scoring account.\n\nURI: https://defiscoring.com\nVersion: 1\nChain ID: 1\nNonce: ${nonce}\nIssued At: ${new Date().toISOString()}`;
+    const s = secp256k1.sign(eip191Digest(message), key);
+    return handleWalletLink(req("/api/wallets/link", "POST", { message, signature: "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16) }), env);
+  };
+  const first = await link();
+  await w.join(pf, "a1", "linked", 0); await w.join(pf, "d1", "watched", 1);
+  await w.call("POST", `/portfolios/${pf}/members`, { op: "join", chain: 1, address: addr, source: "linked" }, { v: 2 });
+  const read = () => w.all("SELECT account_id FROM shared_observation_subscriptions ORDER BY account_id").map((r) => r.account_id.split(":")[2]).join();
+  const all = [W("a1"), W("d1"), addr].sort().join(), start = read();
+  await handleWalletUnlink(req("/api/wallets/" + addr, "DELETE"), env, addr);
+  await handleWatchedWalletsDelete(req("/x", "DELETE"), env, "wd1");
+  const without = read(), again = [(await link()).status, (await handleWatchedWalletsAdd(req("/x", "POST", { wallet: W("d1") }), env)).status];
+  check("a wallet unlinked or no longer watched stops being read, and is read again once it is back on the account",
+    first.status === 200 && start === all && without === W("a1") && eq(again, [200, 200]) && read() === all, [first.status, start, without, again, read()]);
 }
 
 const failed = results.filter((x) => !x).length;

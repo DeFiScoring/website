@@ -69,6 +69,7 @@ function stub(o) {
       o.views.push(v);
       return json(201, v);
     }
+    if (u.pathname === `/api/v1/portfolios/${ID}/lookthrough/runs` && o.runs) return json(...o.runs(u.searchParams.get("after"), st));
     if (u.pathname === `/api/v1/portfolios/${ID}/concentration` && o.run) return json(o.run.status || 200, o.run.body);
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) st.query = u.search;
     if (u.pathname === `/api/v1/portfolios/${ID}/analysis`) return o.status ? json(o.status, o.body || {}) : json(200, o.payload || G);
@@ -233,6 +234,60 @@ async function states(browser, base, vp) {
   }
 }
 
+async function runHistory(browser, base, vp) {
+  const lkt = (c) => "lkt_" + c.repeat(32), A = lkt("a"), B = lkt("b"), C = lkt("c");
+  const run = (n, id, at, opened = true) => ({ run_id: "lkr_" + n, lookthrough_id: id, as_of: at, currency: "USD", depth: 4, stored_at: "2026-05-04T08:00:00.000Z", opened_by_id: opened });
+  const PATH = `/api/v1/portfolios/${ID}/lookthrough/runs`;
+  const page1 = [run(3, B, "2026-05-03T06:00:00.000Z"), run(2, A, "2026-05-02T06:00:00.000Z", false)], page2 = [run(1, A, "2026-05-01T06:00:00.000Z")];
+  let failOlder = true;
+  const runs = (after) => !after ? [200, { status: "populated", data: { runs: page1 }, links: { next: PATH + "?limit=20&after=lkr_2" } }]
+    : failOlder ? [503, { error: "unavailable" }] : [200, { status: "populated", data: { runs: page2 }, links: { next: null } }];
+  const data = { ...G.concentration.underlying, by: "underlying", lookthrough_id: A, run: { run_id: "lkr_1", as_of: "2026-05-01T06:00:00.000Z", currency: "USD", positions_changed_since: null } };
+  const st = stub({ runs, run: { body: { data } } });
+  let { ctx, page, errors } = await open(browser, base, vp, url(ID) + "&scenario=peg_loss&as_of=2026-05-20", st);
+  const asked = () => st.calls.filter((c) => c.path.startsWith(PATH)).map((c) => c.path);
+  ok(`${vp.name} stored runs: closed, and not read until opened`, await page.isVisible("#pf-runs summary") && !(await page.$eval("#pf-runs", (d) => d.open)) && asked().length === 0);
+  await page.focus("#pf-runs summary");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("[data-run-id]");
+  const items = await page.$$eval("[data-run-id]", (l) => l.map((x) => [x.dataset.runId, x.textContent, x.querySelector("a")?.getAttribute("href") ?? null]));
+  ok(`${vp.name} stored runs: newest date first, each opens by its id and keeps the scenario but no date`, items.map((x) => x[0]).join() === "lkr_3,lkr_2" && /As of 2026-05-03 06:00 UTC/.test(items[0][1]) && items[0][2] === url(ID) + "&scenario=peg_loss&run=" + B, items);
+  ok(`${vp.name} stored runs: a run whose id opens an earlier one has no link and says why`, items[1][2] === null && /Same figures as a run stored earlier/.test(items[1][1]), items[1]);
+  ok(`${vp.name} stored runs: no figure in the list`, !/\$|%/.test(await page.textContent("#pf-runs")));
+  ok(`${vp.name} stored runs: announced`, await H.heard(page, "portfolio-analysis", /2 stored runs listed, more available/));
+  await page.click("[data-runs-more]");
+  await page.waitForFunction(() => /could not be loaded/.test(document.querySelector("[data-runs-note]").textContent));
+  ok(`${vp.name} stored runs: a failed older page keeps the rows and offers the button again`, (await page.$$("[data-run-id]")).length === 2 && !(await page.isDisabled("[data-runs-more]")));
+  failOlder = false;
+  await page.click("[data-runs-more]");
+  await page.waitForSelector('[data-run-id="lkr_1"]');
+  ok(`${vp.name} stored runs: the older page follows, focus moves to it, and the button goes at the end`, !(await page.$("[data-runs-more]")) && await page.evaluate(() => document.activeElement.dataset.runId) === "lkr_1" && asked().at(-1) === PATH + "?limit=20&after=lkr_2", asked());
+  ok(`${vp.name} stored runs: no sideways scroll, links at least 24px high`, !(await H.horizontalOverflow(page)) && await page.$$eval("#pf-runs summary, #pf-runs a", (l) => l.every((x) => x.getBoundingClientRect().height >= 24)));
+  await Promise.all([page.waitForURL(/run=lkt_a/), page.click('[data-run-id="lkr_1"] a')]);
+  await settled(page);
+  ok(`${vp.name} stored runs: the link opens that run as a pinned view`, /dated 2026-05-01 06:00 UTC/.test(await page.textContent("[data-pinned-run]")));
+  await page.click("#pf-runs summary");
+  await page.waitForSelector("[data-runs-more]");
+  await page.click("[data-runs-more]");
+  await page.waitForSelector("#pf-runs [aria-current]");
+  ok(`${vp.name} stored runs: the run on screen is marked once`, (await page.$$("#pf-runs [aria-current]")).length === 1 && /shown above/.test(await page.textContent('[data-run-id="lkr_1"]')));
+  ok(`${vp.name} stored runs: no page errors`, !errors.length, errors);
+  await ctx.close();
+
+  for (const [what, reply, want] of [["none", [200, { status: "empty", data: { runs: [] }, links: { next: null } }], /No run is stored/], ["unavailable", [404, { error: "not_found" }], /does not mean there are none/], ["unavailable", [200, { data: null }], /does not mean there are none/]]) {
+    ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ runs: () => reply })));
+    await page.click("#pf-runs summary");
+    await page.waitForSelector(`[data-runs="${what}"]`);
+    ok(`${vp.name} stored runs: ${what} (${reply[0]}) is said in words`, want.test(await page.textContent("#pf-runs")) && !(await page.$("[data-run-id]")));
+    await ctx.close();
+  }
+  for (const [name, u, o] of [["signed out", url(ID), { status: 401, body: { error: "sign_in_required" } }], ["no portfolio", url(""), {}], ["not found", url(ID), { status: 404, body: { error: "not_found" } }]]) {
+    ({ ctx, page } = await open(browser, base, vp, u, stub(o)));
+    ok(`${vp.name} stored runs: not offered when ${name}`, await page.isHidden("#pf-runs"));
+    await ctx.close();
+  }
+}
+
 async function loaded(browser, base, vp) {
   const st = stub();
   const { ctx, page, errors } = await open(browser, base, vp, url(ID), st);
@@ -389,6 +444,7 @@ async function lookthroughStates(browser, base, vp) {
     for (const vp of VIEWPORTS) {
       await states(browser, base, vp);
       await loaded(browser, base, vp);
+      await runHistory(browser, base, vp);
       await partialFailures(browser, base, vp);
       await lookthroughStates(browser, base, vp);
     }

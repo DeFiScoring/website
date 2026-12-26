@@ -51,6 +51,9 @@
 .pf-paths summary { font-weight: 400; font-size: .8125rem; line-height: 24px; cursor: pointer; }
 .pf-paths ul { margin: .25rem 0 0; padding-left: 1rem; font-weight: 400; font-size: .8125rem; }
 .pf-disclaimer { border-left: 4px solid var(--ds-gold); padding: .5rem .75rem; background: var(--ds-surface-2); color: var(--ds-text); font-weight: 600; }
+.pf-runs { margin: 14px 0; }
+.pf-runs > summary { cursor: pointer; min-height: 24px; line-height: 24px; }
+.pf-runs li a { display: inline-block; min-height: 24px; line-height: 24px; }
 .pf-unc li { margin: .2rem 0; overflow-wrap: anywhere; }
 .pf-rules { list-style: none; padding: 0; }
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
@@ -118,7 +121,8 @@
 #tr-errsum a, .tr-errsum a { display: block; width: fit-content; padding: 4px 0; }
 #portfolio-import input[type="file"], #reviewer-incident input[type="date"] { min-height: 32px; }
 @media (pointer: coarse) {
-  button.pf-act, a.pf-act, #pf-import a, .pf-rules-wrap > p > a, .tr-num input, #tr-dwell, .tr-field input[id^="rv-"], #portfolio-import input[type="file"], #reviewer-incident input[type="date"] { min-height: 44px; }
+  button.pf-act, a.pf-act, #pf-import a, .pf-rules-wrap > p > a, .pf-runs > summary, .pf-runs li a, .tr-num input, #tr-dwell, .tr-field input[id^="rv-"], #portfolio-import input[type="file"], #reviewer-incident input[type="date"] { min-height: 44px; }
   a.pf-act, #pf-import a, .pf-rules-wrap > p > a { display: inline-flex; align-items: center; }
+  .pf-runs > summary, .pf-runs li a { line-height: 44px; }
   .pf-facts dd a, .tr-rules .rs-sub a { display: inline-block; margin: -4px 0; padding: 4px 0; }
 }
