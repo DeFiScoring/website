@@ -150,6 +150,8 @@ export const USER_SCOPED = [
   ["account_identities", "DELETE FROM account_identities WHERE user_id = ?"],
   ["sessions", "DELETE FROM sessions WHERE user_id = ?"],
   ["wallet_connections", "DELETE FROM wallet_connections WHERE user_id = ?"],
+  // After the four tables whose deletes queue here (migration 0076): the deletion itself is what a restore re-applies.
+  ["revocation_outbox", "DELETE FROM revocation_outbox WHERE user_id = ?"],
   ...ACCOUNT_RISK_DELETES,
   ...SAVED_VIEW_DELETES,
   ...REPORT_RECORD_DELETES,
