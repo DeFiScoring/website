@@ -692,6 +692,7 @@ function unauthorized(reason) {
  * (e.g. /api/health-score/.../history clamps row count by tier when signed
  * in, but still serves a free-tier window when anonymous).
  */
+// Throws when the account cannot be read: that is unknown, not signed out.
 export async function optionalSession(request, env) {
   if (!env.SESSION_HMAC_KEY) return null;
   const cookie = readCookie(request);
@@ -702,7 +703,7 @@ export async function optionalSession(request, env) {
   if (!session) return null;
   const user = await env.HEALTH_DB.prepare(
     "SELECT id, primary_wallet, email, display_name, is_admin, created_at, last_login_at FROM users WHERE id = ? AND suspended_at IS NULL"
-  ).bind(session.user_id).first().catch(() => null);
+  ).bind(session.user_id).first();
   if (!user || (user.is_admin && !session.wallet_address)) return null;
   return { user, session };
 }
