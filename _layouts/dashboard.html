@@ -160,9 +160,8 @@
   {%- endcomment -%}
   {%- assign chart_sections = "home,risk,rwa-asset,rwa-custody,rwa-issuer,rwa-legal,rwa-liquidity,rwa-oracle,rwa-portfolio,rwa-yield,rwa-chatbot,audit-toolkit" | split: "," -%}
   {%- if chart_sections contains page.dashboard_section %}
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"
-          integrity="sha384-9nhczxUqK87bcKHh20fSQcTGD4qq5GhayNYSYWqwBkINBhOfQLg/P5HG5lF1urn4"
-          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
+  <script src="{{ '/assets/vendor/chart.js/4.4.1/chart.umd.js' | relative_url }}?v=4.4.1"
+          integrity="sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG" defer></script>
   {%- endif %}
   <script src="{{ '/assets/js/billing-return.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   <script src="{{ '/assets/js/auth.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
@@ -173,18 +172,16 @@
     serve a Download-PDF button on two of them. rwa-audit-toolkit.js and
     rwa-chatbot.js read window.jspdf directly, so those two sections keep the
     tags (deferred). risk-chatbot.js is deliberately NOT here: it already
-    lazy-loads jsPDF from this exact URL inside its own click handler
+    lazy-loads this same file inside its own click handler
     ("Lazy-load jsPDF only when the user clicks Download PDF"), so a global
     tag only duplicated work it already does on demand.
   {%- endcomment -%}
   {%- assign pdf_sections = "audit-toolkit,rwa-chatbot" | split: "," -%}
   {%- if pdf_sections contains page.dashboard_section %}
-  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"
-          integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"
-          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
-  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"
-          integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3"
-          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
+  <script src="{{ '/assets/vendor/jspdf/2.5.1/jspdf.umd.min.js' | relative_url }}?v=2.5.1"
+          integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk" defer></script>
+  <script src="{{ '/assets/vendor/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js' | relative_url }}?v=3.8.2"
+          integrity="sha384-fCAW/rDWORTbQXSiB7mOg0QtQ5c+r0f544y6XoKjuVva0nMBlCpNUjiFeG5iMdS3" defer></script>
   {%- endif %}
   <script src="{{ '/assets/js/market-data-logger.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/wallet-connect.js' | relative_url }}" defer></script>
@@ -215,9 +212,8 @@
   <script src="{{ '/assets/js/gas-tracker.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/chain-selector.js' | relative_url }}" defer></script>
   <script src="{{ '/assets/js/tabs.js' | relative_url }}" defer></script>
-  <script src="https://unpkg.com/lucide@0.474.0/dist/umd/lucide.min.js"
-          integrity="sha384-wkxmY9HYHJVzx0oZ7k8stpLQ7g7ogSqBha75ozCZmxFadwtaIw5dzXKVWWfi9I36"
-          crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
+  <script src="{{ '/assets/vendor/lucide/0.474.0/lucide.min.js' | relative_url }}?v=0.474.0"
+          integrity="sha384-wkxmY9HYHJVzx0oZ7k8stpLQ7g7ogSqBha75ozCZmxFadwtaIw5dzXKVWWfi9I36" defer></script>
   <script>
     (function () {
       function paint() { if (window.lucide && lucide.createIcons) lucide.createIcons(); }
