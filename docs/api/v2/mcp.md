@@ -52,7 +52,7 @@ The same suite compares the three inputs shared with OpenAPI. Report status uses
 
 ## Compatibility
 
-Nothing below was run against a real host. Every row stays **unverified** until someone records a session against the fixture server with its date, host version and device.
+The steps and the blank receipt for a real run are in [host-runs.md](host-runs.md). Nothing below was run against a real host. Every row stays **unverified** until someone records a session against the fixture server with its date, host version and device.
 
 | Host | Protocol version | Device | Connect | Ask | Revoke | Status |
 |---|---|---|---|---|---|---|
