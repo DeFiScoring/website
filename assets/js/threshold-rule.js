@@ -107,7 +107,7 @@
 
   // A channel can have no label. The service never says where one leads, so it
   // is then called by its kind, with a number when there are more of that kind.
-  function named(channels) {
+  function nameChannels(channels) {
     return channels.map(function (c) {
       var same = channels.filter(function (x) { return !x.label && channelName(x) === channelName(c); });
       return Object.assign({}, c, { label: channelName(c) + (!c.label && same.length > 1 ? " " + (same.indexOf(c) + 1) : "") });
@@ -379,7 +379,7 @@
       return;
     }
     ctx.rules = rr.body.rules || [];
-    ctx.channels = named(rr.body.channels || []);
+    ctx.channels = nameChannels(rr.body.channels || []);
     ctx.quota = rr.body.quota || null;
     ctx.metrics = (mr.body.metrics || []).filter(function (x) { return x.live !== false; });
     var a = await named;
