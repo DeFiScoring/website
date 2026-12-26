@@ -27,6 +27,10 @@
  * snapshot never moves the pointer. Moving it back (rollback) is
  * repointCurrent(), with a reason and an actor role.
  *
+ * Archive (#245): with `archive` ({ admit, storageClassFor, options }), the
+ * snapshot's inputs are written to the point-in-time archive in the same
+ * batch. Once the archive is open, a run without it is recorded as failed.
+ *
  * Readers recompute every item hash and the content hash and compare the
  * item count with the recorded coverage; a mismatch is `integrity_error` and
  * no item is served.
@@ -39,6 +43,7 @@ import { contradictionsAsOf, applyContradictions } from './evidence.js';
 import { recordEvaluation, lineageChain, resolvedWeightsFor } from './lineage.js';
 import { assertRevisionKind, revisionKindStatement } from './model-history.js';
 import { activeOverrides, applyOverrides, conditionSummary } from './overrides.js';
+import { archiveOpening, snapshotArchiveStatements } from './pit-archive-store.js';
 
 export class SnapshotError extends Error {
   constructor(code, message) { super(message || code); this.code = code; }
@@ -144,7 +149,7 @@ export function decideFor({ params, features, evaluator, subject, ctx, class_lab
  *
  * A revision (`revision_of`) also needs `revision_reason` and `revision`, see publishRevision.
  */
-export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, revision = null, canary = null }) {
+export async function runPublicationJob(db, { cohort_id, family_id, class_label, familyFor = null, subjects, as_of, published_at, evaluators, contextFor, revision_of = null, revision_reason = null, revision = null, canary = null, archive = null }) {
   // Readiness and the promoted-from version, per class (one class unless familyFor is given).
   const perClass = new Map();
   const classState = async (cls) => {
@@ -258,8 +263,8 @@ export async function runPublicationJob(db, { cohort_id, family_id, class_label,
       model_role: onCanary ? 'canary' : 'active', attribution, overrides: override_markers, counterevidence });
   }
   const result = revision_of
-    ? await publishRevision(db, { revision_of, revision_reason, revision, as_of, published_at, subjects, items })
-    : await publishCohort(db, { cohort_id, as_of, published_at, subjects, items });
+    ? await publishRevision(db, { revision_of, revision_reason, revision, as_of, published_at, subjects, items, archive })
+    : await publishCohort(db, { cohort_id, as_of, published_at, subjects, items, archive });
   // #176: a stored version whose parameters no longer match their hash is refused (withheld) and reported.
   return integrity_alerts.length ? { ...result, integrity_alerts } : result;
 }
@@ -361,21 +366,23 @@ export async function currentPointer(db, cohort_id) {
 }
 
 /** Validate and publish. Returns { state: 'published'|'failed', snapshot_id, created, problems? }. */
-export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null, revision = null }) {
+export async function publishCohort(db, { cohort_id, as_of, published_at, subjects, items, revision_of = null, revision_reason = null, revision = null, archive = null }) {
   if (revision_of) {
     if (!revision) throw new SnapshotError('revision_kind_required');
     await assertRevisionKind(db, revision);
   }
   const problems = await validateCohort(db, { subjects, items, as_of });
+  if (!archive && await archiveOpening(db)) problems.push('archive_required');
   const versions = [...new Set(items.map((i) => i.version_id).filter(Boolean))].sort();
-  if (problems.length) {
+  const recordFailed = async () => {
     const failId = hashOf({ cohort_id, as_of, published_at, failed: problems });
     await db.prepare(
       `INSERT OR IGNORE INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id,
          revision_of, revision_reason, coverage_json, failure_json) VALUES (?,?,?,?, 'failed', ?, ?, NULL, NULL, NULL, ?, ?)`,
     ).bind(failId, cohort_id, as_of, published_at, canonicalJson(versions), hashOf(problems), canonicalJson({ subjects: subjects.length }), canonicalJson(problems)).run();
     return { state: 'failed', snapshot_id: failId, created: true, problems };
-  }
+  };
+  if (problems.length) return recordFailed();
   const ordered = items.slice().sort((a, b) => (subjKey(a) < subjKey(b) ? -1 : 1)).map((it) => {
     const item = buildItem(it);
     return { ...it, item, state: it.decision.state, item_hash: hashOf({ s: subjKey(it), version_id: it.version_id, evaluation_id: it.evaluation_id, item }) };
@@ -400,7 +407,18 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
   const coverage = coverageSummary(ordered);
   const evidence = new Map();
   for (const o of ordered) evidence.set(subjKey(o), await evidenceLinks(db, snapshot_id, o));
+  // #245: an input the archive cannot take blocks the publication; the last complete cohort stays current.
+  let archived = { entries: [], links: [] };
+  if (archive) {
+    try {
+      archived = await snapshotArchiveStatements(db, { ...archive, snapshot_id, evaluation_ids: [...new Set(ordered.map((o) => o.evaluation_id).filter(Boolean))], recorded_at: published_at });
+    } catch (e) {
+      problems.push(`archive_write_failed:${e.code || 'error'}`);
+      return recordFailed();
+    }
+  }
   const stmts = [
+    ...archived.entries,
     db.prepare(
       `INSERT INTO risk_snapshots (snapshot_id, cohort_id, as_of, published_at, state, model_versions_json, content_hash, predecessor_id,
          revision_of, revision_reason, coverage_json, failure_json) VALUES (?,?,?,?, 'published', ?,?,?,?,?,?, NULL)`,
@@ -411,6 +429,7 @@ export async function publishCohort(db, { cohort_id, as_of, published_at, subjec
        VALUES (?,?,?,?,?,?,?,?,?,?)`,
     ).bind(snapshot_id, o.subject_type, o.subject_id, o.evaluation_id, o.version_id, as_of, o.state, canonicalJson(o.item),
       canonicalJson(evidence.get(subjKey(o))), o.item_hash)),
+    ...archived.links,
     ...(revision ? [revisionKindStatement(db, { ...revision, snapshot_id, at: published_at })] : []),
     ...(becomesCurrent ? [pointerSwap(db, cohort_id, snapshot_id, published_at, cur ? cur.snapshot_id : null)] : []),
   ];
