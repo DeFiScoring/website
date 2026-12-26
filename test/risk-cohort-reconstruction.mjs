@@ -95,7 +95,7 @@ const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
 for (const f of Object.values(FAMILY)) if (!EVAL[f]) EVAL[f] = () => { throw new Error(`evaluator for ${f} must not run`); };
 const publish = (as_of) => runPublicationJob(db, { cohort_id: "reconstruction-synthetic", familyFor: (c) => FAMILY[c],
   subjects: MEMBERS.map((m) => ({ subject_type: "asset", subject_id: m.id })), as_of, published_at: as_of, evaluators: EVAL,
-  contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+  contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } }) });
 
 /** Both reconstruction paths for one item, with the digest each one saw. */
 async function both(snapshot_id, id) {
@@ -251,14 +251,14 @@ check("no snapshot output reads as a forecast or guarantee", !/guarantee|forecas
     age_seconds: 0, missingness: [], disagreement: null }, [o.observation_id]);
   const again = await runPublicationJob(db, { cohort_id: "reconstruction-synthetic", familyFor: (c) => FAMILY[c],
     subjects: MEMBERS.map((m) => ({ subject_type: "asset", subject_id: m.id })), as_of: PUB, published_at: plus(PUB, 2), evaluators: EVAL,
-    contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+    contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } }) });
   check("S05-065: re-running the evaluation at the original cutoff, after a later-learned observation, yields the original snapshot id",
     again.state === "published" && again.snapshot_id === p1.snapshot_id && again.created === false, { again, first: p1.snapshot_id });
   const r = await both(p1.snapshot_id, "tok_ref");
   check("S05-065: the original item still reconstructs from the original digest", r.viaDb.equal && r.dbDigest === DIGEST && r.expDigest === DIGEST, { db: r.dbDigest });
   const after = await runPublicationJob(db, { cohort_id: "reconstruction-synthetic-later", familyFor: (c) => FAMILY[c],
     subjects: [{ subject_type: "asset", subject_id: "tok_ref" }], as_of: plus(PUB, 2), published_at: plus(PUB, 2), evaluators: EVAL,
-    contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60 }) });
+    contextFor: async (s) => ({ class: classOf[s.subject_id], coverage: 1, sources: 3, history_days: 60, facts: { exclusion: "none" } }) });
   const ra = await both(after.snapshot_id, "tok_ref");
   check("S05-065: an evaluation after the observation was learned does read it (the cutoff, not the value, decides)", ra.dbDigest !== DIGEST && ra.viaDb.chain.features.some((f) => f.value_text === "900"), { digest: ra.dbDigest });
 }

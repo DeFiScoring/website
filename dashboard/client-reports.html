@@ -1,0 +1,25 @@
+---
+layout: dashboard
+title: Client reports – DeFi Scoring
+permalink: /dashboard/client-reports/
+dashboard_section: reports
+dashboard_title: Client reports
+dashboard_subtitle: Prepare a report for a client, have someone else approve it, and share issued copies that expire.
+description: "Client books, independent review, issued copies and expiring links."
+sitemap: false
+noindex: true
+---
+<!-- Client-report workflow (#779, #781). Every action is decided by the Worker,
+     whose routes stay off until PRO_REPORT_FLAGS turns them on. The Reports page
+     links here only when _config.yml sets client_books. -->
+{% include dashboard/pro-styles.html %}
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="cr-root">
+  <section class="pr-card" id="cr-notice" aria-label="Status"><p class="pr-muted">Loading client reports…</p></section>
+  <section class="pr-card" id="cr-inbox" aria-labelledby="cr-inbox-h" hidden></section>
+  <section class="pr-card" id="cr-books" aria-labelledby="cr-books-h" hidden></section>
+  <section class="pr-card" id="cr-book" aria-labelledby="cr-book-h" hidden></section>
+  <section class="pr-card" id="cr-review" aria-labelledby="cr-review-h" hidden></section>
+</div>
+<noscript><p>Client reports need JavaScript. Nothing was sent.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/client-reports-app.js' | relative_url }}"></script>

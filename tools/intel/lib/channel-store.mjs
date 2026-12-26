@@ -20,20 +20,22 @@
  * The floor is the publisher's own record of the last release and notice. With
  * it, a bucket that was rolled back or emptied is noticed. A damaged channel is
  * refused until the caller passes `repair: true` with a floor; the floor then
- * stands in for the damaged pointer.
+ * stands in for the damaged pointer. A repair also needs the recorded notice
+ * itself, so that a revocation the damaged pointer held cannot be dropped.
  *
  * The caller supplies the bucket and the clock. No key is handled here, and
  * nothing is deleted: objects of older generations stay for clients that are
  * part-way through them.
  */
 import { verifyEnvelope, sha256Hex } from "./signed-envelope.mjs";
+import { fromBase64Url } from "./signature.js";
 import { MANIFEST_PAYLOAD_TYPE, PATHS, validateManifest, validateRecord, resolvePolicy } from "./sync-client.mjs";
-import { NOTICE_PAYLOAD_TYPE, REASONS as NOTICE_REASONS, validateNotice, checkSuccession, noticeView, generationRevoked, POLICY_CAPS as NOTICE_CAPS } from "./revocation.mjs";
+import { NOTICE_PAYLOAD_TYPE, REASONS as NOTICE_REASONS, validateNotice, checkSuccession, noticeView, generationRevoked, POLICY_CAPS as NOTICE_CAPS, POLICY_DEFAULTS as NOTICE_DEFAULTS } from "./revocation.mjs";
 
 export const STORE_REASONS = Object.freeze([
   "ok", "malformed-input", "notice-refused", "manifest-refused", "object-refused", "revoked-content",
   "channel-corrupt", "channel-rolled-back", "generation-rollback", "previous-mismatch", "succession-refused",
-  "conflict", "read-back-mismatch",
+  "floor-notice-needed", "conflict", "read-back-mismatch",
 ]);
 export const STORE_STEPS = Object.freeze(["check", "objects", "notice", "manifest", "done"]);
 
@@ -46,6 +48,15 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 async function read(bucket, key) {
   const o = await bucket.get(key);
   return o ? { bytes: new Uint8Array(await o.arrayBuffer()), etag: o.etag } : null;
+}
+
+/** The notice payload in envelope bytes, if it is exactly the one with this digest. */
+async function noticeOf(bytes, sha) {
+  if (!(bytes instanceof Uint8Array)) return null;
+  try {
+    const payload = fromBase64Url(JSON.parse(dec.decode(bytes)).payload);
+    return (await sha256Hex(payload)) === sha ? JSON.parse(dec.decode(payload)) : null;
+  } catch { return null; }
 }
 
 /** The getObject that handleReleaseRead() needs, over the releases bucket. */
@@ -65,10 +76,11 @@ function validFloor(f) {
  * now:     ISO time
  * floor:   { release: { generation, manifest_sha256 } | null, notice: { sequence, notice_sha256 } | null } | null
  * repair:  true to write over a pointer that is corrupt, missing or below the floor (needs the floor)
+ * floorNotice: for a repair, the signed notice the floor records, unless the damaged pointer still holds it
  * step:    (name) => void, called before each step; tests throw to stop there
  * Returns { ok: true, floor, wrote: [keys] } with the floor to record, or { ok: false, reason, detail, wrote }.
  */
-export async function writeChannel({ bucket, files = null, notice, keyring, channel, now, policy, floor = null, repair = false, step = () => {} } = {}) {
+export async function writeChannel({ bucket, files = null, notice, keyring, channel, now, policy, floor = null, repair = false, floorNotice = null, step = () => {} } = {}) {
   const wrote = [];
   const no = (reason, detail) => ({ ok: false, reason, ...(detail === undefined ? {} : { detail }), wrote });
   const nowS = Math.floor(Date.parse(now) / 1000);
@@ -79,7 +91,7 @@ export async function writeChannel({ bucket, files = null, notice, keyring, chan
   step("check");
 
   // The new notice, with the client's own checks.
-  const nv = await verifyEnvelope(notice, { keyring, expectType: NOTICE_PAYLOAD_TYPE, nowS });
+  const nv = await verifyEnvelope(notice, { keyring, expectType: NOTICE_PAYLOAD_TYPE, nowS, maxBytes: NOTICE_DEFAULTS.max_notice_bytes }); // a larger one no client would read
   if (!nv.ok) return no("notice-refused", nv.reason);
   const ns = validateNotice(nv.payload, { channel, nowS });
   if (!ns.ok) return no("notice-refused", ns.reason);
@@ -138,8 +150,12 @@ export async function writeChannel({ bucket, files = null, notice, keyring, chan
     if (!s.ok) return no("succession-refused", s.reason);
     noticeNew = !s.same;
   } else if (fN) {
-    const seq = nv.payload.sequence;
-    if (seq < fN.sequence || (seq === fN.sequence && nv.payload_sha256 !== fN.notice_sha256) || (seq === fN.sequence + 1 && nv.payload.previous_notice_sha256 !== fN.notice_sha256)) return no("succession-refused", NOTICE_REASONS.NOTICE_ROLLBACK);
+    // Recognised by the recorded digest, not by its signature: its key may be the one just revoked.
+    const known = nv.payload_sha256 === fN.notice_sha256 ? nv.payload : await noticeOf(floorNotice, fN.notice_sha256) ?? await noticeOf(curN?.bytes, fN.notice_sha256);
+    if (nv.payload.sequence < fN.sequence) return no("succession-refused", NOTICE_REASONS.NOTICE_ROLLBACK);
+    if (!known) return no("floor-notice-needed");
+    const s = checkSuccession(known, fN.notice_sha256, nv.payload, nv.payload_sha256);
+    if (!s.ok) return no("succession-refused", s.reason);
   }
 
   // The manifest must be the next one after the release in force.

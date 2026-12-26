@@ -12,9 +12,15 @@ import {
   CLAIMABLE_STATES, TRANSITIONS, OUTCOMES, REASONS, QUEUE_ACTIONS, QUEUE_POLICY, QUARANTINE_TRANSIENT, QUARANTINE_MISSING,
   DLQ_FIELDS, DLQ_STATES, AUDIT_FIELDS, AUDIT_ACTIONS, FINDING_KINDS, IDENTITY_ID_PATTERN, DEFAULT_CONSUMER_IDENTITY,
   PermanentError, TransientError, createConsumer, reconcile, validateMessage, validatePolicy, backoffDelay, redact, buildMessage,
-  newMessageId, effectKeyOf, parseEffectKey, defaultQueuePolicy, SECRET_RULES, REPLAY_STEPS, memoryLedger, memoryDlq, memoryAudit, memoryQueue, memoryInventory, r2Inventory,
+  newMessageId, effectKeyOf, parseEffectKey, defaultQueuePolicy, SECRET_RULES, REPLAY_STEPS, memoryLedger as realLedger, memoryDlq as realDlq, memoryAudit as realAudit, memoryQueue, memoryInventory, r2Inventory,
 } from "../tools/intel/lib/queue.js";
-import { createQuarantine, defaultQuarantinePolicy, memoryObjects, memoryManifest, keyFor, PATTERNS as Q_PATTERNS } from "../tools/intel/lib/quarantine.js";
+import { createQuarantine, defaultQuarantinePolicy, memoryObjects, memoryManifest as realManifest, keyFor, PATTERNS as Q_PATTERNS } from "../tools/intel/lib/quarantine.js";
+import { d1BackedLedger, d1BackedDlq, d1BackedAudit, d1BackedManifest } from "./fixtures/intel/pipeline/d1-backed.mjs";
+
+// INTEL_STORES=d1 runs every case below on the D1 adapters and the real intel
+// migrations instead of the in-memory ones (test/intel-pipeline.mjs does so).
+const onD1 = process.env.INTEL_STORES === "d1";
+const [memoryLedger, memoryDlq, memoryAudit, memoryManifest] = onD1 ? [d1BackedLedger, d1BackedDlq, d1BackedAudit, d1BackedManifest] : [realLedger, realDlq, realAudit, realManifest];
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -225,7 +231,7 @@ const tickOnce = () => new Promise((r) => setTimeout(r, 1));
   check("after the winner completes, the redelivered loser is acked as a duplicate", later.st.acked === 1 && runs === 1);
 
   const l2 = memoryLedger();
-  const claims = await Promise.all(Array.from({ length: 25 }, (_, k) => l2.claim({ effect_key: "artifact.ingested:" + DIG(4), message_id: ULID(), owner: "o" + k, now: clock.now(), lease_until: new Date(T0 + 60000).toISOString(), body: {} })));
+  const claims = await Promise.all(Array.from({ length: 25 }, (_, k) => l2.claim({ effect_key: "artifact.ingested:" + DIG(4) + ":" + PROVID, message_id: ULID(), owner: "o" + k, now: clock.now(), lease_until: new Date(T0 + 60000).toISOString(), body: {} })));
   check("25 racing ledger claims: exactly one wins", claims.filter((c) => c.ok).length === 1);
 }
 

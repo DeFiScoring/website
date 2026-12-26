@@ -172,12 +172,20 @@ owner through the bootstrap ceremony (#243). In `legacy` mode nobody can grant
 roles, so the first owner assignment is created by that ceremony. Rollback is
 `AUTHZ_MODE=legacy`, and assignments are kept.
 
-## Not yet wired
+## Routes, and what is not wired yet
 
-The role routes (`/api/admin/roles…`) are handler modules
-(`worker/handlers/admin/roles.js`). Wiring them in `worker/index.js`, and
-adding effective permissions to `/api/auth/me`, wait for #86 and #256, which
-edit those files (#200).
+The role routes (`worker/handlers/admin/roles.js`) and the owner's lifecycle
+(`worker/handlers/admin/owner.js`) are reached through
+`worker/handlers/admin/governance.js`. They are off by default: until
+`ADMIN_ROLES_API_ENABLED` is `"true"` every one of these paths answers 404.
+The switch grants nothing. `AUTHZ_MODE` still decides, and in `legacy` and
+`dual` the admin flag opens none of them.
+
+Changing requests are limited to 30 a minute from one address, because some
+refusals are written to the append-only audit log.
+
+Not wired: effective permissions on `/api/auth/me`, and a console page for
+roles.
 
 ## History
 
