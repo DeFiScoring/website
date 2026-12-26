@@ -198,7 +198,7 @@ function loadCharts() {
 }
 {
   const { charts, el } = loadCharts();
-  const draw = (positions, opts) => { const c = el(); charts.heatmap(c, positions, opts); return c.children.map((x) => x.title + " " + x.innerHTML); };
+  const draw = (positions, opts) => { const c = el(); charts.heatmap(c, positions, opts); return c.children.map((x) => x.title + " " + x.children.map((k) => k.textContent).join(" ")); };
   const pos = [{ name: "Native ETH", chain: "Ethereum", risk: 40, value_usd: 75000 }];
   const jpy = draw(pos, { currency: "JPY" });
   check("charts.heatmap formats with the response currency (JPY → ¥), never a literal $",
@@ -225,6 +225,27 @@ function loadCharts() {
     check(`${f}: a response without fiat is USD, never the local preference`,
       !/fiatPref\(\)/.test(src) && !/\.fiat \|\| (?!"USD")/.test(src) && !/localStorage/.test(src), null);
   }
+}
+{
+  // The holdings feed has no risk figure, so most tiles have none to show.
+  const { charts, el } = loadCharts();
+  const tiles = (positions) => { const c = el(); charts.heatmap(c, positions, {}); return c.children; };
+  const words = (t) => t.children.map((k) => k.textContent).join(" | ");
+  for (const risk of [undefined, null, NaN, "40"]) {
+    const [t] = tiles([{ name: "stETH", chain: "Ethereum", risk, value_usd: 5 }]);
+    check(`charts.heatmap: a holding whose risk is ${JSON.stringify(risk) ?? "undefined"}${Number.isNaN(risk) ? " (NaN)" : ""} says "not rated" and takes no colour from the risk scale`,
+      t.children[2].textContent === "not rated" && t.title === "stETH (Ethereum) – not rated, $5.00" && !t.style.background && t.className === "defi-heat-cell defi-heat-cell--unrated", [t.title, words(t), t.style]);
+  }
+  const [zero] = tiles([{ name: "A", chain: "Base", risk: 0, value_usd: 5 }]);
+  check("charts.heatmap: a risk of 0 is a rating and keeps its colour", zero.children[2].textContent === "risk 0/100" && /^hsl\(/.test(zero.style.background) && zero.className === "defi-heat-cell", [words(zero), zero.style]);
+  const [html] = tiles([{ name: "<img src=x onerror=alert(1)>", chain: "<b>C</b>", value_usd: null }]);
+  check("charts.heatmap: names are written as text, never as markup", html.innerHTML === "" && html.children[0].textContent === "<img src=x onerror=alert(1)>" && html.children[1].textContent === "<b>C</b> · unpriced", words(html));
+  const css = fs.readFileSync(new URL("../assets/css/dashboard.css", import.meta.url), "utf8");
+  check("charts.heatmap: the unrated tile has its own readable colours", /\.defi-heat-cell--unrated \{[^}]*background: var\(--defi-bg-3\);[^}]*color: var\(--defi-text\);/.test(css));
+  const page = fs.readFileSync(new URL("../dashboard/risk-profiler.html", import.meta.url), "utf8");
+  const risk = fs.readFileSync(new URL("../assets/js/dashboard-risk.js", import.meta.url), "utf8");
+  check("dashboard-risk: the card promises risk only when a holding is rated",
+    /id="risk-heatmap-title">Holdings by value</.test(page) && /rated \? "Portfolio risk heatmap" : "Holdings by value"/.test(risk) && /positions\.some\(\(p\) => Number\.isFinite\(p\.risk\)\)/.test(risk));
 }
 
 // --- /api/defi: every figure is USD, so it says USD --------------------------------------------

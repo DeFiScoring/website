@@ -4,69 +4,78 @@ permalink: /dashboard/risk-profiler/
 title: Risk Profiler
 dashboard_section: risk
 dashboard_title: Risk Profiler
-dashboard_subtitle: Match your portfolio to a target risk profile and get AI-generated recommendations.
+dashboard_subtitle: Compare how your wallet is split with a target risk profile.
 sitemap: false
 ---
 
-<div id="defi-risk-empty" class="defi-empty">
-  Connect a wallet to load your portfolio and run the profiler.
+<div id="defi-risk-empty" class="defi-empty defi-gate">
+  <p id="risk-gate-text" role="status">Checking your sign-in…</p>
+  <p id="risk-gate-action" hidden></p>
 </div>
 
-<div id="defi-risk-grid" style="display:none">
-
-  <div class="defi-card" style="margin-bottom:18px">
-    <div class="defi-card__title">Choose a target profile</div>
-    <div id="risk-profile-picker" class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px"></div>
-    <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-      <button id="risk-run-btn" class="defi-btn defi-btn--primary">Run risk profile</button>
-      <span id="risk-source" style="font-size:12px;color:var(--defi-text-dim)"></span>
-    </div>
+<div class="defi-card" style="margin-bottom:18px">
+  <div class="defi-card__title" id="risk-picker-title">Target profiles</div>
+  <div id="risk-profile-picker" class="defi-profiles" aria-labelledby="risk-picker-title"></div>
+  <p class="defi-note">This page compares how your value is split between asset classes and protocols. It does not read your loans, so loan-to-value and health factor are part of each profile but are not checked.</p>
+  <div id="risk-actions" class="defi-actions" hidden>
+    <button type="button" id="risk-run-btn" class="defi-btn defi-btn--ghost">Refresh holdings</button>
+    <span id="risk-source" class="defi-note"></span>
   </div>
+</div>
 
-  <div class="defi-grid defi-grid--stats" style="margin-bottom:18px">
+<div id="defi-risk-grid" style="display:none" tabindex="-1" role="region" aria-label="Your wallet compared with the selected profile">
+
+  <div id="risk-state" class="defi-withheld" tabindex="-1" hidden></div>
+
+  <div id="risk-stats" class="defi-grid defi-grid--stats" style="margin-bottom:18px" hidden>
     <div class="defi-card">
-      <div class="defi-card__title">Alignment Score</div>
+      <div class="defi-card__title">Alignment score</div>
       <div class="defi-card__value" id="risk-score">—</div>
       <div class="defi-card__delta" id="risk-band">—</div>
     </div>
     <div class="defi-card">
-      <div class="defi-card__title">Limit Breaches</div>
+      <div class="defi-card__title">Limit breaches</div>
       <div class="defi-card__value" id="risk-breaches">—</div>
-      <div class="defi-card__delta">vs target profile</div>
+      <div class="defi-card__delta" id="risk-breaches-note">—</div>
     </div>
     <div class="defi-card">
-      <div class="defi-card__title">Top Concentration</div>
-      <div class="defi-card__value" id="risk-top-proto">—</div>
+      <div class="defi-card__title">Largest holding</div>
+      <div class="defi-card__value defi-card__value--name" id="risk-top-proto">—</div>
       <div class="defi-card__delta" id="risk-top-pct">—</div>
     </div>
     <div class="defi-card">
-      <div class="defi-card__title">Long-tail Exposure</div>
+      <div class="defi-card__title">Long-tail exposure</div>
       <div class="defi-card__value" id="risk-longtail">—</div>
       <div class="defi-card__delta">of portfolio value</div>
     </div>
   </div>
+  <p id="risk-unclassified-note" class="defi-note" style="margin:0 0 18px" hidden></p>
 
-  <div class="defi-grid defi-grid--two" style="margin-bottom:18px">
+  <div id="risk-shares" class="defi-grid defi-grid--stats" style="margin-bottom:18px" hidden></div>
+
+  <div id="risk-charts" class="defi-grid defi-grid--two" style="margin-bottom:18px" hidden>
     <div class="defi-card">
       <div class="defi-card__title">Target allocation</div>
       <div style="height:260px"><canvas id="risk-target-chart"></canvas></div>
     </div>
-    <div class="defi-card">
+    <div class="defi-card" id="risk-bars-card">
       <div class="defi-card__title">Target vs actual (by class)</div>
       <div style="height:260px"><canvas id="risk-bars-chart"></canvas></div>
     </div>
   </div>
 
-  <div class="defi-card" style="margin-bottom:18px">
-    <div class="defi-card__title">AI summary &amp; recommendations</div>
+  <div class="defi-card" id="risk-summary-card" style="margin-bottom:18px" hidden>
+    <div class="defi-card__title" id="risk-summary-title">Summary &amp; recommendations</div>
+    <p id="risk-summary-note" class="defi-note"></p>
     <p id="risk-summary" style="margin:8px 0 14px;color:var(--defi-text)"></p>
     <ol id="risk-recs" style="margin:0;padding-left:20px;color:var(--defi-text-dim);line-height:1.7"></ol>
   </div>
 
-  <div class="defi-card">
-    <div class="defi-card__title">Portfolio risk heatmap</div>
+  <div class="defi-card" id="risk-holdings-card" hidden>
+    <div class="defi-card__title" id="risk-heatmap-title">Holdings by value</div>
     <p id="risk-fx-note" role="status" hidden style="font-size:13px;color:var(--defi-text-dim);margin:4px 0 10px"></p>
     <div id="risk-heatmap" class="defi-heatmap"></div>
+    <p id="risk-heatmap-more" class="defi-note" hidden><span id="risk-heatmap-count"></span> <a href="{{ '/dashboard/portfolio/' | relative_url }}">See all holdings</a></p>
   </div>
 
   <div class="defi-card" style="margin-top:18px">
@@ -95,13 +104,16 @@ sitemap: false
 </div>
 
 <script>
-  // Inject the protocol -> class map from _data/risk_profiles.yml so that
-  // profiler.js can classify positions client-side.
+  // Inject the class map and the recognised tokens from _data/risk_profiles.yml
+  // so that profiler.js can classify positions client-side.
   window.DEFI_PROTOCOL_CLASSES = {
     {% for entry in site.data.risk_profiles.protocol_classes %}
     "{{ entry[0] }}": "{{ entry[1] }}",
     {% endfor %}
   };
+  window.DEFI_CLASS_LABELS = {{ site.data.risk_profiles.class_labels | jsonify }};
+  window.DEFI_HOLDING_GROUPS = {{ site.data.risk_profiles.holding_groups | jsonify }};
+  window.DEFI_KNOWN_TOKENS = {{ site.data.risk_profiles.known_tokens | jsonify }};
   window.DEFI_RISK_PROFILES = [
     {% for p in site.data.risk_profiles.profiles %}
     {
@@ -124,6 +136,7 @@ sitemap: false
   ];
 </script>
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
+<link rel="stylesheet" href="{{ '/assets/css/advisors.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <script src="{{ '/assets/js/state.js' | relative_url }}"></script>
 <script src="{{ '/assets/js/chart-table.js' | relative_url }}"></script>
 <script src="{{ '/assets/js/charts.js' | relative_url }}"></script>

@@ -44,9 +44,11 @@ function apiFor(history) { return function api(u, route) {
   if (p === "/api/portfolio") {
     return json({
       wallet: WALLET, total_value_usd: 3000, pricingStatus: "complete", unpricedCount: 0,
+      // Two positions in protocols the target profiles know, and a fifth of the
+      // value in one they do not: little enough for the risk page to compare.
       positions: [
-        { name: "Aave V3", chain: "ethereum", value_usd: 1500, price_status: "priced", risk: 20 },
-        { name: "Uniswap V3", chain: "base", value_usd: 900, price_status: "priced", risk: 40 },
+        { name: "Aave", chain: "ethereum", value_usd: 1500, price_status: "priced", risk: 20 },
+        { name: "Uniswap", chain: "base", value_usd: 900, price_status: "priced", risk: 40 },
         { name: "Unknown Farm", chain: "base", value_usd: 600, price_status: "priced", risk: 80 },
       ],
       chains: [{ chainName: "Ethereum", tokens: [{}] }, { chainName: "Base", tokens: [{}] }],
@@ -223,6 +225,8 @@ async function risk(browser, base, vp) {
   ok(`${vp.name} risk: both canvases named and described`,
     tt.canvasRole === "img" && bt.canvasRole === "img" && tt.canvasDescribedBy === "risk-target-chart-summary" && bt.canvasDescribedBy === "risk-bars-chart-summary");
   ok(`${vp.name} target vs actual: summary names the largest gap`, /Largest gap:/.test(bt.summary), bt.summary);
+  const row = (label) => (bt.rows.find((r) => r[0].text === label) || []).slice(1).map((c) => Number(c.value)).join();
+  ok(`${vp.name} target vs actual: value without a known class is a row of its own, not long tail`, row("Not classified") === "0,20,20" && row("Long tail") === "10,0,-10" && row("Blue-chip lending") === "40,50,10", bt.rows.map((r) => r.map((c) => c.value ?? c.text)));
   ok(`${vp.name} risk: no page errors`, errors.length === 0, errors);
   await ctx.close();
 

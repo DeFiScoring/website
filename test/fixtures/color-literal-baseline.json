@@ -78,9 +78,6 @@
   "assets/js/dashboard-portfolio.js": {
     "colour": 2
   },
-  "assets/js/dashboard-risk.js": {
-    "colour": 1
-  },
   "assets/js/dashboard-score.js": {
     "colour": 3
   },

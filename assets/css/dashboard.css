@@ -259,7 +259,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
 .defi-grid { display: grid; gap: 18px; }
 .defi-grid--stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
 .defi-card {
   background: var(--defi-card);
   border: 1px solid var(--defi-border);
@@ -449,7 +449,10 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   display: flex; flex-direction: column; justify-content: space-between;
   border: 1px solid var(--defi-border);
   color: #0b1020;
+  overflow-wrap: anywhere;
 }
+/* No risk number, so no colour from the risk scale either. */
+.defi-heat-cell--unrated { background: var(--defi-bg-3); border-color: var(--defi-border-hi); color: var(--defi-text); }
 .defi-heat-cell__name { font-weight: 700; font-size: 13px; }
 .defi-heat-cell__val { font-size: 11px; opacity: 0.8; }
 .defi-table { width: 100%; border-collapse: collapse; font-size: 13px; }
