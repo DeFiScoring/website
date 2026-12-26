@@ -51,16 +51,18 @@ async function world() {
   const press = async (page, sel, k = "Enter") => { await page.focus(sel); await page.keyboard.press(k); };
   const active = (page) => page.evaluate(() => document.activeElement.id);
   const says = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.getElementById("su-status")?.textContent || ""), re.source, { timeout: 5000 }).then(() => true, () => false);
-  const toast = (page, re) => page.waitForFunction((s) => { const t = document.getElementById("admin-toast"); return t && !t.hidden && new RegExp(s).test(t.textContent); }, re.source, { timeout: 5000 }).then(() => true, () => false);
+  const toast = (page, re) => page.waitForFunction((s) => { const t = document.getElementById("admin-toast"), d = document.getElementById("admin-modal"); return new RegExp(s).test(d.open ? document.getElementById("modal-msg").textContent : t.hidden ? "" : t.textContent); }, re.source, { timeout: 5000 }).then(() => true, () => false);
   const closed = (page) => page.waitForSelector("dialog.ds-stepup", { state: "detached", timeout: 5000 }).then(() => true, () => false);
-  const open = async (w, vp, { extension = true } = {}) => {
+  const open = async (w, vp, { extension = true, reason = true } = {}) => {
     const x = await H.newPage(browser, base, { width: vp, height: 844, api: w.api });
     x.prompts = [];
-    x.page.on("dialog", (d) => { x.prompts.push(d.defaultValue()); d.accept(d.defaultValue() || "on-call change"); });
+    x.page.on("dialog", (d) => { x.prompts.push(d.message()); d.dismiss(); });
     if (extension) { await x.page.exposeFunction("__eth", w.eth); await x.page.addInitScript(() => { window.ethereum = { request: (a) => window.__eth(a) }; }); }
     await x.page.goto(base + "/admin/");
     await press(x.page, 'tr[data-user-id="usr_x"] [data-act="user-detail"]').catch(async () => { await x.page.waitForSelector('tr[data-user-id="usr_x"]'); await press(x.page, 'tr[data-user-id="usr_x"] [data-act="user-detail"]'); });
-    await x.page.waitForSelector("#user-promote");
+    await x.page.waitForSelector("#admin-modal[open] #user-promote");
+    x.focusAtOpen = await active(x.page);
+    if (reason) await x.page.fill("#modal-reason", "on-call change");
     return x;
   };
   const ask = async (page) => { await press(page, "#user-promote"); await page.waitForSelector("dialog.ds-stepup[open]"); };
@@ -68,7 +70,17 @@ async function world() {
     H.runIdentity(browser);
     for (const vp of [1280, 390]) {
       const n = (s) => `${vp}px ${s}`;
-      let w = await world(), { ctx, page, errors, prompts } = await open(w, vp);
+      let w = await world(), { ctx, page, errors, prompts, focusAtOpen } = await open(w, vp, { reason: false });
+      ok(n("the account opens in a dialog that is named and takes the focus"), focusAtOpen === "modal-title" && await page.getAttribute("#admin-modal", "aria-labelledby") === "modal-title" && /^User · 0x/.test(await page.textContent("#modal-title")) && await page.$eval("#admin-modal", (d) => d.matches(":modal")));
+      ok(n("Suspend and Promote are in a group of their own with the reason, apart from Close"), await page.$$eval("fieldset.ds-admin__critical button", (l) => l.map((b) => b.id).join()) === "user-suspend,user-promote" && !(await page.$("fieldset [data-close]")) && !!(await page.$("fieldset #modal-reason[required]")));
+      ok(n("no sideways scroll in it, buttons at least 44px high"), await H.horizontalOverflow(page) <= 0 && await page.$eval("#modal-body", (d) => d.scrollWidth <= d.clientWidth) && await page.$$eval("#admin-modal button", (l) => l.every((b) => b.getBoundingClientRect().height >= 44)));
+      for (const id of ["user-suspend", "user-promote"]) {
+        await page.fill("#modal-reason", "  "); await press(page, "#" + id);
+        ok(n(`${id} without a reason: said at the field, which has the focus; nothing is sent`), await page.textContent("#modal-reason-error") === "Enter a reason. Nothing was changed." && await active(page) === "modal-reason" && await page.getAttribute("#modal-reason", "aria-invalid") === "true" && !w.log.some((l) => /PATCH|step-up/.test(l)), w.log);
+      }
+      await page.keyboard.press("Escape");
+      ok(n("Escape closes it, leaves nothing of the account in it, and the focus is back on Open"), await page.waitForFunction(() => { const d = document.getElementById("admin-modal"); return !d.open && !d.querySelector("#modal-body").innerHTML; }, null, { timeout: 5000 }).then(() => true, () => false) && await page.evaluate(() => document.activeElement.dataset.act) === "user-detail");
+      await page.keyboard.press("Enter"); await page.waitForSelector("#admin-modal[open] #user-promote"); await page.fill("#modal-reason", "on-call change");
       await page.fill("#user-note", "seen with the owner");
       await ask(page); await says(page, /sign it in your wallet/);
       const text = await page.textContent("dialog.ds-stepup");
@@ -80,7 +92,7 @@ async function world() {
       ok(n("Escape: closed, said so, focus back, note kept, the request cancelled"), await closed(page) && await toast(page, /Nothing was changed/) && await active(page) === "user-promote" && await page.inputValue("#user-note") === "seen with the owner" && w.get("SELECT status AS s FROM step_up_grants").s === "cancelled" && w.flag() === 0);
 
       await ask(page); await says(page, /sign it in your wallet/);
-      ok(n("the reason is offered again"), prompts[1] === "on-call change", prompts);
+      ok(n("the reason is still there, and the browser's own box never asks"), await page.inputValue("#modal-reason") === "on-call change" && !prompts.length, prompts);
       w.decline = true; await press(page, "#su-sign");
       ok(n("declined in the wallet: said so, can sign again"), await says(page, /did not sign/) && w.flag() === 0 && await page.textContent("#su-sign") === "Sign with wallet");
       w.decline = false; w.wallet = 0x22; await press(page, "#su-sign");
@@ -93,12 +105,13 @@ async function world() {
       await press(page, "#su-sign"); await says(page, /sign it in your wallet/);
       await press(page, "#su-sign");
       ok(n("signed: the change is saved once, with note and reason"), await toast(page, /Admin grant saved/) && w.flag() === 1 && w.get("SELECT body FROM admin_notes").body === "seen with the owner");
+      ok(n("saved: the dialog is closed and the focus is on the same account"), await page.$eval("#admin-modal", (d) => !d.open) && await page.waitForFunction(() => document.activeElement.closest('tr[data-user-id="usr_x"]'), null, { timeout: 5000 }).then(() => true, () => false));
       const row = w.get("SELECT reason, step_up_json AS s FROM admin_audit_log WHERE action = 'user.patch' ORDER BY rowid DESC LIMIT 1");
       ok(n("the audit row has the method, and neither the signature nor the text"), row.reason === "on-call change" && JSON.parse(row.s).method_class === "wallet_signature" && !/0x[0-9a-f]{100}|I approve/.test(row.s), row);
       ok(n("no page error; nothing kept in the browser"), !errors.length && await page.evaluate(() => !/su_|0x/.test(JSON.stringify({ ...localStorage, ...sessionStorage }))), errors);
       await ctx.close();
 
-      w = await world(); ({ ctx, page, errors, prompts } = await open(w, vp));
+      w = await world(); ({ ctx, page } = await open(w, vp));
       let sent = 0;
       const grantExpires = () => { if (!sent++) w.db.db.exec("UPDATE step_up_grants SET grant_expires_at = 1 WHERE status = 'verified'"); };
       const real = w.api;
@@ -125,6 +138,20 @@ async function world() {
       w.run("UPDATE users SET is_admin = 0 WHERE id = 'usr_op'"); await page.keyboard.press("Escape"); await closed(page);
       await press(page, "#user-promote");
       ok(n("access removed meanwhile: that is still shown as lost access"), await page.waitForFunction(() => /no longer has access/.test(document.getElementById("admin-gate-msg").textContent), null, { timeout: 5000 }).then(() => true, () => false));
+      await ctx.close();
+
+      // The subscription dialog asks for its reason in the same way.
+      w = await world(); w.run("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_x', 'pro', 'active', 1, 1)");
+      ({ ctx, page, prompts } = await open(w, vp));
+      await page.keyboard.press("Escape"); await press(page, '[data-tab="subscriptions"]');
+      await page.waitForSelector('[data-act="sub-actions"]'); await press(page, '[data-act="sub-actions"]'); await page.waitForSelector("#admin-modal[open] #sub-tier");
+      await page.selectOption("#sub-tier", "plus");
+      for (const id of ["sub-tier-save", "sub-refund", "sub-cancel-end", "sub-cancel-now"]) await press(page, "#" + id);
+      ok(n("subscription: no change without a reason, and none is asked to be confirmed"), await active(page) === "modal-reason" && !prompts.length && !w.log.some((l) => /^(PATCH|POST) \/api\/admin/.test(l)), [prompts, w.log]);
+      await page.fill("#modal-reason", "agreed by mail"); await press(page, "#sub-cancel-end");
+      ok(n("subscription: a refusal is said in words inside the dialog, the reason stays"), await toast(page, /Billing is not set up on this server. Nothing was changed/) && await page.inputValue("#modal-reason") === "agreed by mail", await page.textContent("#modal-msg"));
+      await press(page, "#sub-tier-save");
+      ok(n("subscription: with a reason it is saved and recorded"), await toast(page, /Tier override applied/) && w.get("SELECT tier FROM subscriptions WHERE user_id = 'usr_x'").tier === "plus" && w.get("SELECT reason FROM admin_audit_log WHERE action = 'sub.tier_override'").reason === "agreed by mail");
       await ctx.close();
 
       w = await world(); delete w.env.STEP_UP_FRESHNESS_MS; ({ ctx, page } = await open(w, vp));

@@ -1,11 +1,11 @@
 ---
 layout: dashboard
 permalink: /audits/
-title: Audit Directory
-description: Published security audits of the protocols we cover, with the auditor, report date, scope and findings by severity.
+title: Audit summaries
+description: Our summaries of published security audits of protocols we cover, with the auditor, report date, scope and findings by severity.
 dashboard_section: audits
-dashboard_title: Audit Directory
-dashboard_subtitle: Protocol scores linked to their published security audits, where one exists.
+dashboard_title: Audit summaries
+dashboard_subtitle: Our summaries of published audit reports, with their scope and findings by severity.
 sitemap: false
 ---
 
@@ -44,6 +44,10 @@ sitemap: false
     {%- assign newest = audits | first -%}{%- assign oldest = audits | last %}
     This page lists {{ audits | size }} reports on {{ protocols_grouped | size }} protocols, dated from
     {{ oldest.date | date: "%B %Y" }} to {{ newest.date | date: "%B %Y" }}. Newer reports may exist.
+  </p>
+  <p style="margin:10px 0 0;color:var(--defi-text-dim);line-height:1.6">
+    More audits, and the firms behind them, are in the
+    <a href="/dashboard/audits/#tracked" style="color:var(--defi-accent)">audit directory</a>.
   </p>
 </div>
 

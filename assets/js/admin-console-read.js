@@ -13,6 +13,8 @@ try {
   const [render, res] = await Promise.all([VIEWS[view](), fetch("/api/admin/" + view, { credentials: "include", headers: { accept: "application/json" } })]);
   const body = await res.json().catch(() => null);
   root.innerHTML = render(body, { httpStatus: res.status });
+  // Signing in leads back to this page, not only to the console.
+  for (const a of root.querySelectorAll("a[data-sign-in]")) a.href = "/account/?next=" + encodeURIComponent(location.pathname + location.search);
   // A wide table scrolls in its own box, which the keyboard can reach.
   for (const t of root.querySelectorAll("table")) {
     const box = document.createElement("div");

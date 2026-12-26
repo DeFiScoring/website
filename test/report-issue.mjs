@@ -158,11 +158,24 @@ check("router: handleReportIssue builds its payload with worker/lib/report-issue
 
 {
   const client = fs.readFileSync(new URL("../assets/js/report-issue.js", import.meta.url), "utf8");
-  check("client: sends no wallet or User-Agent, page as path only",
-    !/wallet\s*:/.test(client) && !/userAgent/.test(client) && /page:\s*window\.location\.pathname/.test(client), null);
-  const page = fs.readFileSync(new URL("../dashboard/report.html", import.meta.url), "utf8");
-  check("page: says only the path is added and the wallet and browser details are not sent",
-    /Only the path of the page/.test(page) && /not\s+sent/.test(page) && !/User-Agent string are appended/.test(page), null);
+  check("client: sends no wallet or User-Agent, and as page only what cameFrom() returns, when it is ticked",
+    !/wallet\s*:/.test(client) && !/userAgent/.test(client) && /\n\s*page: \$\("issue-page"\)\.checked \? cameFrom\(\) : "",/.test(client) && (client.match(/\bpage:/g) || []).length === 1, null);
+  // The function itself, run on what a browser can report as the page before.
+  const src = (client.match(/function cameFrom\(\) \{[\s\S]*?\n  \}/) || [])[0] || "";
+  const from = (referrer) => new Function("document", "window", src + "; return cameFrom();")(
+    { referrer }, { location: { origin: "https://defiscoring.com", pathname: "/dashboard/report-issue/" } });
+  const ADDR = "0x1111111111111111111111111111111111111111";
+  const got = ["https://defiscoring.com/dashboard/score/?wallet=" + ADDR + "#x", "https://defiscoring.com/badge/" + ADDR + "/", "https://example.test/dashboard/score/",
+    "https://defiscoring.com/dashboard/report-issue/", "", "not a url"].map(from);
+  check("client: the page is the path of the page before on this site: no query string, no address, no other site, not this form",
+    JSON.stringify(got) === JSON.stringify(["/dashboard/score/", "", "", "", "", ""]), got);
+  const page = fs.readFileSync(new URL("../dashboard/report.html", import.meta.url), "utf8").replace(/\s+/g, " ");
+  check("page: says the report is public, what is added, and that the wallet and browser details are not sent",
+    /becomes an issue in our public GitHub repository, where anyone can read it\./.test(page) &&
+    /We add only the time and the path of the page you came from, if you leave it ticked below\./.test(page) &&
+    /Your wallet address, your account and your browser details are not sent\./.test(page), null);
+  check("page and client: no setting name, route or server word is shown to a reader",
+    !/GITHUB_TOKEN|Worker|token|administrator/i.test(page) && !/GITHUB_TOKEN|administrator/.test(client) && !/innerHTML/.test(client), null);
 }
 
 const failed = results.filter((r) => !r.ok).length;
