@@ -196,8 +196,12 @@ export async function publishedRefs(db) {
  * The snapshot's coverage rows (#167) are stored with it. If that write fails
  * after the snapshot was stored, the error is thrown, and running the same
  * publication again stores the missing rows and nothing else.
+ *
+ * `archive(built)` writes the immutable copy (snapshot-archive.js). It runs
+ * once the gate allows and before anything becomes public; unless it answers
+ * { ok: true }, the result is 'not-archived' and nothing is published.
  */
-export async function publishSnapshot(db, built, records, { now, restates = null, note = null, control = null } = {}) {
+export async function publishSnapshot(db, built, records, { now, restates = null, note = null, control = null, archive = null } = {}) {
   const gate = await evaluatePublication({
     ...records, built, now,
     observations: await loadPublicationObservations(db, built.rows),
@@ -206,12 +210,14 @@ export async function publishSnapshot(db, built, records, { now, restates = null
   if (gate.decision !== 'allowed') return { result: 'refused-by-gate', gate };
   const { header, rows } = built;
   const done = await fencedPublication(control, { ref: publicationRef(header), key: publicationKey(header), now }, async () => {
+    const copy = archive ? await archive(built) : null;
+    if (archive && copy?.ok !== true) return { public: false, value: { result: 'not-archived', gate, archive: copy } };
     const write = restates ? await restateSnapshot(db, restates, built, { note, now }) : await persistSnapshot(db, built, { now });
     if (write.result !== 'applied' && write.result !== 'no-op') return { public: false, value: { ...write, gate } };
     const { chains, legs, references } = records.coverage ?? {};
     const metrics = computeCoverage({ header, rows, chains, legs, references });
     const stored = await persistCoverage(db, { ...header, snapshot_id: write.snapshot_id }, metrics, { now });
-    return { public: true, value: { ...write, gate, coverage: stored.result } };
+    return { public: true, value: { ...write, gate, coverage: stored.result, ...(copy ? { archive: copy } : {}) } };
   });
   if (!done.ok) {
     return { result: 'refused-by-gate', gate: { ...gate, decision: 'refused', failing: [{ gate: 'restoration-fence', reason: done.error }] } };

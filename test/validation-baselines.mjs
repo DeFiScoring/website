@@ -9,6 +9,8 @@ import { admit, buildArchive } from "../validation/lib/pit-archive.js";
 import {
   BASELINES, DESCRIPTORS, descriptorHash, rankCapResults, capSortKey, spearman,
 } from "../validation/lib/baselines.js";
+import { cardProblems } from "../worker/lib/class-gate.js";
+import { LEGACY_MODELS } from "../worker/lib/model-registry.js";
 import {
   generateScenario, SCENARIOS, SOURCES, UNIVERSE, DECISION_TIME,
 } from "../validation/fixtures/baselines/generate.mjs";
@@ -72,6 +74,22 @@ check("stale depth (5 days old vs a 2-day budget) abstains as stale",
 check("stale and missing subjects are absent from the ranking (no zero substitution)",
   fs0.defects.staleDepth.every((s) => !liq.ranked.some((x) => x.subject_id === s))
   && [...fs0.defects.noSupply, ...fs0.defects.capNotComputed].every((s) => !cap.ranked.some((x) => x.subject_id === s)));
+{
+  // A feed that keeps reporting "unavailable" is no fresher than one that stopped (#251).
+  const { deliveries } = generateScenario("volatility");
+  const subject = deliveries.find((d) => d.dataset === "price_usd").subject_id;
+  const series = deliveries.filter((d) => d.dataset === "price_usd" && d.subject_id === subject && d.ingested_at <= DECISION_TIME).sort((x, y) => (x.observed_at < y.observed_at ? -1 : 1));
+  const outcome = (rows) => {
+    const r = BASELINES.volatility(buildArchive(rows.map((d) => admit(d, { licences: SOURCES }))), { universe: UNIVERSE, decision_time: DECISION_TIME });
+    return JSON.stringify(r.ranked.find((x) => x.subject_id === subject) ? "ranked" : r.abstained.find((x) => x.subject_id === subject));
+  };
+  for (const [n, want] of [[1, "ranked"], [3, { subject_id: subject, reason: "stale" }], [5, { subject_id: subject, reason: "stale" }]]) {
+    const last = new Set(series.slice(-n));
+    const gap = outcome(deliveries.map((d) => (last.has(d) ? { ...d, status: "unavailable", value: null, reason: "source_down" } : d)));
+    const absent = outcome(deliveries.filter((d) => !last.has(d)));
+    check(`volatility: the last ${n} prices recorded as unavailable read the same as ${n} prices not recorded (${JSON.stringify(want)})`, gap === JSON.stringify(want) && absent === gap, [gap, absent]);
+  }
+}
 check("counts add up: ranked + abstained = decision-date universe (59)",
   [cap, liq, vol].every((res) => res.counts.universe === 59 && res.counts.ranked + res.counts.abstained === 59), [cap, liq, vol].map((r) => r.counts));
 check("the subject delisted before the decision date is not in the universe; it is not silently ranked",
@@ -127,9 +145,76 @@ for (const d of Object.values(DESCRIPTORS)) {
   check("a changed window produces a different descriptor hash", descriptorHash(changed) !== descriptorHash(DESCRIPTORS.volatility));
   const res = BASELINES.volatility(built.volatility.archive, { universe: UNIVERSE, decision_time: DECISION_TIME, descriptor: changed });
   check("output carries the id, version and descriptor hash it was computed with",
-    res.baseline === "baseline.volatility" && res.descriptor_hash === descriptorHash(changed) && res.version === "1");
+    res.baseline === "baseline.volatility" && res.descriptor_hash === descriptorHash(changed) && res.version === DESCRIPTORS.volatility.version);
   check("a 60-day window over 45 days of history abstains (insufficient_returns) rather than ranking on less",
     res.counts.ranked === 0 && res.abstained.every((a) => a.reason === "insufficient_returns"), res.counts);
+}
+
+// --- inputs that look usable and are not (version 2) --------------------------------
+{
+  const D = "2026-02-14T00:00:00.000Z";
+  const iso = (back) => new Date(Date.parse(D) - back * 86400000).toISOString();
+  const id = (c) => "ast_" + c.repeat(26);
+  const run = (name, rows) => {
+    const dataset = DESCRIPTORS[name].input.dataset;
+    const subjects = [...new Set(rows.map((r) => r.s))];
+    const entries = [
+      ...subjects.map((s) => ({ kind: "membership", universe: "u", subject_id: id(s), valid_from: "2026-01-01", valid_to: null, end_reason: null, ingested_at: iso(40) })),
+      ...rows.map(({ s, back = 0, src = "a", unit = "USD", status = "observed", value }) => ({ kind: "observation", subject_id: id(s), source: src, dataset, observed_at: iso(back),
+        effective_date: iso(back).slice(0, 10), unit, status, reason: status === "observed" ? null : "source_down", value: status === "observed" ? value : null, ingested_at: iso(back) })),
+    ];
+    const r = BASELINES[name](buildArchive(entries.map((e) => admit(e, { licences: { a: "full", b: "full", h: "hash_only" } }))), { universe: "u", decision_time: D });
+    return Object.fromEntries([...r.ranked.map((x) => [x.subject_id[4], x.value]), ...r.abstained.map((x) => [x.subject_id[4], x.reason])]);
+  };
+  const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
+  const expect = (name, got, want) => check(name, same(got, want), got);
+
+  expect("liquidity: a negative depth abstains; a depth of 0 is ranked", run("liquidity", [{ s: "a", value: -5 }, { s: "b", value: 0 }]), { b: 0, a: "negative" });
+  for (const [name, one, other] of [["liquidity", 5, 5000], ["market_cap", "7", "9000"]]) {
+    expect(`${name}: two sources that disagree at the latest time abstain, in either order`,
+      [run(name, [{ s: "a", value: one }, { s: "a", src: "b", value: other }]), run(name, [{ s: "a", src: "b", value: one }, { s: "a", value: other }])], [{ a: "conflicting_sources" }, { a: "conflicting_sources" }]);
+    expect(`${name}: two sources that agree are one value`, run(name, [{ s: "a", value: one }, { s: "a", src: "b", value: one }]), { a: one });
+    expect(`${name}: an older value that differs is not a disagreement`, run(name, [{ s: "a", back: 1, value: other }, { s: "a", src: "b", value: one }]), { a: one });
+    expect(`${name}: a gap from one source does not hide the other source's value`, run(name, [{ s: "a", src: "b", value: one }, { s: "a", status: "unavailable" }]), { a: one });
+    expect(`${name}: a source whose value may not be stored still counts as disagreeing`, run(name, [{ s: "a", value: one }, { s: "a", src: "h", value: other }]), { a: "conflicting_sources" });
+    expect(`${name}: a value in another unit abstains`, run(name, [{ s: "a", unit: "EUR", value: one }]), { a: "unit_mismatch" });
+  }
+  expect("market_cap: one cap written two ways is not a disagreement", run("market_cap", [{ s: "a", value: "5" }, { s: "a", src: "b", value: "5.000" }]), { a: "5" });
+  expect("market_cap: a cap that is not a plain decimal abstains", run("market_cap", [{ s: "a", value: "-5" }]), { a: "non_numeric" });
+
+  const series = (over = () => ({})) => Array.from({ length: 31 }, (_, back) => ({ s: "a", back, value: 100, ...over(back) }));
+  expect("volatility: a flat price has volatility 0", run("volatility", series()), { a: 0 });
+  // Source a is flat at 100, source b flat at 110, and the feed changes over halfway: no price ever moved.
+  expect("volatility: a change of source is not a price move", run("volatility", series((back) => (back < 15 ? { src: "b", value: 110 } : {}))), { a: 0 });
+  expect("volatility: two sources that disagree inside the window abstain", run("volatility", [...series(), { s: "a", src: "b", back: 12, value: 101 }]), { a: "conflicting_sources" });
+  expect("volatility: a price in another unit inside the window abstains", run("volatility", series((back) => (back === 12 ? { unit: "EUR" } : {}))), { a: "unit_mismatch" });
+  expect("volatility: prices stored as text are not used", run("volatility", series(() => ({ value: "100" }))), { a: "insufficient_returns" });
+  // 30 daily returns are possible, so 24 are needed. Each price missing inside the window removes two, and the first price removes one.
+  const without = (n) => series().filter((r) => ![5, 8, 11].slice(0, n).includes(r.back));
+  expect("volatility: exactly 80% of the returns is enough (24 of 30), one fewer is not (23)", [run("volatility", without(3)), run("volatility", without(3).filter((r) => r.back !== 30))], [{ a: 0 }, { a: "insufficient_returns" }]);
+  expect("freshness: a depth exactly 2 days old is used, one 3 days old is not", run("liquidity", [{ s: "a", back: 2, value: 5 }, { s: "b", back: 3, value: 5 }]), { a: 5, b: "stale" });
+}
+
+// --- register and cards ---------------------------------------------------------------
+{
+  const register = JSON.parse(fs.readFileSync(path.join(root, "validation/baselines/registry.json"), "utf8"));
+  const rows = register.baselines;
+  const cardOf = (r) => fs.readFileSync(path.join(root, r.card), "utf8");
+  check("register: one row per pinned descriptor, with the pinned hash", JSON.stringify(Object.fromEntries(rows.map((r) => [r.id, r.descriptor_hash]))) !== "{}"
+    && rows.length === Object.keys(pinned).length && rows.every((r) => pinned[r.id] === r.descriptor_hash), rows.map((r) => r.id));
+  for (const d of Object.values(DESCRIPTORS)) {
+    const id = `${d.id}@${d.version}`;
+    const current = rows.filter((r) => r.state === "current" && r.id.startsWith(`${d.id}@`));
+    check(`register: ${id} is the only current version of ${d.id}`, current.length === 1 && current[0].id === id, current);
+    const md = cardOf(current[0]);
+    check(`card: ${id} is named in its title and has every required section`, md.split("\n", 1)[0].endsWith(` · ${id}`) && cardProblems({ markdown: md }).length === 0, cardProblems({ markdown: md }));
+    check(`card: ${id} names its direction and dataset or measure`, md.includes(`\`${d.direction}\``) && (md.includes(d.input.dataset) || md.includes("circulating market cap")));
+  }
+  check("register: a superseded version names the current one, and only a current version has a card",
+    rows.every((r) => (r.state === "superseded" ? rows.some((x) => x.id === r.superseded_by && x.state === "current") && r.card === null : r.state === "current" && r.superseded_by === null && !!r.card)));
+  check("register: every baseline card belongs to a registered version",
+    fs.readdirSync(path.join(root, "docs/models/cards/baselines")).every((f) => rows.some((r) => r.card === `docs/models/cards/baselines/${f}`)));
+  check("a baseline is never a served model: it is not in the model registry", register.served === false && !LEGACY_MODELS.some((m) => m.family.family_id.startsWith("baseline")));
 }
 
 // --- determinism ------------------------------------------------------------------
