@@ -292,6 +292,8 @@ code {
   gap: 64px;
   align-items: center;
 }
+/* With enlarged text the address field must not widen the page. */
+.ds-hero__copy { min-width: 0; }
 
 .ds-badge {
   display: inline-flex; align-items: center; gap: 8px;
@@ -466,7 +468,7 @@ code {
 /* ---------- Pillar strip -------------------------------------------------*/
 /* The derivation behind the number, on the face of the card. Values are
    tabular mono so the column aligns; the estimated row is dimmed, dashed and
-   carries ◔ rather than ●, which is the same three-way treatment the product
+   carries ◔ rather than ●, which is the same treatment the product
    uses (assets/js/score-bands.js SOURCES). Colour is never the only carrier. */
 
 .ds-pillars {

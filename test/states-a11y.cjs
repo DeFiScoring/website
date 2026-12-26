@@ -245,6 +245,28 @@ async function watchlistChanges(browser, base, vp) {
   look.page = await H.horizontalOverflow(page);
   ok(say("nothing is off the screen"), look.page <= 0 && look.box <= 0 && look.out === 0, look);
 
+  // Twice the text size: the name of a value must not lie over the value.
+  if (vp.width === 390) {
+    const over = await page.evaluate(() => {
+      const style = document.createElement("style"), span = document.createElement("span"), out = [];
+      style.textContent = "#wl-table td, #wl-table td * { font-size: 26px !important } #wl-table td::before { font-size: 26px !important }";
+      document.head.append(style);
+      for (const td of document.querySelectorAll("#wl-table tbody tr:first-child td[data-label]")) {
+        if (!td.textContent) continue;
+        const name = getComputedStyle(td, "::before"), value = document.createRange();
+        span.textContent = td.dataset.label; span.style.cssText = "position:absolute;white-space:nowrap;font:" + name.font;
+        document.body.append(span);
+        value.selectNodeContents(td);
+        const cell = td.getBoundingClientRect(), first = value.getClientRects()[0];
+        if (first.left < cell.left + span.offsetWidth && first.top < cell.top + parseFloat(name.lineHeight)) out.push(td.dataset.label);
+        span.remove();
+      }
+      style.remove();
+      return out;
+    });
+    ok(say("with text twice as large no name lies over its value"), over.length === 0, over);
+  }
+
   await add(A(6));
   s = await until((v) => v.error);
   ok(say("a full plan says what it includes, that nothing was added and where to see plans"), s.error === "Your Free plan includes 5 watched wallets and you have 5, so nothing was added. Remove one to make room, or choose a larger plan. See plans" &&
