@@ -83,7 +83,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
 
   // ---- the public view, for somebody who has never been here --------------------------------
   {
-    const { ctx, page, errors, about } = await open(at(OTHER), { newcomer: true });
+    const { ctx, page, errors, about } = await open(at(OTHER), { newcomer: true, init: () => localStorage.setItem("defi_scan_count", "9") }); // enough scans for the banner
     ok("public view: the score arrives", await shows(page, "#score-public-body", /694/), await text(page, "#score-public"));
     const s = await look(page), card = await text(page, "#score-public"), all = await text(page, "body");
     ok("public view: the page is named after the address", s.h1 === "Public score for 0x1111…1111" && s.title.startsWith(s.h1) && await text(page, ".defi-breadcrumb__page").then((t) => /public score/i.test(t)), s);
@@ -95,6 +95,8 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
       /^\S+ Loan reliability .* 85 \/ 100 35% weight Read from live data\.$/.test(rows[0]) && /^\S+ Portfolio health .* 100 \/ 100 25% weight Read from live data\.$/.test(rows[1]) &&
       /^\S+ Liquidity provision .* 50 \/ 100 15% weight No activity found, so this is held at a neutral 50\.$/.test(rows[2]) &&
       /^\S+ Governance .* 50 \/ 100 10% weight Could not be read, so this is estimated at a neutral 50\.$/.test(rows[3]) && /^\S+ Account age .* 80 \/ 100 15% weight Read from live data\.$/.test(rows[4]), rows);
+    const bar = await page.locator("#score-public .defi-cov__seg").evaluateAll((all) => all.map((e) => { const b = getComputedStyle(e).backgroundImage; return b === "none" ? "empty" : /repeating/.test(b) ? "hatched" : "filled"; }));
+    ok("public view: in the bar, a pillar without activity looks different from one that could not be read", bar.join() === "filled,filled,empty,hatched,filled", bar);
     ok("public view: no balance, position, health factor or bonus anywhere on the page", !PRIVATE.some((p) => all.includes(p)), PRIVATE.filter((p) => all.includes(p)));
     ok("public view: no share button, history, summary or breakdown", !s.own && !(await page.locator("#score-share-btn").isVisible()) && (await page.locator("#score-public [data-factor-name], #score-public [role=button], #score-public canvas").count()) === 0 && !/ai-generated|score over time/i.test(all));
     ok("public view: one public request, and nothing else about the address", about().join() === ASKED(OTHER), about());
@@ -197,7 +199,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
 
   // ---- lookups without leaving the page ----------------------------------------------------
   {
-    const { ctx, page, about, errors } = await open(PAGE, { width: 390, height: 844 });
+    const { ctx, page, about, errors, state } = await open(PAGE, { width: 390, height: 844 });
     const before = await look(page);
     await page.focus("#score-lookup-address");
     await page.keyboard.insertText("  " + OTHER + " ");
@@ -214,7 +216,13 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("Back shows the address before", s.h1.includes("0x1111…1111") && s.field === OTHER && s.path === at(OTHER), s);
     await page.goBack(); await shows(page, "h1", /My Score/); s = await look(page);
     ok("Back again is the page it started from", s.path === PAGE && s.signedOut && !s.view && s.field === "" && s.title === before.title, s);
+    state.answer = () => new Promise(() => {}); // no answer yet: the first of these two is given up for the second
+    for (const w of [THIRD, OTHER]) { await page.fill("#score-lookup-address", w); await page.keyboard.press("Enter"); await shows(page, "h1", new RegExp(w.slice(2, 6))); }
+    await page.waitForTimeout(200);
+    const waiting = await text(page, "#score-public-body");
+    ok("a lookup given up for another one is not called a failure", /Reading this address/.test(waiting) && !/could not be read/.test(waiting), waiting);
     ok("lookups leave storage as it was and ask for nothing but the public score", s.stored === before.stored && about().every((c) => c === ASKED(OTHER) || c === ASKED(THIRD)), [s.stored, about()]);
+    ok("the field is large enough that an iPhone does not zoom into it", await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById("score-lookup-address")).fontSize)) >= 16);
     ok("lookups: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
@@ -262,6 +270,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok(`home, ${width}px: a plain form that needs no script`, f.method === "get" && f.action === PAGE && f.name === "wallet" && f.label === "Check any wallet address" && f.button === "Check score" && /0x addresses only: ENS names are not supported/.test(f.hint) && f.after && f.scripts === 0, f);
     ok(`home, ${width}px: 44px controls, no sideways scrolling`, Math.min(...f.heights) >= 44 && (await H.horizontalOverflow(page)) <= 0, [f.heights, await H.horizontalOverflow(page)]);
     if (width === 390) {
+      ok("home: the field is large enough that an iPhone does not zoom into it", await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".ds-check input")).fontSize)) >= 16);
       await page.focus(".ds-check input"); await page.keyboard.insertText(OTHER + " "); await page.keyboard.press("Enter"); await page.waitForURL(/dashboard\/score/);
       ok("home: Enter opens the public score", await shows(page, "#score-public-body", /694/), page.url());
     }

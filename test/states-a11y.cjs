@@ -403,7 +403,12 @@ async function overviewWallets(browser, base) {
   await page.waitForTimeout(300);
   ok("overview, another wallet: Refresh still reads the score again", scores.length === before + 1 && scores[before].toLowerCase().includes(SECOND), scores.slice(before));
 
+  await page.setViewportSize({ width: 768, height: 900 });
+  const title = await page.evaluate(() => Math.round(document.querySelector(".defi-topbar__title").getBoundingClientRect().width));
+  ok("overview at 768px: the page title keeps its room in the bar", title > 200, title);
+
   // No balances from us, and the script that would read them in the browser did not load.
+  await page.setViewportSize({ width: 1280, height: 800 });
   await ctx.route("**/defi-onchain.js*", (route) => route.abort());
   down = true;
   await page.reload();

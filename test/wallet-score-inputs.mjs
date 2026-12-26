@@ -297,7 +297,7 @@ const poor = { ...s3.pillars, portfolio_health: { real: false, value: 50, weight
 check("an empty portfolio has no activity; one whose balances or prices failed could not be read",
   (await page({ ...s3, pillars: poor })).portfolio.state === NONE &&
   (await page({ ...s3, pillars: poor, inputs_failed: [{ input: "portfolio", chain: "base", source: "tokens" }] })).portfolio.state === UNREAD &&
-  (await page({ ...s3, pillars: poor, inputs_failed: [{ input: "pricing", chain: null, source: "all_unpriced" }] })).portfolio.state === UNREAD);
+  (await page({ ...s3, pillars: poor, inputs_failed: [{ input: "pricing", chain: null, source: "all_unpriced" }] })).states === [NONE, UNREAD, NONE, READ, READ].join(" | "));
 
 const silent = await page(unanswered);
 check("no contract read answered: loans and liquidity could not be read", silent.states === [UNREAD, READ, UNREAD, READ, READ].join(" | "), silent.states);
