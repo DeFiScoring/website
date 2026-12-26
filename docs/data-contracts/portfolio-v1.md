@@ -51,6 +51,8 @@ Code: `worker/handlers/portfolio-v1.js`. Test: `test/portfolio-v1.mjs`.
 The account tables are the only count (owner decision, 2026-12-22).
 
 - A wallet joins only when it is linked or watched on the account.
+- A wallet put back on the account is monitored again in the portfolios that
+  kept it, at once.
 - After a plan change, an unlink or an unwatch, members that no longer fit stop
   being monitored. They keep their place and history, and resume when they fit.
   Callers: billing, the admin plan change, the wallet handlers.

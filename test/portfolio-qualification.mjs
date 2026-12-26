@@ -4,6 +4,7 @@
 //   wallets → membership → snapshot → sealed observations → stored look-through
 //   run → exposure and concentration → scenario → correction → history →
 //   plan change → revoked access → export and deletion
+//   and on the same stored snapshot: cash flow → loans → Pro report → saved report
 //
 // The join is worker/lib/portfolio-view-run.js. Expected amounts come from an
 // oracle in exact fractions that shares no code with the engines. Every user,
@@ -21,6 +22,11 @@ import { D1PortfolioStore } from "../worker/lib/portfolio-store-d1.js";
 import { lookThrough } from "../worker/lib/lookthrough.js";
 import { availabilityFrom, dryRun, metricCatalogue, observe, validateRule } from "../worker/lib/alert-rules-v1.js";
 import { portfolioCurrent, portfolioHistory, portfolioSeriesRecorded } from "../worker/lib/portfolio-alert-source.js";
+import { D1MembershipStore } from "../worker/lib/membership-store-d1.js";
+import { netPnl, reconcile } from "../worker/lib/flow-reconcile.js";
+import { portfolioLoans } from "../worker/lib/loan-health.js";
+import { reportInputFromPortfolio } from "../worker/lib/pro/portfolio-report.js";
+import { buildRevision, verifyRevision } from "../assets/js/pro/revision.js";
 import { recordViewRun, sealAndRecord, viewRows } from "../worker/lib/portfolio-view-run.js";
 
 const results = [];
@@ -158,6 +164,79 @@ const totals = (r) => r.body.meta.coverage;
   check("a revoked session reads nothing", (await w.call("GET", LT)).status === 401);
   await eraseAccountRiskData(w.db, "usr_a");
   check("account deletion removes snapshots, runs and legs", ["portfolio_views", "portfolio_view_jobs", "portfolio_lookthrough_runs", "portfolio_exposures"].every((t) => w.n(t) === 0));
+}
+
+/* ---------- one snapshot, from wallets to cash flow, loans and the report ---------- */
+{
+  const w = world({ watched: [] }), env = { ...ON, REPORT_RECORDS_ENABLED: "true", REPORT_RETENTION_DAYS: "30" };
+  const pf = await w.create(); let v = await w.join(pf, "a1", "linked", 0); v = await w.join(pf, "a2", "linked", v);
+  const members = new D1MembershipStore(w.db);
+  // One day: a snapshot, its run, and everything the report needs, all read back from what is stored.
+  const day = async (held, stb, o = {}) => {
+    const job = o.job ?? await w.snap(pf), at = Date.parse(job.cutoff), wallets = Object.entries(held);
+    const s = await w.seal(job.job_id, [...wallets.map(([h, q]) => wallet(acct(h), at - 1000, [{ asset_id: STB, quantity: q }])), market(STB, at - 500, stb), token(STB, at)], { correction: !!o.correction });
+    const view = JSON.parse(w.all("SELECT view_json FROM portfolio_views WHERE view_hash = ?", s.view_hash)[0].view_json);
+    return { job, at, s, view, snapshot: JSON.parse(w.all("SELECT snapshot_json FROM portfolio_view_jobs WHERE job_id = ?", job.job_id)[0].snapshot_json) };
+  };
+  w.file(pf, "pos_s", STB, "0", { holder: W("a1") }); clock += MIN;
+  const d1 = await day({ a1: "1000", a2: "300" }, "0.998");
+  clock += DAY;
+  const d2 = await day({ a1: "1150", a2: "340.5" }, "1.001");
+
+  // Cash flow between the two cutoffs, on the snapshot's own wallets.
+  const OUT = W("ee"), POOL = W("dd"), ev = (n, from, to, asset_id, amount, x = {}) => ({ chain: "eip155:1", tx_hash: "0x" + n.repeat(64), event_index: 0, kind: "transfer", from, to, asset_id, amount, ...x });
+  const moves = [ev("1", OUT, W("a1"), STB, "250", { purpose: "deposit" }), ev("2", W("a1"), W("a2"), STB, "100"), ev("3", W("a2"), OUT, STB, "40", { purpose: "withdrawal" }),
+    ev("4", OUT, W("a1"), GOV, "9"), ev("5", W("a2"), POOL, STB, "19.5", { kind: "swap_leg", route_id: "r1" }), ev("5", POOL, W("a2"), GOV, "6", { kind: "swap_leg", route_id: "r1", event_index: 1 }),
+    ev("1", OUT, W("a1"), STB, "250", { purpose: "deposit" })];
+  const walletsOf = (x) => x.snapshot.members.map((m) => m.account_id.split(":")[2]);
+  const flow = reconcile({ members: walletsOf(d2), movements: moves, include_account_attribution: true });
+  check("money between the portfolio's own wallets is internal; a delivery repeated counts once; a transfer with no stated purpose stays unresolved",
+    eq(flow.contributions.map((x) => x.amount), ["250"]) && eq(flow.withdrawals.map((x) => x.amount), ["40"]) && eq(flow.internal.map((x) => x.amount), ["100"]) && flow.duplicates.length === 1 && flow.unresolved.length === 1 && flow.economic.length === 1, flow);
+  const strangers = reconcile({ members: [W("a1")], movements: moves });
+  check("with a wallet outside the membership the same transfer is no longer internal", strangers.internal.length === 0 && strangers.unresolved.some((x) => x.amount === "100"), strangers);
+  const start = await w.call("GET", `/portfolios/${pf}/lookthrough?run=${d1.s.lookthrough_id}`), close = await w.call("GET", `/portfolios/${pf}/lookthrough?run=${d2.s.lookthrough_id}`);
+  const pnl = netPnl({ start: totals(start).valued, close: totals(close).valued, contributions: ["250"], withdrawals: ["40"] });
+  // 1490.5 × 1.001 − 1300 × 0.998 − 250 + 40 = −15.4095
+  check("the change between two stored runs is adjusted for money in and out", pnl.ok && same(sum([Q(totals(close).valued), mul([-1n, 1n], Q(totals(start).valued)), Q("-250"), Q("40")]), Q("-15.4095")) && pnl.pnl === "-15.41", [pnl, totals(start).valued, totals(close).valued]);
+
+  // Loans, per account; the report joins them to the holdings of the same snapshot.
+  const loan = (h, collateral, debt) => [{ claim_id: h + "-c", side: "collateral", asset_id: GOV, value_usd: collateral, threshold: "0.8" }, { claim_id: h + "-d", side: "debt", asset_id: STB, value_usd: debt }]
+    .map((p) => ({ ...p, account_id: acct(h), protocol: "lend-x", scope: "account", observed_at: d2.at - 1000 }));
+  const positions = [...loan("a1", "5000", "1000"), ...loan("a2", "1249.9999", "1000")], health = portfolioLoans(positions);
+  check("the wallet whose loan can be liquidated is named, and no pooled health factor hides it", health.breached.length === 1 && health.scopes[0].state === "breached" && health.scopes[0].account_id === acct("a2") && health.cross_scope_health_factor === "suppressed", health);
+  const holdings = (d) => viewRows(d.view).rows.map((r) => ({ claim_id: r.position_id, account_id: `eip155:1:${r.holder_ref}`, asset: r.asset_id, quantity: r.quantity, value: r.value, observed_at: d.at - 1000, basis: { view_hash: d.view.view_hash } }));
+  const input = async (d, o = {}) => reportInputFromPortfolio({ book: (await members.loadBook("usr_a", pf)).book, snapshot: d.snapshot, view: d.view, holdings: holdings(d),
+    loans: { basis: { view_hash: d.view.view_hash }, positions }, flows: { basis: { view_hash: d.view.view_hash }, result: flow }, ...o });
+  const made = await input(d2), rev = made.ok ? buildRevision(made.input) : made;
+  const held = rev.revision?.positions.filter((p) => p.kind === "holding") ?? [];
+  check("the Pro report is built from the stored snapshot, and its holdings add up to the stored run", rev.ok && verifyRevision(rev.revision).ok && rev.revision.sources.view_hash === d2.s.view_hash && rev.revision.sources.membership_version === v
+    && same(sum(held.map((p) => Q(p.value))), Q(totals(close).valued)), [made.error, rev.error, held.map((p) => p.value)]);
+  const lending = rev.revision?.lending.baseline ?? [];
+  const breach = lending.filter((x) => x.breach), a2ref = held.find((p) => p.quantity === "340.5")?.account_id;
+  check("the report agrees with the loan figures on which account is in breach", lending.length === 2 && breach.length === 1 && breach[0].account_id === a2ref, lending);
+  check("the report's cash flow is the reconciled one, with the unexplained transfer shown", rev.revision?.flows.manifest_hash === flow.manifest_hash && rev.revision.flows.unresolved.length === 1 && !/0x[0-9a-f]{40}/.test(JSON.stringify(rev.revision)), rev.revision?.flows);
+  check("figures of another snapshot cannot be mixed in", (await input(d2, { holdings: holdings(d1) })).error === "basis_mismatch" && (await input(d2, { flows: { basis: { view_hash: d1.view.view_hash }, result: flow } })).error === "basis_mismatch");
+
+  // The saved report on the stored run.
+  let key = 0;
+  const report = (o = {}, x = {}) => w.call("POST", "/reports", { type: "lookthrough", subject: { type: "portfolio", id: pf }, request_key: `flow-report-${++key}`, ...o }, { env, ...x });
+  const verify = (r) => w.call("POST", `/reports/${r.body.id}/verify`, {}, { env });
+  const saved = await report(), first = await report({ as_of: d2.job.cutoff.slice(0, 10) });
+  check("a saved report names the run and snapshot the portfolio page shows, for today and for the earlier date", saved.status === 201 && saved.body.inputs.run_id === d2.s.run_id && saved.body.inputs.price_snapshot_id === d2.s.view_hash
+    && first.body.inputs.run_id === d1.s.run_id && (await verify(saved)).body.matches && (await verify(first)).body.matches, [saved.body, first.body]);
+  clock += MIN;
+  const fixed = await day({ a1: "1150", a2: "340.5" }, "1.002", { job: d2.job, correction: true }), after = await report();
+  check("after a corrected price a new report uses the corrected run, and the earlier one still rebuilds as it was issued", after.body.inputs.run_id === fixed.s.run_id && after.body.content_hash !== saved.body.content_hash && (await verify(saved)).body.matches && (await verify(after)).body.matches, [after.body, fixed.s]);
+  clock += MIN;
+  await w.call("POST", `/portfolios/${pf}/members`, { op: "remove", chain: 1, address: W("a2") }, { v });
+  check("once a wallet leaves, a Pro report on the old snapshot is refused until there is a new one", (await input(fixed)).error === "membership_changed");
+  clock += MIN;
+  const d3 = await day({ a1: "1150" }, "1.002");
+  check("on the new snapshot, holdings, loans and cash flow of the wallet that left are refused", (await input(d3, { holdings: holdings(d3) })).error === "not_in_membership"
+    && (await input(d3, { loans: undefined })).error === "flow_account_outside_scope" && (await input(d3, { loans: undefined, flows: undefined })).ok);
+  check("another account can neither make nor check a report on it", (await report({}, { sid: "ses_b" })).status === 404 && (await w.call("POST", `/reports/${saved.body.id}/verify`, {}, { env, sid: "ses_b" })).status === 404);
+  w.run("DELETE FROM sessions WHERE id = 'ses_a'");
+  check("after sign-out nothing is made or checked", (await report()).status === 401 && (await verify(saved)).status === 401);
 }
 
 /* ---------- incomplete evidence ---------- */

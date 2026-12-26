@@ -6,6 +6,7 @@ Status: **built, off by default.** `handleV1` serves these routes only when
 | Route | Access | Answer |
 |---|---|---|
 | `GET /api/v1/portfolios/{id}/lookthrough?as_of=&depth=` | signed in, owner | v1 envelope, [lookthrough.md](lookthrough.md) |
+| `GET /api/v1/portfolios/{id}/lookthrough/runs?limit=&after=` | signed in, owner | v1 envelope, `data.runs[]` |
 | `GET /api/v1/portfolios/{id}/concentration?by=&as_of=&depth=` | signed in, owner | v1 envelope |
 | `GET /api/v1/scenarios/templates` | public | `{ templates[], not_runnable[], disclaimer }` |
 | `POST /api/v1/scenarios/run` | signed in, Pro or higher | `{ ok, run, input_run, already_stored }`, 201 when new, 200 when already stored |
@@ -25,6 +26,13 @@ accept prices, depth or reserve evidence from the request.
   takes no `as_of` or `depth`. A run that is not stored is 404 with
   `error.field: "run"`; no other run stands in for it. The id covers the figures
   and not the date, so when two runs share it the first one stored is read.
+- `/lookthrough/runs` lists the stored runs, newest date first, so a caller can
+  find the id for `?run=`. Each row has `run_id`, `lookthrough_id`, `as_of`,
+  `currency`, `depth`, `stored_at` and `opened_by_id`, and no figure. When two
+  runs share a look-through id, only the one that `?run=` opens has
+  `opened_by_id: true`. `limit` is 1 to 100, 50 if left out. `links.next` is the
+  next page, or null. A portfolio with no stored run is `empty`.
+  The portfolio page reads this list only when the reader opens it.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
 - A portfolio with a wallet that nobody has read yet is `unavailable`, not `empty`.
