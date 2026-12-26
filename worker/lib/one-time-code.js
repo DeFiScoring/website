@@ -1,10 +1,10 @@
-/* DeFiScoring – One-time codes.
+/* DeFiScoring – One-time codes sent to a mailbox, a chat or an endpoint.
  *
- * Used by email sign-in (handlers/auth-email.js). A code is 8 digits. What the
- * database holds of it is a digest keyed with SESSION_HMAC_KEY, and the rows
- * that limit how many are sent (auth_email_throttles) are named by such digests
- * too, so a copy of the database gives away neither an open code nor who it
- * went to.
+ * Shared by email sign-in (handlers/auth-email.js) and by the confirmation of
+ * alert channels (lib/channel-code.js). A code is 8 digits. What the database
+ * holds of it is a digest keyed with SESSION_HMAC_KEY, and the rows that limit
+ * how many are sent (auth_email_throttles) are named by such digests too, so a
+ * copy of the database gives away neither an open code nor who it went to.
  */
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -43,4 +43,23 @@ export async function takeSlot(env, key, limit, now) {
      WHERE expires_at <= ? OR count < ? RETURNING count`
   );
   return Boolean(await statement.bind(key, now + WINDOW_MS, now, now, now, limit).first());
+}
+
+/**
+ * Uncounts what takeSlot counted at `now`, for a code that was not sent. A
+ * window opened since then ends later than that call could have set it, and is
+ * left alone.
+ */
+export async function giveSlotsBack(env, keys, now) {
+  if (!keys.length) return;
+  await env.HEALTH_DB.prepare(
+    `UPDATE auth_email_throttles SET count = count - 1
+     WHERE bucket IN (${keys.map(() => "?").join(",")}) AND count > 0 AND expires_at <= ?`
+  ).bind(...keys, now + WINDOW_MS).run();
+}
+
+/** Seconds until a full bucket counts from the start again. */
+export async function secondsLeft(env, key, now) {
+  const row = await env.HEALTH_DB.prepare("SELECT expires_at FROM auth_email_throttles WHERE bucket = ?").bind(key).first();
+  return Math.max(1, Math.ceil(((row ? row.expires_at : now + WINDOW_MS) - now) / 1000));
 }

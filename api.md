@@ -725,10 +725,32 @@ Alert rules on a watched wallet (health factor, liquidation risk, score
 change, price, token approvals, protocol events) can deliver to an HTTPS
 webhook as well as to email or Telegram. Webhook channels are available on the
 **Plus** and **Enterprise** plans; alert rules themselves start at Pro. Add the
-channel under alert settings on the dashboard. As with every alert channel,
-deliveries start once the channel is verified.
+channel on the [Alerts page](/dashboard/alerts/) of the dashboard. As with every
+alert channel, alerts are sent once the channel is confirmed.
 
-When a rule fires we send one `POST` with a JSON body to your URL:
+**Confirming the endpoint.** When you add the channel, and each time you choose
+**Send a new code**, we send one test event to your URL:
+
+```json
+// channel.confirmation
+{
+  "event": "channel.confirmation",
+  "sent_at": 1796745000000,
+  "code": "48210573",
+  "expires_at": 1796746800000,
+  "message": "This endpoint was added to an account on DeFi Scoring (defiscoring.com) to receive its alerts. To confirm it, enter the code on the Alerts page within 30 minutes. If you did not ask for this, ignore this message. No alerts are sent here unless the code is entered.",
+  "alerts_url": "https://defiscoring.com/dashboard/alerts/"
+}
+```
+
+Enter the `code` on the Alerts page. It is valid for 30 minutes and five
+attempts, and a new code replaces the one before. The event has the same headers
+and the same signature as an alert, so an endpoint that refuses unsigned
+requests needs the signing secret first. If it answers with an error, or not
+within 10 seconds, the code is withdrawn: correct the endpoint and send a new
+one. We send at most 3 codes to one URL, and 10 for one account, in 10 minutes.
+
+**Alerts.** When a rule fires we send one `POST` with a JSON body to your URL:
 
 ```json
 // alert.fired
@@ -748,12 +770,13 @@ When a rule fires we send one `POST` with a JSON body to your URL:
 
 `fired_at` is Unix milliseconds. `snapshot` depends on the rule's `kind`.
 
-Headers sent with every delivery:
+`sent_at` and `expires_at` above are Unix milliseconds too. Headers sent with
+every delivery:
 
 | Header | Value |
 |---|---|
 | `Content-Type` | `application/json` |
-| `X-DeFiScoring-Event` | `alert.fired` |
+| `X-DeFiScoring-Event` | `alert.fired`, or `channel.confirmation` for the test event |
 | `X-DeFiScoring-Delivery` | A delivery id, unique per delivery. |
 | `X-DeFiScoring-Signature` | `t=<unix_ms>,v1=<hex>` |
 
