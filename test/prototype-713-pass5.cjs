@@ -141,6 +141,10 @@ function serve() {
   await p.selectOption('#cut', 'nov'); t = await txt(); ok('P13: SA19 is ranked at the November cutoff (history unchanged)', /#\d+ · Synthetic asset 19/.test(t), '');
   await p.goto(U('P13')); await p.getByRole('button', { name: 'Public view' }).click(); await p.selectOption('#cls', 'Stablecoin'); await p.getByRole('button', { name: 'Save these filters' }).click(); t = await txt();
   ok('P13: saved filters and the public link carry the filters and cutoff only', /Saved on this device: Stablecoin/.test(t) && /\/research\/discover\?cutoff=[^&\s]+&class=Stablecoin&chain=all&coverage=all/.test(t) && /No saved lists, account or book data/.test(t), '');
+  await p.goto(U('P13')); const boxes = p.locator('input[type=checkbox]');
+  for (let i = 0; await p.locator('input[type=checkbox]:checked').count() < 4; i++) if (!(await boxes.nth(i).isChecked())) await boxes.nth(i).click();
+  const fifth = p.locator('input[type=checkbox]').nth(9); await fifth.click(); t = await txt();
+  ok('P13: a fifth pick is refused, says why and leaves its box clear', !(await fifth.isChecked()) && /Four assets are picked, which is the most\. Clear one to add SA\d+\./.test(t), '');
   await p.goto(U('P13', '?scenario=flag')); t = await txt(); ok('P13: with the flag off no rank or asset is shown', /Discovery is off/.test(t) && !/Synthetic asset/.test(t), '');
   await p.setViewportSize({ width: 1480, height: 1000 }); await p.goto(U('P13_1440')); await p.getByRole('button', { name: 'Market cap' }).press('Enter');
   ok('P13: the desktop index sorts from the keyboard and says so', await p.locator('th[aria-sort="descending"]').innerText() === 'Market cap', '');
