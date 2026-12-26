@@ -147,6 +147,7 @@ export async function rehearse() {
   const corrected = { ...rev, revision: "pr-north-3", cutoff: new Date(T0 + H).toISOString() };
   north.revisions.push(corrected);
   env.clock = T0 + 2 * H;
+  env.ratingStore.publication.checked_at = env.clock;   // the source is confirmed again
   const after = {
     host_claude: await clients.host_claude.call("get_portfolio_snapshot", { book: "book_north" }),
     host_chatgpt: await clients.host_chatgpt.call("get_portfolio_snapshot", { book: "book_north" }),

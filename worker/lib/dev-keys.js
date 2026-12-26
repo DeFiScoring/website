@@ -153,7 +153,7 @@ export function authenticate(store, raw, { now, pepper, isActiveMember }) {
   if (k.revoked_at != null && now >= k.revoked_at) return fail('revoked');
   if (now >= k.expires_at) return fail('expired');
   // Permission loss: a key dies with its creator's membership in the tenant.
-  if (!isActiveMember(k.tenant, k.created_by)) return fail('permission_lost');
+  if (isActiveMember(k.tenant, k.created_by) !== true) return fail('permission_lost');
   return { ok: true, auth: { tenant: k.tenant, key_id: k.key_id, quota_id: k.quota_id, env: k.env, scopes: [...k.scopes], books: [...k.books] } };
 }
 
@@ -163,6 +163,8 @@ export function authenticate(store, raw, { now, pepper, isActiveMember }) {
  * is refused and no usage is recorded or estimated.
  */
 export function quotaFor(counter, { limitPerDay }) {
+  // A missing limit would compare as "never reached".
+  if (!Number.isSafeInteger(limitPerDay) || limitPerDay < 0) throw new TypeError('quotaFor needs a whole daily limit');
   return {
     consume({ key_id, quota_id = key_id, now }) {
       const day = new Date(now).toISOString().slice(0, 10);

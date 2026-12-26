@@ -24,7 +24,7 @@ const rest = async (store, path, { body, auth = AUTH_A } = {}) => {
 const tenant = { id: AUTH_A.tenant, strict: false };
 function host(store, extra = {}) {
   const gs = G.emptyGrantStore();
-  const deps = { resource: "https://mcp.invalid/mcp", authorizationServers: [], store, grants: gs, tenants: new Map([[tenant.id, tenant]]), quota: quotaCounter(), now: () => now, ...extra };
+  const deps = { resource: "https://mcp.invalid/mcp", authorizationServers: [], store, grants: gs, tenants: new Map([[tenant.id, tenant]]), quota: quotaCounter(), now: () => now, mayRead: () => true, ...extra };
   const server = createMcpServer(deps);
   const p = G.proposeGrant(gs, { tenant, user: "usr_a", host: { id: "host_x", name: "Host X" }, books: ["book_north"], ownedBooks: ["book_north"],
     scopes: ["rating:read", "evidence:read", "stress:run"], expires_at: now + DAY, now, random });
@@ -225,6 +225,121 @@ console.log("portfolio book: a withdrawn source stops every channel");
   env.pstore.sharedSources.delete("src_price_fixture");
   const m = await snapshot(), f = offlineExportFixture({ scenario: "source_restricted" }).download();
   check("MCP withholds the aggregate and the offline export makes no file", m.status === "evidence_unavailable" && m.subtotal_usd === undefined && f.ok === false && f.code === "source_restricted" && !f.file, [m, f]);
+}
+
+const MIN = 60_000;
+console.log("a withheld input cannot be read from another field");
+{
+  const { S, store } = buildStore();
+  const position = () => V.getRating(ctx(), store, { kind: "position", subject: S.position }).body;
+  check("control: the totals are served", position().assessed_denominator !== null, position());
+  store.rights = () => ["source"];
+  check("control: a withheld source alone leaves the totals", position().assessed_denominator !== null, position());
+  store.rights = () => ["inputs.collateral_usd"];
+  check("the totals made from a withheld input go with it", position().assessed_denominator === null, position().assessed_denominator);
+  store.rights = () => ["inputs.liquidity"];
+  const c = V.getRating(ctx(), store, { kind: "asset", subject: S.asset }).body.components.find((x) => x.name === "liquidity");
+  check("an input that is also a component is withheld as both", c.value === null && c.reason === "licence", c);
+}
+
+console.log("an outage, a lost final block and the recipient count when a batch is read");
+{
+  const { S, store } = buildStore();
+  const bs = B.emptyBatchStore();
+  const job = B.createBatch(bs, { tenant: AUTH_A.tenant, key_id: "k", idempotency_key: "o-1", rows: [{ kind: "position", subject: S.position }], now }).job;
+  B.runBatch(bs, job.job_id, { ctx: ctx({ recipient: "partner_x" }), store });
+  const read = (o = {}) => B.readResults(bs, job.job_id, { auth: AUTH_A, store, now, ...o });
+  check("control: the row is served", read().rows?.[0].outcome === "good" || read().rows?.[0].outcome === "partial", read());
+  const later = read({ now: now + 3 * H });
+  check("after 3 hours without a source check, stale and no rows", later.code === "stale" && later.retry_after_s === 60 && later.rows === undefined, later);
+  const seen = [];
+  store.rights = (q) => { seen.push(q.recipient); return q.recipient === "partner_x" ? ["rating.value"] : []; };
+  check("the policy is asked about the recipient the job ran for", read().rows[0].result.rating.value === null && seen.every((r) => r === "partner_x"), seen);
+  delete store.rights;
+  const ev = store.evidence.get(read().rows[0].evidence.id);
+  ev.final = false;
+  check("evidence that is no longer final gives no result", read().rows[0].code === "not_final" && read().rows[0].result === undefined, read().rows[0]);
+  Object.assign(ev, { final: true, book: "book_south" });
+  check("evidence that moved to another book gives no result", read().rows[0].outcome === "denied" && read().rows[0].result === undefined, read().rows[0]);
+  const two = B.createBatch(bs, { tenant: AUTH_A.tenant, key_id: "k", idempotency_key: "o-2", rows: [{ kind: "asset", subject: S.asset }, { kind: "asset", subject: S.asset }], now }).job;
+  B.runBatch(bs, two.job_id, { ctx: ctx({ recipient: "partner_x" }), store, maxRows: 1 });
+  check("one job cannot be finished for another recipient", B.runBatch(bs, two.job_id, { ctx: ctx({ recipient: "partner_y" }), store }).code === "recipient_mismatch", null);
+}
+
+console.log("the embed counts from the last source check, not from the read");
+{
+  const { S, store } = buildStore({ checkedAt: now - 14 * MIN });
+  const state = (body, t) => C.cardState(body, { now: t, max_age_ms: 30 * DAY, rights: { display: true } });
+  const body = V.getRating(ctx(), store, { kind: "asset", subject: S.asset }).body;
+  check("the API says when the source was last checked", body.timing.checked_at === new Date(now - 14 * MIN).toISOString(), body.timing);
+  check("control: live while the check is under 15 minutes old", state(body, now).state === "live", state(body, now));
+  check("withheld 2 minutes later, when the API answers stale", state(body, now + 2 * MIN).reason === "source_stalled" && V.getRating(ctx({ now: now + 2 * MIN }), store, { kind: "asset", subject: S.asset }).code === "stale", state(body, now + 2 * MIN));
+  const { checked_at: _gone, ...timing } = body.timing;
+  check("a body without a check time is not shown", state({ ...body, timing }, now).reason === "source_stalled", null);
+  Object.assign(store.ratings.get(S.asset).at(-1), { superseded_at: now - MIN, superseded_by: null });
+  const old = V.getRating(ctx(), store, { kind: "asset", subject: S.asset, as_of: new Date(now - 2 * MIN).toISOString() }).body;
+  check("a rating withdrawn without a successor is not shown", state(old, now).reason === "withdrawn", state(old, now));
+}
+
+console.log("MCP access ends with the person's access, and an outage is never called current");
+{
+  const env = mcpEnv();
+  const g = env.grant({ host: { id: "host_x", name: "Host X" } });
+  const mcp = async (name, args) => {
+    const r = await env.server.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { authorization: `Bearer ${g.token_for_oauth_layer}` },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }));
+    return { status: r.status, body: await r.json() };
+  };
+  const snapshot = async () => (await mcp("get_portfolio_snapshot", { book: "book_north" })).body.result?.structuredContent;
+  env.clock += H;
+  const out = await snapshot();
+  check("an hour without a source check gives stale_evidence, no figure and no 'current'", out.status === "stale_evidence" && !JSON.stringify(out).includes("18000") && out.correction === undefined, out);
+  const list = (await mcp("list_portfolios", {})).body.result.structuredContent;
+  check("…and the list says stale too", list.items.every((i) => i.status === "stale_evidence"), list.items);
+  env.ratingStore.publication.checked_at = env.clock;
+  check("control: the figure is back once the source is confirmed", (await snapshot()).subtotal_usd === "18000.00", null);
+  env.pstore.accountKinds.get("ten_fixture_a").delete("usr_a");
+  const lost = await mcp("get_portfolio_snapshot", { book: "book_north" });
+  check("someone removed from the account loses the connection", lost.status === 401 && lost.body.error === "permission_lost", lost);
+}
+{
+  const { S, store } = buildStore();
+  let answer = () => true;
+  const h = host(store, { mayRead: (q) => answer(q) });
+  const wallet = () => h.call("get_rating", { kind: "wallet", subject: S.wallet });
+  check("control: the book rating is served", (await wallet())?.rating?.value != null, await wallet());
+  answer = ({ book }) => book !== "book_north";
+  check("a rating tool stops when the person leaves the book", (await wallet()).error !== undefined, await wallet());
+  check("…while a public rating still works", (await h.call("get_rating", { kind: "asset", subject: S.asset })).rating.value !== null, null);
+  for (const [name, f] of [["a failing check", () => { throw new Error("down"); }], ["a rejected check", async () => { throw new Error("down"); }], ["an answer that is not true", () => ({})], ["a promise of false", async () => false]]) {
+    answer = f;
+    check(`${name} refuses the whole connection`, (await h.post({ jsonrpc: "2.0", id: 1, method: "tools/list" })).status === 401, null);
+  }
+  let refused = false;
+  try { createMcpServer({ ...h.deps, mayRead: undefined }); } catch { refused = true; }
+  check("a server without a membership check does not start", refused, null);
+}
+
+console.log("missing answers refuse");
+{
+  const { S, EX104, store } = buildStore();
+  const ks = K.emptyKeyStore();
+  let n = 0;
+  const rnd = (b) => (++n).toString(16).padStart(b * 2, "0").slice(-b * 2);
+  const d = K.draftKey(ks, { tenant: "ten_fixture_a", env: "sandbox", scopes: ["ratings:read"], books: [], tenantBooks: [], expires_at: now + DAY, label: "k", created_by: "usr_a" }, { now, random: rnd });
+  const key = K.confirmKey(ks, d.draft_id, { now, random: rnd, pepper: "p", actor: "usr_a" });
+  const auth = (isActiveMember) => K.authenticate(ks, key.raw, { now, pepper: "p", isActiveMember });
+  check("control: an active member's key works", auth(() => true).ok === true, auth(() => true));
+  check("an unawaited membership answer is not a yes", auth(async () => false).code === "permission_lost" && auth(() => 1).code === "permission_lost", null);
+  let threw = 0;
+  for (const limitPerDay of [undefined, NaN, "10", -1]) { try { K.quotaFor(quotaCounter(), { limitPerDay }); } catch { threw++; } }
+  check("a quota without a whole limit is refused", threw === 4, threw);
+  store.publication.checked_at = now + DAY;
+  check("a source check dated in the future does not count", V.getRating(ctx(), store, { kind: "asset", subject: S.asset }).code === "stale", null);
+  store.publication.checked_at = now;
+  const prod = ctx({ auth: { ...AUTH_A, env: "production" } });
+  check("the wrong environment learns nothing about which evidence exists",
+    JSON.stringify(V.getEvidence(prod, store, { id: EX104 })) === JSON.stringify(V.getEvidence(prod, store, { id: "ev_ffffffffffffffff" })), null);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

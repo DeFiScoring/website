@@ -15,7 +15,7 @@
 
 import { hashOf } from './pi-hash.js';
 import { scopeKey, uniqueClaims } from './loan-health.js';
-import { MAX_AUTHORITY_AGE_MS } from './ratings-v2.js';
+import { checkCounts } from './ratings-v2.js';
 
 export const PACKET_SCHEMA = 'ds-offline-packet/2';
 export const NOT_RECALLABLE = 'Copies already exported cannot be recalled or updated by DeFi Scoring.';
@@ -44,7 +44,7 @@ export function buildPacket({ book, rev, positions, valuation, returnPeriods, la
     revision: rev.revision, cutoff: rev.cutoff, method: { id: rev.method.id, version: rev.method.version },
     // Without a recent check of the latest revision (a source outage during the export), the file must not call itself current.
     correction_at_export: rev.revision !== latest_revision ? { status: 'superseded_at_export', superseded_by: latest_revision }
-      : { status: Number.isFinite(latest_checked_at) && now - latest_checked_at <= MAX_AUTHORITY_AGE_MS ? 'current_at_export' : 'unconfirmed_at_export' },
+      : { status: checkCounts(latest_checked_at, now) ? 'current_at_export' : 'unconfirmed_at_export' },
     units: { money: 'USD, decimal string, 2 dp', health_factor: 'ratio, 4 dp, half-up', threshold: 'ratio',
       linked_return_pct: 'percent, 4 dp, half-up' },
     scope_aliases: [...new Set(positions.map((p) => p.account_id))],

@@ -90,6 +90,6 @@ export default {
       } });
     }
     return createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], store, grants: st.grants,
-      tenants: TENANTS, quota: quotaCounter(), now: () => now }).fetch(request);
+      tenants: TENANTS, quota: quotaCounter(), now: () => now, mayRead: () => true }).fetch(request);
   },
 };

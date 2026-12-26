@@ -109,10 +109,12 @@ export function chargeQuota(ctx, op) {
   return { ok: true, remaining: r.remaining };
 }
 
-function authorityFresh(ctx, store) {
-  const p = store.publication;
-  const max = ctx.max_authority_age_ms ?? MAX_AUTHORITY_AGE_MS;
-  if (!p || !Number.isFinite(p.checked_at) || ctx.now - p.checked_at > max) {
+/** Whether a check at `checked_at` still counts at `now`. A time in the future proves nothing; a minute allows for clock skew. */
+export const checkCounts = (checked_at, now, max = MAX_AUTHORITY_AGE_MS) =>
+  Number.isFinite(checked_at) && now - checked_at <= max && checked_at - now <= 60_000;
+
+export function authorityFresh(ctx, store) {
+  if (!checkCounts(store.publication?.checked_at, ctx.now, ctx.max_authority_age_ms)) {
     return fail('stale', { retry_after_s: 60 });
   }
   return { ok: true };
@@ -192,7 +194,9 @@ export function redactRating(body, withheld) {
     ...open,
     ...(withheld.has('rating.value') && open.rating.value !== null
       ? { status: 'withheld', rating: { ...open.rating, value: null, value_reason: 'licence' } } : {}),
-    components: open.components.map((c) => (withheld.has('components.' + c.name) ? { name: c.name, value: null, reason: 'licence' } : c)),
+    components: open.components.map((c) => (inputWithheld(withheld, c.name) ? { name: c.name, value: null, reason: 'licence' } : c)),
+    // The totals are made from the inputs: with one withheld they would give it away.
+    ...([...withheld].some((f) => f !== 'source') ? { assessed_denominator: null } : {}),
     ...(withheld.has('source') ? { source: null, source_reason: 'licence' } : {}),
     evidence: open.evidence ? { ...open.evidence, digest: evidenceDigest(open.evidence.digest, withheld) } : null,
   };
@@ -246,6 +250,7 @@ function projectRating(subjectId, kind, rev, evidence, ctx, withheld) {
       as_of: iso(ctx.as_of ?? ctx.now),
       observed_at: iso(rev.observed_at),
       published_at: iso(rev.published_at),
+      checked_at: iso(ctx.checked_at),
       block: rev.block ?? null,
       deployment: rev.deployment ?? null,
     },
@@ -280,7 +285,7 @@ export function getRating(ctx, store, { kind, subject, as_of }) {
   }
   const rights = withheldFields(ctx, store, { subject, kind, revision: rev.revision });
   if (!rights.ok) return rights;
-  const body = projectRating(subject, kind, rev, evidence, { ...ctx, as_of: asOf.at }, rights.withheld);
+  const body = projectRating(subject, kind, rev, evidence, { ...ctx, as_of: asOf.at, checked_at: store.publication.checked_at }, rights.withheld);
   return { ok: true, http: 200, body, quota_remaining: g.quota_remaining };
 }
 
@@ -288,6 +293,7 @@ export function getRating(ctx, store, { kind, subject, as_of }) {
 export function getEvidence(ctx, store, { id }) {
   if (!ctx.auth || !ctx.auth.tenant) return fail('unauthenticated');
   if (!EVIDENCE_RE.test(id || '')) return fail('invalid_subject');
+  if (!environmentOk(ctx, store)) return fail('wrong_environment');   // before the lookup, or the code would tell which ids exist
   const ev = store.evidence.get(id);
   if (!ev) return fail('not_found');
   const g = gate(ctx, store, { scope: 'evidence:read', subjectId: ev.subject, kind: null, op: 'evidence' });

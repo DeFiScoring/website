@@ -6,12 +6,13 @@
 // withdrawn, corrected or superseded. Otherwise the card says why it is
 // withheld and contains no number at all, including in attributes or the
 // screen-reader text. The old value is never shown as current.
-// A loaded card also expires on the API's own clock: when a reading was not
-// confirmed within MAX_AUTHORITY_AGE_MS, the API would answer `stale`, so the
-// card must not go on showing it.
+// A loaded card also expires on the API's own clock, counted from the last
+// check of the source and not from the read: when that is older than
+// MAX_AUTHORITY_AGE_MS the API would answer `stale`, so the card must not go
+// on showing the value.
 // ----------------------------------------------------------------------------
 
-import { MAX_AUTHORITY_AGE_MS } from './ratings-v2.js';
+import { checkCounts } from './ratings-v2.js';
 
 export const DEFAULT_MAX_AGE_MS = 24 * 3600_000;
 export const WITHHELD_REASONS = Object.freeze({
@@ -38,11 +39,11 @@ export function cardState(body, { now, max_age_ms = DEFAULT_MAX_AGE_MS, events =
   if (events?.pending) return { state: 'withheld', reason: 'pending_update' };
   if (events?.status != null && events.status !== 'approved') return { state: 'withheld', reason: 'unavailable' };
   if (body.revision.superseded_by) return { state: 'withheld', reason: 'superseded' };
+  if (body.revision.superseded_at) return { state: 'withheld', reason: 'withdrawn' };   // ended with no successor
   if (body.status !== 'approved' || body.rating.value === null) return { state: 'withheld', reason: 'unavailable' };
   const published = Date.parse(body.timing.published_at);
   if (!Number.isFinite(published) || now - published > max_age_ms) return { state: 'withheld', reason: 'expired' };
-  const read = Date.parse(body.timing.as_of);
-  if (!Number.isFinite(read) || now - read > MAX_AUTHORITY_AGE_MS) return { state: 'withheld', reason: 'source_stalled' };
+  if (![body.timing.as_of, body.timing.checked_at].every((t) => checkCounts(Date.parse(t), now))) return { state: 'withheld', reason: 'source_stalled' };
   return { state: 'live', reason: null };
 }
 
