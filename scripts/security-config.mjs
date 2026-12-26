@@ -35,7 +35,7 @@ const CHECKS = {
   AUTHZ_MODE: (v) => (AUTHZ_MODES.includes(v) ? null : `must be exactly one of ${AUTHZ_MODES.join(", ")}; any other value refuses every admin action`),
   STEP_UP_ENFORCE: (v) => {
     const bad = list(v).filter((c) => c !== "all" && !STEP_UP_CLASSES.includes(c));
-    return !list(v).length ? "names no class" : bad.length ? `no such class: ${bad.join(", ")}; every class is enforced until it is corrected (classes: ${STEP_UP_CLASSES.join(", ")}, or all)` : null;
+    return !list(v).length ? "names no class; every class is enforced until it is corrected" : bad.length ? `no such class: ${bad.join(", ")}; every class is enforced until it is corrected (classes: ${STEP_UP_CLASSES.join(", ")}, or all)` : null;
   },
   PASSKEY_RP_ID: (v, vars) => {
     if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(v)) return "must be a bare lower-case host: no scheme, port, path or wildcard";
@@ -53,7 +53,7 @@ const CHECKS = {
 export function checkSecurityConfig(vars = {}) {
   const settings = Object.entries(SETTINGS).map(([name, s]) => {
     const v = text(vars[name]);
-    if (v.trim() === "") return { name, issue: s.issue, state: "unset", effect: s.unset };
+    if (v === "") return { name, issue: s.issue, state: "unset", effect: s.unset };
     const problem = CHECKS[name](v, vars);
     return problem ? { name, issue: s.issue, state: "invalid", problem } : { name, issue: s.issue, state: "valid" };
   });

@@ -21,12 +21,23 @@ for (const mode of ["role", "Roles", "ROLES", " roles", "roles ", "true", "1", "
 }
 check("unset still means legacy, and each real mode still decides", authorize(admin, "users.read").allow && AUTHZ_MODES.every((m) => authorize(m === "legacy" ? admin : owner, "audit.read", {}, { mode: m }).allow));
 
+{
+  // Through the gate itself, as a route calls it.
+  const { requirePermission } = await import("../worker/lib/admin.js"), { signSessionToken } = await import("../worker/lib/auth.js"), { D1 } = await import("./d1.mjs");
+  const db = new D1("./migrations"), wallet = "0x" + "a1".repeat(20), KEY = "test-session-key";
+  db.db.prepare("INSERT INTO users (id, primary_wallet, is_admin, created_at, last_login_at) VALUES ('usr_a', ?, 1, 1, 1)").run(wallet);
+  db.db.prepare("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES ('ses_a', 'usr_a', ?, 1, ?, 1)").run(wallet, Date.now() + 864e5);
+  const gate = async (vars) => { const r = await requirePermission(new Request("https://defiscoring.com/api/admin/users", { headers: { cookie: "ds_session=" + signSessionToken("ses_a", KEY) } }), { HEALTH_DB: db, SESSION_HMAC_KEY: KEY, ...vars }, "users.read"); return r instanceof Response ? r.status : "allowed"; };
+  for (const v of ["role", " ", "Legacy", false, 0]) check(`the admin gate refuses with AUTHZ_MODE ${JSON.stringify(v)}`, await gate({ AUTHZ_MODE: v }) === 403, await gate({ AUTHZ_MODE: v }));
+  check("the admin gate reads a missing or empty AUTHZ_MODE as legacy", await gate({}) === "allowed" && await gate({ AUTHZ_MODE: "" }) === "allowed", [await gate({}), await gate({ AUTHZ_MODE: "" })]);
+}
+
 /* ---------- STEP_UP_ENFORCE ---------- */
 const stepped = actions.filter((a) => STEP_UP_POLICY[a].required);
-for (const v of ["role", "Roles", "roles;routing", "true", "roles,modle"]) {
+for (const v of ["role", "Roles", "roles;routing", "true", "roles,modle", ",", " , ", " ", false, 0]) {
   check(`STEP_UP_ENFORCE ${JSON.stringify(v)}: a name that is no class enforces every class`, stepped.every((a) => isEnforced({ STEP_UP_ENFORCE: v }, a)));
 }
-check("unset enforces nothing; a class enforces only itself; spaces and empty parts are ignored", stepped.every((a) => !isEnforced({}, a) && !isEnforced({ STEP_UP_ENFORCE: " , " }, a))
+check("unset enforces nothing; a class enforces only itself; spaces and empty parts beside it are ignored", stepped.every((a) => !isEnforced({}, a) && !isEnforced({ STEP_UP_ENFORCE: "" }, a))
   && STEP_UP_CLASSES.every((c) => stepped.every((a) => isEnforced({ STEP_UP_ENFORCE: ` ${c} ,` }, a) === (STEP_UP_POLICY[a].class === c))));
 check("a routine action is never enforced", actions.filter((a) => !STEP_UP_POLICY[a].required).every((a) => !isEnforced({ STEP_UP_ENFORCE: "all" }, a) && !isEnforced({ STEP_UP_ENFORCE: "typo" }, a)));
 
@@ -37,8 +48,8 @@ check("nothing set: usable, all five are reported unset with what happens meanwh
 const FULL = { AUTHZ_MODE: "roles", STEP_UP_ENFORCE: "roles,routing", STEP_UP_FRESHNESS_MS: "60000", PASSKEY_RP_ID: "example.com", ALLOWED_ORIGINS: "https://www.example.com", IDENTITY_LINK_MODE: "enforce", IDENTITY_LINK_OPTION: "passkey", IDENTITY_LINK_LIFETIME_MS: "86400000", REPORT_RETENTION_DAYS: "30" };
 check("a complete set of usable values passes", checkSecurityConfig(FULL).ok, checkSecurityConfig(FULL));
 const BAD = {
-  AUTHZ_MODE: ["role", "Roles", " roles"],
-  STEP_UP_ENFORCE: ["role", "roles,typo", ","],
+  AUTHZ_MODE: ["role", "Roles", " roles", " ", false],
+  STEP_UP_ENFORCE: ["role", "roles,typo", ",", " "],
   PASSKEY_RP_ID: ["https://example.com", "example.com:443", "example.com/", "*.example.com", "Example.com", "localhost", "192.0.2.1", "other.example", "site.pages.dev", "ample.com"],
   IDENTITY_LINK_LIFETIME_MS: ["0", "-1", "1.5", "90 days", "90", "3600", "Infinity"],
   REPORT_RETENTION_DAYS: ["0", "-1", "forever", "1.5", "10000", "007"],

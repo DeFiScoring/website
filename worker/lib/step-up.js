@@ -167,10 +167,13 @@ export const STEP_UP_FAILURE_STATES = Object.freeze({
 export function isEnforced(env, action) {
   const p = policyFor(action);
   if (!p.required) return false;
-  const raw = String((env && env.STEP_UP_ENFORCE) || "").split(",").map((s) => s.trim()).filter(Boolean);
-  // A name that is no class is a typing error: every class is enforced, so
-  // that "role" for "roles" does not switch the confirmation off unnoticed.
-  return raw.includes("all") || raw.includes(p.class) || raw.some((c) => !STEP_UP_CLASSES.includes(c));
+  const set = env && env.STEP_UP_ENFORCE;
+  if (set == null || set === "") return false;
+  const raw = String(set).split(",").map((s) => s.trim()).filter(Boolean);
+  // A name that is no class, or a value that names none, is a typing error:
+  // every class is enforced, so that "role" for "roles" does not switch the
+  // confirmation off unnoticed.
+  return !raw.length || raw.includes("all") || raw.includes(p.class) || raw.some((c) => !STEP_UP_CLASSES.includes(c));
 }
 
 /** Canonical JSON: object keys sorted at every level, undefined dropped. */

@@ -75,7 +75,7 @@ change commits and the other gets `step_up_required`. The binding columns of a g
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `STEP_UP_ENFORCE` | Comma-separated list of classes to enforce, or `all`. | unset: nothing enforced. A name that is not a class enforces every class. |
+| `STEP_UP_ENFORCE` | Comma-separated list of classes to enforce, or `all`. | unset: nothing enforced. A name that is not a class, or a value that names none (`,`), enforces every class. |
 | `STEP_UP_METHODS` | Enabled method classes. `none` disables step-up. | `wallet_signature` |
 | `STEP_UP_FRESHNESS_MS` | How long a verified grant stays usable, in whole milliseconds. | **unset: step-up unavailable** |
 
