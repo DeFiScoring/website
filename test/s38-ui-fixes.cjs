@@ -29,7 +29,8 @@ const ME = {
 const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 // WCAG relative-luminance contrast of an element's text on its own solid
-// background, or on the nearest ancestor with one.
+// background, or on the nearest ancestor with one. On a gradient of solid
+// colours: the lowest contrast on any of them.
 function contrastOf(sel) {
   const el = document.querySelector(sel);
   if (!el) return null;
@@ -41,9 +42,9 @@ function contrastOf(sel) {
     const c = rgb(getComputedStyle(p).backgroundColor);
     if (c.length >= 3 && (c.length < 4 || c[3] > 0.95)) bg = c;
   }
-  bg = bg || [255, 255, 255];
-  const a = lum(rgb(getComputedStyle(el).color)), b = lum(bg);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const stops = (getComputedStyle(el).backgroundImage.match(/rgb\([^)]*\)/g) || []).map(rgb);
+  const a = lum(rgb(getComputedStyle(el).color));
+  return Math.min(...(stops.length ? stops : [bg || [255, 255, 255]]).map(lum).map((b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)));
 }
 
 (async () => {
@@ -118,6 +119,72 @@ function contrastOf(sel) {
     await page.waitForTimeout(1200);
     const ui = await page.evaluate(() => ({ text: document.getElementById("defi-scanner-wallet").textContent, connect: document.getElementById("defi-scanner-connect").hidden, module: !!window.DefiWallet }));
     ok("scanner: a saved wallet is restored", ui.text.includes(WALLET) && ui.connect && ui.module, ui);
+    await ctx.close();
+  }
+
+  // The scanner: which wallet it reads and when, one Rescan button at a time,
+  // and a failure that is not taken for an empty wallet.
+  {
+    const TYPED = "0x" + "1".repeat(40);
+    let reply, asked = [];
+    const result = (more) => [200, { success: true, status: "observed", cached: true, timestamp: new Date(Date.now() - 190000).toISOString(), summary: { chain_errors: null }, exposures: [
+      { slug: "a", name: "First <b>protocol</b>", category: "lending", chain_id: 1, score: 55, band: "yellow", high_risk: true, status: "observed" },
+      { slug: "b", name: "Second", category: "dex", chain_id: 137, score: 90, band: "green", high_risk: false, status: "observed" }], ...more }];
+    const api = (u, r) => {
+      if (u.pathname !== "/api/exposure") return json(r, 404, { success: false, error: "stubbed" });
+      asked.push(JSON.parse(r.request().postData()).wallet);
+      return reply ? json(r, ...reply) : r.abort();
+    };
+    const look = (page) => page.evaluate(() => {
+      const seen = (e) => e && e.checkVisibility(), say = (id) => { const e = document.getElementById(id); return seen(e) ? e.innerText.replace(/\s+/g, " ").trim() : ""; };
+      return { wallet: say("defi-scanner-wallet"), verdict: say("defi-scanner-verdict"), notice: say("defi-scanner-notice"), when: say("defi-scanner-when"), rows: [...document.querySelectorAll("#defi-scanner-rows tr")].filter(seen).map((e) => e.innerText.replace(/\s+/g, " ").trim()),
+        rescans: [...document.querySelectorAll("button")].filter((e) => seen(e) && e.textContent.trim() === "Rescan").map((e) => e.id).join(), connect: say("defi-scanner-connect"), disconnect: say("defi-scanner-disconnect"), own: say("defi-scanner-own"), field: document.getElementById("defi-scanner-address-msg").textContent, focus: document.activeElement.id };
+    });
+    const until = async (page, right) => { let v; for (let i = 0; i < 40; i++) { v = await look(page); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
+
+    reply = result();
+    let { ctx, page, errors } = await open("/dashboard/scanner/", { me: ME.member, wallets: [{ wallet_address: WALLET, is_primary: 1 }], api });
+    let v = await until(page, (x) => x.when);
+    ok("scanner, signed in: the account's wallet is scanned on load, once", asked.join() === WALLET && v.wallet === "Wallet " + WALLET && v.when === "Last scanned 3 min ago." && v.verdict.startsWith("1 of 2 "), [asked, v]);
+    ok("scanner, signed in: one Rescan, in the bar, and nothing about connecting", v.rescans === "defi-scan-btn" && !v.connect && !v.disconnect, v);
+    ok("scanner: a flagged row says so in words, and a name is text", /^First <b>protocol<\/b> lending Ethereum 55 \/ 100 Watch Flagged: below 60$/.test(v.rows[0]) && !/Flagged/.test(v.rows[1]), v.rows);
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => /kept/.test(x.when));
+    ok("scanner: Rescan asks again, and says why the time did not change", asked.length === 2 && /^Last scanned 3 min ago\. A result is kept for 10 minutes, so a new scan can run after \d/.test(v.when), v.when);
+    reply = [502, { success: false, error: "Catalog unavailable" }];
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => x.notice);
+    ok("scanner: a scan that failed keeps the last result and says it is the last one", v.notice === "The scan did not finish because of a problem on our side. Press Rescan in a few minutes. The result below is from the scan before." && v.rows.length === 2 && v.when === "Last scanned 3 min ago.", v);
+    await page.fill("#defi-scanner-address", "0x12");
+    await page.keyboard.press("Enter");
+    v = await look(page);
+    ok("scanner: what is not an address is refused beside the field, and nothing is asked", /^That is not a wallet address\./.test(v.field) && v.focus === "defi-scanner-address" && asked.length === 3, v);
+    reply = null;
+    await page.fill("#defi-scanner-address", TYPED);
+    await page.keyboard.press("Enter");
+    v = await until(page, (x) => x.notice);
+    ok("scanner: no answer for another address: said in words, with nothing of the first wallet left", asked[3] === TYPED && v.wallet === "Wallet " + TYPED && v.notice === "No answer from DeFi Scoring. Check your connection, then press Rescan. There is no result to show." && !v.verdict && !v.when && !v.rows.length && v.focus === "defi-scanner", v);
+    reply = result();
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => x.when);
+    ok("scanner: the bar's Rescan reads the address on the page", asked[4] === TYPED && v.rows.length === 2 && v.rescans === "defi-scan-btn" && v.own === "Show my wallet", [asked, v]);
+    await page.click("#defi-scanner-own");
+    v = await until(page, (x) => x.wallet === "Wallet " + WALLET);
+    ok("scanner: back to the account's own wallet", asked[5] === WALLET && !v.own && v.focus === "defi-scanner", v);
+    ok("scanner, signed in: no page errors", errors.length === 0, errors);
+    await ctx.close();
+
+    asked = [];
+    ({ ctx, page, errors } = await open("/dashboard/scanner/", { api }));
+    v = await until(page, (x) => x.connect);
+    ok("scanner, signed out: connect or enter an address, and no empty box", v.connect === "Connect wallet" && /enter any address below/.test(v.wallet) && !v.verdict && !v.notice && !v.rescans && asked.length === 0 &&
+      await page.evaluate(() => ["defi-scanner-verdict", "defi-scanner-notice"].every((id) => getComputedStyle(document.getElementById(id)).display === "none")), v);
+    ok("scanner: its main button is the standard one", await page.evaluate(() => { const other = document.getElementById("defi-connect-btn"), mine = document.getElementById("defi-scanner-connect"); return ["backgroundImage", "borderTopLeftRadius", "color", "fontSize"].every((p) => getComputedStyle(other)[p] === getComputedStyle(mine)[p]) && mine.offsetHeight >= 44; }));
+    await page.fill("#defi-scanner-address", TYPED);
+    await page.click("#defi-scanner-form button");
+    v = await until(page, (x) => x.when);
+    ok("scanner, signed out: any address, with its own Rescan", asked.join() === TYPED && v.rescans === "defi-scanner-rescan", v);
+    ok("scanner, signed out: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
 

@@ -315,13 +315,14 @@ const NUM_RE = /\b\d{1,3}\b/;
 const SCANNER = fs.readFileSync(new URL("../assets/js/risk-scanner.js", import.meta.url), "utf8");
 /** What the scanner page shows for one /api/exposure answer: verdict kind and text, and the rows' text. */
 async function scanner(body) {
-  const els = {}, on = {};
-  const el = () => ({ className: "", innerHTML: "", textContent: "", hidden: true, kids: [], appendChild(k) { this.kids.push(k); }, addEventListener() {} });
-  const document = { readyState: "complete", head: el(), createElement: el, getElementById: (id) => (els[id] ??= el()), addEventListener: (t, f) => { on[t] = f; } };
-  const sandbox = { document, fetch: async () => ({ json: async () => body }), DEFI_RISK_WORKER_URL: "" };
+  const els = {};
+  let wallet;
+  const el = () => ({ className: "", innerHTML: "", textContent: "", hidden: true, kids: [], appendChild(k) { this.kids.push(k); }, addEventListener() {}, setAttribute() {}, focus() {} });
+  const document = { readyState: "complete", head: el(), createElement: el, getElementById: (id) => (els[id] ??= el()), addEventListener() {} };
+  const sandbox = { document, fetch: async () => ({ status: 200, json: async () => body }), DEFI_RISK_WORKER_URL: "", setInterval() {}, console, DefiWallet: { onPageWallet: (f) => { wallet = f; } } };
   sandbox.window = sandbox;
   vm.runInNewContext(SCANNER, sandbox);
-  on["defi:wallet-changed"]({ detail: { wallet: "0x" + "1".repeat(40) } });
+  wallet({ status: "wallet", wallet: "0x" + "1".repeat(40), signedIn: true });
   await new Promise((r) => setTimeout(r, 5));
   const text = (x) => x.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
   return { kind: (els["defi-scanner-verdict"].className.match(/verdict--(\w+)/) || [])[1], text: text(els["defi-scanner-verdict"]), rows: els["defi-scanner-rows"]?.kids.map(text) || [] };
