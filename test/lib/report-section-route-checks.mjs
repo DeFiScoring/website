@@ -58,6 +58,15 @@ export async function reportSectionRouteChecks(check) {
   }
   check("route: with pro_reports off, no plan gets JSON or CSV, for the reason the capabilities route gives", wrongSwitch.length === 0, wrongSwitch);
   const shut = { e: { ...env, PRO_REPORT_FLAGS: undefined } };
+  const over = [];
+  for (const e of [shut.e, env]) for (const uid of ["canceled", "ended", "unpaid"]) {
+    const caps = await (await handleReportsV2(new Request("https://x.test/api/v2/reports/capabilities"), e, { session: async () => ({ user: { id: uid } }) })).json();
+    for (const [q, action] of [["", "export_json"], ["?format=csv", "export_csv"]]) {
+      const r = await call(uid, TRE, { q, e });
+      if (r.status !== 402 || r.body?.error !== "entitlement_expired" || caps.denied[action] !== "plan_expired") over.push([uid, q, r.status, r.body?.error, caps.denied[action]]);
+    }
+  }
+  check("route: a cancelled, ended or unpaid plan is named as expired with the switch off and on, as in the capabilities route", over.length === 0, over);
   const first = await Promise.all([call(null, TRE, shut), call("canceled", TRE, shut), call("pro", "{", shut), call("pro", { kind: "constructor" }, shut), call("pro", { ...TRE, bills: "x" }, shut)]);
   check("route: with pro_reports off, session, ended plan and unreadable body keep their own answer, and figures are not read",
     first.map((r) => `${r.status} ${r.body.error}`).join() === `401 ${first[0].body.error},402 entitlement_expired,400 invalid_json,400 unknown_section_kind,403 feature_disabled`, first.map((r) => [r.status, r.body]));

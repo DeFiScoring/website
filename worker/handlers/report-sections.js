@@ -204,7 +204,8 @@ export async function handleReportSections(request, env, opts = {}) {
   if (!plain(b)) return err(400, "invalid_json");
   if (!Object.hasOwn(KINDS, b.kind ?? "")) return err(400, "unknown_section_kind", { kinds: Object.keys(KINDS) });
   // Refused before the figures are read: a preview says what the section holds, never an amount.
-  const ended = access.reason === "upgrade_required" && sub.status && sub.status !== "active";
+  // `lapsed_tier`, not the status: a plan cancelled at its period end keeps the status "active".
+  const ended = access.reason === "upgrade_required" && !!sub.lapsed_tier;
   // While `pro_reports` is off no plan includes this export, so nobody is told to upgrade for it (#1019).
   if (!ended && !personalReportsReleased(flagsOf(env))) return err(403, "feature_disabled", { message: DENIAL_REASONS.feature_disabled });
   if (!access.allowed) {
