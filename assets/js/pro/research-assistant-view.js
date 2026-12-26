@@ -195,7 +195,7 @@ function parts(run, x, opts) {
 }
 
 /** The version of the fixed wording. Raise it when explain() says something differently. */
-export const WORDING_VERSION = "research-assistant-wording/1";
+export const WORDING_VERSION = "research-assistant-wording/2";
 
 /** The question a stored run answers, or null when this page could not have asked it. */
 export function questionOf(run, portfolio, held) {

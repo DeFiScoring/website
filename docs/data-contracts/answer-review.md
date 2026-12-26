@@ -52,7 +52,7 @@ The staff page is `/admin/answer-reviews/`.
 
 ## Before it is turned on
 
-These are the owner's.
+These are the owner's. The options, exact wording and a table to fill in are in [the decision card](../decisions/answer-review.md).
 
 1. Apply migration `0087`.
 2. Name who reviews, and assign the role. The routes need `disposition.record`, which today only `analyst` has, and `AUTHZ_MODE` `dual` or `roles`. Reading a member's figures is new for that role, so please confirm it or name another permission.
