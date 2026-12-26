@@ -71,6 +71,9 @@ export function d1Meter(budget) {
 // A suspended account's rules are neither checked nor sent. They run again when the suspension ends.
 const NOT_SUSPENDED = "user_id IN (SELECT id FROM users WHERE suspended_at IS NULL)";
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
+const MAX_RUN_MS = 4 * 60_000;   // ends before the next run starts; the next one goes on from there
+const SENDS_AT_ONCE = 5;         // a Worker has at most six requests open at a time
+const ENDPOINT_MS = 20_000;      // what one webhook endpoint may take of a run, over all rules
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
 const SEL_GET_USER_ACCOUNT_DATA = "0xbf92857c"; // Aave V3 Pool: getUserAccountData(address)
@@ -137,11 +140,12 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   // Shared across every wallet in this tick: one fetch budget, one price map
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
+  shared.waited = new Map(); // webhook address → how long it has kept this run waiting
   // Alerts belong to the paid plans. Without one, like during a suspension,
   // rules are neither checked nor sent, and go on when there is a plan again.
   const served = `${NOT_SUSPENDED} AND ${onPlanSql("alert_rules.user_id", "pro")}`;
 
-  let budgetStop = false;
+  let budgetStop = false, timeStop = false;
   for (const pass of passes) {
     let cursor = pass.after;
     while (true) {
@@ -181,6 +185,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
         // channel, so a firing rule is not routinely deferred at the edge.
         const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1);
         if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
+        if (Date.now() - tickStart >= MAX_RUN_MS) { capped = true; timeStop = true; break; }
         lastId = row.id;
         if (!stateByWallet.has(wallet)) {
           try {
@@ -222,7 +227,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
             }
 
             fired++;
-            const dispatch = await dispatchRule(env, rule, evalRes, meter);
+            const dispatch = await dispatchRule(env, rule, evalRes, meter, shared);
 
             // #757: the cooldown starts only when every eligible channel
             // reached a durable claim. An unclaimed channel (failed insert,
@@ -244,7 +249,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
         }
       }
 
-      if (rows.length < pageLimit) break;
+      if (capped || rows.length < pageLimit) break;
     }
     if (capped) break;
   }
@@ -281,7 +286,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   // tick) so the lag view shows `capped` instead of a silent success.
   return {
     ok: true, processed, fired, deferred: deferredRules, capped,
-    ...(budgetStop ? { stopped_on: "d1_budget" } : {}),
+    ...(budgetStop ? { stopped_on: "d1_budget" } : {}), ...(timeStop ? { stopped_on: "time" } : {}),
     d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
     waiting,
     outcome: capped ? "aborted" : "ok",
@@ -302,8 +307,11 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
  * tick, compute the same key and only one INSERT can succeed. A failed or
  * rejected claim defers the channel: zero sends, and the caller keeps the
  * rule's cooldown where it was.
+ *
+ * The channels are sent to side by side, so that one that does not answer does
+ * not hold up the others.
  */
-async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
+async function dispatchRule(env, rule, evalRes, meter, shared) {
   const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
@@ -318,7 +326,18 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
     return out;
   }
 
-  const at    = Date.now();
+  // With a D1 budget that may not be enough for all of them they go one after
+  // another, so that each one sees what is left.
+  const enough = meter.left() >= D1_RESERVE + CHANNEL_MAX_D1 * results.length + 1;
+  const lanes = Array.from({ length: enough ? Math.min(SENDS_AT_ONCE, results.length) : 1 }, () => []);
+  results.forEach((ch, i) => lanes[i % lanes.length].push(ch));
+  const at = Date.now(); // every message about this alert names the same time
+  await Promise.all(lanes.map((lane) => sendInTurn(env, rule, evalRes, meter, shared, lane, out, at)));
+  return out;
+}
+
+/** Sends a fired rule to some of its channels, one after another, and adds to the lists in `out`. */
+async function sendInTurn(env, rule, evalRes, meter, shared, results, out, at) {
   const html  = formatAlertHtml(rule, evalRes, at);
   const text  = formatAlertText(rule, evalRes, at);
   const tgMsg = formatAlertTelegram(rule, evalRes, at);
@@ -363,6 +382,17 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
           out.skipped.push(ch.id);
           continue;
         }
+        // It did not answer, or has had its share: waiting for it again would
+        // hold up everybody's alerts. The rule stays due for the next run. An
+        // approval is read once, so that one is recorded as not sent.
+        const waited = shared.waited.get(ch.destination) || 0, from = Date.now();
+        if (waited >= ENDPOINT_MS) {
+          if (rule.kind === "approval_change") {
+            await logDelivery(env, rule, ch, "failed", evalRes, "endpoint_slow");
+            out.skipped.push(ch.id);
+          } else out.deferred.push({ channel: ch.id, reason: "endpoint_slow" });
+          continue;
+        }
         // Re-validate at send time: the row could predate the creation-time
         // guard, and a stored URL is still attacker-supplied input.
         const guard = validateWebhookUrl(ch.destination);
@@ -385,6 +415,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
           deliveryId,
           payload: formatAlertWebhook(rule, evalRes),
         });
+        shared.waited.set(ch.destination, delivery.error === "timeout" ? Infinity : waited + Date.now() - from);
       } else {
         continue;
       }
@@ -413,14 +444,15 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
       }
     }
   }
-  return out;
 }
 
 /**
  * The durable claim (#757). Inserts the delivery row BEFORE the network
  * call, in status 'sending' with claimed_at set, under a deterministic
- * primary key: sha256 of (rule, channel, the rule's last_fired_at as this
- * tick read it). Returns { id } when this tick holds the claim, otherwise
+ * primary key: sha256 of (rule, channel, the rule's last_fired_at and its
+ * reference as this tick read them). A retry of the same event reads the same
+ * reference. Once the figure recovers the reference changes, so a later event
+ * is not taken for the one already sent. Returns { id } when this tick holds the claim, otherwise
  * { id: null, reason } with reason
  *   claim_exists        another tick (or an interrupted earlier one) holds it
  *   claim_done          an earlier tick finished it (sent or failed); no resend
@@ -434,7 +466,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
  */
 export function claimKey(rule, channel) {
   const anchor = rule.last_fired_at == null ? 0 : Number(rule.last_fired_at);
-  return "alc_" + sha256Hex(`alert-claim/1|${rule.id}|${channel?.id ?? ""}|${anchor}`).slice(0, 32);
+  return "alc_" + sha256Hex(`alert-claim/2|${rule.id}|${channel?.id ?? ""}|${anchor}|${rule.last_value ?? ""}`).slice(0, 32);
 }
 
 async function startDelivery(env, rule, channel, evalRes) {

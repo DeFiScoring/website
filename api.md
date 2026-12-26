@@ -818,7 +818,8 @@ function verify(rawBody, header, secret, toleranceMs = 5 * 60 * 1000) {
 Redirects are not followed. A non-2xx response or a redirect is recorded as a
 failed delivery. No response within 5 seconds is recorded as not confirmed,
 because your endpoint may have received the event. Deliveries are not retried
-automatically.
+automatically. Your other rules then wait with that endpoint until the next
+check, about five minutes later.
 
 **When your plan changes.** Without a paid plan your rules are not checked and
 nothing is sent. Below Plus nothing is sent to a webhook. Your rules and

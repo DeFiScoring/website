@@ -49,6 +49,7 @@
     if (DELIVERY_REASON[m]) return DELIVERY_REASON[m];
     if (status) return "your endpoint answered with status " + status[1];
     if (/^redirect_not_followed/.test(m)) return "your endpoint answered with a redirect";
+    if (m === "endpoint_slow") return "your endpoint took too long to answer the alerts before this one";
     if (/^unsafe_(webhook_)?url/.test(m)) return "that endpoint address can't be used";
     if (/^(webhook_secret_missing|missing_secret)/.test(m)) return "this webhook has no signing secret";
     if (/^telegram_send_failed: 40[03]/.test(m)) return "Telegram does not let our bot write to that chat";
