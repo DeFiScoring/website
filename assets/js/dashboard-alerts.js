@@ -88,18 +88,20 @@
     return !a || a === document.body || (part.nodeType ? part : $(part)).contains(a);
   }
 
-  // Never rejects: no answer at all is __status 0.
+  // Never rejects: no answer at all, or not within half a minute, is __status 0.
   var changes = 0; // requests that may have changed something, once answered
   function api(path, opts) {
     opts = opts || {};
     return fetch(WORKER + path, Object.assign({
       credentials: "include",
       headers: Object.assign({ "content-type": "application/json" }, opts.headers || {}),
+      signal: AbortSignal.timeout && AbortSignal.timeout(30000),
     }, opts)).then(function (r) {
-      return r.json().then(function (j) { j.__status = r.status; return j; }).catch(function () {
+      return r.json().then(function (j) { j.__status = r.status; return j; }, function (e) {
+        if (!(e instanceof SyntaxError)) throw e; // it broke off
         return { success: false, error: "non_json_response", __status: r.status };
       });
-    }, function () { return { success: false, error: "no_answer", __status: 0 }; }).then(function (r) {
+    }).catch(function () { return { success: false, error: "no_answer", __status: 0 }; }).then(function (r) {
       if (opts.method) changes++;
       return r;
     });
@@ -213,11 +215,18 @@
   }
 
   // No answer can also mean that something was added and only the answer got
-  // lost. Then the list has an item that was not there before, and a second try
-  // would only add it again. Returns it, or nothing when that is not known.
+  // lost. Then the list has an item that was not there before and is the `same`
+  // as what was sent, and a second try would only add it again. Returns it, or
+  // nothing when that is not known.
   async function addedUnheard(list, before, same) {
     var r = before && await readList(list, "/api/alerts/" + list);
     return r && r.success && (r[list] || []).find(function (item) { return !byId(before, String(item.id)) && same(item); });
+  }
+
+  // One spelling of a destination, as the server stores it.
+  function oneSpelling(kind, text) {
+    if (kind === "webhook") { try { return new URL(text).href; } catch (e) { return text; } }
+    return kind === "email" ? text.toLowerCase() : text;
   }
 
   async function submitChannel(ev) {
@@ -235,7 +244,9 @@
       method: "POST",
       body: JSON.stringify({ kind: kind, destination: destination, label: label || null }),
     });
-    var found = !r.__status && await addedUnheard("channels", before, function (c) { return c.kind === kind; });
+    var found = !r.__status && await addedUnheard("channels", before, function (c) {
+      return c.kind === kind && oneSpelling(kind, c.destination) === oneSpelling(kind, destination);
+    });
     if (found) r = { success: true, unheard: true, id: String(found.id), confirmed: !!found.is_verified, code_expires_at: found.code_expires_at };
     var here = at("#channel-form");
     if (!r.success) {
@@ -255,6 +266,7 @@
     if (r.secret) showWebhookSecret(r.id, destination, r.secret, r.secret_notice);
     if (r.code_sent) justSent[r.id] = "first";
     await renderChannels(!r.already_added && "The new channel was added." + (r.code_expires_at ? " Try again, then enter the code we sent to confirm it." : ""));
+    here = here && (at("#channel-form") || at("#channel-new-btn")); // or gone on while the list was read
     ready(); // not before: another Enter would add the channel a second time
     showChannelForm(false);
     // To the code field, or to the button for another code when none was sent.
@@ -492,15 +504,17 @@
   }
   // Where the code went and how long it is valid, or how to get one.
   function showCodeNote(c) {
+    var form = codeForm(String(c.id));
+    if (!form) return; // its row still asks whether to remove it, from before a plan came back
     var text = "To confirm this channel, send a new code and enter it here.";
     if (c.code_expires_at) {
       var by = new Date(c.code_expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       var again = justSent[c.id] === "again", a = again ? "a new" : "an";
       text = (c.kind === "webhook" ? "We sent a test event with " + a + " 8-digit code to " : "We sent " + a + " 8-digit code to ") + placeName(c) + ". " +
-        (c.kind === "webhook" ? "Enter the code here " : "Enter it here ") + (justSent[c.id] ? "within " + CODE_MINUTES + " minutes, " : "") + "by " + by + "." +
+        (c.kind === "webhook" ? "Enter the code here " : "Enter it here ") + (justSent[c.id] ? "within " + CODE_MINUTES + " minutes, " : "") + "by " + by.replace(/\.$/, "") + "." + // "3:00 p.m." has its own
         (again ? " Older codes no longer work." : "");
     }
-    var note = codeForm(String(c.id)).querySelector("p");
+    var note = form.querySelector("p");
     if (note.textContent !== text) note.textContent = text;
   }
 
@@ -699,6 +713,8 @@
     $("#rule-form").style.display = show ? "" : "none";
     $("#rule-new-btn").textContent = show ? "Cancel" : "+ Add rule";
     sayField($("#rule-threshold"));
+    sayField($("#rule-token"));
+    updateRuleThresholdHint();
     if (show) refreshRuleFormOptions();
   }
 
@@ -800,8 +816,14 @@
     var kind = $("#rule-kind").value;
     var field = $("#rule-threshold"), threshold = field.value.trim();
     var limit = kind === "score_change" && !/^\d+$/.test(threshold) ? null : typedNumber(threshold, kind === "price");
+    var tokenField = $("#rule-token"), token = tokenField.value.trim();
     sayField(field);
+    sayField(tokenField);
     window.DefiToast.hide();
+    if (kind === "price" && !/^0x[0-9a-fA-F]{40}$/.test(token)) {
+      sayField(tokenField, "Enter the token's contract address: 0x and then 40 letters and digits, such as 0x" + "12ab".repeat(10) + ".");
+      return;
+    }
     if (kind !== "approval_change" && kind !== "protocol_event" && !(limit > 0)) {
       sayField(field, kind === "price" ? "Enter a price above 0 without a thousands separator, such as 1800 or 0.95."
         : kind === "score_change" ? "Enter a whole number of points above 0, such as 30."
@@ -827,19 +849,12 @@
     else if (kind === "score_change") params = { delta: limit, direction: "down" };
     else if (kind === "liquidation_risk") params = { threshold: limit };
     else if (kind === "approval_change") params = {};
-    else if (kind === "price") {
-      var token = ($("#rule-token") && $("#rule-token").value.trim()) || "";
-      if (!/^0x[0-9a-fA-F]{40}$/.test(token)) {
-        toast("Price rules need the token's contract address (0x…).", "warn");
-        return;
-      }
-      params = { token: token, chain: "ethereum", threshold: limit, direction: "below" };
-    }
+    else if (kind === "price") params = { token: token, chain: "ethereum", threshold: limit, direction: "below" };
     else if (kind === "protocol_event") params = { protocol: threshold };
 
     var btn = $("#rule-form button[type=submit]");
     btn.disabled = true;
-    var before = rules;
+    var before = rules, sent = JSON.stringify([kind, wallet.toLowerCase(), params, channels, cooldown * 60]);
     var r = await api("/api/alerts/rules", {
       method: "POST",
       body: JSON.stringify({
@@ -848,7 +863,7 @@
       }),
     });
     if (!r.__status && await addedUnheard("rules", before, function (rl) {
-      return rl.kind === kind && rl.wallet_address === wallet.toLowerCase();
+      return JSON.stringify([rl.kind, rl.wallet_address, rl.params, rl.channels, rl.cooldown_secs]) === sent;
     })) r = { success: true };
     btn.disabled = false;
     var here = at("#rule-form");
@@ -1036,6 +1051,15 @@
     return (c ? channelName(c.kind) + " " + shortPlace(c) : "Removed channel") + " · ";
   }
 
+  // Which wallet a line is about: its label, or else its address in short. ""
+  // when the rule is gone or the rules could not be read.
+  function aboutWallet(d) {
+    var rl = byId(rules, String(d.rule_id));
+    if (!rl) return "";
+    var w = window.DefiAuth.snapshot().wallets.find(function (x) { return x.wallet_address.toLowerCase() === rl.wallet_address; });
+    return '<span style="white-space:' + (w && w.label ? 'normal">' + escapeHtml(w.label) : 'nowrap">' + fmtAddr(rl.wallet_address)) + "</span> · ";
+  }
+
   async function renderDeliveries() {
     var r = await readList("deliveries", "/api/alerts/deliveries?limit=25");
     if (showLoadFailure("deliveries", r)) return;
@@ -1053,7 +1077,7 @@
           '<div class="defi-alert-item__body">' +
             '<div class="defi-alert-item__title">' + escapeHtml(v.summary) + "</div>" +
             '<div class="defi-alert-item__meta" style="overflow-wrap:anywhere">' +
-              fmtDate(d.fired_at) + " · " + escapeHtml(wentTo(d) + v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
+              fmtDate(d.fired_at) + " · " + aboutWallet(d) + escapeHtml(wentTo(d) + v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
             "</div>" +
           "</div>" +
         "</div>"
@@ -1079,11 +1103,19 @@
     var free = s.tier === "free", sub = s.subscription || {}, before = ended;
     ended = free && (sub.status === "canceled" || sub.status === "past_due" || !!sub.cancel_at_period_end);
     paywall.style.display = free ? "" : "none";
+    // A last payment that did not go through, or a plan that was ended.
+    var unpaid = ended && sub.status === "past_due" && !sub.cancel_at_period_end;
+    $("#alerts-plan-canceled").hidden = unpaid;
+    $("#alerts-plan-unpaid").hidden = !unpaid;
+    paywall.querySelector("a").textContent = unpaid ? "Update payment" : "Upgrade →";
     if (!ended || !before) {
-      $("#alerts-plan-ended").style.display = "none";
-      app.style.display = free ? "none" : "";
+      // A plan that ends while the lists are on the page leaves them there.
+      var note = $("#alerts-plan-ended"), at = document.activeElement, open = ended && app.style.display !== "none";
+      note.style.display = open ? "" : "none";
+      app.style.display = free && !open ? "none" : "";
       $$("[data-needs-plan]").forEach(function (el) { el.style.display = ended ? "none" : ""; });
-      if (ended) { showChannelForm(false); showRuleForm(false); }
+      if (ended) { showChannelForm(false); showRuleForm(false); $$(".defi-code").forEach(function (form) { form.remove(); }); }
+      if (open && at !== document.body && !at.getClientRects().length) note.focus();
     }
     if (free && !ended) return;
     // Hydrate everything
@@ -1091,7 +1123,7 @@
       // After a plan has ended, the lists are for someone who has set something
       // up, or when that is not known.
       var none = channels && !channels.length && rules && !rules.length;
-      if (ended && !none) $("#alerts-plan-ended").style.display = app.style.display = "";
+      if (ended && !(none && before)) $("#alerts-plan-ended").style.display = app.style.display = none ? "none" : "";
       return renderDeliveries();
     });
   }
@@ -1120,7 +1152,7 @@
       showRuleForm($("#rule-form").style.display === "none");
     });
     $("#rule-cancel").addEventListener("click", function () { showRuleForm(false); $("#rule-new-btn").focus(); });
-    $("#rule-kind").addEventListener("change", function () { sayField($("#rule-threshold")); updateRuleThresholdHint(); });
+    $("#rule-kind").addEventListener("change", function () { sayField($("#rule-threshold")); sayField($("#rule-token")); updateRuleThresholdHint(); });
     $("#rule-form").addEventListener("submit", submitRule);
 
     // Delegated row actions

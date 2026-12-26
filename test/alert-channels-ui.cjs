@@ -110,6 +110,14 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     // The other half of a double click whose first half did something already.
     x.halfClick = async (button) => { await button.hover(); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(300); };
     // An Enter key that is held down: after the first one, each is a repeat.
+    // Two presses with nothing in between, faster than a person.
+    // The requests wait until both presses are in: on a slow machine the first answer could come between them, and the second press would be a new try.
+    x.enterTwice = async (sel) => {
+      let go; const both = new Promise((r) => { go = r; }), hold = async (route) => { if (route.request().method() !== "GET") await both; await route.fallback(); };
+      await page.route("**/api/alerts/**", hold);
+      await page.focus(sel); await page.keyboard.press("Enter"); await page.keyboard.press("Enter"); go();
+      await page.waitForTimeout(250); await x.idle(); await page.unroute("**/api/alerts/**", hold);
+    };
     x.holdEnter = async () => { for (let i = 0; i < 6; i++) { await page.keyboard.down("Enter"); await page.waitForTimeout(80); } await page.keyboard.up("Enter"); await page.waitForTimeout(150); };
     x.add = async (kind, to) => { await page.click("#channel-new-btn"); await page.selectOption("#channel-kind", kind); await page.fill("#channel-destination", to); await page.keyboard.press("Enter"); await x.idle(); };
     // The session is checked again, as when the tab comes back, and every list with it.
@@ -122,7 +130,8 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.goto(base + (tour || "/dashboard/alerts/"));
     if (tour) await page.waitForSelector(".defi-ob-backdrop.is-open #ob-create-rule");
     if (!page.url().endsWith("/alerts/")) return x;
-    await page.waitForSelector("#alerts-app", { state: "visible" }); // until then its loading lines count as hidden
+    // The loading lines are hidden too while it is not known who is signed in.
+    await page.waitForFunction(() => ["alerts-app", "alerts-paywall"].some((id) => document.getElementById(id).style.display !== "none"));
     await page.waitForSelector("#channels-loading", { state: "hidden" });
     await page.waitForSelector("#deliveries-loading", { state: "hidden" });
     return x;
@@ -177,7 +186,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await w.scan();
     ok(n("the scheduled run sends the alert to the confirmed address"), w.sent.length === 2 && w.sent[1].to === MAIL && /score/i.test(w.sent[1].text), w.sent.map((m) => [m.kind, m.to]));
     await page.reload();
-    ok(n("and the page lists it in plain words, with the address it went to"), await until(() => page.locator("#deliveries-list").innerText(), (t) => /Sent/.test(t)).then((t) => /^Score fell 60 points, from 700 to 640\n[^·\n]+ · Email reader@example\.test · Sent$/.test(t.trim())), await page.locator("#deliveries-list").innerText());
+    ok(n("and the page lists it in plain words, with the address it went to"), await until(() => page.locator("#deliveries-list").innerText(), (t) => /Sent/.test(t)).then((t) => /^Score fell 60 points, from 700 to 640\n[^·\n]+ · 0x1111\u20261111 · Email reader@example\.test · Sent$/.test(t.trim())), await page.locator("#deliveries-list").innerText());
     ok(n("no page errors, and the browser never opened a window of its own"), x.errors.length === 0 && x.windows.length === 0, [x.errors, x.windows]);
     ok(n("a page view without the tour does not load what only the tour needs"), x.files === 0, x.files);
     await x.ctx.close();
@@ -203,7 +212,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await w.scan();
     await page.reload();
     const lines = () => page.locator("#deliveries-list").innerText(), cools = () => page.locator('#rules-tbody td[data-label="Active"]').innerText();
-    ok("telegram: a rule that fires now is listed as not sent, with the reason", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · Not sent · no confirmed channel$/.test((await until(lines, (t) => t)).trim()) && w.sent.length === 0, await lines());
+    ok("telegram: a rule that fires now is listed as not sent, with the reason", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · 0x1111\u20261111 · Not sent · no confirmed channel$/.test((await until(lines, (t) => t)).trim()) && w.sent.length === 0, await lines());
     ok("telegram: and it cools down", /Cooling down/.test(await cools()), await cools());
     w.refuse.telegram = 0;
     await page.locator("[data-channel-resend]").focus();
@@ -214,13 +223,19 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok("telegram: the rule does not wait for the end of its cooldown, and the list shows that", !/Cooling down/.test(await until(cools, (t) => !/Cooling down/.test(t))), await cools());
     await w.scan();
     await page.reload();
-    ok("telegram: the next run sends what the rule fired for, and the list says where", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · Telegram 4242424242 · Sent\n/.test(await until(lines, (t) => /Sent/.test(t))) && w.sent.length === 2 && w.sent[1].to === CHAT, await lines());
+    ok("telegram: the next run sends what the rule fired for, and the list says where", /^Score fell 60 points, from 700 to 640\n[^·\n]+ · 0x1111\u20261111 · Telegram 4242424242 · Sent\n/.test(await until(lines, (t) => /Sent/.test(t))) && w.sent.length === 2 && w.sent[1].to === CHAT, await lines());
     await page.click("[data-channel-del]");
     await page.waitForTimeout(520);
     await page.keyboard.press("Enter");
     await page.waitForSelector("#channels-empty", { state: "visible" });
     await page.reload();
-    ok("telegram: once the channel is removed, the line says that", /^[^·]+ · Removed channel · Sent\n[^·]+ · Not sent · no confirmed channel$/.test((await until(lines, (t) => /Sent/.test(t))).trim()), await lines());
+    w.run("UPDATE wallet_connections SET label = 'Vault <b>1</b>'");
+    const unnamed = await until(lines, (t) => /Sent/.test(t));
+    await page.reload();
+    ok("a wallet with a name of its own is listed by it, as text", (await until(lines, (t) => /Sent/.test(t))).trim() === unnamed.trim().replace(/0x1111\u20261111/g, "Vault <b>1</b>"), await lines());
+    w.run("UPDATE wallet_connections SET label = NULL");
+    await page.reload();
+    ok("telegram: once the channel is removed, the line says that", /^[^·]+ · 0x1111\u20261111 · Removed channel · Sent\n[^·]+ · 0x1111\u20261111 · Not sent · no confirmed channel$/.test((await until(lines, (t) => /Sent/.test(t))).trim()), await lines());
     await x.ctx.close();
   }
   {
@@ -322,8 +337,9 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.locator(".defi-code input").focus();
     await x.type(first);
     ok("code: then not even the right code works", await x.says("alert", "There were too many wrong tries with that code. Send a new code.") && await x.at("button", AGAIN), x.heard);
+    await page.evaluate(() => { const own = Date.prototype.toLocaleTimeString; Date.prototype.toLocaleTimeString = () => { Date.prototype.toLocaleTimeString = own; return "3:00 p.m."; }; });
     await resend();
-    ok("code: a new one is sent, and the older one is said to be void", await x.says("status", "New code sent.") && /Older codes no longer work\.$/.test(await note()) && await page.inputValue(".defi-code input") === "" && w.sent.length === 2, await note());
+    ok("code: a new one is sent, and the older one is said to be void", await x.says("status", "New code sent.") && / by 3:00 p\.m\. Older codes no longer work\.$/.test(await note()) && await page.inputValue(".defi-code input") === "" && w.sent.length === 2, await note());
 
     w.answer = (u) => (u.pathname.endsWith("/verify") ? "drop" : null);
     await x.type(w.code());
@@ -372,7 +388,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.reload();
     const cell = () => page.locator('#rules-tbody td[data-label="Channels"]').innerText(), left = async () => (/You have (\d) tr/.exec(await page.innerText(".defi-code [role=alert]")) || [])[1];
     await x.add("email", MAIL);
-    const right = w.code();
+    let right = w.code();
     await page.fill(".defi-code input", right === "12345678" ? "12345679" : "12345678");
     await confirm.click();
     await x.says("alert", /You have 4 tries left/);
@@ -381,6 +397,16 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.locator(".defi-code input").focus();
     await x.holdEnter();
     ok("press: so does an Enter key that is held down, and it asks for no new code", await left() === "3" && w.sent.length === 1, [await left(), w.sent.length]);
+    await x.enterTwice(".defi-code input");
+    await x.idle();
+    ok("press: and two quick presses of Enter", await left() === "2", await left());
+    await x.enterTwice(".defi-code [data-channel-resend]");
+    await x.idle();
+    ok("press: on Send a new code they send one", w.sent.length === 2, w.sent.length);
+    await x.enterTwice("[data-channel-del]");
+    ok("press: on Remove they ask, and remove nothing", await page.locator("[data-remove-yes]").count() === 1 && w.all("SELECT id FROM alert_channels").length === 1);
+    await page.keyboard.press("Escape");
+    await page.fill(".defi-code input", "");
 
     ok("a rule that is off does not say what it waits for, and names a kind of channel once", await cell() === "Email", await cell());
     const knob = page.locator("[data-rule-toggle]");
@@ -390,7 +416,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await until(cell, (t) => !/\n/.test(t));
     await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).click();
     await page.locator(".defi-code input").focus();
-    await x.type(right);
+    await x.type(right = w.code());
     ok("confirmed while its row asks whether to remove it: the question goes, and the row says Confirmed", await x.at("generic", "Confirmed") && await page.locator("#channels-tbody [role=group], .defi-code").count() === 0 && await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).isVisible(), x.now);
     ok("confirmed while every rule for it is off: the page says to turn one on", await x.says("status", "Email channel confirmed. Turn a rule on to get alerts there."), x.heard);
     const question = async () => { await page.getByRole("button", { name: "Remove " + MAIL, exact: true }).click(); const text = (await page.getByRole("group", { name: `Remove ${MAIL}?`, exact: true }).innerText()).split("\n")[0]; await page.keyboard.press("Escape"); return text; };
@@ -430,6 +456,43 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await x.add("webhook", HOOK);
     ok("adding a webhook that is there: and what to do without its secret", await x.says("status", "That webhook is already in the list. Enter the code we sent to confirm it. If you no longer have its signing secret, remove it and add it again.") && await rows() === 2 && w.sent.length === 2, x.heard);
 
+    // Another tab adds one of the same kind, and this request never arrives.
+    w.channel("other", "email", "other@example.test", 1);
+    post("drop");
+    await x.add("email", "mine@example.test");
+    ok("adding, no answer: a channel that another tab added is not taken for this one", await x.says("alert", /^No answer from DeFi Scoring, so we can't tell whether the channel was added\./) && await page.inputValue("#channel-destination") === "mine@example.test" && await x.at("button", "Add"), [x.heard, x.now]);
+    // Half a minute, a hundred times as fast.
+    await page.evaluate(() => { const wait = AbortSignal.timeout; AbortSignal.timeout = (ms) => { AbortSignal.timeout = wait; return wait.call(AbortSignal, ms / 100); }; });
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/channels" ? new Promise(() => {}) : null);
+    await page.keyboard.press("Enter");
+    ok("adding, an answer that never comes: the form can be used again", await until(() => page.getAttribute("#channel-form [type=submit]", "aria-disabled"), (v) => v === null) === null && await x.says("alert", /^No answer from DeFi Scoring/), x.heard);
+    w.answer = null;
+    await page.click("#channel-cancel");
+    w.run("DELETE FROM alert_channels WHERE id = 'other'");
+
+    // Someone goes on to the rule form while the channel is still being added.
+    let go;
+    const held = new Promise((r) => { go = r; });
+    w.answer = async (u, method) => { if (method === "POST" && u.pathname === "/api/alerts/channels") await held; return null; };
+    await page.click("#channel-new-btn");
+    await page.selectOption("#channel-kind", "webhook");
+    await page.fill("#channel-destination", HOOK + "/3");
+    await page.keyboard.press("Enter");
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input");
+    await page.focus("#rule-threshold");
+    await page.keyboard.type("1.");
+    go();
+    await page.waitForSelector("[data-secret-of]");
+    await x.idle();
+    await page.keyboard.type("25");
+    ok("adding takes long: what is typed elsewhere meanwhile stays there, and the secret is still shown", await page.inputValue("#rule-threshold") === "1.25" && await page.locator("[data-secret-of]").count() === 1 && await x.says("status", /^Webhook channel added\. Copy its signing secret now/), [await page.inputValue("#rule-threshold"), x.heard]);
+    w.answer = null;
+    await page.click("#rule-cancel");
+    w.run("DELETE FROM alert_channels WHERE destination = ?", HOOK + "/3");
+    w.run("DELETE FROM auth_email_throttles");
+    await x.reread();
+
     w.answer = (u, method) => (method === "GET" && u.pathname === "/api/alerts/channels" ? [503, { success: false, error: "unavailable" }] : null);
     await x.add("email", "second@example.test");
     ok("added, but the list cannot be read: both sentences agree, and focus is on the way on", await x.says("status", "Email channel added.") && await page.innerText("#channels-error p") === "Your delivery channels could not be loaded just now. The new channel was added. Try again, then enter the code we sent to confirm it." && await x.at("button", "Try again"), [x.heard, x.now, await page.innerText("#channels-error")]);
@@ -449,9 +512,32 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.channel("c4", "telegram", CHAT, 0);
     w.channel("c5", "webhook", HOOK + "/" + "0123456789".repeat(14), 1);
     const x = await open(w, { width: 390, height: 844 }), { page } = x, made = () => w.all("SELECT kind, params_json, channels_json FROM alert_rules ORDER BY created_at").map((r) => Object.values(r).join(" "));
+    // The channels are read again when the form opens. The rest of it does not wait.
+    let go;
+    const held = new Promise((r) => { go = r; });
+    w.answer = async (u) => { if (u.pathname === "/api/alerts/channels") await held; return null; };
     await page.click("#rule-new-btn");
+    ok("rule form: the number to enter is named before the channels are read", await page.innerText("#rule-threshold-label") === "HF THRESHOLD (ALERT IF BELOW)", await page.innerText("#rule-threshold-label"));
+    go();
+    w.answer = null;
     const boxes = await until(async () => (await x.tree()).filter((n) => n.role === "checkbox").map((n) => [n.name, n.checked, !!n.disabled].join(" | ")), (l) => l.length === 3);
     ok("rule form: one box for each kind of channel, with every address it stands for", boxes.join() === "Email: reader@example.test, second@example.test, third@example.test (not confirmed) | true | false,Telegram: 4242424242 (not confirmed) | false | true,Webhook: https://hooks.example.com/defiscoring/01\u20260123456789 | false | false", boxes);
+    await page.click("#rule-cancel");
+    await page.click("#rule-new-btn");
+    const NOT_TOKEN = "Enter the token's contract address: 0x and then 40 letters and digits, such as 0x12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab.";
+    await page.selectOption("#rule-kind", "price");
+    await page.fill("#rule-threshold", "1");
+    for (const typed of ["", "0x22", "USDC"]) {
+      await page.fill("#rule-token", typed);
+      await page.press("#rule-threshold", "Enter");
+      ok(`rule form: "${typed}" is no token address, and that is said at its field`, await x.says("alert", NOT_TOKEN) && await x.at("textbox", /^token contract$/i) && x.now.invalid === "true" && x.now.description === NOT_TOKEN && await x.clear("#rule-token-error") && made().length === 0, [x.heard, x.now]);
+      await page.keyboard.type("1");
+      ok("rule form: typing takes that away", await page.innerText("#rule-token-error") === "" && (await x.focus()).invalid === "false");
+    }
+    await page.press("#rule-threshold", "Enter");
+    await page.selectOption("#rule-kind", "health_factor");
+    ok("rule form: and so does another trigger", await page.innerText("#rule-token-error") === "");
+    await page.fill("#rule-threshold", "");
     await page.focus("#rule-cancel");
     await page.keyboard.press("Enter");
     ok("rule form: Cancel closes it and gives the focus back", await x.at("button", "+ Add rule") && await page.isHidden("#rule-form"), x.now);
@@ -481,6 +567,11 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const before = made().length;
     await add("health_factor", "1.2");
     ok("rule form, only the answer got lost: the page finds the new rule, and there is one", await until(() => page.isHidden("#rule-form"), (v) => v) && await x.says("status", "Rule added and turned on: health factor below 1.2 for 0x1111\u20261111.") && made().length === before + 1, [x.heard, made()]);
+    // Another tab adds a rule of that kind for that wallet, and this one never arrives.
+    w.rule("other", "health_factor", { threshold: 1.05, direction: "below" }, ["email"]);
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "drop" : null);
+    await add("health_factor", "1.6");
+    ok("rule form, no answer: a rule that another tab added is not taken for this one", await x.says("alert", /^No answer from DeFi Scoring, so we can't tell whether the rule was added\./) && await page.isVisible("#rule-form"), x.heard);
     w.answer = null;
     ok("rule form: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();
@@ -519,8 +610,8 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const x = await open(w, { width: 390, height: 844 }), { page } = x, app = page.locator("#alerts-app"), ids = (table) => w.all(`SELECT id FROM ${table} ORDER BY id`).map((r) => r.id).join();
     await page.waitForSelector("#alerts-plan-ended");
     ok("a plan that ended: the page says what happens to the alerts", (await page.innerText("#alerts-paywall")).includes("Your paid plan has ended, so your alerts are paused. Your rules and channels are kept below. They start again when you have a paid plan, and you can remove them at any time."), await page.innerText("#alerts-paywall"));
-    const text = await until(() => app.innerText(), (t) => /No alert deliveries yet/.test(t));
-    ok("a plan that ended: both lists are there, without a way to add or confirm something that would be refused", await page.locator("#channels-tbody tr").count() === 2 && await page.locator("#rules-tbody tr").count() === 2 && await app.locator(more).count() === 0 && !/Nothing is sent|\bAdd a|5-minute|you'll see/.test(text), text);
+    const text = await until(() => app.innerText(), (t) => /No alerts yet/.test(t));
+    ok("a plan that ended: both lists are there, without a way to add or confirm something that would be refused", await page.locator("#channels-tbody tr").count() === 2 && await page.locator("#rules-tbody tr").count() === 2 && await app.locator(more).count() === 0 && !/Nothing is sent|\bAdd a|5-minute|you see it here/.test(text), text);
     const fits = await x.fits();
     ok("a plan that ended: it fits a phone", fits.side <= 0 && !fits.out.length, fits);
     await page.locator("[data-rule-toggle=r2]").focus();
@@ -542,21 +633,50 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
       if (title) ok(`a plan that ended: so can the last one, and the focus goes to the title "${title}"`, gone === "" && await until(() => page.evaluate(() => document.activeElement.textContent), (t) => t === title) === title && await x.clear(), [gone, await page.evaluate(() => document.activeElement.outerHTML)]);
     }
     await x.reread();
-    ok("a plan that ended: the empty lists do not say to add anything", /No delivery channels yet\.\n[^]*No rules configured yet\.\n[^]*No alert deliveries yet\.$/.test((await app.innerText()).trim()), await app.innerText());
+    ok("a plan that ended: the empty lists do not say to add anything", /No delivery channels yet\.\n[^]*No rules configured yet\.\n[^]*No alerts yet\.$/.test((await app.innerText()).trim()), await app.innerText());
     const read = page.waitForResponse((r) => r.url().includes("/api/alerts/deliveries"));
     await page.reload();
     await read;
     await page.waitForSelector("#alerts-paywall");
     ok("a plan that ended, and nothing stored: only the plans are offered", await page.isHidden("#alerts-app") && await page.isHidden("#alerts-plan-ended"), await page.innerText("#alerts-paywall"));
 
+    // The other two ways a paid plan can be over.
     w.channel("c3", "email", MAIL, 0);
+    const past = Date.now() - MIN, note = () => page.innerText("#alerts-plan-ended"), link = () => page.locator("#alerts-paywall a").innerText();
+    w.run("UPDATE subscriptions SET status = 'active', cancel_at_period_end = 1, current_period_end = ?", past);
+    await x.reread();
+    ok("a plan that was ended for the end of the month: the same", /^Your paid plan has ended, /.test(await note()) && await page.isVisible("#channels-table") && await app.locator(more).count() === 0, await note());
+    w.run("UPDATE subscriptions SET status = 'past_due', cancel_at_period_end = 0");
+    await x.reread();
+    ok("a payment that did not go through: the page says that, and where to update it", await note() === "Your last payment did not go through, so your alerts are paused. Your rules and channels are kept below. They start again once your payment is updated, and you can remove them at any time." && /^update payment$/i.test(await link()) && await page.isVisible("#channels-table") && await app.locator(more).count() === 0, [await note(), await link()]);
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    await x.reread();
+
     w.answer = (u) => (u.pathname === "/api/alerts/rules" ? [503, { success: false, error: "down" }] : null);
     await x.reread();
     ok("a plan that ended, and a list that cannot be read: it says so", await page.isVisible("#alerts-plan-ended") && /Your alert rules could not be loaded just now\./.test(await page.innerText("#rules-error")), await page.innerText("#alerts-app"));
     w.answer = null;
+    await page.click("[data-channel-del=c3]");
     w.run("UPDATE subscriptions SET status = 'active'");
     await x.reread();
+    ok("a paid plan again while a row asks whether to remove it: the question stays, and the code comes after it", await page.locator("[data-remove-yes]").count() === 1 && await page.isHidden("#alerts-paywall") && (await page.keyboard.press("Escape"), await page.locator(".defi-code").count()) === 1);
     ok("a paid plan again: channels and rules can be added and confirmed", await page.isHidden("#alerts-paywall") && await app.locator(more).count() === 4 && await page.isVisible("#channel-new-btn") && await page.isVisible("#rule-new-btn"), await app.locator(more).allInnerTexts());
+    // The plan ends while a code is being typed. What the page shows does not blink.
+    await page.focus(".defi-code input");
+    await page.keyboard.type("1234");
+    let hidden = 0;
+    await page.exposeFunction("wasHidden", () => { hidden++; });
+    await page.evaluate(() => { const el = document.getElementById("alerts-app"); new MutationObserver(() => { if (el.style.display === "none") window.wasHidden(); }).observe(el, { attributes: true }); });
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    await x.reread();
+    ok("the plan ends while a code is being typed: the lists stay, and the focus goes to what happened", hidden === 0 && await page.evaluate(() => document.activeElement.id) === "alerts-plan-ended" && await x.clear() && await page.locator(".defi-code").count() === 0, [hidden, await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80))]);
+    w.run("UPDATE subscriptions SET status = 'active'");
+    await x.reread();
+    ok("a plan that ended, and a new one: the page offers plans no longer", await page.isHidden("#alerts-paywall") && await page.isHidden("#alerts-plan-ended"));
+    await page.click("[data-channel-del=c3]");
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    await x.reread();
+    ok("the plan ends while a row asks whether to remove it: the question stays, without the code", await page.locator("[data-remove-yes]").count() === 1 && await page.locator(".defi-code").count() === 0);
     ok("a plan that ended: no page errors", x.errors.filter((e) => !/503/.test(String(e))).length === 0, x.errors);
     await x.ctx.close();
   }
@@ -708,6 +828,22 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.keyboard.press("Enter");
     ok("tour: a rule that is there already is not made a second time", await x.says("status", /^\u2713 Rule active\./) && stored(w) === one, [x.heard, stored(w)]);
     ok("tour: no page errors when answers get lost", x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+
+  {
+    // Rules that are there already but do not do what the suggested one does.
+    const w = await world();
+    w.channel("c1", "email", MAIL, 1);
+    const HF = { threshold: 1.3, direction: "below" };
+    w.rule("off", "health_factor", HF, ["email"], { off: true });
+    w.rule("wallet", "health_factor", HF, ["email"]);
+    w.run("UPDATE alert_rules SET wallet_address = ? WHERE id = 'wallet'", "0x" + "22".repeat(20));
+    w.rule("telegram", "health_factor", HF, ["telegram"]);
+    w.rule("limit", "health_factor", { ...HF, threshold: 1.05 }, ["email"]);
+    const x = await open(w, { tour: "/dashboard/" }), count = () => w.all("SELECT id FROM alert_rules").length;
+    await x.enterTwice("#ob-create-rule");
+    ok("tour: one that is off, for another wallet, for Telegram or with another limit is not taken for it, and two quick presses make one", await x.says("status", /^\u2713 Rule active\./) && count() === 5, [x.heard, count()]);
     await x.ctx.close();
   }
 

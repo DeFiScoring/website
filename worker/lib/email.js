@@ -21,7 +21,7 @@
  */
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const TIMEOUT_MS = 10000; // for each request, as for webhooks
+const TIMEOUT_MS = 10000; // for each request, as for Telegram
 const GMAIL_SEND_URL = (sender) =>
   `https://gmail.googleapis.com/gmail/v1/users/${encodeURIComponent(sender)}/messages/send`;
 

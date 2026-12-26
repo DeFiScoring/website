@@ -7,7 +7,8 @@
 - **Messages.** Alert mails and Telegram messages say what happened, for which
   wallet and when. They used to print raw JSON.
 - **Held-back alerts.** An alert that was due before its channel was confirmed is
-  sent after that, if it still applies.
+  sent after that, if it still applies. New token approvals found before that
+  stay listed as not sent.
 - **Paid plans.** Alerts pause when a paid plan ends and go on when there is one
   again. Rules and channels stay listed and can be removed.
 - **Webhooks.** An endpoint has 5 seconds to answer, not 10, and a slow one no

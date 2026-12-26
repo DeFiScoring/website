@@ -105,6 +105,15 @@
 
   function channelName(c) { return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] : "Unnamed channel"); }
 
+  // A channel can have no label. The service never says where one leads, so it
+  // is then called by its kind, with a number when there are more of that kind.
+  function named(channels) {
+    return channels.map(function (c) {
+      var same = channels.filter(function (x) { return !x.label && channelName(x) === channelName(c); });
+      return Object.assign({}, c, { label: channelName(c) + (!c.label && same.length > 1 ? " " + (same.indexOf(c) + 1) : "") });
+    });
+  }
+
   // The plain-language sentence shown before saving. A rule without a channel
   // gets a warning of its own beside the buttons (delivery()).
   function preview(r, m, subjectName, channels) {
@@ -370,7 +379,7 @@
       return;
     }
     ctx.rules = rr.body.rules || [];
-    ctx.channels = rr.body.channels || [];
+    ctx.channels = named(rr.body.channels || []);
     ctx.quota = rr.body.quota || null;
     ctx.metrics = (mr.body.metrics || []).filter(function (x) { return x.live !== false; });
     var a = await named;

@@ -6,8 +6,8 @@
  *
  * Pricing (USD/month):
  *   free        — $0    — read-only, 1 wallet, 7-day history
- *   pro         — $15   — 3 wallets, 30-day history, alerts (email)
- *   plus        — $49   — 10 wallets, 1-year history, alerts (email + telegram), AI explainer, simulator
+ *   pro         — $15   — 3 wallets, 30-day history, alerts (email + telegram, 2 channels)
+ *   plus        — $49   — 10 wallets, 1-year history, alerts (also to webhooks, 10 channels), AI explainer, simulator
  *   enterprise  — custom — unlimited, bulk API, custody/POR widgets, SLA
  */
 
@@ -37,7 +37,7 @@ export const TIERS = {
       "wallets.linked":           3,
       "history.days":             30,
       "alerts.rules":             10,
-      "alerts.channels":          2,    // 1 email + 1 telegram
+      "alerts.channels":          2,
       "ai.explain.day":           20,
       "simulator.runs.day":       10,
       "bulk_api.requests.day":    0,

@@ -158,7 +158,9 @@ stored. It covers the channel, the account and the destination, it ends after 30
 minutes and five attempts, and an attempt is used up before the code is compared.
 No answer, log line or export may contain a code, and the limits on codes
 (3 per destination, 10 per account, in 10 minutes) are counted across channels,
-so adding a channel again does not reset them.
+so adding a channel again does not reset them. A message that may have arrived
+without an answer is counted. One that was refused is not, so an account also has
+at most 30 tries in 10 minutes, over all its destinations.
 
 The Telegram bot token is shared between every deployment. When the
 two-way bot ships, the inbound webhook handler MUST verify Telegram's

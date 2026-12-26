@@ -25,9 +25,9 @@ import { send as sendWebhook } from "./webhook.js";
 
 const CODE_MS = 30 * 60 * 1000;
 const ATTEMPTS = 5;
-// Codes sent in 10 minutes. A code that was not delivered is not counted, so
-// the tries have a limit of their own: nobody can use a failing endpoint to
-// make us send requests without end.
+// Codes sent in 10 minutes. One that was refused is not counted, so the tries
+// have a limit of their own: nobody can use a failing endpoint to make us send
+// requests without end.
 const PER_DESTINATION = 3;
 const PER_ACCOUNT = 10;
 const TRIES_PER_ACCOUNT = 30;
@@ -98,7 +98,7 @@ export async function takeCodeSlot(env, { user_id, kind, destination }) {
  * `slot` comes from takeCodeSlot. Never throws. Returns
  *   { code_sent: true, code_expires_at } or
  *   { code_sent: false, reason, endpoint_status?, bot? }, and then no code is
- *   open and none was counted.
+ *   open. It is counted only when the endpoint may have received it.
  * Reasons: not_sent, telegram_start_required, webhook_refused (with
  * endpoint_status), webhook_redirect, webhook_timeout, webhook_unreachable, and
  * confirmed or channel_not_found when another request got there first.
@@ -111,7 +111,7 @@ export async function sendCode(env, channel, slot) {
   const failure = refused ? { reason: refused } : await deliver(env, channel, code, until);
   if (!failure) return { code_sent: true, code_expires_at: until };
   if (!refused) await withdraw(env, channel, digest).catch(() => {});
-  await slot.giveBack().catch(() => {});
+  if (!/^webhook_(timeout|unreachable)$/.test(failure.reason)) await slot.giveBack().catch(() => {});
   console.warn("[alerts] channel code not sent:", channel.kind, failure.reason, failure.endpoint_status || "");
   return { code_sent: false, ...failure };
 }
@@ -137,9 +137,11 @@ async function withdraw(env, channel, digest) {
   }
 }
 
-// null when the message was taken, or why it was not.
+// null when the message was taken, or why it was not. Mail and Telegram throw
+// when nobody knows (send() in lib/email.js and lib/telegram.js). The message may
+// well arrive then, so its code stays valid and is counted.
 async function deliver(env, channel, code, until) {
-  const sent = await transports[channel.kind](env, channel, code, until).catch(() => ({ ok: false }));
+  const sent = await transports[channel.kind](env, channel, code, until).catch(() => ({ ok: channel.kind !== "webhook" }));
   if (sent.ok) return null;
   if (channel.kind === "telegram" && (sent.status === 400 || sent.status === 403)) {
     // Telegram's answer until the person has opened the bot and pressed Start.
@@ -234,28 +236,34 @@ async function saveContactEmail(env, channel) {
     .bind(channel.destination, channel.user_id).run().catch(() => {});
 }
 
+// Reasons in the log for an alert that nothing was tried with.
+const UNHEARD = "('no_verified_channel', 'webhook_not_in_plan')";
+
 // A rule that fires while no channel of its kinds is confirmed uses up its event:
 // the scheduled run (handlers/cron.js) sends nothing, stores the reading and
 // starts the cooldown. Once a channel is confirmed, such a rule is set back to
-// where it was before the event, and the next run sends what still holds. A
+// where it was before the event, and the next run sends what still holds. The
+// same goes for one that had only a webhook that the plan does not include. A
 // level then counts as newly crossed, and a score is compared with the one
-// before the change. For approvals only the cooldown ends: what was found
-// earlier is not read again, and the log keeps it as not sent.
+// before the change. For approvals only the cooldown ends: what is in the log
+// is not read again and stays there as not sent.
 //
-// This is done once per event. The cooldown that is running must be that
-// event's own, and an earlier one is at least 60 seconds older, the shortest
-// cooldown a rule can have.
+// This is done once per event, and not when another channel had it. The cooldown
+// that is running must be that event's own, and an earlier one is at least 60
+// seconds older, the shortest cooldown a rule can have.
 async function rearmRules(env, channel) {
   await env.HEALTH_DB.prepare(
     `UPDATE alert_rules SET
-       last_fired_at = (SELECT MAX(fired_at) FROM alert_deliveries WHERE rule_id = alert_rules.id AND error_message IS NOT 'no_verified_channel'),
+       last_fired_at = (SELECT MAX(fired_at) FROM alert_deliveries WHERE rule_id = alert_rules.id AND COALESCE(error_message, '') NOT IN ${UNHEARD}),
        last_value = CASE alert_rules.kind
          WHEN 'score_change' THEN json_object('score', json_extract(event.payload_json, '$.snapshot.previous'))
          WHEN 'approval_change' THEN alert_rules.last_value END
      FROM alert_deliveries AS event
      WHERE alert_rules.user_id = ?1 AND EXISTS (SELECT 1 FROM json_each(alert_rules.channels_json) WHERE value = ?2)
        AND event.id = (SELECT id FROM alert_deliveries WHERE rule_id = alert_rules.id ORDER BY fired_at DESC LIMIT 1)
-       AND event.error_message = 'no_verified_channel' AND alert_rules.last_fired_at > event.fired_at - 60000`
+       AND event.error_message IN ${UNHEARD} AND alert_rules.last_fired_at > event.fired_at - 60000
+       AND NOT EXISTS (SELECT 1 FROM alert_deliveries AS other WHERE other.rule_id = alert_rules.id
+         AND other.fired_at > event.fired_at - 60000 AND COALESCE(other.error_message, '') NOT IN ${UNHEARD})`
   ).bind(channel.user_id, channel.kind).run().catch(() => console.warn("[alerts] rules that fired before a channel was confirmed could not be set back"));
 }
 

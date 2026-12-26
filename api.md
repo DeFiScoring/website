@@ -736,7 +736,7 @@ curl "https://defiscoring.com/api/score/aave-v3"
 ## 6. Webhooks (Plus and Enterprise)
 
 Alert rules on a watched wallet (health factor, liquidation risk, score
-change, price, token approvals, protocol events) can deliver to an HTTPS
+change, price, token approvals) can deliver to an HTTPS
 webhook as well as to email or Telegram. Webhook channels are available on the
 **Plus** and **Enterprise** plans; alert rules themselves start at Pro. Add the
 channel on the [Alerts page](/dashboard/alerts/) of the dashboard. As with every
@@ -763,6 +763,8 @@ and the same signature as an alert, so an endpoint that refuses unsigned
 requests needs the signing secret first. If it answers with an error, or not
 within 5 seconds, the code is withdrawn: correct the endpoint and send a new
 one. We send at most 3 codes to one URL, and 10 for one account, in 10 minutes.
+A code that your endpoint answered with an error or a redirect is not counted.
+An account can ask for a code at most 30 times in 10 minutes.
 
 **Alerts.** When a rule fires we send one `POST` with a JSON body to your URL:
 
@@ -819,8 +821,10 @@ function verify(rawBody, header, secret, toleranceMs = 5 * 60 * 1000) {
 Redirects are not followed. A non-2xx response or a redirect is recorded as a
 failed delivery. No response within 5 seconds is recorded as not confirmed,
 because your endpoint may have received the event. Deliveries are not retried
-automatically. Your other rules then wait with that endpoint until the next
-check, about five minutes later.
+automatically. Your other rules that are sent only to that endpoint then wait
+until the next check, about five minutes later. A rule that is also sent
+somewhere else does not wait: the event for the endpoint is listed as failed. A
+new token approval does not wait either: it is listed as failed.
 
 **When your plan changes.** Without a paid plan your rules are not checked and
 nothing is sent. Below Plus nothing is sent to a webhook. Your rules and

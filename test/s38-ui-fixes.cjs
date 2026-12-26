@@ -211,10 +211,11 @@ function contrastOf(sel) {
   const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
 
   // #1043 Alerts: a failed load is not an empty list
+  let held = null; // an answer waits for this
   const alertsWith = async (status, label) => {
     const { ctx, page } = await open("/dashboard/alerts/", {
       me: ME.member, width: 390, height: 844,
-      api: (u, r) => u.pathname.startsWith("/api/alerts/") ? json(r, status, { success: false, error: label }) : json(r, 404, { success: false }),
+      api: async (u, r) => (await held, u.pathname.startsWith("/api/alerts/")) ? json(r, status, { success: false, error: label }) : json(r, 404, { success: false }),
     });
     await page.waitForTimeout(800);
     return { ctx, page };
@@ -233,9 +234,12 @@ function contrastOf(sel) {
     ok("#1043 alerts 503: says nothing changed and offers retry", /could not be loaded just now/.test(t) && (await page.locator("#channels-error [data-alerts-retry]").count()) === 1, t);
     // The button is replaced each time, so focus is moved: never back to the top.
     const gap = await page.evaluate(() => { const box = document.querySelector("#rules-error"), b = box.querySelector("button"), text = document.createRange(); text.setStart(box, 0); text.setEndBefore(b); return b.getBoundingClientRect().top - text.getBoundingClientRect().bottom; });
+    let answer;
+    held = new Promise((r) => { answer = r; });
     await page.focus("#rules-error [data-alerts-retry]");
     await page.keyboard.press("Enter");
     const trying = await page.locator("#rules-error [data-alerts-retry]").innerText();
+    answer();
     const again = await until(() => page.evaluate(() => ({ focus: document.activeElement.textContent, inside: document.activeElement.parentNode.id, alert: document.querySelector(".defi-toast [role=alert]").textContent })), (v) => v.alert);
     ok("alerts 503: a second failure is said, and focus is on the new Try again, clear of the text above it",
       again.alert === "Your alert rules still could not be loaded. Try again in a few minutes." && again.focus === "Try again" && again.inside === "rules-error" && gap >= 8, { again, gap });
@@ -640,7 +644,7 @@ function contrastOf(sel) {
     await page.selectOption("#channel-kind", "webhook");
     await page.fill("#channel-destination", "https://hooks.example.test/defiscoring");
     await page.press("#channel-destination", "Enter");
-    const box = await until(() => page.evaluate(() => { const e = document.querySelector("#webhook-secret"); return { text: e.getClientRects().length ? e.textContent : "", focus: e.contains(document.activeElement) }; }), (v) => v.text);
+    const box = await until(() => page.evaluate(() => { const e = document.querySelector("#webhook-secret"); return { text: e.getClientRects().length ? e.textContent : "", focus: e.contains(document.activeElement) }; }), (v) => v.text && v.focus); // the focus comes after the list was read
     ok("alerts: the signing secret of a new webhook is on the page, with the focus on it", box.text.includes(secret) && box.focus, box);
     await remove("Remove member@example.test");
     ok("alerts: removing a channel that is already gone is no failure, and the focus goes to the next one", await announced("status", "Email channel removed.") && /^Remove https:/.test(await until(focus, (v) => /^Remove /.test(v))), [await message(), await focus()]);
@@ -818,7 +822,7 @@ function contrastOf(sel) {
     };
     // Each surface: what it says when truly empty, and what it says on a refusal.
     const SURFACES = [
-      { route: "/dashboard/alerts/", at: "#alerts-app", empty: /No alert deliveries yet/, 401: /session has ended, so your delivery history/, 403: /delivery history could not be loaded/ },
+      { route: "/dashboard/alerts/", at: "#alerts-app", empty: /No alerts yet/, 401: /session has ended, so your delivery history/, 403: /delivery history could not be loaded/ },
       { route: "/dashboard/", at: "#defi-watchlist", empty: /No items yet/, 401: /session has ended, so your watchlist/, 403: /do not have access to this watchlist/ },
       { route: "/dashboard/score/", at: "#score-main", empty: /No score yet/, 401: /Session ended — sign in again/, 403: /Score access denied/ },
       { route: "/dashboard/portfolio/", at: "#port-main", empty: /\$0\.00|No native balances/, 401: /session has ended.*see your balances/i, 403: /do not have access to these balances/ },
