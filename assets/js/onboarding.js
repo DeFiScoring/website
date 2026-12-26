@@ -530,23 +530,29 @@
 
   // Shows a message under the suggested rule, with the Alerts page as a link.
   function sayRule(text, tone) {
-    var el = document.getElementById("ob-alert-result"), parts = text.split("Alerts page");
-    el.style.color = "var(--defi-" + tone + ")";
-    el.textContent = parts[0];
-    if (parts.length === 1) return;
-    var link = document.createElement("a");
-    link.href = "/dashboard/alerts/";
-    link.style.color = "var(--defi-accent)";
-    link.textContent = "Alerts page";
-    // The tour opens on every dashboard page until it is over. It must not
-    // cover the page it sends someone to.
-    link.addEventListener("click", function () { finishOnboarding("complete"); });
-    el.append(link, parts[1]);
+    var said = document.createElement("span"), parts = text.split("Alerts page");
+    said.style.color = "var(--defi-" + tone + ")";
+    said.textContent = parts[0];
+    if (parts.length > 1) {
+      var link = document.createElement("a");
+      link.href = "/dashboard/alerts/";
+      link.style.color = "var(--defi-accent)";
+      link.textContent = "Alerts page";
+      // The tour opens on every dashboard page until it is over. It must not
+      // cover the page it sends someone to.
+      link.addEventListener("click", function () { finishOnboarding("complete"); });
+      said.append(link, parts[1]);
+    }
+    document.getElementById("ob-alert-result").replaceChildren(said);
   }
 
   async function createSuggestedRule(btn, address) {
     if (btn.getAttribute("aria-busy")) return;
-    var label = btn.textContent;
+    var label = btn.textContent, said = document.getElementById("ob-alert-result").firstElementChild;
+    // The last answer goes, so that the same one is announced again. It keeps
+    // its room, and so does a label of several lines, or the dialog would jump.
+    if (said) said.style.visibility = "hidden";
+    btn.style.minHeight = btn.offsetHeight + "px";
     btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
     btn.textContent = "Creating…";
     var result = await makeSuggestedRule(address);
@@ -555,6 +561,7 @@
     if (!btn.isConnected) return; // another step is open by now
     btn.removeAttribute("aria-busy");
     btn.textContent = label;
+    btn.style.minHeight = "";
     sayRule(result.text, result.tone);
     if (!result.offer && !result.made) {
       btn.scrollIntoView({ block: "center" }); // the message can push it out of a low dialog
@@ -568,16 +575,19 @@
     next.className = "defi-btn defi-btn--primary";
     if (result.made) {
       next.textContent = "Next →";
-      next.addEventListener("click", function () { renderStep(4); });
       actions.replaceChildren(next);
     } else {
       next.classList.add("defi-ob__offer");
       next.textContent = "Send alerts to " + result.offer;
-      // It can come up under the pointer: a double click on "Create rule" must
-      // not answer it.
-      next.addEventListener("click", function (ev) { if (ev.detail < 2) createSuggestedRule(next, result.offer); });
       actions.before(next);
     }
+    next.addEventListener("click", function (ev) {
+      // It can come up under the pointer: a double click on the button before
+      // it must not press this one too.
+      if (ev.detail > 1) return;
+      if (result.made) renderStep(4);
+      else createSuggestedRule(next, result.offer);
+    });
     next.focus();
   }
 

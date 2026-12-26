@@ -374,16 +374,14 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     // An address that still waits for its code, and what can go wrong on the way.
     const w = await world({ proven: "me@example.test" });
     w.run("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c1', 'u1', 'email', ?, 0, 1)", MAIL);
-    const x = await open(w, { tour: "/dashboard/" }), { page } = x, waiting = `[["email ${MAIL} 0"],[]]`, both = JSON.stringify([[`email ${MAIL} 0`, "email me@example.test 1"], [RULE]]);
+    const x = await open(w, { width: 320, height: 568, tour: "/dashboard/" }), { page } = x, waiting = `[["email ${MAIL} 0"],[]]`, both = JSON.stringify([[`email ${MAIL} 0`, "email me@example.test 1"], [RULE]]);
     const offer = page.locator(".defi-ob__offer"), press = async (says) => { await page.keyboard.press("Enter"); return x.says("status", says); };
+    // The other half of a double click whose first half brought this button up.
+    const halfClick = async (button) => { await button.hover(); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(300); };
     await page.focus("#ob-create-rule");
     ok("tour: an address that is not confirmed is called that, and the other one is offered", await press("Your alert email address is not confirmed yet, so no rule was made. We can use the one you sign in with, or you can confirm yours on the Alerts page.") && await x.at("button", "Send alerts to me@example.test") && stored(w) === waiting, x.heard);
-    // The offer can come up under the pointer.
-    await offer.hover();
-    await page.mouse.down({ clickCount: 2 });
-    await page.mouse.up({ clickCount: 2 });
-    await page.waitForTimeout(300);
-    ok("tour: the second half of a double click does not accept the offer", stored(w) === waiting && await offer.count() === 1, stored(w));
+    await halfClick(offer);
+    ok("tour: a double click does not accept the offer that it brought up", stored(w) === waiting && await offer.count() === 1, stored(w));
     const { GMAIL_SENDER } = w.env;
     delete w.env.GMAIL_SENDER;
     ok("tour: when we cannot send mail, nothing is stored and the page says so", await press("We can't send email right now, so no rule was made. Try again later.") && await x.at("button", "Send alerts to me@example.test") && stored(w) === waiting, x.heard);
@@ -391,9 +389,20 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? [402, { success: false, error: "alert_limit_reached", limit: 10, current: 10 }] : null);
     ok("tour: no room for another rule is said in words", await press("Your plan has no room for another alert rule, so none was made. Remove one on the Alerts page first."), x.heard);
     w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "drop" : null);
-    ok("tour: no answer: it does not claim to know, and the button works again", await press("No answer from DeFi Scoring, so we can't tell whether the rule was made. Check your connection and try again.") && await x.at("button", "Send alerts to me@example.test") && !x.now.busy, [x.heard, x.now]);
+    const lost = "No answer from DeFi Scoring, so we can't tell whether the rule was made. Check your connection and try again.";
+    ok("tour: no answer: it does not claim to know, and the button works again", await press(lost) && await x.at("button", "Send alerts to me@example.test") && !x.now.busy, [x.heard, x.now]);
+    let go;
+    const held = new Promise((r) => { go = r; }), height = () => page.evaluate(() => document.getElementById("defi-ob-body").offsetHeight), before = await height();
+    w.answer = async (u, method) => { if (method !== "POST" || u.pathname !== "/api/alerts/rules") return null; await held; return "drop"; };
+    await page.keyboard.press("Enter");
+    const again = [await x.at("button", "Creating\u2026"), !(await x.tree()).some((n) => n.role === "status" && n.text === lost), await height() === before];
+    go();
+    again.push(await x.says("status", lost));
+    ok("tour: while it tries again the last answer is gone and nothing moves, and the same answer is announced anew", again.every(Boolean), [again, before, x.heard]);
     w.answer = null;
     ok("tour: another press makes the rule, and the address is not added a second time", await press(/^\u2713 Rule active\..* we'll email me@example\.test when/) && stored(w) === both && w.sent.length === 0, [x.heard, stored(w)]);
+    await halfClick(page.getByRole("button", { name: "Next \u2192" }));
+    ok("tour: nor does a double click take the result away unread", await x.at("button", "Next \u2192") && await page.locator("#defi-ob-title").innerText() === "Stay protected", x.now);
     ok("tour: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }
