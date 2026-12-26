@@ -113,15 +113,17 @@ async function behaviour(browser, vp) {
   const pin = await page.$eval("#demo tbody tr th", (th) => ({ pos: getComputedStyle(th).position, pin: th.classList.contains("dt-pin") }));
   ok(`${vp.name}: header sticky, identifying column pinned`, sticky === "sticky" && pin.pos === "sticky" && pin.pin, { sticky, pin });
   if (vp.width < 700) {
+    // How far the table overflows depends on the fonts of the machine. The region is narrowed
+    // for this check, so the table always scrolls past the columns before the pinned one.
+    await page.$eval(".dt-scroll", (r) => { r.style.maxWidth = Math.min(r.clientWidth, r.scrollWidth - 200) + "px"; });
     const before = await page.$eval("#demo tbody tr th", (th) => th.getBoundingClientRect().left);
     await page.$eval(".dt-scroll", (r) => { r.scrollLeft = 400; });
     const after = await page.$eval("#demo tbody tr th", (th) => th.getBoundingClientRect().left);
     const scrolled = await page.$eval(".dt-scroll", (r) => r.scrollLeft);
-    const overflows = await page.$eval(".dt-scroll", (r) => r.scrollWidth > r.clientWidth);
     const edge = await page.$eval(".dt-scroll", (r) => r.getBoundingClientRect().left);
     // Without the pin the cell would sit at before - scrolled (off-region); pinned, it holds the region's left edge.
-    if (overflows) ok(`${vp.name}: pinned column holds the region's left edge while the table scrolls`, scrolled > 0 && Math.abs(after - edge) < 2 && before - scrolled < edge - 2, { before, after, edge, scrolled });
-    else ok(`${vp.name}: table fits its region, nothing to scroll`, scrolled === 0);
+    ok(`${vp.name}: pinned column holds the region's left edge while the table scrolls`, scrolled > 0 && Math.abs(after - edge) < 2 && before - scrolled < edge - 2, { before, after, edge, scrolled });
+    await page.$eval(".dt-scroll", (r) => { r.style.maxWidth = ""; r.scrollLeft = 0; });
   }
   ok(`${vp.name}: no page errors`, errors.length === 0, errors);
   await ctx.close();
