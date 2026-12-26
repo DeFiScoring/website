@@ -1,7 +1,7 @@
 # Reviewed economic look-through graph (#749, evidence G6)
 
 - **Module:** `worker/lib/lookthrough-graph.js` (pure).
-- **Tests:** `test/lookthrough-graph.mjs` (39 checks).
+- **Tests:** `test/lookthrough-graph.mjs` (suite prints its count).
 - **Fixture:** `test/fixtures/lookthrough-graph/portfolio.json`.
 - **Contract version:** `1.0.0`.
 - **Arithmetic:** exact decimal strings (`worker/lib/decimal.js`).
@@ -45,6 +45,7 @@ Claim kinds and states:
 - a claim without evidence;
 - a scenario claim without a name;
 - a fee outside [0, 1);
+- a share outside [0, 1];
 - a cycle of value claims.
 
 ## Views
@@ -59,6 +60,8 @@ Claim kinds and states:
 **Conservation is exact in every view.** The test is `held = legs + unresolved`, with no value created. A conversion pays `in × rate − fee`, rounded toward zero to the claim's `decimals`. The fee and the rounding residual are legs of their own.
 
 If the share is marked above what the conversion pays, the gap becomes an unresolved residual (`unexplained_at_common_state`). If a mapping pays out more than went in, it has created value, which means principal was duplicated. The view is then `usable: false` with `blocked_reason: conservation_failed`. `compareViews` reports it blocked and unscored, with the duplicated value.
+
+**Shares.** When an asset has a followed claim beside a disputed or masked one to another target, the followed claim must state its `share`. Without it the split is unknown, and the whole amount is unresolved (`share_not_stated`). A chain is followed through nine claims; the value beyond that is unresolved (`depth_limit`).
 
 **Facilities.** Requests are filled pro rata up to capacity, rounded toward zero at 12 places, so the total never exceeds capacity. The shortfall is reported.
 

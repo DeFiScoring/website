@@ -144,6 +144,10 @@ await rejects("unknown run id", (e) => { e.run_id = "run-unknown"; }, "unknown_r
   const privateInput = { ...manifest, inputs: [{ ...manifest.inputs[0], visibility: "restricted" }] };
   check("manifest: a credential field is refused", manifestProblems(withSecret).some((x) => /api_key:forbidden_field/.test(x)));
   check("manifest: a wallet address value is refused", manifestProblems(withWallet).some((x) => /forbidden_value/.test(x)));
+  const holds = (v) => manifestProblems({ ...withAccount, account_id: undefined, note: v }).some((x) => /forbidden_value/.test(x));
+  check("manifest: Bitcoin addresses are refused, old and new form", ["1" + "A".repeat(33), "3" + "b".repeat(33), "bc1q" + "0l".repeat(19)].every(holds));
+  check("manifest: a git revision that starts with 1 or 3 and has no zero is not an address", ["1", "3"].every((d) => !holds(d + "abcdef12345".repeat(4).slice(0, 39))));
+  check("envelope: a result with no run time and memory is refused; a failed run may lack them", ["succeeded", "failed"].map((status) => envelopeProblems({ status }).includes("missing_measured")).join() === "true,false");
   check("manifest: an account identifier field is refused", manifestProblems(withAccount).some((x) => /account_id:forbidden_field/.test(x)));
   check("manifest: inputs must be public or synthetic", manifestProblems(privateInput).some((x) => /not_public_or_synthetic/.test(x)));
   const store = memoryStore();
@@ -225,7 +229,7 @@ const boom = (p) => p.then(() => null, (e) => e.code || String(e.message));
       const d = kind === "d1" ? d1Env() : null;
       const p = await prepared({}, { store: d ? d.store : memoryStore() });
       const e = clone(p.envelope); const c = { ...p.content };
-      delete e.measured; e.started_at = e.finished_at = t(10);   // timings differ between two executions
+      e.measured = { run_ms: 1, peak_memory_mb: 1 }; e.started_at = e.finished_at = t(10);   // timings differ between two executions
       if (mutate) await mutate(e, c, p);
       const r = await importResult(p.store, e, { content: c, pull: true, now });
       const written = d ? { outputs: (await rows(d.db, "SELECT * FROM compute_run_outputs")).length, objects: d.r2.keys().length, evidence: (await rows(d.db, "SELECT * FROM evidence_objects")).length }
