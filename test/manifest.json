@@ -254,6 +254,7 @@
   {"id": "lending-pilot", "file": "test/lending-pilot.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#712", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
   {"id": "morpho-contract", "file": "test/morpho-contract.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#795", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "lending-fail-closed", "file": "test/lending-fail-closed.mjs", "lane": "runner", "prerequisites": ["network-guard", "node-sqlite"], "owner": "#712", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 180},
+  {"id": "lending-aave-versions", "file": "test/lending-aave-versions.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#712", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 180},
   {"id": "licence-register", "file": "test/licence-register.mjs", "lane": "runner", "prerequisites": [], "owner": "#195", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 240},
   {"id": "lineage", "file": "test/lineage.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#331", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "liquidation-cascade", "file": "test/liquidation-cascade.mjs", "lane": "runner", "prerequisites": [], "owner": "#509", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
