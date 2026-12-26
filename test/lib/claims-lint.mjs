@@ -49,7 +49,8 @@ export function publishedFiles(root) {
   const files = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
-      if (e.name.startsWith(".") || e.name === "_site" || e.name === "node_modules") continue;
+      // test-dist-*: another suite's build, which can appear and vanish during this walk.
+      if (e.name.startsWith(".") || e.name === "_site" || e.name === "node_modules" || /^test-dist-/.test(e.name)) continue;
       const rel = dir === "." ? e.name : `${dir}/${e.name}`;
       if ([...ex].some((x) => rel === x || rel.startsWith(x + "/"))) continue;
       if (e.isDirectory()) walk(rel);
