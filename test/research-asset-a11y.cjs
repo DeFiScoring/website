@@ -94,8 +94,8 @@ async function rated(browser, base, vp) {
   // published order, sorts by keyboard, published strings kept as published.
   const dimOrder = () => page.$$eval("#ra-dims-table tbody tr", (trs) => trs.map((tr) => tr.dataset.dim));
   const published = await dimOrder();
-  const region = await page.$eval("#ra-dims .dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, cap: document.getElementById(r.getAttribute("aria-labelledby"))?.textContent || "" }));
-  ok(`${vp.name} AUR dims: table in a focusable region named by its caption`, region.role === "region" && region.tab === 0 && /Dimensions of the asset-2026\.12-demo model/.test(region.cap), region);
+  const region = await page.$eval("#ra-dims .dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, scrolls: r.scrollWidth > r.clientWidth || r.scrollHeight > r.clientHeight, cap: document.getElementById(r.getAttribute("aria-labelledby"))?.textContent || "" }));
+  ok(`${vp.name} AUR dims: table in a region named by its caption, a Tab stop exactly while it scrolls`, region.role === "region" && region.tab === (region.scrolls ? 0 : -1) && /Dimensions of the asset-2026\.12-demo model/.test(region.cap), region);
   ok(`${vp.name} AUR dims: no sort applied on open`, !(await page.$("#ra-dims-table th[aria-sort]")));
   await page.focus('#ra-dims-table th[data-col="contribution"] .dt-sort');
   await page.keyboard.press("Enter");
