@@ -248,6 +248,7 @@ const SUITES = [
   ["alert-missing-data", "missing, stale or conflicting data cannot raise an alert; carried legacy row pinned (#124, #590)"],
   ["legacy-row-class", "stored score rows classified; the owner count query agrees with the classifier (#590)"],
   ["badge-score-cases", "badge label, cache and smoke verdict per stored value and read condition (#591)"],
+  ["page-wallet", "which wallet a page describes: a failing or silent session check is never \"signed out\", none linked is never \"not read\""],
   ["portfolio-rwa-exposure", "portfolio RWA exposure: no invented holding values, no default score (#122)"],
   ["portfolio-measures", "portfolio measures research slice: exact scenario contributions, non-additive marginal concentration, exit capacity with not-assessed legs (#522; synthetic)"],
   ["rwa-asset-score", "the RWA asset score assigns no issuer and publishes no score without dated evidence (#121)"],

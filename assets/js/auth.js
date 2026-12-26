@@ -158,6 +158,9 @@
     } else {
       state.user = null;
       state.subscription = null;
+      // A failing service did not say "signed out": a reader that must not mix
+      // the two up finds the difference in `error`.
+      state.error = r && r.__status >= 500 ? "session_check_failed" : null;
     }
   }
 
@@ -192,6 +195,7 @@
   async function refresh() {
     await fetchMe();
     if (state.user) await fetchWallets(); else state.wallets = [];
+    state.ready = true;   // the first check may still be waiting for its answer
     notify();
     return snapshot();
   }
