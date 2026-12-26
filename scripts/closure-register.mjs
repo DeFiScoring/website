@@ -30,7 +30,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const missingClasses = (c) => c.needs.filter((k) => !c.have.some((h) => h.class === k));
 export const isMet = (c) => c.needs.length > 0 && missingClasses(c).length === 0 && !(c.blockers || []).length;
 export const openChildren = (i) => (i.children || []).filter((n) => !(i.closed_children || []).includes(n));
-export const isClosable = (i) => i.criteria.length > 0 && i.criteria.every(isMet) && openChildren(i).length === 0;
+/** Scope the issue asks for that no criterion covers. It keeps the issue open even when every criterion is met. */
+export const isClosable = (i) => i.criteria.length > 0 && i.criteria.every(isMet) && openChildren(i).length === 0 && !(i.scope_open || []).length;
 
 /** `files.read(path)` returns the text or null. `lanes` maps a test file to its manifest lane. */
 export function problems(reg, { read, lanes = {}, today = null }) {
@@ -45,6 +46,7 @@ export function problems(reg, { read, lanes = {}, today = null }) {
     if (!i.criteria.length) bad(at, "no acceptance criterion");
     for (const n of i.closed_children || []) if (!(i.children || []).includes(n)) bad(at, `closed child #${n} is not a child`);
     if (i.github_state === "closed" && !isClosable(i)) bad(at, "closed on GitHub, but the register does not support closure");
+    for (const s of i.scope_open || []) for (const f of ["missing", "owner", "next"]) if (!filled(s[f])) bad(at, `open scope has no ${f}`);
     i.criteria.forEach((c, k) => {
       const w = `${at} criterion ${c.n}`;
       if (c.n !== k + 1) bad(w, "criteria are not numbered in order");
@@ -101,17 +103,18 @@ export function renderMatrix(reg, lanes = {}) {
   const L = [
     "# Programme closure register", "",
     `Generated from [\`closure-register.json\`](closure-register.json) by \`node scripts/closure-register.mjs --write\`. Do not edit by hand. States as of ${reg.as_of}, against \`main\` at \`${reg.main}\` plus the pull request that adds this file.`, "",
-    "This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. An emulated browser never counts as a device, and a prepared card never counts as a decision.", "",
+    "This register closes nothing and approves nothing. A criterion is met only when every kind of evidence it needs is on file. Scope that no criterion covers is listed separately and keeps its issue open. An emulated browser never counts as a device, and a prepared card never counts as a decision.", "",
     `**${s.met} of ${s.criteria} criteria are met across ${s.issues} issues.** ${s.closable.length ? `Ready to close: ${s.closable.map((n) => `#${n}`).join(", ")}.` : "No open issue is ready to close."}${s.closed.length ? ` Closed: ${s.closed.map((n) => `#${n}`).join(", ")}.` : ""}`, "",
     "## What is blocking, by kind", "", "| Kind | Criteria waiting |", "|---|---|",
     ...Object.keys(kinds).filter((k) => s.blockers[k]).sort((a, b) => s.blockers[b] - s.blockers[a]).map((k) => `| ${kinds[k]} | ${s.blockers[k]} |`), "",
     "## Issues", "", "| Issue | Criteria met | Open children | Status |", "|---|---|---|---|",
-    ...reg.issues.map((i) => `| [#${i.issue}](https://github.com/DeFiScoring/website/issues/${i.issue}) ${cell(i.title)} | ${i.criteria.filter(isMet).length} of ${i.criteria.length} | ${i.children ? `${openChildren(i).length} of ${i.children.length}` : "none listed"} | ${i.github_state === "closed" ? "Closed" : isClosable(i) ? "Ready to close" : "Open"} |`), "",
+    ...reg.issues.map((i) => `| [#${i.issue}](https://github.com/DeFiScoring/website/issues/${i.issue}) ${cell(i.title)} | ${i.criteria.filter(isMet).length} of ${i.criteria.length} | ${i.children ? `${openChildren(i).length} of ${i.children.length}` : "none listed"} | ${i.github_state === "closed" ? "Closed" : isClosable(i) ? "Ready to close" : i.criteria.every(isMet) && (i.scope_open || []).length ? "Open: criteria met, scope left" : "Open"} |`), "",
     "## Evidence by criterion", "",
   ];
   for (const i of reg.issues) {
     L.push(`### #${i.issue} ${i.title}`, "");
     if (i.note) L.push(i.note, "");
+    for (const o of i.scope_open || []) L.push(`**Open scope, not covered by a criterion:** ${o.missing} *Owner: ${o.owner}.* Next: ${o.next}`, "");
     L.push("| # | Criterion | On file | Still missing |", "|---|---|---|---|");
     for (const c of i.criteria) {
       const have = c.have.map((h) => `${CLASSES[h.class]}: \`${h.ref}\`${h.class === "fixture_test" && lanes[h.ref] === "deferred" ? " (not in `npm test` yet)" : ""}${h.date ? ` (${h.date})` : ""}`).join("<br>") || "Nothing";

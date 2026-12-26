@@ -29,6 +29,13 @@ const device = { needs: ["physical_device"], have: [{ class: "emulated_browser",
 check("an emulated browser does not count as a device", missingClasses(device)[0] === "physical_device" && !isMet(device));
 check("a criterion that needs nothing is not met", !isMet({ needs: [], have: [], blockers: [] }));
 
+const unscoped = changed((r, i) => { delete i(797).scope_open; });
+check("control: #797 has every criterion met", unscoped.issues.find((i) => i.issue === 797).criteria.every(isMet) && isClosable(unscoped.issues.find((i) => i.issue === 797)));
+check("scope that no criterion covers keeps an issue open", !isClosable(reg.issues.find((i) => i.issue === 797)) && !summary(reg).closable.includes(797));
+check("...and the page says what is left", /\*\*Open scope, not covered by a criterion:\*\* No Worker serves \/v2/.test(renderMatrix(reg, lanes)) && renderMatrix(reg, lanes).includes("Open: criteria met, scope left"));
+refuses("open scope without a next step", (r, i) => { i(797).scope_open[0].next = ""; }, "open scope has no next");
+refuses("an issue closed while scope is open", (r, i) => { i(797).github_state = "closed"; }, "does not support closure");
+
 refuses("a missing issue", (r) => { r.issues.pop(); }, "do not match the assigned list");
 refuses("a duplicated issue", (r) => { r.issues.push(r.issues[0]); }, "do not match the assigned list");
 refuses("a criterion without evidence needs", (r, i) => { i(720).criteria[0].needs = []; }, "names no evidence it needs");
