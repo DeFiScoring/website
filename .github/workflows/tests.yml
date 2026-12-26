@@ -637,6 +637,9 @@ jobs:
       - name: "Wallet-link messages and the audit list by protocol (browser, #713)"
         run: node test/account-audit-gaps.mjs
 
+      - name: "Report on paper and in the preview (browser, #777, #778)"
+        run: node test/report-print.cjs
+
       - name: "Research export of tokenized assets (browser, #814)"
         run: node test/rwa-export-browser.cjs
 
