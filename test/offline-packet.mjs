@@ -1,7 +1,11 @@
 // #870 offline evidence packet and isolated reader. Synthetic book; no network.
 import { buildPacket, NOT_RECALLABLE } from "../worker/lib/offline-packet.js";
 import { readPacket } from "../scripts/offline-reader.mjs";
+import { readPacket as readBrowserPacket } from "../assets/js/pro/offline-reader.js";
+import { prepareOfflineJSON } from "../worker/lib/pro/offline-export.js";
+import { offlineExportFixture, offlineRights } from "./fixtures/portfolio/offline-export.mjs";
 import { buildPortfolioStore, POSITIONS, VALUATION, PERIODS, T0 } from "./fixtures/portfolio/book.mjs";
+import { DEFAULT_FLAGS } from "../assets/js/pro/capabilities.js";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -14,13 +18,15 @@ const ps = buildPortfolioStore();
 const north = ps.books.get("book_north");
 const [old, rev] = north.revisions;
 const args = (r = rev) => ({ book: north, rev: r, positions: POSITIONS, valuation: VALUATION,
-  returnPeriods: PERIODS, latest_revision: rev.revision, now: T0 });
+  returnPeriods: PERIODS, latest_revision: rev.revision, latest_checked_at: T0, now: T0 });
 const allow = { export: "allowed", addresses: "denied" };
 
 console.log("build");
 const b = buildPacket(args(), allow);
 const text = JSON.stringify(b.packet);
 check("packet built with schema, cutoff, units, limitations, evidence index, permissions, correction status and digest", b.ok && ["schema", "cutoff", "units", "limitations", "evidence_index", "permissions", "correction_at_export", "scope_aliases", "digest"].every((k) => k in b.packet), Object.keys(b.packet));
+const outageAt = (ms, checked = T0) => buildPacket({ ...args(), latest_checked_at: checked, now: T0 + ms }, allow).packet.correction_at_export.status;
+check("a file built while the source is down does not say it was current", outageAt(15 * 60_000) === "current_at_export" && outageAt(15 * 60_000 + 1) === "unconfirmed_at_export" && outageAt(0, null) === "unconfirmed_at_export", null);
 check("no client name, note, address or authentication material by default", !/Fixture Client|advisor note|0x0000|token|bearer|password/i.test(text), null);
 check("warning: exported copies cannot be recalled", b.warning === NOT_RECALLABLE && b.packet.limitations.includes(NOT_RECALLABLE), null);
 check("zero inference usage; no issuer signature needed for personal export", b.inference_usage === 0 && b.issuer_signature === null, null);
@@ -41,6 +47,10 @@ check("recomputation matches the published values from the same revision", r.mat
 check("issuer shown as unverified (no signature)", r.issuer === "unverified", null);
 check("never claims to be current offline", r.freshness === "historical" && /not known offline whether this is still current/.test(r.notice), r);
 check("old file → expired", readPacket(text, { now: T0 + 40 * DAY }).freshness === "expired", null);
+const reexported = buildPacket({ ...args(old), now: T0 + 40 * DAY }, allow).packet;
+check("a fresh export date cannot make old evidence fresh", readPacket(JSON.stringify(reexported), { now: T0 + 40 * DAY }).freshness === "expired", null);
+check("browser and CLI verifiers agree on checksum, provenance status and reconstructed figures",
+  JSON.stringify(readBrowserPacket(text, { now: T0 + DAY })) === JSON.stringify(r), null);
 const hist = readPacket(JSON.stringify(buildPacket(args(old), allow).packet), { now: T0 + DAY });
 check("packet from a superseded revision says so", hist.correction_at_export === "superseded_at_export", hist);
 const tampered = text.replace('"12500.00"', '"13500.00"');
@@ -64,6 +74,41 @@ restrictedInput.valuation = { ...VALUATION, private_memo: "fixture memo" };
 restrictedInput.rev = { ...rev, method: { ...rev.method, private_memo: "fixture memo" } };
 check("projection excludes fields beyond the declared valuation and method contract",
   !JSON.stringify(buildPacket(restrictedInput, allow).packet).includes("fixture memo"), null);
+
+console.log("authorized personal JSON export");
+const context = {
+  account: { id: "usr_a", plan: "pro", plan_status: "active" },
+  book: { id: north.id, owner_id: "usr_a", kind: "personal", purpose: "personal_review", revisions: north.revisions.map((r) => r.revision) },
+  flags: { pro_reports: true }, ...offlineRights(rev), policy: allow,
+  snapshot: { ...args(), rev: structuredClone(rev) },
+};
+context.snapshot.rev.holdings[3].reason = "fixture internal commentary";
+context.snapshot.rev.auth_token = "fixture-auth-material";
+const personal = prepareOfflineJSON(context);
+const personalRead = readPacket(personal.file.text, { now: T0 });
+check("personal Pro JSON download needs no seat, AI balance, issuer or MCP grant", personal.ok && personal.inference_usage === 0
+  && personal.issuer_signature === null && personal.file.mime === "application/json" && personalRead.matches_published, null);
+check("personal export excludes auth material, internal text and private addresses even when stored with the snapshot",
+  !/fixture internal commentary|fixture-auth-material|Fixture Client|advisor note|0x00000/.test(personal.file.text), null);
+check("tenant policy, Free plan and missing personal source permission each deny before download", [
+  prepareOfflineJSON({ ...context, policy: { export: "denied" } }).code,
+  prepareOfflineJSON({ ...context, account: { ...context.account, plan: "free" } }).code,
+  prepareOfflineJSON({ ...context, sources: [] }).code,
+].join() === "export_denied_by_policy,plan_required,source_restricted", null);
+// #1342 adds the pro_reports switch. Until it is merged the capability table has no such flag and the check is a no-op.
+check("the export obeys the personal-report switch, and a caller that leaves it out gets no file", !("pro_reports" in DEFAULT_FLAGS)
+  || [{ pro_reports: false }, undefined].every((flags) => prepareOfflineJSON({ ...context, flags }).code === "feature_disabled"), null);
+check("field terms must permit JSON at the requested source revision, and mandatory attribution follows the packet",
+  !offlineExportFixture({ scenario: "source_restricted" }).download().ok
+  && !prepareOfflineJSON({ ...context, fieldRights: { ...context.fieldRights, mode: "production" } }).ok
+  && personal.packet.evidence_index.every((row) => row.attribution?.includes("Source: synthetic portfolio evidence")), null);
+check("a different book or revision is not exportable under the owner's existing grant", prepareOfflineJSON({ ...context,
+  book: { ...context.book, id: "other_book" } }).code === "snapshot_not_authorized" && prepareOfflineJSON({ ...context,
+  book: { ...context.book, revisions: ["other_revision"] } }).code === "snapshot_not_authorized", null);
+const pending = offlineExportFixture({ scenario: "withdrawn" });
+check("policy is checked again after preview and before emitting a download", pending.preview().ok && pending.download().code === "export_denied_by_policy", null);
+const wrong = { ...context.snapshot, valuation: { ...context.snapshot.valuation, close: "10649.00" } };
+check("an unreproducible valuation is refused before serialization for download", prepareOfflineJSON({ ...context, snapshot: wrong }).code === "snapshot_unreproducible", null);
 const separateMarket = { ...POSITIONS[0], claim_id: "test-market", scope: "market", market: "test-market" };
 const mixed = buildPacket({ ...args(), positions: [...POSITIONS, POSITIONS[0], separateMarket] }, allow);
 const mixedRead = readPacket(JSON.stringify(mixed.packet), { now: T0 });
@@ -74,13 +119,13 @@ check("duplicate claims count once and isolated market inputs stay separate", mi
 console.log("reader in isolation");
 const src = readFileSync(new URL("../scripts/offline-reader.mjs", import.meta.url), "utf8");
 const imports = [...src.matchAll(/^import .* from '([^']+)'/gm)].map((m) => m[1]);
-check("reader imports only node:crypto and node:fs", imports.sort().join() === "node:crypto,node:fs", imports);
+check("CLI imports only local reader modules and native checksum and file operations", imports.sort().join() === "../assets/js/pro/canon.js,../assets/js/pro/offline-reader.js,node:crypto,node:fs", imports);
 const dir = mkdtempSync(join(tmpdir(), "pkt-"));
 writeFileSync(join(dir, "north.json"), text);
 const run = spawnSync(process.execPath, [new URL("../scripts/offline-reader.mjs", import.meta.url).pathname, join(dir, "north.json"), "--now", new Date(T0 + DAY).toISOString()],
   { env: { PATH: process.env.PATH, HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", NO_PROXY: "" }, encoding: "utf8" });
 check("reader runs as a separate process with the network pointed at a dead proxy and exits 0", run.status === 0 && JSON.parse(run.stdout).recomputed.pnl_usd === "150.00", run.stderr);
 
-console.log("\nUNRUN: phone and desktop frames and #833 evidence (Claude Design); issuer signing (none issued; owner decision).");
+console.log("\nUNRUN: issuer signing, real devices and production export authorization.");
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

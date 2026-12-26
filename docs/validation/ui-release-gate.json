@@ -51,6 +51,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/",
+        "flag": null,
+        "code": [
+          "index.html",
+          "assets/js/landing.js"
+        ],
+        "suites": [
+          "research-entry"
+        ],
+        "missing": "The landing sells a wallet credit score; there is no risk landing, reading date or failed-load state.",
+        "pending_pr": null
       }
     },
     {
@@ -92,6 +106,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/index.html",
+          "assets/js/pro/sample-portfolio.js",
+          "assets/js/pro/shell.js"
+        ],
+        "suites": [
+          "pro-shell",
+          "pro-product"
+        ],
+        "missing": "The sample is a read-only list; it has no failed state, retry or link into a sample position.",
+        "pending_pr": null
       }
     },
     {
@@ -133,6 +163,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/",
+        "flag": "research_entry",
+        "code": [
+          "_includes/subject-search.html",
+          "assets/js/subject-search.js"
+        ],
+        "suites": [
+          "subject-search",
+          "navigation-a11y"
+        ],
+        "missing": "The lookup never reads the lending positions of a typed address.",
+        "pending_pr": null
       }
     },
     {
@@ -172,6 +217,19 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/",
+        "flag": null,
+        "code": [
+          "index.html"
+        ],
+        "suites": [
+          "facts"
+        ],
+        "missing": "The network list is fixed text on the home page, with no check date, failure state or retry.",
+        "pending_pr": null
       }
     },
     {
@@ -215,6 +273,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/",
+        "flag": null,
+        "code": [
+          "assets/js/onboarding.js",
+          "_layouts/dashboard.html"
+        ],
+        "suites": [
+          "onboarding-a11y"
+        ],
+        "missing": "Onboarding needs a wallet sign-in; it cannot start by adding an address to watch.",
+        "pending_pr": null
       }
     },
     {
@@ -254,6 +326,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/account/",
+        "flag": null,
+        "code": [
+          "account/index.html",
+          "assets/js/account-login.js",
+          "worker/handlers/auth-email.js"
+        ],
+        "suites": [
+          "account-login-ui"
+        ],
+        "missing": "There is no recovery code, and the email code is offered only when the service reports it available.",
+        "pending_pr": null
       }
     },
     {
@@ -295,6 +382,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/",
+        "flag": null,
+        "code": [
+          "_layouts/dashboard.html",
+          "_includes/dashboard/sidebar.html",
+          "assets/js/access-state.js",
+          "404.html"
+        ],
+        "suites": [
+          "onboarding-a11y",
+          "s38-ui-fixes"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -334,6 +438,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/",
+        "flag": null,
+        "code": [
+          "assets/js/account-login.js",
+          "assets/js/auth.js",
+          "assets/js/wallet-picker.js",
+          "worker/handlers/wallets.js"
+        ],
+        "suites": [
+          "security-authz-identity",
+          "account-audit-gaps"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -375,6 +496,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/",
+        "flag": null,
+        "code": [
+          "dashboard/index.html",
+          "assets/js/dashboard-home.js"
+        ],
+        "suites": [
+          "states-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -421,6 +556,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/watchlist/",
+        "flag": null,
+        "code": [
+          "dashboard/watchlist.html",
+          "assets/js/dashboard-watchlist.js",
+          "worker/handlers/watched-wallets.js"
+        ],
+        "suites": [
+          "states-a11y",
+          "watchlist"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -462,6 +613,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/",
+        "flag": null,
+        "code": [
+          "dashboard/index.html",
+          "assets/js/dashboard-home.js"
+        ],
+        "suites": [
+          "states-a11y"
+        ],
+        "missing": "The Overview totals wallet balances only; it gives no debt, collateral or net exposure totals.",
+        "pending_pr": null
       }
     },
     {
@@ -503,6 +668,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/inbox.html",
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/inbox.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Both queues run on sample data only; no live positions feed them and the Overview does not show them.",
+        "pending_pr": null
       }
     },
     {
@@ -545,6 +725,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "Neither the watched wallets list nor the asset watchlist has a sort control.",
+        "pending_pr": null
       }
     },
     {
@@ -588,6 +777,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/watchlists/",
+        "flag": "ACCOUNT_RISK_API_ENABLED",
+        "code": [
+          "research/watchlists/index.html",
+          "assets/js/asset-watchlist.js",
+          "worker/handlers/account-risk-v1.js"
+        ],
+        "suites": [
+          "asset-watchlist-a11y",
+          "asset-watchlist"
+        ],
+        "missing": "Shows the change since the last visit but not its cause, and nothing like it is on the Overview.",
+        "pending_pr": null
       }
     },
     {
@@ -629,6 +834,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/inbox.html",
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/inbox.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Loan and collateral detail exists for sample loans only; no page reads a live lending position.",
+        "pending_pr": null
       }
     },
     {
@@ -670,6 +890,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/inbox.html",
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/inbox.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Health factor and LTV are shown for sample loans only, not for a live position.",
+        "pending_pr": null
       }
     },
     {
@@ -709,6 +944,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/stress-lab/",
+        "flag": "stress_lab",
+        "code": [
+          "dashboard/stress-lab.html",
+          "assets/js/pro/stress-lab-app.js",
+          "assets/js/pro/stress-lab-view.js",
+          "worker/lib/scenario-shocks.js"
+        ],
+        "suites": [
+          "stress-lab",
+          "stress-lab-browser"
+        ],
+        "missing": "One shock size applies to all chosen assets; there is no separate shock per asset and no reset.",
+        "pending_pr": null
       }
     },
     {
@@ -749,6 +1001,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/inbox.html",
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/inbox.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Current and stressed values are compared for sample loans only, with no dated comparison to reopen.",
+        "pending_pr": null
       }
     },
     {
@@ -791,6 +1058,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/inbox.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "The no-debt result exists for sample loans only, and debt cannot be entered or reset.",
+        "pending_pr": null
       }
     },
     {
@@ -831,6 +1112,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/alerts/",
+        "flag": null,
+        "code": [
+          "dashboard/alerts.html",
+          "assets/js/dashboard-alerts.js",
+          "worker/handlers/alerts.js"
+        ],
+        "suites": [
+          "s38-ui-fixes"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -871,6 +1167,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/alerts/",
+        "flag": null,
+        "code": [
+          "dashboard/alerts.html",
+          "assets/js/dashboard-alerts.js",
+          "worker/handlers/alerts.js",
+          "worker/lib/alerts.js"
+        ],
+        "suites": [
+          "alerts",
+          "s38-ui-fixes"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -911,6 +1224,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/alerts/",
+        "flag": null,
+        "code": [
+          "dashboard/alerts.html",
+          "assets/js/dashboard-alerts.js",
+          "worker/handlers/alerts.js",
+          "worker/lib/alert-preferences.js"
+        ],
+        "suites": [
+          "alerts",
+          "account-risk-v1"
+        ],
+        "missing": "Channels can be set, but quiet hours exist only in an API that is off; no page sets them or severities.",
+        "pending_pr": null
       }
     },
     {
@@ -951,6 +1281,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/alerts/",
+        "flag": null,
+        "code": [
+          "dashboard/alerts.html",
+          "assets/js/dashboard-alerts.js",
+          "worker/handlers/alerts.js"
+        ],
+        "suites": [
+          "s38-ui-fixes"
+        ],
+        "missing": "The live page lists recent deliveries only; an inbox of open cases exists on sample data alone.",
+        "pending_pr": null
       }
     },
     {
@@ -992,6 +1337,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/inbox.html",
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/alert-cases.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Case timelines run on sample data only; live alerts keep deliveries, not incidents.",
+        "pending_pr": null
       }
     },
     {
@@ -1036,6 +1396,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/alert-cases.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Replaced and retracted events appear in sample cases only; live alerts are never retracted.",
+        "pending_pr": null
       }
     },
     {
@@ -1078,6 +1452,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/inbox/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/inbox.html",
+          "assets/js/pro/inbox-app.js",
+          "assets/js/pro/alert-cases.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Acknowledge and assign work on sample cases only, and there is no escalation.",
+        "pending_pr": null
       }
     },
     {
@@ -1121,6 +1510,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/methodology/",
+        "flag": null,
+        "code": [
+          "methodology.md",
+          "assets/js/score-bands.js"
+        ],
+        "suites": [
+          "research-entry"
+        ],
+        "missing": "The scales are fixed text on the methodology page, with no term search or clear action.",
+        "pending_pr": null
       }
     },
     {
@@ -1163,6 +1566,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/compare/",
+        "flag": "research_entry",
+        "code": [
+          "assets/js/research-compare.js",
+          "assets/js/research-asset.js"
+        ],
+        "suites": [
+          "research-compare-a11y",
+          "research-asset-a11y"
+        ],
+        "missing": "It compares different assets; two readings of one subject cannot be compared factor by factor.",
+        "pending_pr": null
       }
     },
     {
@@ -1204,6 +1622,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/research/asset/",
+        "flag": "research_entry",
+        "code": [
+          "research/asset/index.html",
+          "assets/js/research-asset.js"
+        ],
+        "suites": [
+          "research-asset-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1245,6 +1677,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/research/rating/",
+        "flag": "research_entry",
+        "code": [
+          "assets/js/research-rating.js",
+          "assets/js/research-changelog.js"
+        ],
+        "suites": [
+          "research-rating-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1288,6 +1734,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/research/asset/",
+        "flag": "research_entry",
+        "code": [
+          "research/asset/index.html",
+          "assets/js/research-asset.js"
+        ],
+        "suites": [
+          "research-asset-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1329,6 +1789,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/books",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "client-books"
+        ],
+        "missing": "Only the API lists and creates client books; no page shows them or offers Try again.",
+        "pending_pr": null
       }
     },
     {
@@ -1369,6 +1843,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/books/{id}/members",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js",
+          "worker/handlers/reports-v2.js"
+        ],
+        "suites": [
+          "client-books",
+          "reports-v2-route"
+        ],
+        "missing": "No screen to edit a mandate or consent; no save conflict handling or renewal request.",
+        "pending_pr": null
       }
     },
     {
@@ -1410,6 +1900,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No client switcher exists; the helper that clears state on a switch is not called by any page or route.",
+        "pending_pr": null
       }
     },
     {
@@ -1451,6 +1950,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No assignment queue or assign action; the review inbox API only returns a draft to its author.",
+        "pending_pr": null
       }
     },
     {
@@ -1494,6 +2002,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/reviews",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "client-books",
+          "pro-review"
+        ],
+        "missing": "Only the API returns the inbox; no page shows the queue, its empty state or Retry.",
+        "pending_pr": null
       }
     },
     {
@@ -1535,6 +2058,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/books/{id}/issued",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "client-books"
+        ],
+        "missing": "No viewer page and no way to ask for access; the API also needs report_issuance on.",
+        "pending_pr": null
       }
     },
     {
@@ -1578,6 +2115,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/audit-toolkit/",
+        "flag": null,
+        "code": [
+          "dashboard/audit-toolkit.html",
+          "assets/js/rwa-audit-toolkit.js",
+          "assets/js/rwa-report-snapshot.js"
+        ],
+        "suites": [
+          "rwa-export-browser",
+          "rwa-report-snapshot"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1620,6 +2173,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/library.js",
+          "assets/js/pro/reports-app.js"
+        ],
+        "suites": [
+          "pro-reports"
+        ],
+        "missing": "Built-in templates only; house templates cannot be saved, loaded or retried.",
+        "pending_pr": null
       }
     },
     {
@@ -1661,6 +2228,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/reports-app.js",
+          "assets/js/pro/composer.js"
+        ],
+        "suites": [
+          "pro-ui",
+          "pro-reports"
+        ],
+        "missing": "Sections can be reordered and notes switched off, but other sections cannot be turned on or off.",
+        "pending_pr": null
       }
     },
     {
@@ -1704,6 +2286,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/reports-app.js",
+          "assets/js/pro/composer.js",
+          "assets/js/pro/export.js"
+        ],
+        "suites": [
+          "pro-acceptance",
+          "pro-export-parity"
+        ],
+        "missing": "Recipient preview hides a fixed set (owner notes, quantities); no field choice or unclassified-field review.",
+        "pending_pr": null
       }
     },
     {
@@ -1745,6 +2343,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/reports-app.js",
+          "assets/js/pro/composer.js",
+          "assets/js/pro/revision.js"
+        ],
+        "suites": [
+          "pro-reports",
+          "pro-ui"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1788,6 +2402,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/reports-app.js",
+          "assets/js/pro/export.js"
+        ],
+        "suites": [
+          "pro-export-parity",
+          "pro-reports"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1831,6 +2460,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/reports-app.js",
+          "assets/js/pro/export.js"
+        ],
+        "suites": [
+          "pro-ui"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1873,6 +2516,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/reports/",
+        "flag": "pro_reports",
+        "code": [
+          "assets/js/pro/library.js",
+          "assets/js/pro/composer.js",
+          "assets/js/pro/export.js",
+          "assets/js/pro/reports-app.js"
+        ],
+        "suites": [
+          "pro-ui",
+          "pro-reports"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -1916,6 +2576,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/consents",
+        "flag": "consent_center",
+        "code": [
+          "worker/handlers/reports-v2.js",
+          "worker/lib/pro/books.js",
+          "worker/lib/pro/issuance.js"
+        ],
+        "suites": [
+          "reports-v2-route",
+          "client-books"
+        ],
+        "missing": "Only the API records and withdraws archive consent; no screen shows it.",
+        "pending_pr": null
       }
     },
     {
@@ -1960,6 +2636,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/{job_id}",
+        "flag": "report_issuance",
+        "code": [
+          "worker/handlers/reports-v2.js",
+          "worker/lib/pro/issuance.js"
+        ],
+        "suites": [
+          "pro-review"
+        ],
+        "missing": "No page shows a job or Retry, no server renderer is connected, and no hand-off to a reviewer.",
+        "pending_pr": null
       }
     },
     {
@@ -1999,6 +2689,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/pricing/",
+        "flag": null,
+        "code": [
+          "pricing/index.html",
+          "assets/js/pricing.js",
+          "worker/handlers/billing.js"
+        ],
+        "suites": [
+          "error-exposure",
+          "billing-webhook"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -2038,6 +2744,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/pricing/",
+        "flag": "pro_reports",
+        "code": [
+          "pricing/index.html",
+          "assets/js/pro/plans.js"
+        ],
+        "suites": [
+          "pro-shell"
+        ],
+        "missing": "The two-plan picker is off and covers report rights only; the live page has the full table, with no load-failure state.",
+        "pending_pr": null
       }
     },
     {
@@ -2079,6 +2799,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/pricing/",
+        "flag": null,
+        "code": [
+          "pricing/index.html",
+          "assets/js/pricing.js"
+        ],
+        "suites": [
+          "claims"
+        ],
+        "missing": "The live table is static; a failed plan read is silent, with no message or Retry.",
+        "pending_pr": null
       }
     },
     {
@@ -2120,6 +2854,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/portfolios/",
+        "flag": "portfolios_page",
+        "code": [
+          "assets/js/pro/portfolios-app.js",
+          "assets/js/pro/portfolios-view.js",
+          "worker/handlers/portfolio-v1.js"
+        ],
+        "suites": [
+          "portfolio-v1",
+          "portfolios-page"
+        ],
+        "missing": "Wallets to keep are chosen only after a downgrade; no preview of its impact before the change.",
+        "pending_pr": null
       }
     },
     {
@@ -2161,6 +2911,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "assets/js/api-keys.js",
+          "assets/js/quota-widget.js",
+          "worker/handlers/quota.js"
+        ],
+        "suites": [
+          "quota-api",
+          "api-keys"
+        ],
+        "missing": "Shows daily API and AI use; no overage view, no Retry, and the top-bar meter hides when usage cannot load.",
+        "pending_pr": null
       }
     },
     {
@@ -2201,6 +2967,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "The API page shows fixed examples only; no page lets a person send a request and see the response.",
+        "pending_pr": null
       }
     },
     {
@@ -2242,6 +3017,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "worker/handlers/api-keys.js",
+          "worker/lib/api-keys.js",
+          "assets/js/api-keys.js"
+        ],
+        "suites": [
+          "api-keys"
+        ],
+        "missing": "Keys are live keys for paid plans; there is no sandbox key or sandbox data.",
+        "pending_pr": null
       }
     },
     {
@@ -2281,6 +3071,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "API keys carry no scopes, so there is no scope to show, add or refuse.",
+        "pending_pr": null
       }
     },
     {
@@ -2321,6 +3120,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/",
+        "flag": null,
+        "code": [
+          "api.md",
+          "worker/lib/read-envelope.js",
+          "worker/handlers/v1/index.js"
+        ],
+        "suites": [
+          "api-contract"
+        ],
+        "missing": "Codes and reasons are served and documented, but no page shows a live response or retries it.",
+        "pending_pr": null
       }
     },
     {
@@ -2364,6 +3178,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/methodology/models/",
+        "flag": null,
+        "code": [
+          "assets/js/rating-citation.js",
+          "assets/js/risk-badge.js",
+          "methodology/models/index.html"
+        ],
+        "suites": [
+          "rating-citation",
+          "methodology-hub"
+        ],
+        "missing": "Nothing tells the reader when a rating has no model card, or offers to report a broken link.",
+        "pending_pr": null
       }
     },
     {
@@ -2405,6 +3235,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/badge/",
+        "flag": null,
+        "code": [
+          "badge/index.html",
+          "worker/handlers/badge.js"
+        ],
+        "suites": [
+          "badge-score-cases"
+        ],
+        "missing": "The badge has no retraction or correction notice and never names the replaced record.",
+        "pending_pr": null
       }
     },
     {
@@ -2446,6 +3290,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No connections page exists and the MCP server is not deployed, so ChatGPT cannot be connected.",
+        "pending_pr": null
       }
     },
     {
@@ -2485,6 +3338,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No connections page exists and the MCP server is not deployed, so Claude cannot be connected.",
+        "pending_pr": null
       }
     },
     {
@@ -2524,6 +3386,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No connections page exists and the MCP server is not deployed, so no other client can be connected.",
+        "pending_pr": null
       }
     },
     {
@@ -2564,6 +3435,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No connections page exists and the MCP server is not deployed, so no grant can be previewed or approved.",
+        "pending_pr": null
       }
     },
     {
@@ -2605,6 +3485,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No connections page exists and the MCP server is not deployed, so there is no grant to revoke and no read history.",
+        "pending_pr": null
       }
     },
     {
@@ -2646,6 +3535,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page or API route has an internal only setting for external sharing.",
+        "pending_pr": null
       }
     },
     {
@@ -2688,6 +3586,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "person_run",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No product screen records a keyboard or zoom run; this is a test activity. Steps and a blank record sheet: manual-runs.md.",
+        "pending_pr": null
       }
     },
     {
@@ -2730,6 +3637,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "person_run",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No product screen records a physical-device run; this is a test activity. Steps and a blank record sheet: manual-runs.md.",
+        "pending_pr": null
       }
     },
     {
@@ -2771,6 +3687,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "person_run",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No product screen shows accessibility audit results; this is a test activity. Steps and a blank record sheet: manual-runs.md.",
+        "pending_pr": null
       }
     },
     {
@@ -2811,6 +3736,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/states-gallery/",
+        "flag": null,
+        "code": [
+          "dashboard/states-gallery.html",
+          "assets/js/states-gallery.js",
+          "assets/js/state.js",
+          "assets/css/states.css"
+        ],
+        "suites": [
+          "states-a11y",
+          "states"
+        ],
+        "missing": "The gallery covers data states only; there is no inventory of report action bar, bottom sheet or export menu.",
+        "pending_pr": null
       }
     },
     {
@@ -2850,6 +3792,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/research/",
+        "flag": "research_entry",
+        "code": [
+          "research/index.html",
+          "assets/js/research-index.js"
+        ],
+        "suites": [
+          "research-index-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -2889,6 +3845,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/",
+        "flag": "research_entry",
+        "code": [
+          "research/index.html",
+          "assets/js/research-index.js"
+        ],
+        "suites": [
+          "research-index-a11y"
+        ],
+        "missing": "Reasons are given per asset; there is no breakdown by reason that adds up to the whole universe.",
+        "pending_pr": null
       }
     },
     {
@@ -2928,6 +3898,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/research/",
+        "flag": "research_entry",
+        "code": [
+          "research/index.html",
+          "assets/js/research-index.js"
+        ],
+        "suites": [
+          "research-index-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -2967,6 +3951,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/research/compare/",
+        "flag": "research_entry",
+        "code": [
+          "research/compare/index.html",
+          "assets/js/research-compare.js"
+        ],
+        "suites": [
+          "research-compare-a11y"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -3006,6 +4004,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page charts or lists capitalization over time; a dated snapshot shows only that one date.",
+        "pending_pr": null
       }
     },
     {
@@ -3046,6 +4053,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/views/",
+        "flag": "SAVED_VIEWS_API_ENABLED",
+        "code": [
+          "assets/js/views-menu.js",
+          "assets/js/views-list.js",
+          "worker/handlers/saved-views.js"
+        ],
+        "suites": [
+          "saved-views-a11y"
+        ],
+        "missing": "Views are kept only on the server; there is no on-device copy, later sync or undo of a delete.",
+        "pending_pr": null
       }
     },
     {
@@ -3085,6 +4107,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "Only retired identifiers are handled, with a link to the successor; no delisted asset or price history is shown.",
+        "pending_pr": null
       }
     },
     {
@@ -3124,6 +4155,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/score/",
+        "flag": null,
+        "code": [
+          "dashboard/score.html",
+          "assets/js/dashboard-score.js",
+          "assets/js/dashboard.js",
+          "worker/lib/score.js"
+        ],
+        "suites": [
+          "s38-ui-fixes",
+          "browser-scorers"
+        ],
+        "missing": "A pillar with no data still counts as a neutral 50; there is no strict score that is withheld instead.",
+        "pending_pr": null
       }
     },
     {
@@ -3163,6 +4211,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/scanner/",
+        "flag": null,
+        "code": [
+          "_includes/wallet-check.html",
+          "assets/js/risk-scanner.js",
+          "worker/handlers/exposure.js"
+        ],
+        "suites": [
+          "s38-ui-fixes",
+          "status-matrix"
+        ],
+        "missing": "Only a connected wallet can be scanned; there is no address field, so no format or network message.",
+        "pending_pr": null
       }
     },
     {
@@ -3202,6 +4266,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/approvals/",
+        "flag": null,
+        "code": [
+          "dashboard/approvals.html",
+          "assets/js/approvals-checker.js"
+        ],
+        "suites": [
+          "claims"
+        ],
+        "missing": "No CSV export, and a failed block range or allowance read is not reported to the reader.",
+        "pending_pr": null
       }
     },
     {
@@ -3241,6 +4319,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/flows/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/flows-app.js",
+          "assets/js/pro/flow-view.js"
+        ],
+        "suites": [
+          "pro-flows"
+        ],
+        "missing": "Sample data only: no real wallet history, no repayments and no retry of a missing range.",
+        "pending_pr": null
       }
     },
     {
@@ -3280,6 +4372,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page or API route lists past liquidations of a wallet.",
+        "pending_pr": null
       }
     },
     {
@@ -3319,6 +4420,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/score/",
+        "flag": null,
+        "code": [
+          "worker/lib/score.js",
+          "assets/js/dashboard-score.js",
+          "assets/js/dashboard.js"
+        ],
+        "suites": [
+          "score"
+        ],
+        "missing": "Shown only as two score pillars; a failed read counts as a neutral 50 and no strict score is withheld.",
+        "pending_pr": null
       }
     },
     {
@@ -3358,6 +4474,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/score/",
+        "flag": null,
+        "code": [
+          "worker/lib/score.js",
+          "assets/js/dashboard-score.js",
+          "assets/js/dashboard.js"
+        ],
+        "suites": [
+          "score"
+        ],
+        "missing": "Shown as a score pillar with days and chain; a failed read counts as a neutral 50, not Unavailable.",
+        "pending_pr": null
       }
     },
     {
@@ -3397,6 +4528,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/approvals/",
+        "flag": null,
+        "code": [
+          "dashboard/approvals.html",
+          "assets/js/approvals-checker.js"
+        ],
+        "suites": [
+          "claims"
+        ],
+        "missing": "Each allowance is one table row; no detail view, no Unavailable state for a token and no CSV export.",
+        "pending_pr": null
       }
     },
     {
@@ -3436,6 +4581,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "worker/handlers/wallets.js",
+          "assets/js/wallet-picker.js",
+          "worker/handlers/watched-wallets.js",
+          "assets/js/dashboard-watchlist.js"
+        ],
+        "suites": [
+          "flow",
+          "watchlist"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -3476,6 +4638,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/audits/",
+        "flag": null,
+        "code": [
+          "dashboard/audits.html",
+          "audits/index.html",
+          "_layouts/audit.html"
+        ],
+        "suites": [
+          "audit-links"
+        ],
+        "missing": "No check of whether an audit covers the code that is deployed now.",
+        "pending_pr": null
       }
     },
     {
@@ -3515,6 +4692,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/dossier.js"
+        ],
+        "suites": [
+          "pro-product",
+          "pro-shell"
+        ],
+        "missing": "One sample lending protocol only: no live reserves, oracle readings, frozen state or retry.",
+        "pending_pr": null
       }
     },
     {
@@ -3554,6 +4746,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No DEX protocol page; the dossier page shows one sample lending protocol only.",
+        "pending_pr": null
       }
     },
     {
@@ -3593,6 +4794,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No liquid staking protocol page; no withdrawal queue or model status is shown.",
+        "pending_pr": null
       }
     },
     {
@@ -3632,6 +4842,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/dossier.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Sample data only: implementation versions of one protocol, no contract list, networks or failed read state.",
+        "pending_pr": null
       }
     },
     {
@@ -3672,6 +4896,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/dossier.js"
+        ],
+        "suites": [
+          "pro-attachments",
+          "pro-shell"
+        ],
+        "missing": "Sample data only: no live upgrade detection and no unknown bytecode state.",
+        "pending_pr": null
       }
     },
     {
@@ -3712,6 +4951,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/dossier.js"
+        ],
+        "suites": [
+          "pro-product",
+          "pro-shell"
+        ],
+        "missing": "Sample data only: no timelock delay or queue, and no computed impact on positions.",
+        "pending_pr": null
       }
     },
     {
@@ -3751,6 +5005,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/news-impact.js",
+          "assets/js/pro/news-sources.js"
+        ],
+        "suites": [
+          "pro-news"
+        ],
+        "missing": "Sample events for one book only; there is no incident list for a protocol.",
+        "pending_pr": null
       }
     },
     {
@@ -3791,6 +5060,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/dependencies/",
+        "flag": null,
+        "code": [
+          "research/dependencies/index.html",
+          "assets/js/dependency-explorer.js",
+          "worker/lib/dependency-view.js"
+        ],
+        "suites": [
+          "dependency-explorer"
+        ],
+        "missing": "The dependency page has no API route to read, so it answers not available; utilization is not shown.",
+        "pending_pr": null
       }
     },
     {
@@ -3830,6 +5114,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No measured volatility or drawdown; the yield page shows only curated illustrative drawdowns.",
+        "pending_pr": null
       }
     },
     {
@@ -3869,6 +5162,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No price impact or depth by trade size is shown for any asset or pool.",
+        "pending_pr": null
       }
     },
     {
@@ -3908,6 +5210,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/dossier.js",
+          "assets/js/pro/asset-sections.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Sample threshold and haircut only: no live parameters and no current LTV.",
+        "pending_pr": null
       }
     },
     {
@@ -3947,6 +5264,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/asset-sections.js",
+          "assets/js/pro/news-impact.js"
+        ],
+        "suites": [
+          "pro-shell"
+        ],
+        "missing": "One sample peg deviation: no live prices by source, time under peg or retry.",
+        "pending_pr": null
       }
     },
     {
@@ -3987,6 +5319,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/stress-lab/",
+        "flag": "stress_lab",
+        "code": [
+          "assets/js/pro/stress-lab-app.js",
+          "assets/js/pro/stress-lab-view.js",
+          "worker/lib/scenarios.js",
+          "worker/handlers/portfolio-risk-v1.js"
+        ],
+        "suites": [
+          "stress-lab",
+          "scenarios"
+        ],
+        "missing": "Only a what-if feed deviation can be run; real oracle readings are not compared.",
+        "pending_pr": null
       }
     },
     {
@@ -4026,6 +5375,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/flows/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/flows-app.js",
+          "assets/js/pro/flow-view.js"
+        ],
+        "suites": [
+          "pro-flows"
+        ],
+        "missing": "Sample pending claim only: no list of legs, remote leg state or dispute window.",
+        "pending_pr": null
       }
     },
     {
@@ -4066,6 +5429,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page shows a wrapped token conversion rate or tests a shock to it.",
+        "pending_pr": null
       }
     },
     {
@@ -4105,6 +5477,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/dossiers/",
+        "flag": "pro_shell",
+        "code": [
+          "assets/js/pro/dossiers-app.js",
+          "assets/js/pro/exposure.js"
+        ],
+        "suites": [
+          "pro-product",
+          "pro-shell"
+        ],
+        "missing": "Sample look-through only: no real vault, redemption terms or redeemable value.",
+        "pending_pr": null
       }
     },
     {
@@ -4144,6 +5531,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/rwa-asset-score/",
+        "flag": null,
+        "code": [
+          "dashboard/rwa-asset-score.html",
+          "assets/js/rwa-asset-score.js",
+          "assets/js/rwa-grade-bands.js",
+          "assets/js/rwa-provenance.js"
+        ],
+        "suites": [
+          "rwa-asset-score"
+        ],
+        "missing": "The evidence file holds no asset records, so nothing is scored; there is no dispute review to close.",
+        "pending_pr": null
       }
     },
     {
@@ -4184,6 +5587,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/rwa-chatbot/",
+        "flag": null,
+        "code": [
+          "dashboard/rwa-chatbot.html",
+          "assets/js/rwa-chatbot.js",
+          "assets/js/rwa-report-snapshot.js",
+          "worker/handlers/chatbot.js"
+        ],
+        "suites": [
+          "rwa-provenance"
+        ],
+        "missing": "Answers cite no documents, legal or buy questions are not declined, and there is no hand-off to a person.",
+        "pending_pr": null
       }
     },
     {
@@ -4225,6 +5644,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/portfolio-rwa-exposure/",
+        "flag": null,
+        "code": [
+          "dashboard/portfolio-rwa-exposure.html",
+          "assets/js/portfolio-rwa-exposure.js",
+          "assets/js/rwa-asset-score.js"
+        ],
+        "suites": [
+          "portfolio-rwa-exposure"
+        ],
+        "missing": "The wallet scan never prices a holding, so a real book gets no value or weight; debt is not handled.",
+        "pending_pr": null
       }
     },
     {
@@ -4264,6 +5698,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/issuer-due-diligence/",
+        "flag": null,
+        "code": [
+          "dashboard/issuer-due-diligence.html",
+          "assets/js/issuer-due-diligence.js",
+          "assets/js/rwa-research-record.js"
+        ],
+        "suites": [
+          "rwa-dossier-modules"
+        ],
+        "missing": "Every shipped record is undated, so every issuer reads Not scored; no document register or next review date.",
+        "pending_pr": null
       }
     },
     {
@@ -4303,6 +5752,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/custody-por/",
+        "flag": null,
+        "code": [
+          "dashboard/custody-por.html",
+          "assets/js/custody-por.js",
+          "assets/js/rwa-research-record.js"
+        ],
+        "suites": [
+          "rwa-dossier-modules"
+        ],
+        "missing": "Every shipped record is undated, so every issuer reads Not scored; no reserve coverage from statements and no dispute state.",
+        "pending_pr": null
       }
     },
     {
@@ -4342,6 +5806,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/legal-compliance/",
+        "flag": null,
+        "code": [
+          "dashboard/legal-compliance.html",
+          "assets/js/legal-compliance.js",
+          "assets/js/rwa-research-record.js"
+        ],
+        "suites": [
+          "rwa-dossier-modules"
+        ],
+        "missing": "Every shipped record is undated, so every issuer reads Not scored; no document expiry and no request for restricted access.",
+        "pending_pr": null
       }
     },
     {
@@ -4381,6 +5860,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/liquidity-redemption/",
+        "flag": null,
+        "code": [
+          "dashboard/liquidity-redemption.html",
+          "assets/js/liquidity-redemption.js",
+          "assets/js/rwa-research-record.js"
+        ],
+        "suites": [
+          "rwa-dossier-modules"
+        ],
+        "missing": "Every shipped record is undated, so every issuer reads Not scored; no redemption calendar or observed delay.",
+        "pending_pr": null
       }
     },
     {
@@ -4420,6 +5914,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/oracle-integrity/",
+        "flag": null,
+        "code": [
+          "dashboard/oracle-integrity.html",
+          "assets/js/oracle-integrity.js",
+          "assets/js/rwa-research-record.js"
+        ],
+        "suites": [
+          "rwa-dossier-modules"
+        ],
+        "missing": "Every shipped record is undated, so every issuer reads Not scored; no live block read.",
+        "pending_pr": null
       }
     },
     {
@@ -4459,6 +5968,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/yield-risk-adjusted/",
+        "flag": null,
+        "code": [
+          "dashboard/yield-risk-adjusted.html",
+          "assets/js/yield-risk-adjusted.js",
+          "assets/js/rwa-research-record.js"
+        ],
+        "suites": [
+          "rwa-dossier-modules"
+        ],
+        "missing": "Every shipped record is undated, so every issuer reads Not scored; no approved method.",
+        "pending_pr": null
       }
     },
     {
@@ -4498,6 +6022,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page lists registered documents with filter, dates, access and state.",
+        "pending_pr": null
       }
     },
     {
@@ -4538,6 +6071,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No issuer review screen: no preparation, checking, submit or second-person sign-off.",
+        "pending_pr": null
       }
     },
     {
@@ -4577,6 +6119,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No calendar of redemption dates, holidays or observed delays.",
+        "pending_pr": null
       }
     },
     {
@@ -4616,6 +6167,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/",
+        "flag": null,
+        "code": [
+          "research/index.html",
+          "assets/js/research-index.js",
+          "assets/js/research-source.js",
+          "assets/js/research-asset.js"
+        ],
+        "suites": [
+          "research-index"
+        ],
+        "missing": "Collections are demo data; no live sales, listings or floor are shown and no page reads the wallet NFT API.",
+        "pending_pr": null
       }
     },
     {
@@ -4655,6 +6222,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page for a single NFT item: no sale history, holder or provenance.",
+        "pending_pr": null
       }
     },
     {
@@ -4694,6 +6270,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No screen lists expired or disputed documents with a renewal or dispute owner.",
+        "pending_pr": null
       }
     },
     {
@@ -4733,6 +6318,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/portfolio/",
+        "flag": null,
+        "code": [
+          "dashboard/portfolio.html",
+          "assets/js/dashboard-portfolio.js"
+        ],
+        "suites": [
+          "s38-ui-fixes",
+          "pro-shell"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -4774,6 +6374,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "There is no form to enter one holding by hand; holdings come from a wallet or an imported file.",
+        "pending_pr": null
       }
     },
     {
@@ -4815,6 +6424,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/portfolio/import/",
+        "flag": "PORTFOLIO_API_ENABLED",
+        "code": [
+          "research/portfolio/import/index.html",
+          "assets/js/portfolio-import.js",
+          "worker/lib/portfolio-import.js"
+        ],
+        "suites": [
+          "portfolio-import"
+        ],
+        "missing": "Columns must already have the expected names; there is no step to map or rename them.",
+        "pending_pr": null
       }
     },
     {
@@ -4856,6 +6480,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/portfolio/import/",
+        "flag": "PORTFOLIO_API_ENABLED",
+        "code": [
+          "research/portfolio/import/index.html",
+          "assets/js/portfolio-import.js",
+          "worker/lib/portfolio-import.js"
+        ],
+        "suites": [
+          "portfolio-import",
+          "portfolio-import-a11y"
+        ],
+        "missing": "Row errors are listed before import, but a confirmed import cannot be undone.",
+        "pending_pr": null
       }
     },
     {
@@ -4895,6 +6535,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/portfolio/",
+        "flag": "PORTFOLIO_RISK_API_ENABLED",
+        "code": [
+          "research/portfolio/index.html",
+          "assets/js/portfolio-analysis.js",
+          "worker/handlers/portfolio-risk-v1.js",
+          "worker/lib/lookthrough.js"
+        ],
+        "suites": [
+          "portfolio-analysis-a11y",
+          "portfolio-risk-v1"
+        ],
+        "missing": "The page asks for an analysis route the Worker does not serve, so only a pinned stored run opens.",
+        "pending_pr": null
       }
     },
     {
@@ -4934,6 +6591,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/portfolio/",
+        "flag": "PORTFOLIO_RISK_API_ENABLED",
+        "code": [
+          "research/portfolio/index.html",
+          "assets/js/portfolio-analysis.js",
+          "worker/handlers/portfolio-risk-v1.js",
+          "worker/lib/lookthrough.js"
+        ],
+        "suites": [
+          "portfolio-analysis-a11y"
+        ],
+        "missing": "Concentration is shown for a pinned stored run only; no page sets or checks policy limits or owners.",
+        "pending_pr": null
       }
     },
     {
@@ -4973,6 +6646,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/stress-lab/",
+        "flag": "stress_lab",
+        "code": [
+          "dashboard/stress-lab.html",
+          "assets/js/pro/stress-lab-app.js",
+          "worker/handlers/portfolio-risk-v1.js",
+          "worker/lib/scenarios.js"
+        ],
+        "suites": [
+          "stress-lab-browser",
+          "stress-lab"
+        ],
+        "missing": "Runs are stored and reopened by link; there is no list of named scenarios or saved versions.",
+        "pending_pr": null
       }
     },
     {
@@ -5013,6 +6703,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/portfolio/",
+        "flag": "PORTFOLIO_RISK_API_ENABLED",
+        "code": [
+          "research/portfolio/index.html",
+          "assets/js/portfolio-analysis.js"
+        ],
+        "suites": [
+          "portfolio-analysis-a11y"
+        ],
+        "missing": "Left-out holdings have a reason but no owner or next step, and the live read has no server route.",
+        "pending_pr": null
       }
     },
     {
@@ -5053,6 +6757,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/reviews/{id}/state",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "client-books"
+        ],
+        "missing": "Only the API takes a decision; no review screen, disposition counts, escalation or reload that keeps a comment.",
+        "pending_pr": null
       }
     },
     {
@@ -5093,6 +6811,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/reviews/{id}/state",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "pro-review"
+        ],
+        "missing": "Only the API can request changes; no comment form, disabled state or reassignment.",
+        "pending_pr": null
       }
     },
     {
@@ -5132,6 +6864,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/reviews/{id}/state",
+        "flag": "client_books",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "client-books",
+          "pro-review"
+        ],
+        "missing": "Only the API approves; no approval screen, stale-data notice or way to assign another reviewer.",
+        "pending_pr": null
       }
     },
     {
@@ -5172,6 +6919,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v1/reports/{id}/verify",
+        "flag": "REPORT_RECORDS_ENABLED",
+        "code": [
+          "worker/handlers/report-records.js",
+          "worker/lib/report-regenerate.js"
+        ],
+        "suites": [
+          "report-records-route"
+        ],
+        "missing": "No report source is connected, and the report page calls a regenerate route the Worker does not have.",
+        "pending_pr": null
       }
     },
     {
@@ -5211,6 +6972,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/research/review/verify/",
+        "flag": "REPORT_RECORDS_ENABLED",
+        "code": [
+          "research/review/verify/index.html",
+          "assets/js/reviewer-report.js",
+          "worker/handlers/report-records.js"
+        ],
+        "suites": [
+          "reviewer-report-a11y",
+          "report-records-route"
+        ],
+        "missing": "The page checks a report id and hash only; signature and key verification has no page or route.",
+        "pending_pr": null
       }
     },
     {
@@ -5251,6 +7028,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v1/reports",
+        "flag": "REPORT_RECORDS_ENABLED",
+        "code": [
+          "worker/handlers/report-records.js",
+          "worker/lib/report-history.js"
+        ],
+        "suites": [
+          "report-records-route",
+          "report-history"
+        ],
+        "missing": "Only the API lists saved reports; no library page with search, Clear or Retry.",
+        "pending_pr": null
       }
     },
     {
@@ -5290,6 +7082,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/{artifact}/files/{format}",
+        "flag": "report_sharing",
+        "code": [
+          "worker/handlers/reports-v2.js",
+          "worker/lib/pro/distribution.js",
+          "worker/handlers/client-books.js"
+        ],
+        "suites": [
+          "client-books",
+          "pro-review"
+        ],
+        "missing": "The /r/ link has no page behind it; no expired-link message or way to request a new link.",
+        "pending_pr": null
       }
     },
     {
@@ -5330,6 +7138,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/issued/{id}/corrections",
+        "flag": "report_issuance",
+        "code": [
+          "worker/handlers/client-books.js",
+          "worker/lib/pro/distribution.js"
+        ],
+        "suites": [
+          "client-books",
+          "pro-review"
+        ],
+        "missing": "Only the API replaces or withdraws a copy; no version comparison or screen that opens the current version.",
+        "pending_pr": null
       }
     },
     {
@@ -5369,6 +7192,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "dashboard/settings.html",
+          "assets/js/wallet-picker.js",
+          "assets/js/api-keys.js",
+          "worker/handlers/billing.js"
+        ],
+        "suites": [
+          "account-login-ui",
+          "api-keys"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -5408,6 +7248,24 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/account/",
+        "flag": null,
+        "code": [
+          "account/index.html",
+          "assets/js/account-login.js",
+          "assets/js/auth.js",
+          "worker/handlers/account-session.js"
+        ],
+        "suites": [
+          "account-login-ui",
+          "google-signin-e2e",
+          "account-matrix"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -5447,6 +7305,18 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/account/privacy/",
+        "flag": null,
+        "code": [
+          "account/privacy.html",
+          "assets/js/market-data-logger.js"
+        ],
+        "suites": [],
+        "missing": "No code reads the research switch, and there are no receipts. The telemetry switch is fixed in #1671.",
+        "pending_pr": null
       }
     },
     {
@@ -5486,6 +7356,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/account/",
+        "flag": null,
+        "code": [
+          "account/index.html",
+          "assets/js/account-login.js",
+          "worker/handlers/account-session.js"
+        ],
+        "suites": [
+          "account-matrix"
+        ],
+        "missing": "Extra sign-in methods can be linked; there are no passkeys, recovery codes or owner reset.",
+        "pending_pr": null
       }
     },
     {
@@ -5525,6 +7410,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/account/",
+        "flag": null,
+        "code": [
+          "assets/js/account-login.js",
+          "assets/js/auth.js",
+          "assets/js/wallet-picker.js"
+        ],
+        "suites": [
+          "account-login-ui",
+          "s38-ui-fixes"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -5564,6 +7465,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/",
+        "flag": null,
+        "code": [
+          "assets/js/fiat-pref.js",
+          "assets/js/dashboard-home.js",
+          "worker/lib/fx.js",
+          "worker/handlers/portfolio.js"
+        ],
+        "suites": [
+          "fx-status"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -5603,6 +7520,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "Accounts are single-user: no organizations, invitations or seats; the workspace page shows sample data only.",
+        "pending_pr": null
       }
     },
     {
@@ -5643,6 +7569,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No organization roles, access review or role changes in settings; the workspace page shows sample members only.",
+        "pending_pr": null
       }
     },
     {
@@ -5682,6 +7617,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/v2/reports/consents",
+        "flag": "consent_center",
+        "code": [
+          "worker/handlers/reports-v2.js",
+          "worker/lib/pro/books.js"
+        ],
+        "suites": [
+          "reports-v2-route"
+        ],
+        "missing": "Only the API returns receipts; no screen, receipt download or queued offline withdrawal.",
+        "pending_pr": null
       }
     },
     {
@@ -5721,6 +7670,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/account/",
+        "flag": null,
+        "code": [
+          "account/index.html",
+          "assets/js/account-login.js",
+          "worker/handlers/account-data.js",
+          "worker/lib/account-export.js"
+        ],
+        "suites": [
+          "account-export"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -5760,6 +7725,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/account/",
+        "flag": null,
+        "code": [
+          "account/index.html",
+          "worker/handlers/account-data.js",
+          "worker/lib/account-delete.js"
+        ],
+        "suites": [
+          "dsar",
+          "account-matrix"
+        ],
+        "missing": "The page has no delete button or correction form, only an email link; deletion exists as an API without a request id.",
+        "pending_pr": null
       }
     },
     {
@@ -5799,6 +7780,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No trial form, trial request route or request id; paid plans start at checkout.",
+        "pending_pr": null
       }
     },
     {
@@ -5838,6 +7828,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No organization sign-up or verification; the Enterprise card only opens an email to sales.",
+        "pending_pr": null
       }
     },
     {
@@ -5877,6 +7876,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No quote request, contract review or SLA screen; the Enterprise card only opens an email to sales.",
+        "pending_pr": null
       }
     },
     {
@@ -5916,6 +7924,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No seats exist in accounts or billing; seat states appear only on the sample workspace page.",
+        "pending_pr": null
       }
     },
     {
@@ -5955,6 +7972,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "dashboard/settings.html",
+          "worker/handlers/billing.js",
+          "worker/lib/stripe.js"
+        ],
+        "suites": [
+          "billing-webhook"
+        ],
+        "missing": "Invoices open only in the Stripe portal; no invoice status, overdue notice or payment report in the product.",
+        "pending_pr": null
       }
     },
     {
@@ -5994,6 +8026,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No renewal request, scope review or renewal quote; paid plans renew by themselves through Stripe.",
+        "pending_pr": null
       }
     },
     {
@@ -6033,6 +8074,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "dashboard/settings.html",
+          "worker/handlers/billing.js",
+          "worker/lib/tiers.js"
+        ],
+        "suites": [
+          "billing-webhook"
+        ],
+        "missing": "Cancelling happens in the Stripe portal; no in-product impact, undo, suspended view or dated restore record.",
+        "pending_pr": null
       }
     },
     {
@@ -6073,6 +8129,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No tenant restrictions on AI or webhook destinations; the tenant check module is not used by any route.",
+        "pending_pr": null
       }
     },
     {
@@ -6112,6 +8177,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No page or API route submits, lists or resumes a batch job.",
+        "pending_pr": null
       }
     },
     {
@@ -6151,6 +8225,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/migration/",
+        "flag": null,
+        "code": [
+          "api/migration.md"
+        ],
+        "suites": [
+          "api-legacy-shapes",
+          "site-build"
+        ],
+        "missing": "Versioning and retirement rules are published, but there is no dated list of API revisions.",
+        "pending_pr": null
       }
     },
     {
@@ -6190,6 +8278,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "worker/handlers/api-keys.js",
+          "worker/lib/api-keys.js",
+          "assets/js/api-keys.js"
+        ],
+        "suites": [
+          "api-keys"
+        ],
+        "missing": "Keys can be created and revoked by hand; no rotation step or overlap period links old and new.",
+        "pending_pr": null
       }
     },
     {
@@ -6229,6 +8332,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/settings/",
+        "flag": null,
+        "code": [
+          "worker/handlers/quota.js",
+          "worker/handlers/api-keys.js",
+          "worker/lib/api-keys.js",
+          "assets/js/api-keys.js"
+        ],
+        "suites": [
+          "api-keys",
+          "quota-api"
+        ],
+        "missing": "Daily use and the hard stop exist; there are no alert marks and no way to request a quota change.",
+        "pending_pr": null
       }
     },
     {
@@ -6268,6 +8388,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No history of plan or quota changes is shown; billing opens the external payment portal.",
+        "pending_pr": null
       }
     },
     {
@@ -6307,6 +8436,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No sandbox events or partner deliveries, and a customer cannot resend a webhook.",
+        "pending_pr": null
       }
     },
     {
@@ -6346,6 +8484,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/badge/{address}.svg",
+        "flag": "PUBLIC_STATUS_ENABLED",
+        "code": [
+          "worker/handlers/badge.js",
+          "worker/lib/public-status.js"
+        ],
+        "suites": [
+          "job-lag"
+        ],
+        "missing": "The badge can show a paused score with its date, but no retraction, correction or next check time.",
+        "pending_pr": null
       }
     },
     {
@@ -6386,6 +8538,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No partner contract or display permission exists in the product, so nothing can be granted or refused.",
+        "pending_pr": null
       }
     },
     {
@@ -6427,6 +8588,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/risk-profiler/",
+        "flag": null,
+        "code": [
+          "dashboard/risk-profiler.html",
+          "assets/js/dashboard-risk.js",
+          "assets/js/profiler.js"
+        ],
+        "suites": [
+          "browser-scorers"
+        ],
+        "missing": "No switch to stop reading the book, and no button to retry only the explanation.",
+        "pending_pr": null
       }
     },
     {
@@ -6468,6 +8644,19 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/risk-chatbot/",
+        "flag": null,
+        "code": [
+          "dashboard/risk-chatbot.html",
+          "assets/js/risk-chatbot.js",
+          "worker/handlers/chatbot.js"
+        ],
+        "suites": [],
+        "missing": "A claim cannot be challenged, contradictions are not detected, and there is no reviewed correction.",
+        "pending_pr": null
       }
     },
     {
@@ -6507,6 +8696,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/research-assistant/",
+        "flag": "research_assistant",
+        "code": [
+          "dashboard/research-assistant.html",
+          "assets/js/pro/research-assistant-app.js",
+          "assets/js/pro/research-assistant-view.js"
+        ],
+        "suites": [
+          "research-assistant-browser"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -6546,6 +8750,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/research-assistant/",
+        "flag": "research_assistant",
+        "code": [
+          "dashboard/research-assistant.html",
+          "assets/js/pro/research-assistant-app.js",
+          "assets/js/pro/research-assistant-view.js",
+          "assets/js/pro/research-assistant-verify.js"
+        ],
+        "suites": [
+          "research-assistant-page",
+          "research-assistant-browser"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -6585,6 +8806,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/research-assistant/",
+        "flag": "research_assistant",
+        "code": [
+          "dashboard/research-assistant.html",
+          "assets/js/pro/research-assistant-app.js",
+          "assets/js/pro/research-assistant-view.js"
+        ],
+        "suites": [
+          "research-assistant-page"
+        ],
+        "missing": "A fixed statement only: no free question can be asked and declined, and there is no ask-a-person action.",
+        "pending_pr": null
       }
     },
     {
@@ -6624,6 +8860,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/research-assistant/",
+        "flag": "research_assistant",
+        "code": [
+          "assets/js/pro/research-assistant-app.js",
+          "worker/handlers/answer-challenges.js",
+          "worker/lib/answer-review.js",
+          "assets/js/admin-answer-reviews-view.js"
+        ],
+        "suites": [
+          "research-assistant-browser",
+          "answer-review"
+        ],
+        "missing": "Sending also needs the Worker variable ANSWER_REVIEW_ENABLED, which is off.",
+        "pending_pr": "#1669"
       }
     },
     {
@@ -6663,6 +8916,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/research-assistant/",
+        "flag": "research_assistant",
+        "code": [
+          "assets/js/pro/research-assistant-app.js",
+          "assets/js/pro/research-assistant-view.js",
+          "worker/handlers/answer-challenges.js"
+        ],
+        "suites": [
+          "answer-review"
+        ],
+        "missing": "Requests and decisions are listed, but there is no timestamped log of every event and version.",
+        "pending_pr": "#1669"
       }
     },
     {
@@ -6702,6 +8970,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/research-assistant/",
+        "flag": "research_assistant",
+        "code": [
+          "dashboard/research-assistant.html",
+          "assets/js/pro/research-assistant-app.js",
+          "assets/js/pro/research-assistant-view.js"
+        ],
+        "suites": [
+          "research-assistant-page"
+        ],
+        "missing": "No processing-mode switch and no labels for text generated by an external client.",
+        "pending_pr": null
       }
     },
     {
@@ -6741,6 +9024,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/health.js",
+          "worker/lib/job-lag.js"
+        ],
+        "suites": [
+          "admin-health-ui"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -6780,6 +9079,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/workspace-app.js",
+          "assets/js/pro/admin-console.js",
+          "assets/js/pro/screen-samples.js"
+        ],
+        "suites": [
+          "pro-product",
+          "pro-shell"
+        ],
+        "missing": "A sample list of networks and decisions; no search with an empty state and no gate record to open.",
+        "pending_pr": null
       }
     },
     {
@@ -6819,6 +9135,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No screen shows the source policy or its revision; the policy is only a server library.",
+        "pending_pr": null
       }
     },
     {
@@ -6858,6 +9183,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No screen shows head lag, finality or a stall; the nodes page says it has no health data.",
+        "pending_pr": null
       }
     },
     {
@@ -6898,6 +9232,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/admin/backfill/:id",
+        "flag": null,
+        "code": [
+          "worker/handlers/admin/backfill.js",
+          "worker/lib/backfill.js",
+          "worker/handlers/admin/health.js"
+        ],
+        "suites": [
+          "backfill",
+          "admin-backfill"
+        ],
+        "missing": "Gaps are reported by API for planned backfills only; no page shows missing block ranges.",
+        "pending_pr": null
       }
     },
     {
@@ -6937,6 +9287,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No screen or route for investigating a reorganization; fork recovery is only a server library.",
+        "pending_pr": null
       }
     },
     {
@@ -6976,6 +9335,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "Health shows a parked count only; held messages cannot be listed, read or marked reviewed.",
+        "pending_pr": null
       }
     },
     {
@@ -7016,6 +9384,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/admin/backfill",
+        "flag": null,
+        "code": [
+          "worker/handlers/admin/backfill.js",
+          "worker/lib/backfill.js"
+        ],
+        "suites": [
+          "admin-backfill"
+        ],
+        "missing": "Plan, dry run, start, pause and cancel exist by API only; there is no page and no roll back to frozen.",
+        "pending_pr": null
       }
     },
     {
@@ -7056,6 +9438,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No screen shows planned or completed recovery rehearsals.",
+        "pending_pr": null
       }
     },
     {
@@ -7095,6 +9486,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No screen shows storage writes, their age or a stall.",
+        "pending_pr": null
       }
     },
     {
@@ -7135,6 +9535,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/admin/incidents/",
+        "flag": "ADMIN_CONSOLE_READS_ENABLED",
+        "code": [
+          "admin/incidents.html",
+          "assets/js/admin-incidents-view.js",
+          "worker/handlers/admin/incidents-read.js",
+          "worker/lib/incidents.js"
+        ],
+        "suites": [
+          "admin-incidents-view",
+          "admin-console-read"
+        ],
+        "missing": "Read-only history: an incident cannot be opened, frozen, approved or restored in stages.",
+        "pending_pr": null
       }
     },
     {
@@ -7174,6 +9591,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/users.js"
+        ],
+        "suites": [
+          "admin-session",
+          "admin-audit"
+        ],
+        "missing": "Wallet and email are shown in full; there is no masking and no ticket-backed grant.",
+        "pending_pr": null
       }
     },
     {
@@ -7213,6 +9646,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/subscriptions.js"
+        ],
+        "suites": [
+          "admin-audit"
+        ],
+        "missing": "No ticket-backed 30-minute grant and no second-person approval.",
+        "pending_pr": null
       }
     },
     {
@@ -7252,6 +9700,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/alerts.js"
+        ],
+        "suites": [
+          "admin-audit",
+          "admin-session"
+        ],
+        "missing": "The tab lists alert deliveries, not open alert cases with their review state.",
+        "pending_pr": null
       }
     },
     {
@@ -7291,6 +9755,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/leads.js"
+        ],
+        "suites": [
+          "admin-audit"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -7330,6 +9809,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/retention.js",
+          "worker/lib/retention-prune.js"
+        ],
+        "suites": [
+          "admin-audit"
+        ],
+        "missing": "Only a run-now button: no list of what is due for deletion and no nothing-due state.",
+        "pending_pr": null
       }
     },
     {
@@ -7369,6 +9864,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/admin/",
+        "flag": null,
+        "code": [
+          "admin/index.html",
+          "assets/js/admin.js",
+          "worker/handlers/admin/audit.js"
+        ],
+        "suites": [
+          "admin-audit"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -7408,6 +9918,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/admin/models/",
+        "flag": "ADMIN_CONSOLE_READS_ENABLED",
+        "code": [
+          "admin/models.html",
+          "assets/js/admin-models-view.js",
+          "worker/handlers/admin/models-read.js",
+          "worker/lib/model-registry.js"
+        ],
+        "suites": [
+          "admin-models-view"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -7447,6 +9973,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-shell"
+        ],
+        "missing": "Sample rows only; no stored backtest run is read.",
+        "pending_pr": null
       }
     },
     {
@@ -7486,6 +10028,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-product"
+        ],
+        "missing": "Sample rows only; no real validation cohort is read.",
+        "pending_pr": null
       }
     },
     {
@@ -7525,6 +10083,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-shell"
+        ],
+        "missing": "Sample rows only; no real exception record or rule is read.",
+        "pending_pr": null
       }
     },
     {
@@ -7565,6 +10139,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-shell",
+          "pro-product"
+        ],
+        "missing": "A rehearsal on sample data; no page or route approves a real model release.",
+        "pending_pr": null
       }
     },
     {
@@ -7604,6 +10195,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-shell",
+          "pro-product"
+        ],
+        "missing": "A rehearsal on sample data; no page or route rolls back a real model.",
+        "pending_pr": null
       }
     },
     {
@@ -7643,6 +10251,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-product",
+          "pro-shell"
+        ],
+        "missing": "Sample usage only; the limit editor is switched off and no metering is read.",
+        "pending_pr": null
       }
     },
     {
@@ -7682,6 +10307,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/api/admin/roles",
+        "flag": "ADMIN_ROLES_API_ENABLED",
+        "code": [
+          "worker/handlers/admin/roles.js",
+          "worker/handlers/admin/governance.js",
+          "worker/lib/roles.js",
+          "worker/lib/permissions.js"
+        ],
+        "suites": [
+          "roles"
+        ],
+        "missing": "Roles are granted and revoked by API only; the one page for them shows sample data.",
+        "pending_pr": null
       }
     },
     {
@@ -7721,6 +10362,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/dashboard/workspace/",
+        "flag": "pro_shell",
+        "code": [
+          "dashboard/workspace.html",
+          "assets/js/pro/admin-roles.js",
+          "assets/js/pro/admin-roles-view.js",
+          "assets/js/pro/admin-samples.js"
+        ],
+        "suites": [
+          "pro-shell"
+        ],
+        "missing": "Sample rows only; the live audit log records changes, not reads or refused access.",
+        "pending_pr": null
       }
     },
     {
@@ -7760,6 +10417,22 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/dashboard/report-issue/",
+        "flag": null,
+        "code": [
+          "dashboard/report.html",
+          "assets/js/report-issue.js",
+          "worker/handlers/report-issue.js",
+          "worker/lib/report-issue.js"
+        ],
+        "suites": [
+          "report-issue"
+        ],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -7799,6 +10472,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/trust/",
+        "flag": "PUBLIC_STATUS_ENABLED",
+        "code": [
+          "trust/index.html",
+          "assets/js/pro/trust.js",
+          "worker/handlers/v1/status.js",
+          "worker/lib/public-status.js"
+        ],
+        "suites": [
+          "trust-a11y",
+          "pro-product"
+        ],
+        "missing": "The page is live; price feeds, chain reads and scoring read Unknown until the variable is on.",
+        "pending_pr": null
       }
     },
     {
@@ -7838,6 +10528,15 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "not_built",
+        "route": null,
+        "flag": null,
+        "code": [],
+        "suites": [],
+        "missing": "No incident updates are published; the trust page only says there is no history yet.",
+        "pending_pr": null
       }
     },
     {
@@ -7880,6 +10579,23 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/methodology/",
+        "flag": null,
+        "code": [
+          "methodology.md",
+          "methodology/models/index.html",
+          "methodology/history/index.html",
+          "assets/js/model-history.js"
+        ],
+        "suites": [
+          "methodology-hub",
+          "methodology-hub-a11y"
+        ],
+        "missing": "No saved index for offline use and no message for a missing model card.",
+        "pending_pr": null
       }
     },
     {
@@ -7919,6 +10635,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/trust/",
+        "flag": null,
+        "code": [
+          "trust/index.html",
+          "dashboard/report.html",
+          "assets/js/report-issue.js"
+        ],
+        "suites": [
+          "trust-a11y"
+        ],
+        "missing": "Only a link to the report form; there are no help articles to search and no private support channel.",
+        "pending_pr": null
       }
     },
     {
@@ -7958,6 +10689,17 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/terms/",
+        "flag": null,
+        "code": [
+          "terms.md"
+        ],
+        "suites": [],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -7997,6 +10739,17 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "built",
+        "route": "/privacy/",
+        "flag": null,
+        "code": [
+          "privacy.md"
+        ],
+        "suites": [],
+        "missing": null,
+        "pending_pr": null
       }
     },
     {
@@ -8036,6 +10789,17 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/trust/",
+        "flag": null,
+        "code": [
+          "trust/index.html"
+        ],
+        "suites": [],
+        "missing": "One line points to the report form; there is no accessibility statement or known-issues list.",
+        "pending_pr": null
       }
     },
     {
@@ -8078,6 +10842,20 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/404.html",
+        "flag": null,
+        "code": [
+          "404.html",
+          "assets/js/access-state.js"
+        ],
+        "suites": [
+          "access-state-a11y"
+        ],
+        "missing": "No offline page or retry; the full set of recovery states appears only in a sample behind a flag.",
+        "pending_pr": null
       }
     },
     {
@@ -8117,6 +10895,21 @@
       "exclusions": [],
       "primary_action": {
         "visible": null
+      },
+      "evidence": {
+        "state": "partly",
+        "route": "/trust/",
+        "flag": null,
+        "code": [
+          "trust/index.html",
+          "assets/js/pro/trust.js",
+          "worker/handlers/v1/corrections.js"
+        ],
+        "suites": [
+          "trust-center-a11y"
+        ],
+        "missing": "Lists registry corrections only; no notice for a corrected score or report and no export-again action.",
+        "pending_pr": null
       }
     },
     {
@@ -8208,7 +11001,8 @@
       ],
       "primary_action": {
         "visible": true
-      }
+      },
+      "evidence": null
     }
   ],
   "devices": {
@@ -8316,8 +11110,7 @@
         "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "correct_client_and_cutoff": {
-        "result": "unrun",
-        "why": "the cutoff and the person's own book are checked; no page shows a client's book yet",
+        "result": "pass",
         "evidence_kind": "emulated_browser",
         "route": "/dashboard/reports/",
         "widths": [
@@ -8425,9 +11218,16 @@
     "problems": {},
     "routes_without_owner": 0,
     "unassigned_capability": 0,
-    "device_unrun": 8,
+    "device_unrun": 7,
     "device_problems": 0,
     "release": "blocked: no row is implemented or tested",
+    "evidence": {
+      "built": 35,
+      "partly": 119,
+      "not_built": 44,
+      "person_run": 3,
+      "in_open_pull_request": 2
+    },
     "failures": 1,
     "incomplete_failures": 0,
     "unreconciled": 0

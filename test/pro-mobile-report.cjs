@@ -5,7 +5,8 @@
 //   npm run build && node test/pro-mobile-report.cjs            run them
 //   node test/pro-mobile-report.cjs --record                    and write docs/validation/route-coverage/mobile-report.json
 //
-// Emulated Chromium: not a phone, not a screen reader, not a real backend.
+// Emulated Chromium: not a phone, not a screen reader, and no live
+// service. The Reports route has stubbed answers; the client page runs on the Worker's own router.
 // scripts/validation/ui-release-gate.mjs reads the record into the release map.
 "use strict";
 const fs = require("node:fs");
@@ -17,9 +18,9 @@ const WIDTHS = [[320, 568], [360, 780], [375, 667], [390, 844], [430, 932]];
 const OUT = path.join(__dirname, "../docs/validation/route-coverage/mobile-report.json");
 const KEYS = ["preview_in_first_view", "no_pricing_overflow", "correct_client_and_cutoff", "one_handed_stress", "canceled_export", "inaccessible_draft", "stale_source", "evidence_correction"];
 // What a check names that no page offers yet. It keeps the check unrun, whatever the rest shows.
-const NOT_COVERED = { correct_client_and_cutoff: "the cutoff and the person's own book are checked; no page shows a client's book yet" };
+const NOT_COVERED = {};
 const T = H.counter(), seen = Object.fromEntries(KEYS.map((k) => [k, []]));
-H.requireBuilt("dashboard/reports/index.html");
+for (const p of ["dashboard/reports", "dashboard/client-reports"]) H.requireBuilt(`${p}/index.html`);
 
 (async () => {
   const caps = await import("../assets/js/pro/capabilities.js");
@@ -28,6 +29,35 @@ H.requireBuilt("dashboard/reports/index.html");
   const copy = (x) => JSON.parse(JSON.stringify(x));
   const server = await H.serve(), base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
+
+  // The client page (#779) runs against the real Worker router, a database made from the migrations and
+  // two synthetic clients per width. Only the browser is emulated.
+  const load = (p) => import(path.join("..", p));
+  const { D1, KV } = await load("test/d1.mjs"), worker = (await load("worker/index.js")).default;
+  const { createSession, signSessionToken } = await load("worker/lib/auth.js"), { buildRevision } = await load("assets/js/pro/revision.js");
+  const { createLibrary, memoryStorage } = await load("assets/js/pro/library.js");
+  const ORIGIN = "https://defiscoring.com", owners = WIDTHS.map(([w]) => `u-${w}`), db = new D1("./migrations");
+  for (const uid of owners) {
+    db.db.prepare("INSERT INTO users (id, created_at, last_login_at) VALUES (?, ?, ?)").run(uid, Date.now(), Date.now());
+    db.db.prepare("INSERT INTO subscriptions (user_id, tier, status, current_period_end, created_at, updated_at) VALUES (?, 'pro', 'active', ?, ?, ?)").run(uid, Date.now() + 40 * 864e5, Date.now(), Date.now());
+  }
+  const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-key", ALLOWED_ORIGINS: ORIGIN,
+    PRO_REPORT_FLAGS: JSON.stringify({ pro_reports: true, client_books: true, consent_center: true }), PRO_CLIENT_BOOK_ACCOUNTS: JSON.stringify(owners) };
+  const CLIENTS = [{ name: "Synthetic client North", cutoff: "2026-11-20", day: "2026-11-20T06:00:00Z", price: "2500" }, { name: "Synthetic client South", cutoff: "2026-12-01", day: "2026-12-01T00:00:00Z", price: "2400" }];
+  const drafts = (uid) => {
+    const st = memoryStorage(), rows = new Map();
+    const lib = createLibrary({ storage: { getItem: (k) => st.getItem(k), setItem: (k, v) => { st.setItem(k, v); rows.set(k, v); }, removeItem: (k) => st.removeItem(k) }, accountId: uid });
+    CLIENTS.forEach((c, i) => {
+      const x = copy(fixture);
+      x.cutoff = x.observed_at = c.day; x.positions[0].price = c.price;
+      for (const e of x.evidence || []) e.observed_at = c.day;
+      if (x.fx?.EUR) x.fx.EUR.as_of = c.day;
+      const r = buildRevision(x);
+      if (!r.ok) throw new Error(r.error);
+      lib.save({ id: `dr_${i}`, name: `Report ${i}`, input: x, layout: { sections: x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest });
+    });
+    return [...rows];
+  };
 
   const one = async ([width, height]) => {
     const ok = (key, name, cond, detail) => { seen[key].push({ width, ok: !!cond }); T.check(`${width}px ${key}: ${name}`, cond, detail); };
@@ -71,6 +101,40 @@ H.requireBuilt("dashboard/reports/index.html");
       ok("one_handed_stress", "the −15% result is reached with two taps: health factor 1.0625, 500 USD left", /1\.0625/.test(text) && /500\.00 USD/.test(text));
       const small = await s.page.locator("#pro-reports button:visible, #pro-reports select:visible, #pro-reports input:not([type=checkbox]):visible").evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return [e.textContent.trim().slice(0, 20) || e.id, Math.round(r.width), Math.round(r.height)]; }).filter(([, w, h]) => w < 44 || h < 44));
       ok("one_handed_stress", "every control is at least 44 px, and nothing needs a sideways scroll", !small.length && (await H.horizontalOverflow(s.page)) <= 0, small);
+      await s.ctx.close();
+    }
+    { // a client's report: whose it is and its cutoff, and nothing of the other client after a switch
+      const uid = `u-${width}`;
+      const cookie = "ds_session=" + signSessionToken((await createSession(env, { userId: uid, walletAddress: null, request: new Request(ORIGIN + "/") })).id, "test-key");
+      const s = await H.newPage(browser, base, { width, height, api: async (u, route) => {
+        const q = route.request(), body = q.postData();
+        const r = await worker.fetch(new Request(ORIGIN + u.pathname + u.search, { method: q.method(), body: body ?? undefined, headers: { cookie, ...(q.method() !== "GET" && { origin: ORIGIN }), ...(body && { "content-type": "application/json" }) } }), env, { waitUntil() {} });
+        return route.fulfill({ status: r.status, headers: { "content-type": r.headers.get("content-type") || "text/plain" }, body: Buffer.from(await r.arrayBuffer()) }).catch(() => {});
+      } });
+      await s.ctx.addInitScript((rows) => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); for (const [k, v] of rows) if (localStorage.getItem(k) == null) localStorage.setItem(k, v); } catch { /* storage off */ } }, drafts(uid));
+      await s.page.goto(`${base}/dashboard/client-reports/`);
+      const heading = (n) => s.page.locator("#cr-book-h", { hasText: n }).waitFor();
+      for (const c of CLIENTS) {
+        await s.page.getByText("Add a client", { exact: true }).click();
+        await s.page.fill("#cr-alias", c.name);
+        await press(s, "Add client");
+        await heading(c.name);
+      }
+      const shown = [];
+      for (const [i, c] of CLIENTS.entries()) {
+        await press(s, c.name);
+        await heading(c.name);
+        const before = await s.page.locator("#cr-book, #cr-review").allInnerTexts();
+        await s.page.selectOption("#cr-draft", `dr_${i}`);
+        await press(s, "Start review");
+        await s.page.getByText("This file is the report under review").waitFor();
+        const at = (sel) => s.page.locator(sel).innerText();
+        shown.push({ before: before.join("\n"), book: await at("#cr-book"), review: await at("#cr-review"), cutoff: await s.page.locator("#cr-review dt", { hasText: /^Cutoff$/ }).locator("xpath=following-sibling::dd[1]").innerText() });
+      }
+      const day = (c) => new RegExp(`${c.cutoff}|${Number(c.cutoff.slice(8))} ${c.cutoff.slice(5, 7) === "11" ? "Nov" : "Dec"}\\w* 2026`);
+      ok("correct_client_and_cutoff", "each client's report shows that client's name and its own cutoff", CLIENTS.every((c, i) => shown[i].book.includes(c.name) && day(c).test(shown[i].cutoff)), shown.map((x) => x.cutoff));
+      ok("correct_client_and_cutoff", "after a switch, nothing of the other client's report is left", !shown[1].before.includes("under review") && CLIENTS.every((c, i) => { const o = CLIENTS[1 - i], t = shown[i].book.replace(/Report \d · \S+/g, "") + shown[i].review; return !t.includes(o.name) && !day(o).test(t); }), shown[1]);
+      ok("correct_client_and_cutoff", "the client page needs no sideways scroll", (await H.horizontalOverflow(s.page)) <= 0);
       await s.ctx.close();
     }
     { // pricing
@@ -151,7 +215,7 @@ H.requireBuilt("dashboard/reports/index.html");
     const record = {
       version: "mobile-report/1", route: "/dashboard/reports/", pricing_route: "/pricing/", widths: WIDTHS.map(([w]) => w),
       retest: "npm run build && node test/pro-mobile-report.cjs --record",
-      environment: "Emulated Chromium (Playwright). /api/* stubbed, synthetic book EX-104. Not a physical phone, not a screen reader, not a real backend.",
+      environment: "Emulated Chromium (Playwright). On the Reports route /api/* is stubbed; the client page runs on the Worker's own router and migrations. Synthetic book EX-104 and synthetic clients. Not a physical phone, not a screen reader, not a live service.",
       checks: Object.fromEntries(KEYS.map((k) => [k, { assertions: seen[k].length, failed_widths: [...new Set(seen[k].filter((r) => !r.ok).map((r) => r.width))], ...(NOT_COVERED[k] ? { not_covered: NOT_COVERED[k] } : {}) }])),
     };
     fs.writeFileSync(OUT, JSON.stringify(record, null, 2) + "\n");

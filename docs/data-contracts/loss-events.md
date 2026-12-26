@@ -4,7 +4,7 @@ Version: 1.1.0
 Taxonomy version: 1
 Status: proposed (issue #507, parent #112). Not independently reviewed. No dataset is published with this contract.
 Library: `worker/lib/loss-events.js` (`LOSS_EVENTS_VERSION`, `TAXONOMY_VERSION`)
-Proposed schema: `test/fixtures/loss-events/proposed-loss-events.sql` (no migration slot yet; requested on #200)
+Storage: `migrations/0052_loss_events.sql` and `worker/lib/loss-events-d1.js` (section 12)
 Tests: `test/loss-events.mjs`
 
 An external loss event is a past exploit or failure that affected a subject we cover, recorded once with its sources and its uncertainty. Class models, the protocol track and validators read the same record instead of each keeping a copy. The absence of a record is dated ("none recorded as of the review date"); it is never read as safety.
@@ -37,6 +37,7 @@ One ledger entry is one **revision** of one event. A change (new figure, corrobo
 | `remediation_status` | enum REMEDIATION_STATES | none | 'unknown' |
 | `timeline` | list of { at, description, source_ref } | UTC | empty list allowed; each entry needs a source |
 | `sources` | list of { source_ref, role: evidence \| pointer } | none | at least one admitted evidence source required |
+| `change_reason` | string or null | none | null; required when a revision changes event_kind, root_cause or taxonomy_version |
 | `reviewer` | string | none | required; record rejected |
 | `reviewed_at` | ISO-8601 date-time | UTC | required; record rejected |
 | `review_by` | ISO-8601 date | UTC date | required; record rejected |
@@ -156,12 +157,22 @@ One ledger, not two. The #249 event ledger (`docs/models/outcomes.md`) holds out
 
 #188 and #191 incident lists held in class dossiers (they keep working until a card switches under #185), the protocol track (#505, factor `loss_events`), the #245 archive, #248 replay cohorts, and the #235 review queue for review-by dates.
 
-## 12. Proposed schema
+## 12. Storage
 
-`test/fixtures/loss-events/proposed-loss-events.sql` proposes five append-only tables: `external_loss_event_taxonomy`, `external_loss_events` (keyed by `event_id`, `revision`), `external_loss_event_subjects`, `external_loss_event_sources` (sources, loss estimates and timeline entries) and `external_loss_event_reviews`. `CHECK` constraints mirror the enumerations, require method and source confidence on any loss figure, and a trigger requires the event kind and root cause to be terms of the entry's taxonomy version. The test applies it on top of every landed migration in the node:sqlite D1 shim. A migration slot is requested from the #200 integrator.
+Migration `0052_loss_events.sql` creates five append-only tables: `external_loss_event_taxonomy`, `external_loss_events` (keyed by `event_id`, `revision`), `external_loss_event_subjects`, `external_loss_event_sources` (sources, loss estimates and timeline entries) and `external_loss_event_reviews`. It holds the taxonomy version 1 terms and no event. The `CHECK` constraints mirror the enumerations and require method, source and source confidence on any loss figure.
+
+- **One revision, one transaction.** Subjects and sources are written first and the event row last. The event row is refused without an origin or affected subject, an evidence source and a loss estimate. Once it exists, nothing can be added to that revision.
+- **Revisions** are consecutive and recorded in order. One that changes the event kind, root cause or taxonomy version needs a `change_reason`.
+- **Nothing is edited, deleted or replaced** (`INSERT OR REPLACE` included). A retraction is a new revision.
+- **An unknown loss** is stored as `unknown` with no figure and needs no source. It is never 0.
+
+`worker/lib/loss-events-d1.js` (`d1LossEventStore`) validates each record with this contract before writing and refuses a field the tables cannot hold (`not_storable`). A revision sent twice is `unchanged`; other content under a recorded revision is `revision_exists`. Reads take an `as_of` date and see only what was recorded by then. The subject status comes from `subjectStatus` (this library), so a subject with no event and no review is `not_reviewed`.
+
+No route, job or page calls the store, and no source is wired. The `review-queue` job reads the latest review of each subject and queues it once it passes its review-by date (`docs/data-contracts/review-queue-producers.md`).
 
 ## History
 
+- 2026-12-23 (storage, no record change except one field row): migration 0052 and `worker/lib/loss-events-d1.js`. `change_reason` joins the field list; `revisionProblems` already required it. The migration differs from the proposed schema: it stores `change_reason`, accepts an unknown loss without a source, and seals each revision with its event row.
 - 1.1.0 (2026-12-15): reviewed dataset file, limited to subjects in published cohorts, with generated coverage (`datasetProblems`, `datasetCoverage`). Records and schema unchanged.
 - 1.0.0 (2026-12-14): first version (#507). Record, taxonomy 1, loss figures and source confidence, #195 source rule, review and validation, as-of ledger, subject answers, coverage, proposed schema.
 - 2026-12-16 (residual validation, no version change): event, first-seen and observation times kept apart (`timesOf`, `dated_after_recorded:*`); taxonomy changelog attribution (`TAXONOMY_CHANGE_FIELDS`, `taxonomyChangelogProblems`) and reclassification reasons (`revisionProblems`). Records valid before stay valid unless they state a time later than their own `recorded_at`. The version stays 1.0.0 so the change does not collide with the 1.1.0 bump in the open #670 work.
