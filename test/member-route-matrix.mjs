@@ -36,9 +36,11 @@ async function world() {
     run("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES (?, ?, '', '', 1, 1)", u, W(w));
     run("INSERT INTO alert_channels (id, user_id, kind, destination, label, is_verified, created_at, verified_at) VALUES (?, ?, 'email', ?, ?, 1, 1, 2)", "ch_" + u.slice(-1), u, u + "@example.invalid", u === "usr_a" ? SECRET : "own");
   }
+  run("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, connected_at, last_seen_at) VALUES ('usr_a', ?, '', '', 1, 1)", W("a2"));
   run("INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES ('ses_old', 'usr_a', ?, 1, ?, 1)", W("a1"), NOW - 1);
   run("UPDATE users SET suspended_at = 5 WHERE id = 'usr_s'");
   run("INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, 'usr_a', ?, 'USD', 1, 1)", ID.portfolio, SECRET);
+  run("INSERT INTO portfolios (id, user_id, name, base_currency, created_at, updated_at) VALUES (?, 'usr_b', 'own', 'USD', 1, 1)", rid("prt", "b"));
   run("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, label, created_at) VALUES ('src_a', ?, 'file', ?, ?, 1)", ID.portfolio, SECRET, SECRET);
   run("INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, preview_json, created_at) VALUES (?, ?, 'src_a', 'preview', ?, 1)", ID.run, ID.portfolio, JSON.stringify({ note: SECRET, ok: true, positions: [], needs_choice: [], warnings: [] }));
   run(`INSERT INTO report_records (id, owner_user_id, record_schema, type, subject_type, subject_id, inputs_json, snapshot_schema, snapshot_json, content_hash, created_at, expires_at)
@@ -50,7 +52,7 @@ async function world() {
     return { status: res.status, text: await res.text() };
   };
   const a = signSessionToken("ses_a", KEY), ids = { ...ID };
-  const make = async (path, body, pick) => { const r = await call("POST", path, { cookie: a, body }); let v; try { v = pick(JSON.parse(r.text)); } catch { /* below */ } if (v) return v; throw new Error(`fixture ${path}: ${r.status} ${r.text}`); };
+  const make = async (path, body, pick, headers) => { const r = await call("POST", path, { cookie: a, body, headers }); let v; try { v = pick(JSON.parse(r.text)); } catch { /* below */ } if (v && r.status < 300) return v; throw new Error(`fixture ${path}: ${r.status} ${r.text}`); };
   ids.list = await make("/api/v1/watchlists/assets", { name: SECRET }, (j) => j.list.list_id);
   ids.view = await make("/api/v1/views", { kind: "watchlist", name: SECRET, params: {}, pin_mode: "live" }, (j) => (j.view || j).id);
   ids.rule = rid("sar", "a");
@@ -65,6 +67,11 @@ async function world() {
   }
   ids.scenario = "scn_" + "a".repeat(32);
   run("INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at) VALUES (?, 'usr_a', ?, 'ltr_a', '1', ?, 1)", ids.scenario, ID.portfolio, JSON.stringify({ note: SECRET }));
+  // Made through the routes themselves, so that they are what a member really has.
+  const book = `/api/v1/portfolios/${ID.portfolio}`;
+  await make(`${book}/members`, { op: "join", chain: 1, address: W("a1"), source: "linked" }, (j) => j, { "if-match": '"0"' });
+  await make(`${book}/members`, { op: "join", chain: 1, address: W("a2"), source: "linked" }, (j) => j, { "if-match": '"1"' }); // the change to revert
+  ids.job = await make(`${book}/snapshots`, {}, (j) => j.job.job_id);
   const tables = db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name).filter((t) => t !== "sessions");
   const digest = () => JSON.stringify(tables.map((t) => db.db.prepare(`SELECT * FROM "${t}"`).all()));
   return { db, env, call, ids, digest, first: digest(), a };
@@ -81,14 +88,14 @@ const pf = { id: "portfolio" }, imp = { id: "portfolio", run_id: "run" };
 const ROWS = {
   "GET /api/v1/portfolios": {}, "POST /api/v1/portfolios": { body: { name: "New" } },
   [`GET ${P}`]: { p: pf }, [`DELETE ${P}`]: { p: pf }, [`GET ${P}/members`]: { p: pf },
-  [`POST ${P}/members`]: { p: pf, body: { op: "join", chain: 1, address: W("a1"), source: "linked" }, h: { "if-match": '"0"' } },
-  [`POST ${P}/members/revert`]: { p: pf, body: { seq: 1 }, h: { "if-match": '"0"' }, own: [200, 400, 404, 409, 422] },
+  [`POST ${P}/members`]: { p: pf, body: { op: "join", chain: 8453, address: W("a1"), source: "linked" }, h: { "if-match": '"2"' } },
+  [`POST ${P}/members/revert`]: { p: pf, body: { seq: 2 }, h: { "if-match": '"2"' } },
   [`POST ${P}/imports`]: { p: pf, body: { format: "csv", text: `chain,contract,quantity\nethereum,${W("e1")},1\n` } },
-  [`GET ${P}/imports/{run_id}`]: { p: imp }, [`DELETE ${P}/imports/{run_id}`]: { p: imp }, [`POST ${P}/imports/{run_id}/confirm`]: { p: imp, body: {}, own: [200, 400, 409, 422] },
-  [`GET ${P}/snapshots`]: { p: pf }, [`POST ${P}/snapshots`]: { p: pf, body: {}, own: [200, 201, 202, 409, 422] },
-  [`GET ${P}/snapshots/{job_id}`]: { p: { id: "portfolio", job_id: "run" }, own: [404] },
-  "GET /api/v1/portfolio-capacity": {}, "POST /api/v1/portfolio-capacity": { body: { selection: [W("a1")] }, own: [200, 400, 409, 422] },
-  [`GET ${P}/lookthrough`]: { p: pf, own: [200, 404, 409, 422, 503] }, [`GET ${P}/concentration`]: { p: pf, own: [200, 404, 409, 422, 503] },
+  [`GET ${P}/imports/{run_id}`]: { p: imp }, [`DELETE ${P}/imports/{run_id}`]: { p: imp }, [`POST ${P}/imports/{run_id}/confirm`]: { p: imp, body: {} },
+  [`GET ${P}/snapshots`]: { p: pf }, [`POST ${P}/snapshots`]: { p: pf, body: {} },
+  [`GET ${P}/snapshots/{job_id}`]: { p: { id: "portfolio", job_id: "job" } },
+  "GET /api/v1/portfolio-capacity": {}, "POST /api/v1/portfolio-capacity": { body: { selection: [W("a1")] } },
+  [`GET ${P}/lookthrough`]: { p: pf }, [`GET ${P}/lookthrough/runs`]: { p: pf }, [`GET ${P}/concentration`]: { p: pf },
   "GET /api/v1/scenarios/templates": { public: true },
   "POST /api/v1/scenarios/run": { p: pf, body: { template_id: "peg_loss", template_version: 1, subject: { type: "portfolio", id: "{id}" }, parameters: { asset_id: ID.asset } }, own: [200, 201, 404, 409, 422, 503] },
   "GET /api/v1/scenarios/runs/{id}": { p: { id: "scenario" } },
@@ -100,7 +107,7 @@ const ROWS = {
   [`PUT ${R}/{id}`]: { p: { id: "rule" }, body: { status: "paused" }, h: { "if-match": "1" }, own: [200, 400] }, [`DELETE ${R}/{id}`]: { p: { id: "rule" }, h: { "if-match": "1" } },
   // The next two arrive with migrations 0071 and 0075 (#1476); `later` rows are used once their route is declared.
   "GET /api/v1/alerts/events": { later: true }, "POST /api/v1/alerts/events/{id}/acknowledge": { later: true, p: { id: "event" }, body: {} },
-  "GET /api/v1/alerts/preferences": {}, "PUT /api/v1/alerts/preferences": { body: { timezone: "UTC" }, h: { "if-match": "0" }, own: [200, 400] },
+  "GET /api/v1/alerts/preferences": {}, "PUT /api/v1/alerts/preferences": { body: { timezone: "UTC" }, h: { "if-match": "0" } },
   [`GET ${V}`]: {}, [`POST ${V}`]: { body: { kind: "watchlist", name: "New", params: {}, pin_mode: "live" } },
   [`PATCH ${V}/{id}`]: { p: { id: "view" }, body: { name: "Mine now" } }, [`DELETE ${V}/{id}`]: { p: { id: "view" } }, [`GET ${V}/{id}/changes`]: { p: { id: "view" }, own: [200, 409, 422, 503] },
   [`POST ${X}`]: { body: { request_key: "matrix-key-1", type: "asset", subject: { type: "asset", id: ID.asset } }, own: [201, 400, 404, 409, 422, 503] }, [`GET ${X}`]: {}, [`GET ${X}/verify`]: { public: true },
@@ -122,7 +129,7 @@ const at = (route, row, ids) => {
 const w = await world(), start = w.digest();
 const nobody = { "no cookie": undefined, "a forged cookie": signSessionToken("ses_a", "another-key"), "an expired session": signSessionToken("ses_old", KEY), "a session that was signed out": signSessionToken("ses_gone", KEY), "a suspended account": signSessionToken("ses_s", KEY) };
 const b = signSessionToken("ses_b", KEY);
-const never = { ...w.ids, portfolio: rid("prt", "z"), report: rid("rpt", "z"), run: "run_z", list: w.ids.list.slice(0, -4) + "zzzz", view: rid("vw", "z"), rule: rid("sar", "z"), event: "sae_z", scenario: "scn_" + "f".repeat(32) };
+const never = { ...w.ids, portfolio: rid("prt", "z"), report: rid("rpt", "z"), run: "run_z", job: "job_z", list: w.ids.list.slice(0, -4) + "zzzz", view: rid("vw", "z"), rule: rid("sar", "z"), event: "sae_z", scenario: "scn_" + "f".repeat(32) };
 let cells = 0;
 for (const [route, row] of Object.entries(ROWS)) {
   if (row.public) continue;
@@ -138,6 +145,12 @@ for (const [route, row] of Object.entries(ROWS)) {
     cells++;
     check(`${route} × another member: refused, nothing written, nothing shown`, [403, 404].includes(r.status) && !r.text.includes(SECRET) && w.digest() === start, r);
     check(`${route} × another member: the same answer as for a record that never existed`, r.status === z.status && same(r.text, w.ids) === same(z.text, never), [r, z]);
+    // The first member's record under the other member's own portfolio.
+    if (row.p.id === "portfolio" && Object.keys(row.p).length > 1) {
+      const [m4, p4, o4] = at(route, row, { ...w.ids, portfolio: rid("prt", "b") }), y = await w.call(m4, p4, { ...o4, cookie: b });
+      cells++;
+      check(`${route} × another member, through their own portfolio: not found, nothing written, nothing shown`, y.status === 404 && !y.text.includes(SECRET) && w.digest() === start, y);
+    }
   } else {
     const x = await world(), before = x.db.db.prepare("SELECT * FROM users WHERE id = 'usr_a'").get(), r = await x.call(m, path, { ...o, cookie: b });
     cells++;
@@ -155,6 +168,8 @@ for (const [route, row] of Object.entries(ROWS)) {
   const x = await world(), [m3, p3, o3] = at(route, row, x.ids), mine = await x.call(m3, p3, { ...o3, cookie: x.a });
   cells++;
   check(`${route} × its owner: reached`, (row.own || [200, 201, 202, 204]).includes(mine.status), mine);
+  if (route.endsWith("/members/revert")) check(`${route} × its owner: the wallet is out of the book again`, !/a2a2a2/.test((await x.call("GET", p3.replace("/revert", ""), { cookie: x.a })).text.split('"history"')[0]), mine);
+  if (route.endsWith("/snapshots/{job_id}")) check(`${route} × its owner: that very job`, mine.text.includes(x.ids.job), mine);
 }
 console.log(`\n${cells} cells over ${declared.length} routes. ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);
