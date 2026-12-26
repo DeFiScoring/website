@@ -227,6 +227,7 @@
         { credentials: "include" });
       if (!res.ok) return;
       var j = await res.json();
+      if (movedOn(wallet)) return;
       var history = (j && j.history) || [];
       if (history.length < 2) return;
 
@@ -396,6 +397,12 @@
     return !!(window.DefiScoreLookup && window.DefiScoreLookup.active());
   }
 
+  // The page moved on to another address while something about this one was being read.
+  function movedOn(wallet) { return showsAnotherAddress() || window.DefiState.wallet !== wallet; }
+
+  // The page before any score, and the wallet it is about now.
+  var untouched = el("score-main").innerHTML, drawn = null;
+
   async function refresh() {
     if (showsAnotherAddress()) return;
     var wallet = window.DefiState.wallet;
@@ -403,12 +410,14 @@
     var main = el("score-main");
     if (!wallet) { empty.style.display = ""; main.style.display = "none"; return; }
     empty.style.display = "none"; main.style.display = "";
+    // Another wallet: nothing of the last one stays under the new address.
+    if (drawn && drawn !== wallet) main.innerHTML = untouched;
+    drawn = wallet;
 
     setNotice("score-notice", "Computing on-chain score…");
     try {
       var data = await window.DefiAPI.getScore(wallet);
-      // The page moved on to another address while this one was being read.
-      if (showsAnotherAddress() || window.DefiState.wallet !== wallet) return;
+      if (movedOn(wallet)) return;
       var scored = data.scored !== false && data.score != null;
       var meta = drawGauge(scored ? data.score : null);
       drawCoverage(data.factors, data.coverage, scored);
@@ -455,7 +464,8 @@
       });
       if (!res.ok) return;
       var j = await res.json();
-      if (!j.success || !j.explanation) return;
+      if (movedOn(wallet) || !j.success || !j.explanation) return;
+      if (j.based_on && j.based_on.score !== data.score) return; // written about an earlier score
       host.textContent = "";
       var tag = document.createElement("span");
       tag.textContent = "AI-generated summary";

@@ -360,6 +360,63 @@ function overviewApi(fixture) {
   };
 }
 
+// Another wallet chosen on the Overview: nothing of the first one stays under the
+// new address, and the score does not wait for the balances or fail with them.
+async function overviewWallets(browser, base) {
+  const SECOND = "0x" + "33".repeat(20), rest = overviewApi("full");
+  let hold = null, down = false;
+  const scores = [];
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: 1280, height: 800, api: async (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const second = u.href.toLowerCase().includes(SECOND);
+    if (u.pathname === "/api/wallet-score") { scores.push(u.href); return json({ success: true, wallet: second ? SECOND : OV_WALLET, scored: true, score: second ? 642 : 701, factors: {}, coverage: 0.6 }); }
+    if (u.pathname === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }, { wallet_address: SECOND }] });
+    if (u.pathname.endsWith("/history")) return json({ success: true, history: [{ score: second ? 611 : 688, computed_at: "2026-12-01T00:00:00Z" }, { score: second ? 642 : 701, computed_at: "2026-12-02T00:00:00Z" }] });
+    if (u.pathname !== "/api/portfolio") return rest(u, route);
+    if (hold) await hold;
+    if (down) return json({ success: false, error: "upstream" }, 503);
+    const value = second ? 90 : 1500;
+    return json({ wallet: second ? SECOND : OV_WALLET, fiat: "USD", portfolioFiat: value, activeChains: 1, totalTokens: 1, chains: CHAINS.map((name) => ({ chainName: name, tokens: [{}], total_value_usd: value / 5 })),
+      positions: [{ name: second ? "Second token" : "First token", symbol: second ? "TWO" : "ONE", chain: "ethereum", amount: 1, value_usd: value }] });
+  } });
+  await ctx.addInitScript((wallet) => {
+    if (!localStorage.getItem("defi.wallet")) localStorage.setItem("defi.wallet", wallet);
+    localStorage.setItem("defi_onboarding_state", JSON.stringify({ status: "skipped", step: 1 }));
+  }, OV_WALLET);
+  const shown = () => page.evaluate(() => ({ score: (document.querySelector("#score-mini-circle .defi-cred__score") || {}).textContent || "", all: ["defi-home-score", "defi-home-grid"].map((id) => document.getElementById(id).innerText).join(" ").replace(/\s+/g, " ") }));
+  const until = async (test) => { let v; for (let i = 0; i < 50; i++) { v = await shown(); if (test(v)) return v; await page.waitForTimeout(100); } return v; };
+  const settled = (v) => !/Loading/.test(v.all) && /snapshots?;|lowest/.test(v.all);
+  await page.goto(base + "/dashboard/");
+  let v = await until((x) => /First token|ONE/.test(x.all) && settled(x));
+  ok("overview, one wallet: its score, balances, holdings and history", v.score === "701" && /\$1,500/.test(v.all) && /688/.test(v.all), v);
+
+  let go; hold = new Promise((r) => { go = r; });
+  await page.evaluate((w) => window.DefiState.setWallet(w), SECOND);
+  v = await until((x) => x.score === "642");
+  ok("overview, another wallet: its score is there before its balances are", v.score === "642" && /Loading/.test(v.all), v);
+  ok("overview, another wallet: and nothing of the first one is left", !/701|688|1,500|First token|ONE/.test(v.all), v.all);
+  go(); hold = null;
+  v = await until((x) => /Second token|TWO/.test(x.all) && settled(x));
+  ok("overview, another wallet: then its own balances, holdings and history", v.score === "642" && /\$90/.test(v.all) && /611/.test(v.all) && !/688|1,500|First token/.test(v.all), v.all);
+  const before = scores.length;
+  await page.click("#score-refresh-btn");
+  await page.waitForTimeout(300);
+  ok("overview, another wallet: Refresh still reads the score again", scores.length === before + 1 && scores[before].toLowerCase().includes(SECOND), scores.slice(before));
+
+  // No balances from us, and the script that would read them in the browser did not load.
+  await ctx.route("**/defi-onchain.js*", (route) => route.abort());
+  down = true;
+  await page.reload();
+  v = await until((x) => x.score && !/Loading/.test(x.all));
+  ok("overview, balances could not be read: the score stays, and the cards say Unavailable", v.score === "642" && /Unavailable/.test(v.all) && !/could not be loaded/.test(v.all), v);
+  await ctx.addInitScript(() => { let api; Object.defineProperty(window, "DefiAPI", { get: () => api, set: (x) => { x.getScore = async () => { throw new Error("synthetic"); }; api = x; } }); });
+  await page.reload();
+  v = await until((x) => /could not be loaded/.test(x.all));
+  ok("overview, the score itself could not be read: the card says so and what to do", v.score === "\u2014" && /The score could not be loaded\. Press Refresh to try again\./.test(v.all) && !/Loading/.test(v.all), v);
+  ok("overview, two wallets: no page errors", errors.length === 0, errors);
+  await ctx.close();
+}
+
 async function overview(browser, base, vp) {
   // score_down (S21): only /api/wallet-score fails; the portfolio reads succeed.
   // The browser used to build a "Preliminary" 300–850 number from those reads;
@@ -457,6 +514,8 @@ async function overview(browser, base, vp) {
       await watchlistChanges(browser, base, vp);
       await overview(browser, base, vp);
     }
+    console.log("\nother wallets");
+    await overviewWallets(browser, base);
   } finally {
     await browser.close();
     server.close();

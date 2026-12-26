@@ -51,17 +51,19 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
-  // `answer(wallet)` is what GET /api/wallet-score says: [status, body].
-  const open = async (route, { signedIn = false, answer = (w) => [200, scored(w)], width = 1440, height = 900, newcomer = false, init } = {}) => {
+  // `answer(wallet)` is what GET /api/wallet-score says: [status, body], or a promise of it.
+  // `other(path)` answers the reads of history and summary the same way.
+  const open = async (route, { signedIn = false, answer = (w) => [200, scored(w)], other = () => null, wallets = WALLETS, width = 1440, height = 900, newcomer = false, init } = {}) => {
     const calls = [];
-    const state = { answer, signedIn };
-    const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: (u, r) => {
+    const state = { answer, other, signedIn };
+    const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: async (u, r) => {
       calls.push(r.request().method() + " " + u.pathname + u.search);
       if (u.pathname === "/api/auth/logout") { state.signedIn = false; return json(r, 200, { success: true }); }
       if (u.pathname === "/api/auth/me") return state.signedIn ? json(r, 200, ME) : json(r, 401, { success: false, error: "unauthenticated" });
-      if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: state.signedIn ? WALLETS : [] });
-      if (u.pathname === "/api/wallet-score") { const a = state.answer((u.searchParams.get("wallet") || "").toLowerCase()); return a ? json(r, ...a) : undefined; }
-      return json(r, 404, { success: false, error: "stubbed" });
+      if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: state.signedIn ? wallets : [] });
+      if (u.pathname === "/api/wallet-score") { const a = await state.answer((u.searchParams.get("wallet") || "").toLowerCase()); return a ? json(r, ...a) : undefined; }
+      const more = await state.other(u.pathname + u.search);
+      return more ? json(r, 200, { success: true, ...more }) : json(r, 404, { success: false, error: "stubbed" });
     } });
     if (!newcomer) await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     if (init) await ctx.addInitScript(init);
@@ -286,6 +288,56 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
       await link.focus(); await page.keyboard.press("Enter"); await page.waitForURL(/dashboard\/score/);
       ok("wallet dialog: the link opens the field", await page.waitForFunction(() => document.activeElement.id === "score-lookup-address", null, { timeout: 5000 }).then(() => true, () => false) && (await look(page)).message === "");
     }
+    await ctx.close();
+  }
+
+  // ---- the reader's own page: another wallet, chosen in the menu --------------------------------
+  {
+    const day = (n) => new Date(Date.UTC(2026, 11, n)).toISOString();
+    const about2 = { [OWN]: { name: "first", score: 694, low: 641 }, [THIRD]: { name: "second", score: 611, low: 598 } };
+    const more = (p) => { const w = (p.match(/0x[0-9a-f]{40}/) || [])[0], x = about2[w]; if (!x) return null;
+      if (/\/history/.test(p)) return { history: [{ score: x.low, computed_at: day(1), model: "2026.11" }, { score: x.score, computed_at: day(9), model: "2026.11" }] };
+      return /score-explanation/.test(p) ? { explanation: `Written about the ${x.name} wallet.`, based_on: { score: x.score } } : null; };
+    const answer = (w) => [200, scored(w, { score: about2[w].score, scan_scope: { persisted: true } })];
+    const choose = (page, w) => page.evaluate((x) => window.DefiState.setWallet(x), w);
+    const main = (page) => text(page, "#score-main");
+    const both = [...WALLETS, { ...WALLETS[0], wallet_address: THIRD, is_primary: 0 }];
+    const { ctx, page, state, errors } = await open(PAGE, { signedIn: true, answer, other: more, wallets: both });
+    await shows(page, "#score-main", /Written about the first wallet/); await shows(page, "#score-main", /lowest 641/);
+    let now = await main(page);
+    ok("own page: score, history and summary of the wallet", /694/.test(now) && /lowest 641/.test(now) && /Written about the first wallet/.test(now), now);
+
+    let go; const wait = new Promise((r) => { go = r; });
+    state.answer = async (w) => { await wait; return answer(w); };
+    await choose(page, THIRD); await shows(page, "#score-notice", /Computing/);
+    now = await main(page);
+    const share = page.locator("#score-share-btn");
+    ok("another wallet: nothing of the first one stays while its score is read", !/694|641|first wallet/.test(now) && (await page.locator("#score-main .defi-factor, #score-main svg").count()) === 0, now);
+    ok("another wallet: and there is nothing to share yet", await share.isDisabled());
+    go(); await shows(page, "#score-main", /Written about the second wallet/);
+    ok("another wallet: then its own", /611/.test(await main(page)) && !/694|first wallet/.test(await main(page)), await main(page));
+
+    // Back to the first, whose history and summary now take longer than the reader does.
+    let late; const slow = new Promise((r) => { late = r; });
+    state.answer = answer; state.other = async (p) => { if (p.includes(OWN)) await slow; return more(p); };
+    await choose(page, OWN); await shows(page, "#score-main", /694/);
+    await choose(page, THIRD); await shows(page, "#score-main", /Written about the second wallet/); await shows(page, "#score-main", /lowest 598/);
+    late(); await page.waitForTimeout(300); now = await main(page);
+    ok("another wallet: late history and a late summary of the first one are dropped", /611/.test(now) && /lowest 598/.test(now) && /second wallet/.test(now) && !/641|first wallet/.test(now), now);
+
+    // The same with the score itself.
+    let last; const slower = new Promise((r) => { last = r; });
+    state.other = more; state.answer = async (w) => { if (w === OWN) await slower; return answer(w); };
+    await choose(page, OWN); await shows(page, "#score-notice", /Computing/);
+    await choose(page, THIRD); await shows(page, "#score-main", /611/);
+    last(); await page.waitForTimeout(300); now = await main(page);
+    ok("another wallet: and so is a late score", /611/.test(now) && !/694/.test(now), now);
+
+    // A new scan that got less, while the summary is still about the score before.
+    state.answer = (w) => [200, scored(w, { score: 578, scan_scope: { persisted: false }, inputs_failed: [{ input: "pricing", chain: null, source: "native_prices" }] })];
+    await page.click("#defi-scan-btn"); await shows(page, "#score-main", /578/); await page.waitForTimeout(200); now = await main(page);
+    ok("a summary of an earlier score is not shown under this one", !/Written about/.test(now), now);
+    ok("another wallet: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
 
