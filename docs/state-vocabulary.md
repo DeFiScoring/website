@@ -97,6 +97,11 @@ caller supplies; it holds no thresholds of its own.
 
 ## API
 
+Where a state replaces the content, use `render` or `block`. `line` is for a
+notice above a page's main content. Its label and `detail` are always in view;
+`more` and `rely` open under them ("Details"). What a reader must know to read
+the page correctly goes in `detail`, never only in `more`.
+
 ```js
 DefiStatus.render(el, "partial", {
   title: "Portfolio value",
@@ -112,11 +117,6 @@ notices.innerHTML = DefiStatus.line("demo", {
 cell.innerHTML = DefiStatus.badge("unpriced");
 el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
-
-`line` is for a notice above a page's main content. The label and `detail` are
-always in view; `more` and `rely` open under them ("Details"). What a reader
-must know to read the page correctly goes in `detail`, never only in `more`.
-Where the state replaces the content, use `render` or `block`.
 
 ## Tests
 
