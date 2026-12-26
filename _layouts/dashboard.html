@@ -101,7 +101,9 @@
       var drawerMq = window.matchMedia('(max-width: 720px)');
       function tabbables() {
         return Array.prototype.filter.call(sidebar.querySelectorAll(FOCUSABLE), function (el) {
-          return el.getClientRects().length > 0;
+          // Links in a closed group still have a box in Chromium, so a box alone
+          // does not say that Tab stops there.
+          return el.checkVisibility ? el.checkVisibility() : el.getClientRects().length > 0;
         });
       }
       function open() {
