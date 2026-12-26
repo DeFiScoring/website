@@ -10,7 +10,7 @@
  */
 
 const API_BASE = (token) => `https://api.telegram.org/bot${token}`;
-const TIMEOUT_MS = 10000; // as for webhooks and mail
+const TIMEOUT_MS = 10000; // as for mail
 
 export function isConfigured(env) {
   return Boolean(env.TELEGRAM_BOT_TOKEN);

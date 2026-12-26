@@ -735,7 +735,7 @@ curl "https://defiscoring.com/api/score/aave-v3"
 ## 6. Webhooks (Plus and Enterprise)
 
 Alert rules on a watched wallet (health factor, liquidation risk, score
-change, price, token approvals, protocol events) can deliver to an HTTPS
+change, price, token approvals) can deliver to an HTTPS
 webhook as well as to email or Telegram. Webhook channels are available on the
 **Plus** and **Enterprise** plans; alert rules themselves start at Pro. Add the
 channel on the [Alerts page](/dashboard/alerts/) of the dashboard. As with every
