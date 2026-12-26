@@ -194,6 +194,8 @@ export function compareToBaselines(entries, spec, model, baselines, options = {}
 /** Copy that says a model beats something. Quoting a rule against such copy is not a claim, so scan only published pages. */
 export const OUTPERFORMANCE_COPY = Object.freeze([
   /\b(outperform\w*|out-perform\w*|beats?|beating|better than|superior to|more (accurate|reliable|predictive) than|ahead of|improves? (up)?on)\b[^.]{0,100}\b(baselines?|market[- ]?cap(itali[sz]ation)?|volatility|liquidity|benchmarks?)\b/i,
+  // "ranks risk better than size alone", "a higher hit rate than market cap": the comparison need not touch its "than".
+  /\b(better|higher|stronger|lower|fewer|more)\b[^.;:!?]{0,60}\bthan\b[^.;:!?]{0,40}\b(baselines?|market[- ]?cap(itali[sz]ation)?|volatility|liquidity|size|benchmarks?)\b/i,
   /\b(baselines?|market[- ]?cap(itali[sz]ation)?|volatility|liquidity|benchmarks?)\b[^.]{0,60}\b(is|are|was|were) (beaten|outperformed)\b/i,
 ]);
 /** The first claim in a text, markup removed, or null. */
