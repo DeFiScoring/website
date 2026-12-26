@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -24,6 +25,21 @@ const parseItems = (text) =>
     .map((m) => ({ id: m[1], path: m[2], match: m[3], flag: (m[0].match(/\bflag:\s*([\w-]+)/) || [])[1] || null }));
 const items = parseItems(nav);
 check("nav parses into items", items.length >= 20, items.length);
+
+// The same file as the build reads it. In a `{ … }` line a comma ends the
+// value, so an unquoted label with a comma in it is cut there and its tail
+// becomes a key of its own: "Wallets, Billing & API" showed as "Wallets".
+const ITEM_KEYS = new Set(["id", "label", "path", "icon", "flag", "match"]);
+const strayKeys = (text) => yaml.load(text).groups.flatMap((g) => g.items.flatMap((it) =>
+  Object.keys(it).filter((k) => !ITEM_KEYS.has(k)).map((k) => `${it.id}: ${k}`)));
+const parsed = yaml.load(nav).groups.flatMap((g) => g.items);
+check("every nav item has only the keys the sidebar reads", strayKeys(nav).length === 0, strayKeys(nav));
+check("every nav item has a label, a path and an icon in words",
+  parsed.length === items.length && parsed.every((it) => ["label", "path", "icon"].every((k) => typeof it[k] === "string" && it[k].trim())),
+  parsed.filter((it) => !["label", "path", "icon"].every((k) => typeof it[k] === "string" && it[k].trim())));
+check("the stray-key check catches a label cut at its comma",
+  JSON.stringify(strayKeys("groups: [{ items: [{ id: x, label: Wallets, Billing & API, path: /x/, icon: wallet, match: x }] }]")) === '["x: Billing & API"]' &&
+  strayKeys('groups: [{ items: [{ id: x, label: "Wallets, Billing & API", path: /x/, icon: wallet, match: x }] }]').length === 0, null);
 
 // Build the set of permalinks the site actually serves.
 const dashDir = path.join(root, "dashboard");
@@ -175,12 +191,56 @@ check("caption renders inside .defi-sidebar__group-items, not the summary row",
   iCaption > sidebar.indexOf('class="defi-sidebar__group-items"') &&
   iCaption > sidebar.indexOf("</summary>"), { iCaption });
 
-// The chain selector shows three buttons; the score reads every Tier-1 chain.
-// Both the count and the tooltip come from _config.yml, never typed here.
-check("sidebar footer states the scored-chain count from site.defi.scored_chains",
-  /defi-sidebar__scope/.test(sidebar) &&
-  /site\.defi\.scored_chains \| size/.test(sidebar) &&
-  !/Scores read \d+ chain/.test(sidebar), null);
+// The footer names the chains a score reads. The names come from _config.yml,
+// never typed here, and nothing beside them looks like a choice of chain.
+{
+  const footer = sidebar.slice(sidebar.indexOf('class="defi-sidebar__footer"')).replace(/\{%-?\s*comment[\s\S]*?endcomment\s*-?%\}/g, "");
+  const typed = yaml.load(config).defi.scored_chains.filter((name) => footer.includes(name));
+  check("sidebar footer names the scored chains from site.defi.scored_chains",
+    /class="defi-sidebar__scope">Scores read \{% for chain in site\.defi\.scored_chains %\}.*\{\{ chain \}\}\{% endfor %\}\.<\/p>/.test(footer) &&
+    typed.length === 0 && !/Scores read \d+ chain/.test(footer), typed);
+  check("sidebar footer has no chain buttons", !/<button|data-defi-chain/.test(footer), null);
+}
+
+// The open page is marked for a screen reader too, in both item loops: "page"
+// on its own item, "true" on the section of a page below it.
+check("sidebar sets aria-current on the open page in every item loop",
+  (sidebar.match(/\{% if item\.path == page\.url %\} aria-current="page"\{% elsif item\.match == sec %\} aria-current="true"\{% endif %\}>/g) || []).length === 2, null);
+
+// A page has one name: the same in the sidebar, the browser tab and the
+// heading. Where the sidebar is too narrow for the heading, its short form is
+// listed here, so that a second name is a decision and not an accident.
+const SHORT_LABELS = {
+  "/dashboard/approvals/": ["Token Approvals", "Token Approvals Checker"],
+  "/dashboard/portfolio-rwa-exposure/": ["Portfolio RWA Exposure", "Portfolio RWA Exposure Aggregator"],
+  "/dashboard/issuer-due-diligence/": ["Issuer Due Diligence", "Issuer & Protocol Due Diligence"],
+  "/dashboard/custody-por/": ["Custody & PoR", "Custody & Proof-of-Reserves"],
+  "/dashboard/legal-compliance/": ["Legal & Regulatory", "Legal & Regulatory Compliance"],
+  "/dashboard/liquidity-redemption/": ["Liquidity & Redemption", "Liquidity & Redemption Risk"],
+  "/dashboard/yield-risk-adjusted/": ["Yield & Risk-Adjusted", "Yield & Risk-Adjusted Performance"],
+};
+{
+  const names = (s) => {
+    const fm = yaml.load(frontMatter(s));
+    return { heading: fm.dashboard_title, tab: String(fm.title || "").replace(/ [–—] DeFi Scoring$/, "") };
+  };
+  const wrong = (it, page, short) => {
+    const { heading, tab } = names(page);
+    const out = [];
+    if (tab !== heading) out.push(`tab "${tab}", heading "${heading}"`);
+    if (it.label !== heading && !(short && short[0] === it.label && short[1] === heading)) out.push(`sidebar "${it.label}", heading "${heading}"`);
+    return out;
+  };
+  const inDash = new Map(fs.readdirSync(dashDir).filter((f) => f.endsWith(".html")).map((f) => fs.readFileSync(path.join(dashDir, f), "utf8")).map((s) => [yaml.load(frontMatter(s)).permalink, s]));
+  const named = parsed.filter((it) => inDash.has(it.path));
+  const bad = named.flatMap((it) => wrong(it, inDash.get(it.path), SHORT_LABELS[it.path]).map((w) => it.path + ": " + w));
+  check("each dashboard page has one name in the sidebar, the tab and the heading, or a listed short label", named.length >= 25 && bad.length === 0, { named: named.length, bad });
+  const idle = Object.entries(SHORT_LABELS).filter(([p, [label, heading]]) => label === heading || !named.some((it) => it.path === p && it.label === label && names(inDash.get(p)).heading === heading)).map(([p]) => p);
+  check("the list of short labels names only labels in use", idle.length === 0, idle);
+  const sample = "---\ntitle: Overview\ndashboard_title: Overview\n---\n";
+  check("the name check catches a page with two names",
+    wrong({ label: "Dashboard" }, sample).length === 1 && wrong({ label: "Overview" }, sample).length === 0 && wrong({ label: "Overview" }, sample.replace("title: Overview", "title: Home")).length === 1, null);
+}
 
 // Report an Issue is a support affordance, not a daily destination.
 const accountGroup = nav.slice(nav.indexOf("id: account\n    label: Account"));

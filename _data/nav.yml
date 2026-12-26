@@ -26,6 +26,9 @@
 # a group whose items are all skipped. Keep `flag:` between `path:` and
 # `match:` so test/nav.mjs parses the line.
 #
+# Quote a label that has a comma in it. Unquoted, the label ends at the comma
+# and the rest becomes a stray key, which test/nav.mjs refuses.
+#
 # Operator pages (front matter `audience: admin`) never appear here.
 # /dashboard/market-intel/ (usage telemetry) is linked only from the admin
 # console (#135); test/nav.mjs enforces both.
@@ -47,14 +50,14 @@ groups:
     icon: layout-dashboard
     default_open: true
     items:
-      - { id: dashboard, label: Dashboard,        path: /dashboard/,           icon: layout-dashboard, match: home }
+      - { id: dashboard, label: Overview,         path: /dashboard/,           icon: layout-dashboard, match: home }
       - { id: score,     label: My Score,         path: /dashboard/score/,     icon: trending-up,      match: score }
       - { id: portfolio, label: Portfolio Heatmap,path: /dashboard/portfolio/, icon: grid-2x2,         match: portfolio }
       - { id: portfolios, label: Portfolios,      path: /dashboard/portfolios/, icon: briefcase,       flag: portfolios_page, match: portfolios }
       - { id: alerts,    label: Alerts,           path: /dashboard/alerts/,    icon: bell,             match: alerts }
       - { id: watchlist, label: Watched Wallets,  path: /dashboard/watchlist/, icon: eye,              match: watchlist }
       - { id: reports,   label: Reports,          path: /dashboard/reports/,   icon: file-text,        flag: pro_reports, match: reports }
-      - { id: inbox,     label: Risk Inbox,       path: /dashboard/inbox/,     icon: inbox,            flag: pro_shell,   match: inbox }
+      - { id: inbox,     label: Risk inbox,       path: /dashboard/inbox/,     icon: inbox,            flag: pro_shell,   match: inbox }
       - { id: workspace, label: Workspace,        path: /dashboard/workspace/, icon: briefcase,        flag: pro_shell,   match: workspace }
       - { id: dossiers,  label: Dossiers,         path: /dashboard/dossiers/,  icon: library,          flag: pro_shell,   match: dossiers }
       - { id: flows,     label: Flows,            path: /dashboard/flows/,     icon: arrow-left-right, flag: pro_shell,   match: flows }
@@ -103,7 +106,7 @@ groups:
     label: Account
     icon: settings
     items:
-      - { id: settings, label: Wallets, Billing & API, path: /dashboard/settings/, icon: wallet,   match: settings }
+      - { id: settings, label: "Settings",          path: /dashboard/settings/, icon: settings, match: settings }
       # The three below link out to non-dashboard layouts (`/pricing/`,
       # `/account/`, `/account/privacy/`). The sidebar isn't rendered there, so
       # their `match` values never highlight — they exist to keep the schema
