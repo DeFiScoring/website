@@ -71,7 +71,7 @@ const ROUTES = [
   { handler: "handleAdminAlertReplay",      method: "POST",   path: () => "/api/admin/alerts/deliveries/d_fx/replay",           action: "alerts.replay", body: {} },
   { handler: "handleAdminAlertReconcile",   method: "POST",   path: () => "/api/admin/alerts/deliveries/d_fx_open/reconcile",   action: "alerts.replay", body: { outcome: "not_delivered", reason: "authz fixture" } },
   // The queue, one item and the decision (#806): every role in test/answer-review.mjs.
-  { handler: "handleAdminAnswerReviews",    method: "POST",   path: () => `/api/admin/answer-reviews/${CHALLENGE}/take`,        action: "disposition.record", body: { version: 1 } },
+  { handler: "handleAdminAnswerReviews",    method: "POST",   path: (f) => `/api/admin/answer-reviews/${f.challenge || CHALLENGE}/take`,        action: "disposition.record", body: { version: 1 } },
   { handler: "handleAdminLeadsList",        method: "GET",    path: () => "/api/admin/leads",                                   action: "leads.read" },
   { handler: "handleAdminLeadPatch",        method: "PATCH",  path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.opt_out", body: { optOut: true } },
   { handler: "handleAdminLeadDelete",       method: "DELETE", path: (f) => `/api/admin/leads/${encodeURIComponent(f.lead())}`,   action: "leads.delete", body: { reason: "authz fixture" } },
@@ -114,7 +114,8 @@ globalThis.fetch = async (input) => {
   if (hostname === "api.telegram.org") return Response.json({ ok: true, result: {} });
   return new Response("unexpected host " + url, { status: 599 });
 };
-const keyFor = (n) => new Uint8Array(32).fill(n);
+// Four bytes of n: one repeated byte ran out at 255 sign-ins.
+const keyFor = (n) => { const k = new Uint8Array(32).fill(1); new DataView(k.buffer).setUint32(28, n); return k; };
 const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyFor(n), false).slice(1))).toString("hex").slice(-40);
 const sign = (msg, n) => { const s = secp256k1.sign(eip191Digest(msg), keyFor(n)); return "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16).padStart(2, "0"); };
 const iso = (d) => new Date(d).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -262,11 +263,16 @@ const assign = (p, role, extra = {}) => db.prepare(
     const stub = globalThis.fetch; let sent = 0;
     globalThis.fetch = (...a) => { sent++; return stub(...a); };
     const rows = async () => (await db.prepare("SELECT COUNT(*) AS c FROM admin_audit_log WHERE action <> 'role.expire'").first()).c;
-    const dump = async () => JSON.stringify(await Promise.all(["users WHERE id = '" + f.customer + "'", "subscriptions", "alert_deliveries", "chatbot_leads", "admin_notes", "job_checkpoints"].map((t) => db.prepare("SELECT * FROM " + t).all().then((x) => x.results))));
+    const dump = async () => JSON.stringify(await Promise.all(["users WHERE id = '" + f.customer + "'", "subscriptions", "alert_deliveries", "chatbot_leads", "admin_notes", "job_checkpoints", "answer_challenge_events"].map((t) => db.prepare("SELECT * FROM " + t).all().then((x) => x.results))));
     for (const [how, sql] of [["the role is revoked", "UPDATE role_assignments SET status = 'revoked' WHERE principal_id = ?"], ["the account is suspended", "UPDATE users SET suspended_at = 1 WHERE id = ?"]]) {
       for (const r of ROUTES.filter((x) => x.method !== "GET")) {
         db.db.exec("UPDATE alert_deliveries SET status = 'sending', reason = NULL WHERE id = 'd_fx_open'; UPDATE job_checkpoints SET cursor = json_set(cursor, '$.status', 'planned') WHERE partition_key = 'plan:bf_fx'");
-        const p = await signIn(n++), path = r.path(f), role = Object.keys(MATRIX).find((k) => MATRIX[k].includes(r.action));
+        const p = await signIn(n++);
+        // A challenge of its own: one that is already taken stops at its version, before the access check.
+        const challenge = "ach_" + String(n).padStart(26, "0");
+        await db.prepare("INSERT INTO answer_challenges (id, user_id, portfolio_id, scenario_run_id, lookthrough_run_id, wording_version, consent_version, content_json, content_hash, created_at) VALUES (?, ?, 'prt_fx', ?, 'lkr_fx', 'w', 'c', '{}', ?, ?)").bind(challenge, f.customer, "scn_" + n, "sha256:" + sha256Hex("{}"), now).run();
+        await db.prepare("INSERT INTO answer_challenge_events (challenge_id, seq, state, actor_kind, actor_id, at) VALUES (?, 1, 'received', 'asker', ?, ?)").bind(challenge, f.customer, now).run();
+        const path = r.path({ ...f, challenge }), role = Object.keys(MATRIX).find((k) => MATRIX[k].includes(r.action));
         await db.prepare("INSERT INTO role_assignments (id, principal_id, role_id, status, granted_by, granted_at, reason) VALUES (?, ?, ?, 'active', 'fixture', 1, 'fixture')").bind("ra_raced_" + p.id, p.id, role).run();
         const before = [await rows(), await dump()]; sent = 0;
         const got = await raced(r, path, p.cookie, () => db.db.prepare(sql).run(p.id));

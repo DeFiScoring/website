@@ -100,6 +100,13 @@
       "date": "2026-12-26",
       "reason": "two daily schedule lines, their comment and one import, no handler: recurring report drafts (#782) and removal of saved reports past their date (#234). The room above was used by the snapshot job (#165)",
       "ref": "#782 #234"
+    },
+    {
+      "lines": 1108,
+      "functions": 9,
+      "date": "2026-12-26",
+      "reason": "one import and one dispatch block with its comment, no handler: staff review of challenged research-assistant answers, off by default (#806)",
+      "ref": "#806"
     }
   ]
 }
