@@ -28,6 +28,8 @@
  *     `replay(log)` reproduces the store byte for byte.
  */
 
+import { sameActor } from './identity.mjs';
+
 export const CROSSWALK_VERSION = 'intel-crosswalk/1';
 export const KINDS = Object.freeze(['resource', 'evidence', 'knowledge']);
 export const DECISIONS = Object.freeze(['merge', 'distinct', 'alias', 'split']);
@@ -43,7 +45,7 @@ export const REJECTIONS = Object.freeze([
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const TEXT = (s, max = 512) => typeof s === 'string' && s.length > 0 && s.length <= max && !/[\u0000-\u001f]/.test(s);
-const sameReviewer = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const sameReviewer = (a, b) => sameActor(a.trim(), b.trim()); // one party under two names is one party
 function utc(t) {
   if (typeof t !== 'string' || !ISO.test(t)) return NaN;
   const ms = Date.parse(t);

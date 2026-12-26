@@ -164,11 +164,13 @@ check("contract: INT-025 in the interface contract provides intel.admission-stat
   check("negative: the submitter cannot approve their own item (self-approval)", !a.ok && a.reason === "self-approval" && A.getItem(adm, id).state === "review");
   const b = run({ command: "approve", item_id: id, actor: { role: "reviewer", id: "Reviewer-A" }, evidence: EV, digest: dg("content-v1"), rationale: "mine" });
   check("negative: self-approval is caught case-insensitively", !b.ok && b.reason === "self-approval");
+  for (const other of ["reviewer-a@v2", "agent:reviewer-a", "GitHub:Reviewer-A@v9"]) check(`negative: the submitter under a second name (${other}) cannot approve`, run({ command: "approve", item_id: id, actor: { role: "reviewer", id: other }, evidence: EV, digest: dg("content-v1"), rationale: "mine" }).reason === "self-approval");
   const c = run({ command: "approve", item_id: id, actor: REV2, evidence: EV, digest: dg("content-v1"), rationale: "Independent check passed." });
   check("positive: a different reviewer approves", c.ok);
 }
 {
   const { run, id } = at("review");
+  check("negative: nor can another version of the processor", run({ command: "approve", item_id: id, actor: { role: "reviewer", id: "intel-processor@v2" }, evidence: EV, digest: dg("content-v1"), rationale: "r" }).reason === "reviewer-not-independent");
   // A reviewer who shares the processor's id (same principal in two roles).
   const r = run({ command: "approve", item_id: id, actor: { role: "reviewer", id: "intel-processor" }, evidence: EV, digest: dg("content-v1"), rationale: "r" });
   check("negative: the processor's principal cannot approve under the reviewer role (reviewer-not-independent)", !r.ok && r.reason === "reviewer-not-independent");

@@ -50,7 +50,7 @@ export const DETECTORS = Object.freeze([
   { id: "jwt", class: "restricted", re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   { id: "url_credentials", class: "restricted", re: /\b([a-z][a-z0-9+.-]{1,15}:\/\/)[^\s/@:"']+:[^\s/@"']+@/gi, keep: 1 },
   { id: "authorization_header", class: "restricted", re: /\b(authorization\s*[:=]\s*(?:bearer|basic|token)?\s*|bearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi, keep: 1 },
-  { id: "secret_assignment", class: "restricted", re: /\b([A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[A-Za-z0-9_.-]*\s*[:=]\s*["']?)(?!\[REDACTED:[a-z_]+\](?:[\s"',;]|$))[^\s"',;]{6,}/gi, keep: 1 },
+  { id: "secret_assignment", class: "restricted", re: /\b([A-Za-z0-9_.-]*(?:secret|token|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[A-Za-z0-9_.-]*\\?["']?\s*[:=]\s*\\?["']?)(?!\[REDACTED:[a-z_]+\](?:[\s"',;]|$))[^\s"',;]{6,}/gi, keep: 1 },
   { id: "email", class: "customer-data", re: /\b[A-Za-z0-9._%+-]+@([A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/g, allow: (m) => /@(?:[a-z0-9-]+\.)*(?:example\.(?:com|org|net)|invalid|test|localhost)$/i.test(m) },
   { id: "ipv4_public", class: "customer-data", re: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, allow: (m) => !isPublicIPv4(m) },
   { id: "wallet_address", class: "ci-internal", re: /\b0x[0-9a-fA-F]{40}\b/g },
