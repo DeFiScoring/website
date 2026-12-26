@@ -140,7 +140,7 @@ const legs = [
   const read = (c) => {
     const v = obligationView(c.obligation, c.legs, c.rates, { at: c.at });
     return JSON.stringify({ view: { due_utc: v.due_utc, legs: Object.fromEntries(v.rows.map((r) => [r.leg, r.bucket])), buckets: v.buckets, spendable: v.spendable_by_deadline, shortfall: v.shortfall },
-      share: shareBalance(c.balance, c.obligations, c.rates, { at: c.at }).map((o) => (o.state ? { id: o.obligation, reason: o.reason } : { id: o.obligation, used: o.used, short: o.short_in_balance_ccy })) });
+      share: shareBalance(c.balance, c.obligations, c.rates, { at: c.at }).map((o) => (o.state ? { id: o.obligation, reason: o.reason, after: o.after_unvalued ?? [] } : { id: o.obligation, used: o.used, short: o.short_in_balance_ccy, after: o.after_unvalued ?? [] })) });
   };
   for (const c of cases) {
     const got = read(c);
@@ -152,6 +152,39 @@ const legs = [
   const seen = JSON.stringify(cases.map((c) => c.expected));
   check("the oracle cases reach every bucket and refusal", ["no_fx_route", "invalid_rate", "conflicting_rates"].every((r) => seen.includes(r))
     && ["settled", "guaranteed_by_deadline", "conditional", "restricted", "late", "unknown"].every((b) => cases.some((c) => Object.values(c.expected.view.legs).includes(b))));
+}
+{
+  // A transfer that should have arrived, and a bill nobody can value (version 4).
+  const route = { id: "r", tz: "UTC", cutoff: "15:00", credit_time: "17:00", min_bd: 0, max_bd: 1, calendar: { holidays: [] }, guaranteed: true };
+  const bill = (id, date, ccy = "USD", amount = "100") => ({ id, ccy, amount, due_local: { date, time: "17:00", tz: "UTC" } });
+  // Tuesday 1 December: credited by Wednesday 2 December, 17:00.
+  const leg = (more = {}) => ({ id: "l", ccy: "USD", amount: "100", instruction_at: "2026-12-01T10:00:00Z", route, ...more });
+  const v = (l, at, more) => obligationView(bill("o", "2026-12-18"), [l], [], { at, ...more });
+  const before = v(leg(), "2026-12-02T16:59:59.999Z"), on = v(leg(), "2026-12-02T17:00:00Z"), after = v(leg(), "2026-12-17T00:00:00Z");
+  check("a guaranteed transfer is spendable until its latest credit time, and from then only with a receipt on record",
+    before.spendable_by_deadline === "100" && [on, after].every((x) => x.spendable_by_deadline === "0" && x.shortfall === "100" && x.buckets.unknown === "100" && x.rows[0].reason === "receipt_overdue"), [before, on, after]);
+  const got = v(leg({ credited_at: "2026-12-02T09:00:00Z" }), "2026-12-17T00:00:00Z"), hoped = v(leg({ route: { ...route, guaranteed: false } }), "2026-12-17T00:00:00Z");
+  check("with the receipt it is settled; without a guarantee an overdue transfer is unknown too, not conditional", got.buckets.settled === "100" && hoped.buckets.unknown === "100" && hoped.buckets.conditional === "0", [got, hoped]);
+  const re = [v(leg(), "2026-12-17T00:00:00Z", { rate_view: "restated" }), v(leg(), "2026-12-01T12:00:00Z", { rate_view: "restated", restated_at: "2026-12-03T00:00:00Z" })];
+  check("a restated view applies the same rule, at its own cutoff when it has one", re.every((x) => x.rows[0].reason === "receipt_overdue"), re);
+  const missed = obligationView(bill("o", "2026-12-01"), [leg({ route: { ...route, min_bd: 1, max_bd: 2 } })], [], { at: "2026-12-17T00:00:00Z" });
+  check("one that could not arrive before the deadline stays late", missed.buckets.late === "100", missed);
+
+  const share = (list) => shareBalance({ ccy: "USD", amount: "100" }, list, [], { at: "2026-12-16T00:00:00Z" });
+  const rows = share([bill("late", "2026-12-20"), bill("chf", "2026-12-17", "CHF"), bill("first", "2026-12-16", "USD", "30")]);
+  check("a bill nobody can value takes nothing, and every later bill says so", rows.map((r) => r.obligation).join() === "first,chf,late" && !("after_unvalued" in rows[0]) && rows[1].reason === "no_fx_route" && !("used" in rows[1])
+    && rows[2].used === "70" && rows[2].after_unvalued.join() === "chf", rows);
+  const clash = [bill("x", "2026-12-20"), bill("m", "2026-12-18"), bill("x", "2026-12-17")];
+  check("a bill listed with two dates counts from the earlier one, in either order", [clash, [...clash].reverse()].every((l) => { const r = share(l); return r[0].reason === "conflicting_obligation" && r[1].obligation === "m" && r[1].after_unvalued.join() === "x"; }), share(clash));
+}
+{
+  const route = { id: "r", tz: "UTC", cutoff: "15:00", credit_time: "17:00", min_bd: 0, max_bd: 1, guaranteed: true, calendar: { holidays: [] } };
+  const o = { id: "o", ccy: "USD", amount: "10", due_local: { date: "2026-03-13", time: "18:00", tz: "UTC" } };
+  const see = (at, more = {}) => obligationView(o, [{ id: "l", ccy: "USD", amount: "10", instruction_at: "2026-03-11T10:00:00Z", route }], [], { at, ...more });
+  const plan = see("2026-03-11T09:59:59Z"), sent = see("2026-03-11T10:00:00Z");
+  check("a transfer nobody has sent yet is a plan, not guaranteed money; from the moment it is sent the guarantee holds", plan.rows[0].bucket === "conditional" && plan.rows[0].reason === "not_yet_instructed" && plan.shortfall === "10" && sent.rows[0].bucket === "guaranteed_by_deadline" && sent.shortfall === "0", [plan.rows, sent.rows]);
+  const later = see("2026-03-09T00:00:00Z", { rate_view: "restated", restated_at: "2026-03-11T12:00:00Z" });
+  check("a restated view tests it at its own cutoff", later.rows[0].bucket === "guaranteed_by_deadline", later.rows);
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

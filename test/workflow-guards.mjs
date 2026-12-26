@@ -270,6 +270,40 @@ function aggregateOk(f, name) {
   const [id, x] = agg, needs = [].concat(x.needs || []).sort(), others = all.map(([j]) => j).filter((j) => j !== id).sort();
   return [JSON.stringify(needs) === JSON.stringify(others) && /^always\(\)/.test(String(x.if).trim()) && !x.environment && !has(x, "secrets."), { id, needs, others, if: x.if }];
 }
+// A cancelled run's always() jobs still wait for a runner. In a shared group they
+// hold up the newer run: on 2026-12-25, 43 runs waited that way (#571).
+{
+  const pr = (ref, run, more = {}) => ctx({ "github.event_name": "pull_request", "github.ref": ref, "github.run_id": run, "inputs.scope": "all", ...more });
+  const at = (cc, c) => (cc?.group ? safe(() => String(cc.group).replace(/\$\{\{.*?\}\}/g, (x) => evaluate(x, c))) : undefined);
+  const A = "refs/pull/1/merge", B = "refs/pull/2/merge";
+  const audit = (w) => {
+    const bad = [];
+    if (w["ci.yml"].concurrency) bad.push("ci.yml has a workflow group");
+    if (w["security-quality.yml"].concurrency) bad.push("security-quality.yml has a workflow group");
+    const t = w["tests.yml"].concurrency, main = { "github.event_name": "push" };
+    if (at(t, pr(A, "1")) === at(t, pr(A, "2"))) bad.push("tests.yml: two runs of one pull request share a group");
+    if (at(t, pr("refs/heads/main", "1", main)) !== at(t, pr("refs/heads/main", "2", main))) bad.push("tests.yml: a newer push to main no longer cancels");
+    const names = new Map();
+    for (const f of ["tests.yml", "security-quality.yml"]) for (const [id, j] of Object.entries(w[f].jobs)) {
+      if (/always\(\)/.test(String(j.if))) { if (j.concurrency) bad.push(`${f} ${id}: a summary job has a group`); continue; }
+      const one = at(j.concurrency, pr(A, "1"));
+      if (typeof one !== "string" || one !== at(j.concurrency, pr(A, "2")) || one === at(j.concurrency, pr(B, "1")) || j.concurrency["cancel-in-progress"] !== true) bad.push(`${f} ${id}: a newer push does not cancel it`);
+      if (names.has(one)) bad.push(`${f} ${id}: shares ${one} with ${names.get(one)}`);
+      names.set(one, id);
+    }
+    const site = w["tests.yml"].jobs["site-build"].concurrency, dep = { ...main, "inputs.scope": "site" };
+    if (at(site, pr("refs/heads/main", "1", dep)) === at(site, pr("refs/heads/main", "2", dep))) bad.push("a newer push cancels a deploy's browser job");
+    return bad;
+  };
+  const now = audit(W);
+  check("superseded pull request runs: the work is cancelled job by job, and no summary job holds up the newer run", now.length === 0, now);
+  const edit = (f) => { const w = structuredClone(W); f(w); return audit(w).length > 0; };
+  check("superseded pull request runs: a workflow group, a job without a group, one that never cancels, or a shared deploy group is noticed", [
+    (w) => { w["ci.yml"].concurrency = { group: "ci-${{ github.ref }}", "cancel-in-progress": true }; }, (w) => { w["tests.yml"].concurrency.group = "tests-${{ github.ref }}"; },
+    (w) => { delete w["tests.yml"].jobs["worker-tests"].concurrency; }, (w) => { w["security-quality.yml"].jobs["source-quality"].concurrency["cancel-in-progress"] = false; },
+    (w) => { w["tests.yml"].jobs["site-build"].concurrency.group = "site-build-${{ github.ref }}"; }, (w) => { w["tests.yml"].jobs.required.concurrency = { group: "x-${{ github.ref }}" }; },
+  ].every(edit));
+}
 await knownGap("aggregate:tests.yml", "tests.yml: \"Tests result\" runs always() and needs every other job, and fails unless all succeeded", async () => {
   const [ok, d] = aggregateOk("tests.yml", "Tests result");
   if (!ok) return [false, d];

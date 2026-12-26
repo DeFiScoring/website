@@ -58,8 +58,10 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/approvals/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
 | `/dashboard/audit-toolkit/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/audits/` | dashboard | not in the access map | protocol | sidebar, Reference |
+| `/dashboard/client-reports/` | dashboard | not in the access map | report | the Reports page (hidden until `client_books`) |
 | `/dashboard/custody-por/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
 | `/dashboard/dossiers/` | dashboard | not in the access map | dossier | sidebar, Wallet Scoring (hidden until `pro_shell`) |
+| `/dashboard/exports/` | dashboard | not in the access map | report | none yet: waits for `REPORT_RECORDS_ENABLED` (#234) |
 | `/dashboard/flows/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring (hidden until `pro_shell`) |
 | `/dashboard/inbox/` | dashboard | not in the access map | alert | sidebar, Wallet Scoring (hidden until `pro_shell`) |
 | `/dashboard/issuer-due-diligence/` | dashboard | not in the access map | RWA issuer | sidebar, RWA Research |
@@ -70,6 +72,7 @@ Admin pages are left out. "Not in the access map" means
 | `/dashboard/portfolio/` | dashboard | not in the access map | wallet | sidebar, Wallet Scoring |
 | `/dashboard/portfolios/` | dashboard | not in the access map | portfolio | sidebar, Wallet Scoring (hidden until `portfolios_page`) |
 | `/dashboard/report-issue/` | dashboard | not in the access map | none | sidebar, Account |
+| `/dashboard/report-periods/` | dashboard | not in the access map | report | the Reports page (itself hidden until `pro_reports`) |
 | `/dashboard/reports/` | dashboard | not in the access map | report | sidebar, Wallet Scoring (hidden until `pro_reports`) |
 | `/dashboard/risk-chatbot/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
 | `/dashboard/risk-profiler/` | dashboard | not in the access map | wallet | sidebar, Risk Tools |
@@ -148,6 +151,7 @@ One field in both layouts, `_includes/subject-search.html` and
 | Shared ticker | "2 assets use the ticker KEL. Choose the one you mean." and all of them |
 | Retired | the retired asset, its date and reason, and a link to its successor |
 | Not found | "Nothing in the directory matches …", and that the directory is not every asset |
+| Address | the asset, with the chains that use the address, and the address as a wallet. Every EVM chain in the directory is searched. |
 | Unavailable | "The directory could not be searched. This does not mean the subject is missing." |
 
 Every result shows its type and identifier. The status line is announced. Enter
@@ -155,10 +159,9 @@ searches, the arrow keys move through results, and Escape clears them.
 
 ### What the API cannot do yet (#157)
 
-- Protocols: no route looks up a `prt_…` id or a protocol name, so the search
-  says protocol records cannot be looked up yet.
-- Issuers: found by `ent_…` id only. No route searches entities by name.
-- A bare address needs a chain. The search tries six and names them.
-- `/assets?q=` matches the ticker and display name, not legal names, former
-  names or retired assets. A dedicated search index would cover this; #536 says
-  to record the need, not to build it.
+- Protocols: found by exact name. No route reads a `prt_…` id, so the result has
+  no details and no page.
+- Issuers: found by `ent_…` id or by exact name, not by part of a name.
+- `/assets?q=` matches part of the ticker or display name, not legal names,
+  former names or retired assets. A dedicated search index would cover this;
+  #536 says to record the need, not to build it.
