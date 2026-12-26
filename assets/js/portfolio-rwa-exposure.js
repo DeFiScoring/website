@@ -29,6 +29,14 @@
 (function () {
   if (window.DefiPortfolioRWA) return;
   const RWA = window.DefiRWAScoreLib;
+  if (!RWA) {
+    // Without the script that reads the wallet there is nothing to add up, and an empty page would not say so.
+    const el = document.getElementById("portfolio-rwa-exposure-container");
+    if (el && window.DefiStatus) {
+      el.innerHTML = window.DefiStatus.block("error", { detail: "Part of this page did not load, so your wallet was not read. Reload the page to try again." });
+    }
+    return;
+  }
 
   // -------- Per-issuer profile (composite score + class + correlation) --
   // Composite score is the average we'd expect from Modules 3–7 combined.
@@ -310,7 +318,7 @@
 
     const basisNote = p.rated && p.basisCount < p.numAssets
       ? `Computed on ${p.basisCount} of ${p.numAssets} holdings (priced and assigned to an issuer profile).` : "";
-    const hhiText = p.hhi == null ? "withheld" : p.hhi + " · " + (p.hhi < 1500 ? "Diversified" : p.hhi < 2500 ? "Moderate" : p.hhi < 5000 ? "Concentrated" : "Highly concentrated");
+    const hhiText = p.hhi == null ? "Withheld" : p.hhi + " · " + (p.hhi < 1500 ? "Diversified" : p.hhi < 2500 ? "Moderate" : p.hhi < 5000 ? "Concentrated" : "Highly concentrated");
     const hhiColor = p.hhi == null ? null : p.hhi < 1500 ? "#2bd4a4" : p.hhi < 2500 ? "#5b8cff" : p.hhi < 5000 ? "#f5b042" : "#fc6464";
     // A sum over no priced token is not $0.
     const total = p.pricedCount ? fmtUsd(p.totalValue) : "Not available";
@@ -320,8 +328,8 @@
             ${factsRow("Holdings", p.numAssets + (p.numAssets === 1 ? " RWA asset" : " RWA assets"))}
             ${factsRow("Priced", p.pricedCount + " · unpriced " + p.unpricedCount, p.unpricedCount ? "#f5b042" : null)}
             ${p.rated ? factsRow("Unassigned issuers", p.unassignedCount, p.unassignedCount ? "#f5b042" : null) +
-              factsRow("Weighted risk score", p.weightedRisk == null ? "withheld" : p.weightedRisk) +
-              factsRow("Diversification bonus", p.diversificationBonus == null ? "withheld" : (p.diversificationBonus >= 0 ? "+" : "") + p.diversificationBonus + " pts", p.diversificationBonus == null ? null : p.diversificationBonus >= 0 ? "#2bd4a4" : "#fc6464") : ""}
+              factsRow("Weighted risk score", p.weightedRisk == null ? "Withheld" : p.weightedRisk) +
+              factsRow("Diversification bonus", p.diversificationBonus == null ? "Withheld" : (p.diversificationBonus >= 0 ? "+" : "") + p.diversificationBonus + " pts", p.diversificationBonus == null ? null : p.diversificationBonus >= 0 ? "#2bd4a4" : "#fc6464") : ""}
             ${factsRow("Concentration by issuer (HHI)", hhiText, hhiColor)}`;
 
     const headline = hasScore ? `
@@ -402,8 +410,8 @@ ${p.rated ? "" : `
       return `
                   <tr data-holding-status="${esc(h.rowStatus)}">
                     <th scope="row" style="${td};font-weight:600;text-align:left">${esc(h.asset)}</th>${wallet ? `
-                    <td style="${td};text-align:right">${h.amount == null ? `<span style="color:var(--defi-text-dim)">not available</span>` : esc(RWA.fmtAmount(h.amount))}</td>` : ""}
-                    <td style="${td};text-align:right">${h.value == null ? "unpriced" : esc(fmtUsd(h.value))}</td>
+                    <td style="${td};text-align:right">${h.amount == null ? `<span style="color:var(--defi-text-dim)">Not available</span>` : esc(RWA.fmtAmount(h.amount))}</td>` : ""}
+                    <td style="${td};text-align:right">${h.value == null ? "Unpriced" : esc(fmtUsd(h.value))}</td>
                     <td style="${td};color:var(--defi-text-dim)">${issuer}</td>
                     <td style="${td};color:var(--defi-text-dim)">${esc(h.category || (pr && pr.assetClass) || "—")}</td>${p.rated ? `
                     <td style="${td};text-align:right;color:${pr ? color(pr.compositeScore) : "var(--defi-text-dim)"};font-weight:700">${pr ? pr.compositeScore + " · " + gradeFor(pr.compositeScore) : "not scored"}</td>

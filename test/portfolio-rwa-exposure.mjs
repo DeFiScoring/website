@@ -217,7 +217,7 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("undated profiles: what the wallet itself says still stands (value, class, concentration)", /data-portfolio-total>\$30,000</.test(html) &&
     r.unpricedCount === 1 && r.hhi === 7222 && /Tokenized Treasury \$25,000 · 83\.3%/.test(text) && /Stablecoin \$5,000 · 16\.7%/.test(text), { hhi: r.hhi, text });
   check("undated profiles: a row has amount and value, an unpriced one no figure", /BUIDL 25,000 \$25,000 BlackRock \/ Securitize/.test(text) &&
-    /EURC 5,000\.5 \$5,000 Circle/.test(text) && /EURS 12 unpriced STASIS/.test(text), text.slice(-700));
+    /EURC 5,000\.5 \$5,000 Circle/.test(text) && /EURS 12 Unpriced STASIS/.test(text), text.slice(-700));
   const future = await run({ wallet: WALLET, walletScan });
   Object.assign(future.window.DefiPortfolioRWA.profiles["BlackRock / Securitize"], { as_of: "2999-01-01", source: "Fixture dossier" });
   Object.assign(future.window.DefiPortfolioRWA.profiles.Circle, { as_of: "2026-01-15", source: " " });
@@ -309,6 +309,16 @@ check("source: no value ladder, no fallback profile", !/Math\.max\(10000|FALLBAC
   const unknown = await run({ dated: true, wallet: WALLET, walletAssets: [{ symbol: "UNKNOWN", issuer: "Unknown Issuer" }], charts: "drawn" });
   check("no priced or assigned holdings: explanatory empty alternatives, not zeroes",
     [div, corr].every((id) => unknown.specs[id].rows.length === 0 && unknown.specs[id].empty && unknown.fallbacks.has(id)));
+}
+
+// Without the script that reads the wallet there is nothing to add up.
+{
+  const box = { innerHTML: "" };
+  const window = { console, document: { readyState: "complete", getElementById: () => box, addEventListener() {} } };
+  window.window = window;
+  for (const src of [GRADES, STATES, SRC]) vm.runInNewContext(src, window);
+  check("rwa-asset-score.js did not load: the page says that the wallet was not read, and is not left empty",
+    /data-state="error"/.test(box.innerHTML) && /Part of this page did not load, so your wallet was not read\. Reload the page to try again\./.test(box.innerHTML), box.innerHTML);
 }
 
 const failed = results.filter((r) => !r.ok).length;
