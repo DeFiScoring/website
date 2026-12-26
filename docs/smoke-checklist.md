@@ -241,9 +241,10 @@ Paste the value **at the interactive prompt**. Never as a command argument, an
 environment variable, or into any agent prompt — prompts are stored in history.
 
 `SECRETS.md` lists it as a required server-only secret, used by
-`worker/lib/providers.js` for token balances and RPC. It is last because it
-improves data quality on paths that already degrade gracefully, whereas A and
-B change what can be deployed and what the database can store.
+`worker/lib/providers.js` for token balances and RPC. Without it, or the nodes
+`SECRETS.md` names in its place, no wallet score is stored, so set it **before**
+the next deploy. `/api/portfolio/_diag?address=<any public address>` shows under
+`keys_present` whether the live site has it.
 
 Then publish once through `.github/workflows/deploy.yml` (Actions → "Deploy to Cloudflare" → Run workflow; `npm run deploy` is disabled, #548) so the worker picks up the secret, and
 run this checklist top to bottom.

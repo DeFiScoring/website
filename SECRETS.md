@@ -46,8 +46,8 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `INTEL_SALT` | `/api/intel/event` wallet hashing + DSAR | 32+ random hex chars | |
 | `ADMIN_TOKEN` | `/api/intel/{summary,export}` (the shared-secret retention route is retired; use `POST /api/admin/retention/run`) | 32+ random chars | Bearer auth |
 | `GITHUB_TOKEN` | `/api/report-issue` (runtime, not CI) | `ghp_…`, `repo` scope | Distinct from `CLOUDFLARE_API_TOKEN` in GHA |
-| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
-| `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | |
+| `ALCHEMY_KEY` | `lib/providers.js` token-balance + RPC for the current managed-provider path | 32 chars | A complete wallet scan needs it, or the four nodes [below](#what-a-complete-wallet-scan-needs). Not a credential for an enrolled owner endpoint. Those store a reference id only (#210). |
+| `ETHERSCAN_API_KEY` | `lib/providers.js` v2 multichain | 34 chars | A free key is not enough for a wallet scan on its own: see [below](#what-a-complete-wallet-scan-needs) |
 | `MORALIS_KEY` *(optional)* | Tier 2 token-balance fallback | JWT-ish | |
 | `RESERVOIR_KEY` *(optional)* | NFT enrichment | UUID | |
 | `COINGECKO_KEY` *(optional)* | Pro pricing tier | `CG-…` | Free tier works without |
@@ -57,6 +57,38 @@ Set with `wrangler secret put NAME` from the project root. **Every entry below M
 | `TELEGRAM_BOT_TOKEN` | `/api/alerts` Telegram delivery | `<botid>:<hash>` | |
 | `TURNSTILE_SECRET` | Cloudflare Turnstile server verify | `0x…` | |
 | `OFAC_LIST_URL` | Sanctions overlay refresh (`lib/sanctions.js`, daily cron) | `https://…` | Pre-signed URL — treat as secret. Returns `{"addresses":["0x…"],"source":"…"}` or a bare JSON array. Optional: without it, screening enforces the built-in seed list only. `SANCTIONS_FEED_URL` is accepted as an alias. |
+
+#### What a complete wallet scan needs
+
+A wallet score is stored only when no input failed to read, and the history,
+the badge and score alerts use stored scores only. One scan asks for balances,
+lending positions and the first transaction on five chains, nearly all at once.
+
+A **free Etherscan key** allows 3 calls a second for all chains together and
+100,000 a day, and it leaves out Optimism and Base (Etherscan's documentation,
+December 2026). So something has to be set beside it. The table was checked
+against stand-ins for the providers that keep to these limits, not against the
+live services:
+
+| Set beside `ETHERSCAN_API_KEY` | Balances | Lending | Account age | Score stored |
+|---|---|---|---|---|
+| `ALCHEMY_KEY` | yes | yes | yes, Optimism and Base included | **yes** |
+| `MORALIS_KEY` and the four nodes | yes | yes | yes, without Optimism and Base | **yes** |
+| `MORALIS_KEY` only | yes | Ethereum only | as above | **no** |
+| the four nodes only | no | yes | as above | **no** |
+
+- **The four nodes** are `RPC_URL_10` (Optimism), `RPC_URL_42161` (Arbitrum
+  One), `RPC_URL_8453` (Base) and `RPC_URL_137` (Polygon). Each is the address
+  of a JSON-RPC endpoint. Set it with `wrangler secret put`, because such an
+  address can contain a key. Ethereum already has one: `ETH_RPC_URL` in
+  `wrangler.jsonc`. Without them the explorer has to answer the lending reads
+  of these chains, and it refuses that many at once.
+- **`ETHERSCAN_API_KEY` stays necessary** beside `ALCHEMY_KEY`: without it the
+  account age is not read and counts as neutral.
+- **To see which provider keys the live site has**, open
+  `/api/portfolio/_diag?address=<any public address>` and look at
+  `keys_present`. The nodes are not listed there: `wrangler secret list` shows
+  their names.
 
 ### 1c. Chain-source credentials for enrolled endpoints (#210)
 

@@ -99,6 +99,13 @@ files.
       `npm ci`. Record `git rev-parse HEAD`.
 - [ ] `node scripts/release-schema-gate.mjs` (no arguments) prints the same
       file count as `ls migrations | wc -l` (69 on `bab31889`).
+- [ ] The live site has a provider key for whole wallet scans (owner). Open
+      `https://defiscoring.com/api/portfolio/_diag?address=<any public address>`
+      and look at `keys_present`. If `ALCHEMY_KEY` is `false`, and the four
+      nodes named in `SECRETS.md` ("What a complete wallet scan needs") are not
+      set either, the version you are about to deploy stores no wallet score:
+      history, badges and score alerts get nothing new. Set the key first, as in
+      part C of `docs/smoke-checklist.md`; step 7 below is then its deploy.
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
