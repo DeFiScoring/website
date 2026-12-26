@@ -765,7 +765,7 @@ code {
   border: 1px solid var(--ds-border);
   backdrop-filter: blur(10px);
 }
-.ds-chains__group h4 {
+.ds-chains__group h3 {
   margin: 0 0 16px;
   font-size: 12px; text-transform: uppercase; letter-spacing: 0.14em;
   color: var(--ds-text-dim); font-weight: 700;

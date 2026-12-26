@@ -226,6 +226,17 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // The browser's own controls are dark like the pages, except in print.
+  for (const route of ["/dashboard/alerts/", "/audits/", "/admin/"]) {
+    const { ctx, page } = await open(route, {});
+    const scheme = () => page.evaluate(() => { const s = getComputedStyle(document.documentElement); return [s.colorScheme, s.accentColor, getComputedStyle(document.body).backgroundColor]; });
+    const screen = await scheme();
+    await page.emulateMedia({ media: "print" });
+    const print = await scheme();
+    ok(`${route}: the browser draws its own controls dark on a screen and light in print`, screen[0] === "dark" && screen[1] === "rgb(0, 245, 255)" && screen[2] === "rgb(10, 10, 10)" && print[0] !== "dark", { screen, print });
+    await ctx.close();
+  }
+
   // #1036 scanner
   {
     const { ctx, page } = await open("/dashboard/scanner/", { width: 390, height: 844 });
