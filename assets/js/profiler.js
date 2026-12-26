@@ -100,7 +100,8 @@
     const name = String((position && (position.name || position.symbol)) || "")
       .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, "").trim();
     if (!name) return "Unnamed token";
-    return name.length > 28 ? name.slice(0, 27) + "…" : name;
+    const letters = Array.from(name); // an emoji is two units of a string
+    return letters.length > 28 ? letters.slice(0, 27).join("") + "…" : name;
   }
 
   function isPriced(position) {
@@ -117,16 +118,20 @@
     const unpriced = positions.filter((x) => !isPriced(x));
     const total = priced.reduce((sum, x) => sum + x.value_usd, 0);
     const chains = Array.isArray(p.chains) ? p.chains : [];
-    const failed = chains.filter((c) => !c || c.error || (c.errors && c.errors.length));
+    // As on the RWA pages (mayBeCut): a list from the explorer, or one of 100 tokens, may leave some out.
+    const cut = (c) => c.token_list === "recent_only" || (c.sources || []).includes("etherscan") || (c.tokens || []).filter((t) => t && t.contract !== "native").length >= 100;
+    const failed = chains.filter((c) => !c || c.error || (c.errors && c.errors.length) || cut(c));
     const chainNames = (list) => list.map((c) => c && (c.chainName || c.chain)).filter(Boolean);
 
     const classes = {}, protocols = {}, groups = {}, assets = {};
+    let unknown = 0; // held in tokens this page cannot place: not a coin, not in the lists
     const add = (map, key, share) => { map[key] = (map[key] || 0) + share; };
     if (Number.isFinite(total) && total > 0) {
       priced.forEach((x) => {
         const share = x.value_usd / total;
         const protocol = protocolOf(x);
         add(classes, classOf(x), share);
+        if (classOf(x) === UNCLASSIFIED && x.contract !== "native" && !knownToken(x)) unknown += share;
         add(groups, groupLabel(x), share);
         if (protocol) add(protocols, protocol, share);
         const asset = assets[assetKey(x)] || (assets[assetKey(x)] = { name: displayName(x), chains: [], share: 0 });
@@ -138,7 +143,7 @@
       priced, unpriced, total,
       unpricedCount: Math.max(unpriced.length, Number(p.unpricedCount) || 0),
       chains: chainNames(chains), failedCount: failed.length, failedChains: chainNames(failed),
-      classes, protocols,
+      classes, protocols, unknown,
       groups: Object.keys(groups).map((label) => ({ label, share: groups[label] })).sort((a, b) => b.share - a.share),
       largest: Object.values(assets).sort((a, b) => b.share - a.share)[0] || null,
     };
@@ -204,9 +209,9 @@
     const part = percent(share) === "100%" ? "all of this wallet's priced value"
       : share > 0.5 ? "most of this wallet (" + percent(share) + " of its priced value)"
       : percent(share) + " of this wallet's priced value";
-    const tokens = held.priced.every((x) => x.contract || classOf(x) !== UNCLASSIFIED);
-    return "The target profiles are defined for lending, liquidity and perps positions, and " + part +
-      (tokens ? " is held as tokens." : " is in holdings they do not cover.");
+    // The only positions in DEFI_KNOWN_TOKENS that carry a protocol.
+    return "This page recognises only deposits in Compound's USDC markets so far. It cannot classify " + part +
+      ", so there is nothing to compare with a target.";
   }
 
   // ---- The comparison --------------------------------------------------------
@@ -265,8 +270,9 @@
     return /^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label;
   }
 
-  function localRecommendations(target, actual, breaches) {
+  function localRecommendations(target, actual, breaches, unknown) {
     const recs = [];
+    if (unknown >= 0.02) recs.push("Find out first what the " + percent(unknown) + " in tokens this page does not recognise is. The steps below count it as missing from every class.");
     const t = target.weights || {};
     const sorted = Object.keys(t).map((k) => ({ k, delta: (actual[k] || 0) - (t[k] || 0) }))
       .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
@@ -280,12 +286,13 @@
     return recs;
   }
 
-  async function tryAi({ wallet, score, target, breaches }) {
+  async function tryAi({ wallet, score, target, breaches, unknown }) {
     const base = (window.DEFI_RISK_WORKER_URL ?? "").replace(/\/$/, "");
     const root = base || "/";
     const recentActivity = "Target profile: " + (target.name || "n/a") +
       " · Alignment score: " + score + "/100" +
-      " · Limit breaches: " + (breaches.length ? breaches.join("; ") : "none");
+      " · Limit breaches: " + (breaches.length ? breaches.join("; ") : "none") +
+      (unknown ? " · Held in tokens the page does not recognise: " + percent(unknown) : "");
     try {
       const res = await fetch(root, {
         method: "POST",
@@ -339,7 +346,7 @@
       target_profile_id,
       score,
       summary: localSummary(target, score, breaches),
-      recommendations: localRecommendations(target, actual, breaches),
+      recommendations: localRecommendations(target, actual, breaches, held.unknown),
       limit_breaches: breaches,
       concentration,
       class_actual: actual,
@@ -347,7 +354,7 @@
       source: "local",
     };
     if (onLocal) onLocal(local);
-    const ai = await tryAi({ wallet, score, target, breaches });
+    const ai = await tryAi({ wallet, score, target, breaches, unknown: held.unknown });
     return ai ? Object.assign({}, local, ai, { source: "ai" }) : local;
   }
 

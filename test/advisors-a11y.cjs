@@ -25,7 +25,7 @@ const heard = (page, re) => page.waitForFunction((src) => new RegExp(src).test((
 // me: null signs the visitor out; `account` is awaited before the account
 // answers. api(path, request) answers what is left: [status, body], "drop" for
 // a request that never gets an answer, or nothing.
-async function open(browser, base, vp, route, { me = {}, account, api = () => null, ai } = {}) {
+async function open(browser, base, vp, route, { me = {}, account, api = () => null, ai, wallet } = {}) {
   const sent = [];
   const user = me && { id: "m", primary_wallet: WALLET, email: "member@example.test", is_admin: false, ...me };
   const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, r) => {
@@ -34,16 +34,18 @@ async function open(browser, base, vp, route, { me = {}, account, api = () => nu
     if (u.pathname === "/api/auth/me") return user ? json(r, 200, { success: true, user, subscription: { tier: "pro", status: "active" } }) : json(r, 401, { success: false, error: "unauthenticated" });
     if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: user && user.primary_wallet ? [{ wallet_address: WALLET, is_primary: 1 }] : [] });
     if (r.request().method() === "POST" && u.pathname.startsWith("/api/chatbot/")) sent.push({ path: u.pathname, body });
-    const a = await api(u.pathname, body, sent);
+    const a = await api(u.pathname, body, sent, u);
     if (a === "drop") return r.abort();
     return a ? json(r, a[0], a[1]) : json(r, 404, { success: false, error: "stubbed" });
   } });
   await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+  if (wallet) await ctx.addInitScript((w) => { try { localStorage.setItem("defi.wallet", w); } catch (_) {} }, wallet);
   // The profiler asks for its summary on the site root.
-  await page.route(base + "/", (r) => {
+  await page.route(base + "/", async (r) => {
     if (r.request().method() !== "POST") return r.fallback();
     sent.push({ path: "/", body: r.request().postDataJSON() });
-    return ai ? json(r, 200, ai) : json(r, 502, { success: false, error: "AI call failed" });
+    const said = typeof ai === "function" ? await ai() : ai;
+    return said ? json(r, 200, said) : json(r, 502, { success: false, error: "AI call failed" });
   });
   await page.goto(base + route);
   return { ctx, page, errors, sent };
@@ -103,12 +105,15 @@ async function profiler(browser, base, vp) {
     await settled(page);
     const v = await look(page);
     ok(`${at}, held as tokens: no score, no breaches, no summary, and no request to the AI service`, v.score === null && v.breaches === null && v.summary === null && v.longtail === null && !v.bars && !sent.length, [v, sent]);
-    ok(`${at}, held as tokens: one sentence says why`, /^\S+ Rating withheld · Alignment with Balanced The target profiles are defined for lending, liquidity and perps positions, and all of this wallet's priced value is held as tokens\.$/.test(v.state), v.state);
+    ok(`${at}, held as tokens: one sentence says why`, /^\S+ Rating withheld · Alignment with Balanced This page recognises only deposits in Compound's USDC markets so far\. It cannot classify all of this wallet's priced value, so there is nothing to compare with a target\.$/.test(v.state), v.state);
     ok(`${at}, held as tokens: what it holds is still shown, by its own name and in plain groups`, /largest holding native eth 44\.8% of priced value, on Ethereum and Arbitrum One/i.test(v.shares) && /native coins 44\.8%/i.test(v.shares) && /other tokens 33%/i.test(v.shares) && /liquid staking tokens 22\.2%/i.test(v.shares), v.shares);
     ok(`${at}, held as tokens: every tile says "not scored" and the title does not promise risk`, v.tiles.length === 4 && v.tiles.every((t) => / not scored$/.test(t)) && /^holdings by value$/i.test(v.holdings), [v.holdings, v.tiles]);
     ok(`${at}: a selected card says so in words and to a screen reader`, v.cards.map((c) => c.pressed).join() === "false,true,false,false" && v.cards.filter((c) => /Selected/.test(c.text)).length === 1 && /^Balanced Selected/.test(v.cards[1].text), v.cards);
+    await page.locator('[data-profile="balanced"]').waitFor();
+    const said = await page.locator("#risk-profile-picker").ariaSnapshot();
+    ok(`${at}: a card is read as what it shows, once`, /button "Balanced [^"]*Max loan-to-value[^"]*"/.test(said) && !(await page.locator("#risk-profile-picker [aria-describedby]").count()), said);
     ok(`${at}: cards are cards: left aligned, not pills`, v.cards.every((c) => c.align === "left" && c.radius <= 16), v.cards.map((c) => [c.align, c.radius]));
-    ok(`${at}: the result is announced`, await heard(page, /no score\. The target profiles are defined/));
+    ok(`${at}: the result is announced`, await heard(page, /no score\. This page recognises only deposits/));
     ok(`${at}, held as tokens: no sideways scrolling`, (await H.horizontalOverflow(page)) <= 0);
     // Keyboard: choose another profile.
     await page.locator('[data-profile="balanced"]').focus();
@@ -171,10 +176,86 @@ async function profiler(browser, base, vp) {
   }
 }
 
+async function late(browser, base, vp) {
+  const at = `${vp.name} profiler`, route = "/dashboard/risk-profiler/";
+  { // signed out, with a wallet remembered in the browser
+    let asked = 0, free;
+    const account = new Promise((r) => { free = r; });
+    const { ctx, page, errors } = await open(browser, base, vp, route + "?remembered", { me: null, account, wallet: WALLET, api: (path) => { if (path === "/api/portfolio") asked++; return null; } });
+    await until(page, () => /Reading balances/.test(document.getElementById("risk-state").textContent));
+    const early = asked;
+    free();
+    await until(page, () => /^Sign in to/.test(document.getElementById("risk-gate-text").textContent));
+    ok(`${at}, signed out with a remembered wallet: balances are not asked for, before or after the sign-in check, and the page offers to sign in`, early === 0 && asked === 0 && (await look(page)).gate === "Sign in to compare your wallet with one of these profiles. Sign in" && !errors.length, [early, asked, (await look(page)).gate]);
+    await ctx.close();
+  }
+  { // a sign-in check that never answers
+    const { ctx, page } = await open(browser, base, vp, route, { me: null, account: new Promise(() => {}) });
+    const before = (await look(page)).gate;
+    await page.waitForFunction(() => /could not be checked/.test(document.getElementById("risk-gate-text").textContent), null, { timeout: 14000 }).catch(() => {});
+    ok(`${at}, the sign-in check never answers: says so after a while and offers to reload`, before === "Checking your sign-in…" && (await look(page)).gate === "Your sign-in could not be checked. Reload the page", [before, (await look(page)).gate]);
+    await ctx.close();
+  }
+  { // answers that come late, about the wallet or the profile that was left
+    const OTHER = "0x" + "b2".repeat(20), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    let slow = WALLET, slowSummary = false, asked, reading = new Promise((r) => { asked = r; });
+    const { ctx, page } = await open(browser, base, vp, route, {
+      api: async (path, body, all, u) => { if (path !== "/api/portfolio") return null; asked(); const w = u.searchParams.get("wallet").toLowerCase(); if (w === slow) await wait(700); return [200, portfolio([["ethereum", CUSDC, "cUSDCv3", 9000], ["ethereum", UNKNOWN(3), w === OTHER ? "SECOND" : "FIRST", 1000]])]; },
+      ai: async () => { if (slowSummary) { slowSummary = false; await wait(700); } } });
+    const change = (w) => page.evaluate((x) => window.DefiState.setWallet(x), w);
+    const held = async () => (await look(page)).tiles.join(" ");
+    await reading;
+    await change(OTHER);
+    await page.waitForTimeout(1000);
+    ok(`${at}, wallet changed while the first was read: the late answer does not replace the second wallet`, /SECOND/.test(await held()) && !/FIRST/.test(await held()), await held());
+    await change(WALLET);
+    await page.waitForTimeout(100);
+    ok(`${at}, wallet changed again: nothing of the one that was left stays while the next is read`, !/SECOND/.test(await held()) && (await look(page)).shares === null, await look(page));
+    await until(page, () => /FIRST/.test(document.getElementById("risk-heatmap").innerText));
+    slowSummary = true;
+    await page.locator('[data-profile="conservative"]').click();
+    await page.locator('[data-profile="aggressive"]').click();
+    await page.waitForTimeout(1000);
+    const text = (await look(page)).summary;
+    ok(`${at}, another profile chosen while a summary was written: the text is about the one that is selected`, /Aggressive/.test(text) && !/Conservative/.test(text), text);
+    await ctx.close();
+  }
+}
+async function twice(browser, base, vp) {
+  const at = `${vp.name} risk advisor`, route = "/dashboard/risk-chatbot/";
+  { // the answer to Finish is lost, and somebody comes back when it is no longer kept
+    const { ctx, page, sent } = await open(browser, base, vp, route, { api: chatApi([says("How long?"), "drop", "drop"]) });
+    await page.locator("#chat-start").click();
+    await write(page, "I want steady yield.");
+    await answered(page, 4);
+    await page.locator("#chat-finish").click();
+    await filled(page, "chat-error");
+    await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 5 * 60 * 1000; });
+    await page.locator("#chat-retry").click();
+    await page.waitForTimeout(300);
+    ok(`${at}, a lost report is asked for again under the same id`, sent.length === 3 && sent[1].body.messageId === sent[2].body.messageId && sent[1].body.messageId !== sent[0].body.messageId, sent);
+    await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 5 * 60 * 1000; });
+    await page.locator("#chat-retry").click();
+    await page.waitForTimeout(300);
+    const v = await chatState(page);
+    ok(`${at}, ten minutes after a lost report: nothing is written from an empty conversation, a new chat is offered`, sent.length === 3 && v.error === "The report did not arrive, and it is no longer kept. Start a new chat to get one." && v.retry === "Start a new chat", [v, sent.length]);
+    await ctx.close();
+  }
+  { // pressed again while the answer is on its way
+    const { ctx, page, sent } = await open(browser, base, vp, route, { api: (path) => new Promise((r) => setTimeout(() => r(path === "/api/chatbot/consent" ? SAVED : says("How long?")), 300)) });
+    const twice = async (press) => { const n = sent.length; await press(); await press(); await page.waitForTimeout(500); return sent.length - n; };
+    await page.locator("#chat-consent-checkbox").check();
+    await page.locator("#chat-email").fill("other@example.test");
+    const n = [await twice(() => page.locator("#chat-email").press("Enter")), await twice(() => write(page, "Two years.")), await twice(() => page.locator("#chat-finish").press("Enter"))];
+    ok(`${at}, pressed twice: one request for the address, for an answer and for the report`, n.join() === "1,1,1", n);
+    await ctx.close();
+  }
+}
+
 /* ---------- The two AI advisors ---------- */
 
 const REPORT = { riskProfile: "Moderate", pdfTitle: "Your report", summary: "You want steady <b>yield</b> and would hold after a loss.",
-  recommendations: [{ project: "Aave <i>", reason: "Deep liquidity.", riskLevel: "Low" }, { project: "GMX", reason: "Only a small part.", riskLevel: "High" }] };
+  recommendations: [{ project: "Aave <i>", reason: "Deep liquidity.", riskLevel: "Low" }, { project: "GMX", reason: "Only a small part.", riskLevel: "High" }, { project: "Lido", reason: "No level was given.", riskLevel: null }] };
 const says = (reply, finalReport = null) => [200, { success: true, reply, finalReport }];
 const fails = (status, error) => [status, { success: false, error }];
 const SAVED = [200, { success: true, message: "Email address saved." }];
@@ -214,10 +295,10 @@ async function advisor(browser, base, vp, kind) {
     await page.locator("#chat-start").waitFor();
     const facts = (await page.locator(".chat-facts li").allInnerTexts()).map(words);
     ok(`${at}, before the start: who reads the answers, how long they are kept, that they can be wrong and are not financial advice`,
-      /^An AI model reads what you type\. Cloudflare runs it for us\.$/.test(facts[0]) && facts.some((f) => /deleted as soon as your report is ready, or one hour after your last message\. The report is not kept or emailed/.test(f)) &&
+      /^An AI model reads what you type\. Cloudflare runs it for us\.$/.test(facts[0]) && facts.some((f) => /deleted as soon as your report is ready, or one hour after your last message\. The last answer, which can be the report, is kept for ten minutes, so that it can be sent again if it did not reach you\. The report is not emailed/.test(f)) &&
       facts.some((f) => /can be wrong\. Nothing it writes is financial advice/.test(f)) && facts.some((f) => /Never type a seed phrase or a private key/.test(f)), facts);
     ok(`${at}, before the start: ${kind === "rwa" ? "names the other things the model gets, and what it does not get" : "nothing else is sent, so nothing else is named"}`,
-      facts.some((f) => /names and issuers of the RWA tokens found in it\. It does not get your wallet address or any amounts/.test(f)) === (kind === "rwa") && facts.length === (kind === "rwa" ? 5 : 4), facts);
+      facts.some((f) => /if a wallet is linked to your account or connected in this browser, the names and issuers of the RWA tokens found in it\. It does not get your wallet address or any amounts/.test(f)) === (kind === "rwa") && facts.length === (kind === "rwa" ? 5 : 4), facts);
     const all = words(await page.locator("body").innerText()) + " " + words(await page.locator(".chat").evaluate((n) => n.textContent));
     ok(`${at}: no internal wording, and nothing that promises an email with the report`, !/module 10|flagship|gated|institutional|mailing list|\blead\b|unlock|we.ll (send|email)|emailed to you/i.test(all), all.match(/.{30}(module 10|flagship|gated|institutional|mailing list|\blead\b|unlock).{30}/i));
     let v = await chatState(page);
@@ -288,7 +369,7 @@ async function advisor(browser, base, vp, kind) {
     ok(`${at}, conversation: each message says who wrote it, and focus stays in the empty field`, v.messages[2] === "You: I want steady yield." && v.messages[3] === "Advisor: How long have you used DeFi?" && v.focus === "chat-input" && v.field === "" && v.error === null, v);
     await narrow(page, "conversation with a very long word");
     const asked = sent.slice(2).map((x) => x.body);
-    ok(`${at}, conversation: a message carries the session and the text, never the address`, asked.length === 2 && asked.every((b) => Object.keys(b).sort().join() === "message,sessionId") && asked[0].sessionId === asked[1].sessionId && !JSON.stringify(asked).includes("example.test"), asked);
+    ok(`${at}, conversation: a message carries the session and the text, never the address`, asked.length === 2 && asked.every((b) => Object.keys(b).sort().join() === "message,messageId,sessionId") && asked[0].sessionId === asked[1].sessionId && !JSON.stringify(asked).includes("example.test"), asked);
     const first = asked[0].message;
     ok(`${at}, conversation: ${kind === "rwa" ? "the research results go along once, without the wallet's address, within the Worker's limit" : "the text goes out as it was typed"}`,
       kind === "rwa" ? /^PORTFOLIO CONTEXT[\s\S]*Wallet connected: yes[\s\S]*\n\nUSER: I want steady yield\.$/.test(first) && !first.toLowerCase().includes(WALLET) && first.length <= 1500 && asked[1].message === "Two years. " + long && /^rwa-[0-9a-f]{16}$/.test(asked[0].sessionId)
@@ -327,7 +408,7 @@ async function advisor(browser, base, vp, kind) {
       return out.join("\n");
     });
     v = await chatState(page);
-    ok(`${at}, PDF: holds the report, says a language model wrote it, and the page says it has started`, /steady <b>yield<\/b>/.test(pdf) && /Aave <i>/.test(pdf) && !/&lt;|&amp;/.test(pdf) && /written by a language model/i.test(pdf) && /saved .+\.pdf$/.test(pdf) && v.pdfStatus === "Your PDF download has started." && v.pdfError === null, [pdf.slice(0, 600), v.pdfStatus]);
+    ok(`${at}, PDF: holds the report, says a language model wrote it, and the page says it has started`, /steady <b>yield<\/b>/.test(pdf) && /Aave <i>/.test(pdf) && !/&lt;|&amp;/.test(pdf) && /written by a language model/i.test(pdf) && /saved .+\.pdf$/.test(pdf) && !/null|undefined/.test(pdf) && v.pdfStatus === "Your PDF download has started." && v.pdfError === null, [pdf.slice(0, 600), v.pdfStatus]);
 
     await page.locator("#chat-report-restart").focus();
     await page.keyboard.press("Enter");
@@ -392,13 +473,13 @@ async function advisor(browser, base, vp, kind) {
     await page.locator("#chat-start-without").focus();
     await page.keyboard.press("Enter");
     v = await chatState(page);
-    ok(`${at}, Start without updates: the chat starts, with no second request`, v.panel && v.focus === "chat-input" && sent.length === 1 && v.status === null, [v, sent]);
+    ok(`${at}, Start without updates: the chat starts, and the yes that may have been stored is taken back`, v.panel && v.focus === "chat-input" && sent.length === 2 && JSON.stringify(sent[1].body) === JSON.stringify({ email: "member@example.test", marketing: false }), [v, sent]);
     await write(page, "I want steady yield.");
     await answered(page, 4);
     await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 61 * 60 * 1000; });
     await write(page, "Two years.");
     v = await chatState(page);
-    ok(`${at}, more than an hour later: says that the conversation was deleted, sends nothing, offers a new one`, /^This conversation was deleted because an hour passed without a message\./.test(v.error) && v.retry === "Start a new chat" && sent.length === 2 && v.messages.length === 4, [v, sent.length]);
+    ok(`${at}, more than an hour later: says that the conversation was deleted, sends nothing, offers a new one`, /^This conversation was deleted because an hour passed without a message\./.test(v.error) && v.retry === "Start a new chat" && sent.length === 3 && v.messages.length === 4, [v, sent.length]);
     await page.locator("#chat-retry").focus();
     await page.keyboard.press("Enter");
     v = await chatState(page);
@@ -414,7 +495,7 @@ async function advisor(browser, base, vp, kind) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    const jobs = SIZES.flatMap((vp) => [() => profiler(browser, base, vp), () => advisor(browser, base, vp, "risk"), () => advisor(browser, base, vp, "rwa")]);
+    const jobs = SIZES.flatMap((vp) => [() => profiler(browser, base, vp), () => advisor(browser, base, vp, "risk"), () => advisor(browser, base, vp, "rwa"), () => late(browser, base, vp), () => twice(browser, base, vp)]);
     await Promise.all([0, 1].map(async () => { let job; while ((job = jobs.shift())) await job(); }));
   } finally {
     await browser.close();

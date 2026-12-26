@@ -22,6 +22,11 @@
     (window.DEFI_RISK_PROFILES || []).forEach((p) => { map[p.id] = p; });
     return map;
   }
+  let readAt = 0;                           // when lastPortfolio was read
+  const READ_AGAIN_AFTER_MS = 10 * 60 * 1000;
+  // The session as wallet-connect.js sees it: it gives up on a check that never answers.
+  function pageWallet() { return window.DefiWallet && window.DefiWallet.pageWallet ? window.DefiWallet.pageWallet() : { status: "wallet", signedIn: true }; }
+  let waiting = false;                      // a read that waits for the session check
   function currentWallet() { return (window.DefiState && window.DefiState.wallet) || null; }
   function make(tag, className, text) {
     const node = document.createElement(tag);
@@ -73,23 +78,18 @@
       wrap.textContent = "";
       (window.DEFI_RISK_PROFILES || []).forEach((p) => {
         const card = make(canChoose ? "button" : "div", "defi-profile");
-        const id = "risk-profile-" + p.id;
         const head = make("span", "defi-profile__head");
         const dot = make("span", "defi-profile__dot");
         dot.style.background = p.color;
         const name = make("span", "defi-profile__name", p.name);
-        name.id = id + "-name";
         head.append(dot, name);
         const about = make("span", "defi-profile__about");
-        about.id = id + "-about";
         about.append(make("span", "defi-profile__summary", p.summary),
           make("span", "defi-profile__limits", "Max loan-to-value " + Math.round(p.target.max_ltv * 100) + "%, min health factor " + p.target.min_health_factor));
         card.setAttribute("data-profile", p.id);
         card.append(head, about);
         if (canChoose) {
           card.type = "button";
-          card.setAttribute("aria-labelledby", name.id);
-          card.setAttribute("aria-describedby", about.id);
           // The word is for the eye; aria-pressed says the same to a screen reader.
           const picked = make("span", "defi-profile__picked", "Selected");
           picked.setAttribute("aria-hidden", "true");
@@ -114,7 +114,7 @@
     if (id === selectedId) return;
     selectedId = id;
     markSelected();
-    compare();
+    if (lastPortfolio && Date.now() - readAt > READ_AGAIN_AFTER_MS) refresh(); else compare();
   }
 
   /* ---------- no wallet to read ---------- */
@@ -145,7 +145,8 @@
   function renderGate() {
     const auth = window.DefiAuth && window.DefiAuth.snapshot ? window.DefiAuth.snapshot() : null;
     const reload = () => button("Reload the page", "defi-btn--ghost", () => window.location.reload());
-    if (auth && !auth.ready) return gate("Checking your sign-in…");
+    const unchecked = () => gate("Your sign-in could not be checked.", reload());
+    if (auth && !auth.ready) return pageWallet().status === "unreadable" ? unchecked() : gate("Checking your sign-in…");
     if (auth && auth.isSignedIn) {
       // wallet-picker.js is about to select one of these.
       if (auth.primaryWallet || auth.wallets.length) return gate("Loading your wallet…");
@@ -153,7 +154,7 @@
       return gate("Link a wallet to compare it with one of these profiles.",
         button("Link wallet", "defi-btn--primary", () => { const top = $("defi-connect-btn"); if (top) top.click(); }));
     }
-    if (auth && auth.error) return gate("Your sign-in could not be checked.", reload());
+    if (auth && auth.error) return unchecked();
     gate("Sign in to compare your wallet with one of these profiles.", signInLink("Sign in", "defi-btn--primary"));
   }
 
@@ -177,6 +178,11 @@
     if (!wallet) return;
     const mine = ++readTurn;
     if (!lastPortfolio) renderLoading();
+    // Balances need a session, so nothing is asked before it is known, or without one.
+    const page = pageWallet();
+    waiting = page.status === "checking";
+    if (waiting) return;
+    if (!page.signedIn && page.status !== "unreadable") { endSession(); return; }
     setBusy(true);
     setStatus("Reading your holdings…");
     let portfolio = null, refusal = null;
@@ -191,6 +197,7 @@
     if (refusal === 401) { endSession(); return; }
     setBusy(false);
     // A failed read is kept too, so choosing another profile does not repeat it.
+    readAt = Date.now();
     lastPortfolio = portfolio && typeof portfolio === "object" ? portfolio : { wallet, unavailable: true, refused: refusal === 403 };
     compare();
   }
@@ -398,7 +405,9 @@
       : "Within the single-protocol and long-tail limits.";
     $("risk-top-proto").textContent = held.largest.name;
     $("risk-top-pct").textContent = percent(held.largest.share) + " of portfolio value" + onChains(held.largest);
-    $("risk-longtail").textContent = ((result.class_actual.long_tail || 0) * 100).toFixed(1) + "%";
+    const tail = (result.class_actual.long_tail || 0) * 100, most = tail + held.unknown * 100;
+    $("risk-longtail").textContent = tail.toFixed(1) + (held.unknown ? " to " + most.toFixed(1) : "") + "%";
+    if (tail <= target.target.max_long_tail_pct && most > target.target.max_long_tail_pct) $("risk-breaches-note").textContent += " The long-tail limit cannot be checked, because " + percent(held.unknown) + " is in tokens this page does not recognise.";
 
     const note = $("risk-unclassified-note");
     const unclassified = result.class_actual.unclassified || 0;
@@ -510,7 +519,7 @@
     if (!T || !canvas) return;
     const hasChart = typeof window.Chart !== "undefined";
     canvas.style.display = hasChart ? "" : "none";
-    T.attach(canvas, Object.assign({ asOf: new Date(), expanded: !hasChart }, spec));
+    T.attach(canvas, Object.assign({ asOf: new Date(readAt), expanded: !hasChart }, spec));
   }
 
   function targetTable(target) {
@@ -558,6 +567,10 @@
       if (btn.getAttribute("aria-disabled") !== "true") refresh();
     });
     if (window.DefiAuth && window.DefiAuth.subscribe) window.DefiAuth.subscribe(() => { if (!currentWallet()) renderGate(); });
+    if (window.DefiWallet && window.DefiWallet.onPageWallet) window.DefiWallet.onPageWallet(() => {
+      if (!currentWallet()) renderGate();
+      else if (waiting) refresh();
+    });
     if (show()) refresh();
   }
 
