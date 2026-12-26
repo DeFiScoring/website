@@ -46,7 +46,7 @@ Session `DFS-20261225-S08B`, 2026-12-25, against `main` at `aa109725`. It contin
 | Account deletion works in the Worker, but the account page offers only an email link | Session 02 |
 | The research switch on the Privacy page is read by no code | designated owner: remove it or connect it |
 
-The state of each check was read from the source by automated readers. The script proves the links, not the judgement.
+The state of each check was read from the source by automated readers. The script proves the files and suites, and prints a note when a quoted check was reworded. It does not prove the judgement.
 
 ## Next for a session
 

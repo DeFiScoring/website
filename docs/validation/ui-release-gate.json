@@ -176,7 +176,7 @@
           "subject-search",
           "navigation-a11y"
         ],
-        "missing": "The lookup finds assets and issuers only; it never reads the lending positions of a typed address.",
+        "missing": "The lookup never reads the lending positions of a typed address.",
         "pending_pr": null
       }
     },
