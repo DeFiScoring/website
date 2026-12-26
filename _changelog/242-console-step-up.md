@@ -6,3 +6,5 @@
 - Fixed: a step-up refusal closed the console as if the operator had lost access.
 - Nothing changes in production: `STEP_UP_ENFORCE` and `STEP_UP_FRESHNESS_MS` stay unset.
 - A request that changes admin access and also suspends the account is refused when a confirmation is required: the signature names one change.
+- Role grants, changes and revocations and owner recovery are now also described by the server in the signed text.
+  A summary sent by the page is no longer used for any action.
