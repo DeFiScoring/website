@@ -22,7 +22,7 @@ function flat({ supply, debt, lt = 8000, coll = {}, events = [] }) {
   const reserve = (decimals, lt_bps) => ({ decimals, asset_mode: "standard", emode_category: 0, ltv_bps: Math.max(0, lt_bps - 500), lt_bps, metadata_observation: "obs:meta" });
   const one = { liquidity_index: String(RAY), variable_borrow_index: String(RAY) };
   return {
-    schema: AR.MANIFEST_SCHEMA, chain_id: 1, market: "fx-flat",
+    schema: AR.MANIFEST_SCHEMA, chain_id: 1, market: "fx-flat", pool: "fx-pool", addresses_provider: "fx-provider", abi: { id: "fx-abi", digest: "fx-abi-1" },
     implementation: { id: "fx-impl", code_hash: "fx-code", valid_from_block: 0, valid_to_block: 1000 },
     cutoff: { block: 100, hash: hashAt(100) }, headers: Object.fromEntries([0, 50, 100].map((b) => [b, hashAt(b)])), ranges: [[1, 100]],
     reserves: { COL: reserve(6, lt), DBT: reserve(6, 7500) },
@@ -169,7 +169,7 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
   };
   for (const [name, debt, relation] of [["one unit below", 8000_000001n, "below"], ["exactly", 8000_000000n, "at"], ["one unit above", 7999_999999n, "above"]]) {
     const { pos } = exact(flat({ supply: 10000_000000n, debt }), "a");
-    check(`#791 ${name} health factor 1 from replayed balances → ${relation}`, pos.relation === relation && pos.health_factor.display === "1.00" && (relation !== "at" || (pos.ltv.exact === "4/5" && pos.health_factor.exact === "1/1")), pos);
+    check(`#791 ${name} health factor 1 from replayed balances → ${relation}`, pos.relation === relation && pos.health_factor.display === (relation === "below" ? "0.99" : "1.00") && (relation !== "at" || (pos.ltv.exact === "4/5" && pos.health_factor.exact === "1/1")), pos);
   }
   {
     const m = flat({ supply: 100_000000n, debt: 70_000000n });

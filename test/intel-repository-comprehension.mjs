@@ -199,6 +199,11 @@ for (const [name, call] of [
 {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 });
+  // The questions are asked about HEAD, but the code that answers runs from the
+  // working tree. During a merge or before a commit the two can differ, and a
+  // failure below may then come from that and not from the branch.
+  const loose = git('status', '--porcelain', '--', 'tools/intel').trim();
+  if (loose) console.log(`  NOTE: tools/intel differs from HEAD in ${loose.split('\n').length} file(s). Commit first, then run this again before reporting a failure.`);
   const snapshot = pinnedSnapshot(root, 'HEAD', { include: ['tools/intel/'] });
   const facts = repositoryFacts(snapshot, { repository: 'DeFiScoring/website' });
   const tracked = new Set(git('ls-tree', '-r', '--name-only', snapshot.commit).trim().split('\n'));

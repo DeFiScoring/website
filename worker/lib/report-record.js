@@ -22,6 +22,9 @@ import { sha256 } from "@noble/hashes/sha2.js";
 
 export const RECORD_SCHEMA = "report-record/1";
 
+// Inputs a type may also store: a look-through made from a stored run names that run.
+const OPTIONAL_INPUTS = Object.freeze({ lookthrough: ["run_id"] });
+
 // Inputs that must be stored for each report type so that it can be
 // regenerated. Each list names the identifiers, not the values.
 export const REPORT_TYPES = Object.freeze({
@@ -103,7 +106,7 @@ export function buildReportRecord(input, { random = defaultRandom } = {}) {
   const inputs = input.inputs || {};
   const missing = required.filter((k) => inputs[k] == null || (Array.isArray(inputs[k]) && !inputs[k].length));
   if (missing.length) return fail("inputs_incomplete", 422, { missing });
-  const unknown = Object.keys(inputs).filter((k) => !required.includes(k));
+  const unknown = Object.keys(inputs).filter((k) => !required.includes(k) && !OPTIONAL_INPUTS[input.type]?.includes(k));
   if (unknown.length) return fail("invalid_request", 400, { field: `inputs.${unknown[0]}` });
 
   const normInputs = { ...inputs };

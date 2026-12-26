@@ -44,7 +44,8 @@ Exact comparison of `collateral_adjusted` with `threshold × debt`, before any
 rounding. `status`: `breach`, `at_threshold` (equality, its own status),
 `clear`, `no_debt` (debt zero: no ratio). `breach` is true when strictly
 below, and also at equality under `op: "le"`. `hf_display` (6 places) is only
-shown, never compared: HF 0.9999996 is a breach displayed as `1.000000`.
+shown, never compared: a value below 1 never displays as 1, so HF 0.9999996 is a
+breach displayed as `0.999999`.
 
 ## `lendingCoverage(loans)`
 

@@ -20,7 +20,7 @@
 // being named in the projection below, or a response a shared cache may keep.
 // ----------------------------------------------------------------------------
 
-import { isDecimal, add, mul, div, round, cmp, isZero } from './decimal.js';
+import { isDecimal, add, mul, div, divBelowOne, cmp, isZero } from './decimal.js';
 import { hashOf } from './pi-hash.js';
 import { readBoundedJson } from './bounded-json.js';
 
@@ -269,12 +269,11 @@ export function validateStress(body) {
   return { ok: true };
 }
 
-/** Health factor = collateral × (1 + pct/100) × liquidation threshold / debt, half-even to 4 dp. */
+/** Health factor = collateral × (1 + pct/100) × liquidation threshold / debt, half-even to 4 dp; below 1 it never shows as 1. */
 export function stressedHealthFactor({ collateral_usd, debt_usd, liquidation_threshold }, pct) {
   if (isZero(debt_usd)) return { value: null, reason: 'no_debt' };
   const factor = add('1', div(pct, '100', 8));
-  const hf = div(mul(mul(collateral_usd, factor), liquidation_threshold), debt_usd, 12);
-  return { value: round(hf, STRESS_LIMITS.hf_dp), reason: null };
+  return { value: divBelowOne(mul(mul(collateral_usd, factor), liquidation_threshold), debt_usd, STRESS_LIMITS.hf_dp), reason: null };
 }
 
 export const STRESS_ASSUMPTIONS = Object.freeze([

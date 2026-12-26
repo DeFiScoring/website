@@ -15,6 +15,10 @@
 // terms is one item, and with different terms it is unresolved. A credit dated
 // after the valuation time is not settled cash. A rate, route or amount that
 // cannot be used gives a reason, never a number.
+// Version 4: a transfer that should have arrived by the valuation time, with no
+// receipt on record, is unknown and not spendable. One not yet instructed at the
+// valuation time is conditional, also on a guaranteed route. Obligations funded after one
+// that cannot be valued name it.
 // Contract: docs/data-contracts/risk-fx-treasury.md. Exact (Q).
 // ----------------------------------------------------------------------------
 
@@ -22,7 +26,7 @@ import { Q } from "./liquidation-journal.js";
 import { localInstant } from "./cash-allocator.js";
 import { canonicalJson } from "../scenarios.js";
 
-export const FX_TREASURY_VERSION = "fx-treasury/3";
+export const FX_TREASURY_VERSION = "fx-treasury/4";
 const q = Q.of, ZERO = q(0), ONE = q(1);
 
 /* ---------- calendars ---------- */
@@ -168,14 +172,14 @@ function uniqueById(items) {
   const byId = new Map();
   for (const x of items) {
     const terms = canonicalJson(x), prior = byId.get(x.id);
-    if (!prior) byId.set(x.id, { item: x, terms, conflict: false });
-    else if (prior.terms !== terms) prior.conflict = true;
+    if (!prior) byId.set(x.id, { item: x, terms, conflict: false, listed: [x] });
+    else { prior.listed.push(x); if (prior.terms !== terms) prior.conflict = true; }
   }
   return [...byId.keys()].sort().map((id) => byId.get(id));
 }
 
 /** Which bucket a leg belongs in, and why when that is not self-evident. */
-function classify(leg, deadline, knownBy) {
+function classify(leg, deadline, knownBy, asOf) {
   if (leg.restricted) return { bucket: "restricted" };
   if (leg.credited_at != null) {
     const credited = Date.parse(leg.credited_at);
@@ -187,8 +191,13 @@ function classify(leg, deadline, knownBy) {
   }
   const w = settlementWindow(leg.instruction_at, leg.route);
   if (w.state === "unknown") return { bucket: "unknown", reason: w.reason };
-  if (Date.parse(w.latest) <= deadline && w.guaranteed) return { bucket: "guaranteed_by_deadline" };
-  return { bucket: Date.parse(w.earliest) <= deadline ? "conditional" : "late" };
+  if (Date.parse(w.earliest) > deadline) return { bucket: "late" };
+  // Its latest credit time has passed and no receipt is on record: the bound
+  // was missed or the record is behind, and neither is money to spend.
+  if (Date.parse(w.latest) <= asOf) return { bucket: "unknown", reason: "receipt_overdue" };
+  // A route's guarantee covers an instruction it has received, not a planned one.
+  if (Date.parse(leg.instruction_at) > asOf) return { bucket: "conditional", reason: "not_yet_instructed" };
+  return { bucket: Date.parse(w.latest) <= deadline && w.guaranteed ? "guaranteed_by_deadline" : "conditional" };
 }
 
 /**
@@ -214,7 +223,7 @@ export function obligationView(obligation, legs, rates, { at, rate_view = "origi
     const conv = conflict ? unvalued("conflicting_leg")
       : convert(l.amount, l.ccy, obligation.ccy, rates, { at: cutoff, fee_bps: l.fx?.fee_bps ?? "0", fee_fixed: l.fx?.fee_fixed ?? "0", max_age_ms: max_rate_age_ms });
     if (conv.amount == null) { unvaluedLeg = true; rows.push({ leg: l.id, bucket: "unknown", reason: conv.reason }); continue; }
-    const { bucket: b, reason } = classify(l, Date.parse(deadline), knownBy);
+    const { bucket: b, reason } = classify(l, Date.parse(deadline), knownBy, Number.isFinite(knownBy) ? knownBy : Date.parse(at));
     bucket[b] = bucket[b].add(conv.amount);
     rows.push({ leg: l.id, bucket: b, ...(reason ? { reason } : {}), amount: conv.amount, rate: conv.rate, side: conv.side,
       rate_version: conv.rate_version, rate_as_of: conv.rate_as_of, fee: conv.fee });
@@ -233,18 +242,24 @@ export function obligationView(obligation, legs, rates, { at, rate_view = "origi
  * Several obligations sharing one balance: settled cash is consumed once,
  * earliest deadline first (then by id), in each obligation's currency.
  * An obligation may carry fx: { fee_bps, fee_fixed }, charged on its conversion.
+ * One that cannot be valued takes nothing, but its claim on the balance is not
+ * zero: each later row names it in `after_unvalued`, so `used` there is the most
+ * that could be funded and the shortfall the least. One listed with different
+ * terms counts from the earliest of its dates.
  */
 export function shareBalance(balance, obligations, rates, { at, max_rate_age_ms = null }) {
   let left = q(balance.amount);
   if (left.cmp(0) < 0) throw new TypeError("a balance cannot be negative");
   const due = (o) => Date.parse(localInstant(o.due_local.date, o.due_local.time, o.due_local.tz));
-  return uniqueById(obligations).sort((a, b) => due(a.item) - due(b.item)) // stable: ties stay in id order
+  const from = (x) => Math.min(...x.listed.map(due)), open = [];
+  return uniqueById(obligations).sort((a, b) => from(a) - from(b)) // stable: ties stay in id order
     .map(({ item: o, conflict }) => {
       const needInBal = conflict ? unvalued("conflicting_obligation")
         : costToAcquire(o.amount, o.ccy, balance.ccy, rates, { at, fee_bps: o.fx?.fee_bps ?? "0", fee_fixed: o.fx?.fee_fixed ?? "0", max_age_ms: max_rate_age_ms });
-      if (needInBal.amount == null) return { obligation: o.id, state: "unvalued", reason: needInBal.reason };
+      const after = open.length ? { after_unvalued: [...open] } : {};
+      if (needInBal.amount == null) { open.push(o.id); return { obligation: o.id, state: "unvalued", reason: needInBal.reason, ...after }; }
       const take = left.min(needInBal.amount); left = left.sub(take);
-      return { obligation: o.id, used: take.toString(), short_in_balance_ccy: q(needInBal.amount).sub(take).toString() };
+      return { obligation: o.id, used: take.toString(), short_in_balance_ccy: q(needInBal.amount).sub(take).toString(), ...after };
     });
 }
 
