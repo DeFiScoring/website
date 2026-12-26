@@ -5,6 +5,10 @@
 // the admin suite read `hidden` on a DOM stub while CSS kept the card on
 // screen.
 //
+// Then what a phone or a small window changes on every kind of page: the score
+// first on the Overview, the audit directory, the sticky headers, the scroll
+// boxes of the reading pages, and last, every built page at 390 and 320px.
+//
 //   SITE_DIR=dist node test/s38-ui-fixes.cjs     (after npm run build)
 //
 // Emulated Chromium with /api/* stubbed. Not a device or screen-reader run.
@@ -19,6 +23,7 @@ const WALLET = "0x" + "a1".repeat(20);
 const ME = {
   admin: { success: true, user: { id: "a", primary_wallet: WALLET, email: "ops@example.test", is_admin: true }, subscription: { tier: "pro", status: "active" } },
   member: { success: true, user: { id: "m", primary_wallet: WALLET, email: "m@example.test", is_admin: false }, subscription: { tier: "pro", status: "active" } },
+  free: { success: true, user: { id: "f", primary_wallet: WALLET, email: "f@example.test", is_admin: false }, subscription: { tier: "free", status: "none" } },
 };
 const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
@@ -40,6 +45,27 @@ function contrastOf(sel) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
+// What a phone visitor loses: the width the page needs, and every line of text
+// that runs past the right edge of the screen. Below 720px <body> hides what is
+// too wide, so <html> alone reports a good width. Not counted: a line in a box
+// that scrolls, and the 1px boxes that hold text for screen readers.
+function pastTheEdge() {
+  const root = document.documentElement, vw = root.clientWidth, line = document.createRange(), cut = [];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = texts.nextNode());) {
+    const el = n.parentElement;
+    if (!n.data.trim() || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    line.selectNodeContents(n);
+    const right = Math.max(0, ...[...line.getClientRects()].filter((r) => r.width > 1 && r.height > 1).map((r) => r.right));
+    if (right <= vw + 1) continue;
+    let lost = true;
+    for (let p = el; lost && p !== document.body; p = p.parentElement)
+      lost = p.offsetWidth > 1 && !(p.scrollWidth > p.clientWidth && /auto|scroll/.test(getComputedStyle(p).overflowX));
+    if (lost) cut.push(`"${n.data.trim().replace(/\s+/g, " ").slice(0, 40)}" to ${Math.round(right)}px`);
+  }
+  return { needs: Math.max(root.scrollWidth, document.body.scrollWidth), vw, cut };
+}
+
 (async () => {
   H.requireBuilt("dashboard/alerts/index.html");
   const server = await H.serve();
@@ -50,6 +76,7 @@ function contrastOf(sel) {
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
       api: (u, r) => {
+        if (r.request().resourceType() === "document") return r.continue(); // /api/ and /api/migration/ are pages
         if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthenticated" });
         if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
         if (api) return api(u, r);
@@ -480,6 +507,160 @@ function contrastOf(sel) {
       await ctx.close();
     });
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
+  }
+
+  // Phones and small windows, two pages at a time.
+  {
+    const jobs = [];
+
+    // The score is the first thing on the Overview: gauge and verdict on the
+    // first screen of a phone, the promotion after them in the page itself.
+    for (const plan of ["free", "member"]) jobs.push(async () => {
+      const { ctx, page } = await open("/dashboard/", { me: ME[plan], width: 390, height: 844, api: (u, r) => u.pathname === "/api/wallet-score"
+        ? json(r, 200, { success: true, wallet: WALLET, scored: true, score: 701, factors: {}, coverage: 0.6 }) : json(r, 404, { success: false, error: "stubbed" }) });
+      const m = await page.evaluate(() => {
+        const box = (s) => document.querySelector(s).getBoundingClientRect();
+        // A row of account controls starts below the bottom of the last one.
+        const controls = [...document.querySelectorAll(".defi-topbar__actions > :not(.defi-topbar__buttons), .defi-topbar__buttons > *")].filter((e) => e.checkVisibility());
+        let rows = 0, bottom = 0;
+        for (const r of controls.map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top)) { if (r.top >= bottom) rows++; bottom = Math.max(bottom, r.bottom); }
+        return { shown: box("#score-mini-circle").height > 100, gauge: Math.round(box("#score-mini-circle").bottom), verdict: Math.round(box("#score-headline").bottom), text: document.getElementById("score-headline").textContent, rows,
+          order: !!(document.getElementById("score-mini-circle").compareDocumentPosition(document.querySelector(".defi-cta-card")) & Node.DOCUMENT_POSITION_FOLLOWING) };
+      });
+      ok(`overview on a phone, ${plan}: the gauge and its verdict are on the first screen`, m.shown && m.gauge <= 844 && m.verdict <= 844 && !/Loading/.test(m.text), m);
+      ok(`overview on a phone, ${plan}: the promotion follows the score, and the account controls take three rows at most`, m.order && m.rows <= 3, m);
+      await ctx.close();
+    });
+
+    // The audit directory once its scores have loaded.
+    for (const width of [390, 320]) jobs.push(async () => {
+      const at = "2026-01-02T03:04:05.000Z";
+      const { ctx, page } = await open("/audits/", { width, height: 844, api: (u, r) => u.pathname.startsWith("/api/score/") ? json(r, 200, {
+        success: true, protocol: { slug: u.pathname.split("/").pop(), name: "Example", category: "Lending", contract: null }, score: 88, band: "green", status: "observed", status_version: "1", coverage: 1, min_coverage: 0.5,
+        pillars: { trust: { weight: 0.4, value: 100 }, liveness: { weight: 0.3, value: 100 }, security: { weight: 0.3, value: 60, real: true } }, sources: ["defillama", "etherscan"], timestamp: at, as_of: at }) : json(r, 404, { success: false }) });
+      const heads = await page.$$eval(".defi-audit-group__head", (hs) => hs.map((h) => {
+        const range = document.createRange(), card = h.getBoundingClientRect();
+        range.selectNodeContents(h);
+        const pill = h.querySelector(".defi-risk-badge");
+        return { text: h.innerText.replace(/\s+/g, " ").trim(), past: Math.round(Math.max(...[...range.getClientRects()].map((r) => r.right)) - card.right), pill: pill && Math.round(pill.getBoundingClientRect().height) };
+      }));
+      ok(`audit directory@${width}: score, date and method link stay inside their card, the score on one line`,
+        heads.length > 0 && heads.every((h) => /88/.test(h.text) && h.past <= 0 && h.pill && h.pill < 30), heads);
+      await ctx.close();
+    });
+
+    // The sticky bar: shorter than half the window, and never over the control
+    // that has the focus. Backwards, because then the browser brings each
+    // control in at the top edge, which is where the bar is.
+    for (const [width, height] of [[1280, 800], [1024, 768], [844, 390]]) jobs.push(async () => {
+      const { ctx, page } = await open("/dashboard/", { me: ME.member, width, height });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const covered = [];
+      await page.evaluate(() => [...document.querySelectorAll("footer a[href]")].filter((e) => e.checkVisibility()).pop().focus());
+      let stops = 0;
+      for (; stops < 80; stops++) {
+        await page.keyboard.press("Shift+Tab");
+        const r = await page.evaluate(() => {
+          const e = document.activeElement, bar = document.querySelector(".defi-topbar");
+          if (!e || e === document.body || e.closest(".defi-topbar, .defi-sidebar")) return null;
+          const edge = getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().bottom : 0;
+          return { under: e.getBoundingClientRect().top < edge - 1, name: (e.textContent || e.id).trim().slice(0, 30) };
+        });
+        if (!r) break;
+        if (r.under) covered.push(r.name);
+      }
+      const bar = await page.evaluate(() => { const b = document.querySelector(".defi-topbar"); return getComputedStyle(b).position === "sticky" ? b.offsetHeight : 0; });
+      ok(`dashboard@${width}x${height}: no focused control is under the top bar, which leaves half the window free`, stops > 10 && covered.length === 0 && bar < height / 2, { stops, bar, covered });
+      await ctx.close();
+    });
+
+    // Reading pages: a section link lands with its heading just below the
+    // header, whether it is followed or arrives with the page.
+    for (const [width, height] of [[1440, 900], [390, 844]]) jobs.push(async () => {
+      const { ctx, page } = await open("/methodology/#model-versioning", { width, height });
+      const gap = async (id) => { for (let y = -1, i = 0; i < 30; i++) { const now = await page.evaluate(() => scrollY); if (now === y) break; y = now; await page.waitForTimeout(150); }
+        return page.evaluate((h) => Math.round(document.getElementById(h).getBoundingClientRect().top - document.querySelector(".ds-nav").getBoundingClientRect().bottom), id); };
+      const arrived = await gap("model-versioning");
+      await page.locator('main a[href="#protocol-safety-score-0100"]').first().click();
+      const followed = await gap("protocol-safety-score-0100");
+      ok(`methodology@${width}: a linked heading is just below the header`, [arrived, followed].every((g) => g >= 8 && g <= 40), { arrived, followed });
+      await ctx.close();
+    });
+
+    // Reading pages: a table or code block that is too wide is reached with Tab
+    // and scrolled with the arrow keys, and one that fits is no Tab stop.
+    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, true], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
+      const { ctx, page } = await open(route, { width, height: 844 });
+      const m = await page.evaluate(() => {
+        const boxes = [...document.querySelectorAll(".legal-page .mh-scroll, .legal-page pre")].map((e) => ({ wide: e.scrollWidth > e.clientWidth + 1, stop: e.tabIndex === 0, name: e.getAttribute("aria-label"), role: e.getAttribute("role") }));
+        const lines = (e) => new Set([...e.getClientRects()].map((r) => Math.round(r.top))).size;
+        return { all: boxes.length, wide: boxes.filter((b) => b.wide).length, wrong: boxes.filter((b) => b.wide !== b.stop || !b.name || !b.role).slice(0, 3),
+          broken: [...document.querySelectorAll(".legal-page td code")].filter((e) => e.textContent.length <= 16 && lines(e) > 1).map((e) => e.textContent).slice(0, 3),
+          hidden: [...document.querySelectorAll(".legal-page table")].filter((t) => t.querySelectorAll("th").length === 2 && [...t.querySelectorAll("td")].some((e) => e.getBoundingClientRect().right > innerWidth)).length };
+      });
+      ok(`${route}@${width}: the wide boxes, and only those, are named Tab stops`, m.all > 0 && (m.wide > 0) === wide && m.wrong.length === 0, m);
+      if (width === 390) ok(`${route}@${width}: short codes stay on one line, and a table of two columns shows both`, m.broken.length === 0 && m.hidden === 0, m);
+      if (wide) {
+        await page.evaluate(() => document.querySelector(".legal-page [tabindex='0'][aria-label]")?.focus());
+        await page.keyboard.press("ArrowRight");
+        await page.waitForTimeout(400);
+        const s = await page.evaluate(() => ({ left: document.activeElement.scrollLeft, ring: getComputedStyle(document.activeElement).outlineStyle }));
+        ok(`${route}@${width}: the arrow keys scroll a wide box, which shows that it has the focus`, s.left > 0 && s.ring !== "none", s);
+      }
+      await ctx.close();
+    });
+
+    await Promise.all([0, 1].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
+  }
+
+  // Every built page on a phone, two at a time: none is wider than the screen
+  // and no text runs past its right edge. The pages with the dashboard's top bar
+  // are opened signed in as well, because the bar then holds more.
+  {
+    // Boards of the research prototype (#713) whose tab bar is drawn 390px wide,
+    // so that its last tab is lost at 320px. The list is exact: a board that is
+    // redrawn has to leave it.
+    const BOARDS = ["Alerts", "Evidence", "More", "Overview", "Report", "Stress"].map((b) => `/prototype/713/pass1/${b}.html`);
+    const fs = require("fs"), path = require("path");
+    const files = fs.readdirSync(H.SITE, { recursive: true }).map((f) => f.split(path.sep).join("/")).filter((f) => f.endsWith(".html")).sort();
+    const route = (f) => "/" + f.replace(/(^|\/)index\.html$/, "$1");
+    const jobs = [...files.map((f) => [route(f), null]), ...files.filter((f) => fs.readFileSync(path.join(H.SITE, f), "utf8").includes('class="defi-topbar"')).map((f) => [route(f), "member"])];
+    const bad = {}, seen = { 390: 0, 320: 0 };
+    const all = jobs.length;
+    let probe = null;
+    await Promise.all([0, 1].map(async () => {
+      const tabs = {};
+      for (let j; (j = jobs.shift());) {
+        const [where, who] = j;
+        const { page } = tabs[who] ||= await open("/404.html", { me: ME[who], width: 390, height: 844 });
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.goto(base + where);
+        await page.waitForTimeout(where.startsWith("/prototype/") ? 50 : 250);
+        for (const width of [390, 320]) {
+          if (width === 320) { await page.setViewportSize({ width, height: 640 }); await page.waitForTimeout(50); }
+          const m = await page.evaluate(pastTheEdge);
+          seen[width]++;
+          if (m.needs > m.vw + 1 || m.cut.length) (bad[width] ||= {})[where + (who ? " signed in" : "")] = m.needs > m.vw + 1 ? `needs ${m.needs}px` : m.cut.slice(0, 2).join(", ");
+        }
+      }
+      // The probe itself, on a page that loses both ways.
+      if (!probe) {
+        probe = {};
+        const { page } = Object.values(tabs)[0];
+        await page.setContent('<body style="overflow-x:hidden;margin:0"><p style="width:500px">too wide</p></body>');
+        probe.wide = await page.evaluate(pastTheEdge);
+        await page.setContent('<body style="margin:0"><p style="overflow:hidden;white-space:nowrap">' + "cut off ".repeat(20) + '</p><p style="overflow:auto;white-space:nowrap">' + "scrolls ".repeat(20) + "</p></body>");
+        probe.text = await page.evaluate(pastTheEdge);
+      }
+      for (const t of Object.values(tabs)) await t.ctx.close();
+    }));
+    ok("page width: the probe finds a page that is too wide and a line that is cut, and passes one in a scroll box",
+      probe.wide.needs === 500 && probe.text.needs === probe.text.vw && probe.text.cut.length === 1 && /cut off/.test(probe.text.cut[0]), probe);
+    for (const [width, listed] of [[390, []], [320, BOARDS]]) {
+      const found = bad[width] || {}, more = Object.entries(found).filter(([w]) => !listed.includes(w)), gone = listed.filter((b) => !found[b]);
+      ok(`page width: ${all} loads of ${files.length} pages fit a ${width}px screen and cut no text${listed.length ? `, except the ${listed.length} listed boards` : ""}`,
+        seen[width] === all && more.length === 0 && gone.length === 0, { loads: seen[width], more: more.slice(0, 8), gone });
+    }
   }
 
   await browser.close();
