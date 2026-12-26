@@ -379,6 +379,7 @@
   {"id": "provider-matrix", "file": "test/provider-matrix.mjs", "lane": "runner", "prerequisites": [], "owner": "#329", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "provider-registry", "file": "test/provider-registry.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#204", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "provider-scenarios", "file": "test/provider-scenarios.mjs", "lane": "runner", "prerequisites": [], "owner": "#396", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "process-docs", "file": "test/process-docs.mjs", "lane": "deferred", "prerequisites": [], "owner": "#1727", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120, "deferred": {"reason": "The working rules against the contract index, and the file-size check in a temporary repository. Offline; waits for its runner line.", "issue": "#200"}},
   {"id": "publishers", "file": "test/publishers.mjs", "lane": "runner", "prerequisites": [], "owner": "#548", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "purpose-policy", "file": "test/purpose-policy.mjs", "lane": "runner", "prerequisites": [], "owner": "#745", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 240},
   {"id": "qualification-gaps", "file": "test/qualification-gaps.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#788", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},

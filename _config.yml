@@ -134,6 +134,7 @@ exclude:
   - SECRETS.md
   - threat_model.md
   - AUDIT.md
+  - CLAUDE.md
   - CHANGELOG.md
   - package.json
   - package-lock.json

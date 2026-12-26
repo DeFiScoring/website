@@ -1,0 +1,6 @@
+{
+  "$comment": "Files over the limit of scripts/file-size-check.mjs that a change may add (#1727). Each entry needs a path and a reason.",
+  "entries": [
+    { "path": "test/fixtures/lending-pilot/morpho-solidity-vectors.json", "reason": "Generated test vectors of #1668, written before this check existed." }
+  ]
+}
