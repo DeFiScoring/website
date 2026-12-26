@@ -63,7 +63,7 @@
   }
 
   function demoNote(asOf) {
-    return S.block("demo", { title: "Rating record", since: asOf, detail: "Invented asset and figures from the research demo fixture, not market data." });
+    return S.block("demo", { title: "Rating record", since: asOf, detail: "Invented asset and figures, not market data." });
   }
   function banners(ans) {
     var b = [];
