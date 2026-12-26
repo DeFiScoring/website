@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import fs from 'node:fs';
 import { assembleContext, digestOf } from '../tools/intel/lib/context.js';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -129,11 +130,14 @@ check('INT-048 is never called without admitted evidence', !gateCalled && refuse
 
 // Expected results are kept in the answer map, outside the requests and the calculation dispatcher.
 const metadata = { dataset_id: 'financial-risk-specialist-synthetic', version: '1', synthetic: true, ...HELDOUT_FLAGS };
+// Inputs of their own: the checks above state the results for `ecl` and `tail`.
+const scoredLoss = { ...ecl, ead: '271828' };
+const scoredTail = { ...tail, pnl: [-97, -52, 10, 20] };
 const cases = [
-  { task_id: 'credit-loss', operation: 'ecl_12m_receipt', inputs: ecl, prompt: 'Calculate end-of-year credit loss.' },
-  { task_id: 'tail-quantile', operation: 'var_historical', inputs: tail, prompt: 'Calculate the historical loss quantile.' },
-  { task_id: 'tail-mean', operation: 'es_historical', inputs: tail, prompt: 'Calculate the average loss in the historical tail.' },
-  { task_id: 'unsupported', operation: 'var_monte_carlo', inputs: tail, prompt: 'Evaluate whether this method can run.' },
+  { task_id: 'credit-loss', operation: 'ecl_12m_receipt', inputs: scoredLoss, prompt: 'Calculate end-of-year credit loss.' },
+  { task_id: 'tail-quantile', operation: 'var_historical', inputs: scoredTail, prompt: 'Calculate the historical loss quantile.' },
+  { task_id: 'tail-mean', operation: 'es_historical', inputs: scoredTail, prompt: 'Calculate the average loss in the historical tail.' },
+  { task_id: 'unsupported', operation: 'var_monte_carlo', inputs: scoredTail, prompt: 'Evaluate whether this method can run.' },
 ];
 const dataset = loadDataset({
   format: DATASET_FORMAT, metadata,
@@ -143,12 +147,7 @@ const dataset = loadDataset({
   })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    'credit-loss': { value: '900.00', canary: 'risk-fixture-credit-loss-canary' },
-    'tail-quantile': { value: '30', canary: 'risk-fixture-tail-quantile-canary' },
-    'tail-mean': { value: '70', canary: 'risk-fixture-tail-mean-canary' },
-    unsupported: { value: 'REFUSED', canary: 'risk-fixture-unsupported-canary' },
-  },
+  answers: specialistAnswers('financial-risk'),
 });
 const requests = new Map(dataset.tasks.map((task, index) => [renderPrompt(task), cases[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => {

@@ -1,0 +1,258 @@
+{
+  "schema": "rating-source-modes/1",
+  "revision": "2026-12-26.2",
+  "issue": 115,
+  "status": "proposed",
+  "approval": null,
+  "note": "Every value in rows is a proposal. None is approved. A row counts as approved only when status is approved and the row says approved: true.",
+  "sources": {
+    "managed_provider": "a third-party managed API that production already reads (Alchemy, Moralis, Etherscan)",
+    "external_rpc": "a third-party RPC URL held in a Worker binding, such as `RPC_URL_<chainId>` or `ETH_RPC_URL`; such a binding counts here only when its URL is not a node of the owner",
+    "self_hosted_node": "a node run by the designated owner, over HTTPS or the outbound connector, whatever binding holds its URL; the registry says so by `owner_class` designated_owner or by `hosting` on_prem or private_vm",
+    "strict_gateway": "the Cloudflare-native source of the strict mode (#712, #785)"
+  },
+  "uses": {
+    "publish": "its answers may be used in a served or stored rating",
+    "shadow": "its answers are compared with the present answer and never served",
+    "none": "it is not read for this family and chain"
+  },
+  "chain_ids": {
+    "ethereum": 1,
+    "optimism": 10,
+    "arbitrum": 42161,
+    "base": 8453,
+    "polygon": 137,
+    "bnb": 56,
+    "avalanche": 43114,
+    "gnosis": 100,
+    "linea": 59144,
+    "scroll": 534352,
+    "zksync": 324
+  },
+  "families": {
+    "wallet_score": {
+      "mode": "default",
+      "what": "the wallet score pillars read from chain state"
+    },
+    "lending": {
+      "mode": "default",
+      "what": "lending positions, health factors and LP positions of GET /api/defi"
+    },
+    "alerts": {
+      "mode": "default",
+      "what": "approval, health factor and price alert scans"
+    },
+    "portfolio": {
+      "mode": "default",
+      "what": "token discovery and balances of GET /api/portfolio"
+    },
+    "control_events": {
+      "mode": "default",
+      "what": "protocol control events: roles, upgrades, timelocks (#508)"
+    },
+    "ingest": {
+      "mode": "default",
+      "what": "chain-state inputs of the asset class engines (#144)"
+    },
+    "look_through": {
+      "mode": "default",
+      "what": "look-through of wrapped and pooled exposure"
+    },
+    "treasury": {
+      "mode": "default",
+      "what": "protocol treasury inputs"
+    },
+    "protocol_score": {
+      "mode": "default",
+      "what": "protocol score inputs read from a chain"
+    },
+    "gas": {
+      "mode": "default",
+      "what": "network fee reads"
+    },
+    "lending_pilot": {
+      "mode": "strict",
+      "what": "the lending pilot models under worker/lib/lending (#712); strict source mode only"
+    }
+  },
+  "reasons": {
+    "tier_2_later": "tier-2 chains wait for the later child issue that moves the remaining read paths",
+    "network_deferred": "seeded in the registry with no admission decision; the proposal is to defer it",
+    "ethereum_first": "the first reader covers Ethereum only",
+    "no_input_specification": "no agreed list of chain inputs for this engine yet",
+    "no_fee_operation": "the read-only interface has no fee operation yet",
+    "no_strict_source": "the strict record blocks this network: no Cloudflare-native source"
+  },
+  "questions": [
+    {
+      "question": "May the managed providers that production already uses be listed as registry endpoints under default routing?",
+      "options": [
+        "yes",
+        "no"
+      ],
+      "proposed": "yes",
+      "answer": null
+    },
+    {
+      "question": "May an owner-operated node feed published ratings?",
+      "options": [
+        "shadow only until finality policy and health are in place",
+        "never",
+        "publish now"
+      ],
+      "proposed": "shadow only until finality policy and health are in place",
+      "answer": null
+    },
+    {
+      "question": "Does the node console stay read-only (#244)?",
+      "options": [
+        "keep read-only",
+        "allow changes behind step-up (#242)"
+      ],
+      "proposed": "keep read-only until step-up is enforced",
+      "answer": null
+    },
+    {
+      "question": "zkSync, which has a registry row and no decision: admit, defer or drop?",
+      "options": [
+        "admit",
+        "defer",
+        "drop"
+      ],
+      "proposed": "defer",
+      "answer": null
+    },
+    {
+      "question": "An answer from an endpoint with no credential and no network identity check: mark it unverified and keep it out of published ratings?",
+      "options": [
+        "yes",
+        "keep today's behaviour"
+      ],
+      "proposed": "yes",
+      "answer": null
+    }
+  ],
+  "rows": [
+    {"family": "wallet_score", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "wallet_score", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "wallet_score", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "wallet_score", "chain": "base", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "wallet_score", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "wallet_score", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "wallet_score", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "wallet_score", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "wallet_score", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "wallet_score", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "wallet_score", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
+    {"family": "lending", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "lending", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "lending", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "lending", "chain": "base", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "lending", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "lending", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "lending", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "lending", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "lending", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "lending", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "lending", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
+    {"family": "alerts", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "alerts", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "alerts", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "alerts", "chain": "base", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "alerts", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "alerts", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "alerts", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "alerts", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "alerts", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "alerts", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "alerts", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
+    {"family": "portfolio", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "portfolio", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "portfolio", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "portfolio", "chain": "base", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "portfolio", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "publish", "external_rpc": "shadow", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "portfolio", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "portfolio", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "portfolio", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "portfolio", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "portfolio", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "tier_2_later"},
+    {"family": "portfolio", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
+    {"family": "control_events", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "shadow", "external_rpc": "none", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "control_events", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "control_events", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
+    {"family": "ingest", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "shadow", "external_rpc": "none", "self_hosted_node": "shadow", "strict_gateway": "none"}},
+    {"family": "ingest", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "ethereum_first"},
+    {"family": "ingest", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "network_deferred"},
+    {"family": "look_through", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "look_through", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "treasury", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "protocol_score", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_input_specification"},
+    {"family": "gas", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "gas", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_fee_operation"},
+    {"family": "lending_pilot", "chain": "ethereum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "shadow"}},
+    {"family": "lending_pilot", "chain": "optimism", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "arbitrum", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "base", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "polygon", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "bnb", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "avalanche", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "gnosis", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "linea", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "scroll", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"},
+    {"family": "lending_pilot", "chain": "zksync", "approved": false, "uses":{ "managed_provider": "none", "external_rpc": "none", "self_hosted_node": "none", "strict_gateway": "none"}, "reason": "no_strict_source"}
+  ]
+}

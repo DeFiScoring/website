@@ -14,6 +14,7 @@
 export const POLICY_URL = '/methodology/inclusion-policy/';
 
 import { CLASS_NAMES, UNCLASSIFIED } from './classification.js';
+import { _internals as R } from './registry.js';
 
 export const DECISIONS = Object.freeze(['pending', 'included', 'unranked', 'excluded']);
 
@@ -250,7 +251,7 @@ export async function decisionCount(db, subject) {
 
 function rowOut(r) {
   return {
-    subject_type: r.subject_type, subject_id: r.subject_id, decision: r.decision,
+    decision_id: r.decision_id, subject_type: r.subject_type, subject_id: r.subject_id, decision: r.decision,
     reasons: JSON.parse(r.reasons), policy_version: r.policy_version, decided_at: r.decided_at,
     decided_by_kind: r.decided_by_kind, under_review: !!r.under_review,
     risk_rating_eligible: !!r.risk_rating_eligible, class: r.class, chains: JSON.parse(r.chains),
@@ -297,21 +298,37 @@ export async function decisionAt(db, subject, t) {
  *   included + unranked + excluded + pending = catalogued
  * where catalogued subjects without a decision row are counted as pending.
  * A read failure answers 'unavailable', never an empty queue.
+ * `asOf` and `knownAt` read the queue as it was: the decisions made by the
+ * earlier of the two, counted over the subjects catalogued then.
  */
-export async function inclusionQueue(db, { reason, class: cls, chain } = {}) {
+export async function inclusionQueue(db, { reason, class: cls, chain, asOf, knownAt = asOf } = {}) {
   try {
-    const { results } = await db.prepare(
-      `SELECT * FROM inclusion_decisions
-        WHERE superseded_at IS NULL AND decision IN ('excluded', 'unranked')
-        ORDER BY decided_at DESC, subject_type, subject_id`,
-    ).all();
-    const rows = results.map(rowOut).filter((r) => (!reason || r.reasons.includes(reason))
+    const past = asOf === undefined ? null : await decisionsAt(db, Math.min(asOf, knownAt));
+    const queued = past ? [...past.values()].filter((r) => ['excluded', 'unranked'].includes(r.decision)).sort((a, b) => b.decided_at - a.decided_at)
+      : (await db.prepare(
+        `SELECT * FROM inclusion_decisions
+          WHERE superseded_at IS NULL AND decision IN ('excluded', 'unranked')
+          ORDER BY decided_at DESC, subject_type, subject_id`,
+      ).all()).results.map(rowOut);
+    const rows = queued.filter((r) => (!reason || r.reasons.includes(reason))
       && (!cls || r.class === cls) && (!chain || r.chains.includes(chain)));
-    const counts = await inclusionCounts(db);
+    const counts = past ? await countsAt(db, past, asOf, knownAt) : await inclusionCounts(db);
     return { status: rows.length ? 'populated' : 'empty', policy_url: POLICY_URL, rows, counts };
   } catch (e) {
     return { status: 'unavailable', policy_url: POLICY_URL, rows: null, counts: null, reason: 'registry read failed' };
   }
+}
+
+/** inclusionCounts() as it was: `decisions` in force then, and the subjects catalogued then. */
+async function countsAt(db, decisions, asOf, knownAt) {
+  const { results } = await db.prepare(`SELECT id, asset_kind FROM registry_assets WHERE ${R.AS_OF_SQL}`).bind(...R.asOfBinds(asOf, knownAt)).all();
+  const counts = { included: 0, unranked: 0, excluded: 0, pending: 0 };
+  for (const d of decisions.values()) counts[d.decision]++;
+  const undecided = results.filter((a) => !decisions.has(`${a.asset_kind === 'fungible' ? 'asset' : 'nft_collection'}|${a.id}`)).length;
+  counts.pending += undecided;
+  counts.catalogued = counts.included + counts.unranked + counts.excluded + counts.pending;
+  counts.undecided = undecided;
+  return counts;
 }
 
 /** Decision counts over the catalogue (registry_assets) plus decided subjects. */

@@ -26,7 +26,7 @@
  * defaults are PENDING, exactly as model-monitoring does. Nothing here
  * claims what a "safe" PSI or KS is.
  */
-import { canonicalJson, digest, plainSnapshot, trySnapshot, isIsoTime } from "./methodology.js";
+import { MethodologyError, canonicalJson, digest, plainSnapshot, trySnapshot, isIsoTime } from "./methodology.js";
 
 export const DRIFT_SCHEMA = "intel.drift-scan/2";
 export const ROUND_DP = 9;
@@ -74,6 +74,14 @@ function binOf(x, edges) {
   return lo;
 }
 
+/* PSI from the bin counts: also how a stored record is checked. */
+function psiTerms(rc, cc, nr, nc, epsilon) {
+  return rc.map((r, i) => {
+    const rs = Math.max(r / nr, epsilon), cs = Math.max(cc[i] / nc, epsilon);
+    return (cs - rs) * Math.log(cs / rs);
+  });
+}
+
 /** PSI with its bins. { value, bins: [{ upper, ref_count, cur_count, term }], edges, epsilon } */
 export function psi(reference, current, { bins = DEFAULT_BINS, edges = null, epsilon = DEFAULT_EPSILON } = {}) {
   const r = samples(reference, "reference"), c = samples(current, "current");
@@ -89,15 +97,9 @@ export function psi(reference, current, { bins = DEFAULT_BINS, edges = null, eps
   const rc = new Array(k).fill(0), cc = new Array(k).fill(0);
   for (const x of r) rc[binOf(x, cuts)]++;
   for (const x of c) cc[binOf(x, cuts)]++;
-  let total = 0;
-  const out = [];
-  for (let i = 0; i < k; i++) {
-    const rs = Math.max(rc[i] / r.length, epsilon), cs = Math.max(cc[i] / c.length, epsilon);
-    const term = (cs - rs) * Math.log(cs / rs);
-    total += term;
-    out.push({ upper: i < cuts.length ? cuts[i] : null, ref_count: rc[i], cur_count: cc[i], term: round(term) });
-  }
-  return { value: round(total), bins: out, edges: cuts, epsilon };
+  const terms = psiTerms(rc, cc, r.length, c.length, epsilon);
+  const out = terms.map((term, i) => ({ upper: i < cuts.length ? cuts[i] : null, ref_count: rc[i], cur_count: cc[i], term: round(term) }));
+  return { value: round(terms.reduce((x, y) => x + y, 0)), bins: out, edges: cuts, epsilon };
 }
 
 /** Exact two-sample KS. { value, numerator, denominator } (value null when a side is empty). */
@@ -128,7 +130,8 @@ export function limitProblems(l) {
   return p;
 }
 
-function status(value, limit, n_ref, n_cur, min_samples) {
+/** The status the documented rule gives a statistic. The gate recomputes it, so a stored status is not trusted. */
+export function indicatorStatus(value, limit, n_ref, n_cur, min_samples) {
   if (value === null || n_ref < min_samples || n_cur < min_samples) return "insufficient_history";
   if (isPending(limit)) return "limit_not_set";
   return value > limit.max ? "breached" : "within_limits";
@@ -183,8 +186,8 @@ export function driftScan(input) {
       const k = ks(r, c);
       return {
         indicator: name, n_reference: r.length, n_current: c.length,
-        psi: { value: p.value, edges: p.edges, bins: p.bins, status: status(p.value, lim.psi, r.length, c.length, min_samples), limit: lim.psi ?? null },
-        ks: { ...k, status: status(k.value, lim.ks, r.length, c.length, min_samples), limit: lim.ks ?? null },
+        psi: { value: p.value, edges: p.edges, bins: p.bins, status: indicatorStatus(p.value, lim.psi, r.length, c.length, min_samples), limit: lim.psi ?? null },
+        ks: { ...k, status: indicatorStatus(k.value, lim.ks, r.length, c.length, min_samples), limit: lim.ks ?? null },
       };
     });
     const breached = indicators.flatMap((i) => ["psi", "ks"].filter((st) => i[st].status === "breached").map((st) => `${i.indicator}:${st}`));
@@ -195,6 +198,7 @@ export function driftScan(input) {
     });
   } catch (e) {
     if (e instanceof DriftError) return seal({ ...base, valid: false, problem: e.code, indicators: [] });
+    if (e instanceof MethodologyError) return seal({ ...base, valid: false, problem: `result_${e.code}`, indicators: [] });
     throw e;
   }
 }
@@ -202,6 +206,47 @@ export function driftScan(input) {
 function seal(r) {
   const body = plainSnapshot(r, { maxNodes: MAX_SAMPLES * 4 + 1000 });
   return Object.freeze({ ...body, drift_hash: digest(body) });
+}
+
+/* Is each value what its stored counts give? */
+function valueProblems(i, epsilon) {
+  const p = [], count = (x) => Number.isSafeInteger(x) && x >= 0, { psi: s, ks: k, n_reference: nr, n_current: nc } = i;
+  if (!count(nr) || !count(nc)) return ["malformed"];
+  if (!nr || !nc) return [...(s.value === null ? [] : [`value:${i.indicator}:psi`]), ...(k.value === null ? [] : [`value:${i.indicator}:ks`])];
+  const bins = s.bins, sum = (f) => bins.reduce((n, b) => n + b[f], 0);
+  if (!Array.isArray(bins) || !bins.length || !Array.isArray(s.edges) || bins.some((b) => !b || !count(b.ref_count) || !count(b.cur_count))) return ["malformed"];
+  if (sum("ref_count") !== nr || sum("cur_count") !== nc || bins.length !== s.edges.length + 1 || bins.some((b, j) => b.upper !== (s.edges[j] ?? null))) p.push(`value:${i.indicator}:psi`);
+  else if (s.value === null || Math.abs(s.value - psiTerms(bins.map((b) => b.ref_count), bins.map((b) => b.cur_count), nr, nc, epsilon).reduce((x, y) => x + y, 0)) > TOLERANCE) p.push(`value:${i.indicator}:psi`);
+  // The two distributions are at least this far apart at a bin edge, so KS cannot be smaller.
+  let r = 0, c = 0, least = 0;
+  for (const b of bins) { r += b.ref_count; c += b.cur_count; least = Math.max(least, Math.abs(r * nc - c * nr)); }
+  if (!count(k.numerator) || k.denominator !== nr * nc || k.numerator > k.denominator || k.numerator < least || k.value !== round(k.numerator / k.denominator)) p.push(`value:${i.indicator}:ks`);
+  return p;
+}
+
+/**
+ * Problems with a stored scan that its hash cannot show: a hash proves the
+ * record is unchanged since hashing, not that driftScan wrote it. Checks the
+ * shape, that every value follows from the counts stored beside it, and that
+ * every status follows from its value, limit and sample sizes. Counts that were
+ * changed together and still agree need the samples to be found out.
+ */
+export function driftRecordProblems(d) {
+  const num = (x) => typeof x === "number" && Number.isFinite(x);
+  const obj = (o) => !!o && typeof o === "object" && !Array.isArray(o);
+  if (!Array.isArray(d?.indicators) || !obj(d.method) || !num(d.method.min_samples) || !num(d.method.epsilon)) return ["malformed"];
+  const p = [], names = new Set();
+  for (const i of d.indicators) {
+    if (!obj(i) || typeof i.indicator !== "string" || names.has(i.indicator) || !num(i.n_reference) || !num(i.n_current)) { p.push("malformed"); continue; }
+    names.add(i.indicator);
+    if (obj(i.psi) && obj(i.ks)) p.push(...valueProblems(i, d.method.epsilon));
+    for (const st of ["psi", "ks"]) {
+      const s = i[st];
+      if (!obj(s) || !(s.value === null || num(s.value)) || limitProblems(s.limit).length) { p.push("malformed"); continue; }
+      if (s.status !== indicatorStatus(s.value, s.limit, i.n_reference, i.n_current, d.method.min_samples)) p.push(`status:${i.indicator}:${st}`);
+    }
+  }
+  return [...new Set(p)];
 }
 
 /** Recompute drift_hash. */

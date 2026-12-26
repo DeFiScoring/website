@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"d53275eddf85f09e875d0fb1166c99d7\""
+    "etag": "\"4c34d144cf23ca2f244def69c1f84556\""
   },
   "body": {
     "data": [
@@ -162,7 +162,8 @@
         "included": 6,
         "unranked": 0,
         "excluded": 1,
-        "pending": 4
+        "pending": 4,
+        "inclusion_policy_url": "/methodology/inclusion-policy/"
       }
     },
     "status": "populated",
@@ -227,6 +228,7 @@
         "catalogued": "number",
         "excluded": "number",
         "included": "number",
+        "inclusion_policy_url": "string",
         "matched": "number",
         "pending": "number",
         "scope": "string",

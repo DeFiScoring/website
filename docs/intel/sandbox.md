@@ -27,10 +27,10 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 | | `/out`: an optional host folder, the only writable host path. It is mounted with `noexec`. | policy |
 | | `/dev` holds only `null`, `zero`, `random` and `urandom`. `/proc` is the sandbox's own. | fixed |
 | Network | None. A new network namespace with no interface up. For OCI, `--network none`. The policy's only accepted value is `"none"`. | fixed |
-| Process | User 65534 (`nobody`), no supplementary groups, no capabilities (bounding, inheritable and ambient sets cleared), `no_new_privs`. | fixed |
+| Process | User 65534 (`nobody`), no supplementary groups (started by an ordinary user, the command keeps that user's own groups: a user namespace cannot drop them), no capabilities (bounding, inheritable and ambient sets cleared), `no_new_privs`. | fixed |
 | | Its own PID, IPC, UTS and mount namespaces. | fixed |
 | | Limits on processes, open files, file size, address space and CPU seconds. No core dumps. | policy, within bounds |
-| Time | A wall-clock deadline: the whole namespace is killed, including detached children. A CPU-seconds limit. `TZ=UTC`. | deadline is policy |
+| Time | A wall-clock deadline: the whole namespace is killed, including detached children. If the caller is killed first, the run ends one second after its deadline; its empty mount folder in the temporary directory stays. A CPU-seconds limit. `TZ=UTC`. | deadline is policy |
 | Environment | Built from nothing: `PATH` (from the policy), `TZ=UTC`, `HOME=/tmp`, `LANG`, plus the policy's own variables. The host environment is never passed, not even to the launcher, which gets only a fixed `PATH`. | fixed |
 
 **Policy checks** (`validatePolicy`). The check is strict: an unknown or missing field is an error.
@@ -62,7 +62,11 @@ A sandbox runs **one untrusted local command** with default-deny restrictions. E
 
 **Setup is separate from the command.**
 - A setup script, constant text, builds the new root. Every path and size reaches it as a separate argument, so a workspace path holding quotes, `$(...)` or `;` stays one argument and is never run as code.
-- **Masks refuse symlinks.** If a masked entry, or any folder along its path inside the workspace, is a symlink, the run is refused (`mask-symlink:<entry>`). A link could otherwise point past the mask to the file it hides, for example `.env -> config/local.env`.
+- **Masks refuse symlinks.** If a masked entry, or any folder along its path inside the workspace, is a symlink, the run is refused (`mask-symlink:<entry>`). A link could otherwise point past the mask to the file it hides, for example `.env -> config/local.env`. Below the first level, a link to an example file of the workspace (`.env -> .env.example`) is left as it is.
+- **Descriptors of the caller are not passed on.** A lock or log that the caller's own parent left open (`exec 200>lock`) would give the command a path around every mount. Each one is replaced by an empty read-only descriptor. If they cannot be listed, or one is above 1023, or within 32 of `max_open_files`, the run is refused (`inherited-descriptors`).
+- **A launch that cannot work is not a run.** Before `ready`, the script tries the same limits, root, identity and folder with a harmless command. If that fails, the result is `setup-failed: launch`, never the exit status of a command that did not start.
+- **A command that cannot start is not a run.** Still before `ready`, and as the command's user, the script checks that `argv[0]` is a readable, executable ELF file, or a script whose interpreter is one. Otherwise the code is `command-not-started`, with the reason (`command:missing`, `command:not-executable`, `command:not-a-program` and so on). A first word holding `=` is refused earlier (`command-invalid`), because the launcher would read it as a variable and run the next word.
+- **Credential files are hidden in every folder.** `run()` looks in the whole workspace for the masked names and for every file name that the repository index excludes as a secret (`secret-file` in `tools/intel/contracts/repo-index-policy.v1.json`: keys, credentials, variable files), and masks each one. This is a rule about names: a secret in an ordinary file such as `notes.txt` is not found. Names ending in `.example`, `.sample`, `.template` or `.dist` stay readable. More than 512 of them refuse the run.
 - **The setup result can't be forged.** The setup script reports only on file descriptor 3. It writes `ready` there and closes it just before starting the command, so the command never holds it. `run()` treats only `ready` on that channel as "the command started". A failure marker there, or no `ready` at all (for example `unshare` refused by AppArmor or sysctl), is `setup-failed`, and nothing ran. Whatever the command prints to stderr, including the marker, cannot turn its own exit into a setup failure.
 
 ## Using it
@@ -96,7 +100,7 @@ const r = await run(policy, ["/opt/node22/bin/node", "test/intel-runtime.mjs"]);
   - `backend-unavailable`;
   - `backend-untested`;
   - `image-not-pinned`.
-- **Exit codes:** a command killed by signal N exits `128+N`. A missing command exits 127.
+- **Exit codes:** a command killed by signal N exits `128+N`. A missing command has no exit code of its own: it is `command-not-started`. An ELF file with a valid header that is damaged further in still ends with a shell error, often 127, so never treat 126 or 127 as an expected result.
 - **Output** is cut at `output_limit_bytes` and flagged as truncated.
 
 On an engineer's machine:
@@ -166,6 +170,9 @@ If the backend is unusable, the live section says so and is not run. The canarie
 - **The process limit counts per real user.** `RLIMIT_NPROC` counts every process of user 65534 on the host (root mode), or of the calling user (user-namespace mode). It is a ceiling, not an exact per-sandbox count. Memory is limited by address space, not resident memory, so pick generous values for runtimes that reserve large virtual ranges; Node needs about 1 GiB or more.
 - **cgroups are not used.** A CPU quota (as opposed to CPU seconds) and an I/O limit would need cgroup v2 delegation. That is later work, and the hardware module already reads cgroup limits.
 - **The socket and keyring checks run once, before launch.** A host process that creates a socket in a mounted folder during the run is not caught, and neither is a key added to the caller's keyring. Do not run a sandbox over a folder a live server writes to. A seccomp filter on `connect` and the key calls would close both.
+- **`AF_VSOCK` is not isolated.** Virtual-machine sockets do not belong to a network namespace. On a host that is a virtual machine, a command can open one to the machine below it, if a service listens there. A seccomp filter on `socket`, or a host without the `vsock` module, would close this.
+- **Memory files are not counted.** `memfd_create` memory is not part of the address space until it is mapped, so a command can use more memory than `address_space_bytes` allows. Only a cgroup limit would stop that.
+- **The keyring check sees only visible keys.** `/proc/keys` does not list a key the caller may not view, so such a key is not noticed.
 - **The output folder has no total size limit.** Each file is capped by `max_file_bytes`, but not their number or sum. Use a folder on a volume with a quota when the command is not trusted with the disk. Treat what it leaves as untrusted: it can contain links and special files.
 - **Seccomp is not applied.** The kernel attack surface is reduced by namespaces, `nobody` and no capabilities, not by syscall filtering. A seccomp profile is a candidate follow-up.
 - **Runtime coupling is not wired yet.** INT-049 runtime providers can launch a local runtime through `run()`, but the coupling is not done in this change.

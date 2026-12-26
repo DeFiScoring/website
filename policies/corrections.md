@@ -46,4 +46,8 @@ For each subject, a marker (`none`, `correction-open` or `disputed`) and the log
 
 The reporter's contact details, note and typed claim are never published.
 
+## Changelog
+
+- **1.0.0 (beta)**: first published version.
+
 </div>
