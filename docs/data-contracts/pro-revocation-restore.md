@@ -5,7 +5,7 @@ Status: **not enabled in production**. The Pro tables are in
 
 Code: `worker/lib/pro/distribution.js`, `worker/lib/pro/books.js` and
 `worker/lib/pro/issuance.js`.
-Tests: `test/pro-revocation-restore.mjs` (45 checks) plus the existing
+Tests: `test/pro-revocation-restore.mjs` (63 checks) plus the existing
 `pro-review`, `pro-acceptance`, `pro-product` and `pro-reports` suites.
 
 Scope: issued report copies, recipient links (grants), mandates and consent
@@ -42,7 +42,7 @@ book (`artifact_not_in_book`) or when consent is absent
 | Action | Immediate effect | Logged to `pro_revocation_log` |
 |---|---|---|
 | `revokeGrant` | that link closes | `grant` |
-| `correct(kind: "withdrawal")` | the copy and every link to it close | `artifact` |
+| `correct(kind: "withdrawal")` | the copy and every link to it close | `artifact` (with detail) |
 | `correct(kind: "correction")` | the copy stays readable, labelled superseded, and links to its replacement | `correction` (with detail) |
 | `revokeMandate` | the member loses book access | `mandate` |
 | `revokeConsent(client_share, book)` | the consent closes, and **every live link on the book is revoked** | `consent` per receipt, plus `grant` per link |
@@ -52,8 +52,10 @@ Revoking the links on a `client_share` withdrawal is deliberate. Without
 it, a later consent would silently re-open every old link. After
 re-consent, only links created after it work.
 
-The log holds opaque ids and times only: no token, recipient, client
-alias, wallet or e-mail.
+The log holds opaque ids and times, and the detail of a correction or
+withdrawal: `{ correction_id, replacement_id, reason }`. It holds no token,
+recipient, client alias, wallet or e-mail. The reason is the owner's own
+text, so it must not name a person.
 
 ## 3. Replay
 
@@ -84,10 +86,12 @@ recipient traffic resumes.
    - the log matches the attested head;
    - its sequence is strictly increasing;
    - no entry was refused (unknown kind, missing reference, invalid time,
-     unreadable correction detail).
+     unreadable correction or withdrawal detail). A withdrawal with an
+     unreadable detail still closes the copy.
 4. `restoreReport(...)` produces the offline record: affected objects per
    class, reads checked and denied, unauthorized open reads, copies served
-   before revocation, and elapsed time.
+   before revocation, corrected and withdrawn copies with their recipients
+   and pending notices, and elapsed time.
 5. **The restore fence may be lifted only when `resume_allowed` is true**:
    the log is verified and there are zero unauthorized open reads.
 
@@ -102,6 +106,21 @@ recipient traffic resumes.
 | an entry refused | false | `entries_rejected` |
 | not an array | false | `log_unreadable` |
 
+**Records and notices (#781).** A correction or withdrawal made after the
+backup comes back with its id, reason, time and pending notices:
+
+- After the whole log is applied, each link that the copy had at that time and that is not revoked gets a `pending` row under its original id, `nt_<correction id>_<grant id>`. A link that the log closes gets none.
+- A notice already in the database keeps its state, `shown` included. Replaying the log again adds nothing.
+- Links made after the backup are not in the restored database. They do not open and get no notice, so the counts are lower bounds.
+- If the replacement was issued after the backup, the copy is marked superseded with the reason and notices, and no replacement is named.
+- Withdrawal entries written before they carried a detail still close the copy. Their reason and notices cannot be rebuilt. They do not block `resume_allowed`; the report counts them as `without_record`.
+
+`restoreReport` returns `corrected` and `withdrawn`, each with `copies`,
+`recipients` (who had a link when the copy was marked), `pending_notices`
+(on links that are not revoked), `downloaded_links` and `without_record`,
+and `notices_restored`. Nothing in the report says that a downloaded copy
+was deleted: such copies stay with their recipients.
+
 The attestation is what catches a lost entry. If the consent withdrawal is
 missing from the log, no affected read looks open, because the link is not
 even known to be affected. Only the head comparison refuses to resume
@@ -115,7 +134,7 @@ even known to be affected. Only the head comparison refuses to resume
 | Recipient grant | until expiry or revocation | never re-opened; a new link is a new grant | grant id (token digest), expiry, revoked_at |
 | Access receipts | append-only | — | grant id, time, outcome (`served`, `denied`, `not_modified`) |
 | Consent receipt | append-only; `revoked_at` set on withdrawal | a later consent is a new receipt | receipt id, scope, wording digest, times |
-| Revocation log | append-only, never pruned while any backup older than the entry can still be restored | — | kind, opaque id, time, correction detail |
+| Revocation log | append-only, never pruned while any backup older than the entry can still be restored | — | kind, opaque id, time, correction or withdrawal detail |
 | Downloaded copies | **outside service control** | cannot be recalled; correction notices mark them superseded | counted in `restoreReport.unresolved_copies` (a lower bound, because receipts written after the backup point are not in the restored D1) |
 
 Still owner decisions (#751 criterion 4): protected holds, enforcement

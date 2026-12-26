@@ -18,6 +18,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const worker = (await load("worker/index.js")).default;
   const { createSession, signSessionToken } = await load("worker/lib/auth.js");
   const { approvalRecheck, createIssueJob, ed25519Signer, processIssueJob } = await load("worker/lib/pro/issuance.js");
+  const { correct } = await load("worker/lib/pro/distribution.js");
   const { runSchedules } = await load("worker/handlers/reports-v2.js");
   const { buildRevision } = await load("assets/js/pro/revision.js");
   const { createLibrary, memoryStorage } = await load("assets/js/pro/library.js");
@@ -283,6 +284,28 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await seen(wrong.page, "This link does not open a report");
   ok("another link opened in the same tab replaces the first; a wrong one shows nothing", !(await wrong.page.content()).includes(C1.sha256));
   await wrong.ctx.close();
+  // Keyboard focus, with the connection lost and back.
+  for (const width of [320, 390, 1440]) {
+    let down = true;
+    const f = await person(null, url1.slice(base.length), { width, down: () => down }), q = f.page, focus = () => q.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+    await seen(q, "could not be reached");
+    await q.locator("#sr-retry").focus(); await q.keyboard.press("Enter");
+    await q.waitForFunction(() => document.activeElement.id === "sr-status");
+    down = false;
+    await q.locator("#sr-retry").focus(); await q.keyboard.press("Enter");
+    await seen(q, "This is the current version");
+    const opened = await focus(), spoken = await q.waitForFunction(() => document.querySelector("#pro-live").textContent).then((x) => x.jsonValue());
+    ok(`${width} px: after Try again the report opens, is announced and has focus`, opened === "sr-status" && /current version/.test(spoken), { opened, spoken });
+    await q.keyboard.press("Tab");
+    const reached = await focus();
+    await saveFile(q, () => q.keyboard.press("Enter"));
+    await seen(q, "Downloaded.");
+    ok(`${width} px: Download is the next stop by keyboard and keeps focus after the download`, reached === "sr-get" && await focus() === "sr-get", { reached, after: await focus() });
+    down = true;
+    await q.keyboard.press("Enter"); await seen(q, "Nothing was downloaded");
+    ok(`${width} px: a failed download keeps focus on Download, ready for another try`, await focus() === "sr-get" && await q.locator("#sr-get[aria-disabled]").count() === 0, await focus());
+    await f.ctx.close();
+  }
   // The stored object was changed behind the server.
   const key = C1.object_key, real = objects.get(key);
   objects.set(key, new TextEncoder().encode("tampered"));
@@ -301,6 +324,23 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await cp.reload();
   await seen(cp, "This version was replaced");
   ok("the recipient sees the original date, the reason and that a newer copy exists", /Price source corrected/.test(await inner(cp, "#sr-history")) && /Issued/.test(await inner(cp, "#sr-history")) && /newer copy/i.test(await inner(cp, "#sr-status")));
+  const nextCopy = () => inner(cp, "#sr-next");
+  ok("…and which copy replaces it: its fingerprint, date and state, and nothing that opens it", (await nextCopy()).includes(C2.sha256) && (await nextCopy()).includes(C2.issued_at.slice(0, 16).replace("T", " ")) && /Current/.test(await nextCopy()) && await cp.locator("#sr-next a, #sr-next button").count() === 0, await nextCopy());
+  ok("390 px: the corrected copy fits the width", (await H.horizontalOverflow(cp)) <= 0);
+  await shot(cp, "recipient-corrected-390");
+  for (const width of [320, 1440]) {
+    await cp.setViewportSize({ width, height: 900 });
+    ok(`${width} px: the corrected copy fits the width`, (await H.horizontalOverflow(cp)) <= 0);
+    if (width === 1440) await shot(cp, "recipient-corrected-1440");
+  }
+  // The replacement is itself replaced, then withdrawn.
+  const C3 = await issue(3), after = async (o) => { const x = await correct(db, { artifact_id: C2.artifact_id, now: iso(Date.now()), ...o }); if (!x.ok) throw new Error(x.reason); await cp.reload(); await seen(cp, "This version was replaced"); return inner(cp, "#sr-root"); };
+  const again = await after({ correction_id: "co_next", replacement_id: C3.artifact_id, kind: "correction", reason: "Second change" });
+  ok("a replacement that was replaced too is not called the newer copy, and the one after it is not shown", /has been replaced too/.test(again) && !/newer copy/i.test(again) && !again.includes("Second change") && !(await cp.content()).includes(C3.sha256), again);
+  const ended = await after({ correction_id: "co_end", kind: "withdrawal", reason: "Issued in error" });
+  await cp.setInputFiles("#sr-file", { name: "y.json", mimeType: "application/json", buffer: got.bytes });
+  await seen(cp, "match", "#sr-result");
+  ok("a replacement that was withdrawn: the page says so and nowhere that a newer copy exists", /was withdrawn. Do not rely on either/.test(ended) && /Withdrawn/.test(await nextCopy()) && !/newer copy|Issued in error/i.test(await inner(cp, "#sr-root")), await inner(cp, "#sr-root"));
   await openPanel(C1);
   await press(op, "Stop this link", panel(C1));
   await op.waitForFunction((s) => /Stopped/.test(document.querySelector(s)?.innerText || ""), panel(C1));

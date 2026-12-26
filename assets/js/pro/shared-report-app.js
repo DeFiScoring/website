@@ -39,14 +39,26 @@ async function load() {
   render();
 }
 
+// What a reader of a replaced copy is told, by the state of the copy that replaced it.
+const NEXT = {
+  issued: "A newer copy exists. Ask the sender for a link to it.",
+  superseded: "The copy that replaced it has been replaced too. Ask the sender for the current one.",
+  withdrawn: "The copy that replaced it was withdrawn. Do not rely on either; ask the sender.",
+};
+const STATE = { ...COPY_LABELS, superseded: "Replaced" };
+
 function render() {
-  const current = copy.status === "issued";
+  const current = copy.status === "issued", next = copy.replacement;
+  // The button that was pressed is gone after a retry: focus goes to the result.
+  const retried = document.activeElement?.id === "sr-retry";
   draw($("#sr-status"), `<h2 class="pr-h">${current ? "This is the current version" : "This version was replaced"}</h2>
-    <p class="${current ? "pr-ok" : "pr-warn"}">${current ? "No correction has been recorded for this report." : "A newer copy exists. Ask the sender for a link to it."}</p>
-    <dl class="pr-kv"><dt>Status</dt><dd>${esc(COPY_LABELS[copy.status] || copy.status)}</dd><dt>Issued</dt><dd>${when(copy.issued_at)}</dd>
+    <p class="${current ? "pr-ok" : "pr-warn"}">${current ? "No correction has been recorded for this report." : esc(NEXT[next?.status] || "Details of the copy that replaced it are not available. Ask the sender.")}</p>
+    <dl class="pr-kv"><dt>Status</dt><dd>${esc(STATE[copy.status] || copy.status)}</dd><dt>Issued</dt><dd>${when(copy.issued_at)}</dd>
       <dt>File</dt><dd>${esc(copy.format.toUpperCase())}</dd><dt>Your access ends</dt><dd>${when(copy.expires_at)}</dd></dl>
+    ${next ? `<h3 class="pr-h3">The copy that replaced it</h3><dl class="pr-kv" id="sr-next"><dt>Status</dt><dd>${esc(STATE[next.status] || next.status)}</dd><dt>Issued</dt><dd>${when(next.issued_at)}</dd>
+      <dt>File</dt><dd>${esc(next.format.toUpperCase())}</dd><dt>File digest (SHA-256)</dt><dd><code>${esc(next.sha256)}</code></dd></dl>` : ""}
     ${copy.stored ? `<button type="button" class="pr-btn pr-btn--primary" id="sr-get">Download ${esc(copy.format.toUpperCase())}</button>` : `<p class="pr-muted">No copy is stored here. The sender can give you the file; you can check it below.</p>`}
-    <div id="sr-get-msg"></div>`);
+    <div id="sr-get-msg"></div>`, retried ? "#sr-status" : null);
   $("#sr-get")?.addEventListener("click", save);
   draw($("#sr-check"), `<h2 class="pr-h" id="sr-check-h">Check a file you have</h2>
     <p class="pr-muted">Compares the file on your device with the one that was issued. It is not uploaded.</p>
@@ -56,7 +68,7 @@ function render() {
       <button type="button" class="pr-btn" id="sr-copy">Copy file digest</button></details>`);
   $("#sr-file").addEventListener("change", check);
   $("#sr-copy").addEventListener("click", () => copyText(copy.sha256, "File digest copied."));
-  const events = [...copy.corrections.map((c) => ({ at: c.at, text: c.kind === "withdrawal" ? "Withdrawn" : "Replaced by a newer copy", reason: c.reason })),
+  const events = [...copy.corrections.map((c) => ({ at: c.at, text: c.kind === "withdrawal" ? "Withdrawn" : "Replaced", reason: c.reason })),
     ...copy.supersedes.map((c) => ({ at: c.at, text: "Replaced an earlier copy", digest: c.revision_digest, reason: c.reason, issued: c.issued_at })), { at: copy.issued_at, text: "Issued" }].sort((a, b) => (a.at < b.at ? 1 : -1));
   draw($("#sr-history"), `<h2 class="pr-h" id="sr-history-h">History</h2><ul class="pr-list">${events.map((e) => `<li><strong>${esc(e.text)}</strong> · ${when(e.at)}
     ${e.digest ? `<br><span class="pr-muted">Earlier copy ${shortDigest(e.digest)}, issued ${when(e.issued)}</span>` : ""}${e.reason ? `<br>Reason: ${esc(e.reason)}` : ""}</li>`).join("")}</ul>
@@ -66,7 +78,9 @@ function render() {
 
 async function save(e) {
   const btn = e.currentTarget, msg = $("#sr-get-msg");
-  btn.disabled = true; msg.innerHTML = "";
+  // Not "disabled": that would drop keyboard focus to the top of the page.
+  if (btn.getAttribute("aria-disabled")) return;
+  btn.setAttribute("aria-disabled", "true"); msg.innerHTML = "";
   try {
     const res = await get(`files/${copy.format}`);
     if (res.status === 404) return closed("The link may have expired, or access was removed. Ask the sender for a new one.");
@@ -79,7 +93,7 @@ async function save(e) {
     a.href = URL.createObjectURL(new Blob([bytes])); a.download = `defiscoring-issued-${copy.sha256.slice(0, 12)}.${copy.format}`;
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
     msg.innerHTML = `<p class="${result.ok ? "pr-ok" : "pr-warn"}" role="status">Downloaded. ${esc(result.text)}</p>`;
-  } catch { msg.innerHTML = warn("The server could not be reached. Nothing was downloaded."); } finally { btn.disabled = false; }
+  } catch { msg.innerHTML = warn("The server could not be reached. Nothing was downloaded."); } finally { btn.removeAttribute("aria-disabled"); }
 }
 
 async function check(e) {
