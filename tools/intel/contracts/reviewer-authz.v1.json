@@ -53,7 +53,8 @@
    "no self-grant; the grantor holds no reviewer role (the owner's designate)",
    "a reviewer never also holds release-signer, collector-operator or processor-operator",
    "every grant expires within max_grant_days; revoked_at ends it early",
-   "ids compare case-insensitively"
+   "ids compare case-insensitively",
+   "one party has one grant; another prefix or version of the same name is the same party (identity.mjs)"
   ],
   "location": "Owner-held configuration outside the repository; tests use synthetic registries only."
  },

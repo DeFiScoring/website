@@ -62,26 +62,29 @@ export function flagsOf(env) {
  *   sync            an active `sync` consent receipt, matched the same way
  *   client_mandate  with a book: a current role on it. Without: env.PRO_CLIENT_BOOK_ACCOUNTS (JSON array; unset = nobody)
  *   recipient_share an active `client_share` consent receipt for exactly this book
- * A read failure grants nothing. Each receipt is read only while its flag is
+ * A read failure grants nothing and names the grant in `unreadable`: the answer is unknown,
+ * so a caller says so and does not record a refusal. Each receipt is read only while its flag is
  * on: with `report_issuance` or `report_sync` off the action is refused as
  * feature_disabled before any grant is looked at, so the lookup could not
  * change a decision (and its table may not be migrated yet).
  */
 export async function grantsFor(env, user, book_id = null, now = new Date().toISOString()) {
   let issuance = false;
+  const unreadable = [];
   try { issuance = JSON.parse(env.PRO_ISSUANCE_ACCOUNTS || "[]").includes(user.id); } catch { issuance = false; }
   const flags = flagsOf(env);
-  const consented = async (scope) => {
-    try { return await activeConsent(env.HEALTH_DB, { user_id: user.id, scope, book_id }); } catch { return false; }
+  const consented = async (scope, grant) => {
+    try { return await activeConsent(env.HEALTH_DB, { user_id: user.id, scope, book_id }); } catch { unreadable.push(grant); return false; }
   };
-  const grants = { issuance, archive_consent: flags.report_issuance ? await consented("archive") : false };
-  if (flags.report_sync) grants.sync = await consented("sync");
+  const grants = { issuance, archive_consent: flags.report_issuance ? await consented("archive", "archive_consent") : false };
+  if (flags.report_sync) grants.sync = await consented("sync", "sync");
   // Client work: on one book, a current role; to open a new book, the owner's account list.
   if (flags.client_books) {
-    if (book_id) grants.client_mandate = (await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id, action: "read", now }).catch(() => ({}))).ok === true;
+    if (book_id) grants.client_mandate = (await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id, action: "read", now }).catch(() => { unreadable.push("client_mandate"); return {}; })).ok === true;
     else try { grants.client_mandate = JSON.parse(env.PRO_CLIENT_BOOK_ACCOUNTS || "[]").includes(user.id); } catch { grants.client_mandate = false; }
   }
-  if (flags.report_sharing && book_id) grants.recipient_share = await consented("client_share");
+  if (flags.report_sharing && book_id) grants.recipient_share = await consented("client_share", "recipient_share");
+  if (unreadable.length) grants.unreadable = unreadable;
   return grants;
 }
 
@@ -204,6 +207,7 @@ export async function handleReportsV2(request, env, deps) {
     if (lapsed) return json({ error: lapsed }, 409);
     // Grants come from server-side records; `archive: true` in the body is a request, not consent.
     const g = await grantsFor(env, s.user, body.book_id);
+    if (g.unreadable || account.unreadable) return json({ error: "reports_unavailable" }, 503);
     const ctx = { account, flags, grants: g, quota: deps.quota || {} };
     for (const action of body.archive ? ["sign", "archive"] : ["sign"]) {
       const c = can(ctx, action);
@@ -249,12 +253,14 @@ export const runSchedules = (env, now = new Date().toISOString()) => runReportSc
  * What a queued job must still pass: the review, its reviewer and the consent
  * (approvalRecheck), then the requester's role on the book, plan and issuance
  * grant. The allowance was checked when the request was accepted.
+ * A plan, consent, role or review that cannot be read is unknown, not refused:
+ * the job then waits, keeps its attempts and leaves no file (UNKNOWN_REASONS).
  */
 const ACCEPTED = { "issued.reports": { remaining: 1 }, "archive.bytes": { remaining: 1 } };
 export function issueRecheck(env, now) {
   const clock = typeof now === "function" ? now : () => now;
   const approved = approvalRecheck(env.HEALTH_DB, clock);
-  return async (job) => {
+  const recheck = async (job) => {
     const now = clock();
     const r = await approved(job);
     if (!r.ok) return r;
@@ -262,12 +268,15 @@ export function issueRecheck(env, now) {
     const a = await authorizeBook(env.HEALTH_DB, { user_id: user.id, book_id: job.book_id, action: "issue", now });
     if (!a.ok) return { ok: false, reason: a.reason };
     const ctx = { account: await accountFor(env, user, Date.parse(now)), flags: flagsOf(env), grants: await grantsFor(env, user, job.book_id, now), quota: ACCEPTED };
+    if (ctx.account.unreadable) return { ok: false, reason: "plan_unknown" };
+    if (ctx.grants.unreadable) return { ok: false, reason: "permission_unknown" };
     for (const action of job.archive ? ["sign", "archive"] : ["sign"]) {
       const c = can(ctx, action);
       if (!c.ok) return { ok: false, reason: c.reason };
     }
     return { ok: true };
   };
+  return async (job) => { try { return await recheck(job); } catch { return { ok: false, reason: "permission_unknown" }; } };
 }
 
 /**

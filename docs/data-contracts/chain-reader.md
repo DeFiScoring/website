@@ -1,0 +1,176 @@
+# Runtime chain reader (#212)
+
+Code: `worker/lib/chain/reader.js` · Test: `test/chain-reader.mjs` ·
+Record: [rating-source-modes](../decisions/rating-source-modes.md) (#115)
+
+The reader is the one place that puts the provider registry (#204), the active
+routing revision (#258), egress (#210) and the endpoint adapters (#212)
+together, so that a rating can read a chain through the router. **It is off by
+default**, and no variable for it is set in `wrangler.jsonc`.
+
+## Switches
+
+Three plain Worker variables, read from `env`:
+
+| Variable | Values | Absent |
+|---|---|---|
+| `CHAIN_READER_MODE` | `off`, `shadow`, `on`. Any other value is `off` | `off` |
+| `CHAIN_READER_FAMILIES` | comma list of families of the record | no family |
+| `CHAIN_READER_CHAINS` | comma list of `worker/lib/chains.js` ids | no chain |
+
+The record caps them. A family and chain whose cell permits no source stays
+off. `on` also needs the record's `status` to be `approved`, the row's
+`approved` to be true, and a source that may be published. Until then `on` runs
+as `shadow`, with the reason `record_not_approved` or `shadow_only`.
+
+`chainReader()` answers `{ mode: "off", reason }` in all other cases:
+`flag_off`, `unknown_mode`, `family_not_listed`, `no_chain_listed`,
+`not_permitted`, `environment_unset` and `no_database` without a database read;
+`migration_not_applied` (the registry or routing tables are missing),
+`registry_unavailable` and `registry_timeout` after one.
+
+## Modes
+
+- **shadow.** The caller gets the legacy value. The routed reads start only in
+  `settle()`, once the whole legacy answer is ready, so they take no connection
+  or subrequest from it. All of them together have one bound. Each comparison
+  writes one `chain_reader_shadow` line: `match`, `endpoint_id`, `latency_ms`,
+  or a `reason`. The two reads happen at different blocks, so a value that moves
+  with each block (accrued interest, a price) can differ without a fault.
+  **One request compares only a sample.** The limits below leave most reads of a
+  five-chain request out, and `chain_reader_shadow_skipped` counts them. The
+  order is random, so over many requests each read is compared. A log without a
+  mismatch is evidence only for the pairs of selector (`label`) and chain that
+  appear in it with `match: true`: check that every pair is there, often enough,
+  before a chain goes to `on`. A setting that the present path takes from its
+  cache is not read, so it is not compared in that request.
+  A batch takes one read per call, so a wallet with many liquidity positions
+  (up to 20 are read) often ends in `read_limit` there: use wallets with few.
+- **on.** The routed value is used. On any failure the legacy value is used and
+  the reason is kept and logged once per chain. A batch is routed whole or
+  legacy whole.
+
+| Bound (`READER_LIMITS`) | Value |
+|---|---|
+| Registry load, before the first read | 500 ms |
+| All shadow reads of a request | 1,000 ms and 24 reads |
+| One routed read, `on` | 2,500 ms |
+| All routed reads of a request, `on` | 8,000 ms and 300 reads |
+
+After a timeout, a wrong network or a missing route, the chain is not tried
+again in that request.
+
+Reasons for a legacy value: `no_routable_endpoint`, `no_routing_revision`,
+`registry_state_stale`, `timeout`, `time_limit`, `read_limit`, `reader_error`,
+`empty_answer` (a contract read that returned `0x`), and the adapter codes of the [interface](chain-interface.md) (`unavailable`,
+`rate_limited`, `wrong_network`, `malformed`, …).
+
+Logs hold the family, the chain, a function selector, an endpoint id and codes.
+They never hold a wallet, call data, an answer, a URL or a credential.
+
+## What can answer
+
+An endpoint is asked only when all of these hold: it is routable in the
+registry, the active revision for `ENVIRONMENT × chain × capability × family`
+names it (the family is the revision's `workload`; without the variable
+`ENVIRONMENT` the reader is off), the record permits its kind of source, and the reader
+can speak to it. Today that is an `https_rpc` endpoint with a `bind:` locator.
+Managed providers have no adapter yet and connector endpoints have no session,
+so both are passed over.
+
+An endpoint counts as `self_hosted_node` when its provider's `owner_class` is
+`designated_owner` or its own `hosting` is `on_prem` or `private_vm`. The
+binding does not matter: `RPC_URL_<chainId>` is `external_rpc` only when its URL
+is not a node of the owner. The reader cannot see that from a URL, so record
+`hosting` before enrolling such an endpoint; without it, the endpoint is taken
+for `external_rpc`.
+
+A provider that declares a `credential_ref` needs one: its endpoint is passed
+over while [`chain_credentials`](chain-credentials.md) holds no active, unexpired
+reference for it with its secret in place, and the read gives
+`no_routable_endpoint` when no other endpoint is left. A provider without a
+`credential_ref` is keyless. A keyless endpoint may answer in `on`. Its network
+id and genesis hash are checked like any other's, so it is **not** marked
+`unverified_source`; `source.effective` names it. That mark is only for the
+public RPC of the present path, whose network nobody checks.
+
+The seeded chains have no genesis hash recorded and no revision is published.
+**In production every read would therefore fall back with
+`no_routable_endpoint`** until an operator records identities, verifies
+endpoints and publishes revisions (#214).
+
+## Use
+
+```js
+const reader = await chainReader(env, { family: "lending" });
+```
+
+| Member | What it does |
+|---|---|
+| `mode`, `reason`, `modeOf(chainId)` | the mode of the reader, and of one chain |
+| `call(chainId, to, data, legacy)`, `callMany(chainId, calls, legacy)` | a read with its legacy path; `legacy(served)` names its tier through `served` |
+| `read(chainId, op, request)`, `callLatest(chainId, to, data)` | a routed read without a legacy path; `!ok` carries `reason` |
+| `adapterFor(chainId, capability)` | the adapter the revision asks first; null unless the chain is `on` |
+| `sourceOf(chainId)`, `trace()` | which source answered |
+| `settle()` | runs the shadow reads; call it once, before the response is returned |
+
+`shadowCompare(label, legacyFn, readerFn)` is the comparison on its own.
+
+One reader serves one request. Only the request budgets of the registry rows
+are shared between requests of an isolate.
+
+## Lending and health factor reads (`GET /api/defi`)
+
+`worker/handlers/defi.js` makes one reader per request (family `lending`) and
+hands it down as `ctx.reader` to every contract read of `lib/defi.js` and
+`lib/morpho.js`. The record permits the five tier-1 chains. The Morpho log scan
+and the token prices stay on the present path. No other caller of these modules
+passes a reader, so wallet scores, alerts and sign-in are unchanged.
+
+`lib/defi.js` keeps two settings of a Compound market in the shared KV cache
+`DEFI_CACHE`: the collateral asset list (7 days) and the base price feed address
+(30 days). On a chain that is `on` it neither reads nor writes them: they are
+read again in each request. So a routed value never reaches a caller without a
+reader, switching the flag off restores the present numbers at once, and
+`source` covers every contract input. Token prices do not come from a node and
+stay in the shared cache.
+
+With the reader off or in shadow, the response has the same bytes as before it
+existed (`test/fixtures/chain-reader/defi-golden.json`). A chain that is `on`
+gains:
+
+- `source.requested`: `chain_reader`;
+- `source.effective`: the endpoint id, or `legacy_alchemy`, `legacy_etherscan`
+  or `legacy_public`, or `none` when nothing answered. When several sources
+  answered it is the weakest one, with `source.mixed: true`;
+- `source.reason`: the first reason for a legacy value, when there was one;
+- `unverified_source: true`: at least one value came from the public RPC, which
+  has no credential and no network identity check (#212).
+
+A read that nobody answers stays `readFailed`, as before; it is never zero debt.
+
+**Cost.** The database costs more than the endpoints do. One request for the
+fixture wallet over the five tier-1 chains (`test/chain-reader.mjs` measures it):
+
+| Mode | D1 statements | Node requests | Requests of the present path |
+|---|---|---|---|
+| `off` | 0 | 0 | 81 |
+| `shadow` | 241 at most | 72 at most | 81 |
+| `on` | 925 | 300 | 1 |
+
+Loading the registry takes 5 statements. The first routed read of a chain then
+takes 22 statements and 6 node requests, each later one 9 and 3 (block, call,
+block again): every node request reads the endpoint row, the allowed hosts and
+the credentials, and one with a credential takes two statements more. A batch
+becomes single reads. The fixture wallet has one collateral asset per market; a
+market with more assets, or a wallet with more positions, costs more in `on`, up
+to the limit of 300 routed reads. A fallback adds the request of the present path.
+
+Before switching `shadow` or `on`, check two limits of the Worker's plan per
+invocation: D1 queries and subrequests. On a plan with 50 of either, neither
+mode fits. Listing fewer chains lowers both numbers.
+
+## Not in this slice
+
+A pinned block in the response, endpoint health in routing (`isHealthy` answers
+true), managed and connector adapters, and any change to a stored rating.

@@ -21,6 +21,27 @@ One integrator at a time coordinates these files (#200). Everyone else asks on
 A migration on `main` is never edited, renamed or removed. Fix it with a new
 one.
 
+### The migration hold
+
+While `.github/migration-hold.json` is on `main`, `CI verdict` fails for every
+pull request that adds, changes, renames or removes a file in `migrations/`.
+Production has migrations pending (#82), and one more file on `main` makes the
+owner's evidence incomplete, so the deploy is refused.
+
+- **A held pull request:** turn it into a draft. Its other checks still tell you
+  whether it works. A verdict from before the hold stays green, so do not rely
+  on it.
+- **Two freezes** apply during the owner's run. They are in
+  `docs/ops/runbook-d1-migrate-and-deploy.md`. The marker enforces the first
+  one. Nothing enforces the second, when nothing at all may merge.
+- **To end the hold,** after the deploy ends `published-verified`: a pull request
+  that removes the marker and changes nothing else. `CI verdict` accepts it only
+  while the evidence in `release/d1-evidence.json` passes the release gate, so
+  not more than 168 hours after it was made.
+- **The marker stops new migrations only.** A migration on `main` cannot be
+  changed at any time (`scripts/contract-index.mjs`), also not to repair one
+  that fails during the owner's run. Ask the owner on #82 in that case.
+
 ## Register a test suite
 
 1. Add the suite to `test/manifest.json` as `deferred`, with the reason.
@@ -67,3 +88,13 @@ not a conflict.
 Add `--merges` (about a minute) to list the pull requests that git cannot merge
 with `main` or with each other. Whoever merges second resolves them, so they do
 not change the exit code.
+
+## Which pull requests can merge
+
+`scripts/pr-queue.mjs` prints three lists: ready, waiting for CI, and refused
+with the reason (draft, migration, conflict, contained in another one, stacked,
+stale base, failed verdict). Its header has the commands. A list in a comment is
+out of date within the hour, so run it again before a batch.
+
+"Ready" means ready alone. `CI verdict` ran on each branch, not on `main` with
+all of them, so test the list together before you merge it.

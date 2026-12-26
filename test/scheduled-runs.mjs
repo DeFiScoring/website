@@ -45,7 +45,7 @@ async function fire(env, cron) {
 /* ---------- one row and one log line per job, healthy ---------- */
 {
   const env = freshEnv();
-  const expected = { "17 3 * * *": ["retention-prune", "sanctions-refresh", "review-queue"], "*/5 * * * *": ["alert-scan"], "*/15 * * * *": ["rescore"] };
+  const expected = { "17 3 * * *": ["retention-prune", "sanctions-refresh", "review-queue", "report-drafts", "report-retention"], "*/5 * * * *": ["alert-scan"], "*/15 * * * *": ["rescore"] };
   for (const [cron, jobs] of Object.entries(expected)) {
     const before = (await runs(env)).length;
     const lines = await fire(env, cron);
@@ -56,7 +56,7 @@ async function fire(env, cron) {
       JSON.stringify(lines.map((l) => l.job).sort()) === JSON.stringify([...jobs].sort()) && lines.every((l) => l.run_id != null && l.duration_ms >= 0), lines);
   }
   const samples = (await env.HEALTH_DB.prepare("SELECT partition_key, cursor FROM job_checkpoints WHERE job = 'queue-samples'").all()).results;
-  check("each scheduled job stores one queue sample for the weekly baseline", new Set(samples.map((x) => x.partition_key.split("|")[0])).size === 5 && samples.every((x) => JSON.parse(x.cursor).samples === 1), samples);
+  check("each scheduled job stores one queue sample for the weekly baseline", new Set(samples.map((x) => x.partition_key.split("|")[0])).size === 7 && samples.every((x) => JSON.parse(x.cursor).samples === 1), samples);
   const all = await runs(env);
   check("healthy runs record ok/skipped outcomes (no feed configured = skipped, not failed)",
     all.every((r) => ["ok", "skipped"].includes(r.outcome)) && all.find((r) => r.job === "sanctions-refresh").outcome === "skipped",
@@ -77,7 +77,7 @@ async function fire(env, cron) {
   check("alert scan throwing → one failed row with the error class", byJob["alert-scan"]?.outcome === "failed" && byJob["alert-scan"].error_class, byJob["alert-scan"]);
   const prune = byJob["retention-prune"];
   check("retention prune reporting ok:false → one failed row", prune?.outcome === "failed", prune);
-  check("still exactly one row per job", (await runs(env)).length === 5, (await runs(env)).map((r) => r.job));
+  check("still exactly one row per job", (await runs(env)).length === 7, (await runs(env)).map((r) => r.job));
 
   const lines = [];
   const { log } = console; console.log = (...a) => lines.push(a.join(" "));
