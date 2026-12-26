@@ -289,7 +289,18 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const OFF2 = path.resolve(OUT + "-research-off");
   await build({ out: OUT + "-research-off", time: "2026-12-08T00:00:00Z" });
   check("overlay does not leak: the next default build is flag-off again", researchLinks(path.join(OFF2, "index.html")) === 0);
-  for (const d of [ON, OFF2, ovDir]) fs.rmSync(d, { recursive: true, force: true });
+  // The two footer links that wait for the owner: an address to write to, and public status.
+  const waiting = path.join(ovDir, "footer.yml");
+  fs.writeFileSync(waiting, 'support_email: "help@example.test"\npublic_status: true\n');
+  const FOOT = path.resolve(OUT + "-footer-on");
+  await build({ out: OUT + "-footer-on", time: "2026-12-08T00:00:00Z", config: `_config.yml,${waiting}` });
+  const footLinks = (dir) => ["index.html", "pricing/index.html", "dashboard/index.html", "audits/aave-v3-openzeppelin/index.html"].map((f) => {
+    const h = fs.readFileSync(path.join(dir, f), "utf8"), foot = h.slice(h.indexOf('<footer class="df-footer">'));
+    return [(foot.match(/<a href="mailto:help@example\.test">Contact support<\/a>/g) || []).length, (foot.match(/<a href="\/trust\/">Trust center<\/a>/g) || []).length, (foot.match(/mailto:|Contact support|\/trust\//g) || []).length].join();
+  });
+  check("the footer shows Contact support and the Trust center only once _config.yml has an address and public_status",
+    footLinks(FOOT).every((x) => x === "1,1,3") && (base.support_email || base.public_status || footLinks(DIST).every((x) => x === "0,0,0")), { on: footLinks(FOOT), off: footLinks(DIST) });
+  for (const d of [ON, OFF2, FOOT, ovDir]) fs.rmSync(d, { recursive: true, force: true });
 
   // ---- output guard: build() empties its output first, so the output path
   // must never be the checkout, a parent of it, / or $HOME, and must be a

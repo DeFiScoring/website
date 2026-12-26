@@ -14,8 +14,8 @@ url: "https://defiscoring.com"
 # Brand.
 title: "DeFi Scoring"
 tagline: "Your on-chain credit score. Instant. Verifiable. Actionable."
-description: "DeFiScore gives any wallet an on-chain credit score (300–850), portfolio risk heatmaps, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
-keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk heatmap, on-chain FICO, Aave risk, Compound risk, DeFi underwriting, DeFiScore"
+description: "DeFiScore gives any wallet an on-chain credit score (300–850), a comparison of your holdings with a target risk profile, wallet alerts evaluated on a 5-minute schedule, and a free public API across Ethereum, Optimism, Arbitrum, Base, and Polygon. Instant. Verifiable. Actionable."
+keywords: "on-chain credit score, DeFi credit score, wallet credit score, DeFi FICO, DeFi lending risk, portfolio risk profile, on-chain FICO, Aave risk, Compound risk, DeFi underwriting, DeFiScore"
 lang: en_US
 
 # Canonical social image used by Open Graph + Twitter cards when a page does
@@ -32,6 +32,10 @@ organization:
   name: "DeFi Scoring"
   alternate_name: "DeFiScore"
   logo: "/assets/defiscoring-logo-white-2_1776667771148.png"
+
+# The address that people can write to for help. Empty: no contact link is shown
+# anywhere. With a value the footer of every page shows "Contact support".
+support_email: ""
 
 # DeFi Scoring runtime configuration. Override per-environment if needed.
 defi:
@@ -105,6 +109,11 @@ portfolios_page: false
 # Runs also need the Worker's PORTFOLIO_RISK_API_ENABLED. Off until the owner
 # releases both. Rollback: set false.
 stress_lab: false
+
+# Public service status (#820). Shows the Trust center link in the footer. The
+# page says something only once the Worker's PUBLIC_STATUS_ENABLED is "true", so
+# set both together: test/facts.mjs fails when they differ. Rollback: set false.
+public_status: false
 
 # Build settings. /feed.xml (formerly the jekyll-feed plugin) is written by
 # scripts/build-site.mjs.
