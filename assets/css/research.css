@@ -315,7 +315,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 #portfolio-import [aria-disabled="true"] { opacity: .65; }
 #pi-out code { overflow-wrap: anywhere; word-break: break-all; }
 .pi-note { color: var(--ds-text-dim); font-size: .875rem; }
-.pi-error { color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }
+.pi-error { margin: .75rem 0; color: var(--tok-status-bad); background: var(--ds-surface-2); border-left: 4px solid var(--tok-status-bad); padding: .5rem .75rem; font-weight: 600; }
 /* On a card the row number is its title, and a row that needs attention is
    marked at the edge as well as in its note. */
 @media (max-width: 760px) {

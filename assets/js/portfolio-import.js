@@ -33,19 +33,59 @@
     });
   }
   var MAX_BYTES = 524288, MAX_ROWS = 5000; // worker/lib/portfolio-import.js DEFAULT_LIMITS
+  // What is wrong with a row: every code worker/lib/portfolio-import.js can
+  // send. test/portfolio-import.mjs keeps them in step.
   var CODE = {
+    required: "no quantity",
     negative: "quantity is negative",
     not_decimal: "quantity is not a plain decimal (no exponents or separators)",
-    must_be_string: "quantity must be written as text so no digits are lost",
+    must_be_string: "must be written as text, in quotes",
     identifier_required: "no asset id, contract or symbol",
+    not_canonical: "not an asset id: those start with ast_",
+    required_with_contract: "a contract needs its chain",
     not_an_address: "contract is not a valid address",
     not_iso8601: "date is not in YYYY-MM-DD form",
-    unsupported_chain: "this chain is not supported yet"
+    unsupported_chain: "this chain is not supported yet",
+    not_object: "the row is not a set of named values",
+    too_many_cells: "the row has more values than there are columns"
   };
+  // Why the file as a whole could not be read, from the same module.
+  var FORMAT = {
+    quantity_column_required: "There is no quantity column.",
+    unterminated_quote: "A quoted value is not closed.",
+    empty: "It is empty.",
+    json_parse: "It is not valid JSON.",
+    json_not_array: "The JSON is not a list of rows.",
+    unknown_format: "Only CSV and JSON can be read.",
+    not_text: "It is not text."
+  };
+  // Why the service refused the request (worker/handlers/portfolio-v1.js).
   var FULL = {
     too_many_open_previews: "Too many files are waiting for your confirmation in this portfolio. Confirm or discard one first.",
-    too_many_sources: "This portfolio already holds the most imported files it can."
+    too_many_sources: "This portfolio already holds the most imported files it can.",
+    registry_unavailable: "The asset registry did not answer, so we could not tell which assets the rows name. Try again in a minute.",
+    not_found: "We could not find this portfolio in your account.",
+    secret_material_refused: "This looks like a wallet’s recovery phrase, so it was refused and not stored. Clear it from the box. An import never needs one, and you should never paste one into a website."
   };
+  // Why a checked file could not be confirmed.
+  var NOT_IMPORTED = {
+    invalid_transition: "This preview is no longer open. Check the file again.",
+    not_found: "This preview is no longer open. Check the file again.",
+    choices_incomplete: "A row still needs your choice of asset.",
+    duplicates_unconfirmed: "Rows for the same asset still need your yes to merge them."
+  };
+  // A code without words here is for the console, never for the reader.
+  var unnamed = {};
+  function words(map, code) {
+    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+    if (code && !unnamed[code] && root.console) { unnamed[code] = true; root.console.warn("[portfolio-import] no words for:", code); }
+    return null;
+  }
+  function problem(x) {
+    if (x.field === "quantity" && x.code === "must_be_string") return "quantity must be written as text so no digits are lost";
+    return words(CODE, x.code) || "this value cannot be used";
+  }
+  function count(n, one, many) { return n + " " + (n === 1 ? one : many); }
   function shortRef(ref) {
     var m = /^([a-z0-9_-]+):(0x[0-9a-f]{40})$/i.exec(ref || "");
     return m ? m[1] + ":" + m[2].slice(0, 6) + "…" + m[2].slice(-4) : (ref || "");
@@ -127,24 +167,39 @@
     if (b.error === "invalid_row" || b.error === "unsupported_chain") {
       return '<div class="pi-error" role="alert" data-refusal="' + esc(b.error) + '"><p><strong>Nothing was imported.</strong> ' + esc((b.rows || []).length) + " row" + ((b.rows || []).length === 1 ? " needs" : "s need") + " fixing in the file:</p></div>" +
         '<div class="pf-scroll" role="region" tabindex="0" aria-label="Rows to fix"><table class="pf-table"><caption>Rows to fix</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Problem</th></tr></thead><tbody>' +
-        (b.rows || []).map(function (x) { return '<tr data-row-error="' + esc(x.row) + '"><th scope="row" data-label="Row">' + esc(x.row) + "</th>" + cell("Column", esc(x.field)) + cell("Problem", esc(CODE[x.code] || String(x.code).replace(/_/g, " ")), " data-wide") + "</tr>"; }).join("") + "</tbody></table></div>";
+        (b.rows || []).map(function (x) { return '<tr data-row-error="' + esc(x.row) + '"><th scope="row" data-label="Row">' + esc(x.row) + "</th>" + cell("Column", x.field === "row" ? "whole row" : esc(x.field)) + cell("Problem", esc(problem(x)), " data-wide") + "</tr>"; }).join("") + "</tbody></table></div>";
     }
     if (b.error === "invalid_format") return '<div class="pi-error" role="alert" data-refusal="invalid_format"><p><strong>The file could not be read.</strong> ' +
       esc(b.reason === "unknown_columns" ? "Unknown column" + ((b.columns || []).length === 1 ? "" : "s") + ": " + (b.columns || []).join(", ") + ". Allowed: asset_id, chain, contract, symbol, quantity, label, as_of." :
-        b.reason === "quantity_column_required" ? "There is no quantity column." : b.reason === "unterminated_quote" ? "A quoted value is not closed." : String(b.reason || "unknown format").replace(/_/g, " ") + ".") + " Nothing was imported.</p></div>";
-    if (b.error === "file_too_large" || r.status === 413) return '<div class="pi-error" role="alert" data-refusal="file_too_large"><p><strong>The file is too large.</strong> The limit is ' +
-      esc(Math.round((b.max_bytes || MAX_BYTES) / 1024)) + " KB" + (b.max_rows ? " or " + esc(b.max_rows) + " rows" : "") + ". Nothing was imported.</p></div>";
+        words(FORMAT, b.reason) || "It is not a CSV or JSON file in a form we can read.") + " Nothing was imported.</p></div>";
+    if (b.error === "file_too_large" || r.status === 413) {
+      // Only the limit the file broke is known when the service refuses it.
+      var limits = [b.max_bytes && Math.round(b.max_bytes / 1024) + " KB", b.max_rows && b.max_rows + " rows"].filter(Boolean);
+      return '<div class="pi-error" role="alert" data-refusal="file_too_large"><p><strong>The file is too large.</strong> ' +
+        (limits.length ? "The limit is " + esc(limits.join(" or ")) + ". " : "") + "Nothing was imported.</p></div>";
+    }
+    // Other refusals of the service itself: b.ok is false. A route that is not
+    // served answers in another shape and is not a refusal.
+    if (b.ok === false && r.status < 500 || b.error === "registry_unavailable") return '<div class="pi-error" role="alert" data-refusal="' + esc(b.error) + '"><p><strong>Nothing was imported.</strong> ' +
+      esc(words(FULL, b.error) || "The import service could not use this request.") + "</p></div>";
     return null;
   }
+  // What to say when confirming failed. No answer is not a no: the rows may
+  // have been written. Confirming one preview twice writes them once.
+  function notImported(r) {
+    var b = r.body || {};
+    if (!r.status || r.status >= 500) return "<strong>We cannot tell whether this was imported.</strong> The import service did not answer. Your decisions are kept. Press Import again: the rows are added only once.";
+    return "<strong>Not imported.</strong> " + esc(words(NOT_IMPORTED, b.error) || (r.status === 404 ? NOT_IMPORTED.not_found : "The import service did not accept it. Your decisions are kept, so you can try again."));
+  }
 
-  root.DefiPortfolioImport = { preview: preview, blockers: blockers, refusal: refusal, addDec: addDec, MAX_BYTES: MAX_BYTES, MAX_ROWS: MAX_ROWS };
+  root.DefiPortfolioImport = { preview: preview, blockers: blockers, refusal: refusal, notImported: notImported, addDec: addDec, MAX_BYTES: MAX_BYTES, MAX_ROWS: MAX_ROWS };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
   var view = doc && doc.getElementById("portfolio-import");
   var S = root.DefiStatus, A = root.DefiAccess;
   if (!view || !S || !A) return;
-  var form = doc.getElementById("pi-form"), out = doc.getElementById("pi-out"), banners = doc.getElementById("pi-banners");
+  var form = doc.getElementById("pi-form"), out = doc.getElementById("pi-out");
   var id = /^prt_[A-Za-z0-9_-]{1,64}$/.test(new URLSearchParams(root.location.search).get("id") || "") ? new URLSearchParams(root.location.search).get("id") : "";
   var state = { res: null, L: {}, decisions: { choices: {}, merge: {} }, run: null, source: null };
   function say(m) { S.announce(view, m); }
@@ -170,8 +225,8 @@
       '<section aria-labelledby="pi-go-h" data-section="confirm"><h2 id="pi-go-h">Confirm</h2>' +
       (b.length ? '<div class="tr-errsum" id="pi-blockers" tabindex="-1" role="group" aria-labelledby="pi-blk-h"><p id="pi-blk-h"><strong>Before importing:</strong></p><ul>' +
         b.map(function (x) { return '<li><a href="#' + esc(x.id) + '">' + esc(x.text) + "</a></li>"; }).join("") + "</ul></div>" : "") +
-      '<p><button type="button" class="pf-act" data-confirm' + (b.length ? ' aria-disabled="true"' : "") + ">Import " + esc((state.res.positions || []).length) + " position(s)</button> " +
-      '<span class="pi-note">Reads quantities only. Nothing moves, and no wallet is connected.</span></p></section>';
+      '<p><button type="button" class="pf-act" data-confirm' + (b.length ? ' aria-disabled="true"' : "") + ">Import " + esc(count((state.res.positions || []).length, "position", "positions")) + "</button> " +
+      '<span class="pi-note">Reads quantities only. Nothing moves, and no wallet is connected.</span></p><div id="pi-msg"></div></section>';
     // Anchor ids for the merge checkboxes.
     out.querySelectorAll('input[name="merge"]').forEach(function (c) { c.id = "pi-merge-" + c.value; });
     out.querySelectorAll('input[type="radio"]').forEach(function (rad) {
@@ -189,7 +244,7 @@
 
   async function confirm() {
     var b = blockers(state.res, state.decisions);
-    if (b.length) { var bl = doc.getElementById("pi-blockers"); bl.focus(); say(b.length + " decision(s) needed before importing."); return; }
+    if (b.length) { var bl = doc.getElementById("pi-blockers"); bl.focus(); say(count(b.length, "decision", "decisions") + " needed before importing."); return; }
     var btn = out.querySelector("[data-confirm]");
     btn.setAttribute("aria-busy", "true"); btn.disabled = true;
     var choices = {};
@@ -199,16 +254,18 @@
     var r = await post("/imports/" + encodeURIComponent(state.run) + "/confirm", { choices: choices, accept_duplicates: merged });
     btn.removeAttribute("aria-busy"); btn.disabled = false;
     if (r.ok && Array.isArray(r.body.written)) {
-      out.innerHTML = '<div class="rs-historical" data-banner="imported" role="status" tabindex="-1" id="pi-done"><strong>Imported.</strong> ' + esc(r.body.written.length) +
-        ' position(s) added. <a href="/research/portfolio/?id=' + encodeURIComponent(id) + '">See the exposure</a></div>';
+      out.innerHTML = '<div class="rs-historical" data-banner="imported" role="status" tabindex="-1" id="pi-done"><strong>Imported.</strong> ' + esc(count(r.body.written.length, "position", "positions")) +
+        ' added. <a href="/research/portfolio/?id=' + encodeURIComponent(id) + '">See the exposure</a></div>';
       form.reset(); state.res = null; state.run = null; state.source = null;
       doc.getElementById("pi-done").focus();
       say("Imported.");
       return;
     }
-    banners.innerHTML = '<div class="rs-historical" data-banner="not-imported" role="status"><strong>Not imported</strong> (' + esc(r.body.error || r.status || "no answer") + ")." +
-      (r.body.error === "invalid_transition" || r.status === 404 ? " This preview is no longer open; check the file again." : " Your decisions are kept; try again.") + "</div>";
-    say("Not imported.");
+    // Beside the button that was pressed, which lost the focus while it was disabled.
+    var box = doc.getElementById("pi-msg");
+    box.innerHTML = '<div class="rs-historical" data-banner="not-imported" role="status">' + notImported(r) + "</div>";
+    btn.focus();
+    box.scrollIntoView({ block: "center" });
   }
 
   function tooLarge(text) {
@@ -232,7 +289,6 @@
 
   form.addEventListener("submit", async function (ev) {
     ev.preventDefault();
-    banners.innerHTML = "";
     var f = form.elements.file.files && form.elements.file.files[0];
     var text = f ? await f.text() : form.elements.paste.value;
     var fmt = f ? (/\.json$/i.test(f.name) ? "json" : "csv") : (/^\s*\[/.test(text) ? "json" : "csv");
@@ -247,16 +303,18 @@
     if (state.source) body.source_id = state.source; // the same import, corrected: not a second source
     var r = await post("/imports", body);
     out.removeAttribute("aria-busy");
-    if (r.status === 401 || r.status === 402 || r.status === 403) { out.innerHTML = A.html(r, { feature: "Portfolio import" }); say("Not allowed: " + A.reason(r).replace(/_/g, " ") + "."); return; }
+    if (r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429) { out.innerHTML = A.html(r, { feature: "Portfolio import" }); say("Nothing was imported. " + out.querySelector(".defi-access__label").textContent + "."); return; }
     var ref = !r.ok && refusal(r);
-    if (ref) { out.innerHTML = ref; var t = out.querySelector("[data-refusal]"); t.tabIndex = -1; t.focus(); say("Nothing was imported. The file needs fixing."); return; }
-    if (r.status === 409 && FULL[r.body.error]) {
-      out.innerHTML = '<div class="pi-error" role="alert" data-refusal="' + esc(r.body.error) + '" tabindex="-1"><p><strong>Nothing was imported.</strong> ' + esc(FULL[r.body.error]) + "</p></div>";
-      out.querySelector("[data-refusal]").focus(); say("Nothing was imported."); return;
+    if (ref) {
+      out.innerHTML = ref;
+      var t = out.querySelector("[data-refusal]"); t.tabIndex = -1; t.focus();
+      say("Nothing was imported." + (/^(invalid_row|unsupported_chain|invalid_format|file_too_large)$/.test(t.getAttribute("data-refusal")) ? " The file needs fixing." : ""));
+      return;
     }
     if (!r.ok || !r.body.preview) {
-      out.innerHTML = S.block("unavailable", { title: "Import", missing: r.status === 0 || r.status === 404 ? "The import service is not available yet." : "The import service did not answer (" + r.status + ").", rely: "Nothing was imported." });
-      say("Import service unavailable.");
+      out.innerHTML = S.block("unavailable", { title: "Import", detail: r.status === 404 ? "The import service is not available yet. Nothing was imported." :
+        "The import service did not answer. Nothing was imported. Your rows are still in the form: press “Check the file” to try again." });
+      say(r.status === 404 ? "Import is not available yet. Nothing was imported." : "The import service did not answer. Nothing was imported.");
       return;
     }
     state.res = r.body.preview; state.run = r.body.run_id; state.source = r.body.source_id; state.L = labels(state.res.assets); state.decisions = { choices: {}, merge: {} };
@@ -264,6 +322,6 @@
     drawPreview();
     var h = doc.getElementById("pi-sum-h"); h.tabIndex = -1; h.focus();
     var b = blockers(state.res, state.decisions);
-    say("Preview ready. " + (state.res.positions || []).length + " position(s)" + (b.length ? "; " + b.length + " decision(s) needed." : "; nothing needs a decision."));
+    say("Preview ready. " + count((state.res.positions || []).length, "position", "positions") + (b.length ? "; " + count(b.length, "decision", "decisions") + " needed." : "; nothing needs a decision."));
   });
 })(typeof window !== "undefined" ? window : globalThis);

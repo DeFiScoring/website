@@ -6,9 +6,11 @@
 // and said; duplicates flagged on both rows; a symbol needs a choice even
 // with one candidate, and "leave out" is offered; confirming is blocked until
 // every choice and merge is made; the merged lot is the exact decimal sum;
-// every refusal says nothing was imported and names rows and problems.
+// every refusal says nothing was imported and names rows and problems; every
+// code the Worker modules can send has words, and one without them gets a
+// general sentence while only the console names it.
 import { readFileSync } from "node:fs";
-import { DEFAULT_LIMITS } from "../worker/lib/portfolio-import.js";
+import { DEFAULT_LIMITS, parseImportFile, validateImport } from "../worker/lib/portfolio-import.js";
 import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,7 +23,8 @@ function ok(name, cond, detail) {
 }
 const F = JSON.parse(readFileSync(path.join(ROOT, "test/fixtures/portfolio-import/recorded.json"), "utf8"));
 const C = F.cases;
-const sb = { window: {} };
+const warned = [];
+const sb = { window: { console: { warn: (...a) => warned.push(a.join(" ")) } } };
 vm.createContext(sb);
 vm.runInContext(readFileSync(path.join(ROOT, "assets/js/portfolio-import.js"), "utf8"), sb);
 const I = sb.window.DefiPortfolioImport;
@@ -61,7 +64,41 @@ ok("invalid rows: nothing imported, each row, column and problem", /Nothing was 
 ok("unsupported chain: named per row", /this chain is not supported yet/.test(text(I.refusal({ status: 422, body: C.unsupported_chain.result }))));
 ok("invalid format: unknown columns listed with the allowed ones", /Unknown column: ticker\. Allowed: asset_id/.test(text(I.refusal({ status: 400, body: C.invalid_format.result }))));
 ok("too large: the limit in KB", /The limit is 512 KB\. Nothing was imported\./.test(text(I.refusal({ status: 413, body: C.file_too_large.result }))));
-ok("other errors are not mistaken for refusals", I.refusal({ status: 500, body: { error: "server_error" } }) === null);
+ok("too large: only the limit the service names is stated", /too large\. The limit is 200 rows\. Nothing/.test(text(I.refusal({ status: 413, body: { ok: false, error: "file_too_large", max_rows: 200, rows: 201 } }))) &&
+  text(I.refusal({ status: 413, body: { ok: false, error: "payload_too_large" } })) === "The file is too large. Nothing was imported.");
+ok("other errors are not mistaken for refusals", I.refusal({ status: 500, body: { error: "server_error" } }) === null &&
+  I.refusal({ status: 503, body: { ok: false, error: "store_unavailable" } }) === null && I.refusal({ status: 404, body: { data: { error: { code: "not_found" } }, status: "error" } }) === null);
+
+// Codes. The rows and files below make the parser send each one it has.
+const source = (f) => readFileSync(path.join(ROOT, "worker", f), "utf8");
+const parser = source("lib/portfolio-import.js"), route = source("handlers/portfolio-v1.js"), store = source("lib/portfolio-store-d1.js");
+const resolver = { byId: () => null, byContract: () => null, bySymbol: () => [] };
+const check = (input, format) => { const r = parseImportFile(input, { format }); return r.ok ? validateImport(r.rows, { source_id: "src_1", chains: ["ethereum"], resolver }) : r; };
+const ADDR = "0x" + "11".repeat(20);
+const bad = check(JSON.stringify([7, { asset_id: "ast_a" }, { asset_id: "ast_a", quantity: 5 }, { asset_id: "ast_a", quantity: "1", label: 3 }, { asset_id: "AUR", quantity: "1" }, { quantity: "-1" }, { asset_id: "ast_a", quantity: "1e3", as_of: "June" },
+  { contract: ADDR, quantity: "1" }, { chain: "solana", contract: "0x12", quantity: "1" }]), "json");
+const wide = check("asset_id,quantity\nast_a,1,2\n", "csv");
+const sent = new Set([...bad.rows, ...wide.rows].map((r) => r.code));
+const inSource = [...parser.matchAll(/rowErr\("\w+", (?:[^"\n]*? \? )?"([a-z0-9_]+)"(?: : "([a-z0-9_]+)")?|_shape(?: =|:) "([a-z_]+)"|rowErr\(k, "([a-z_]+)"\)/g)].flatMap((x) => x.slice(1)).filter(Boolean);
+ok("codes: the rows above make the parser send every code it has", inSource.length >= 12 && inSource.every((c) => sent.has(c)), [...new Set(inSource)].filter((c) => !sent.has(c)));
+warned.length = 0;
+const problems = [...bad.rows, ...wide.rows].map((x) => text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row", rows: [x] } })).split("Problem ")[1]);
+ok("codes: every row problem is a phrase, none printed as a code", !warned.length && problems.every((p) => p && ![...sent].some((c) => /_/.test(c) && p.includes(c)) && !/cannot be used/.test(p)), problems);
+ok("codes: a number that is not text is explained for the quantity only", problems.some((p) => /^3 quantity quantity must be written as text so no digits are lost$/.test(p)) && problems.some((p) => /^4 label must be written as text, in quotes$/.test(p)) && problems.some((p) => /^1 whole row the row is not a set of named values$/.test(p)), problems);
+const reasons = [...new Set([...parser.matchAll(/reason: "([a-z_]+)"/g)].map((x) => x[1]))];
+const formats = reasons.map((reason) => text(I.refusal({ status: 400, body: { ok: false, error: "invalid_format", reason, columns: ["ticker"] } })));
+ok("codes: every reason a file cannot be read is a sentence", reasons.length >= 8 && !warned.length && formats.every((f) => /^The file could not be read\. [A-Z].+\. Nothing was imported\.$/.test(f)) && new Set(formats).size === reasons.length, formats);
+const refusals = [...new Set([...route.slice(route.indexOf("/* ---------- file imports")).split("async function importRun")[0].matchAll(/refuse\("([a-z_]+)"/g)].map((x) => x[1]).concat("secret_material_refused"))].filter((c) => c !== "invalid_request");
+const why = refusals.map((error) => text(I.refusal({ status: error === "registry_unavailable" ? 503 : 409, body: { ok: false, error } }) || ""));
+ok("codes: every refusal of the import route is a sentence that says nothing was imported", refusals.length >= 5 && !warned.length && why.every((w) => /^Nothing was imported\. [A-Z].+\.$/.test(w) && !/_/.test(w)) && new Set(why).size === refusals.length, [refusals, why]);
+const confirmCodes = [...new Set([...(store.slice(store.indexOf("async confirmImport"), store.indexOf("async discardPreview")) + route.slice(route.indexOf("async function confirm("))).split("async function snapshots")[0].matchAll(/(?:fail|refuse)\("([a-z_]+)"/g)].map((x) => x[1]))].filter((c) => c !== "invalid_request");
+const not = confirmCodes.concat("not_found").map((error) => text(I.notImported({ status: 409, body: { ok: false, error } })));
+ok("codes: every reason a preview is not confirmed is a sentence", confirmCodes.length >= 3 && !warned.length && not.every((n) => /^Not imported\. [A-Z].+\.$/.test(n) && !/_/.test(n)), [confirmCodes, not]);
+ok("no answer to a confirm is not called a failure: it may have been imported", [0, 500, 503].every((status) => /^We cannot tell whether this was imported\./.test(text(I.notImported({ status, body: {} })))));
+const odd = text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row", rows: [{ row: 1, field: "quantity", code: "new_rule" }] } }) + I.refusal({ status: 400, body: { ok: false, error: "invalid_format", reason: "new_format" } }) +
+  I.refusal({ status: 409, body: { ok: false, error: "new_refusal" } }) + I.notImported({ status: 409, body: { ok: false, error: "new_conflict" } }));
+ok("a code without words gets a true general sentence, named in the console only", /this value cannot be used/.test(odd) && /in a form we can read/.test(odd) && /could not use this request/.test(odd) && /did not accept it/.test(odd) && !/new_|new (rule|format|refusal|conflict)/.test(odd) &&
+  ["new_rule", "new_format", "new_refusal", "new_conflict"].every((c) => warned.some((w) => w.endsWith(c))), [odd, warned]);
 ok("client limit equals the contract's default", I.MAX_BYTES === C.file_too_large.result.max_bytes);
 ok("client limits equal the service's: size and rows", I.MAX_BYTES === DEFAULT_LIMITS.max_bytes && I.MAX_ROWS === DEFAULT_LIMITS.max_rows);
 

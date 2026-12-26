@@ -47,6 +47,7 @@ function stub(o) {
       if (!c) return json(400, { ok: false, error: "invalid_format", reason: "unknown" });
       return c.result.ok ? json(201, { ok: true, run_id: "pir_1", preview: c.result }) : json(c.result.http, c.result);
     }
+    if (/\/confirm$/.test(u.pathname) && (o.confirm || []).length) { const f = o.confirm.shift(); return f.status ? json(f.status, f.body) : route.abort(); }
     if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1/confirm`) return json(200, { ok: true, run_id: "pir_1", written: ["a", "b", "c"] });
     if (u.pathname === `/api/v1/portfolios/${ID}/imports/pir_1`) return json(200, { ok: true });
     return json(404, { error: "stubbed" });
@@ -81,7 +82,7 @@ async function run(browser, base, vp) {
 
   await check(page, C.mixed.input);
   await page.waitForSelector('[data-section="summary"]');
-  ok(`${vp.name} preview: focus on the summary, announced with decisions needed`, (await page.evaluate(() => document.activeElement.id)) === "pi-sum-h" && (await heard(page, /Preview ready\. 4 position\(s\); 2 decision\(s\) needed\./)));
+  ok(`${vp.name} preview: focus on the summary, announced with decisions needed`, (await page.evaluate(() => document.activeElement.id)) === "pi-sum-h" && (await heard(page, /Preview ready\. 4 positions; 2 decisions needed\./)));
   ok(`${vp.name} preview: sent once with format and the exact text`, st.calls.length === 1 && st.calls[0].body.format === "csv" && st.calls[0].body.text === C.mixed.input);
   ok(`${vp.name} preview: unknown kept, duplicates flagged, quantities exact`, !!(await page.$('tr[data-row="4"][data-unknown]')) && (await page.$$("tr[data-duplicate]")).length === 2 && (await page.textContent('tr[data-row="2"] [data-quantity]')) === "0.25");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
@@ -188,7 +189,45 @@ async function run(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, null));
   await check(page, C.clean.input);
   await page.waitForSelector('#pi-out [data-state="unavailable"]');
-  ok(`${vp.name} service missing: unavailable, nothing imported`, /Nothing was imported/.test(await page.textContent("#pi-out")));
+  ok(`${vp.name} service missing: unavailable, nothing imported`, /not available yet\. Nothing was imported/.test(await page.textContent("#pi-out")));
+  await ctx.close();
+
+  // The service refuses or fails: words for the reason, no code on the page.
+  const codeless = async (sel = "#pi-out") => !/\w_\w|\b(4|5)\d\d\b/.test(await page.innerText(sel));
+  for (const [name, status, body, re, sel] of [
+    ["too many open previews", 409, { ok: false, error: "too_many_open_previews" }, /Too many files are waiting/, '[data-refusal="too_many_open_previews"]'],
+    ["a pasted recovery phrase", 400, { ok: false, error: "secret_material_refused" }, /refused and not stored/, '[data-refusal="secret_material_refused"]'],
+    ["a refusal without words", 409, { ok: false, error: "brand_new_refusal" }, /could not use this request/, "[data-refusal]"],
+    ["service down", 503, { ok: false, error: "store_unavailable" }, /did not answer\. Nothing was imported\. Your rows are still in the form/, '[data-state="unavailable"]'],
+    ["too many requests", 429, { error: "Too many requests" }, /Too many requests/, '[data-access-reason="rate_limited"]'],
+  ]) {
+    ({ ctx, page } = await open(browser, base, vp, stub({ status, body })));
+    await check(page, C.clean.input);
+    await page.waitForSelector("#pi-out " + sel);
+    ok(`${vp.name} ${name}: said in words, announced, entries kept`, re.test(await page.innerText("#pi-out")) && (await codeless()) && (await heard(page, /Nothing was imported/)) &&
+      (await page.inputValue("#pi-paste")) === C.clean.input, await page.innerText("#pi-out"));
+    await ctx.close();
+  }
+
+  // Confirming fails: said beside the button, focus stays, a retry works.
+  const s5 = stub({ confirm: [{ status: 0 }, { status: 409, body: { ok: false, error: "invalid_transition", status: "discarded" } }] });
+  ({ ctx, page } = await open(browser, base, vp, s5));
+  await check(page, C.clean.input);
+  await page.waitForSelector("[data-confirm]");
+  const press = async (re) => {
+    await page.focus("[data-confirm]");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((src) => { const b = document.querySelector('[data-section="confirm"] [data-banner="not-imported"]'); return b && new RegExp(src).test(b.textContent); }, re.source, { timeout: 5000 });
+    const seen = await page.waitForFunction(() => { const r = document.querySelector('[data-banner="not-imported"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }, null, { timeout: 3000 }).then(() => true, () => false);
+    return page.evaluate((s) => ({ role: document.querySelector('[data-banner="not-imported"]').getAttribute("role"), seen: s, focus: document.activeElement.hasAttribute("data-confirm") }), seen);
+  };
+  const lost = await press(/We cannot tell whether this was imported/);
+  ok(`${vp.name} confirm without an answer: not called a failure, beside the button and in view, focus kept`, lost.role === "status" && lost.seen && lost.focus && (await codeless("#pi-msg")), lost);
+  const gone = await press(/Not imported\. This preview is no longer open\. Check the file again/);
+  ok(`${vp.name} confirm refused: the reason in words, no code`, gone.role === "status" && gone.seen && (await codeless("#pi-msg")), [gone, await page.innerText("#pi-msg")]);
+  await page.click("[data-confirm]");
+  await page.waitForSelector('[data-banner="imported"]');
+  ok(`${vp.name} confirm again: imported`, /3 positions added/.test(await page.innerText("#pi-done")) && !(await H.horizontalOverflow(page)));
   await ctx.close();
 }
 
