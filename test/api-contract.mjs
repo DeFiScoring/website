@@ -419,7 +419,7 @@ check("no documented request reached an unstubbed third party", unexpected.lengt
   const pinnedReads = v1Results.filter(({ c }) => c.method === "GET" && /[?&]snapshot=/.test(c.target) && c.status === 200);
   check("api.md §9 documents a snapshot-addressed read", pinnedReads.length > 0, null);
   for (const { c, res } of pinnedReads) {
-    check(`${c.method} ${c.target} → cached for a day, as §9 says`, /\bmax-age=86400\b/.test(res.headers.get("cache-control") || ""), res.headers.get("cache-control"));
+    check(`${c.method} ${c.target} → cached for five minutes, as §9 says`, /\bmax-age=300\b/.test(res.headers.get("cache-control") || ""), res.headers.get("cache-control"));
   }
   for (const { c, res } of v1Results.filter(({ c }) => c.method === "GET" && c.status === 200)) {
     check(`${c.method} ${c.target} → carries an ETag, as §9 says`, !!res.headers.get("etag"), null);

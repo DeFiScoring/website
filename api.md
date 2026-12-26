@@ -836,7 +836,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 
 **Errors.** Branch on the HTTP status and on `data.error.code`, not on the message text. Codes include `invalid_parameter`, `invalid_as_of`, `invalid_id`, `invalid_cursor`, `not_found`, `method_not_allowed`, `payload_too_large`, `rate_limited` and `registry_unavailable`. A path in this namespace that no route owns is a JSON `404`, never an HTML page. Storage that cannot be read is a `503` with `cache-control: no-store`, never an empty list.
 
-**Time travel.** Reads take `as_of`, the time to describe, and `known_at`, what had been recorded by then. Both are ISO 8601 and default to now. A read whose answer can no longer change, such as one addressed by `snapshot=` or fully pinned in time, is cached for a day. Other reads are cached for 60 seconds and carry an `ETag`. The answer to `POST /api/v1/corrections`, every `429` and every `503` are `no-store`.
+**Time travel.** Reads take `as_of`, the time to describe, and `known_at`, what had been recorded by then. Both are ISO 8601 and default to now. A read whose answer can no longer change, such as one addressed by `snapshot=` or fully pinned in time, is cached for five minutes, because a source licence can still end. Other reads are cached for 60 seconds and carry an `ETag`. The answer to `POST /api/v1/corrections`, every `429` and every `503` are `no-store`.
 
 **Pagination.** List responses are ordered by canonical id, or by rank for rankings. Pass `limit` (1–200), then follow `links.next`. The cursor carries the `as_of` and `known_at` of the first page, so a walk sees one consistent view, even if rows are added during it.
 
@@ -868,7 +868,7 @@ A value that is not known is `null`, and its reason is in `null_reasons` or `rea
 | `GET /api/v1/snapshots/latest` | The cohort's current snapshot. `cohort` is required. With none published yet the status is `no_snapshot_yet`. |
 | `GET /api/v1/snapshots/{id}` | One snapshot and its items. An unknown id answers `unknown_id`. |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One published item. |
-| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The published item beside the values recomputed from its inputs. |
+| `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}/reconstruct` | The published item beside the values recomputed from its inputs. An input whose source licence does not allow it is `null`, with the reason. |
 
 **Measures stay separate.** A ranking row carries one measure:
 - `circulating_market_cap`: circulating supply × price;
@@ -1231,7 +1231,7 @@ GET /api/v1/rankings/fungible?limit=1
 }
 ```
 
-The same snapshot, addressed by id. This answer never changes, so it is cached for a day:
+The same snapshot, addressed by id. Its figures never change, but a source licence can end, so it is cached for five minutes:
 
 ```http
 GET /api/v1/rankings/fungible?snapshot=rsn%3Afungible%3A2026-11-02T00%3A00%3A00.000Z%3Ar1&limit=1
@@ -1307,7 +1307,8 @@ GET /api/v1/assets/ast_5nq739atpdgetmqt0shkh58pwb/capitalization
 ```
 
 `representations_netted` lists each bridged part that is not counted, with its
-reason and the deployment that backs it. `represents` is set on a wrapped token
+reason and the deployment that backs it. Its `amount_base` is `null`, with
+`amount_reason`, when that figure's source licence does not allow it. `represents` is set on a wrapped token
 or a receipt: `kind`, and in `of` the asset it is counted through. Both are
 given for ranked, withheld and excluded rows.
 
