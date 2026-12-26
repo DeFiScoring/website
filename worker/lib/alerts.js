@@ -14,9 +14,8 @@
  *     cooldown_secs, last_fired_at, last_value
  *   }
  *
- * NOTE: every kind below is accepted at rule creation. UNSUPPORTED_KINDS in
- * handlers/alerts.js is empty since the cron gained a live price feed and the
- * approval scanner; a future kind added before its data source ships goes there.
+ * NOTE: protocol_event has an evaluator but no data source yet, so
+ * UNSUPPORTED_KINDS in handlers/alerts.js refuses it at rule creation.
  *
  * Edge memory here is the single previous snapshot in `last_value`. A tick
  * with no data overwrites it, and there is no hysteresis or coverage-loss
@@ -33,6 +32,7 @@
  *   }
  */
 
+import { CHAINS_BY_ID } from "./chains.js";
 import { healthText } from "./health-text.js";
 
 const PARAM_DEFAULTS = {
@@ -167,29 +167,48 @@ function evalScoreChange(params, state, previous) {
   };
 }
 
+/** Which approval it is: a later one for the same token and spender replaces it. */
+export const approvalPair = (a) => `${a.chain || "ethereum"}:${(a.token || "").toLowerCase()}:${(a.spender || "").toLowerCase()}`;
+/** Which event it was. */
+export const approvalKey = (a) => `${approvalPair(a)}:${a.blockNumber ?? ""}`;
+
+// An approval is read from the chain once. Besides `approvals`, what was read
+// now, the snapshot therefore keeps
+//   new      what the alert is about
+//   waiting  what was found while the rule was cooling down (waitingApprovals)
+//   dropped  how many more were found than `waiting` holds
+//   told     what this rule has reported and the run has read again, because
+//            the reading had to be kept for another rule (handlers/cron.js)
 function evalApprovalChange(params, state, previous) {
   const current = state?.approvals || [];
   if (!Array.isArray(current)) return notReady("missing_approvals");
 
-  const fingerprint = (a) => `${a.chain || "ethereum"}:${(a.token || "").toLowerCase()}:${(a.spender || "").toLowerCase()}`;
-  const currentSet = new Set(current.map(fingerprint));
-  const previousSet = new Set((previous?.approvals || []).map(fingerprint));
+  const told = new Set([...(previous.told || []), ...(previous.new || []).map(approvalKey)]);
+  const again = current.map(approvalKey).filter((key) => told.has(key));
+  const snapshot = { approvals: current.map(approvalPair), ...(again.length ? { told: again } : {}) };
 
-  const added = current.filter((a) => !previousSet.has(fingerprint(a)));
-  if (!added.length) {
-    return { fire: false, reason: "no_new_approvals", snapshot: { approvals: current.map(fingerprint) } };
-  }
+  const gone = new Set(state.revoked || []);
+  const open = new Map((previous.waiting || []).filter((a) => !gone.has(approvalPair(a))).map((a) => [approvalPair(a), a]));
+  for (const a of current) open.set(approvalPair(a), a);
+  const added = [...open.values()].filter((a) => !told.has(approvalKey(a)));
+  if (!added.length) return { fire: false, reason: "no_new_approvals", snapshot };
   // Filter unlimited / risky-spender additions. The scanner (T8) tags these
   // with `risk: 'high' | 'medium' | 'low'`; we surface high+medium by default.
   const noteworthy = added.filter((a) => !params.ignore_known_safe || a.risk !== "low");
-  if (!noteworthy.length) {
-    return { fire: false, reason: "all_added_are_safe", snapshot: { approvals: current.map(fingerprint) } };
-  }
+  if (!noteworthy.length) return { fire: false, reason: "all_added_are_safe", snapshot };
   return {
     fire: true,
     reason: `${noteworthy.length}_new_approval(s)`,
-    snapshot: { approvals: current.map(fingerprint), new: noteworthy },
+    snapshot: { ...snapshot, new: noteworthy, ...(previous.waiting && previous.dropped ? { dropped: previous.dropped } : {}) },
   };
+}
+
+const MAX_WAITING = 100; // any token contract can write such events, so the list has an end
+
+/** The snapshot of an approval rule that fired in its cooldown: the approvals wait for its end. */
+export function waitingApprovals({ new: found, ...snapshot }) {
+  const dropped = (snapshot.dropped || 0) + Math.max(0, found.length - MAX_WAITING);
+  return { ...snapshot, waiting: found.slice(-MAX_WAITING), ...(dropped ? { dropped } : {}) };
 }
 
 function evalLiquidationRisk(params, state) {
@@ -226,47 +245,140 @@ function notReady(reason) {
 }
 function safeParseJson(s) { try { return JSON.parse(s); } catch { return null; } }
 
-/* ---------- delivery payload formatters ---------- */
+/* ---------- what an alert says ----------
+ *
+ * One sentence for each kind of rule, made from the reading that the
+ * evaluators above store. The mail, the Telegram message and the list of
+ * recent triggers on the Alerts page all use it. Raw JSON is for webhooks only.
+ *
+ * Token names and labels are written by strangers, so none is ever repeated
+ * here: tokens and spenders are shown by their address.
+ */
+const SITE = "https://defiscoring.com";
+const LISTED = 5; // approvals or events named one by one
 
-export function formatAlertHtml(rule, evaluation) {
-  const wallet = rule.wallet_address;
-  const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-  const title = titleFor(rule.kind);
-  const lines = [];
-  lines.push(`<h2 style="margin:0 0 8px;color:#0a0a0a;font-family:Inter,sans-serif">${title}</h2>`);
-  lines.push(`<p style="margin:0 0 16px;color:#444;font-family:Inter,sans-serif">Wallet <code>${short}</code> just triggered an alert.</p>`);
-  lines.push(`<pre style="background:#0a0a0a;color:#00f5ff;padding:12px;border-radius:6px;font-family:JetBrains Mono,monospace;font-size:12px;overflow:auto">${escapeHtml(JSON.stringify(evaluation.snapshot, null, 2))}</pre>`);
-  lines.push(`<p style="margin:16px 0 0;font-family:Inter,sans-serif"><a href="https://defiscoring.com/dashboard/?wallet=${wallet}" style="color:#a855f7">Open dashboard →</a></p>`);
-  return lines.join("\n");
+const shortAddress = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
+// Without `digits` a limit is shown as it was typed; a reading brings its own.
+const number = (n, digits = 20, least = 0) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
+const dollars = (n, digits) => `$${number(n, digits, n % 1 ? 2 : 0)}`;
+
+// How many decimals a reading needs beside its limit: rounded, but never so
+// far that it seems to be on the other side of it.
+function decimals(value, limit) {
+  let digits = value > 0 && value < 1 ? 2 - Math.floor(Math.log10(value)) : 2;
+  while (digits < 12 && (Number(value.toFixed(digits)) - limit) * (value - limit) <= 0) digits++;
+  return digits;
+}
+// Below 1 the loan can already be liquidated, so 0.9997 never reads 1 either.
+const health = (hf, limit) => number(hf, Math.max(decimals(hf, limit), decimals(hf, 1)));
+
+/**
+ * What a rule fired on. Without the numbers only the kind of rule is named.
+ * "Was below", not "fell below": the first reading of a new rule fires too.
+ */
+export function whatFired(kind, snapshot) {
+  const s = snapshot || {};
+  const side = s.direction === "above" ? "above" : "below";
+  if (kind === "health_factor" && isNumber(s.hf) && isNumber(s.threshold)) {
+    return `Health factor was ${health(s.hf, s.threshold)}, ${side} ${number(s.threshold)}`;
+  }
+  if (kind === "liquidation_risk" && isNumber(s.hf) && isNumber(s.threshold)) {
+    return `Liquidation risk: health factor was ${health(s.hf, s.threshold)}, below ${number(s.threshold)}`;
+  }
+  if (kind === "price" && isNumber(s.price) && isNumber(s.threshold)) {
+    return `Token price was ${dollars(s.price, decimals(s.price, s.threshold))}, ${side} ${dollars(s.threshold)}${s.token ? ` (token ${shortAddress(s.token)})` : ""}`;
+  }
+  if (kind === "score_change" && isNumber(s.delta) && isNumber(s.score)) {
+    const points = number(Math.abs(s.delta), 2);
+    return `Score ${s.delta < 0 ? "fell" : "rose"} ${points} ${points === "1" ? "point" : "points"}` +
+      `${isNumber(s.previous) ? `, from ${number(s.previous, 2)}` : ""} to ${number(s.score, 2)}`;
+  }
+  if (kind === "approval_change" && Array.isArray(s.new) && s.new.length) {
+    return s.new.length === 1 ? "1 new token approval" : `${s.new.length} new token approvals`;
+  }
+  return titleFor(kind);
 }
 
-export function formatAlertText(rule, evaluation) {
-  const wallet = rule.wallet_address;
-  const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
+// The single approvals or events behind the sentence, one line each.
+function details(kind, snapshot) {
+  const list = kind === "approval_change" ? snapshot?.new : kind === "protocol_event" ? snapshot?.events : null;
+  if (!Array.isArray(list)) return [];
+  const lines = list.slice(0, LISTED).map((x) => (kind === "approval_change"
+    ? `${x.spender} may spend ${x.unlimited ? "any amount" : "a limited amount"} of token ${x.token} on ${CHAINS_BY_ID[x.chain]?.name || x.chain || "Ethereum"}`
+    : [x.protocol, String(x.kind || "event").replace(/_/g, " "), x.class, x.evidence_ref && `reference ${x.evidence_ref}`].filter(Boolean).join(", ")));
+  if (list.length > LISTED) lines.push(`and ${list.length - LISTED} more`);
+  if (snapshot.dropped) lines.push(`and ${snapshot.dropped} earlier ones that are not listed anywhere: check all approvals of this wallet`);
+  return lines;
+}
+
+const LIQUIDATION = "Below 1, the lending protocol may liquidate the position. More collateral or less debt raises the number.";
+// How the thing works, no advice.
+const NOTE = {
+  health_factor: LIQUIDATION,
+  liquidation_risk: LIQUIDATION,
+  approval_change: "A spender can move the token until the approval is revoked.",
+};
+
+// Everything a message holds. `at` is when the reading was made; without it
+// the message names no time.
+function message(rule, evaluation, at) {
+  const { kind, wallet_address: wallet } = rule, s = evaluation.snapshot;
+  const links = [["Change or stop this alert", `${SITE}/dashboard/alerts/`]];
+  if (kind === "approval_change") links.unshift(["Check your token approvals", `${SITE}/dashboard/approvals/`]);
+  else if (kind !== "price" && kind !== "protocol_event") links.unshift(["See the score of this wallet", `${SITE}/dashboard/score/?wallet=${encodeURIComponent(wallet)}`]);
+  return {
+    title: whatFired(kind, s), wallet, links, lines: details(kind, s),
+    checked: at ? `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC` : null,
+    note: s?.direction === "above" ? null : NOTE[kind] || null,
+  };
+}
+
+/** Plain ASCII, so that no mail program has to decode it. */
+export function alertSubject(rule, evaluation) {
+  return `[DeFi Scoring] ${whatFired(rule.kind, evaluation.snapshot)}, wallet ${shortAddress(rule.wallet_address)}`.replace(/…/g, "...");
+}
+
+const PARAGRAPH = "margin:0 0 14px;font:400 15px/1.5 Arial,sans-serif;color:#222222";
+
+export function formatAlertHtml(rule, evaluation, at) {
+  const m = message(rule, evaluation, at);
   return [
-    titleFor(rule.kind),
-    `Wallet ${short} just triggered an alert.`,
-    "",
-    JSON.stringify(evaluation.snapshot, null, 2),
-    "",
-    `https://defiscoring.com/dashboard/?wallet=${wallet}`,
-  ].join("\n");
+    `<h2 style="margin:0 0 14px;font:700 20px/1.3 Arial,sans-serif;color:#111111">${escapeHtml(m.title)}</h2>`,
+    `<p style="${PARAGRAPH}">Wallet <span style="word-break:break-all">${escapeHtml(m.wallet)}</span>${m.checked ? `<br>Checked ${m.checked}` : ""}</p>`,
+    m.lines.length && `<ul style="${PARAGRAPH};padding-left:20px;word-break:break-word">${m.lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
+    m.note && `<p style="${PARAGRAPH}">${m.note}</p>`,
+    `<p style="${PARAGRAPH}">${m.links.map(([label, url]) => `<a href="${url}" style="color:#5b21b6">${label}</a>`).join("<br>")}</p>`,
+  ].filter(Boolean).join("\n");
 }
 
-export function formatAlertTelegram(rule, evaluation) {
-  const wallet = rule.wallet_address;
-  const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
+export function formatAlertText(rule, evaluation, at) {
+  const m = message(rule, evaluation, at);
   return [
-    `<b>${escapeHtml(titleFor(rule.kind))}</b>`,
-    `Wallet <code>${escapeHtml(short)}</code> triggered an alert.`,
-    `<pre>${escapeHtml(JSON.stringify(evaluation.snapshot, null, 2))}</pre>`,
-    `<a href="https://defiscoring.com/dashboard/?wallet=${wallet}">Open dashboard</a>`,
-  ].join("\n");
+    `${m.title}\n\nWallet: ${m.wallet}${m.checked ? `\nChecked: ${m.checked}` : ""}`,
+    m.lines.map((l) => `- ${l}`).join("\n"),
+    m.note,
+    m.links.map(([label, url]) => `${label}: ${url}`).join("\n"),
+  ].filter(Boolean).join("\n\n");
 }
+
+export function formatAlertTelegram(rule, evaluation, at) {
+  const m = message(rule, evaluation, at);
+  return [
+    `<b>${escapeHtml(m.title)}</b>`,
+    `Wallet <code>${escapeHtml(m.wallet)}</code>`,
+    m.checked && `Checked ${m.checked}`,
+    ...m.lines.map((l) => `• ${escapeHtml(l)}`),
+    m.note,
+    ...m.links.map(([label, url]) => `<a href="${url}">${label}</a>`),
+  ].filter(Boolean).join("\n");
+}
+
+/* ---------- webhook payload ---------- */
 
 /**
  * Machine-readable payload for webhook channels. Unlike the email/telegram
- * formatters this is a plain object, not a string — the delivery path
+ * messages this is a plain object, not a string — the delivery path
  * serialises it once and signs those exact bytes, so nothing may re-stringify
  * it downstream or the receiver's MAC check will fail.
  */
@@ -281,7 +393,7 @@ export function formatAlertWebhook(rule, evaluation) {
     },
     reason: evaluation.reason,
     snapshot: evaluation.snapshot,
-    dashboard_url: `https://defiscoring.com/dashboard/?wallet=${rule.wallet_address}`,
+    dashboard_url: `${SITE}/dashboard/score/?wallet=${rule.wallet_address}`,
   };
 }
 
@@ -291,7 +403,7 @@ function titleFor(kind) {
     price:            "Price alert",
     score_change:     "Score change alert",
     approval_change:  "New token approval",
-    liquidation_risk: "⚠ Liquidation risk",
+    liquidation_risk: "Liquidation risk",
     protocol_event:   "Protocol event",
   }[kind] || "DeFi Scoring alert";
 }

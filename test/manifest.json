@@ -31,6 +31,8 @@
   {"id": "agent-security", "file": "test/agent-security.mjs", "lane": "runner", "prerequisites": [], "owner": "#864", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
   {"id": "ai-adapter", "file": "test/ai-adapter.mjs", "lane": "runner", "prerequisites": [], "owner": "#857", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 240},
   {"id": "ai-narrative", "file": "test/ai-narrative.mjs", "lane": "runner", "prerequisites": [], "owner": "#389", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "alert-channels", "file": "test/alert-channels.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "designated owner", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "alert-channels-ui", "file": "test/alert-channels-ui.cjs", "lane": "workflow-step", "workflows": [".github/workflows/tests.yml"], "prerequisites": ["chromium", "site-build", "node-sqlite"], "owner": "designated owner", "exit": {"code": 0, "total": "none"}, "budget_s": 120, "timeout_s": 240},
   {"id": "alert-claim-cron", "file": "test/alert-claim-cron.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#757", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "alert-delivery", "file": "test/alert-delivery.mjs", "lane": "runner", "prerequisites": [], "owner": "#325", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "alert-missing-data", "file": "test/alert-missing-data.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#590", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
