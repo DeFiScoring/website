@@ -28,6 +28,8 @@ const NET_GUARD_WARN = new Set([]);
 const SUITES = [
   ["flow",  "SIWE sign-in, sessions, wallet link/unlink/rename"],
   ["account-migration", "walletless account migration preserves populated dependent tables"],
+  ["pilot-rehearsal", "pilot rehearsal on synthetic data (#788)"],
+  ["published-links", "published links point at pages that exist (#151)"],
   ["schema-readiness", "schema readiness: ready, pending and drift on SQLite files; histories generated from prerequisites; an unreplayable record is named drift (#82, #559)"],
   ["production-schema-inventory", "production D1 schema inventory and the owner's 0014 runbook: columns, indexes, triggers, no ledger write (#550, #82)"],
   ["migrations-order", "migration ordering and populated upgrade: rows, per-key values and 0014-era queries preserved after every later migration; reviewed transforms only (#82, #594)"],
@@ -100,6 +102,7 @@ const SUITES = [
   ["ids", "canonical identifiers: opaque prefixed IDs, deployment natural keys, no reuse (#149)"],
   ["registry", "asset registry schema: provenance on every table, closed-not-deleted rows, as-of reads, indexed lookups (#150)"],
   ["registry-lifecycle", "registry lifecycle: replayable event logs, tombstones, as-of and as-published resolution (#152)"],
+  ["corrections-admin", "steward route for correction requests: authorization, one batch with the audit row, races, storage failures (#158)"],
   ["reconcile", "provider crosswalk: contract-exact proposals only, conflicts block, outages never delist (#154)"],
   ["registry-parity", "registry seed from in-repo lists: no silent drops, YAML/module parity, idempotent, legacy crosswalk (#159)"],
   ["classification", "asset classes, multi-label primary rule, unclassified outcome, none vs unknown facets (#151)"],
@@ -160,6 +163,10 @@ const SUITES = [
   ["class-gate", "class readiness gate: five signed-off artifacts before promotion, suspension withholds, public status table"],
   ["lineage", "risk lineage: append-only, idempotent replay, disagreement and missingness recorded, one-query chain"],
   ["snapshot", "risk snapshots: validated atomic publication, revisions, aged fallback, reconstruct equals published"],
+  ["build-snapshot", "scheduled rank snapshot builder and the immutable copy of a published snapshot, on synthetic rows (#165)"],
+  ["source-eligibility", "source eligibility and ranking readiness on synthetic vendors (#195)"],
+  ["public-storage-faults", "Stripe webhook, sign-in and public routes while one table or one write fails (#240)"],
+  ["staff-storage-faults", "staff routes while one table or one write fails (#240)"],
   ["model-change", "model change control: review, shadow impact report, canary, guardrail halt, promotion attribution, rollback without deploy"],
   ["overrides", "risk overrides: withhold or less favourable only, mandatory expiry and evidence, fail-closed audit, marked items"],
   ["states", "data states: an outage never reads as a zero; vocabulary matches docs/state-vocabulary.md"],
@@ -463,6 +470,9 @@ const SUITES = [
   ["pro-news", "News and governance evidence (#853-#855): permitted use, removal never reappears, grouping by origin, no averaging across windows or families, no look-ahead, holdings once, corrections, no-news state"],
   ["portfolio-membership", "membership versioned across linked, watched and imported accounts; actor, revert, generation (#844)"],
   ["portfolio-cutoff", "sealed portfolio view with one common cutoff; cross-tenant snapshots refused (#847)"],
+  ["portfolio-d1", "portfolios on a real local D1: overlapping edits, plan changes and alert rules (#1024)"],
+  ["portfolio-snapshot-d1", "portfolio snapshots on a real local D1: overlapping seals, corrections and recordings of one snapshot (#847)"],
+  ["portfolio-qualification", "portfolio workflow through the routes: wallets, sealed snapshot, stored run, scenarios, corrections, history (#847)"],
   ["flow-reconcile", "transfers, wallet boundaries, multi-hop swaps, fees and source evidence (#849, #852)"],
   ["loan-health", "isolated loan breaches before any consolidation; numeric ordering (#850)"],
   ["model-compare", "deterministic risk models compared only on identical inputs (#851)"],
@@ -637,6 +647,8 @@ const SUITES = [
   ["intel-repo-index", "commit-pinned repository index: exclusion policy and reproducible manifests (#1099)"],
   ["intel-code-graph", "symbol and dependency graph against a hand-written oracle (#1100)"],
   ["intel-api-surface", "routes, schemas and migrations compared across revisions (#1101)"],
+  ["intel-testing-verification-specialist", "testing and verification specialist: candidate tests, independent oracles, revision-pinned regression checks; admits nothing (#1126)"],
+  ["intel-secure-coding-specialist", "secure-coding specialist: defensive control review and least-privilege decisions; admits nothing (#1127)"],
 ];
 
 // Time limits from test/manifest.json (#556): a suite still running after its
