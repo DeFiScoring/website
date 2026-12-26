@@ -91,7 +91,7 @@ groups:
       # issuer from the same curated dossiers, and its section tag was already
       # rwa-yield while the sidebar filed it under Risk.
       - { id: yield,         label: Yield & Risk-Adjusted,   path: /dashboard/yield-risk-adjusted/,    icon: bar-chart-2, match: rwa-yield }
-      - { id: audit-toolkit, label: Audit & Export Toolkit,  path: /dashboard/audit-toolkit/,          icon: download,  match: audit-toolkit }
+      - { id: audit-toolkit, label: RWA research export,     path: /dashboard/audit-toolkit/,          icon: download,  match: audit-toolkit }
 
   - id: reference
     label: Reference

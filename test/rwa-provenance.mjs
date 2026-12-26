@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { builtSite } from "./lib/built-site.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const EXPORT_NAME = "RWA research export";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -205,14 +206,17 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     check(`${label}: "live" appears only beside a named live source`, bad.length === 0, text.slice(0, 160));
   }
 
-  // Export: neutral name, nothing sent, same name on page, PDF and CSV.
+  // Export: neutral name, nothing sent, one name on the site and one in the files.
   const toolkit = readRel("assets/js/rwa-audit-toolkit.js");
   const snapJs = readRel("assets/js/rwa-report-snapshot.js");
   const exportPage = readRel("dashboard/audit-toolkit.html");
   const exportSurfaces = [exportPage, toolkit, snapJs, entryText("audit-toolkit")].join("\n");
   check("export: not called an audit report or institutional anywhere it is shown",
     !/audit report|institutional|Audit &amp; Export|Audit & Export Toolkit/i.test(exportSurfaces.replace(/This is a research export, not an audit\.|It is a research export, not an audit\./g, "")));
-  check("export: the page says 'RWA Research Export'", /\ntitle: RWA Research Export\n/.test(exportPage) && /\ndashboard_title: RWA Research Export\n/.test(exportPage));
+  check(`export: the page, the menu and the home tile all call it '${EXPORT_NAME}'`,
+    exportPage.includes(`\ntitle: ${EXPORT_NAME}\n`) && exportPage.includes(`\ndashboard_title: ${EXPORT_NAME}\n`) &&
+    readRel("_data/nav.yml").includes(`{ id: audit-toolkit, label: ${EXPORT_NAME}, `) &&
+    readRel("dashboard/index.html").includes(`<span class="defi-tile__name">${EXPORT_NAME}</span>`));
   check("export: the PDF title, the CSV header and the PDF and JSON file names all say 'RWA Research Export'",
     /title: "RWA Research Export"/.test(snapJs) && /# RWA Research Export · /.test(snapJs) &&
     (toolkit.match(/"RWA-Research-Export-" \+/g) || []).length === 2);
@@ -239,7 +243,7 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
   // The overview tiles say the same thing.
   const home = readRel("dashboard/index.html");
   check("dashboard home tiles: no FICO claim for RWA, export not called institutional",
-    !/FICO for tokenized/.test(home) && !/institutional reports/.test(home) && /Research Export/.test(home));
+    !/FICO for tokenized/.test(home) && !/institutional reports/.test(home) && home.includes(EXPORT_NAME));
 }
 
 // --- chatbot PDF methodology states the real provenance -------------------------------------
@@ -296,6 +300,10 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     check("generated: every banner key exists in the manifest", badKey.length === 0, badKey);
     check("generated: every RWA page renders its subtitle (so the next check reads something)", noSubtitle.length === 0, noSubtitle);
     check("generated: no RWA page subtitle claims first-hand verification", claimsVerify.length === 0, claimsVerify);
+    const page = site.read("dashboard/audit-toolkit/index.html");
+    const names = [/<title>([^<]*?) — DeFi Scoring<\/title>/, /<h1>([^<]*)<\/h1>/, /class="defi-breadcrumb__page">([^<]*)</,
+      /<a [^>]*href="[^"]*\/dashboard\/audit-toolkit\/"[^>]*>[\s\S]*?<span>([^<]*)<\/span>/].map((re) => (page.match(re) || [])[1]);
+    check("generated: the export page has one name in the tab, the heading, the breadcrumb and the menu", names.length === 4 && names.every((n) => n === EXPORT_NAME), names);
     check("generated: the provenance manifest is published byte for byte",
       site.exists("assets/data/rwa-provenance.json") && site.read("assets/data/rwa-provenance.json") === raw, null);
   } finally { site.cleanup(); }
