@@ -597,6 +597,7 @@
       degraded: ["#facc15", "DEGRADED"],
       failing: ["#ff5d6c", "FAILING"],
       not_configured: ["#ff5d6c", "NOT CONFIGURED"],
+      unknown: ["#facc15", "UNKNOWN"],
     };
     const [color, label] = map[status] || ["#9ca3af", String(status).toUpperCase()];
     return '<span class="ds-admin__pill" style="color:' + color +
@@ -731,7 +732,7 @@
       "</tr></thead><tbody>";
     (h.channels || []).forEach((c) => {
       out += "<tr><td>" + escapeHtml(c.channel) + "</td><td>" + healthPill(c.status) + "</td><td>" +
-        escapeHtml(c.detail) + "</td><td>" + c.last_7d.sent + "</td><td>" + c.last_7d.failed + "</td></tr>";
+        escapeHtml(c.detail) + "</td><td>" + (c.last_7d ? c.last_7d.sent : "—") + "</td><td>" + (c.last_7d ? c.last_7d.failed : "—") + "</td></tr>";
     });
     out += "</tbody></table></div>";
 
