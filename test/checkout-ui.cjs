@@ -20,7 +20,7 @@ const same = (name, got, want) => ok(name, JSON.stringify(got) === JSON.stringif
 const WALLET = "0x" + "11".repeat(20);
 const CONSENT = "defi:intel:consent";
 
-const OUT = [401, { success: false, error: "unauthenticated" }];
+const OUT = [401, { success: false, error: "unauthorized" }];
 const signedIn = (tier, status = "active", more = {}) =>
   [200, { success: true, user: { id: "m", primary_wallet: null, email: "m@example.test" }, subscription: { tier, status, current_period_end: null, cancel_at_period_end: false, ...more } }];
 const failed = (status, error) => [status, { success: false, error }];
@@ -492,6 +492,7 @@ const where = (page) => page.evaluate(() => location.pathname + location.search)
     me = signedIn("pro");
     await page.clock.fastForward(2500);
     ok("back from Stripe: the plan is active once the account says so", await says(page, "status", "Your Pro plan is active."));
+    ok("back from Stripe: and the plan in the bar is the new one", (await page.locator("#defi-tier-pill").textContent()).trim() === "Pro", await page.locator("#defi-tier-pill").textContent());
     const asked = count(ME);
     await waitOut(page);
     ok("back from Stripe: then it stops asking", count(ME) === asked, [asked, count(ME)]);

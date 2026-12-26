@@ -96,6 +96,17 @@ function apiStub(signedIn, score = PARTIAL_SCORE) {
   };
 }
 
+/* The sign-in could not be checked, so this may be a member: no tour. */
+async function caseSignInUnknown(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  await page.route("**/api/auth/me", (r) => r.fulfill({ status: 503, contentType: "application/json", body: '{"success":false}' }));
+  await page.goto(base + "/dashboard/");
+  await page.waitForFunction(() => window.DefiAuth && window.DefiAuth.snapshot().error);
+  await page.waitForTimeout(500);
+  check(`${vp.name}: the tour does not open when the sign-in could not be checked`, !(await page.evaluate(() => { const d = document.getElementById("defi-ob"); return !!d && d.getClientRects().length > 0; })));
+  await ctx.close();
+}
+
 async function newPage(browser, base, vp, { obState, signedIn = false, score, reducedMotion }) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion });
   await ctx.addInitScript((st) => {
@@ -561,6 +572,7 @@ async function caseDrawer(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await caseAutoOpen(browser, base, vp);
       await casePublicAudits(browser, base, vp);
+      await caseSignInUnknown(browser, base, vp);
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);

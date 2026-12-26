@@ -366,7 +366,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await resend();
     ok("code: not delivered: says so, and that the address may be wrong", await x.says("alert", "The code could not be sent to r\u2026\u2060@example.test. Send a new code in a few minutes. If the address is wrong, remove this channel and add it again.") && await note() === NONE, x.heard);
     w.refuse.email = 0;
-    w.answer = (u) => (u.pathname.endsWith("/verify") ? [401, { success: false, error: "unauthenticated" }] : null);
+    w.answer = (u) => (u.pathname.endsWith("/verify") ? [401, { success: false, error: "unauthorized" }] : null);
     await page.locator(".defi-code input").focus();
     await x.type("12345678");
     ok("code: a session that has ended is not a wrong code", await x.says("alert", "The channel was not confirmed because your session has ended. Sign in again first."), x.heard);
