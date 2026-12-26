@@ -16,7 +16,7 @@ import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
 import { failedInputs, markFailedInputs, hasFailedInputs, unreadInputs } from "../worker/lib/score-inputs.js";
-import { pillarLoanReliability } from "../worker/lib/score.js";
+import { pillarLoanReliability, pillarPortfolioHealth } from "../worker/lib/score.js";
 import { findVocabularyViolations } from "../worker/lib/data-status.js";
 
 const results = [];
@@ -336,6 +336,18 @@ for (const [name, fresh, cache] of [["a scan", true, "reload"], ["opening the pa
 const kept = async (extra) => { const { data } = await page({ ...s3, ...extra }); return [data.saved, data.incomplete].join(); };
 check("the page knows whether the score was stored, and whether that is because a source did not answer", await kept({}) === "true,false" &&
   await kept({ scan_scope: { ...s3.scan_scope, persisted: false }, inputs_failed: failedRead("aave-v3") }) === "false,true" && await kept({ scan_scope: { ...s3.scan_scope, persisted: false } }) === "false,false", [await kept({}), s3.scan_scope]);
+
+// The breakdown dialog says what is read and what moves a pillar. Both have to be the engine's.
+const told = js("score-breakdown.js").match(/var EXPLAIN_TEMPLATES = (\{[\s\S]*?\n {2}\});/)[1], advice = vm.runInNewContext("(" + told + ")");
+check("the breakdown and the first-run step name nothing that no scan reads",
+  !/liquidations|liquidation count|repayments|repay on schedule|unpaid|stable-?coin|protocols active|delegation|tally|monthly|in-range|leave it in place/i.test(told + js("onboarding.js").match(/function renderStep2[\s\S]*?ob-score-area/)[0]), told);
+const hf = (healthFactor) => loanPillar("ethereum", { protocol: "aave-v3", collateralUsd: 9000, debtUsd: 1000, healthFactor }).value;
+const spread = (total, chains, ...shares) => pillarPortfolioHealth({ success: true, portfolioFiat: total, activeChains: chains, chains: [{ tokens: shares.map((share) => ({ valueFiat: share * total })) }] }).value;
+const best = spread(10000, 2, 0.4, 0.3, 0.3), near = [spread(10000, 2, 0.41, 0.3, 0.29), spread(9999, 2, 0.4, 0.3, 0.3), spread(10000, 1, 0.4, 0.3, 0.3)];
+check("the limits it names are the engine's", /above 2\.0/.test(advice["Loan reliability"].good) && hf(2) > hf(1.99) && /Below 1\.0 .* drops to 0/.test(advice["Loan reliability"].bad) && hf(0.99) === 0 && hf(1) > 0 && supplier.value > hf(1.99) &&
+  /above 40% .* \$10,000 .* more than one chain/.test(advice["Portfolio health"].good) && best === 100 && Math.max(...near) < 100 &&
+  /above 80% .* less than \$50/.test(advice["Portfolio health"].bad) && spread(10000, 1, 0.8, 0.2) > spread(10000, 1, 0.81, 0.19) && spread(50, 1, 0.4, 0.3, 0.3) > spread(49, 1, 0.4, 0.3, 0.3),
+  { hf: [0.99, 1, 1.99, 2].map(hf), best, near, worst: [spread(10000, 1, 0.8, 0.2), spread(10000, 1, 0.81, 0.19), spread(50, 1, 0.4, 0.3, 0.3), spread(49, 1, 0.4, 0.3, 0.3)] });
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through score-lookup.js: what the public view gets to show, and every

@@ -354,7 +354,7 @@
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 2 of 4</div>' +
       '<h2 class="defi-ob__title" id="defi-ob-title">Your free DeFi credit score</h2>' +
-      '<p class="defi-ob__desc">Scoring your on-chain activity now — repayments, liquidations, age, diversification…</p>' +
+      '<p class="defi-ob__desc">Reading what your wallet does on-chain: loans, balances, Uniswap positions, governance votes and its first transaction…</p>' +
       '<div id="ob-score-area" class="defi-ob__loading">Computing your score…</div>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip2">Skip</button>' +
