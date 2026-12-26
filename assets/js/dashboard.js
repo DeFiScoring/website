@@ -256,6 +256,14 @@
     };
   }
 
+  // How long to wait, in words, from a Retry-After in seconds.
+  function waitText(header) {
+    const s = Number(header);
+    if (!(s > 0)) return "a few minutes";
+    const minutes = Math.ceil(s / 60);
+    return s < 60 ? Math.ceil(s) + " seconds" : minutes === 1 ? "one minute" : minutes < 60 ? minutes + " minutes" : "an hour or more";
+  }
+
   function requestScore(address, options) {
     return fetch(API_BASE + "/api/wallet-score?wallet=" + encodeURIComponent(address),
       { headers: { "Accept": "application/json" }, ...options });
@@ -291,7 +299,7 @@
       // legacy model. It is also the only endpoint honest enough to say
       // "unscored" for a wallet with no on-chain footprint instead of
       // inventing a number.
-      let refusal = null;
+      let refusal = null, wait = null;
       try {
         const res = await requestScore(wallet, fresh ? { cache: "reload" } : undefined);
         if (res.ok) {
@@ -299,6 +307,7 @@
           if (data && data.success) return data.current_score_hold ? heldScore(wallet, data.current_score_hold) : mapWalletScore(wallet, data);
         } else {
           if (res.status === 401 || res.status === 403) refusal = res.status;
+          if (res.status === 429) wait = waitText(res.headers.get("Retry-After"));
           console.warn("wallet-score HTTP " + res.status);
         }
       } catch (e) {
@@ -315,15 +324,16 @@
       // is unavailable — not zero, not empty, and not a different model.
       const explanation = refusal === 401 ? "Sign in again to see your score. Nothing was deleted."
         : refusal === 403 ? "You do not have access to this score."
-        : "The score could not be computed: the scoring service did not answer. " +
-          "This is not an empty wallet — retry in a few minutes.";
+        : wait ? "Too many scores were asked for in a short time, so this one was not computed. Wait " + wait + ", then try again. Nothing is wrong with your wallet."
+        : "Your score could not be read: our service did not answer. " +
+          "This is not an empty wallet. Try again in a few minutes.";
       return {
         wallet,
         scored: false,
         unavailable: true,
         score: null,
         band: "Unavailable",
-        reason: refusal === 401 ? "session_ended" : refusal === 403 ? "access_denied" : "sources_unavailable",
+        reason: refusal === 401 ? "session_ended" : refusal === 403 ? "access_denied" : wait ? "rate_limited" : "sources_unavailable",
         explanation,
         preliminary: false,
         model: null,
@@ -355,7 +365,11 @@
         if (e.status === 401 || e.status === 403) throw e;
         console.warn("remote portfolio unavailable, using on-chain native balances:", e.message);
       }
-      const snap = await getSnapshot(wallet);
+      const snap = await getSnapshot(wallet).catch((e) => {
+        if (e.status === 401 || e.status === 403) throw e;
+        console.warn("balances not read in the browser either:", e.message);
+        return { partial: true, positions: [], chains: [] };
+      });
       // Every read failed: there is no total, and no "no balance found" (#138).
       const unread = !!snap.partial && snap.positions.length === 0;
       return {
@@ -367,34 +381,44 @@
         positions: snap.positions, // native balances only — real numbers
         chains: snap.chains,
         partial: !!snap.partial,
+        // Not the full read: fewer chains and tokens, and no DeFi positions.
+        reduced: !unread,
         ...(unread ? { unavailable: true, total_value_usd: null } : {}),
         notice: unread
           ? "Your balances could not be read just now. This is not an empty wallet."
           : snap.positions.length === 0
-          ? "No native ETH/MATIC balance found on Ethereum, Arbitrum, or Polygon."
-          : "Showing native-token balances only. ERC-20 tokens and DeFi protocol positions require a data-provider integration.",
+          ? "Your balances could not be read in full just now. We found no ETH or POL on Ethereum, Arbitrum or Polygon, but other tokens and chains were not read."
+          : "Your balances could not be read in full just now, so these figures can be too low: some tokens and chains, and all DeFi positions, are missing. Try again in a few minutes.",
       };
     },
 
-    async getAlerts(wallet) {
+    // How many alerts fired in the last 7 days, for every wallet of the account:
+    // { fired, more } or { plan: "free" } or { unavailable, reason, notice }.
+    async getAlerts() {
+      const DAYS = 7, LIMIT = 200; // the most one answer holds
       let refusal = null;
       try {
-        const real = await apiGet("/api/alerts?wallet=" + encodeURIComponent(wallet));
-        if (real) return real;
+        const session = window.DefiAuth && await window.DefiAuth.init();
+        if (session && session.isSignedIn && session.tier === "free") return { plan: "free" };
+        const { deliveries } = await apiGet("/api/alerts/deliveries?limit=" + LIMIT);
+        const since = Date.now() - DAYS * 86400000;
+        const recent = deliveries.filter((d) => d.fired_at >= since).sort((a, b) => a.fired_at - b.fired_at);
+        // One alert to two channels is two deliveries, a moment apart. The same
+        // rule cannot fire again before the next check, five minutes later.
+        const last = {};
+        let fired = 0;
+        recent.forEach((d) => {
+          if (!(d.fired_at - last[d.rule_id] < 4 * 60000)) { fired++; last[d.rule_id] = d.fired_at; }
+        });
+        return { fired, more: recent.length === LIMIT };
       } catch (e) {
         if (e.status === 401 || e.status === 403) refusal = e.status;
-        console.warn("remote alerts unavailable:", e.message);
+        console.warn("alert deliveries not read:", e.message);
       }
       return {
-        wallet,
-        items: [],
-        // The alerts backend did not answer: the empty list is a placeholder,
-        // not "no alerts" (#138). Readers must check this before counting.
+        // No answer is not "no alerts" (#138). Readers must check this before counting.
         unavailable: true,
         ...(refusal ? { reason: refusal === 401 ? "session_ended" : "access_denied" } : {}),
-        notice: refusal === 401 ? "Sign in again to see your alerts. Nothing was deleted."
-          : refusal === 403 ? "You do not have access to these alerts."
-          : "Alert history requires the alerts backend (not yet connected). Configure rules below to be notified once it is live.",
       };
     },
   };

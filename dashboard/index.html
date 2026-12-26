@@ -79,32 +79,32 @@ sitemap: false
   <div id="home-stats" class="defi-grid defi-grid--stats" style="margin-bottom:18px">
     <div class="defi-card">
       <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
-        <span>Portfolio Value</span>
+        <span>Portfolio value</span>
         <button id="portfolio-refresh-btn" class="defi-btn defi-btn--ghost" type="button"
-                style="font-size:11px;padding:3px 8px" title="Bypass cache and rescan">↻</button>
+                style="font-size:11px;padding:3px 8px;min-width:28px;min-height:28px" aria-label="Read the balances again" title="Read the balances again">↻</button>
       </div>
       <div class="defi-card__value" id="stat-value">—</div>
       <div class="defi-card__delta" id="stat-value-meta">across all supported chains</div>
     </div>
     <div class="defi-card">
-      <div class="defi-card__title">Open Positions</div>
+      <div class="defi-card__title">Tokens held</div>
       <div class="defi-card__value" id="stat-positions">—</div>
-      <div class="defi-card__delta">tracked protocols</div>
+      <div class="defi-card__delta" id="stat-positions-meta"></div>
     </div>
     <div class="defi-card">
-      <div class="defi-card__title">Active Alerts</div>
+      <div class="defi-card__title">Alerts fired</div>
       <div class="defi-card__value" id="stat-alerts">—</div>
-      <div class="defi-card__delta">last 7 days</div>
+      <div class="defi-card__delta" id="stat-alerts-meta">in the last 7 days</div>
     </div>
     <div class="defi-card">
-      <div class="defi-card__title">Watched Wallets</div>
+      <div class="defi-card__title">Watched wallets</div>
       <div class="defi-card__value" id="stat-watched">—</div>
       <div class="defi-card__delta" id="stat-watched-meta">of your plan's allowance</div>
     </div>
   </div>
 
-  <div class="defi-card">
-    <div class="defi-card__title">Score trend (12 months)</div>
+  <div class="defi-card" style="margin-bottom:18px">
+    <div class="defi-card__title" id="score-trend-title">Score trend</div>
     <div style="height:280px"><canvas id="score-trend"></canvas></div>
     <div id="score-trend-note" class="defi-empty" style="display:none;margin-top:8px"></div>
   </div>
@@ -143,60 +143,60 @@ sitemap: false
   </div>
 </div>
 
-<h2 style="font-size:22px;font-weight:700;margin:32px 0 6px">RWA Scoring Modules</h2>
+<h2 style="font-size:22px;font-weight:700;margin:32px 0 6px">RWA research</h2>
 <p style="color:var(--defi-text-dim);font-size:13px;margin:0 0 16px">
-  Open any module for the full breakdown. Each module auto-syncs with your detected primary issuer.
+  Research on 10 tracked issuers of real-world assets (RWA). The research records are under review and none is published yet, so these pages show live figures where there are any and no ratings.
 </p>
 <div class="defi-module-tiles">
   <a href="/dashboard/rwa-asset-score/" class="defi-tile">
     <span class="defi-tile__emoji">🏦</span>
     <span class="defi-tile__name">RWA Asset Risk Score</span>
-    <span class="defi-tile__desc">Scored only from dated research records; TVL read live from DeFiLlama</span>
+    <span class="defi-tile__desc">TVL of each asset and the tracked tokens in your wallet. No asset has a score yet</span>
   </a>
   <a href="/dashboard/issuer-due-diligence/" class="defi-tile">
     <span class="defi-tile__emoji">🔍</span>
     <span class="defi-tile__name">Issuer Due Diligence</span>
-    <span class="defi-tile__desc">Red-flag &amp; default history, jurisdiction, regulator, AUM</span>
+    <span class="defi-tile__desc">Under review: who is behind each issuer</span>
   </a>
   <a href="/dashboard/legal-compliance/" class="defi-tile">
     <span class="defi-tile__emoji">⚖️</span>
     <span class="defi-tile__name">Legal &amp; Regulatory</span>
-    <span class="defi-tile__desc">KYC/AML, MiCA/SEC posture, transfer restrictions</span>
+    <span class="defi-tile__desc">Under review: licenses, registrations and transfer rules</span>
   </a>
   <a href="/dashboard/custody-por/" class="defi-tile">
     <span class="defi-tile__emoji">🔒</span>
     <span class="defi-tile__name">Custody &amp; PoR</span>
-    <span class="defi-tile__desc">Proof-of-Reserves attestations &amp; custodian reliability</span>
+    <span class="defi-tile__desc">Under review: who holds the assets, and what reserve reports say</span>
   </a>
   <a href="/dashboard/oracle-integrity/" class="defi-tile">
     <span class="defi-tile__emoji">🔮</span>
     <span class="defi-tile__name">Oracle &amp; Data Integrity</span>
-    <span class="defi-tile__desc">Pricing oracles, NAV freshness, redemption reliability</span>
+    <span class="defi-tile__desc">Under review: where prices and asset values come from</span>
   </a>
   <a href="/dashboard/liquidity-redemption/" class="defi-tile">
     <span class="defi-tile__emoji">💧</span>
     <span class="defi-tile__name">Liquidity &amp; Redemption</span>
-    <span class="defi-tile__desc">Secondary-market depth, curated fire-sale class</span>
+    <span class="defi-tile__desc">Under review: how holders can sell or redeem</span>
   </a>
   <a href="/dashboard/yield-risk-adjusted/" class="defi-tile">
     <span class="defi-tile__emoji">📈</span>
     <span class="defi-tile__name">Yield &amp; Risk-Adjusted</span>
-    <span class="defi-tile__desc">Sharpe-like scoring, curated illustrative drawdowns</span>
+    <span class="defi-tile__desc">Under review: what each asset pays, and the risk behind it</span>
   </a>
   <a href="/dashboard/portfolio-rwa-exposure/" class="defi-tile">
     <span class="defi-tile__emoji">📊</span>
-    <span class="defi-tile__name">Portfolio Aggregator</span>
-    <span class="defi-tile__desc">Cross-asset diversification, HHI &amp; correlation matrix</span>
+    <span class="defi-tile__name">Portfolio RWA exposure</span>
+    <span class="defi-tile__desc">What the tracked RWA tokens in your wallet are worth, by class and issuer</span>
   </a>
   <a href="/dashboard/audit-toolkit/" class="defi-tile">
     <span class="defi-tile__emoji">📤</span>
     <span class="defi-tile__name">RWA research export</span>
-    <span class="defi-tile__desc">PDF / CSV / JSON of what each module reported</span>
+    <span class="defi-tile__desc">Download what these pages show as PDF, CSV or JSON</span>
   </a>
   <a href="/dashboard/rwa-chatbot/" class="defi-tile">
     <span class="defi-tile__emoji">🤖</span>
     <span class="defi-tile__name">AI RWA Advisor</span>
-    <span class="defi-tile__desc">Conversational deep-dive + premium personalised PDF</span>
+    <span class="defi-tile__desc">Ask questions about RWA and download a short report as PDF</span>
   </a>
 </div>
 

@@ -1,5 +1,5 @@
 (function () {
-  function fmtUsd(n) { return "$" + (Math.round((n || 0) * 100) / 100).toLocaleString(); }
+  const count = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 
   // Currency-aware formatter (Intl.NumberFormat). The currency is always the
   // one the figures are in (the response `fiat`), never the local preference
@@ -64,51 +64,41 @@
                   : Array.isArray(portfolio.chainSummaries) ? portfolio.chainSummaries
                   : [];
     const total = Number(portfolio.total_value_usd || portfolio.portfolioFiat || 0);
-    const totalTokens = Number(portfolio.totalTokens != null ? portfolio.totalTokens
-                              : portfolio.positions ? portfolio.positions.length : 0);
-    const activeChains = Number(portfolio.activeChains != null ? portfolio.activeChains
-                              : chains.filter((c) => (c.totalFiat || c.total_value_usd || 0) > 0).length);
+    const tokensOn = (c) => Number(c.tokens ? c.tokens.length : c.token_count || 0);
+    const unread = (c) => !!(c.error || (c.errors && c.errors.length));
 
     if (!chains.length) { card.style.display = "none"; return; }
 
     // Show the card whenever we hit $0 OR there's an error on any chain —
     // otherwise the holdings card alone tells the story.
-    const hasError = chains.some((c) => c.error || (c.errors && c.errors.length));
+    const hasError = chains.some(unread);
     if (total > 0 && !hasError) { card.style.display = "none"; return; }
     card.style.display = "";
 
-    sumEl.textContent = activeChains + " of " + chains.length + " chains had balances · " + totalTokens + " tokens";
+    const held = chains.filter((c) => tokensOn(c) > 0);
+    sumEl.textContent = "Tokens on " + held.length + " of " + count(chains.length, "chain");
 
     rowsEl.innerHTML = chains.map((c) => {
-      const name = escapeHtml(c.chainName || c.chain || "?");
-      const v = Number(c.totalFiat || c.total_value_usd || 0);
-      const tokenCount = Number(c.tokens ? c.tokens.length : c.token_count || 0);
-      const err = c.error || (c.errors && c.errors[0] && (c.errors[0].source + ": " + c.errors[0].message)) || null;
-      let dot, label;
-      if (err) { dot = "#ff5d6c"; label = "Error"; }
-      else if (v > 0 || tokenCount > 0) { dot = "#2bd4a4"; label = fmtFiat(v, ccyOf(portfolio)) + " · " + tokenCount + " tok"; }
-      else { dot = "#8b8b99"; label = "Empty"; }
-      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;font-size:12px"' +
-        (err ? ' title="' + escapeHtml(err) + '"' : "") + '>' +
+      const v = Number(c.totalFiat || c.total_value_usd || 0), tokens = tokensOn(c);
+      // Why a chain was not read is for the console: it names providers and codes.
+      if (unread(c)) console.warn("[dashboard] " + (c.chain || c.chainName) + " not read:", c.error || c.errors);
+      const found = tokens ? (v > 0 ? fmtFiat(v, ccyOf(portfolio)) : "no price") + " · " + count(tokens, "token") : "";
+      const [dot, label] = unread(c) ? ["var(--defi-bad)", found ? "Partly read · " + found : "Could not be read"]
+        : tokens || v > 0 ? ["var(--defi-good)", found || fmtFiat(v, ccyOf(portfolio))] : ["var(--defi-text-muted)", "No balances"];
+      return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;padding:6px 10px;background:rgba(255,255,255,0.03);border-radius:6px;font-size:12px">' +
         '<span style="width:8px;height:8px;border-radius:50%;background:' + dot + '"></span>' +
-        '<span style="font-weight:600;flex:0 0 auto">' + name + '</span>' +
-        '<span style="color:var(--defi-text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
-        escapeHtml(label) + '</span>' +
+        '<span style="font-weight:600;flex:0 0 auto">' + escapeHtml(c.chainName || c.chain || "Unknown chain") + '</span>' +
+        '<span style="color:var(--defi-text-dim)">' + escapeHtml(label) + '</span>' +
         '</div>';
     }).join("");
 
-    const errorChains = chains.filter((c) => c.error || (c.errors && c.errors.length));
-    const ph = portfolio.providerHealth || {};
-    const providersUsed = Object.keys(ph).filter((k) => ph[k] > 0).join(", ") || "etherscan only";
-    if (errorChains.length) {
-      hintEl.innerHTML = '<strong style="color:#ff5d6c">' + errorChains.length + ' chain(s) failed to scan.</strong> ' +
-        'Provider mix: ' + escapeHtml(providersUsed) + '. ' +
-        (ph.alchemy ? '' : 'Configure ALCHEMY_KEY for full ERC-20 coverage.');
-    } else if (total === 0) {
-      hintEl.innerHTML = 'Scanned ' + chains.length + ' chains via <em>' + escapeHtml(providersUsed) + '</em>. ' +
-        'No balances found. If your wallet does hold tokens on a listed chain, ' +
-        (ph.alchemy ? 'try Refresh.' : 'an Alchemy/Moralis key is needed for ERC-20 discovery beyond the Etherscan-only fallback.');
-    } else { hintEl.textContent = ""; }
+    const failed = chains.filter(unread).length;
+    const recentOnly = chains.filter((c) => c.token_list === "recent_only").map((c) => c.chainName || c.chain);
+    hintEl.textContent = [
+      failed ? count(failed, "chain") + " could not be read in full, so balances can be missing. Press \u21bb on Portfolio value to try again." : "",
+      !failed && !held.length ? "Every chain answered, and none has a balance for this wallet." : "",
+      recentOnly.length ? "On " + recentOnly.join(", ") + " only tokens that moved recently could be listed." : "",
+    ].filter(Boolean).join(" ");
   }
 
   // P3 — token-by-token holdings table.
@@ -221,7 +211,7 @@
     var head = document.getElementById("score-headline");
     if (head) {
       head.textContent = ended ? "Session ended — sign in again to see your score."
-        : denied ? "Score access denied." : paused ? "Current scores are paused — a price feed has stopped." : score.unavailable
+        : denied ? "Score access denied." : paused ? "Current scores are paused — a price feed has stopped." : score.reason === "rate_limited" ? C.unscoredHeadline(score) : score.unavailable
         ? "Score unavailable — our sources did not answer. This is not a zero."
         : unscored
         ? C.unscoredHeadline(score)
@@ -240,7 +230,7 @@
     if (cov) cov.innerHTML = C.coverageHtml(score.factors, score.coverage, !unscored);
 
     var contribs = document.getElementById("score-contribs");
-    if (contribs) contribs.innerHTML = C.contributionHtml(score.factors);
+    if (contribs) contribs.innerHTML = C.contributionHtml(score.factors, score) + C.stepsHtml(score);
   }
 
   // Watched wallets against the plan's allowance. /api/quota already reports
@@ -330,9 +320,9 @@
         (rows[0].date ? " from " + rows[0].date + " to " + rows[rows.length - 1].date : "") +
         ". Latest score " + (rows[rows.length - 1].score == null ? "unavailable" : rows[rows.length - 1].score) +
         "; lowest " + Math.min.apply(null, vals) + ", highest " + Math.max.apply(null, vals) + " on a 300–850 scale." +
-        (rows.length - vals.length ? " " + (rows.length - vals.length) + " snapshot(s) have no value." : "") +
-        (gaps.length ? " " + gaps.length + " interval(s) with no snapshot, the longest " +
-          Math.max.apply(null, gaps.map((g) => g.days)) + " days, shown as a break in the line." : "");
+        (rows.length - vals.length ? " " + count(rows.length - vals.length, "snapshot has", "snapshots have") + " no value." : "") +
+        (gaps.length ? " " + count(gaps.length, "stretch", "stretches") + " with no snapshot, the longest " +
+          count(Math.max.apply(null, gaps.map((g) => g.days)), "day") + ", shown as a break in the line." : "");
     }
     window.DefiChartTable.attach(canvas, {
       entry: "trend", title: "Score trend", unit: "score, 300–850", asOf: last,
@@ -370,6 +360,19 @@
     const canvas = document.getElementById("score-trend");
     const note = document.getElementById("score-trend-note");
     if (!canvas) return;
+    // The days this plan sees, which is what the line covers.
+    const title = document.getElementById("score-trend-title");
+    if (title) title.textContent = "Score trend" + (meta && meta.days_applied > 0 ? " · last " + (meta.days_applied === 1 ? "day" : meta.days_applied + " days") : "");
+    if (!history) {
+      // Not read is not "no snapshots yet".
+      const text = "Your score history could not be read just now. Press Refresh to try again.";
+      if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
+      canvas.style.display = "none";
+      if (window.DefiChartTable) window.DefiChartTable.attach(canvas, { title: "Score trend", summary: text, empty: text, expanded: false,
+        columns: [{ key: "date", label: "Date (UTC)" }, { key: "score", label: "Score" }], rows: [] });
+      trendNote(note, "unavailable", text);
+      return;
+    }
     history = withGaps(history);
     if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
     const hasChart = typeof Chart !== "undefined";
@@ -380,12 +383,12 @@
     // as everywhere else here: we could not look is never there is nothing.
     if (typeof Chart === "undefined") {
       canvas.style.display = "none";
-      trendNote(note, "unavailable", "The chart library did not load, so the trend cannot be drawn. Reload to try again.");
+      trendNote(note, "unavailable", "The chart did not load. Reload the page to try again.");
       return;
     }
     if (!history || history.length === 0) {
       canvas.style.display = "none";
-      trendNote(note, null, "Historical score trend will appear here once the scoring backend has snapshotted this wallet over time.");
+      trendNote(note, null, "No score history yet. Each complete score of this wallet adds a point here.");
       return;
     }
     canvas.style.display = "";
@@ -526,10 +529,64 @@
   // carries no evidence of failure, so it reads as observed unless flagged.
   function portfolioState(portfolio) {
     const p = portfolio || {};
+    if (p.reduced) return { state: "partial", missing: "Not read in full" };
     const hasChains = Array.isArray(p.chains) || Array.isArray(p.chainSummaries);
     if (hasChains && window.DefiStatus) return window.DefiStatus.fromScan(p);
     if (p.partial) return { state: "partial", missing: "Some chains did not answer" };
     return { state: null };
+  }
+
+  // The value and the number of tokens. A figure is only shown when something
+  // was read: a value that nobody could work out is never $0.
+  function renderBalances(portfolio) {
+    const text = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+    const scan = portfolioState(portfolio);
+    const raw = portfolio.portfolioFiat != null ? portfolio.portfolioFiat : portfolio.total_value_usd;
+    const positions = Array.isArray(portfolio.positions) ? portfolio.positions : [];
+    const tokens = Math.max(positions.length, Number(portfolio.totalTokens) || 0);
+    if (scan.state === "unavailable" || (raw == null && !tokens)) {
+      statState("stat-value", "unavailable");
+      statState("stat-positions", "unavailable");
+      text("stat-value-meta", scan.missing || "The value could not be read");
+      text("stat-positions-meta", "Your tokens could not be read");
+      return;
+    }
+    const partial = scan.state === "partial", total = Number(raw);
+    const fiat = (portfolio.fiat || "USD").toUpperCase();
+    const chains = [].concat(portfolio.chains || portfolio.chainSummaries || []).filter((c) => (c.tokens ? c.tokens.length : c.token_count) > 0).length ||
+      new Set(positions.map((p) => p.chainId || p.chain)).size;
+    const unpriced = portfolio.unpricedCount != null ? Number(portfolio.unpricedCount) : positions.filter((p) => !(p.value_usd > 0)).length;
+    // #73: shown in USD when the requested currency's rate is unavailable.
+    const inUsd = portfolio.requested_fiat && portfolio.requested_fiat !== fiat ? " · in " + fiat + " (" + portfolio.requested_fiat + " rate unavailable)" : "";
+    if (total > 0 || (!tokens && !partial)) {
+      statFigure("stat-value", fmtFiat(total, fiat), scan.state ? { state: scan.state, text: partial ? scan.missing : null } : null);
+      text("stat-value-meta", (tokens ? "across " + count(chains, "chain") : "on every chain we read") +
+        (unpriced ? " · " + count(unpriced, "token") + " without a price not counted" : "") + inUsd);
+    } else if (tokens) {
+      statState("stat-value", "unpriced", "No price");
+      text("stat-value-meta", "We found " + count(tokens, "token") + " but no price, so there is no value to show");
+    } else {
+      statState("stat-value", "partial", scan.missing);
+      text("stat-value-meta", "Nothing was found where we could read, so the value is not known");
+    }
+    if (!tokens && partial) statState("stat-positions", "partial");
+    else statFigure("stat-positions", String(tokens), partial ? { state: "partial" } : null);
+    text("stat-positions-meta", !tokens ? (partial ? "Some of your tokens could not be read" : "no tokens found") : chains > 1 ? "counted on each chain" : "on " + count(chains, "chain"));
+  }
+
+  function renderAlertCount(alerts) {
+    const el = document.getElementById("stat-alerts"), meta = document.getElementById("stat-alerts-meta");
+    if (!alerts || alerts.unavailable) {
+      statState("stat-alerts", "unavailable");
+      meta.textContent = "Your alerts could not be read";
+    } else if (alerts.plan === "free") {
+      el.setAttribute("data-state", "tier-limited");
+      el.innerHTML = '<a href="/dashboard/alerts/">Alerts are part of Pro</a>';
+      meta.textContent = "Your plan is Free";
+    } else {
+      statFigure("stat-alerts", alerts.fired + (alerts.more ? "+" : ""));
+      meta.textContent = "in the last 7 days";
+    }
   }
 
   // Invalidate in-flight score, portfolio, quota and history responses after
@@ -553,7 +610,7 @@
     STAT_IDS.forEach((id) => statState(id, state, label));
     renderHoldings({});
     renderPortfolioStatus({});
-    ["stat-value-meta", "stat-watched-meta", "defi-holdings-rows", "defi-holdings-count",
+    ["stat-value-meta", "stat-positions-meta", "stat-alerts-meta", "stat-watched-meta", "defi-holdings-rows", "defi-holdings-count",
       "defi-portfolio-status-rows", "defi-portfolio-status-summary", "defi-portfolio-status-hint"].forEach((id) => {
       const el = document.getElementById(id); if (el) el.textContent = "";
     });
@@ -617,41 +674,8 @@
       if (score.reason === "access_denied" || alerts.reason === "access_denied") { renderRefusal(403); return; }
       renderWatchedQuota(generation);
 
-      // P2 — fiat-aware total + meta line driven by the API's structured
-      // fields. Falls back to legacy fmtUsd when the new fields aren't
-      // present (e.g. snapshot fallback in DefiAPI.getPortfolio).
-      const total = Number(portfolio.portfolioFiat != null ? portfolio.portfolioFiat
-                                                           : portfolio.total_value_usd || 0);
-      const fiat = (portfolio.fiat || "USD").toUpperCase();
-      const scan = portfolioState(portfolio);
-      document.getElementById("stat-value").textContent = fmtFiat(total, fiat);
-      const metaEl = document.getElementById("stat-value-meta");
-      if (scan.state === "unavailable") {
-        // Every chain failed: no figure at all, not $0 and not a position count.
-        statState("stat-value", "unavailable");
-        statState("stat-positions", "unavailable");
-        if (metaEl) metaEl.textContent = scan.missing || "No chain answered";
-      } else {
-        statFigure("stat-value", fmtFiat(total, fiat),
-          scan.state ? { state: scan.state, text: scan.state === "partial" ? scan.missing : null } : null);
-        if (metaEl) {
-          const activeChains = Number(portfolio.activeChains != null ? portfolio.activeChains
-                                    : (portfolio.chainSummaries || []).filter((c) => (c.total_value_usd || 0) > 0).length);
-          const totalTokens = Number(portfolio.totalTokens != null ? portfolio.totalTokens
-                                    : (portfolio.positions || []).length);
-          metaEl.textContent = "across " + activeChains + " chain" + (activeChains === 1 ? "" : "s") +
-                                " · " + totalTokens + " token" + (totalTokens === 1 ? "" : "s") +
-                                // #73: shown in USD when the requested currency's rate is unavailable.
-                                (portfolio.requested_fiat && portfolio.requested_fiat !== fiat
-                                  ? " · in " + fiat + " (" + portfolio.requested_fiat + " rate unavailable)" : "");
-        }
-        // Defensive: a payload missing `positions` used to throw here and
-        // blank the entire page, turning one absent field into a total outage.
-        statFigure("stat-positions", String((Array.isArray(portfolio.positions) ? portfolio.positions : []).length),
-          scan.state === "partial" ? { state: "partial" } : null);
-      }
-      if (!alerts || alerts.unavailable || !Array.isArray(alerts.items)) statState("stat-alerts", "unavailable");
-      else statFigure("stat-alerts", String(alerts.items.length));
+      renderBalances(portfolio);
+      renderAlertCount(alerts);
 
       // P2/P3 — per-chain scan status + holdings table.
       renderPortfolioStatus(portfolio);
@@ -664,7 +688,7 @@
       // meant a throw inside renderTrend — a missing Chart.js, say — landed in
       // this catch and re-rendered with score.history, which mapWalletScore
       // hard-codes to [], producing "no snapshots yet" for a wallet with years
-      // of them. Only a failed FETCH is allowed to fall back.
+      // of them. A failed fetch says that the history could not be read.
       let hist = null, histMeta = null;
       try {
         const base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");
@@ -679,19 +703,21 @@
             histMeta = { tier: j.tier, days_applied: j.days_applied, tier_cap_days: j.tier_cap_days };
           }
         }
-      } catch (e) { /* fall back to whatever the score payload carried */ }
+      } catch (e) { console.warn("[dashboard] score history not read:", e); }
       if (generation !== refreshGeneration) return;
       if (sessionExpired()) { renderRefusal(401); return; }
-      renderTrend(hist == null ? score.history : hist, histMeta);
+      renderTrend(hist, histMeta);
 
-      const notices = [score.notice, portfolio.notice, alerts.notice].filter(Boolean);
+      // The line under the points has the adjustments, and My Score the reasons.
+      const notes = String(score.notice || "").split(" \u2022 ").filter((n) => score.scored === false || !/^Adjustments:/.test(n));
+      const notices = notes.concat(portfolio.notice).filter(Boolean);
       setNotice("home-status", notices.join("  •  "));
     } catch (e) {
       if (generation !== refreshGeneration) return;
       if (sessionExpired() || e.status === 401) { renderRefusal(401); return; }
       if (e.status === 403) { renderRefusal(403); return; }
       console.error(e);
-      setNotice("home-status", "Unable to load on-chain data: " + e.message);
+      setNotice("home-status", "Some of this page could not be loaded. Press Refresh to try again.");
       // Whatever did not get a figure says so; no card is left on its dash. The
       // score may still be on its way, so its card only gives up when it has.
       scoring.catch(() => {

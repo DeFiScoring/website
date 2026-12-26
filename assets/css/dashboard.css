@@ -284,6 +284,9 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 .defi-card__title { font-size: 12px; color: var(--defi-text-dim); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; }
 .defi-card__value { font-size: 28px; font-weight: 700; }
+/* A plan that does not include the figure: a link takes its place. */
+.defi-card__value[data-state="tier-limited"] { font-size: 16px; line-height: 1.4; padding: 5px 0; }
+.defi-card__value[data-state="tier-limited"] a { color: var(--defi-accent); text-decoration: underline; }
 .defi-card__delta { font-size: 12px; margin-top: 6px; }
 .defi-delta--up { color: var(--tok-direction-up); }
 .defi-delta--down { color: var(--tok-direction-down); }
@@ -293,9 +296,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   padding-bottom: 20px; margin-bottom: 20px;
   border-bottom: 1px solid var(--defi-border);
 }
-.defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; height: 255px; }
-/* The tick label at the top of the arc sits a hair above the drawing. */
-.defi-cred__gauge svg { overflow: visible; }
+.defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; height: 201px; }
 /* No rotate() here, unlike the old full-circle gauge: this arc is positioned
    in polar coordinates by dashboard-score.js, so the SVG stays upright and
    the tick labels stay readable. */
@@ -304,7 +305,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   fill: var(--defi-text-muted); letter-spacing: .04em;
 }
 .defi-cred__readout {
-  position: absolute; left: 0; right: 0; top: 96px; text-align: center; pointer-events: none;
+  position: absolute; left: 0; right: 0; top: 107px; text-align: center; pointer-events: none;
 }
 .defi-cred__score {
   font-family: var(--defi-font-mono); font-size: 54px; font-weight: 700;
@@ -412,6 +413,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   padding-top: 12px; margin-top: 2px; border-top: 1px solid var(--defi-border);
   font-size: 13px; font-weight: 700;
 }
+.defi-contrib__steps { margin: -4px 0 0; font-size: 12px; line-height: 1.5; color: var(--defi-text-dim); }
+.defi-contrib__steps a { color: var(--defi-accent); text-decoration: underline; display: inline-block; padding: 4px 0; }
 .defi-contrib__total b { font-family: var(--defi-font-mono); font-size: 18px; font-variant-numeric: tabular-nums; }
 
 /* ---------- The ledger ---------- */
@@ -733,9 +736,9 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
   /* Score panel: stack dial above factor bars on mobile. */
   .defi-cred__head { flex-direction: column; align-items: center; gap: 20px; }
-  .defi-cred__gauge { width: 200px; height: 212px; }
-  .defi-cred__gauge svg { width: 200px; height: 212px; }
-  .defi-cred__readout { top: 78px; }
+  .defi-cred__gauge { width: 200px; height: 167px; }
+  .defi-cred__gauge svg { width: 200px; height: 167px; }
+  .defi-cred__readout { top: 87px; }
   .defi-cred__score { font-size: 44px; }
   .defi-cred__summary { min-width: 0; width: 100%; }
   .defi-factors { min-width: 0; width: 100%; }

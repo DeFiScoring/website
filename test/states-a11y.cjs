@@ -486,9 +486,9 @@ function overviewApi(fixture) {
       return json({ success: true, snapshots: [{ chain: "ethereum", chainName: "Ethereum", txCount: 240 }, { chain: "arbitrum", chainName: "Arbitrum", txCount: 35 }],
         positions: [{ name: "ETH", chain: "Ethereum", chainId: "ethereum", amount: "1.2", symbol: "ETH", price_usd: 1250, value_usd: 1500 }] });
     }
-    if (p === "/api/alerts") {
+    if (p === "/api/alerts/deliveries") {
       if (fixture === "unavailable") return json({ success: false }, 503);
-      return json({ wallet: OV_WALLET, items: [] });
+      return json({ success: true, deliveries: [] });
     }
     return json({ success: false, error: "stubbed" }, 404);
   };
@@ -554,6 +554,82 @@ async function overviewWallets(browser, base) {
   ok("overview, the score itself could not be read: the card says so and what to do", v.score === "\u2014" && /The score could not be loaded\. Press Refresh to try again\./.test(v.all) && !/Loading/.test(v.all), v);
   ok("overview, two wallets: no page errors", errors.length === 0, errors);
   await ctx.close();
+}
+
+// What the cards of the Overview count, and what the pillars do when pressed.
+async function overviewCards(browser, base, vp) {
+  const DAY = 86400000, now = Date.now(), T = "0x" + "11".repeat(20);
+  const chain = (name, tokens, total, error) => ({ chain: name.toLowerCase(), chainName: name, tokens: Array(tokens).fill({}), totalFiat: total, errors: error ? [{ source: "erc20", message: "alchemy HTTP 429" }] : null });
+  const token = (name, value) => ({ name, symbol: name, chain: "Ethereum", chainId: "ethereum", amount: 2, contract: T, price_usd: value && value / 2, value_usd: value });
+  const PILLARS = { loan_reliability: [0.35, 85], portfolio_health: [0.25, 100], liquidity_provision: [0.15, 50], governance: [0.1, 55], account_age: [0.15, 80] };
+  const score = { success: true, wallet: OV_WALLET, scored: true, score: 819, raw_h_s: 79.75, coverage: 1, model: "2026.11", timestamp: "2026-12-20T10:00:00.000Z", adjustments: [{ name: "aave_safe_lender", delta: 50, reason: "a" }, { name: "multichain_user", delta: 30, reason: "b" }],
+    pillars: Object.fromEntries(Object.entries(PILLARS).map(([k, [weight, value]]) => [k, { weight, value, real: true, rationale: k }])) };
+  const at = (days, rule, ms = 0) => ({ id: rule + days + ms, rule_id: rule, status: "sent", fired_at: now - days * DAY + ms });
+  const full = { chains: [chain("Ethereum", 2, 90), chain("Base", 1, 10)], positions: [token("AAA", 90), token("BBB", null), token("CCC", 10)], portfolioFiat: 100, unpricedCount: 1 };
+  const visit = async ({ tier = "pro", portfolio = full, deliveries = [], days = 30, history = true, scored = score, scoreStatus = 200 }) => {
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
+      const json = (body, status = 200, headers = {}) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) }), p = u.pathname;
+      if (p === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier } });
+      if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
+      if (p === "/api/wallet-score") return json(scoreStatus === 200 ? scored : { success: false, error: "Rate limit exceeded. Try again shortly." }, scoreStatus, { "Retry-After": "120" });
+      if (p === "/api/portfolio") return json({ success: true, fiat: "USD", ...portfolio });
+      if (p === "/api/alerts/deliveries") return deliveries ? json({ success: true, deliveries }) : json({ success: false, error: "internal_error" }, 500);
+      if (p.endsWith("/history")) return history ? json({ success: true, tier, days_applied: days, tier_cap_days: days, history: [1, 2].map((d) => ({ score: 700 + d, computed_at: now - d * DAY })) }) : json({ success: false }, 503);
+      return json({ success: false, error: "stubbed" }, 404);
+    } });
+    await ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));
+    await page.goto(base + "/dashboard/");
+    await page.waitForFunction(() => document.getElementById("stat-value-meta") && document.getElementById("stat-value-meta").textContent && !document.getElementById("home-stats").hasAttribute("aria-busy"), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const read = await page.evaluate(() => {
+      const t = (id) => (document.getElementById(id).innerText || "").replace(/\s+/g, " ").trim();
+      return Object.fromEntries(["stat-value", "stat-value-meta", "stat-positions", "stat-positions-meta", "stat-alerts", "stat-alerts-meta", "score-trend-title", "score-trend-note", "score-headline", "score-mini-meta", "score-contribs", "home-status", "defi-portfolio-status"].map((id) => [id, t(id)]));
+    });
+    return { ctx, page, errors, read };
+  };
+  const n = (s) => `${vp.name} overview cards, ${s}`;
+
+  // Two channels of one alert are one alert; the one of last month does not count.
+  let v = await visit({ deliveries: [at(1, "a"), at(1, "a", 900), at(2, "a"), at(3, "b"), at(30, "b")] });
+  ok(n("Pro: alerts that fired in the last 7 days"), v.read["stat-alerts"] === "3" && v.read["stat-alerts-meta"] === "in the last 7 days", v.read);
+  ok(n("tokens held, with what is not in the value"), v.read["stat-positions"] === "3" && /counted on each chain/.test(v.read["stat-positions-meta"]) && /^\$100/.test(v.read["stat-value"]) && v.read["stat-value-meta"] === "across 2 chains \u00b7 1 token without a price not counted", v.read);
+  ok(n("the trend is titled with the days it covers"), /^score trend \u00b7 last 30 days$/i.test(v.read["score-trend-title"]), v.read["score-trend-title"]);
+  ok(n("points stand beside their maximum, and one line leads to the score"), /29\.75 \/ 35 pts/.test(v.read["score-contribs"]) && /25 \/ 25 pts/.test(v.read["score-contribs"]) && v.read["score-contribs"].includes("79.75 / 100 maps to 739 on the 300\u2013850 scale; +80 in bonuses = 819. See every step on My Score"), v.read["score-contribs"]);
+  const { page } = v;
+  const cut = await page.evaluate(() => { const card = document.querySelector(".defi-cred"), svg = card.querySelector("svg").getBoundingClientRect(), ring = [...card.querySelectorAll("svg text")].map((t) => t.getBoundingClientRect());
+    return { top: Math.round(Math.min(...ring.map((r) => r.top)) - svg.top), under: Math.round(svg.bottom - Math.max(...ring.map((r) => r.bottom))) }; });
+  ok(n("every label of the gauge is inside it, with no empty space below"), cut.top >= 0 && cut.under >= 0 && cut.under < 12, cut);
+  // A pillar opens once per press: mouse, Enter and Space, also with the key held.
+  const isOpen = () => page.evaluate(() => { const m = document.getElementById("defi-breakdown-modal"); return !!m && m.classList.contains("is-open"); });
+  const row = page.locator("#score-contribs [data-factor-name]").nth(1);
+  for (const [how, press] of [["a click", () => row.click()], ["Enter", async () => { await row.focus(); await page.keyboard.press("Enter"); }], ["Space", async () => { await row.focus(); await page.keyboard.press(" "); }],
+    ["a held Enter", async () => { await row.focus(); for (let i = 0; i < 4; i++) await page.keyboard.down("Enter"); await page.keyboard.up("Enter"); }]]) {
+    await press();
+    const m = await page.evaluate(() => { const d = document.getElementById("defi-breakdown-modal"); return { text: d ? d.innerText : "", inside: !!d && d.contains(document.activeElement), label: d && document.getElementById(d.getAttribute("aria-labelledby")).textContent }; });
+    ok(n(`a pillar opens its breakdown with ${how}`), await isOpen() && m.inside && /^Portfolio health/.test(m.label) && /Score as of 2026-12-20/.test(m.text) && /model 2026\.11/.test(m.text), m);
+    await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+    ok(n(`${how}: Tab stays in it, and Escape gives the focus back`), await page.evaluate(() => document.getElementById("defi-breakdown-modal").contains(document.activeElement)) &&
+      (await page.keyboard.press("Escape"), !(await isOpen())) && await row.evaluate((e) => e === document.activeElement));
+  }
+  ok(n("no page errors"), v.errors.length === 0, v.errors);
+  await v.ctx.close();
+
+  v = await visit({ tier: "free", days: 7 });
+  const link = await v.page.locator("#stat-alerts a").getAttribute("href");
+  ok(n("Free: alerts are part of Pro, with the way there"), v.read["stat-alerts"] === "Alerts are part of Pro" && link === "/dashboard/alerts/" && !/could not/.test(v.read["stat-alerts-meta"]), v.read);
+  ok(n("Free: the trend says 7 days"), /last 7 days$/i.test(v.read["score-trend-title"]), v.read["score-trend-title"]);
+  await v.ctx.close();
+
+  v = await visit({ deliveries: null, history: false, portfolio: { chains: [chain("Ethereum", 2, 0), chain("Base", 0, 0)], positions: [token("AAA", null), token("BBB", null)], portfolioFiat: 0, unpricedCount: 2 } });
+  ok(n("tokens without any price: no $0, and why"), !/\$/.test(v.read["stat-value"]) && v.read["stat-value-meta"] === "We found 2 tokens but no price, so there is no value to show" && v.read["stat-positions"] === "2", v.read);
+  ok(n("alerts and history that were not read say so"), /Unavailable/.test(v.read["stat-alerts"]) && v.read["stat-alerts-meta"] === "Your alerts could not be read" && /could not be read just now/.test(v.read["score-trend-note"]) && !/No score history/.test(v.read["score-trend-note"]), v.read);
+  await v.ctx.close();
+
+  v = await visit({ portfolio: { chains: [chain("Ethereum", 0, 0, true), chain("Base", 0, 0)], positions: [], portfolioFiat: 0 }, scoreStatus: 429 });
+  ok(n("nothing found while a chain is missing: neither $0 nor 0 tokens"), !/\$|\b0\b/.test(v.read["stat-value"] + v.read["stat-positions"]) && /not known/.test(v.read["stat-value-meta"]), v.read);
+  ok(n("the scan card names the chain and no provider"), /Ethereum Could not be read/.test(v.read["defi-portfolio-status"]) && /1 chain could not be read in full/.test(v.read["defi-portfolio-status"]) && !/alchemy|HTTP|429|chain\(s\)/i.test(await v.page.locator("#defi-portfolio-status").innerHTML()), v.read["defi-portfolio-status"]);
+  ok(n("too many requests: says so and how long to wait"), /^Too many requests for now/.test(v.read["score-headline"]) && /Wait 2 minutes, then try again/.test(v.read["score-mini-meta"]), v.read);
+  await v.ctx.close();
 }
 
 async function overview(browser, base, vp) {
@@ -652,6 +728,7 @@ async function overview(browser, base, vp) {
       await invalidWatch(browser, base, vp);
       await watchlistChanges(browser, base, vp);
       await overview(browser, base, vp);
+      await overviewCards(browser, base, vp);
     }
     console.log("\nwatched wallets, signing in and out");
     await watchlistAccount(browser, base);
