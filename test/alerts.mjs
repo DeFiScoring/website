@@ -114,6 +114,8 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     "single-label host":  "https://localhost/x",
     "reserved suffix":    "https://printer.local/x",
     "cloud .internal":    "https://metadata.google.internal/x",
+    "single label, with a dot at the end": "https://localhost./x",
+    "reserved suffix, with a dot at the end": "https://printer.local./x",
     "not a url":          "notaurl",
   };
   for (const [label, url] of Object.entries(rejected)) {
@@ -123,6 +125,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
   check("webhook URL accepted: plain https", validateWebhookUrl(HOOK).ok === true, validateWebhookUrl(HOOK));
   check("webhook URL accepted: explicit :443",
     validateWebhookUrl("https://hooks.example.com:443/x").ok === true, null);
+  check("webhook URL: spellings that ask for the same thing are stored as one",
+    ["https://hooks.example.com/x#1", "https://hooks.example.com./x", "https://HOOKS.example.com/x?", "https://hooks.example.com/x?#"].every((u) => validateWebhookUrl(u).url === "https://hooks.example.com/x"),
+    validateWebhookUrl("https://hooks.example.com./x?#1"));
   check("private-IP rejection is distinguishable from generic IP rejection",
     validateWebhookUrl("https://10.0.0.1/x").error === "private_ip_not_allowed",
     validateWebhookUrl("https://10.0.0.1/x"));

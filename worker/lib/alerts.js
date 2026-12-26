@@ -100,6 +100,9 @@ function evalHealthFactor(params, state, previous) {
   const crossed = params.direction === "above"
     ? hf > params.threshold
     : hf < params.threshold;
+  // Some positions could not be read, so the real figure may be lower. That
+  // can prove "below", never "above" or "back to normal".
+  if (state.health.partial && (params.direction === "above" || !crossed)) return notReady("partial_health_factor");
 
   // Edge-trigger: only fire when we cross the threshold, not while we sit on
   // the wrong side of it.
@@ -173,6 +176,7 @@ export const approvalKey = (a) => `${approvalPair(a)}:${a.blockNumber ?? ""}`;
 // now, the snapshot therefore keeps
 //   new      what the alert is about
 //   waiting  what was found while the rule was cooling down (waitingApprovals)
+//   dropped  how many more were found than `waiting` holds
 //   told     what this rule has reported and the run has read again, because
 //            the reading had to be kept for another rule (handlers/cron.js)
 function evalApprovalChange(params, state, previous) {
@@ -195,7 +199,7 @@ function evalApprovalChange(params, state, previous) {
   return {
     fire: true,
     reason: `${noteworthy.length}_new_approval(s)`,
-    snapshot: { ...snapshot, new: noteworthy },
+    snapshot: { ...snapshot, new: noteworthy, ...(previous.waiting && previous.dropped ? { dropped: previous.dropped } : {}) },
   };
 }
 
@@ -203,12 +207,14 @@ const MAX_WAITING = 100; // any token contract can write such events, so the lis
 
 /** The snapshot of an approval rule that fired in its cooldown: the approvals wait for its end. */
 export function waitingApprovals({ new: found, ...snapshot }) {
-  return { ...snapshot, waiting: found.slice(-MAX_WAITING) };
+  const dropped = (snapshot.dropped || 0) + Math.max(0, found.length - MAX_WAITING);
+  return { ...snapshot, waiting: found.slice(-MAX_WAITING), ...(dropped ? { dropped } : {}) };
 }
 
 function evalLiquidationRisk(params, state) {
   const hf = state?.health?.healthFactor;
   if (hf == null) return notReady("missing_health_factor");
+  if (hf >= params.threshold && state.health.partial) return notReady("partial_health_factor");
   if (hf >= params.threshold) return { fire: false, reason: "safe", snapshot: { hf } };
   return {
     fire: true,
@@ -302,6 +308,7 @@ function details(kind, snapshot) {
     ? `${x.spender} may spend ${x.unlimited ? "any amount" : "a limited amount"} of token ${x.token} on ${CHAINS_BY_ID[x.chain]?.name || x.chain || "Ethereum"}`
     : [x.protocol, String(x.kind || "event").replace(/_/g, " "), x.class, x.evidence_ref && `reference ${x.evidence_ref}`].filter(Boolean).join(", ")));
   if (list.length > LISTED) lines.push(`and ${list.length - LISTED} more`);
+  if (snapshot.dropped) lines.push(`and ${snapshot.dropped} earlier ones that are not listed anywhere: check all approvals of this wallet`);
   return lines;
 }
 

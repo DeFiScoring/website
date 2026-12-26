@@ -25,11 +25,14 @@ export const APPROVAL_TOPIC =
 // exact-max check would miss real unlimited grants.
 const UNLIMITED_FLOOR = 1n << 255n;
 const FAILED = { ok: false, approvals: [], revoked: [] };
+const PAGE = 1000; // the most events one answer of the explorer holds
 
 /**
  * Scan one chain for ERC-20 approvals granted by `wallet` in [fromBlock, toBlock].
  *
- * Returns { ok, approvals, revoked }. `revoked` names the pairs whose last
+ * Returns { ok, approvals, revoked, readTo }. `readTo` is the last block that was
+ * read in full: a full answer holds only the oldest events, and any token
+ * contract can write such events, so the rest is for the next scan. `revoked` names the pairs whose last
  * event took the approval back, as approvalPair() writes them. ok:false means
  * the scan itself failed (the caller should keep its cursor and retry), while
  * ok:true with an empty list is a real "nothing new". The two must not be
@@ -45,8 +48,17 @@ export async function scanApprovalLogs(chain, env, wallet, fromBlock, toBlock) {
       topic0: APPROVAL_TOPIC, topic1, topic0_1_opr: 'and',
     });
     if (!Array.isArray(r)) return FAILED;
+    let readTo = toBlock, events = r;
+    if (r.length >= PAGE) {
+      const block = (log) => Number(log.blockNumber) || 0;
+      const newest = r.reduce((n, log) => Math.max(n, block(log)), 0);
+      if (!newest) return FAILED;
+      const whole = r.filter((log) => block(log) < newest);
+      // One block with more events than an answer holds cannot be read further.
+      if (whole.length) { events = whole; readTo = newest - 1; } else readTo = newest;
+    }
     const last = new Map(); // pair → its last event, or null when that was a revocation
-    for (const log of r) {
+    for (const log of events) {
       const topics = log.topics || [];
       // ERC-721 Approval shares the signature but indexes the tokenId as a
       // fourth topic; ERC-20 has exactly three topics with the amount in data.
@@ -75,7 +87,7 @@ export async function scanApprovalLogs(chain, env, wallet, fromBlock, toBlock) {
     }
     return {
       ok: true, approvals: [...last.values()].filter(Boolean),
-      revoked: [...last.keys()].filter((pair) => !last.get(pair)),
+      revoked: [...last.keys()].filter((pair) => !last.get(pair)), readTo,
     };
   } catch (e) {
     return { ...FAILED, error: String((e && e.message) || e) };

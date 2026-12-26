@@ -226,7 +226,7 @@ function codeWebhook(code, until) {
 /** What goes with it, however the channel was confirmed. */
 export async function afterConfirming(env, channel) {
   await saveContactEmail(env, channel);
-  await rearmRules(env, channel);
+  await rearmRules(env, channel.user_id, [channel.kind]);
 }
 
 // The first confirmed address becomes the account's contact address, which billing fills in for the customer.
@@ -251,7 +251,10 @@ const UNHEARD = "('no_verified_channel', 'webhook_not_in_plan')";
 // This is done once per event, and not when another channel had it. The cooldown
 // that is running must be that event's own, and an earlier one is at least 60
 // seconds older, the shortest cooldown a rule can have.
-async function rearmRules(env, channel) {
+//
+// `kinds` are the kinds of channel that may now work. Only one with a confirmed
+// channel counts.
+export async function rearmRules(env, userId, kinds) {
   await env.HEALTH_DB.prepare(
     `UPDATE alert_rules SET
        last_fired_at = (SELECT MAX(fired_at) FROM alert_deliveries WHERE rule_id = alert_rules.id AND COALESCE(error_message, '') NOT IN ${UNHEARD}),
@@ -259,12 +262,13 @@ async function rearmRules(env, channel) {
          WHEN 'score_change' THEN json_object('score', json_extract(event.payload_json, '$.snapshot.previous'))
          WHEN 'approval_change' THEN alert_rules.last_value END
      FROM alert_deliveries AS event
-     WHERE alert_rules.user_id = ?1 AND EXISTS (SELECT 1 FROM json_each(alert_rules.channels_json) WHERE value = ?2)
+     WHERE alert_rules.user_id = ?1 AND EXISTS (SELECT 1 FROM alert_channels ch WHERE ch.user_id = ?1 AND ch.is_verified = 1
+         AND ch.kind IN (SELECT value FROM json_each(?2)) AND ch.kind IN (SELECT value FROM json_each(alert_rules.channels_json)))
        AND event.id = (SELECT id FROM alert_deliveries WHERE rule_id = alert_rules.id ORDER BY fired_at DESC LIMIT 1)
        AND event.error_message IN ${UNHEARD} AND alert_rules.last_fired_at > event.fired_at - 60000
        AND NOT EXISTS (SELECT 1 FROM alert_deliveries AS other WHERE other.rule_id = alert_rules.id
          AND other.fired_at > event.fired_at - 60000 AND COALESCE(other.error_message, '') NOT IN ${UNHEARD})`
-  ).bind(channel.user_id, channel.kind).run().catch(() => console.warn("[alerts] rules that fired before a channel was confirmed could not be set back"));
+  ).bind(userId, JSON.stringify(kinds)).run().catch(() => console.warn("[alerts] rules that fired before a channel was confirmed could not be set back"));
 }
 
 /**
@@ -278,7 +282,10 @@ export async function confirmChannel(env, userId, id, code) {
   for (let round = 0; round < ROUNDS; round++) {
     const channel = await findChannel(env, userId, id);
     if (!channel) return { status: 404, error: "channel_not_found" };
-    if (channel.is_verified) return { status: 200 };
+    if (channel.is_verified) {
+      await rearmRules(env, userId, [channel.kind]); // again, in case that failed the first time
+      return { status: 200 };
+    }
     const open = unpack(channel.verification_token);
     if (!open || open.until <= Date.now()) return { status: 410, error: "code_expired" };
     if (open.digest !== matched) {
