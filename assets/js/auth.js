@@ -148,8 +148,16 @@
 
   /* ---------- core flows ---------- */
 
+  // Checks are numbered. An answer that arrives after the one to a later check is
+  // out of date and changes nothing.
+  var asked = 0, answered = 0;
+
+  /** The number of this check, or 0 when a later one has already been answered. */
   async function fetchMe() {
-    var r = await api("/api/auth/me");
+    var n = ++asked, r;
+    try { r = await api("/api/auth/me"); } catch (e) { if (n < answered) return 0; throw e; }
+    if (n < answered) return 0;
+    answered = n;
     if (r && r.success) {
       state.user = r.user;
       state.subscription = r.subscription;
@@ -162,13 +170,16 @@
       // the two up finds the difference in `error`.
       state.error = r && r.__status >= 500 ? "session_check_failed" : null;
     }
+    return n;
   }
 
   async function fetchWallets() {
+    var n = answered;
     state.walletsError = null;
     if (!state.user) { state.wallets = []; return; }
     var r = null;
-    try { r = await api("/api/wallets"); } catch (e) { state.wallets = []; state.walletsError = 0; throw e; }
+    try { r = await api("/api/wallets"); } catch (e) { if (n < answered) return; state.wallets = []; state.walletsError = 0; throw e; }
+    if (n < answered) return;
     var ok = !!(r && r.success);
     state.wallets = ok ? (r.wallets || []) : [];
     if (!ok) state.walletsError = (r && r.__status) || 0;
@@ -177,12 +188,16 @@
   async function init() {
     if (initPromise) return initPromise;
     initPromise = (async function () {
+      var n = 0;
       try {
-        await fetchMe();
-        if (state.user) await fetchWallets();
+        n = await fetchMe();
+        if (n && state.user) await fetchWallets();
       } catch (e) {
+        n = answered;
         state.error = e.message || String(e);
-      } finally {
+      }
+      // Otherwise the later check says when it is done.
+      if (n === answered) {
         state.ready = true;
         notify();
         if (early401) { early401 = false; markExpired(); }
@@ -193,10 +208,16 @@
   }
 
   async function refresh() {
-    await fetchMe();
-    if (state.user) await fetchWallets(); else state.wallets = [];
-    state.ready = true;   // the first check may still be waiting for its answer
-    notify();
+    var n = await fetchMe();
+    if (!n) return snapshot();
+    try {
+      if (state.user) await fetchWallets(); else state.wallets = [];
+    } finally {
+      if (n === answered) {
+        state.ready = true;   // the first check may still be waiting for its answer
+        notify();
+      }
+    }
     return snapshot();
   }
 
@@ -238,6 +259,7 @@
   async function signOut(all) {
     var result = await api("/api/auth/" + (all === "all" ? "sessions/revoke-all" : "logout"), { method: "POST" });
     if (!result.success) throw new Error("sign_out_failed");
+    answered = ++asked;   // a check from before this says nothing any more
     state.user = null;
     state.subscription = null;
     state.wallets = [];
