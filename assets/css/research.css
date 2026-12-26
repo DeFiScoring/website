@@ -343,6 +343,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 #report-verify input { display: block; width: 100%; max-width: 40rem; font-family: ui-monospace, monospace; }
 #rr-body code, #rv-out code { overflow-wrap: anywhere; word-break: break-all; }
 #rr-regen { overflow-wrap: anywhere; }
+#rr-body button:disabled { opacity: .65; cursor: not-allowed; }
 
 /* ---- registry record panel (#157/#166 read API) ---- */
 .rg-panel { margin-top: 2rem; border-top: 1px solid var(--defi-border); padding-top: 1rem; }

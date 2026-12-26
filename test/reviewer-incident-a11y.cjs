@@ -10,8 +10,9 @@
 // loaded acknowledged incident. Flows: validation (summary focused, nothing
 // sent), disposition recorded (If-Match sent, history grows, focus moves,
 // announced), stale version (entries kept, reload), out of scope (refusal
-// shown and recorded), replay (match and differs), reopen, broken chain.
-// Keyboard only; no horizontal overflow; no browser storage. Every figure of
+// shown and recorded), replay (match, differs and no answer), reopen, broken
+// chain, an action that failed or got no answer (said in words, entries kept,
+// one request for two presses). Keyboard only; no horizontal overflow; no browser storage. Every figure of
 // both attribution tables is on screen beside its cause; notes meet 4.5:1.
 //
 // Not part of `npm test` (needs _site/ and a browser). Locally:
@@ -57,7 +58,9 @@ function stub(o) {
     if (o.status) return json(o.status, o.body || {});
     if (u.pathname === "/api/v1/review/history") return json(200, st.hist);
     if (u.pathname === `/api/v1/review/incidents/${ID}` && method === "GET") return json(200, { incident: st.inc });
-    if (u.pathname === `/api/v1/review/incidents/${ID}/attribution/replay`) return json(200, st.replay);
+    if (u.pathname === `/api/v1/review/incidents/${ID}/attribution/replay`) return o.replayStatus ? json(o.replayStatus, {}) : json(200, st.replay);
+    // One answer instead of the real one: { status, body }, "lost" (saved, but the answer never arrives) or "down".
+    if (u.pathname === `/api/v1/review/incidents/${ID}/actions` && method === "POST" && o.next && o.next !== "lost") { const n = o.next; o.next = null; return n === "down" ? route.abort() : json(n.status, n.body || {}); }
     if (u.pathname === `/api/v1/review/incidents/${ID}/actions` && method === "POST") {
       const refuse = (s, err, extra) => { rec({ incident_id: ID, action: body.type, actor: "u_rev", at: 1796904000000, refused: err }); return json(s, Object.assign({ error: err }, extra || {})); };
       if (o.scope === false) return refuse(403, "out_of_scope", { subject: INC.subject });
@@ -73,6 +76,8 @@ function stub(o) {
         after: { status: to, version: st.inc.version + 1 }, reason: body.reason || null, code: body.code || null, follow_up_at: body.follow_up_at || null, links: [] };
       st.inc = Object.assign({}, st.inc, { status: to, version: st.inc.version + 1, history: st.inc.history.concat([e]), dispositions: body.type === "disposition" ? st.inc.dispositions.concat([e]) : st.inc.dispositions });
       rec(e);
+      if (o.next === "lost") { o.next = null; return route.abort(); }
+      if (o.slow) await new Promise((r) => setTimeout(r, o.slow));
       return json(200, { incident: st.inc, audit: e });
     }
     return json(404, { error: "not_found" });
@@ -100,6 +105,8 @@ async function states(browser, base, vp) {
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
   ok(`${vp.name} signed-out: sign-in refusal, no incident content`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$('[data-section="attribution"]')));
+  ok(`${vp.name} signed-out: says a reviewer account is needed, never that a free one is enough`, /Only a signed-in reviewer/.test(await page.textContent("#ri-body")) && !/free account/i.test(await page.textContent("#ri-body")) &&
+    /^\/account\/\?next=/.test(await page.getAttribute("#ri-body .defi-access__action a", "href")), await page.textContent("#ri-body"));
   await ctx.close();
   // N38: signed in without the reviewer role: no incident content and nothing that changes anything.
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 403, body: { error: "role_required" } })));
@@ -108,6 +115,9 @@ async function states(browser, base, vp) {
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ status: 404, body: P.report_read_not_permitted.body })));
   ok(`${vp.name} not found / not yours: one neutral message`, /Incident not found/.test(await page.textContent("#ri-body")) && !/scope/i.test(await page.textContent("#ri-body")));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ status: 503, body: { error: "store_unavailable" } })));
+  ok(`${vp.name} service down: said in words, without its code`, /The review service did not answer\. Nothing was changed\./.test((await page.textContent("#ri-body")).replace(/\s+/g, " ")) && !/503|store/.test(await page.textContent("#ri-body")), await page.textContent("#ri-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, null));
   ok(`${vp.name} service missing: unavailable, nothing changed`, !!(await page.$('#ri-body [data-state="unavailable"]')) && /Nothing was changed/.test(await page.textContent("#ri-body")));
@@ -207,12 +217,89 @@ async function conflicts(browser, base, vp) {
   await ctx.close();
 }
 
+// An action that was refused or got no answer.
+async function failures(browser, base, vp) {
+  const flat = async (page, sel) => (await page.textContent(sel)).replace(/\s+/g, " ").trim();
+  const inView = (page, sel) => page.waitForFunction((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; }, sel, { timeout: 3000 }).then(() => true, () => false);
+  const fill = async (page) => { await page.check('input[name="code"][value="data_error"]'); await page.fill("#ri-reason", "feed glitch"); };
+  const kept = async (page) => (await page.inputValue("#ri-reason")) === "feed glitch" && (await page.isChecked('input[name="code"][value="data_error"]'));
+  const cases = [
+    { name: "the history could not be written", next: { status: 500, body: { error: "audit_write_failed" } }, says: /^Not saved\. It could not be written to the history, so nothing was changed\. Your entries are kept\./, heard: /Not saved\. Your entries are kept/ },
+    { name: "a refusal this page has no words for", next: { status: 409, body: { error: "new_conflict" } }, says: /^Not saved\. The review service did not accept this action\. Your entries are kept\./, heard: /Not saved\. Your entries are kept/, logged: "new_conflict" },
+    { name: "service down", next: { status: 503, body: { error: "store_unavailable" } }, says: /^We cannot tell whether this was saved\./, heard: /We cannot tell whether this was saved/ },
+    { name: "no answer", next: "down", says: /^We cannot tell whether this was saved\./, heard: /We cannot tell whether this was saved/ },
+  ];
+  for (const c of cases) {
+    const st = stub({ next: c.next });
+    const { ctx, page } = await open(browser, base, vp, st);
+    const logs = [];
+    page.on("console", (m) => { if (m.type() === "warning") logs.push(m.text()); });
+    await fill(page);
+    await page.focus('#ri-form button[type="submit"]');
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-banner="failed"]');
+    const t = await flat(page, '[data-banner="failed"]');
+    ok(`${vp.name} not saved, ${c.name}: told in words, entries kept, announced`, c.says.test(t) && !/_|\d{3}/.test(t) && (await kept(page)) && (await heard(page, c.heard)) && (!c.logged || logs.some((l) => l.includes(c.logged))), [t, logs]);
+    ok(`${vp.name} not saved, ${c.name}: the message is on screen, focus on the way out`, (await inView(page, '[data-banner="failed"]')) && (await page.evaluate(() => document.activeElement.hasAttribute("data-reload"))));
+    await ctx.close();
+  }
+
+  // Saved, but the answer was lost: loading the incident shows it.
+  let st = stub({ next: "lost" });
+  let { ctx, page } = await open(browser, base, vp, st);
+  await fill(page);
+  await page.click('#ri-form button[type="submit"]');
+  await page.waitForSelector('[data-banner="failed"]');
+  await page.keyboard.press("Enter");
+  await page.waitForSelector('[data-incident-status="dispositioned"]');
+  ok(`${vp.name} lost answer: the latest version shows it was saved, focus on the decision, announced`, /Dispositioned as Data error/.test(await flat(page, '[data-section="action"]')) && !(await page.$("[data-banner]")) &&
+    (await page.evaluate(() => document.activeElement.id)) === "ri-act-h" && (await heard(page, /Incident is now Dispositioned, version 3\./)) && posts(st).length === 1);
+  await ctx.close();
+
+  // The latest version cannot be read either: nothing typed is lost.
+  st = stub({ next: "down" });
+  ({ ctx, page } = await open(browser, base, vp, st));
+  await fill(page);
+  await page.click('#ri-form button[type="submit"]');
+  await page.waitForSelector('[data-banner="failed"]');
+  await page.route("**/api/v1/review/**", (r) => r.abort());
+  await page.click("[data-reload]");
+  await page.waitForFunction(() => /could not load/.test((document.querySelector("[data-banner]") || {}).textContent || ""));
+  ok(`${vp.name} latest version not readable: said so, entries still kept`, /^We could not load the latest version\. The review service did not answer\. Your entries are kept\./.test(await flat(page, "[data-banner]")) && (await kept(page)), await flat(page, "[data-banner]"));
+  await ctx.close();
+
+  // Signed out while deciding.
+  ({ ctx, page } = await open(browser, base, vp, stub({ next: { status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } } })));
+  await fill(page);
+  await page.click('#ri-form button[type="submit"]');
+  await page.waitForSelector('[data-banner="refused"]');
+  ok(`${vp.name} signed out while deciding: not saved, sign-in offered, entries kept`, /^Not saved\..*Only a signed-in reviewer/.test(await flat(page, "#ri-banners")) && !!(await page.$('#ri-banners [data-access-reason="sign_in_required"] a')) && (await kept(page)) && (await heard(page, /Not saved\. Sign in/)));
+  await ctx.close();
+
+  // Acknowledging does not cost the reviewer what is typed; two presses send one request.
+  const openInc = acknowledged(); openInc.status = "open"; openInc.version = 1; openInc.history = [];
+  st = stub({ inc: openInc, slow: 300 });
+  ({ ctx, page } = await open(browser, base, vp, st));
+  await fill(page);
+  await page.evaluate(() => { const b = document.querySelector("[data-ack]"); b.click(); b.click(); });
+  await page.waitForSelector('[data-incident-status="acknowledged"]');
+  ok(`${vp.name} acknowledge: typed entries stay, only the action is sent, once`, (await kept(page)) && posts(st).length === 1 && Object.keys(posts(st)[0].body).join() === "type" && !(await page.$("[data-banner]")), posts(st));
+  await ctx.close();
+
+  // No answer to a replay is not a difference.
+  ({ ctx, page } = await open(browser, base, vp, stub({ replayStatus: 503 })));
+  await page.click("[data-replay-btn]");
+  await page.waitForSelector('[data-replay="error"]');
+  ok(`${vp.name} replay without an answer: said so, stored attribution unchanged`, (await flat(page, "#ri-replay")) === "There is no replay result: the review service did not answer. The stored attribution is unchanged." && (await heard(page, /There is no replay result/)));
+  await ctx.close();
+}
+
 (async () => {
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    for (const vp of VIEWPORTS) { await states(browser, base, vp); await flow(browser, base, vp); await conflicts(browser, base, vp); }
+    for (const vp of VIEWPORTS) { await states(browser, base, vp); await flow(browser, base, vp); await conflicts(browser, base, vp); await failures(browser, base, vp); }
   } finally { await browser.close(); server.close(); }
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
   if (T.failed) process.exit(1);
