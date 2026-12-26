@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Offline agent packet · DeFi Scoring</title>
+  <link rel="stylesheet" href="../../connections.css">
+  <script type="module" src="offline.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to export and verification</a>
+  <header class="mast"><span>DeFi Scoring</span><span>Research prototype · simulated data</span></header>
+  <main id="main">
+    <a class="back" href="../">← Connect my own agent</a>
+    <header class="intro">
+      <div><h1>Offline agent packet</h1><p>Save one portfolio revision as JSON, then verify the file on your device.</p></div>
+      <label for="scenario">Export policy
+        <select id="scenario">
+          <option value="owner">Pro owner</option>
+          <option value="denied">Organization denies export</option>
+          <option value="withdrawn">Access removed after review</option>
+          <option value="source_restricted">Source restricts export</option>
+        </select>
+      </label>
+    </header>
+    <div class="offline-grid">
+      <section aria-labelledby="export-title">
+        <h2 id="export-title">Export</h2>
+        <div class="panel" id="export" tabindex="-1">
+          <p id="export-feedback" class="feedback" role="status"></p>
+          <div id="export-panel"></div>
+        </div>
+      </section>
+      <section aria-labelledby="verify-title">
+        <h2 id="verify-title">Verify a file locally</h2>
+        <div class="panel">
+          <p>Verification stays on this device and uses zero hosted inference.</p>
+          <label for="file">Choose a JSON packet</label>
+          <input id="file" type="file" accept="application/json,.json" aria-describedby="read-help">
+          <p id="read-help" class="muted">Use a packet up to 4 MiB. The checksum checks consistency; issuer verification is separate.</p>
+          <details><summary>Try a synthetic file</summary>
+            <div id="examples" class="actions">
+              <button type="button" data-example="historical">Historical</button>
+              <button type="button" data-example="changed">Changed file</button>
+              <button type="button" data-example="unknown">Unknown version</button>
+              <button type="button" data-example="expired">Expired</button>
+            </div>
+          </details>
+          <p class="feedback" id="read-feedback" role="status">Choose a file to begin.</p>
+          <div id="verified"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -59,5 +59,6 @@ connector (#213).
 
 ## Not in this slice
 
-The managed-provider adapter and the `providers.js` compatibility layer, behind
-a flag with parity tests, wait on #199 replay datasets and the #194 envelope.
+The managed-provider adapter waits on #199 replay datasets and the #194 envelope.
+Ratings reach these adapters through the [chain reader](chain-reader.md), which
+is off by default; so far only the lending reads of `GET /api/defi` are handed to it.

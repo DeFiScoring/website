@@ -20,6 +20,20 @@ otherwise.
 None of this is evidence for any of the 203 checks being tested. It shows that the boards can be
 used for the tests below.
 
+## Checks and code
+
+[`ui-evidence.md`](../../validation/ui-evidence.md) lists, for each of the 203 checks, what the product code does today, which
+suites touch it and what is missing. It is a lead for a reviewer and sets no result.
+
+Four checks stay partly designed, and a drawing cannot finish them:
+
+| Check | What finishes it |
+|---|---|
+| U078 Feature entitlement | The owner's answer to [D2](../../decisions/design-owner-decisions-2026-12-22.md#d2-report-exports-by-plan) |
+| U093 Keyboard and zoom run | A person runs it. The emulated run is in [`qa/emulation.md`](qa/emulation.md) |
+| U094 Physical-device test | A run on an iPhone and an Android phone |
+| U095 Accessibility audit | A run by people who use assistive technology |
+
 ## Participant evidence (needs owner authorization: #542 option C, #805)
 
 | Required | Source | State |

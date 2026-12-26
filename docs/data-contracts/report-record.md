@@ -157,7 +157,7 @@ Tests: `test/report-records-route.mjs`. Everything is off until three things exi
 - **Another member's report** is the same `404` as one that does not exist.
 - **Withheld subjects** need `accept_withheld: true`; the report then gives the reason.
 - **Expiry** is fixed when the report is made. A report past its date is no longer
-  read, listed or confirmed. `purgeReportRecords(env)` then removes the content; its
+  read, listed or confirmed. `purgeReportRecords(env)`, the daily job `report-retention`, then removes the content; its
   cron line is requested on #200.
 - **The database refuses** any edit of a stored report, and any edit or removal of
   its history while the report row exists. The history is one hash chain per report.

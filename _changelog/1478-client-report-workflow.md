@@ -21,3 +21,9 @@ it out. A recipient link is checked again once its file has been read.
 The whole path, from book to withdrawn copy, is also tested in Cloudflare's own
 runtime with a local database, bucket and queue, including a runtime that stops
 halfway.
+
+- Fixed: when a plan, consent or role could not be read, the recurring run paused the schedule with a false reason,
+  and a queued report was refused. Both now try again, and the routes answer 503. No schedule was affected: the run is not switched on.
+- Fixed: when a consent or role could not be read, the page said the permission had not been given. It now says it could not be checked.
+  A copy being made at that moment waits and is made later; it is not refused and no file is left behind.
+- A plan that is ending is over at the exact end of its paid period, not one millisecond later.

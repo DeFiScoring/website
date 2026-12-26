@@ -6,16 +6,24 @@
 // withdrawn, corrected or superseded. Otherwise the card says why it is
 // withheld and contains no number at all, including in attributes or the
 // screen-reader text. The old value is never shown as current.
+// A loaded card also expires on the API's own clock, counted from the last
+// check of the source and not from the read: when that is older than
+// MAX_AUTHORITY_AGE_MS the API would answer `stale`, so the card must not go
+// on showing the value.
 // ----------------------------------------------------------------------------
+
+import { checkCounts } from './ratings-v2.js';
 
 export const DEFAULT_MAX_AGE_MS = 24 * 3600_000;
 export const WITHHELD_REASONS = Object.freeze({
   no_response: 'No rating could be loaded.',
   unavailable: 'The rating is unavailable for this subject.',
+  source_stalled: 'The source could not be confirmed in the last 15 minutes; reload to check again.',
   no_display_right: 'This page is not licensed to display the rating.',
   withdrawn: 'The rating was withdrawn.',
   corrected: 'A correction was published; reload to see the corrected rating.',
   superseded: 'A newer rating replaced this one; reload to see it.',
+  pending_update: 'An update to this rating is still arriving; reload to see it.',
   expired: 'The rating is older than this page may show.',
 });
 
@@ -23,14 +31,19 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const DIRECTION = { higher_is_safer: 'higher is safer', higher_is_riskier: 'higher is riskier' };
 
 export function cardState(body, { now, max_age_ms = DEFAULT_MAX_AGE_MS, events = null, rights = { display: false } }) {
-  if (!body) return { state: 'withheld', reason: 'no_response' };
+  if (body?.error?.code === 'stale') return { state: 'withheld', reason: 'source_stalled' };
+  if (!body?.rating || !body.revision || !body.timing) return { state: 'withheld', reason: 'no_response' };   // an error body is not a rating
   if (!rights || rights.display !== true) return { state: 'withheld', reason: 'no_display_right' };
   if (events?.withdrawn) return { state: 'withheld', reason: 'withdrawn' };
   if (events && events.revision && events.revision !== body.revision.id) return { state: 'withheld', reason: 'corrected' };
+  if (events?.pending) return { state: 'withheld', reason: 'pending_update' };
+  if (events?.status != null && events.status !== 'approved') return { state: 'withheld', reason: 'unavailable' };
   if (body.revision.superseded_by) return { state: 'withheld', reason: 'superseded' };
+  if (body.revision.superseded_at) return { state: 'withheld', reason: 'withdrawn' };   // ended with no successor
   if (body.status !== 'approved' || body.rating.value === null) return { state: 'withheld', reason: 'unavailable' };
   const published = Date.parse(body.timing.published_at);
   if (!Number.isFinite(published) || now - published > max_age_ms) return { state: 'withheld', reason: 'expired' };
+  if (![body.timing.as_of, body.timing.checked_at].every((t) => checkCounts(Date.parse(t), now))) return { state: 'withheld', reason: 'source_stalled' };
   return { state: 'live', reason: null };
 }
 

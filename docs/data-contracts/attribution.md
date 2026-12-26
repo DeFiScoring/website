@@ -1,6 +1,6 @@
 # Attribution and concentration contract
 
-Status: proposed (issue #513, parent #110). Code: `worker/lib/concentration.js`. Tests: section 8 of `test/common-dimensions.mjs` (fixtures in `test/fixtures/concentration/`), and the `#513` section of `test/lookthrough.mjs`.
+Status: proposed (issue #513, parent #110). Code: `worker/lib/concentration.js` and, for storage, `worker/lib/attributions-d1.js`. Tests: `test/attribution.mjs` (storage), section 8 of `test/common-dimensions.mjs` (fixtures in `test/fixtures/concentration/`), and the `#513` section of `test/lookthrough.mjs`.
 
 An attribution links a participant on a network (validator key, pool tag, sequencer or operator address) to a registry entity. A concentration measurement computes shares over weighted holdings at a stated **level**, and reports the weight it could not attribute as its own bucket.
 
@@ -81,32 +81,45 @@ Determinism: participants, groups and sums are taken in sorted order, so permuti
 
 No existing expected value or published severity changes.
 
-## Proposed entity kinds and table (request to #200; no migration in this change)
-A table needs a #200 migration slot, so this change adds no migration. Requested:
+## Storage
 
-1. Additive registry entity kinds (`migrations/0018_registry.sql` kind check): `staking_operator`, `mining_pool`, `sequencer_operator`.
-2. Table `registry_attributions`:
+Migration `0068_registry_attributions.sql`, store `worker/lib/attributions-d1.js` (`d1AttributionStore`). Every table carries the registry provenance columns (`source_ref`, `observed_at`, `recorded_at`, `recorded_by`, `evidence_locator`, `evidence_hash`). Stored times are unix ms UTC. Nothing is edited, deleted or replaced.
 
-| Column | Type | Constraint |
-|---|---|---|
-| `attribution_id` | TEXT | PRIMARY KEY |
-| `network_id` | TEXT | NOT NULL |
-| `participant` | TEXT | NOT NULL (stored as its `holderKey`) |
-| `participant_kind` | TEXT | NOT NULL, CHECK IN (`validator_key`, `pool_tag`, `operator_address`, `sequencer_address`) |
-| `entity_id` | TEXT | NOT NULL, REFERENCES registry entity |
-| `level` | TEXT | NOT NULL, CHECK IN (`operator`, `entity`) |
-| `method` | TEXT | NOT NULL, CHECK IN (`self_declared`, `source_declared`, `steward_reviewed`, `inferred`) |
-| `confidence` | TEXT | NOT NULL, CHECK IN (`low`, `medium`, `high`) |
-| `source_id` | TEXT | NOT NULL |
-| `source_ref` | TEXT | NULL (document or review reference) |
-| `valid_from` | TEXT | NOT NULL (ISO-8601) |
-| `valid_to` | TEXT | NULL, CHECK (`valid_to` IS NULL OR `valid_to` > `valid_from`) |
-| `status` | TEXT | NOT NULL, CHECK IN (`current`, `superseded`, `disputed`, `withdrawn`) |
-| `superseded_by` | TEXT | NULL, REFERENCES `registry_attributions`, CHECK ((`status` = 'superseded') = (`superseded_by` IS NOT NULL)) |
-| `reviewed_by` | TEXT | NULL (steward, required when `method` = `steward_reviewed`) |
-| `recorded_at` | TEXT | NOT NULL |
+**`registry_attributions`**: one row per attribution, as its source stated it. It never changes.
 
-Index: (`network_id`, `participant`, `level`, `valid_from`).
+| Column | Rule |
+|---|---|
+| `attribution_id` | `atr_` and the SHA-256 of the row's content, so a source read twice gives one row |
+| `network_id` | CAIP-2 id, as `chains.expected_network_id` (`eip155:1`) |
+| `participant_kind` | `validator_key`, `pool_tag`, `operator_address` or `sequencer_address`. There is no kind for a customer wallet |
+| `participant` | Normalized. An address follows `holderKey` for its chain, a hex validator key is lower-cased, and any other key or tag is compared exactly |
+| `entity_id` | An existing `registry_entities` row |
+| `level`, `method`, `confidence` | As in the record above |
+| `source_id` | The record's `source`. `source_ref` is the document or review |
+| `reviewed_by` | Required when `method` is `steward_reviewed` |
+| `valid_from`, `valid_to` | As first stated |
+
+**`registry_attribution_events`**: what happened to an attribution afterwards. Each row states the whole new state.
+
+| Column | Rule |
+|---|---|
+| `attribution_id` | The attribution |
+| `status`, `superseded_by`, `valid_to` | As in the record above. The replacement must be a live record of the same participant and level |
+| `reason` | Required |
+
+- An attribution that stopped being true gets a `valid_to` and stays `current`, so earlier dates still read it. `superseded` means the record itself was replaced: it applies at no date.
+- `disputed` can return to `current`. `superseded` and `withdrawn` are final.
+- Events are recorded in time order.
+
+**`registry_entity_roles`**: the network roles of an entity (`entity_id`, `role`, `valid_from`, `valid_to`, `closed_at`). `role` is `staking_operator`, `mining_pool` or `sequencer_operator`. The proposal was to add these to `registry_entities.kind`, but SQLite cannot extend that check without rebuilding a table others refer to. A separate table also lets one entity hold several roles, such as a custodian that runs validators. Evidence from before a role ended never opens it again (`role_ended_after_this_date`); the role can start again from its end date.
+
+Indexes: `idx_registry_attributions_participant`, `idx_registry_attributions_entity`, `idx_registry_attribution_events`, `uq_registry_entity_roles_open`.
+
+**Reading.** `attributions({ network, level, known_at })` returns contract records as recorded by `known_at`. `measureConcentration` then applies `as_of`, the status, the method and the confidence floor. A read never drops a disputed, withdrawn or inferred record: the measurement does, and states the reason.
+
+**Limits.** No attribution source is approved, so the tables start empty and nothing calls the store. The registry has no entity merge, so two entity ids for one party count as two.
+
+`registryAvailable()` does not require these tables. A database without 0068 keeps its registry.
 
 ## Out of scope
 - Wallet clustering, or any attribution of customer wallets.
@@ -115,9 +128,8 @@ Index: (`network_id`, `participant`, `level`, `valid_from`).
 - Portfolio concentration views (#230).
 - Holder exclusions (#177).
 - Any severity change (#185).
-- The migration itself (#200).
 
 ## Change history
 - 0.1.0 (2026-12-15): first version (#513).
-
 - 0.1.1 (2026-12-21): correct corroborated-attribution weight conservation (synthetic regression; no admission or severity change).
+- 0.2.0 (2026-12-23): storage (migration 0068), participant kinds, entity roles. The record and the measurement are unchanged.
