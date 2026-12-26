@@ -114,6 +114,7 @@
 }
 @media (max-width: 980px)  { .pr-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 600px)  { .pr-grid { grid-template-columns: 1fr; } }
+.pr-grid__note { grid-column: 1 / -1; margin: 0; text-align: center; color: var(--ds-text-dim); }
 
 .pr-tier {
   position: relative;

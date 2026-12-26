@@ -22,7 +22,9 @@ import { CORS_HEADERS, json } from "../lib/json-response.js";
 // ---------------------------------------------------------------------------
 
 const INTEL_EVENT_TYPES = new Set(["score_render", "profiler_run", "approvals_scan"]);
-const INTEL_RISK_PROFILES = new Set(["Conservative", "Moderate", "Aggressive"]);
+// The names in _data/risk_profiles.yml, which is what the risk profiler sends.
+// "Moderate" is what pages from before that file send; it stays readable.
+export const INTEL_RISK_PROFILES = ["Conservative", "Balanced", "Aggressive", "Degen", "Moderate"];
 
 async function intelHashWallet(clientSha256Hex, salt) {
   // HMAC-SHA256(client_hash, salt) → hex
@@ -81,7 +83,7 @@ export async function handleIntelEvent(request, env) {
   }
 
   let riskProfile = null;
-  if (payload.riskProfile && INTEL_RISK_PROFILES.has(String(payload.riskProfile))) {
+  if (payload.riskProfile && INTEL_RISK_PROFILES.includes(String(payload.riskProfile))) {
     riskProfile = String(payload.riskProfile);
   }
 
@@ -180,6 +182,14 @@ export async function handleIntelSummary(request, env, url) {
     "SELECT event_type, COUNT(*) AS n FROM intel_events WHERE created_at >= ? GROUP BY event_type"
   ).bind(cutoffMs).all();
 
+  // The daily totals have a column for three of the profiles only, so the other
+  // two are counted from the reports, which are kept for less time.
+  const byProfileRows = await env.HEALTH_DB.prepare(
+    "SELECT risk_profile, COUNT(*) AS n FROM intel_events " +
+    "WHERE created_at >= ? AND risk_profile IN ('Balanced', 'Degen') GROUP BY risk_profile"
+  ).bind(cutoffMs).all();
+  const fromReports = Object.fromEntries((byProfileRows.results || []).map((r) => [r.risk_profile, r.n]));
+
   const dailyRows = await env.HEALTH_DB.prepare(
     "SELECT date, chain, total_events, unique_wallets, score_sum, score_count, " +
     "       aggressive_count, conservative_count, moderate_count, unlimited_approvals_count " +
@@ -189,7 +199,14 @@ export async function handleIntelSummary(request, env, url) {
   const t = totalsRow || {};
   const denom = (t.score_count || 0);
   const avgScore = denom ? Math.round((t.score_sum || 0) / denom) : null;
-  const profilesTotal = (t.aggressive_count || 0) + (t.conservative_count || 0) + (t.moderate_count || 0);
+  const profileCounts = {
+    Conservative: t.conservative_count || 0,
+    Balanced: fromReports.Balanced || 0,
+    Aggressive: t.aggressive_count || 0,
+    Degen: fromReports.Degen || 0,
+    Moderate: t.moderate_count || 0,
+  };
+  const profilesTotal = Object.values(profileCounts).reduce((sum, n) => sum + n, 0);
   const aggressivePct = profilesTotal ? +(100 * (t.aggressive_count || 0) / profilesTotal).toFixed(1) : null;
 
   return json({
@@ -201,11 +218,7 @@ export async function handleIntelSummary(request, env, url) {
       avg_defi_score: avgScore,
       aggressive_percent: aggressivePct,
       unlimited_approvals: t.unlimited_approvals_count || 0,
-      profile_counts: {
-        Conservative: t.conservative_count || 0,
-        Moderate: t.moderate_count || 0,
-        Aggressive: t.aggressive_count || 0,
-      },
+      profile_counts: profileCounts,
     },
     by_event_type: (byTypeRows.results || []).reduce(function (acc, r) { acc[r.event_type] = r.n; return acc; }, {}),
     daily: dailyRows.results || [],

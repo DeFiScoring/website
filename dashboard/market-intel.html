@@ -184,7 +184,7 @@ robots: noindex,nofollow
     var pc = t.profile_counts || {};
     var profBody = document.querySelector("#intel-by-profile tbody");
     profBody.innerHTML = "";
-    ["Conservative", "Moderate", "Aggressive"].forEach(function (k) {
+    ["Conservative", "Balanced", "Aggressive", "Degen", "Moderate"].forEach(function (k) {
       var tr = document.createElement("tr");
       tr.innerHTML = "<td>" + k + "</td><td style='text-align:right'>" + fmtInt(pc[k] || 0) + "</td>";
       profBody.appendChild(tr);

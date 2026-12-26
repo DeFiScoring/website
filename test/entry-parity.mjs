@@ -149,6 +149,8 @@ try {
   await hit("telemetry: event stored under the keyed hash", "POST", ev, { body: event, rows: "intel_events" });
   await hit("telemetry: same wallet again, out-of-range score and unknown profile dropped", "POST", ev, { body: { ...event, deFiScore: 9000, riskProfile: "Reckless", metadata: [1] }, rows: "intel_events" });
   await hit("telemetry: second chain, oversized metadata dropped", "POST", ev, { body: { eventType: "approvals_scan", hashedWallet: HASH.toUpperCase(), riskProfile: "Aggressive", metadata: { x: "y".repeat(2100) } }, rows: "intel_daily_aggregates" });
+  await hit("telemetry: a profile the site offers now keeps its name", "POST", ev, { body: { ...event, eventType: "profiler_run", deFiScore: undefined, riskProfile: "Balanced" }, rows: "intel_events" });
+  await hit("telemetry: and so does the fourth one", "POST", ev, { body: { ...event, eventType: "profiler_run", deFiScore: undefined, riskProfile: "Degen" }, rows: "intel_events" });
   await hit("telemetry: unknown event", "POST", ev, { body: { ...event, eventType: "click" } });
   await hit("telemetry: not a hash", "POST", ev, { body: { ...event, hashedWallet: "abc" } });
   await hit("telemetry: not JSON", "POST", ev, { body: "{" });

@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { TIERS } from "../worker/lib/tiers.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { PILLAR_WEIGHTS } from "../worker/lib/score.js";
+import { Liquid } from "liquidjs";
 import { builtSite } from "./lib/built-site.mjs";
 import { compileClasses, findHits } from "./lib/claims-lint.mjs";
 
@@ -150,6 +151,48 @@ check("no tier bullet advertises unlimited scans",
   !/<strong>Unlimited<\/strong>\s*scans/.test(pricing), "Unlimited scans bullet present");
 check("RWA bullet matches the table's open-beta status",
   !/<li>RWA scoring suite<\/li>/.test(pricing), "RWA sold as a gated tier feature");
+
+// --- the table under the cards covers what the cards promise ----------------
+// A reader who looks up a promise in "Compare every feature" must find it. The
+// list below says where each line of a card is answered, so a new line fails
+// until it has an answer. The service level in the Enterprise strip has none: what
+// it may promise is not decided. The cards are read with the reports switch off and on.
+{
+  const ANSWERED = [
+    [/linked wallets?$|^Unlimited wallets$/, "Linked wallets"], [/^Live credit score/, "Wallet score"], [/score history$/, "Score history"],
+    [/heatmap/, "Portfolio risk heatmap"], [/^Wallet scans/, "Scans"], [/^Public API access/, "Public API access"], [/email support$/i, "Support"],
+    [/^Alerts \(email \+ Telegram\)/, "Email alerts"], [/^Alerts \(email \+ Telegram\)/, "Telegram alerts"],
+    [/^Health-factor/, "Health-factor &amp; liquidation alerts"], [/^Score-change/, "Score-change alerts"], [/^Token-approval/, "Token-approval risk alerts"], [/^Price-threshold/, "Price-threshold alerts"],
+    [/^AI Risk Profiler/, "AI Risk Profiler"], [/watchlists/, "Watchlists"], [/tags/, "Tags"], [/^PDF report exports$/, "PDF report export"], [/^Personal reports/, "Personal reports"], [/^Webhook/, "Webhook delivery"],
+    [/API budget/, "Daily requests with your own API key"], [/^Dedicated CSM/, "Support"], [/^Annual invoicing/, "Annual billing"],
+    [/^OFAC/, "OFAC screening"], [/^Custom scoring/, "Custom scoring weights"], [/^SSO/, "SSO &amp; user roles"], [/^White-label/, "White-label embeds"],
+  ];
+  for (const on of [false, true]) {
+    const page = await new Liquid().parseAndRender(pricing.replace(/^---[\s\S]*?\n---\n/, "").replace(/\{\{[^}]*relative_url[^}]*\}\}|\{\{[^}]*date:[^}]*\}\}/g, ""), { site: { pro_reports: on } });
+    const rows = [...page.matchAll(/<tr><th>([\s\S]*?)<\/th>([\s\S]*?)<\/tr>/g)];
+    const cell = (label, tier) => { const row = rows.find((r) => r[1].startsWith(label)); return row && new RegExp(`data-tier-label="${tier}"[^>]*>([^<]*)<`).exec(row[2])?.[1]; };
+    const open = [];
+    for (const card of page.split('<article class="pr-tier').slice(1)) {
+      const tier = cap(/data-tier="(\w+)"/.exec(card)[1]);
+      for (const [, li] of card.slice(0, card.indexOf("</ul>")).matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)) {
+        const text = li.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+        if (/^Everything in/.test(text)) continue;
+        const where = ANSWERED.filter(([re]) => re.test(text)).map(([, label]) => cell(label, tier));
+        if (!where.length || where.some((v) => !v || v === "—")) open.push([tier, text, where]);
+      }
+    }
+    check(`pricing: every line of a card is answered in the table for that plan (reports switch ${on ? "on" : "off"})`, rows.length > 20 && !open.length, open);
+    const plus = page.slice(page.indexOf('data-tier="plus"'), page.indexOf('class="pr-grid__note"'));
+    check(`pricing: Plus lists nothing under "Everything in Pro, plus" that Pro has as well (reports switch ${on ? "on" : "off"})`,
+      !/RWA/.test(plus) && /PDF report exports/.test(plus) === !on && cell("RWA research suite", "Free") === "✓" && /The RWA research suite \(open beta\) is part of every plan\./.test(page), plus);
+  }
+  const strip = pricing.slice(pricing.indexOf('class="pr-ent"'), pricing.indexOf('class="pr-compare"')).replace(/<[^>]+>/g, " ");
+  check("pricing: the Enterprise strip promises nothing about scans, whose limit is the same for every plan", !/scan/i.test(strip), strip);
+  const figure = (label, tier) => new RegExp(`<tr><th>${label}[\\s\\S]*?data-tier-label="${tier}">([^<]*)<`).exec(pricing)?.[1];
+  check("pricing: the watchlist and API key figures are the ones tiers.js enforces",
+    ["free", "pro", "plus"].every((t) => figure("Watchlists", cap(t)) === String(TIERS[t].limits["watchlist.size"]) && figure("Daily requests with your own API key", cap(t)) === (String(apiDay(t) || "—"))),
+    ["Free", "Pro", "Plus"].map((t) => [figure("Watchlists", t), figure("Daily requests with your own API key", t)]));
+}
 
 // --- tier numbers on the page must match tiers.js --------------------------
 for (const [tier, expected] of [["free", 1], ["pro", 3], ["plus", 10]]) {

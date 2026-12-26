@@ -13,6 +13,7 @@ module.exports = async function accountLoginCases(browser, base) {
   let googleOpened = false;
   let googleFails = false;
   let dead = false; // the session ended: data calls answer 401
+  let portalAsked = null;
   let extra = {}, removals = 0, removeError = null, revokeFails = false;
   const address = "0x1111111111111111111111111111111111111111";
   await context.addInitScript(address => {
@@ -35,6 +36,7 @@ module.exports = async function accountLoginCases(browser, base) {
     const url = new URL(req.url());
     if (url.origin !== base) return route.abort();
     const reply = (status, json) => route.fulfill({ status, json });
+    if (url.pathname === "/api/billing/portal") portalAsked = req.postDataJSON();
     if (dead && /^\/api\/(account|billing|wallets|keys|auth\/(me|identities))/.test(url.pathname)) return reply(401, { success: false, error: "unauthorized" });
     switch (url.pathname) {
       case "/api/auth/me":
@@ -42,7 +44,7 @@ module.exports = async function accountLoginCases(browser, base) {
           ? reply(200, { success: true, user: { primary_wallet: null }, subscription: { tier: "free" } })
           : reply(401, { success: false });
       case "/api/auth/identities":
-        return reply(200, { success: true, [method]: true, ...extra });
+        return reply(200, { success: true, [method]: true, ...(method === "email" ? { email_address: "analyst@example.test" } : {}), ...extra });
       case "/api/auth/identities/google":
         assert.equal(req.method(), "DELETE");
         removals++;
@@ -98,15 +100,27 @@ module.exports = async function accountLoginCases(browser, base) {
     const input = page.getByLabel("Eight-digit code from your email");
     await input.fill("00001111");
     await page.getByRole("button", { name: "Verify and sign in" }).click();
-    await page.getByRole("alert").filter({ hasText: "could not be verified" }).waitFor();
+    const wrongCode = page.getByRole("alert").filter({ hasText: "could not be verified" });
+    await wrongCode.waitFor();
+    // The message stands at the field, belongs to it, and looks like an error.
+    await page.waitForFunction(() => document.activeElement.id === "account-code", null, { timeout: 5000 });
+    assert.deepEqual(await input.evaluate((el) => {
+      const said = document.getElementById(el.getAttribute("aria-describedby"));
+      const plain = getComputedStyle(document.getElementById("account-status"));
+      return { invalid: el.getAttribute("aria-invalid"), next: el.nextElementSibling === said, colour: getComputedStyle(said).color !== plain.color, bold: Number(getComputedStyle(said).fontWeight) >= 600 };
+    }), { invalid: "true", next: true, colour: true, bold: true });
     await input.fill("00001234");
     await page.getByRole("button", { name: "Verify and sign in" }).click();
     await page.getByText("Linked sign-in methods: email.").waitFor();
     assert.equal(new URL(page.url()).origin, base);
+    assert.equal(await page.locator("#account-who").innerText(), "Account: analyst@example.test");
+    assert.equal(await page.locator("#account-plan").innerText(), "Plan: Free. See plans");
+    assert.equal(await page.locator("#account-plan a").getAttribute("href"), "/pricing/");
     assert.ok(await page.getByRole("button", { name: "Link a crypto wallet" }).isVisible());
     assert.ok(await page.getByRole("button", { name: "Link a Google account" }).isVisible());
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.getByRole("button", { name: "Continue with Google" }).waitFor();
+    await page.getByRole("status").filter({ hasText: "You have signed out." }).waitFor();
     await page.goto(base + "/account/?next=" + encodeURIComponent("/dashboard/settings/"));
     await page.getByRole("button", { name: "Continue with Google" }).click();
     await page.waitForURL(base + "/dashboard/settings/");
@@ -130,16 +144,21 @@ module.exports = async function accountLoginCases(browser, base) {
       await page.waitForURL(base + landing);
     }
     // Sent here from a checkout: the page names the plan it goes back to, also
-    // after a Google attempt that failed, and only for an address that has one.
+    // after a Google attempt that failed. From anywhere else it names the page.
     const comesBack = page.locator("#account-return");
-    const line = plan => `After you sign in you will return to checkout for ${plan}.`;
+    const to = place => `After you sign in you will return to ${place}.`;
+    const line = plan => to(`checkout for ${plan}`);
     for (const [next, says] of [
       ["/pricing/?checkout=pro", line("Pro")],
       ["/pricing/?checkout=plus", line("Plus")],
-      ["/pricing/", null],
-      ["/pricing/?checkout=enterprise", null],
-      ["/pricing/?checkout=constructor", null],
-      ["/dashboard/?checkout=pro", null],
+      ["/pricing/", to("the Pricing page")],
+      ["/pricing/?checkout=enterprise", to("the Pricing page")],
+      ["/pricing/?checkout=constructor", to("the Pricing page")],
+      ["/dashboard/?checkout=pro", to("the dashboard")],
+      ["/dashboard/alerts/", to("the Alerts page")],
+      ["/dashboard/constructor/", to("the dashboard")],
+      ["/research/assets/x/", to("the research pages")],
+      ["/api/auth/logout", null],
       ["//external.example/pricing/?checkout=pro", null],
       ["https://external.example/pricing/?checkout=pro", null],
     ]) {
@@ -214,7 +233,7 @@ module.exports = async function accountLoginCases(browser, base) {
     // #1043: a session that ends while the page is open. The page stops saying
     // "signed in" and offers the sign-in methods, and signing in works from there.
     const ended = page.getByText("Your session has ended. Nothing you saved was deleted.");
-    const exportLink = page.getByRole("link", { name: "Download profile, sign-in methods and linked wallets" });
+    const exportLink = page.getByRole("button", { name: "Download my account data" });
     const endsWith = async (act) => {
       dead = false; signedIn = true; method = "wallet"; extra = { google: true };
       await page.goto(base + "/account/");
@@ -257,6 +276,7 @@ module.exports = async function accountLoginCases(browser, base) {
     await page.locator("#ds-billing-portal-btn").click();
     await settingsBecome(out);
     assert.equal(await page.locator("#ds-billing-portal-btn").innerText(), "Open billing portal");
+    assert.deepEqual(portalAsked, { return_to: "settings" });
     dead = false; signedIn = true;
     await page.reload();
     await settingsBecome(live);
@@ -286,7 +306,248 @@ module.exports = async function accountLoginCases(browser, base) {
     assert.deepEqual(errors, []);
     console.log("  PASS  Email retry, walletless session, logout, Google return, research return, blocked external and look-alike returns, unavailable providers and provider-selected wallet sign-in");
     console.log("  PASS  A session that ends mid-task is said on the account and settings pages, and signing in again works; settings buttons follow the session");
+    await dataAndFailures(browser, base);
   } finally {
     await context.close();
   }
 };
+
+// What the page says when something fails, the copy of the data and the
+// deletion: every answer the Worker gives, and no answer at all.
+async function dataAndFailures(browser, base) {
+  const address = "0x1111111111111111111111111111111111111111";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, acceptDownloads: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const w = {};
+  const reset = (over) => Object.assign(w, { signedIn: true, methods: 200, me: 200, identities: 200, remove: null, exported: { success: true, complete: true }, exportStatus: 200, byAddress: null, deletes: 0, held: null, tier: "pro", refuse: true }, over);
+  await context.addInitScript((address) => {
+    const provider = { async request({ method }) {
+      if (method === "eth_requestAccounts") return [address];
+      throw Object.assign(new Error("User rejected the request."), { code: 4001 });
+    } };
+    window.addEventListener("eip6963:requestProvider", () => window.dispatchEvent(new CustomEvent("eip6963:announceProvider", { detail: { info: { uuid: "test-wallet", rdns: "test.wallet", name: "Fixture Wallet" }, provider } })));
+  }, address);
+  await context.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.origin !== base) return route.abort();
+    const reply = (status, json) => route.fulfill({ status, json });
+    switch (url.pathname) {
+      case "/api/auth/me":
+        if (w.me !== 200) return reply(w.me, { success: false, error: "internal_error" });
+        return w.signedIn ? reply(200, { success: true, user: { primary_wallet: address, email: "contact@example.test" }, subscription: w.tier && { tier: w.tier } }) : reply(401, { success: false });
+      case "/api/auth/methods": return w.methods === "drop" ? route.abort() : w.methods === 200 ? reply(200, { wallet: true, email: true, google: true }) : reply(w.methods, { success: false, error: "internal_error" });
+      case "/api/auth/identities": return w.identities === 200 ? reply(200, { success: true, wallet: true, google: false, email: false, email_address: null }) : reply(w.identities, { success: false, error: "internal_error" });
+      case "/api/wallets": return reply(200, { success: true, wallets: [] });
+      case "/api/auth/nonce": return reply(200, { success: true, nonce: "fixtureNONCE" });
+      case "/api/auth/email/start": return reply(503, { success: false, error: "email_unavailable" });
+      case "/api/account/export":
+        if (url.searchParams.has("address")) { w.asked = url.searchParams.get("address"); return w.byAddress ? reply(200, w.byAddress) : reply(429, { success: false, error: "rate_limited" }); }
+        return reply(w.exportStatus, w.exported);
+      case "/api/account/delete": {
+        assert.equal(req.method(), "POST");
+        w.deletes++;
+        if (w.held) await w.held;
+        const [status, body, gone] = w.answer;
+        if (gone) w.signedIn = false;
+        return status === "drop" ? route.abort() : reply(status, body);
+      }
+      default: return url.pathname.startsWith("/api/") ? reply(404, { success: false }) : route.continue();
+    }
+  });
+  const alert = (text) => page.getByRole("alert").filter({ hasText: text });
+  const said = async (text) => { await alert(text).waitFor({ timeout: 10_000 }); };
+  const focused = (id) => page.waitForFunction((id) => document.activeElement.id === id, id, { timeout: 5000 });
+  const status = page.locator("#account-status");
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const open = async (over) => { reset(over); await page.goto(base + "/account/"); await page.waitForFunction(() => !/Checking/.test(document.getElementById("account-status").textContent)); };
+  try {
+    // Sign-in options that could not be loaded are not "switched off".
+    for (const methods of [500, "drop"]) {
+      await open({ signedIn: false, methods });
+      await said("We could not load the sign-in options. Check your connection and try again.");
+      assert.equal(await page.getByText("is currently unavailable").count(), 0);
+      assert.equal(await button("Continue with Google").isVisible(), false);
+      assert.ok(await button("Sign in with a crypto wallet").isVisible());
+      await button("Try again").click();
+      await focused("account-retry");
+      await said("We could not load the sign-in options.");
+      w.methods = 200;
+      await button("Try again").click();
+      await page.getByLabel("Email address").waitFor();
+      assert.ok(await button("Continue with Google").isEnabled());
+      assert.equal(await button("Try again").isVisible(), false);
+      assert.equal(await page.evaluate(() => document.activeElement === document.body), false);
+    }
+    await open({ signedIn: false, me: 500 });
+    await page.getByText("We could not check whether you are signed in.").waitFor();
+    Object.assign(w, { me: 200, signedIn: true });
+    await button("Try again").click();
+    await page.getByText("You are signed in.").waitFor();
+    await open({ identities: 500 });
+    await said("We could not load your sign-in methods.");
+    w.identities = 200;
+    await button("Try again").click();
+    await page.getByText("Linked sign-in methods: crypto wallet.").waitFor();
+
+    // A refused signature: the instruction goes, the message is at the button.
+    await open({ signedIn: false });
+    await button("Sign in with a crypto wallet").click();
+    await page.getByRole("button", { name: /Fixture Wallet Detected/ }).click();
+    await said("Wallet sign-in did not finish.");
+    assert.equal(await page.getByText("Confirm the sign-in message").count(), 0);
+    assert.match(await status.innerText(), /^Choose a sign-in method\./);
+    await focused("account-wallet");
+    assert.equal(await page.evaluate(() => document.getElementById("account-wallet").nextElementSibling.id), "account-error");
+    // A code that could not be sent is not blamed on what was typed.
+    await page.getByLabel("Email address").fill("analyst@example.test");
+    await button("Send sign-in code").click();
+    await said("We could not send a code.");
+    await focused("account-email");
+    assert.equal(await page.getByLabel("Email address").getAttribute("aria-invalid"), null);
+    assert.equal(await page.getByRole("alert").filter({ hasText: /./ }).count(), 1);
+
+    // Signed out: a copy by address, and the way to delete.
+    const wallet = page.getByLabel("Wallet address");
+    await wallet.fill("0x1234");
+    await button("Download records for this address").click();
+    await said("Enter a full wallet address");
+    await focused("account-address");
+    assert.equal(await wallet.getAttribute("aria-invalid"), "true");
+    assert.equal(w.asked, undefined);
+    await wallet.fill(address);
+    await button("Download records for this address").click();
+    await said("Too many requests.");
+    assert.equal(await wallet.getAttribute("aria-invalid"), null);
+    for (const [tables, says] of [[{ health_scores: [] }, /^Your download has started\.$/], [{ health_scores: [], community_votes: { error: "x" } }, /some records could not be read and are missing/]]) {
+      w.byAddress = { success: true, tables };
+      const file = page.waitForEvent("download");
+      await button("Download records for this address").click();
+      assert.equal((await file).suggestedFilename(), `defiscoring-${address}.json`);
+      assert.equal(w.asked, address);
+      await page.waitForFunction((re) => new RegExp(re).test(document.getElementById("account-data-status").textContent), says.source);
+      assert.equal(await page.getByRole("alert").filter({ hasText: /./ }).count(), 0);
+    }
+    assert.equal(await button("Delete my account and data").isVisible(), false);
+    await page.getByRole("link", { name: "Sign in to delete your data" }).click();
+    await focused("account-title");
+
+    // Signed in: who, which plan, and one button for the copy.
+    await open();
+    assert.equal(await page.locator("#account-who").innerText(), "Account: 0x1111…1111");
+    assert.equal(await page.locator("#account-plan").innerText(), "Plan: Pro. Manage your plan");
+    assert.ok(await button("Add email sign-in").isVisible());
+    assert.equal(await button("Send sign-in code").count(), 0);
+    for (const [complete, says] of [[true, /^Your download has started\.$/], [false, /missing from the file/]]) {
+      w.exported = { success: true, complete };
+      const file = page.waitForEvent("download");
+      await button("Download my account data").click();
+      assert.equal((await file).suggestedFilename(), "defiscoring-account.json");
+      await page.waitForFunction((re) => new RegExp(re).test(document.getElementById("account-data-status").textContent), says.source);
+    }
+    w.exportStatus = 500;
+    await button("Download my account data").click();
+    await said("Your account data could not be downloaded.");
+    await open({ tier: null });
+    assert.match(await page.locator("#account-plan").innerText(), /^Your plan could not be read\./);
+
+    // Deletion. Nothing is sent by opening, leaving or not confirming.
+    const dialog = page.getByRole("dialog", { name: "Delete your account and data?" });
+    const ask = async (answer, over) => {
+      await open({ answer, ...over });
+      await button("Delete my account and data").click();
+      await dialog.waitFor();
+    };
+    const confirm = async () => { await page.getByLabel("I understand that this cannot be undone.").check(); await button("Delete permanently").click(); };
+    await ask([200, { success: true }, true]);
+    await focused("account-delete-heading");
+    await button("Delete permanently").click();
+    assert.equal(w.deletes, 0);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await focused("account-delete");
+    await button("Delete my account and data").click();
+    assert.equal(await page.getByLabel("I understand that this cannot be undone.").isChecked(), false);
+    await button("Keep my account").click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(w.deletes, 0);
+
+    // Sent once, however often it is pressed, and not left half-way.
+    let release;
+    await ask([200, { success: true }, true], { held: new Promise((done) => { release = done; }) });
+    await confirm();
+    // Forced: it is marked as disabled, and a real finger can still press it.
+    await page.getByRole("button", { name: "Deleting…" }).click({ force: true });
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await button("Keep my account").click({ force: true });
+    assert.ok(await dialog.isVisible());
+    release();
+    await page.getByText("Your account and its data were deleted. You have been signed out.").waitFor();
+    assert.equal(w.deletes, 1);
+    assert.equal(await dialog.isVisible(), false);
+    await focused("account-title");
+    assert.ok(await page.getByRole("heading", { name: "Sign in to your account" }).isVisible());
+    assert.ok(await page.getByRole("link", { name: "Sign in to delete your data" }).isVisible());
+
+    // Refused, failed or unclear: the dialog stays and nothing is called deleted.
+    const refused = [
+      [409, { success: false, error: "subscription_active", message: "This account has a paid subscription, so nothing was deleted." }, "so nothing was deleted. Open the Pricing page"],
+      [409, { success: false, error: "last_owner", message: "This account is the only owner, so nothing was deleted." }, "the only owner"],
+      [503, { success: false, error: "owner_check_unavailable", message: "Your account could not be checked, so nothing was deleted. Try again later." }, "could not be checked"],
+      [503, { success: false, error: "wallets_unavailable" }, "so nothing was deleted. Try again later."],
+      [429, { success: false, error: "rate_limited" }, "nothing was deleted. Wait a minute"],
+      [207, { success: false, deleted: {}, errors: { account_risk: "delete_query_failed" } }, "Your account was not deleted, but some saved reports may be gone. You are still signed in."],
+      [500, { success: false, error: "internal_error" }, "Your account still exists, but some of its data may be gone."],
+      ["drop", null, "Your account still exists, but some of its data may be gone."],
+    ];
+    for (const [code, body, says] of refused) {
+      await ask([code, body]);
+      await confirm();
+      await said(says);
+      assert.ok(await dialog.isVisible(), says);
+      await focused("account-delete-go");
+      assert.equal(w.deletes, 1, says);
+      assert.equal(await page.getByText(/were deleted/).count(), 0, says);
+      assert.equal(await page.getByText(body && body.error || "\u0000", { exact: false }).count(), 0, says);
+    }
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => !document.getElementById("account-error").textContent);
+    // No answer, and none about the session either.
+    await ask(["drop", null]);
+    w.me = 500;
+    await confirm();
+    await said("we do not know whether your data was deleted");
+    // Signed out by it, with something left: never "deleted".
+    for (const [answer, says] of [
+      [[207, { success: false, deleted: { users: 1 }, errors: { health_scores: "delete_query_failed" } }, true], "Only part of your data was deleted"],
+      [["drop", null, true], "we cannot say whether everything was deleted"],
+    ]) {
+      await ask(answer);
+      await confirm();
+      await said(says);
+      assert.equal(await dialog.isVisible(), false);
+      assert.equal(await alert(says).getByRole("link", { name: /^privacy@/ }).isVisible(), true);
+      assert.ok(await page.getByRole("heading", { name: "Sign in to your account" }).isVisible());
+      assert.equal(await page.getByText(/were deleted/).count(), 0);
+    }
+    // The session ended in the meantime.
+    await ask([401, { success: false, error: "unauthorized" }]);
+    await confirm();
+    await page.getByText("Your session has ended. Nothing you saved was deleted.").waitFor();
+    assert.equal(await dialog.isVisible(), false);
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      await ask([200, { success: true }, true]);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.getElementById("account-delete-dialog").scrollWidth <= document.getElementById("account-delete-dialog").clientWidth), `the dialog fits ${width}px`);
+    }
+    assert.deepEqual(errors, []);
+    console.log("  PASS  Failures stand at the field or button, options that did not load can be asked for again, and a copy of the data can be downloaded signed in or by address");
+    console.log("  PASS  Deletion is confirmed, sent once, and described as the answer says: complete, refused, stopped, partial, unanswered, session ended");
+  } finally {
+    await context.close();
+  }
+}
