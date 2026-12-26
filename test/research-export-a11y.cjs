@@ -56,9 +56,9 @@ async function rated(browser, base, vp) {
   await page.focus(`${sec} [data-export="json"]`);
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
-  ok(`${vp.name} AUR: export code that does not load is announced, nothing downloaded`, /Export failed: the export code did not load/.test(await live(page)) && !early, await live(page));
+  ok(`${vp.name} AUR: export code that does not load is announced, nothing downloaded`, /Export failed: part of this page did not load\./.test(await live(page)) && !early, await live(page));
   ok(`${vp.name} AUR: that failure is shown beside the buttons, focus stays on the button`,
-    /^\S+ Something went wrong · Export The export code did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(await shown(page)) &&
+    /^\S+ Something went wrong · Export Part of this page did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(await shown(page)) &&
     await page.evaluate(() => document.activeElement.matches('[data-export="json"]')), await shown(page));
   page.off("download", onEarly);
   await ctx.unroute("**/research-export.js");

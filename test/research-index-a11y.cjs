@@ -644,11 +644,11 @@ async function cohortExport(browser, base, vp) {
   const onEarly = () => { early = true; };
   page.on("download", onEarly);
   await page.click("#rs-export [data-cohort-export='csv']");
-  await page.waitForFunction(() => /export code did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
-  ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: the export code did not load/.test(await liveText(page)) && !early, await liveText(page));
+  await page.waitForFunction(() => /part of this page did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: part of this page did not load\./.test(await liveText(page)) && !early, await liveText(page));
   const shownFailure = () => page.$$eval('#rs-export [data-state="error"]', (es) => es.map((e) => (e.offsetParent !== null ? "" : "hidden: ") + e.innerText.replace(/\s+/g, " ")));
   let fail = await shownFailure();
-  ok(`${vp.name} cohort export: the failure is shown beside the buttons, with what to do`, fail.length === 1 && /^\S+ Something went wrong · Export The export code did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(fail[0]), fail);
+  ok(`${vp.name} cohort export: the failure is shown beside the buttons, with what to do`, fail.length === 1 && /^\S+ Something went wrong · Export Part of this page did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(fail[0]), fail);
   page.off("download", onEarly);
   await ctx.unroute("**/research-export.js");
   // A file that takes a while: the button says so, and a second press starts nothing more.

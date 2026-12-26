@@ -188,7 +188,7 @@
     var slow = setTimeout(function () { label.data = "Preparing…"; }, 400); // a quick file needs no sign of work
     try {
       var X = await exporter();
-      r = X ? await job(X) : { failed: "the export code did not load" };
+      r = X ? await job(X) : { failed: "part of this page did not load" };
     } catch (e) { r = { failed: "the file could not be built (" + e.message + ")" }; }
     clearTimeout(slow);
     label.data = name;
