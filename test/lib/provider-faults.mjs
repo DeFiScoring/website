@@ -76,10 +76,9 @@ function errorEnvelope(provider, req) {
       return Array.isArray(req.rpc)
         ? json(req.rpc.map((c) => ({ jsonrpc: "2.0", id: c.id, error: { code: -32005, message: "rate limited" } })))
         : json({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "rate limited" } });
-    case "etherscan":
-      return req.params.module === "proxy"
-        ? json({ jsonrpc: "2.0", id: 1, error: { code: -32000, message: "Max rate limit reached" } })
-        : json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
+    // One envelope for every module: a refused contract read (module=proxy) comes back like this too,
+    // not as a JSON-RPC error.
+    case "etherscan": return json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
     case "moralis":   return json({ message: "Rate limit exceeded" });
     case "coingecko": return json({ status: { error_code: 429, error_message: "rate limited" } });
     case "defillama": return json({ error: "rate limited" });

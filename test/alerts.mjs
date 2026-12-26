@@ -400,6 +400,24 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
       scan2.ok && scan2.fired === 0, scan2);
     check("second tick reads only the cached position (1 eth_call, not a 15-call sweep)",
       ethCalls - callsAfterSweep === 1, { sweep: callsAfterSweep, tick2: ethCalls - callsAfterSweep });
+
+    // The explorer refuses every contract read. Its text decodes to "no debt anywhere", which would
+    // keep a liquidation alert quiet.
+    const aave = "0x" + [1000000n * 10n ** 8n, 400000n * 10n ** 8n, 0n, 8000n, 7500n, 950000000000000000n].map(word).join("");
+    globalThis.fetch = async (input, init) => {
+      const u = new URL(String(input?.url || input));
+      if (u.hostname === "api.etherscan.io") return Response.json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
+      if (u.hostname === "node.test.invalid") return Response.json({ jsonrpc: "2.0", id: 1, result: JSON.parse(init.body).params[0].data.startsWith("0xbf92857c") ? aave : "0x" + word(0n) });
+      return Response.json({});
+    };
+    for (const [name, snapshot, node] of [["without a node the last stored factor (1.05) is used", 1.05, undefined],
+      ["the operator's node gives the live factor (0.95), not the stored 2.5", 2.5, "https://node.test.invalid"]]) {
+      await env7.DEFI_CACHE.delete("hfpos:v1:" + w.toLowerCase());
+      await env7.HEALTH_DB.prepare("UPDATE health_scores SET source_json = ? WHERE wallet = ?").bind(JSON.stringify({ health_factor: snapshot }), w.toLowerCase()).run();
+      await env7.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = NULL, last_value = NULL WHERE id = ?").bind(rule7.json.id).run();
+      const scan = await scanAlertRules({ ...env7, ETH_RPC_URL: node }, { waitUntil() {} });
+      check(`while the explorer refuses, a health-factor rule still fires: ${name}`, scan.ok && scan.fired === 1, scan);
+    }
     globalThis.fetch = realFetch7;
   }
 

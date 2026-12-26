@@ -229,6 +229,18 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
   check("priceTokens: a CoinGecko error body is an empty price map and is not cached (#119)",
     v && typeof v === "object" && Object.keys(v).length === 0 && !puts.some((k) => k.startsWith("px:tok:")), { v, puts });
 }
+// The explorer's refusal text is not the contract's answer. Handed on, it decodes to zeros and the
+// operator's node is never asked.
+{
+  h.reset(); h.mode = "healthy"; h.fault = (r) => (r.provider === "etherscan" ? "error-envelope" : null);
+  const { ALCHEMY_KEY, ...env } = envFor(CHAINS[0]);
+  const node = await INVOKE.ethCall(CHAINS[0], env), asked = h.calls.map((c) => c.provider).join(">");
+  check("ethCall: while the explorer refuses, the operator's node gives the answer",
+    node === "0x" + SYNTH.tokenRaw.slice(2).padStart(64, "0") && asked === "etherscan>override", { node, asked });
+  delete env[`RPC_URL_${CHAINS[0].chainId}`];
+  const none = await INVOKE.ethCall(CHAINS[0], env);
+  check("ethCall: without a node a refused read is null, never the refusal text", none === null, none);
+}
 h.restore();
 
 const failed = results.filter((r) => !r.ok);

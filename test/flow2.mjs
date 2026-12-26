@@ -232,7 +232,7 @@ function makeCall(env, base = ORIGIN) {
   {
     const SAFE = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
     const ownerKey = 21;
-    let rpcCalls = 0;
+    let rpcCalls = 0, refused = 0;
     // Stand in for the chain: a contract that returns the ERC-1271 magic value
     // when the inner signature recovers to its owner.
     const env = makeEnv({
@@ -252,6 +252,10 @@ function makeCall(env, base = ORIGIN) {
         }
         return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, error: { message: "revert" } }),
           { headers: { "content-type": "application/json" } });
+      }
+      if (new URL(u).hostname === "api.etherscan.io") {
+        refused++;
+        return Response.json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
       }
       return realFetch(input, init);
     };
@@ -273,6 +277,18 @@ function makeCall(env, base = ORIGIN) {
       { message: m2, signature: signRaw(m2, ownerKey) });
     check("EIP-1271 rejection still denies sign-in",
       !v2.json.success && v2.json.error === "signature_address_mismatch", v2.json);
+
+    // The explorer is asked before the node. While it refuses, the node decides.
+    env.ETHERSCAN_API_KEY = "stub";
+    for (const [address, want] of [[SAFE, true], [BAD, false]]) {
+      refused = rpcCalls = 0;
+      const nb = await c.call("GET", "/api/auth/nonce?address=" + address);
+      const mb = siwe({ address: nb.json.address_checksum, nonce: nb.json.nonce });
+      const vb = await c.call("POST", "/api/auth/verify", { message: mb, signature: signRaw(mb, ownerKey) });
+      check(`EIP-1271 while the explorer refuses: the node ${want ? "lets the contract wallet in" : "still keeps a wrong signer out"}`,
+        refused > 0 && rpcCalls === refused && vb.json.success === want &&
+        (want ? vb.json.auth_method === "eip1271" : vb.json.error === "signature_address_mismatch"), { v: vb.json, refused, rpcCalls });
+    }
 
     globalThis.fetch = realFetch;
   }

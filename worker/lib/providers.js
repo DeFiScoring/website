@@ -130,13 +130,19 @@ export async function etherscanCall(chain, env, params) {
   const res = await scoringFetch(url.toString());
   if (!res.ok) throw new Error(`etherscan http ${res.status}`);
   const data = await res.json();
-  // The `proxy` module speaks raw JSON-RPC ({jsonrpc, id, result|error}) and
-  // never sets `status`. Handling it with the status-envelope logic below
-  // meant a reverted or rate-limited eth_call fell through and returned
-  // `undefined` as if it were a successful empty result — so a failed
-  // balanceOf silently became "this wallet holds 0 of that token" instead of
-  // an error the caller could surface.
+  // The `proxy` module speaks raw JSON-RPC ({jsonrpc, id, result|error}).
+  // Handling it with the status-envelope logic below meant a reverted
+  // eth_call fell through and returned `undefined` as if it were a successful
+  // empty result — so a failed balanceOf silently became "this wallet holds 0
+  // of that token" instead of an error the caller could surface.
+  //
+  // Only a refusal (rate limit, plan) comes in the status envelope here too,
+  // with its text where the contract's answer belongs. Handed on, that text
+  // decodes to zeros, and ethCall never asks the operator's node.
   if (params && params.module === 'proxy') {
+    if (data && data.status === '0') {
+      throw new Error('etherscan-rpc: ' + (data.result || data.message || 'refused'));
+    }
     if (data && data.error) {
       throw new Error('etherscan-rpc: ' + (data.error.message || JSON.stringify(data.error)));
     }
