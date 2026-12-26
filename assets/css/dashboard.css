@@ -7,6 +7,11 @@
 --------------------------------------------------------------------------- */
 @import url("tokens.css");
 
+/* The browser draws its own controls (checkboxes, date pickers, scroll bars) dark
+   too. On screen only: the print layout is light. After the @import, which a
+   browser ignores behind any other rule. */
+@media screen { :root { color-scheme: dark; accent-color: var(--defi-accent); } }
+
 /* Colour, font-family and numeric tokens come from tokens.css (generated from
    docs/design/tokens.json, #533). The --ds-* and --defi-* colour and font names
    are aliases declared there; only layout values remain here. */
