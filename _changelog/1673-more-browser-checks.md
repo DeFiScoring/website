@@ -10,3 +10,6 @@
 - `test/workerd-runtime.mjs` waits for the Worker's log lines before it reads
   them. The unknown-cron check failed when a line came late, and the "no job
   threw" check could pass too early.
+- Usage page: a price dialog that was dismissed and reopened at once now keeps
+  its "Accept new limits and resume" action. Before, the button closed the
+  dialog and nothing was accepted.
