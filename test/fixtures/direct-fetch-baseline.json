@@ -3,6 +3,7 @@
   "taken_at": "2026-12-14",
   "files": {
     "account-login.js": 1,
+    "admin-answer-reviews.js": 1,
     "admin-console-read.js": 1,
     "admin-nodes.js": 1,
     "admin.js": 1,
@@ -52,6 +53,7 @@
   },
   "reasons": {
     "account-login.js": "credentialed",
+    "admin-answer-reviews.js": "credentialed",
     "admin-console-read.js": "credentialed",
     "admin-nodes.js": "credentialed",
     "admin.js": "credentialed",

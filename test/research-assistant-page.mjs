@@ -205,7 +205,7 @@ const page = file("dashboard/research-assistant.html"), app = file("assets/js/pr
 const all = [html, V.answerHtml(SAMPLE.run, SAMPLE.held, SAMPLE.question, { sample: true, detail: "steps" }), V.questionsHtml(Q(), held), page].map((h) => text(h).split(SCENARIO_DISCLAIMER).join(" ").replaceAll("This is a stated figure, not a forecast.", "")).join("\n");
 check("no forecast, probability or advice wording", !/forecast|predict|probabilit|likely|you should|we suggest|consider (buying|selling)|safe to/i.test(all), all.match(/.{40}(forecast|predict|probabilit|likely|you should|we suggest|safe to).{40}/i)?.[0]);
 check("the sample is labelled and its holdings are called invented", /Sample answer/.test(all) && /Invented holdings/.test(all));
-check("no browser storage, and only the three existing routes are called", !/localStorage|sessionStorage|indexedDB|document\.cookie/.test(app + view) && (app.match(/api\("(GET|POST)"/g) || []).length === 3 && !/chatbot|\/explain|profile/.test(app));
+check("no browser storage, and only the three existing routes and the review routes are called", !/localStorage|sessionStorage|indexedDB|document\.cookie/.test(app + view) && (app.match(/api\("(GET|POST)"/g) || []).length === 6 && !/chatbot|\/explain|profile/.test(app));
 check("off by default: the flag is false in _config.yml", /^research_assistant: false$/m.test(file("_config.yml")));
 check("the old pages point to it only behind the flag, and stay in place", ["risk-chatbot", "risk-profiler"].every((p) => /\{% if site\.research_assistant %\}\s*<p[^>]*>The <a href="\{\{ '\/dashboard\/research-assistant\/'/.test(file(`dashboard/${p}.html`))));
 

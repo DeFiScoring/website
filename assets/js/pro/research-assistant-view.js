@@ -194,8 +194,37 @@ function parts(run, x, opts) {
   };
 }
 
+/** The version of the fixed wording. Raise it when explain() says something differently. */
+export const WORDING_VERSION = "research-assistant-wording/2";
+
+/** The question a stored run answers, or null when this page could not have asked it. */
+export function questionOf(run, portfolio, held) {
+  const p = run?.shocks?.[0]?.parameters, ids = p?.asset_ids || [];
+  return [{ fall: p?.magnitude?.value, asset: "all" }, { fall: p?.magnitude?.value, asset: ids[0] }].find((q) => q.fall && q.asset && matches(run, q, portfolio, held)) ?? null;
+}
+
+/**
+ * One answer as data: what the page shows, for the server to keep when a member
+ * asks for a review. Null when the answer may not be shown.
+ */
+export function answerRecord(run, held, q, opts = {}) {
+  const x = explain(run, held);
+  if (!x || [...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return null;
+  const { evidence, out, limits } = parts(run, x, opts);
+  return { question: questionText(q, held.labels), as_of: run.as_of, partial: x.partial, changed_since: out, limits, disclaimer: run.disclaimer,
+    statements: x.claims.map((c) => ({ id: c.id, kind: c.kind_label, text: c.text, evidence: evidence(c) })) };
+}
+
 const CHANGED = "Your holdings changed after this calculation’s inputs were made. Read the figures as past values.";
 const FIXED = "Fixed wording from a stored calculation. No AI wrote this.";
+
+/* ---------- what a reviewer decided (#806) ---------- */
+
+/** reviews: the member's challenges of this run, newest first; null when reviews are not offered. */
+const decided = (reviews, outcome) => (reviews || []).filter((r) => r.decision?.outcome === outcome);
+const withheldBy = (reviews) => decided(reviews, "not_supported")[0] ?? null;
+/** The statement as it is to be read now: a reviewer's wording replaces the first one. */
+const rewordedBy = (reviews, id) => decided(reviews, "reworded").find((r) => r.decision.statement_id === id)?.decision ?? null;
 
 /**
  * A plain-text copy of one answer for a person to check, or null when the answer may not be shown.
@@ -203,14 +232,14 @@ const FIXED = "Fixed wording from a stored calculation. No AI wrote this.";
  */
 export function reviewCopy(run, held, q, opts = {}, dispute = {}) {
   const x = explain(run, held);
-  if (!x || [...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return null;
-  const { evidence, out, limits } = parts(run, x, opts);
+  if (withheldBy(opts.reviews) || !x || [...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return null;
+  const { evidence, out, limits } = parts(run, x, opts), done = (opts.reviews || []).filter((r) => r.decision);
   // A token name or a note is one line of text: it cannot add a line that looks like part of the answer.
   const line = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
   const picked = x.claims.findIndex((c) => c.id === dispute.claim);
   return [
     "DeFi Scoring research assistant: copy of an answer, for a person to check",
-    "Nobody has reviewed this answer. This file was saved on the asker's device and was not sent to anyone.",
+    `${done.length ? "A DeFi Scoring reviewer has checked this answer. The result is below." : "Nobody has reviewed this answer."} This file was saved on the asker's device and was not sent to anyone.`,
     "It can be edited after saving. To confirm a figure, look up the run in the account it came from.",
     "",
     `Question: ${line(questionText(q, held.labels))}`,
@@ -222,7 +251,8 @@ export function reviewCopy(run, held, q, opts = {}, dispute = {}) {
     `Looks wrong to the asker: ${picked < 0 ? "not stated which statement" : `statement ${picked + 1}`}`,
     `Asker's note: ${line(dispute.note || "").slice(0, NOTE_MAX) || "none"}`,
     "",
-    ...x.claims.flatMap((c, i) => [`${i + 1}. [${c.kind_label}] ${line(c.text)}`, ...evidence(c).map(([k, val]) => `   ${line(k)}: ${line(val)}`), ""]),
+    ...x.claims.flatMap((c, i) => [`${i + 1}. [${c.kind_label}] ${line(c.text)}`, ...(rewordedBy(opts.reviews, c.id) ? [`   Corrected by a reviewer: ${line(rewordedBy(opts.reviews, c.id).corrected_text)}`] : []), ...evidence(c).map(([k, val]) => `   ${line(k)}: ${line(val)}`), ""]),
+    ...done.flatMap((r) => [`Review on ${when(new Date(r.decision.decided_at).toISOString())}: ${line(OUTCOME_TEXT[r.decision.outcome])} ${line(r.decision.explanation)}`, ""]),
     "What could make this wrong:",
     ...limits.map((t) => `- ${t}`),
     "",
@@ -232,22 +262,50 @@ export function reviewCopy(run, held, q, opts = {}, dispute = {}) {
 }
 export const NOTE_MAX = 500;
 
-/** The form under an answer. Nothing receives a challenge yet, and it says so. */
-const challengeHtml = (claims) => `<details data-challenge><summary class="ra-summary">Something looks wrong?</summary>
-      <p>Save a copy of this answer and give it to someone qualified whom you trust. It holds the question, each statement and its evidence.</p>
-      <p class="pr-muted">Nothing is sent, and DeFi Scoring does not review it. The file shows figures from your portfolio.</p>
+export const OUTCOME_TEXT = Object.freeze({
+  stands: "Checked by a person: the answer stands.",
+  reworded: "Corrected by a person: one statement was reworded.",
+  not_supported: "Withdrawn by a person: the evidence does not support this answer.",
+  insufficient_evidence: "Checked by a person: the evidence is not enough to decide.",
+});
+const STATE_TEXT = { received: "Waiting for a reviewer.", in_review: "A reviewer is checking it.", withdrawn: "You took this back. The copy sent for review was erased." };
+const day = (ms) => when(new Date(ms).toISOString());
+
+/** The member's own requests for this answer, with each decision. */
+export function reviewsHtml(reviews, claims = []) {
+  if (!reviews?.length) return "";
+  const about = (id) => { const n = claims.findIndex((c) => c.id === id); return n < 0 ? "The whole answer" : `Statement ${n + 1}`; };
+  return `<h3 class="pr-h3">Your requests for a check</h3><ul class="pr-list" data-reviews>${reviews.map((r) => `<li data-review="${esc(r.decision?.outcome ?? r.state)}">
+      <p><strong>${esc(about(r.decision?.statement_id ?? r.statement_id))}</strong>, sent ${esc(day(r.sent_at))}</p>
+      <p class="pr-state">${esc(r.decision ? OUTCOME_TEXT[r.decision.outcome] : STATE_TEXT[r.state])}</p>
+      ${r.decision ? `<p>${esc(r.decision.explanation)}</p><p class="pr-muted">Decided ${esc(day(r.decision.decided_at))} on run ${esc(r.evidence.run_id)}. ${r.model_revision ? `Model: ${esc(r.model_revision)}.` : `Fixed wording ${esc(r.wording_version)}, no AI model.`}</p>` : ""}
+      ${["received", "in_review"].includes(r.state) ? `<button type="button" class="pr-btn" data-act="take-back" data-id="${esc(r.id)}">Take back this request</button>` : ""}</li>`).join("")}</ul>`;
+}
+
+const sendHtml = () => `<div data-send><p>DeFi Scoring can have a person check it. They see the question, every statement with its evidence, the names and values of your holdings shown there, and your note. They do not see your name, email or wallet address. You can take the request back until it is decided.</p>
+      <label class="ra-opt"><input type="checkbox" id="ra-share"> <span>I agree to show this answer to a reviewer</span></label>
+      <button type="button" class="pr-btn" data-act="send">Send for a check</button>
+      <p class="pr-muted" id="ra-send-status" role="status"></p></div>`;
+
+/** The form under an answer. Without a review service nothing receives a challenge, and it says so. */
+const challengeHtml = (claims, reviews) => `<div id="ra-reviews">${reviewsHtml(reviews, claims)}</div><details data-challenge><summary class="ra-summary">Something looks wrong?</summary>
+      ${reviews ? "" : `<p>Save a copy of this answer and give it to someone qualified whom you trust. It holds the question, each statement and its evidence.</p>
+      <p class="pr-muted">Nothing is sent, and DeFi Scoring does not review it. The file shows figures from your portfolio.</p>`}
       <label class="pr-label" for="ra-dispute">Which statement?</label>
       <select class="pr-input" id="ra-dispute"><option value="">I am not sure</option>${claims.map((c, i) => `<option value="${esc(c.id)}">${i + 1}. ${esc(c.text)}</option>`).join("")}</select>
-      <label class="pr-label" for="ra-note">What looks wrong? (optional, saved only in the file)</label>
+      <label class="pr-label" for="ra-note">What looks wrong? (optional${reviews ? "" : ", saved only in the file"})</label>
       <textarea class="pr-input" id="ra-note" rows="3" maxlength="${NOTE_MAX}"></textarea>
+      ${reviews ? `${sendHtml()}<p>Or save a copy on this device for someone you trust. It shows figures from your portfolio, and nothing is sent.</p>` : ""}
       <button type="button" class="pr-btn" data-act="copy">Save a copy to check</button>
       <p class="pr-muted" id="ra-copy-status" role="status"></p></details>`;
 
-/** opts: { detail, sample, input_run, already_stored } */
+/** opts: { detail, sample, input_run, already_stored, reviews } */
 export function answerHtml(run, held, q, opts = {}) {
   const x = explain(run, held);
   if (!x) return stateHtml({ state: "error", title: "No answer could be made", detail: "The stored run is missing a figure, so none is shown." });
   if ([...verifyRun(run, held.frozen), ...verifyClaims(x, run, held.labels)].length) return stateHtml(UNVERIFIED);
+  const no = withheldBy(opts.reviews);
+  if (no) return stateHtml({ state: "withheld", title: "Withheld after a check by a person", detail: `The evidence does not support this answer, so its figures are not shown. ${no.decision.explanation}` });
   const { evidence, by, out, limits } = parts(run, x, opts);
   const kv = (rows) => `<dl class="pr-kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>`;
   return `<div data-answer="${x.unknown ? "unknown" : x.none ? "none" : x.partial ? "partial" : "complete"}">
@@ -257,7 +315,7 @@ export function answerHtml(run, held, q, opts = {}) {
     <p><strong>Holdings as of:</strong> ${esc(when(run.as_of))}</p>
     ${out ? `<p class="pr-warn" data-stale>${CHANGED}</p>` : ""}
     ${x.partial ? `<p class="pr-state pr-state--warn">Partial: some of the portfolio could not be worked out</p>` : ""}
-    <ul class="pr-list" data-claims>${x.claims.map((c) => `<li data-claim="${esc(c.cites[0])}"><p class="ra-kind">${esc(c.kind_label)}</p><p class="ra-claim">${amounts(c.text)}</p>
+    <ul class="pr-list" data-claims>${x.claims.map((c) => `<li data-claim="${esc(c.cites[0])}"><p class="ra-kind">${esc(c.kind_label)}</p>${rewordedBy(opts.reviews, c.id) ? `<p class="ra-claim">${amounts(rewordedBy(opts.reviews, c.id).corrected_text)}</p><p class="pr-muted" data-corrected>Corrected by a reviewer on ${esc(day(rewordedBy(opts.reviews, c.id).decided_at))}. It said: ${amounts(c.text)}</p>` : `<p class="ra-claim">${amounts(c.text)}</p>`}
       <details><summary class="ra-summary">Evidence<span class="sr-only"> for: ${esc(c.text)}</span></summary>${kv(evidence(c))}</details></li>`).join("")}</ul>
     ${opts.detail === "steps" && !x.none ? `<h3 class="pr-h3">Every step</h3><ol data-steps>
       <li>Add up the holdings with a value: ${amounts(by.total_exposure_before)}.</li>
@@ -268,7 +326,7 @@ export function answerHtml(run, held, q, opts = {}) {
     <ul class="ra-limits" data-limits>${limits.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
     <p class="pr-warn" data-disclaimer>${esc(run.disclaimer)}</p>
     ${opts.already_stored ? `<p class="pr-muted" data-stored>This was already stored, so it did not use your daily limit.</p>` : ""}
-    ${opts.sample ? "" : challengeHtml(x.claims)}
+    ${opts.sample ? "" : challengeHtml(x.claims, opts.reviews ?? null)}
   </div>`;
 }
 

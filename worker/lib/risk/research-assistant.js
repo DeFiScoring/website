@@ -23,12 +23,14 @@ export const ASSISTANT_VERSION = "research-assistant/1";
 const TRADE = /\b(buy|sell|swap|short|long|rebalance into|move (your|funds)|you should (exit|enter|deposit|withdraw))\b/i;
 const ELIGIBILITY = /\b(eligible|ineligible|approved for|qualif(y|ies) for|credit ?worthy)\b/i;
 
+/** Why a sentence may not be shown to a member, whoever wrote it: [] when it may. */
+export const wordingProblems = (text) => [...(TRADE.test(text ?? "") ? ["trade_instruction"] : []), ...(ELIGIBILITY.test(text ?? "") ? ["eligibility_determination"] : [])];
+
 function forbidden(draft) {
   const out = [];
   for (const c of draft.claims ?? []) {
     for (const k of SCORE_LIKE_KEYS) if (k in c) out.push({ claim: c.id, reason: "score_field", field: k });
-    if (TRADE.test(c.text ?? "")) out.push({ claim: c.id, reason: "trade_instruction" });
-    if (ELIGIBILITY.test(c.text ?? "")) out.push({ claim: c.id, reason: "eligibility_determination" });
+    for (const reason of wordingProblems(c.text)) out.push({ claim: c.id, reason });
   }
   return out;
 }
