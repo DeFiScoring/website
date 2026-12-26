@@ -620,7 +620,15 @@ await group("C", "every cron, then a replay of the same tick: no secrets, every 
   const table2 = runsDiff([...SEEDED_RUNS_KEPT, ...stated(0), ...stated(1)], await runRows());
   check("job_runs after the replay: the first tick's rows unchanged plus the replay's; no run is open", table2.same && (await openRuns()) === 0, { ...table2, open: await openRuns() });
   const unknownCron = await r.scheduled("1 2 3 4 5", T);
-  check("an unknown cron pattern is logged and does nothing (no table changes, job_runs included)", unknownCron.outcome === "ok" && r.logs.some((l) => /unknown cron pattern/.test(l.message)) && diffCounts(snap2, await tableCounts(db)).length === 0);
+  // Log lines arrive over a pipe, not with the result of scheduled(): wait for this one.
+  const unknownLogged = () => r.logs.some((l) => /unknown cron pattern/.test(l.message));
+  for (let i = 0; i < 200 && !unknownLogged(); i++) await new Promise((res) => setTimeout(res, 50));
+  const unknownChanged = diffCounts(snap2, await tableCounts(db));
+  check("an unknown cron pattern is logged and does nothing (no table changes, job_runs included)", unknownCron.outcome === "ok" && unknownLogged() && unknownChanged.length === 0,
+    { outcome: unknownCron.outcome, logged: unknownLogged(), changed: unknownChanged, last_logs: r.logs.slice(-3).map((l) => l.message.slice(0, 200)) });
+  // The pipe keeps the order, so every line of both ticks has arrived by now.
+  const threwLate = r.logs.filter((l) => /\[scheduled:[\w-]+\] threw/.test(l.message));
+  check("no job threw in either tick, read once every log line has arrived", unknownLogged() && threwLate.length === 0, threwLate.map((l) => l.message.slice(0, 200)));
   const recorded = (t) => runsOf(t).map((x) => ({ job: x.job, outcome: x.outcome, attempted: x.items_attempted, failed: x.items_failed, error_class: x.error_class, detail: x.detail }));
   findings.push({ group: "C", name: "job_runs per tick with no secrets and every provider unreachable", detail: { first_tick: recorded(t1), replay: recorded(t2) } });
   findings.push({ group: "C", name: "outbound per cron with no secrets", detail: Object.fromEntries(crons.map((c) => [c, t1[c].outbound])) });
