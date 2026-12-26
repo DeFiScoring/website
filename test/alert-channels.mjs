@@ -646,6 +646,7 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
  * ============================================================ */
 {
   const env = makeEnv(), sql = (q, ...a) => env.HEALTH_DB.db.prepare(q).run(...a);
+  env.ALERT_LIVE_BUDGET = "10000"; // every wallet here has its turn in every run
   const reading = (who, score, hf = 2) => sql("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)", who.wallet, score, JSON.stringify({ health_factor: hf }), Date.now());
   const rule = async (who, kind, params, channels = ["email"]) => (await who.call("POST", "/api/alerts/rules", { wallet_address: who.wallet, kind, params, channels })).json.id;
   const state = (id) => { const r = env.HEALTH_DB.db.prepare("SELECT last_value, last_fired_at FROM alert_rules WHERE id = ?").get(id); return { ...JSON.parse(r.last_value), last_fired_at: r.last_fired_at }; };
