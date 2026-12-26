@@ -188,6 +188,11 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   work.sort((a, b) => rank(a) - rank(b) || (a.cp.updatedAt ?? -1) - (b.cp.updatedAt ?? -1) || a.key.localeCompare(b.key));
 
   let used = 0, pages = 0, written = 0, aborted = false;
+  // What this run cost (#162, #114). A sink that counts its reads says so; one
+  // that does not leaves rows_read null, never a zero nobody measured.
+  const clock = opts.clock || Date.now;
+  const started = clock();
+  const cost = { rows_read: null, raw_stored: null };
   const report = [];
   for (const w of work) {
     let cp = w.cp;
@@ -227,9 +232,9 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
       } else if (page.status === "unavailable") {
         next = failureState(st, page, now, policy);
       } else {
-        let n, dead;
+        let n, spent, dead;
         try {
-          ({ written: n, dead_letters: dead = 0 } = await w.sink.write(env, {
+          ({ written: n, metrics: spent, dead_letters: dead = 0 } = await w.sink.write(env, {
             source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
             // Page identity: stable across a re-read of the same page, so a sink
             // can key an idempotent attempt to it (#197).
@@ -238,20 +243,29 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           // A block read now under a new hash replaces the one stored at that height (#197).
           if (w.sink.reconcile) await w.sink.reconcile(env, { source: w.source, observations: page.observations || [], block: page.block, runId, now });
         } catch (e) {
-          // Storage failed after a good page: the source is not at fault, so no
-          // backoff; the checkpoint stays put and the page is read again.
-          console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
-          r.reason = "sink_failed"; r.state = "sink_failed";
-          break;
+          // The evidence store refused the body itself (a credential in it, for
+          // example). Reading the page again at once gives the same answer, so
+          // it backs off like a failed source, and nothing is published.
+          if (typeof e?.refused === "string") { n = 0; page = { ...page, status: "unavailable", reason: e.refused }; }
+          else {
+            // Storage failed after a good page: the source is not at fault, so no
+            // backoff; the checkpoint stays put and the page is read again.
+            console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
+            r.reason = "sink_failed"; r.state = "sink_failed";
+            break;
+          }
         }
         written += n; r.written += n;
+        for (const k of Object.keys(cost)) if (Number.isFinite(spent?.[k])) cost[k] = (cost[k] || 0) + spent[k];
         if (dead) r.dead_letters = (r.dead_letters || 0) + dead;
         const partialReason = page.status === "partial" ? page.reason ?? "partial" : dead ? "dead_letters" : null;
         const pagePartial = partialReason !== null || (st.cycle_partial && st.cursor);
         // Rows the source returned this cycle (received, not newly written:
         // a replayed page writes nothing but is still not empty).
         const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
-        if (page.nextCursor == null) {
+        if (page.status === "unavailable") {
+          next = failureState(st, page, now, policy);
+        } else if (page.nextCursor == null) {
           const empty = !pagePartial && cycleRows === 0;
           // A partial cycle is not promoted: its rows are stored, but the
           // partition's complete as-of stays at the last complete cycle, so
@@ -305,6 +319,8 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     exhausted: attempted.filter((r) => r.state === "exhausted").length,
     errorClass: failedParts[0]?.reason ?? null,
     refused,
+    // job_runs.detail, beside subrequests_used. A run that asked nothing has none.
+    ...(pages ? { detail: JSON.stringify({ rows_read: cost.rows_read, rows_written: written, wall_ms: Math.max(0, clock() - started), raw_stored: cost.raw_stored }) } : {}),
   });
 }
 
