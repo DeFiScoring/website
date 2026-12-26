@@ -84,6 +84,13 @@ async function ratingPages(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, rr(KEL, "ds-demo-2026-11-24"), "rr-body"));
   const sup = await page.$eval('[data-banner="superseded"]', (b) => b.innerText);
   ok(`${vp.name} KEL superseded: says so with both dates`, /Superseded/.test(sup) && /2026-11-24/.test(sup) && /2026-12-01/.test(sup), sup);
+  const torn = [];
+  for (const width of vp.width < 500 ? [vp.width, 360, 320] : [vp.width]) {
+    await page.setViewportSize({ width, height: vp.height });
+    torn.push(...await page.$$eval("#research-rating time", (l, w) => l.filter((e) => e.getClientRects().length > 1).map((e) => `${w}: ${e.textContent}`), width));
+  }
+  await page.setViewportSize({ width: vp.width, height: vp.height });
+  ok(`${vp.name} KEL superseded: no date is broken over two lines${vp.width < 500 ? ", also at 360 and 320px" : ""}`, !torn.length && (await page.$$("#research-rating time")).length >= 3, torn);
   ok(`${vp.name} KEL superseded: record keeps its own model version`, /asset-2026\.11-demo/.test(await page.$eval(".rr-meta", (d) => d.innerText)));
   // N20: a later correction (2026-12-03, amending the 2026-12-01 snapshot) never reaches back into this pinned record.
   ok(`${vp.name} KEL superseded: the later correction is not shown on the older record`, !(await page.$('[data-banner="corrected"]')) &&

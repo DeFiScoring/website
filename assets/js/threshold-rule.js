@@ -289,7 +289,7 @@
       var pv = preview(Object.assign({ notify_coverage_loss: values.notify_coverage_loss !== false }, values), m, ctx.subjectName, ctx.channels);
       h += '<p class="tr-preview" data-preview' + (pv ? "" : " hidden") + ">" + esc(pv) + "</p>";
       h += '<div class="rs-historical tr-delivery" id="tr-delivery" hidden></div>' +
-        '<p><button type="button" class="rs-btn rs-btn--ghost" data-dry-run>Replay on past data</button> <button type="submit" class="rs-btn" aria-describedby="tr-delivery">Save rule</button></p><div data-form-msg></div><div id="tr-dry"></div>';
+        '<p class="pf-acts"><button type="button" class="rs-btn rs-btn--ghost" data-dry-run>Replay on past data</button> <button type="submit" class="rs-btn" aria-describedby="tr-delivery">Save rule</button></p><div data-form-msg></div><div id="tr-dry"></div>';
     }
     return h + "</form></section>";
   }

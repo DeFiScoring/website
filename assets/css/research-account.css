@@ -16,6 +16,7 @@
 .tr-num { display: inline-flex; gap: 6px; align-items: center; }
 .tr-num input { width: 8em; }
 .tr-field input[id^="rv-"], button.pf-act { min-height: 32px; }
+.pf-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tr-err { color: var(--tok-status-bad); margin: 0; }
 [aria-invalid="true"] { border-color: var(--tok-status-bad) !important; }
 #tr-errsum { border-left: 3px solid var(--tok-status-bad); padding: 6px 10px; margin: 10px 0; }

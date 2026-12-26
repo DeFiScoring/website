@@ -235,7 +235,7 @@
       '<section aria-labelledby="pi-go-h" data-section="confirm"><h2 id="pi-go-h">Confirm</h2>' +
       (b.length ? '<div class="tr-errsum" id="pi-blockers" tabindex="-1" role="group" aria-labelledby="pi-blk-h"><p id="pi-blk-h"><strong>Before importing:</strong></p><ul>' +
         b.map(function (x) { return '<li><a href="#' + esc(x.id) + '">' + esc(x.text) + "</a></li>"; }).join("") + "</ul></div>" : "") +
-      '<p><button type="button" class="pf-act" data-confirm' + (b.length ? ' aria-disabled="true"' : "") + ">Import" + (b.length ? "" : " " + esc(count(rowsIn(state.res, state.decisions), "row", "rows"))) + "</button> " +
+      '<p class="pf-acts"><button type="button" class="pf-act" data-confirm' + (b.length ? ' aria-disabled="true"' : "") + ">Import" + (b.length ? "" : " " + esc(count(rowsIn(state.res, state.decisions), "row", "rows"))) + "</button> " +
       '<span class="pi-note">Reads quantities only. Nothing moves, and no wallet is connected.</span></p><div id="pi-msg"></div></section>';
     // Anchor ids for the merge checkboxes.
     out.querySelectorAll('input[name="merge"]').forEach(function (c) { c.id = "pi-merge-" + c.value; });

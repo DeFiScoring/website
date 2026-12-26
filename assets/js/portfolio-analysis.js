@@ -355,7 +355,7 @@
     var st = { computed: "Computed for every affected position.", partial: "Partial: " + plural((s.excluded || []).length, "position was", "positions were") + " left out (listed below).", not_applicable: "Not applicable: nothing in this portfolio is affected." }[s.status];
     if (!st) noWords(s.status);
     h += '<p data-scenario-status="' + esc(s.status) + '">' + esc(st || "The state of this scenario is not recognised.") +
-      " Horizon: " + esc(s.horizon ? s.horizon.value + " " + s.horizon.unit : "not stated") + ". As of " + esc(day(s.as_of)) + ".</p>";
+      " Horizon: " + esc(s.horizon ? s.horizon.value + " " + s.horizon.unit : "not stated") + '. As of <span class="num">' + esc(day(s.as_of)) + "</span>.</p>";
     h += table("Assumptions", { id: "pf-assumptions", caption: { text: "Assumptions" }, rows: s.assumptions || [], empty: "No assumptions stated.",
       rowAttrs: function (x) { return { "data-assumption": x.key }; },
       columns: [

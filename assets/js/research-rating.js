@@ -40,7 +40,7 @@
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 10) : "date not recorded"; }
-  function t(iso) { return '<time datetime="' + esc(iso || "") + '">' + esc(day(iso)) + "</time>"; }
+  function t(iso) { return '<time class="num" datetime="' + esc(iso || "") + '">' + esc(day(iso)) + "</time>"; }
   // What a rating said, in the words of its citation: "18/100 severity, Low risk" or "not scored: …".
   function outcomeText(r) { return C.text(r).split("; ")[0].replace(/^.*?: /, ""); }
   // The citation as it is copied: outside this site its two links have to work,

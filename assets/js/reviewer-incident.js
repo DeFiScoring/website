@@ -205,7 +205,7 @@
     var st = inc.status;
     if (st === "dispositioned") {
       var d = (inc.dispositions || [])[inc.dispositions.length - 1] || {};
-      return '<p data-disposition="' + esc(d.code) + '">Dispositioned as <strong>' + esc(words(CODE_LABEL, d.code) || "a code that was not recognised") + "</strong> by " + esc(d.actor) + " on " + esc(when(d.at)) +
+      return '<p data-disposition="' + esc(d.code) + '">Dispositioned as <strong>' + esc(words(CODE_LABEL, d.code) || "a code that was not recognised") + "</strong> by " + esc(d.actor) + ' on <span class="num">' + esc(when(d.at)) + "</span>" +
         (d.reason ? ": “" + esc(d.reason) + "”" : "") + ".</p>" +
         '<form id="ri-form" novalidate data-type="reopen"><input type="hidden" name="type" value="reopen">' + errSummary(errs) +
         field("reason", "Reason to reopen", '<textarea id="ri-reason" name="reason" rows="2"' + aria("reason", errs) + ">" + esc(v.reason || "") + "</textarea>", errs) +
@@ -213,7 +213,7 @@
     }
     var h = '<form id="ri-form" novalidate data-type="disposition">';
     h += errSummary(errs);
-    if (st === "open" || st === "reopened") h += '<p><button type="button" class="pf-act" data-ack>Acknowledge</button> <span class="ri-note">Tells other reviewers you are looking at it. You can disposition without acknowledging.</span></p>';
+    if (st === "open" || st === "reopened") h += '<p class="pf-acts"><button type="button" class="pf-act" data-ack>Acknowledge</button> <span class="ri-note">Tells other reviewers you are looking at it. You can disposition without acknowledging.</span></p>';
     h += '<input type="hidden" name="type" value="disposition"><fieldset id="ri-codes" tabindex="-1" class="ri-codes"' + (errs.code ? ' aria-invalid="true" aria-describedby="ri-code-err"' : "") + '><legend>Disposition code</legend>' +
       CODES.map(function (c) { return '<label><input type="radio" name="code" value="' + c + '"' + (v.code === c ? " checked" : "") + "> " + esc(CODE_LABEL[c]) + "</label>"; }).join("") +
       (errs.code ? '<p class="tr-err" id="ri-code-err">' + esc(errs.code) + "</p>" : "") + "</fieldset>";

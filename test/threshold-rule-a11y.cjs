@@ -307,6 +307,12 @@ async function delivery(browser, base, vp) {
   await page.uncheck('[name="channels"][value="ch_email"]');
   await page.dblclick(saveBtn);
   ok(`${vp.name} no channel: a double-click is one press`, !posts(st).length && (await page.textContent(saveBtn)) === "Save without delivery");
+  if (vp.width < 500) {
+    await page.setViewportSize({ width: 320, height: 700 });
+    const apart = await page.$eval("#tr-form .pf-acts", (p) => { const [a, b] = [...p.children].map((e) => e.getBoundingClientRect()); return b.top - a.bottom; });
+    ok("320px no channel: the longer button takes its own line, 8px below the first, no sideways page scroll", apart >= 8 && (await H.horizontalOverflow(page)) <= 0, apart);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+  }
   await page.fill("#tr-trigger", "75");
   ok(`${vp.name} no channel: the question stays while other fields change`, (await page.textContent(saveBtn)) === "Save without delivery" && /Not saved yet/.test(await box(page)));
   await page.click(saveBtn, { delay: 20 });
