@@ -1,6 +1,6 @@
 # Runbook A: apply migration 0053 to production D1, then deploy
 
-> **Refreshed 2026-12-25 for `main` at `bab31889` (69 files), and rehearsed
+> **Refreshed 2026-12-26 for `main` at `d740b725` (73 files), and rehearsed
 > the same day on a local copy with production's schema (see "Rehearsal").** **No release
 > can be deployed until step 6 is done:** since DeFiScoring/website#1519,
 > `deploy.yml` uploads nothing without a reviewed `release/d1-evidence.json`.
@@ -28,22 +28,22 @@ those tables exist, the daily `review-queue` job (`17 3 * * *`) records
 
 `wrangler d1 migrations apply` has no "apply one file" option. It applies
 **every** unrecorded file in `migrations/`, in file-name order. The last
-read of production (2026-12-25, read-only; unchanged since DeFiScoring/website#951
+read of production (2026-12-26, read-only; unchanged since DeFiScoring/website#951
 and the 2026-12-16 comment on DeFiScoring/website#82) found:
 
 - the ledger (`d1_migrations`) holds `0001`–`0013`, then `0015`;
 - `stripe_events` exists, made by hand; its definition equals
   `0014_stripe_events.sql`, but `0014` is not recorded.
 
-Against `main` at `bab31889` (69 files) that leaves **55 files pending**:
-`0014`, `0016`–`0050`, `0053`–`0056`, `0058`–`0067`, `0069`, `0070`, `0072`, `0074`, `0078`.
+Against `main` at `d740b725` (73 files) that leaves **59 files pending**:
+`0014`, `0016`–`0056`, `0058`–`0070`, `0072`, `0074`, `0078`, `0089`.
 This runbook reconciles `0014` by hand (the owner's 2026-12-16 decision) and
-applies the other 54 in one `migrate:remote`. Recording `0053` by hand without
+applies the other 58 in one `migrate:remote`. Recording `0053` by hand without
 running the earlier files is possible, but it is a second hand-written ledger
 row and it leaves the other files unapplied, so this runbook does not do it.
 
 Every merged migration changes this list, so the counts below are for
-`bab31889` only. On a later commit, the list `schema-readiness.mjs` prints in
+`d740b725` only. On a later commit, the list `schema-readiness.mjs` prints in
 step 1 is the one to compare with.
 
 **Two merge freezes:**
@@ -94,6 +94,14 @@ step 4, again on a local D1:
   54 files, the 25 tables production already has only gain columns that are
   empty or have a default. None is removed or changes type.
 
+**On 2026-12-26 all of it was done again with 73 files,** after `0051`, `0052`,
+`0068` and `0089` had reached `main`. The starting point was production's exact
+schema (58 objects), with a made-up row in every table. Undisturbed, killed
+three times (after 15, 16 and 18 recorded files) and with a broken `0040`, it
+ended each time with 73 recorded, readiness `ready`, unchanged rows and no
+broken foreign key. The Worker in production passed 34 of 34 checks on the new
+schema. The four new files only create tables of their own.
+
 **Not rehearsed:** the same files, or a cut-off, against a remote D1, which has
 its own SQL parser and limits (DeFiScoring/website#595). Step 0 covers the
 files.
@@ -108,7 +116,7 @@ files.
 - [ ] A clean checkout of the `main` commit that will be deployed, after
       `npm ci`. Record `git rev-parse HEAD`.
 - [ ] `node scripts/release-schema-gate.mjs` (no arguments) prints the same
-      file count as `ls migrations | wc -l` (69 on `bab31889`).
+      file count as `ls migrations | wc -l` (73 on `d740b725`).
 - [ ] No deploy is running: Actions → "Deploy to Cloudflare" has no run in
       progress, so nothing activates a new Worker version mid-migration.
 - [ ] A quiet window. If you have to roll back with Time Travel, every write
@@ -142,7 +150,7 @@ node -e 'require("fs").writeFileSync("../rehearsal.json", JSON.stringify({ name:
 npx wrangler d1 migrations apply defi_health_rehearsal --remote -c ../rehearsal.json
 ```
 
-Expect all 69 files to apply. If one fails, **stop**: it would fail in
+Expect all 73 files to apply. If one fails, **stop**: it would fail in
 production too. Then remove the database.
 Wrangler asks first: read the name, it must be `defi_health_rehearsal`.
 
@@ -158,7 +166,7 @@ npx wrangler --version
 npx wrangler d1 migrations list defi_health --remote
 ```
 
-Expect 55 unapplied files, the first being `0014_stripe_events.sql`. If the
+Expect 59 unapplied files, the first being `0014_stripe_events.sql`. If the
 list differs from the one above, **stop**: production changed after
 2026-12-16. Re-take the inventory before going on.
 
@@ -218,7 +226,7 @@ ledger row. Then the write:
 npx wrangler d1 execute defi_health --remote --command "INSERT INTO d1_migrations (name) SELECT '0014_stripe_events.sql' WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE name = '0014_stripe_events.sql')"
 ```
 
-Check: `npx wrangler d1 migrations list defi_health --remote` now shows 54
+Check: `npx wrangler d1 migrations list defi_health --remote` now shows 58
 files, starting at `0016_job_state.sql`.
 
 ## 4. Apply (owner)
@@ -228,8 +236,8 @@ npm run migrate:remote
 ```
 
 This is `wrangler d1 migrations apply defi_health --remote`. Wrangler lists
-the 54 files and asks for confirmation. Read the list: it must be exactly
-`0016`–`0050`, `0053`–`0056`, `0058`–`0067`, `0069`, `0070`, `0072`, `0074`, `0078`. Do not pass `--force`.
+the 58 files and asks for confirmation. Read the list: it must be exactly
+`0016`–`0056`, `0058`–`0070`, `0072`, `0074`, `0078`, `0089`. Do not pass `--force`.
 Do not run `migrate:local`: its output looks the same and it changes nothing
 in production.
 
@@ -309,7 +317,7 @@ Post on DeFiScoring/website#235 and DeFiScoring/website#82 (no ids, no row
 data):
 
 - checkout commit and wrangler version;
-- `migrations list` output before (55), after step 3 (54) and after step 4
+- `migrations list` output before (59), after step 3 (58) and after step 4
   (none);
 - the readiness verdict before (`drift`, `stripe_events` only) and after
   (`ready`), and the gate's result for the evidence file;
@@ -352,7 +360,7 @@ drops every write after the bookmark, not only the migrations:
 5. In the Stripe dashboard, resend the events since the bookmark. Re-apply the
    revocations, deletions and opt-outs from the file copy.
 6. Start again from step 1. The bookmark is older than step 3, so the list is
-   back to 55 and step 3 is needed again.
+   back to 59 and step 3 is needed again.
 
 Time Travel keeps 30 days on Workers Paid and 7 days on Free
 (`docs/architecture/recovery.md`).

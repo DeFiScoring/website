@@ -2,5 +2,5 @@
   "$comment": "While this file is on main, no pull request may add, change, rename or remove anything in migrations/. CI verdict enforces it (scripts/migration-hold.mjs). Its presence is the hold; its content only explains it. docs/process/shared-files.md says how it ends.",
   "since": "2026-12-25",
   "issue": "#82",
-  "reason": "Production has 55 of the 69 migrations on main pending. One more file makes the owner's evidence incomplete, and the deploy is refused."
+  "reason": "Production has 59 of the 73 migrations on main pending (26 December). One more file makes the owner's evidence incomplete, and the deploy is refused."
 }
