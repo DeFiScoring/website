@@ -686,13 +686,13 @@ function unauthorized(reason) {
 
 /* ---------- middleware: optionalSession ----------
  *
- * Like requireSession, but never throws / never returns a Response. Returns
+ * Like requireSession, but never returns a Response. Throws when the session or
+ * the account cannot be read: that is unknown, not signed out. Returns
  * { user, session } when a valid session cookie is present, otherwise null.
  * Use this on endpoints that work for both anonymous and signed-in callers
  * (e.g. /api/health-score/.../history clamps row count by tier when signed
  * in, but still serves a free-tier window when anonymous).
  */
-// Throws when the account cannot be read: that is unknown, not signed out.
 export async function optionalSession(request, env) {
   if (!env.SESSION_HMAC_KEY) return null;
   const cookie = readCookie(request);
