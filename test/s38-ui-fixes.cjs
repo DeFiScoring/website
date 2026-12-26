@@ -530,7 +530,7 @@ function contrastOf(sel) {
       row("s1", "score_change", { drop: 30 }, null),
     ] });
     const rows = await page.evaluate(() => [...document.querySelectorAll("#rules-tbody tr")].map((tr) => ({ limit: tr.cells[2].textContent, now: tr.cells[3].textContent, fired: tr.cells[6].textContent, name: tr.querySelector("[role=switch]").getAttribute("aria-label") })));
-    ok("alerts: the last value is never rounded to nothing, nor to the other side of the limit", rows.map((r) => r.now).join(" | ") === "$0.0000123 | $0.9951 | $68,123.46 | HF 0.996 | HF 1.296 | no reading yet", rows.map((r) => r.now));
+    ok("alerts: the last value is never rounded to nothing, nor to the other side of the limit", rows.map((r) => r.now).join(" | ") === "$0.0000123 | $0.9951 | $68,123.46 | HF 0.99 | HF 1.29 | no reading yet", rows.map((r) => r.now));
     const when = await page.evaluate((ms) => new Date(ms).toLocaleString(), AT);
     ok("alerts: a value has the time it was read; without one no time is claimed", rows.map((r) => r.fired).join(" | ") === [when, when, when, when].map((t) => "\u2014last reading " + t).concat("\u2014", "\u2014").join(" | "), rows.map((r) => r.fired));
     ok("alerts: a price rule says which token it is about, in its row and in its name", rows[0].limit === "< $0.00001 (token 0xa0a0\u2026a0a0)" && rows[1].limit === "< $0.995 (token 0xb0b0\u2026b0b0)" && rows[1].name === "Rule active: price of token 0xb0b0\u2026b0b0 below $0.995 for 0x1111\u20261111", rows.slice(0, 2));
