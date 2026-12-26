@@ -1,6 +1,6 @@
 // /dashboard/stress-lab/ (#231) in headless Chromium at 1280 and 390 px, with
 // the real handler behind /api/v1 (test/lib/stress-lab-world.mjs).
-//   printf 'stress_lab: true\n' > /tmp/flag.yml
+//   printf 'stress_lab: true\nportfolios_page: true\n' > /tmp/flag.yml
 //   SITE_CONFIG=_config.yml,/tmp/flag.yml SITE_OUT=/tmp/site-lab node scripts/build-site.mjs
 //   SITE_DIR=/tmp/site-lab node test/stress-lab-browser.mjs [--shots <dir>]
 // Emulated widths and scripted accessibility checks, not a phone or a screen reader.
@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { STRESS_SAMPLE } from "../assets/js/pro/stress-lab-sample.js";
-import { world, A, PF, BARE, THEIRS } from "./lib/stress-lab-world.mjs";
+import { world, A, PF, BARE, THEIRS, RISK_ONLY } from "./lib/stress-lab-world.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -18,6 +18,7 @@ H.requireBuilt("dashboard/stress-lab/index.html");
 const SHOTS = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const c = H.counter();
 const browser = await chromium.launch(H.chromiumLaunchOptions());
 const server = await H.serve();
@@ -51,15 +52,47 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
 
   { // no portfolio: the labelled sample, no request for user data
     const { page, ctx, errors } = await open("", w, { auth: { sid: null } });
-    c.check(at("no portfolio: a labelled sample and the settings"), /SAMPLE SCENARIO/i.test(await out(page)) && await page.locator("#sl-form").isVisible() && !errors.length, errors);
-    await page.locator("#sl-run").click();
-    c.check(at("no portfolio: running asks for one"), /Open one of your portfolios/.test(await page.locator("#sl-err").innerText()));
+    await page.waitForSelector("#sl-choose [data-choose]");
+    c.check(at("signed out, no portfolio: a labelled sample, no settings and no identifier to type"), /SAMPLE SCENARIO/i.test(await out(page)) && /none of the figures are yours/.test(await out(page)) && await page.locator("#sl-result-h").innerText() === "Sample result" && await page.locator("#sl-form").isHidden() && await page.locator('#sl-root input:visible').count() === 0 && !errors.length, errors);
+    c.check(at("signed out, no portfolio: a sign-in link that comes back here"), await page.locator("#sl-choose a").innerText() === "Sign in" && await page.locator("#sl-choose a").getAttribute("href") === "/account/?next=" + encodeURIComponent("/dashboard/stress-lab/"));
     await audit(page, "sample"); await shot(page, "sample"); await ctx.close();
+  }
+  { // signed in, none chosen: the list, then the chosen one
+    const { page, ctx, errors } = await open("", w);
+    await page.waitForSelector("#sl-choose [data-choose]");
+    c.check(at("signed in: portfolios by name, settings hidden, sample labelled"), eq(await page.locator("#sl-portfolio option").allInnerTexts(), ["Choose a portfolio", "Main <b>book</b>", "No look-through"]) && await page.locator("#sl-form").isHidden() && /none of the figures are yours/.test(await out(page)), await page.locator("#sl-choose").innerText());
+    await audit(page, "choose"); await shot(page, "choose");
+    await page.locator('#sl-choose button[type="submit"]').click();
+    c.check(at("choosing nothing stays on the page"), !page.url().includes("portfolio="));
+    await page.locator("#sl-portfolio").focus();
+    await page.selectOption("#sl-portfolio", PF);
+    await page.keyboard.press("Tab"); await page.keyboard.press("Enter");
+    await page.waitForURL(`**/dashboard/stress-lab/?portfolio=${PF}`);
+    await page.waitForSelector("#sl-form:not([hidden])");
+    c.check(at("the chosen portfolio opens with its settings and stays selected"), await page.locator("#sl-portfolio").inputValue() === PF && /as of/.test(await page.locator("#sl-subject").innerText()) && !/SAMPLE/i.test(await out(page)) && await page.locator("#sl-result-h").innerText() === "Result" && !errors.length, errors);
+    c.check(at("the asset is chosen from the holdings and the discount is in percent"), await page.locator("select#sl-p-asset_id").count() === 1 && await page.locator("#sl-p-discount").inputValue() === "5" && /Value, %/.test(await page.locator("#sl-fields").innerText()));
+    await ctx.close();
+  }
+  for (const [name, opts, re, link] of [
+    ["none yet: offers to create one", { fake: (u) => u.pathname === "/api/v1/portfolios" && { status: 200, body: { ok: true, portfolios: [] } } }, /no portfolio yet/, "/dashboard/portfolios/"],
+    ["the list is switched off: says so", { auth: { env: RISK_ONLY } }, /not available yet/, null],
+    ["the list cannot be read: says so and offers another try", { fake: (u) => u.pathname === "/api/v1/portfolios" && { status: 503, body: {} } }, /could not be read/, null],
+  ]) {
+    const { page, ctx } = await open("", w, opts);
+    await page.waitForSelector("#sl-choose [data-choose]");
+    const t = await page.locator("#sl-choose").innerText(), a = page.locator("#sl-choose a");
+    c.check(at(name), re.test(t) && (link ? await a.getAttribute("href") === link : await a.count() === 0) && await page.locator("#sl-form").isHidden() && /none of the figures are yours/.test(await out(page)), t);
+    if (/another try/.test(name)) {
+      await page.locator('[data-act="reread"]').click();
+      await page.waitForFunction(() => document.activeElement?.dataset.act === "reread");
+      c.check(at("trying again keeps the focus on the button"), true);
+    }
+    await audit(page, name); await ctx.close();
   }
   { // signed out with a portfolio link
     const { page, ctx } = await open(P, w, { auth: { sid: null } });
     const t = await out(page);
-    c.check(at("signed out: sign-in link and the labelled sample"), /Sign in/.test(t) && /SAMPLE SCENARIO/i.test(t) && await page.locator("#sl-form").isHidden());
+    c.check(at("signed out: sign-in link that keeps the portfolio, and the labelled sample"), (await page.locator("#sl-choose a").getAttribute("href")) === "/account/?next=" + encodeURIComponent("/dashboard/stress-lab/" + P) && /Sign in/.test(await page.locator("#sl-choose").innerText()) && /SAMPLE SCENARIO/i.test(t) && await page.locator("#sl-form").isHidden());
     await ctx.close();
   }
   { // a run by keyboard, then the stored link
@@ -89,11 +122,11 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
   }
   { // form errors, missing evidence, nothing affected
     const { page, ctx } = await open(P, w);
-    await page.fill("#sl-p-discount", "2");
+    await page.fill("#sl-p-discount", "200");
     await run(page);
-    c.check(at("out of bounds: message, field marked and focused, nothing sent"), /must be from 0 to 1/.test(await page.locator("#sl-err").innerText()) && await focus(page) === "sl-p-discount" && await page.locator("#sl-p-discount").getAttribute("aria-invalid") === "true" && w.runs() === 1);
+    c.check(at("out of bounds: message, field marked and focused, nothing sent"), /must be from 0 to 100%/.test(await page.locator("#sl-err").innerText()) && await focus(page) === "sl-p-discount" && await page.locator("#sl-p-discount").getAttribute("aria-invalid") === "true" && w.runs() === 1);
     await audit(page, "form error"); await shot(page, "form-error");
-    await page.fill("#sl-p-discount", "0.05");
+    await page.fill("#sl-p-discount", "5");
     await page.selectOption("#sl-p-asset_id", A.DARK);
     await run(page);
     c.check(at("missing evidence: named, no figure"), /a value for Dark/.test(await out(page)) && !/\d/.test(await out(page)), await out(page));
