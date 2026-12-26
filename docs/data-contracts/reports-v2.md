@@ -14,6 +14,7 @@ Denial reasons are typed:
 
 - `not_authenticated`
 - `plan_required`, `plan_required_pdf`, `plan_expired`, `plan_unknown`
+- `permission_unknown`: a consent or role record could not be read. It is not a refusal: nothing is recorded as denied, and the same request can be sent again
 - `membership_revoked`, `not_book_owner`
 - `purpose_not_permitted`, `source_restricted`
 - `grant_missing`, `feature_disabled`
@@ -41,6 +42,8 @@ Handler: `worker/handlers/reports-v2.js`, routed in `worker/index.js` after the 
 | `GET /api/v2/reports/{artifact}/files/{format}` | `report_sharing` | `Authorization: Bearer <token>` | Permission is checked on every request, `If-None-Match` included, and again, at the new time, after the file is read from storage. Every refusal returns the same `404` with no body and no ETag. See [what a signed copy needs](#what-a-signed-copy-needs). |
 | `GET /api/v2/reports/{artifact}/history` | `report_sharing` | bearer | The token alone decides which copy is read; the page sends `shared` as `{artifact}`. Returns `format`, `manifest`, `signature` and `public_key` (`null` when the key is not known), the original `issued_at`, status, replacement, corrections, pending notices and the downloaded-copy limitation. |
 
+The workspace page (`assets/js/pro/consent-live.js`, built only with `pro_shell` on) uses the three consent routes and `GET /books`, which lists the books the member can give a permission for. It hides the section on `404`, and never shows a `401` or `503` as a permission that is off. After each change it reads the list again and reports what the server recorded (`test/consent-live-a11y.cjs`).
+
 The personal capabilities route can advertise `commentary_available` and an opaque `account_ref` when a verified commentary provider is configured. With `?revision=<sha256 digest>` it asks that provider for the authenticated owner's current acceptance on that revision. Only `id`, `text`, `method`, `evidence_ids`, `accepted_receipt`, `revision_digest` and `authorized` can be returned. The live router leaves the provider unset pending the verification release gate. Preview and export of the frozen facts remain personal plan actions. [#871 verification](../design/issue-713/multi-wallet-reports/README.md)
 
 ### Client workflow routes
@@ -66,7 +69,7 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 
 Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedules, 90-day links) are engineering defaults in `LIMITS`, not plan allowances.
 
-`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. It prepares an id for the period and nothing else: the member's device builds the report when they open it. No cron calls it yet; the line for `worker/index.js` is requested on #200.
+`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. When one of these cannot be read, the schedule stays active and the next run asks again. It prepares an id for the period and nothing else: the member's device builds the report when they open it. No cron calls it yet; the line for `worker/index.js` is requested on #200.
 
 ### Screens
 

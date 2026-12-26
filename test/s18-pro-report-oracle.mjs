@@ -131,7 +131,7 @@ for (const [sid, accts] of Object.entries(O.scenarios)) {
     check(`${sid} ${name}: CSV row carries the same HF and breach`, crow && crow.detail.includes(`health_factor=${m?.health_factor}`) && crow.detail.includes(`breach=${o.breach}`), crow);
     if (sid !== "baseline") {
       const label = FX.scenarios.find((s) => s.id === sid).label;
-      const re = new RegExp(`<td>${label}</td><td>[^<]*</td><td>${name}</td><td>[^<]*</td><td>${m?.ltv}</td><td>${o.hf.fixed(4)}</td><td class="num">${o.buffer.fixed(2)} USD</td><td>${o.breach ? "Breach" : "computed"}</td>`);
+      const re = new RegExp(`<td[^>]*>${label}</td><td[^>]*>[^<]*</td><td[^>]*>${name}</td><td[^>]*>[^<]*</td><td[^>]*>${m?.ltv}</td><td[^>]*>${o.hf.fixed(4)}</td><td class="num">${o.buffer.fixed(2)} USD</td><td[^>]*>${o.breach ? "Breach" : "computed"}</td>`);
       check(`${sid} ${name}: print row shows LTV, HF, buffer and state from the oracle`, m && eq(o.ltv.fixed(6), m.ltv) && re.test(PDF));
     }
   }
@@ -146,7 +146,7 @@ for (const L of ["A", "B"]) {
   check(`${name}: debt ${o.debt.fixed(2)}`, a && eq(o.debt, a.debt.value));
   const ch = csvRows.find((r) => r.record_type === "account_subtotal" && r.id === name && r.kind === "holdings");
   check(`${name}: CSV holdings subtotal agrees`, ch && eq(o.holdings, ch.value), ch?.value);
-  check(`${name}: print subtotal agrees`, PDF.includes(`<td>${name}</td><td class="num">${o.holdings.fixed(2)} USD</td><td class="num">${o.debt.fixed(2)} USD</td>`));
+  check(`${name}: print subtotal agrees`, PDF.includes(`<td class="w">${name}</td><td class="num">${o.holdings.fixed(2)} USD</td><td class="num">${o.debt.fixed(2)} USD</td>`));
 }
 for (const [kind, v] of Object.entries(O.kind_subtotals)) {
   const r = csvRows.find((x) => x.record_type === "subtotal" && x.section === "holdings" && x.kind === kind);
@@ -175,11 +175,12 @@ const mk = (coll, debt, thr = "0.8") => [
   { claim_id: "x_c", account: "A", account_id: acct("A"), protocol: "lend-x", scope: "account", side: "collateral", asset_id: "ast_eth", value_usd: coll, threshold: thr, observed_at: OBS },
   { claim_id: "x_d", account: "A", account_id: acct("A"), protocol: "lend-x", scope: "account", side: "debt", asset_id: "ast_usdc", value_usd: debt, observed_at: OBS },
 ];
-for (const [label, coll, debt] of [["HF exactly 1", "10000", "8000"], ["HF 0.99995 (displays 1.0000)", "9999.5", "8000"], ["HF 1.00005 (tie at 4dp)", "10000.5", "8000"], ["HF 0.9999999", "9999.999", "8000"]]) {
+for (const [label, coll, debt] of [["HF exactly 1", "10000", "8000"], ["HF 0.99995 (shown below 1)", "9999.5", "8000"], ["HF 1.00005 (tie at 4dp)", "10000.5", "8000"], ["HF 0.9999999", "9999.999", "8000"]]) {
   const o = accountLoans(mk(coll, debt)).A;
   const s = scopeHealth(mk(coll, debt)).scopes[0];
   const breachObserved = s.state === "breached";
-  check(`${label}: loan-health HF display is a 4dp rounding of the exact value (${o.hf.fixed(4, "half_up")} half-up)`, s?.health_factor === o.hf.fixed(4, "half_up"), s?.health_factor);
+  const shown = o.breach && Number(o.hf.fixed(4)) >= 1 ? "0.9999" : o.hf.fixed(4);
+  check(`${label}: loan-health HF display is the half-even 4dp rounding of the exact value, and below 1 for a breach (${shown})`, s?.health_factor === shown, s?.health_factor);
   check(`${label}: breach is ${o.breach} from the exact value`, breachObserved === o.breach, s);
 }
 
@@ -193,9 +194,8 @@ section("cross-surface rounding: loan-health page versus Pro report at a 4dp tie
   const pm = previewModel(tr, defaultLayout(tr.sections), {});
   const pro = JSON.parse(toJSON(pm)).scenarios.find((x) => x.id === "baseline").markets.find((m) => m.account === nameOf.A).health_factor_display;
   console.log(`  exact ${exact.toString()} | loan-health ${page} | Pro report ${pro}`);
-  // Known defect S18-F05 (strict): loan-health.js rounds half-up, assets/js/pro/canon.js half-even.
-  // When they agree this check fails: remove the inversion and update the S18 record.
-  check("[known defect S18-F05 still present] loan-health and Pro report disagree at a 4dp tie", page !== pro, { exact: exact.toString(), page, pro, note: "now agree: update KNOWN" });
+  // S18-F05, fixed 2026-12-26: loan-health.js rounded half-up while assets/js/pro/canon.js rounds half-even.
+  check("loan-health and the Pro report show the same HF at a 4dp tie (S18-F05)", page === pro && pro === exact.fixed(4), { exact: exact.toString(), page, pro });
 }
 
 section("AC4 transformed leaks in recipient print, CSV and JSON");

@@ -10,6 +10,9 @@
 //     event log can be re-ingested safely;
 //   - writes every row change plus one registry_events row per change in a
 //     single batch (one transaction in D1);
+//   - checks in that batch that every row it decided from is still as it was
+//     read. Of two changes prepared from the same state, one is stored and
+//     the other is a `rejected-conflict` (batch_guards, migration 0035);
 //   - never deletes a row and never edits an identity column. The triggers in
 //     migrations/0018_registry.sql refuse that, so a bug here fails loudly.
 //
@@ -44,19 +47,33 @@ async function runOp(db, ev, prov, build) {
   if (!ev.eventKey) throw new RegistryError('MISSING_EVENT_KEY', 'lifecycle operations need an eventKey');
   if (await R.eventExists(db, ev.eventKey)) return { status: OP_RESULT.noop };
   let steps;
-  try { steps = await build(); } catch (e) {
+  const checks = []; // still(condition, ...binds): refuse the batch when it no longer holds
+  const still = (condition, ...binds) => checks.push(db.prepare(`INSERT INTO batch_guards (ok) SELECT ${condition}`).bind(...binds));
+  try { steps = await build(still); } catch (e) {
     if (e instanceof Conflict) return { status: OP_RESULT.conflict, error: e.message };
     throw e;
   }
-  const stmts = [];
+  const stmts = checks;
   steps.forEach((st, i) => {
     stmts.push(st.stmt);
     stmts.push(R.eventStmt(db, {
       ...st.event, reason: ev.reason, eventKey: i === 0 ? ev.eventKey : `${ev.eventKey}#${i}`,
     }, prov));
   });
+  if (ev.plan) return { status: 'ready', statements: stmts, touches: touchedIds(steps) };
   try { await db.batch(stmts); } catch (e) { return R.classify(e); }
   return { status: OP_RESULT.applied };
+}
+
+// Every registry id an operation's events name: subjects, rows, both ends of an edge, successors.
+function touchedIds(steps) {
+  const ids = new Set();
+  for (const { event: e } of steps) {
+    for (const v of [e.subjectId, e.rowRef, ...Object.values(e.before || {}), ...Object.values(e.after || {})]) {
+      if (typeof v === 'string' && /^[a-z]{3}_[0-9a-z]{26}$/.test(v)) ids.add(v);
+    }
+  }
+  return ids;
 }
 
 const REPOINTABLE = Object.freeze(['issued_by', 'custodied_by']);
@@ -118,10 +135,18 @@ function insertDeployment(db, d, assetId, validFrom, prov) {
   };
 }
 
-async function openAsset(db, id) {
+// What a change was decided from, as conditions the batch checks again.
+const sameAsset = (still, row) => still('EXISTS (SELECT 1 FROM registry_assets WHERE id = ? AND status = ? AND valid_to IS NULL)', row.id, row.status);
+const sameDeployment = (still, row) => still('EXISTS (SELECT 1 FROM registry_deployments WHERE id = ? AND status = ? AND valid_to IS ?)', row.id, row.status, row.valid_to);
+const sameOpenName = (still, subjectId, nameKind, row) => still(
+  // The same choice of row as the reads below: an older name recorded later has the higher id.
+  '(SELECT id FROM registry_names WHERE subject_id = ? AND name_kind = ? AND valid_to IS NULL ORDER BY valid_from DESC, id DESC LIMIT 1) IS ?', subjectId, nameKind, row?.id ?? null);
+
+async function openAsset(db, id, still) {
   const row = await one(db, 'SELECT * FROM registry_assets WHERE id = ?', R.requireId(id, 'asset', 'collection'));
   if (!row) conflict(`asset ${id} is not registered`);
   if (row.valid_to != null) conflict(`asset ${id} is already closed (${row.status})`);
+  sameAsset(still, row);
   return row;
 }
 
@@ -136,11 +161,12 @@ export function createAssetOp(db, { id, status = 'active', effectiveAt }, prov, 
 
 /** Ticker or name change. IDs are unchanged; the old name row is closed. */
 export function rename(db, { subjectId, nameKind = 'ticker', value, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const id = R.requireId(subjectId);
     const at = needTime(effectiveAt);
     const cur = await one(db, `SELECT * FROM registry_names WHERE subject_id = ? AND name_kind = ? AND valid_to IS NULL
-      ORDER BY valid_from DESC LIMIT 1`, id, nameKind);
+      ORDER BY valid_from DESC, id DESC LIMIT 1`, id, nameKind);
+    sameOpenName(still, id, nameKind, cur);
     const steps = [];
     if (cur) {
       if (cur.valid_from > at) conflict('a later name is already recorded; out-of-order renames need a steward correction');
@@ -168,11 +194,12 @@ export function rename(db, { subjectId, nameKind = 'ticker', value, effectiveAt 
  * still returns the old value.
  */
 export function correctName(db, { subjectId, nameKind = 'ticker', value }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const row = await one(db, `SELECT * FROM registry_names WHERE subject_id = ? AND name_kind = ? AND valid_to IS NULL
       ORDER BY valid_from DESC, id DESC LIMIT 1`, R.requireId(subjectId), nameKind);
     if (!row) conflict(`no open ${nameKind} for ${subjectId}`);
     if (row.valid_to != null && row.valid_to === row.valid_from) conflict('row already corrected');
+    sameOpenName(still, row.subject_id, row.name_kind, row);
     const steps = [];
     if (row.valid_to == null) {
       steps.push({
@@ -194,20 +221,21 @@ export function correctName(db, { subjectId, nameKind = 'ticker', value }, prov,
 
 /** Multichain issuance: a new deployment of an existing asset. */
 export function addDeploymentOp(db, { deployment, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
-    const asset = await openAsset(db, deployment.assetId);
+  return runOp(db, ev, prov, async (still) => {
+    const asset = await openAsset(db, deployment.assetId, still);
     return [insertDeployment(db, deployment, asset.id, needTime(effectiveAt), prov)];
   });
 }
 
 /** Contract migration: new deployment, old one deprecated, migrated_to edge. */
 export function migrateContract(db, { fromDeploymentId, to, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const at = needTime(effectiveAt);
     const old = await one(db, 'SELECT * FROM registry_deployments WHERE id = ?', R.requireId(fromDeploymentId, 'deployment'));
     if (!old) conflict(`deployment ${fromDeploymentId} not registered`);
     if (old.valid_to != null) conflict(`deployment ${fromDeploymentId} already ended (${old.status})`);
     if (old.valid_from > at) conflict('migration predates the deployment');
+    sameDeployment(still, old);
     const ins = insertDeployment(db, { ...to, finalized: to.finalized ?? true }, to.assetId || old.asset_id, at, prov);
     const newId = R.requireId(to.id, 'deployment');
     return [
@@ -229,12 +257,12 @@ export function migrateContract(db, { fromDeploymentId, to, effectiveAt }, prov,
  * rescaled in place; readers apply the ratio across the boundary.
  */
 export function redenominate(db, { assetId, successorId, ratio, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     if (!isDecimalString(ratio) || /^0(\.0+)?$/.test(ratio)) {
       throw new RegistryError('BAD_VALUE', 'ratio must be a positive exact decimal string');
     }
     const at = needTime(effectiveAt);
-    const old = await openAsset(db, assetId);
+    const old = await openAsset(db, assetId, still);
     const succ = R.requireId(successorId, 'asset');
     return [
       insertAsset(db, succ, 'active', at, prov),
@@ -249,11 +277,13 @@ export function redenominate(db, { assetId, successorId, ratio, effectiveAt }, p
  * closed; its current provider mappings are closed at the effective time.
  */
 export function delist(db, { assetId, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const at = needTime(effectiveAt);
-    const row = await openAsset(db, assetId);
+    const row = await openAsset(db, assetId, still);
     if (row.status === 'delisted') conflict('already delisted');
-    const maps = await all(db, `SELECT * FROM registry_identifier_mappings WHERE subject_id = ? AND state = 'current'`, row.id);
+    const maps = await all(db, `SELECT * FROM registry_identifier_mappings WHERE subject_id = ? AND state = 'current' ORDER BY id`, row.id);
+    still(`(SELECT json_group_array(id) FROM (SELECT id FROM registry_identifier_mappings WHERE subject_id = ? AND state = 'current' ORDER BY id)) = ?`,
+      row.id, JSON.stringify(maps.map((m) => m.id)));
     return [
       {
         stmt: db.prepare(`UPDATE registry_assets SET status = 'delisted' WHERE id = ?`).bind(row.id),
@@ -272,10 +302,10 @@ export function delist(db, { assetId, effectiveAt }, prov, ev) {
 
 /** Merge: `mergedId` closes into `survivorId`; both keep resolving. */
 export function merge(db, { survivorId, mergedId, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const at = needTime(effectiveAt);
-    const survivor = await openAsset(db, survivorId);
-    const merged = await openAsset(db, mergedId);
+    const survivor = await openAsset(db, survivorId, still);
+    const merged = await openAsset(db, mergedId, still);
     if (survivor.id === merged.id) conflict('cannot merge an asset into itself');
     return [
       endAsset(db, merged, 'merged', survivor.id, at, prov, 'merge'),
@@ -286,9 +316,9 @@ export function merge(db, { survivorId, mergedId, effectiveAt }, prov, ev) {
 
 /** Split: new assets, the source retired with split_into edges (no single successor). */
 export function split(db, { sourceId, intoIds, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const at = needTime(effectiveAt);
-    const src = await openAsset(db, sourceId);
+    const src = await openAsset(db, sourceId, still);
     if (!Array.isArray(intoIds) || intoIds.length < 2) throw new RegistryError('BAD_VALUE', 'split needs two or more successors');
     const ids = intoIds.map((x) => R.requireId(x, 'asset', 'collection'));
     return [
@@ -301,11 +331,12 @@ export function split(db, { sourceId, intoIds, effectiveAt }, prov, ev) {
 
 /** Reorganization removed the creating event: the deployment is withdrawn. */
 export function withdrawDeployment(db, { deploymentId, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     const at = needTime(effectiveAt);
     const row = await one(db, 'SELECT * FROM registry_deployments WHERE id = ?', R.requireId(deploymentId, 'deployment'));
     if (!row) conflict(`deployment ${deploymentId} not registered`);
     if (row.status === 'withdrawn') conflict('already withdrawn');
+    sameDeployment(still, row);
     return [{
       stmt: db.prepare(`UPDATE registry_deployments SET status = 'withdrawn', valid_to = COALESCE(valid_to, ?),
           closed_at = COALESCE(closed_at, ?) WHERE id = ?`).bind(Math.max(at, row.valid_from), prov.recordedAt, row.id),
@@ -323,7 +354,7 @@ export function withdrawDeployment(db, { deploymentId, effectiveAt }, prov, ev) 
  * the one current at effectiveAt.
  */
 export function repointRelationship(db, { kind, fromId, oldToId, newToId, effectiveAt }, prov, ev) {
-  return runOp(db, ev, prov, async () => {
+  return runOp(db, ev, prov, async (still) => {
     if (!REPOINTABLE.includes(kind)) throw new RegistryError('BAD_VALUE', `only ${REPOINTABLE.join(', ')} can be re-pointed`);
     const at = needTime(effectiveAt);
     const from = R.requireId(fromId), oldTo = R.requireId(oldToId, 'entity'), newTo = R.requireId(newToId, 'entity');
@@ -332,6 +363,7 @@ export function repointRelationship(db, { kind, fromId, oldToId, newToId, effect
         AND state = 'current' AND valid_to IS NULL`, kind, from, oldTo);
     if (!edge) conflict(`no current ${kind} edge ${from} -> ${oldTo}`);
     if (at < edge.valid_from) conflict('effectiveAt is before the old edge began');
+    still(`EXISTS (SELECT 1 FROM registry_relationships WHERE id = ? AND state = 'current' AND valid_to IS NULL)`, edge.id);
     const target = await one(db, 'SELECT id FROM registry_entities WHERE id = ?', newTo);
     if (!target) conflict(`entity ${newTo} is not registered`);
     const ins = insertEdge(db, kind, from, newTo, null, at, prov);
@@ -361,6 +393,21 @@ export function applyEvent(db, e) {
   const fn = OPERATIONS[e.op];
   if (!fn) throw new RegistryError('BAD_OP', `unknown lifecycle op ${e.op}`);
   return fn(db, e.args, e.prov, { reason: e.reason, eventKey: e.eventKey });
+}
+
+/** The operations planEvent() can prepare: all of them except the #150/#154 mapping write. */
+export const PLANNABLE = Object.freeze(Object.keys(OPERATIONS).filter((op) => op !== 'add-mapping'));
+
+/**
+ * The same checks as applyEvent(), without writing: the caller commits
+ * `statements` in a batch of its own, so the change can land together with the
+ * decision and the audit row that caused it (#158). Returns
+ *   { status: 'ready', statements, touches }   touches: every registry id named
+ *   { status: 'no-op' | 'rejected-conflict' | 'rejected-missing-evidence', … }
+ */
+export async function planEvent(db, e) {
+  if (!PLANNABLE.includes(e?.op)) throw new RegistryError('BAD_OP', `cannot prepare lifecycle op ${e?.op}`);
+  return OPERATIONS[e.op](db, e.args, e.prov, { reason: e.reason, eventKey: e.eventKey, plan: true });
 }
 
 // ---------------------------------------------------------------------------

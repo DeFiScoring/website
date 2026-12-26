@@ -4,15 +4,16 @@
  * scratch directories, with test/lib/net-guard.mjs preloaded in each probe.
  *   node --import ./test/lib/net-guard.mjs test/intel-regression-fixtures.mjs
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   FIXTURE_SCHEMA, REPRODUCIBILITY, PENDING_REASONS, EXPECTED_SOURCES, VERDICTS,
-  validateFixture, fixtureId, verdictFor, canonicalJson,
+  validateFixture, fixtureId, verdictFor, canonicalJson, sha256Hex,
 } from "../tools/intel/regression/fixture.mjs";
-import { replayFixture, loadFixtures, materialise, runProbe, resolveCommit } from "../tools/intel/regression/replay.mjs";
+import { replayFixture, loadFixtures, materialise, runProbe, resolveCommit, sameProgram } from "../tools/intel/regression/replay.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -72,6 +73,7 @@ const TP = (n) => path.join(root, "test/fixtures/intel-regression/probes", n);
   rejects("a control character in the title", mut((f) => { f.title = "x\u0007y"; }), /title: malformed/);
   rejects("an admitted knowledge state", mut((f) => { f.knowledge_state = "admitted-knowledge"; }), /knowledge_state/);
   rejects("a fingerprint in the wrong format", mut((f) => { f.failure.fingerprint = "sha256:abc"; }), /fingerprint: must be/);
+  for (const at of ["2026-13-01T00:00:00Z", "2026-02-30T00:00:00Z", "2026-12-19", 20261219, ["2026-12-19T00:00:00Z"], null]) rejects(`a record time of ${JSON.stringify(at)}`, mut((f) => { f.provenance.recorded_at = at; }), /recorded_at/);
   const msgs = validateFixture(mut((f) => { f.title = "SECRET-VALUE-\u0001"; f.slug = "SECRET"; })).join(" ");
   check("validator messages never echo record values", !/SECRET/.test(msgs), msgs);
 }
@@ -80,7 +82,12 @@ const TP = (n) => path.join(root, "test/fixtures/intel-regression/probes", n);
 {
   const f = bySlug["freshness-stale-after-inclusive"];
   const good = { ok: true, output: f.expected.output }, bad = { ok: true, output: [{ wrong: true }] };
-  const v = (obs, g = f) => verdictFor(g, obs).verdict;
+  const chain = { order: "after", parent: bad, fix_changes_subject: true };
+  const v = (obs, g = f) => verdictFor(g, { ...chain, ...obs }).verdict;
+  const why = (obs) => { const r = verdictFor(f, { failing: bad, fixing: good, head: good, ...chain, ...obs }); return `${r.verdict}:${r.reason}`; };
+  check("the parent of the fixing revision already passes: it fixed nothing", why({ parent: good }) === "fix_not_verified:already_fixed_before_fixing_revision");
+  check("a fixing revision that is not after the failing one is invalid", why({ order: "not_after" }) === "invalid:fixing_not_after_failing");
+  check("an order or a parent that a shallow history hides is invalid, not assumed", why({ order: null }) === "invalid:revision_order_unknown" && why({ parent: { ok: false, error_kind: "revision_unavailable" } }) === "invalid:fixing_parent_unavailable");
   check("fails before, passes after, holds at head: reproduced", v({ failing: bad, fixing: good, head: good }) === VERDICTS.REPRODUCED);
   check("failing already matches expected: not_reproduced", v({ failing: good, fixing: good, head: good }) === VERDICTS.NOT_REPRODUCED);
   check("fixing does not match: fix_not_verified", v({ failing: bad, fixing: bad, head: good }) === VERDICTS.FIX_NOT_VERIFIED);
@@ -122,6 +129,39 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
 
 /* ---------- adversarial ---------- */
 {
+  // The fixing commit only loosens the test file that the probe compares with.
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "rf-test-only-"));
+  const g = (...a) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...a], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+  const put = (p, text) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), text); };
+  const probe = 'export default async ({ load }) => ({ ok: (await load("worker/a.js")).f() === (await load("test/a.mjs")).expected });\n', at = "tools/intel/regression/probes/p.mjs";
+  g("init", "-q"); put("package.json", '{"type":"module"}'); put("worker/a.js", "export const f = () => 1;\n"); put("test/a.mjs", "export const expected = 2;\n"); put(at, probe);
+  g("add", "-A"); g("commit", "-qm", "failing"); const failing = g("rev-parse", "HEAD");
+  put("test/a.mjs", "export const expected = 1;\n"); g("commit", "-qam", "test only"); const testOnly = g("rev-parse", "HEAD");
+  const made = (fixing) => { const x = clone(bySlug["freshness-stale-after-inclusive"]);
+    Object.assign(x, { slug: "test-only", input: null, revisions: { failing, fixing, failing_basis: "x" }, subject: { paths: ["worker/a.js", "test/a.mjs"], tree_paths: ["worker/a.js", "test/a.mjs"], probe: at, probe_sha256: sha256Hex(probe) } });
+    x.expected.output = { ok: true }; return reid(x); };
+  const loose = replayFixture(made(testOnly), { repo, scratch });
+  check("a fixing commit that only changes a test is not a fix", loose.verdict === VERDICTS.INVALID && loose.reason === "fix_changes_no_subject_code", loose);
+  for (const [what, text] of [["a comment", "// now right\nexport const f = () => 1; /* 2 */\n"], ["the layout", "export const f =\n  () => 1;\n"]]) {
+    g("reset", "-q", "--hard", failing); put("test/a.mjs", "export const expected = 1;\n"); put("worker/a.js", text); g("commit", "-qam", "loosened test");
+    const r = replayFixture(made(g("rev-parse", "HEAD")), { repo, scratch });
+    check(`a loosened test beside a change to ${what} of the subject is not a fix`, r.verdict === VERDICTS.INVALID && r.reason === "fix_changes_no_subject_code", r);
+  }
+  check("text in a string, and a line break after return, are part of the program", !sameProgram('f("// a");', 'f("// b");') && !sameProgram("() => { return 1; }", "() => { return\n1; }") && !sameProgram("x\n++y", "x++\ny") && !sameProgram("f(1) `", "f(1) ` // x"));
+  g("reset", "-q", "--hard", failing); put("worker/a.js", "export const f = () => 2;\n"); g("commit", "-qam", "real fix");
+  const real = replayFixture(made(g("rev-parse", "HEAD")), { repo, scratch });
+  const viaTree = made(g("rev-parse", "HEAD")); viaTree.subject.paths = ["test/a.mjs"];
+  const tree = replayFixture(reid(viaTree), { repo, scratch });
+  check("a fix in a file that the subject only loads counts", tree.verdict === VERDICTS.REPRODUCED, tree);
+  check("control: the same fixture with a change to the subject is reproduced", real.verdict === VERDICTS.REPRODUCED, real);
+  fs.rmSync(repo, { recursive: true, force: true });
+}
+{
+  const later = clone(bySlug["alert-state-threshold-shadowed"]);
+  later.revisions.fixing = resolveCommit("HEAD");
+  const rl = replayFixture(reid(later), { scratch });
+  check("a later commit recorded as the fix is refused: its parent was already right", rl.verdict === VERDICTS.FIX_NOT_VERIFIED && rl.reason === "already_fixed_before_fixing_revision", rl);
+
   const f = clone(bySlug["freshness-stale-after-inclusive"]);
   f.expected.output = run1.find((r) => r.slug === f.slug).observations.failing.output; // copy the buggy output
   const r = replayFixture(reid(f), { scratch });

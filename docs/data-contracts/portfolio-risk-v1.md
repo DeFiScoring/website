@@ -35,11 +35,53 @@ accept prices, depth or reserve evidence from the request.
   The portfolio page reads this list only when the reader opens it.
 - Holdings with no run are `unavailable`, with no figure. A portfolio with no
   holdings is `empty`, with no sample rows.
-- `data.run` states `run_id`, `as_of`, `currency` and `positions_changed_since`.
+- A portfolio with a wallet that nobody has read yet is `unavailable`, not `empty`.
+- `data.run` states `run_id`, `as_of`, `currency`, `positions_changed_since` and
+  `snapshot`. `snapshot` names the sealed snapshot the run was made from (`job_id`,
+  `view_hash`, `status`, `membership_version`, `superseded`), or is null for a run
+  made another way. `input_run` of a scenario has the same field.
   When holdings changed after the run, a `populated` answer becomes `stale`. For
   a historical read the field is null.
 - A run keeps its positions (holder hashed), the relationships it reached, and
   its currency. It can be recomputed at any depth without the registry.
+
+## From a snapshot to a run
+
+`worker/lib/portfolio-view-run.js` turns one sealed snapshot
+([portfolio-v1.md](portfolio-v1.md#snapshots)) into one stored run. The run's
+`price_snapshot_id` is the snapshot's hash, so every figure leads back to the
+membership version, wallet reads and prices it came from. No route calls it: the
+collector that will read chains does not exist yet.
+
+`sealAndRecord()` seals and records. If the caller stops between the two steps,
+`recordViewRun()` finishes the work. Each snapshot version has one run, the first
+one stored. Repeating either call returns it, also when holdings or the registry
+have changed since. A corrected snapshot gets its own run; the earlier run still
+opens with `?run=`. A version that was corrected before its run was stored gets
+none (`view_superseded`), so withdrawn figures never become the newest ones.
+
+| Input | In the run |
+|---|---|
+| wallet not read, paused or imported | one `unavailable` row |
+| wallet read, no holding | no row: a known zero |
+| asset with no single USD price read by the cutoff, or no token facts | `unpriced` |
+| price more than 24 hours before the cutoff | `stale`, value shown |
+| two different rows for one asset in one wallet, or a row with debt fields | `unavailable` |
+| recorded holding whose wallet the snapshot read | left out: the wallet read stands |
+| recorded holding with no stated holder, when a wallet holds the same asset on that chain | `unavailable`: it may be the same holding |
+| recorded holding confirmed after the cutoff | `unavailable` |
+| inputs from two chain branches, or no relationships | no run |
+
+For such a run, `positions_changed_since` is true after a wallet change, a
+corrected snapshot, or a recorded holding added, replaced or removed.
+
+`worker/lib/portfolio-alert-source.js` reads the stored runs as a dated series for
+the two portfolio alert metrics, one point per date and the corrected run where
+there are two. A run with an unread holding or an old price is a gap: it neither
+raises nor clears an alert. The alert scan (#227) does not read it yet.
+
+`test/portfolio-qualification.mjs` runs the whole path through the routes, and
+checks the totals of 1,500 random portfolios against exact fractions.
 
 ## Scenarios
 
@@ -85,6 +127,39 @@ is off until `SCENARIO_RUN_PRUNE_ENABLED` is `"true"`. A link to a deleted run
 answers `not_found`. Running the same request again stores it again and counts
 against the daily limit. Look-through runs are not covered. Deleting the account
 deletes both.
+
+## The research assistant page
+
+`/dashboard/research-assistant/?portfolio=prt_…` (#806) is built only when
+`research_assistant` is true in `_config.yml` (off by default). After the person
+allows it, the page reads the look-through, then runs `price_shock` with the fall
+and holdings they chose, and prints the stored run in fixed wording. No AI
+service is called. Each statement cites its figure; the claim shapes are those of
+`worker/lib/risk/explanation-eval.js`, and the test checks them with `checkDraft`.
+A run that does not match the question, or that used another look-through than the
+one read, is refused with no figure.
+
+Before any figure is shown, `assets/js/pro/research-assistant-verify.js`
+recalculates the run with exact decimals: the totals must add up, the change must
+be the stated fall, and every affected row must be one the page read, at the same
+value. It then checks that each amount and percentage in the wording is the cited
+one. If any of this fails, the page says the calculation did not pass the check
+and shows no figure. It cannot tell whether the stored values themselves are
+right; that depends on their sources.
+
+If the session ends or changes to another account, the portfolio, the questions
+and the answer are cleared.
+
+Permission lasts until it is withdrawn or the page is left. It is not stored.
+Challenge and human review are not offered, because nothing stores or receives
+them yet. AI-written drafts wait for the owner's provider decision on #806.
+
+"Something looks wrong?" saves a plain-text copy of the answer on the device
+(`reviewCopy()`), with each statement, its evidence, the disputed statement and
+an optional note. It passes the same two checks as the page, and nothing is
+sent: no route receives a challenge yet, and no reviewer is named (#806).
+
+Tests: `test/research-assistant-page.mjs` and `test/research-assistant-browser.mjs`.
 
 ## Before this can be switched on
 

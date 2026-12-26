@@ -212,6 +212,9 @@ const subj = (n, t = "asset") => ({ subject_type: t, subject_id: a(n) });
   check("published policy: thresholds match the code (sources, data age)",
     t.includes(`fewer than ${POLICY_V1.rank.min_independent_sources} independent sources`) && t.includes(`older than ${POLICY_V1.rank.max_data_age_s / 3600} hours`));
   check("published policy: says inclusion is not an endorsement and exclusion is not an accusation", /not an endorsement/.test(t) && /not an accusation/.test(t));
+  // #153, #158, #161: each published policy lists its versions on the page itself.
+  const listed = { [POLICY_URL]: POLICY_V1.version, "/methodology/corrections/": "1.0.0", "/methodology/capitalization/": "1.0.0" };
+  for (const [url, v] of Object.entries(listed)) check(`published policy: ${url} has a changelog with version ${v}`, new RegExp(`\\n##+ Changelog\\n[^#]*\\*\\*${v.replaceAll(".", "\\.")}`).test(resolvePublished(root, url)?.text || ""));
   const meth = resolvePublished(root, "/methodology/#inclusion");
   check("methodology: an #inclusion section links the published policy", !!meth && meth.anchorOk && meth.text.includes(`](${POLICY_URL})`));
   check("canonical doc and published page carry the same version line", readFileSync(path.join(root, "docs/methodology/inclusion-policy.md"), "utf8").includes(`**Version ${POLICY_V1.version}. Effective ${eff}.**`));

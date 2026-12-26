@@ -23,7 +23,7 @@ import { recordValidation } from "../worker/lib/model-validation.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
-  paramDiff, reviewChange, runShadow, canarySubset, startCanary, canaryPlan, checkGuardrails, canaryObservations, canaryVsControl,
+  paramDiff, reviewChange, runShadow, impactReport, canarySubset, startCanary, canaryPlan, checkGuardrails, canaryObservations, canaryVsControl,
   promote, rollback, listTransitionsPublic, changelog, candidateState, ChangeControlError,
   publishCanaryCycle, publishAfterPromotion, promotionObservations,
 } from "../worker/lib/model-change.js";
@@ -240,6 +240,40 @@ const g = await checkGuardrails(db, { version_id: v2, stage: "canary", observed:
   check("S05-083: a change only in the canary shows as excess", model.excess_band_change_share === 0.5, model);
   const noControl = canaryVsControl([it("a", "canary", "Low risk"), it("e", "active", "Low risk")], prev);
   check("S05-083: without an eligible control the comparison is not comparable (null, never 0)", noControl.comparable === false && noControl.excess_band_change_share === null && noControl.ineligible.join() === "e", noControl);
+}
+// The figures behind a halt, on small synthetic groups with the answers worked out by hand.
+{
+  const LOW = "Low risk", MOD = "Moderate risk", not = "class_model_not_ready";
+  const it = (id, model_role, label, o = {}) => ({ subject: { id }, model_role, state: "rated", label, class_label: "x", ...o });
+  const off = (reasons) => ({ state: "withheld", label: "Not assessed", reasons });
+  const prev = new Map([..."abcdefgh"].map((x) => [x, LOW]));
+  // Canary: 5 items, 2 not rated, 1 because its model was not ready; 3 of the 4 with an earlier label changed.
+  const canary = [it("a", "canary", LOW), it("b", "canary", MOD), it("c", "canary", null, off([not])), it("d", "canary", null, off(["input_stale"])), it("z", "canary", MOD)];
+  // Control: 4 items, 1 not rated, 1 changed.
+  const control = [it("e", "active", LOW), it("f", "active", LOW), it("g", "active", LOW), it("h", "active", null, off(undefined))];
+  const o = canaryObservations([...canary, ...control], prev);
+  check("canary figures by hand: 3 of 4 known labels changed, 2 of 5 not rated, 1 evaluation failure", o.band_change_share === 0.75 && o.abstention_rate === 0.4 && o.evaluation_failures === 1, o);
+  const v = canaryVsControl([...canary, ...control], prev, { class_label: "x" });
+  check("canary against control by hand: 3/4 against 1/4 changed, 2/4 against 1/4 not rated, one item without an earlier label left out",
+    v.canary.n === 4 && v.control.n === 4 && v.excess_band_change_share === 0.5 && v.canary.abstention_rate === 0.5 && v.control.abstention_rate === 0.25 && v.excess_abstention_rate === 0.25 && v.ineligible.join() === "z", v);
+  const mixed = canaryVsControl([it("a", "canary", LOW), it("e", "active", LOW), it("f", "active", MOD, { class_label: "y" }), it("g", "active", MOD, { class_label: undefined })], prev, { class_label: "x" });
+  check("an item of another class is no control; one that states no class is", mixed.control.n === 2 && mixed.control.band_change_share === 0.5 && mixed.ineligible.join() === "f", mixed);
+
+  const change = (comparable) => ({ attribution: { kind: "model_change", comparable } });
+  const p = promotionObservations([it("a", "active", MOD, change(true)), it("b", "active", MOD, change(true)), it("c", "active", null, { ...off([not]), ...change(false) }), it("d", "active", MOD, change(false)),
+    it("e", "active", null, off(["input_stale"])), it("f", "active", MOD, { attribution: { kind: "input_change", comparable: true } }), it("g", "active", LOW), it("h", "active", null, off(undefined))]);
+  check("promotion figures by hand: 2 of 8 changed by the model, 1 of 8 withheld by the model, 1 evaluation failure", p.band_change_share === 0.25 && p.abstention_rate === 0.125 && p.evaluation_failures === 1, p);
+
+  const dec = (state, label, ...sev) => ({ decision: { state, label, reasons: [], dimensions: sev.map((x) => ({ state: x === null ? "stale" : "assessed" })) },
+    dims: sev.map((severity, i) => ({ key: `d${i}`, state: severity === null ? "stale" : "assessed", severity })) });
+  const row = (subject_id, a, c) => ({ as_of: "2026-12-01", subject: { subject_type: "asset", subject_id }, a, c });
+  const r = impactReport([row("a", dec("rated", LOW, 10, 20), dec("rated", MOD, 45, 12)), row("b", dec("withheld", "Not assessed", 10, null), dec("rated", LOW, 10, 30)),
+    row("c", dec("withheld", "Not assessed", null, 5), dec("withheld", "Not assessed", null, 5)), row("d", dec("rated", LOW, 7, 7), dec("rated", LOW, 7, 9)),
+    row("e", dec("rated", LOW, 3, 3), dec("rated", LOW, 3, 3))], { active: "v1", candidate: "v2" });
+  check("impact report by hand: rates of each version, and only moves between two assessed values", r.shares.band_change === 0.4 && r.shares.abstention_rate_active === 0.4 && r.shares.abstention_rate_candidate === 0.2
+    && r.coverage_changes.map((x) => [x.subject_id, x.from, x.to].join(":")).join() === "b:1:2" && r.largest_dimension_moves.map((m) => `${m.subject_id}${m.dimension}${m.delta}`).join() === "ad035,ad1-8,dd12", r);
+  const share = (f) => { try { return canarySubset(v2, SUBJECTS, f).length; } catch (e) { return e.code; } };
+  check("a canary never covers nobody or everybody by its stated fraction", [0, 1, -0.1, 1.5, NaN, undefined].every((f) => share(f) === "canary_fraction_out_of_range") && Number.isInteger(share(0.999)));
 }
 check("within the declared limits the canary is not halted", g.halted === false && (await candidateState(db, v2)) === "canary", { obs, g });
 
@@ -669,6 +703,16 @@ async function rehearse(label, dir) {
       g.observed.band_change_share === null && JSON.stringify(g.unmeasured) === '["band_change_share"]' && !g.halted && g.basis === "canary_only", g.observed);
     check("and does not count towards the exit criteria", (await judgedCanaryCycles(w.d, v2)) === 0 && (await throwsCode(() => w.up(v2, T(2, 13)))) === "exit_criteria_not_met");
     check("a null metric nobody declared unmeasured is still refused", (await throwsCode(() => checkGuardrails(w.d, { version_id: v2, stage: "canary", observed: g.observed, at: T(3) }))) === "guardrail_metric_missing");
+  }
+  { // a band change only the new model causes halts the canary in the cycle itself
+    const w = await world(), a0 = await w.put(0);
+    await runPublicationJob(w.d, w.pub(a0));
+    const v2 = await w.nv("1.1.0", floor(41), T(1));
+    await w.canary(v2, w.v1, a0, T(1), { max_band_change_share: 0.1, max_abstention_rate: 1, max_evaluation_failures: 0 });
+    const g = await w.cycle(v2, 2), x = g.comparison.excess_band_change_share;
+    check("a canary that changes bands more than the control does is halted in its own cycle, on that excess",
+      g.basis === "excess_over_control" && x > 0.1 && g.observed.band_change_share === x && g.halted && g.breaches.map((b) => b.metric).join() === "band_change_share" && (await candidateState(w.d, v2)) === "halted_by_guardrail", g);
+    check("…and can then neither run another cycle nor be promoted", (await throwsCode(() => w.cycle(v2, 3))) === "not_in_canary" && (await throwsCode(() => w.up(v2, T(3, 1)))) === "not_in_canary");
   }
   { // the shadow run must be against the version being replaced
     const w = await world(), a0 = await w.put(0);

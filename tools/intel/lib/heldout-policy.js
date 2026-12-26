@@ -1,7 +1,13 @@
 // Common exclusion for material reserved for evaluation (INT-062).
 export const HELDOUT_PATHS = Object.freeze([
-  /(^|\/)(heldout|held-out|eval-answers)\//i,
-  /^tools\/intel\/bench\//,
+  /(^|\/)(heldout|held-out|heldout-eval|eval-answers)\//i,
+  /^tools\/intel\/bench\//i,
+  // INT-042 replay: held-out tasks, their fixing commits and the answer key.
+  /^tools\/intel\/replay\/data\//i,
+  // Running this one writes the explanation answer key, held-out cases included.
+  /^scripts\/validation\/build-explanation-corpus\.mjs$/i,
+  // Scorer files by name, wherever they are kept.
+  /(^|\/)answer-keys?\.[^\/]+$/i,
 ]);
 
 export function isHeldoutPath(path) {
@@ -13,7 +19,9 @@ export function isHeldoutPath(path) {
 export function isHeldoutRecord(record, restricted) {
   if (!record) return false;
   // Anything but an absent or false flag counts as held out: "true" or 1 must not open it.
-  return (record.eval_holdout ?? false) !== false || record.split === 'heldout' || record.metadata?.split === 'heldout'
+  return (record.eval_holdout ?? false) !== false || (record.metadata?.eval_holdout ?? false) !== false
+    || record.may_retrieve === false || record.metadata?.may_retrieve === false
+    || [record.split, record.metadata?.split].some((split) => typeof split === 'string' && split.trim().toLowerCase() === 'heldout')
     || isHeldoutPath(record.path) || isHeldoutPath(record.provenance?.path)
     || [record.record_id, record.id, record.ref, record.digest, record.blob]
       .some((id) => typeof id === 'string' && (id.startsWith('heldout:') || restricted?.has(id)));
