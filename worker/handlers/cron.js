@@ -70,6 +70,9 @@ export function d1Meter(budget) {
 }
 // A suspended account's rules are neither checked nor sent. They run again when the suspension ends.
 const NOT_SUSPENDED = "user_id IN (SELECT id FROM users WHERE suspended_at IS NULL)";
+// The rule names a kind of channel of which one is confirmed.
+const HAS_CHANNEL = `EXISTS (SELECT 1 FROM alert_channels WHERE user_id = alert_rules.user_id AND is_verified = 1
+  AND kind IN (SELECT value FROM json_each(alert_rules.channels_json)))`;
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
 const MAX_RUN_MS = 4 * 60_000;   // ends before the next run starts; the next one goes on from there
 const SENDS_AT_ONCE = 5;         // a Worker has at most six requests open at a time
@@ -212,10 +215,12 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
             // Update last_value so the next tick has a reference — except
             // for a fired rule that ends up deferred (below): its reference
             // must stay where it was, or the next tick would see no change
-            // and the event would be lost (#757).
+            // and the event would be lost (#757). A rule that was set back
+            // since it was read is left alone: its channel has just been
+            // confirmed (lib/channel-code.js).
             const writeReference = () => env.HEALTH_DB.prepare(
-              "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ?"
-            ).bind(snapshot, Date.now(), row.id).run().catch(() => {});
+              "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ? AND last_fired_at IS ?"
+            ).bind(snapshot, Date.now(), row.id, row.last_fired_at).run().catch(() => {});
 
             if (!evalRes.fire) { await writeReference(); continue; }
 
@@ -241,7 +246,8 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
               continue;
             }
             await env.HEALTH_DB.prepare(
-              "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?"
+              "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?" +
+                (dispatch.nobody ? ` AND NOT ${HAS_CHANNEL}` : "") // confirmed just now: the next tick sends it
             ).bind(snapshot, Date.now(), now, row.id).run().catch(() => {});
           } catch (e) {
             console.warn(`[cron] rule ${row.id} failed:`, redactAddresses(e.message));
@@ -309,7 +315,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
  * rule's cooldown where it was.
  *
  * The channels are sent to side by side, so that one that does not answer does
- * not hold up the others.
+ * not hold up the others. `nobody` is set when no channel is confirmed.
  */
 async function dispatchRule(env, rule, evalRes, meter, shared) {
   const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
@@ -323,6 +329,7 @@ async function dispatchRule(env, rule, evalRes, meter, shared) {
   if (!results || !results.length) {
     // No verified channel — record a suppressed delivery for audit
     await logDelivery(env, rule, null, "suppressed", evalRes, "no_verified_channel");
+    out.nobody = true;
     return out;
   }
 

@@ -164,7 +164,8 @@ rule (no send without a claim) using its own claim row:
   `worker/lib/channel-code.js` sets that rule back to where it was before the
   event, once. The next tick then sends what still holds. For `approval_change`
   only the cooldown ends, because of the exception above: the approvals found
-  before stay in the log as not sent.
+  before stay in the log as not sent. A tick that read the rule before the
+  confirmation does not write over it.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.
   `waiting` does not count them. They are checked again when the suspension

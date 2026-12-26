@@ -658,6 +658,37 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
     return [id, (await who.enter(id, code)).status];
   };
 
+  // Confirmed in the middle of a run, which has read the rule by then.
+  for (const [n, [moment, earlier, statement]] of [["finds no channel", 0, /INSERT INTO alert_deliveries/], ["starts the cooldown", 0, /UPDATE alert_rules SET last_value = \?, updated_at = \?, last_fired_at = \?/], ["reads a rule that fired before", 1, /UPDATE alert_rules SET/]].entries()) {
+    const quick = await person(env), to = `quick${n}@example.test`;
+    await rule(quick, "health_factor", { threshold: 1.5, direction: "below" });
+    reading(quick, 700, 1.4);
+    for (let i = 0; i < earlier; i++) await run();
+    const { json: { id } } = await quick.add("email", to), code = codeIn(last());
+    const end = justBefore(env, statement, () => quick.enter(id, code));
+    const during = await run(), hit = end();
+    check(`confirmed while a run ${moment}: the next run sends that alert, once`,
+      hit && during.length === 0 && (await run()).map((m) => m.to).join() === to && (await run()).length === 0, [hit, during.length]);
+  }
+
+  const late = await person(env), again = await rule(late, "liquidation_risk", { threshold: 1.1 });
+  reading(late, 700, 1.05);
+  await run();
+  ahead += 60 * MIN;
+  const { json: { id: lateId } } = await late.add("email", "late@example.test"), lateCode = codeIn(last());
+  const reached = justBefore(env, /AS in_plan/, () => late.enter(lateId, lateCode));
+  const same = await run(), confirmed = reached(), later = await run();
+  check("confirmed just before a run looks for channels: that run sends the alert, and the next one does not repeat it",
+    confirmed && same.map((m) => m.to).join() === "late@example.test" && later.length === 0 && state(again).last_fired_at > 0, [confirmed, same.length, later.length]);
+
+  // Another kind of channel is confirmed: the rule fires into nothing once in a cooldown, not in every run.
+  const half = await person(env), chat = await rule(half, "liquidation_risk", { threshold: 1.1 }, ["telegram"]);
+  await confirm(half, "email", "half@example.test");
+  reading(half, 700, 1.05);
+  await run(); await run();
+  const missing = env.HEALTH_DB.db.prepare("SELECT error_message FROM alert_deliveries WHERE rule_id = ?").all(chat);
+  check("a rule whose only kind of channel is not confirmed is recorded as not sent once in a cooldown", missing.length === 1 && missing[0].error_message === "no_verified_channel", missing);
+
   // A score rule compares with the reading before it, a risk rule repeats while it holds.
   const me = await person(env), other = await person(env);
   const mine = { score: await rule(me, "score_change", { delta: 30, direction: "down" }), risk: await rule(me, "liquidation_risk", { threshold: 1.1 }), chat: await rule(me, "liquidation_risk", { threshold: 1.1 }, ["telegram"]) };
