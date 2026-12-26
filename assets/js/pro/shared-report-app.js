@@ -59,7 +59,7 @@ function render() {
       <dt>File</dt><dd>${esc(copy.format.toUpperCase())}</dd><dt>Your access ends</dt><dd>${when(copy.expires_at)}</dd></dl>
     ${next ? `<h3 class="pr-h3">The copy that replaced it</h3><dl class="pr-kv" id="sr-next"><dt>Status</dt><dd>${esc(STATE[next.status] || next.status)}</dd><dt>Issued</dt><dd>${when(next.issued_at)}</dd>
       <dt>File</dt><dd>${esc(next.format.toUpperCase())}</dd><dt>File digest (SHA-256)</dt><dd><code>${esc(next.sha256)}</code></dd></dl>` : ""}
-    ${copy.stored ? `<button type="button" class="pr-btn pr-btn--primary" id="sr-get">Download ${esc(copy.format.toUpperCase())}</button>` : `<p class="pr-muted">No copy is stored here. The sender can give you the file; you can check it below.</p>`}
+    ${copy.stored ? `<button type="button" class="pr-btn pr-btn--primary" id="sr-get">${current ? "Download" : "Download this replaced copy,"} ${esc(copy.format.toUpperCase())}</button>` : `<p class="pr-muted">No copy is stored here. The sender can give you the file; you can check it below.</p>`}
     <div id="sr-get-msg"></div>`, retried ? "#sr-status" : null);
   $("#sr-get")?.addEventListener("click", save);
   draw($("#sr-check"), `<h2 class="pr-h" id="sr-check-h">Check a file you have</h2>

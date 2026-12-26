@@ -8,7 +8,7 @@ SITE_OUT=_site node scripts/build-site.mjs
 SHOTS=<dir> node test/client-reports.cjs
 ```
 
-`test/client-reports.cjs` drives the three pages in Chromium against the real router and migrations: 124/124.
+`test/client-reports.cjs` drives the three pages in Chromium against the real router and migrations: 125/125.
 
 | Page | Phone | Desktop |
 |---|---|---|

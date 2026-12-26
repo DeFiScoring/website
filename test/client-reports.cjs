@@ -340,6 +340,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   ok("the recipient sees the original date, the reason and that another copy replaced it", /Price source corrected/.test(await inner(cp, "#sr-history")) && /Issued/.test(await inner(cp, "#sr-history")) && /Another copy replaced it. Ask the sender for a link/.test(await inner(cp, "#sr-status")));
   const nextCopy = () => inner(cp, "#sr-next");
   ok("…and which copy replaces it: its fingerprint, date and state, and nothing that opens it", (await nextCopy()).includes(C2.sha256) && (await nextCopy()).includes(C2.issued_at.slice(0, 16).replace("T", " ")) && /Current/.test(await nextCopy()) && await cp.locator("#sr-next a, #sr-next button").count() === 0, await nextCopy());
+  ok("…and the Download button says that it gives the replaced copy", (await inner(cp, "#sr-get")).trim() === "Download this replaced copy, JSON", await inner(cp, "#sr-get"));
   ok("390 px: the corrected copy fits the width", (await H.horizontalOverflow(cp)) <= 0);
   await shot(cp, "recipient-corrected-390");
   for (const width of [320, 1440]) {
@@ -358,7 +359,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   await openPanel(C1);
   await press(op, "Stop this link", panel(C1));
   await op.waitForFunction((s) => /Stopped/.test(document.querySelector(s)?.innerText || ""), panel(C1));
-  await press(cp, "Download JSON");
+  await press(cp, "Download this replaced copy, JSON");
   await seen(cp, "This link does not open a report");
   ok("a stopped link closes an open page: no details stay", await cp.locator("#sr-check").isHidden() && !(await cp.content()).includes(C1.sha256));
   await rc.ctx.close();
