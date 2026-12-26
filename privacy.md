@@ -10,7 +10,7 @@ description: "How DeFi Scoring handles wallet addresses, server logs, and third-
 
 # Privacy Policy
 
-<div class="legal-meta">Effective Date: April 20, 2026</div>
+<div class="legal-meta">Effective Date: December 26, 2026</div>
 
 At DeFi Scoring we prioritise the privacy of our users. This Privacy Policy outlines the types of information we collect, how we use it, and the steps we take to ensure your data is handled responsibly in the decentralised ecosystem.
 
@@ -51,8 +51,16 @@ We use a privacy-first approach to tracking.
 We rely on trusted third-party providers to power our data:
 
 - **Infrastructure:** Cloudflare (Workers, KV, D1, Pages, Web3 gateways).
-- **Data APIs:** Etherscan, DeFiLlama, The Graph, CoinGecko.
-- **AI inference:** Cloudflare Workers AI for the on-platform Risk Profiler, AI Auditor and AI advisors. We send the contract source, the wallet snapshot or the messages you type to an advisor, whichever the request needs — we do not add your name, your email address or other personal identity data.
+- **Blockchain data:** Alchemy, Moralis, Etherscan, Reservoir, Snapshot and public blockchain nodes. They receive the wallet or contract address that is looked up.
+- **Market data:** DeFiLlama and CoinGecko. They receive the addresses of tokens to price, not your wallet address.
+- **Email and sign-in:** Google (Gmail, to send our emails, and Google sign-in when you choose it). Google receives your email address and the text of the email.
+- **Payments:** Stripe. It receives your email address and the payment details you enter on its page.
+- **AI inference:** Cloudflare Workers AI for the on-platform Risk Profiler, AI Auditor and AI advisors, and for the text that explains a wallet score. We do not add your name or your email address. What the model receives depends on the tool:
+  - **Risk Profiler:** your wallet address, the profile you chose, the alignment score, the limits you exceed and the share of your value in tokens the page does not recognise.
+  - **Risk advisor:** the messages you type.
+  - **RWA advisor:** the messages you type, the research results of this site, whether a wallet is connected, and the names and issuers of the RWA tokens found in it. Not its address or any amounts.
+  - **Score explanation:** the parts of your score, not your wallet address.
+  - **AI Auditor:** the contract's source code, its name and its compiler settings.
 
 These services have their own privacy policies and we encourage you to review them.
 
@@ -61,7 +69,8 @@ These services have their own privacy policies and we encourage you to review th
 - **Sign-in records.** Email codes and Google sign-in challenges expire after ten minutes; expired challenge records and rate-limit counters are removed by scheduled cleanup. Account sign-in identities remain associated with the account until erasure. You can download your profile, sign-in identities and linked wallet references from the account page.
 - **Wallet addresses.** We may cache your wallet's “Health Score” in our Cloudflare D1 database to improve load times. This data is stored for as long as it is relevant to the service.
 - **Server logs.** Cloudflare logs are typically deleted or anonymised within 30 days.
-- **AI advisor conversations.** Stored in Cloudflare KV and deleted as soon as your report is ready, or one hour after your last message. An advisor needs no email address. If you gave one for product updates, it is retained until you request deletion.
+- **Other AI texts.** A Risk Profiler summary is kept for ten minutes. The explanation of a wallet score is kept for seven days, under the wallet address.
+- **AI advisor conversations.** Stored in Cloudflare KV and deleted as soon as your report is ready, or one hour after your last message. The last answer, which can be the report, is kept for ten minutes, so that it can be sent again if it did not reach you. An advisor needs no email address. If you gave one for product updates, it is retained until you request deletion.
 
 ## 7. Your Rights (GDPR / CCPA)
 
