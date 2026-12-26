@@ -157,7 +157,7 @@ async function postScenario(request, env, store, user, now) {
   // The engines label every amount USD.
   if (found.run.currency !== "USD") return refuse("insufficient_inputs", 422, { missing: [{ input: "usd_values", currency: found.run.currency }] });
 
-  const out = compute(b, found);
+  const out = computeScenario(b, found);
   if (!out.ok) { const { ok, http, error, ...detail } = out; return refuse(error, http, detail); }
   const run = out.run;
   const basis = await basisOf(store, user, b.subject.id, found, asOf.explicit && !asOf.clamped);
@@ -172,7 +172,8 @@ async function postScenario(request, env, store, user, now) {
   return json({ ok: true, run, input_run, already_stored: false }, 201);
 }
 
-function compute(b, { run, result, graph }) {
+/** Run the request over one stored look-through. Pure; a stored report is rebuilt with it (#234). */
+export function computeScenario(b, { run, result, graph }) {
   // The run is dated by its look-through, so a repeat gives the same run id.
   const request = { subject: { type: "portfolio", id: b.subject.id }, as_of: run.as_of, ...(b.horizon !== undefined ? { horizon: b.horizon } : {}) };
   // A class shock needs both the class and whether the asset is pegged; with either unknown the engine excludes and lists the holding.

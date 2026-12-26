@@ -2120,6 +2120,13 @@
    "pr": 1009
   },
   {
+   "route": "/api/v1/report-sections",
+   "method": "POST",
+   "owner_issue": 783,
+   "status": "planned",
+   "note": "signed-in, Pro; declared in REPORT_SECTION_ROUTES (worker/handlers/report-sections.js), not in V1_ROUTES (the public read registry), and dispatched by handleV1 only when REPORT_SECTIONS_ENABLED is \"true\"; off by default, so the dispatcher answers its typed 404. Stores nothing and needs no migration. Activation: the variable set (owner)"
+   },
+   {
    "route": "/api/v1/status",
    "method": "GET",
    "owner_issue": 820,

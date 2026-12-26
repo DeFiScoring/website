@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import { buildRevision } from "../assets/js/pro/revision.js";
 import { defaultLayout, previewModel } from "../assets/js/pro/composer.js";
 import { toCSV, toJSON } from "../assets/js/pro/export.js";
@@ -35,7 +36,9 @@ const LATER = "2026-12-11T12:00:00Z";
 
 /* ============ #779 books and approval ============ */
 const db = freshDb();
+paidPlan(db, "owner");
 await B.createBook(db, { book_id: "bk_c1", org_id: "org1", owner_user_id: "owner", kind: "client", client_alias: "Client A", purpose: "client_review", now: NOW });
+paidPlan(db, "other_owner");
 await B.createBook(db, { book_id: "bk_c2", org_id: "org2", owner_user_id: "other_owner", kind: "client", client_alias: "Other tenant", purpose: "client_review", now: NOW });
 await B.grantMandate(db, { mandate_id: "md_an", book_id: "bk_c1", user_id: "analyst", role: "analyst", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 await B.grantMandate(db, { mandate_id: "md_r1", book_id: "bk_c1", user_id: "rev1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
@@ -82,7 +85,9 @@ check("#779 personal Pro download still works with one member and no mandate", c
 
 /* ============ #780 issuance ============ */
 const db3 = freshDb();
+paidPlan(db3, "owner");
 await B.createBook(db3, { book_id: "bk_i", org_id: "org1", owner_user_id: "owner", kind: "client", purpose: "client_review", now: NOW });
+await B.recordConsent(db3, { receipt_id: "rc_i_archive", user_id: "owner", book_id: "bk_i", scope: "archive", now: NOW });
 await B.recordConsent(db3, { receipt_id: "cr_i", user_id: "owner", book_id: "bk_i", scope: "client_share", now: NOW }); // recipient links need it (#751)
 await B.grantMandate(db3, { mandate_id: "md_ri", book_id: "bk_i", user_id: "rev", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 const revI = buildRevision({ ...clone(EX), book_id: "bk_i", audience: "client" }).revision;
@@ -106,9 +111,9 @@ const recheck = async (job) => {
   return rv.state === "approved" ? { ok: true } : { ok: false, reason: rv.state === "withdrawn" ? "withdrawn" : "approval_invalid" };
 };
 const deps = { now: NOW, recheck, render: renderer(), r2, signer, charge: async () => { charges++; } };
-const j1 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
-const j1b = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json", "csv"], archive: true, now: NOW });
-const j1c = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["pdf"], archive: true, now: NOW });
+const j1 = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+const j1b = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json", "csv"], archive: true, now: NOW });
+const j1c = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0001", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["pdf"], archive: true, now: NOW });
 check("#780 same key + same payload → same job; different payload → 409", j1.created && !j1b.created && j1b.job.id === j1.job.id && j1c.status === 409);
 const p1 = await processIssueJob(db3, j1.job.id, deps);
 const p2 = await processIssueJob(db3, j1.job.id, deps);
@@ -122,7 +127,7 @@ check("#780 altered bytes ≠ unknown key", verifyIssued({ bytes: altered, manif
   verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: JSON.parse(art.manifest_json), signature: art.signature }, {}).result === "unknown_key" &&
   verifyIssued({ bytes: bucket.get(art.object_key).bytes, manifest: { ...JSON.parse(art.manifest_json), format: "pdf" }, signature: art.signature }, keyring).result === "bad_signature");
 // Failure modes, each on a fresh job.
-async function job(key, extra = {}, fmts = ["json"]) { return (await createIssueJob(db3, { org_id: "org1", idempotency_key: key, book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: fmts, archive: true, now: NOW, ...extra })).job.id; }
+async function job(key, extra = {}, fmts = ["json"]) { return (await createIssueJob(db3, { org_id: "owner", idempotency_key: key, book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: fmts, archive: true, now: NOW, ...extra })).job.id; }
 const fRender = await processIssueJob(db3, await job("idem-render-1"), { ...deps, render: renderer(() => true) });
 check("#780 render failure: recoverable, bounded retry", fRender.state === "failed" && fRender.retryable === true);
 const jr = await job("idem-render-2");
@@ -140,7 +145,7 @@ let calls = 0;
 const withdrawDuring = { ...deps, recheck: async (j) => (++calls === 1 ? { ok: true } : { ok: false, reason: "withdrawn" }) };
 const pw = await processIssueJob(db3, jw, withdrawDuring);
 check("#780 withdrawal before finalization → no released file", pw.state === "withdrawn" && !(await db3.prepare("SELECT 1 FROM pro_issued WHERE job_id = ?").bind(jw).first()));
-const jn = (await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-noarchive", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW })).job.id;
+const jn = (await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-noarchive", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW })).job.id;
 const before = bucket.size;
 const pn = await processIssueJob(db3, jn, deps);
 check("#780 no archive consent → no stored object (no silent upload)", pn.ok && bucket.size === before && pn.artifacts[0].bytes && !(await db3.prepare("SELECT object_key FROM pro_issued WHERE job_id = ?").bind(jn).first()).object_key);
@@ -185,7 +190,7 @@ const rec = await reconcileAfterRestore(db3, log);
 check("#781 restore from backup: revocations re-applied, access stays removed", rec.applied >= 2 && (await retrieve(db3, r2, { token: g3.token, format: "json", now: LATER })).status === 404 && (await retrieve(db3, r2, { token: g2.token, format: "csv", now: LATER })).status === 404);
 // Residual check 48: a correction made after the backup is still in force after a restore.
 {
-  const j48 = await createIssueJob(db3, { org_id: "org1", idempotency_key: "idem-key-0048", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
+  const j48 = await createIssueJob(db3, { org_id: "owner", idempotency_key: "idem-key-0048", book_id: "bk_i", review_id: rvi, revision_digest: revI.digest, formats: ["csv", "json"], archive: true, now: NOW });
   await processIssueJob(db3, j48.job.id, deps);
   const i48 = (await db3.prepare("SELECT * FROM pro_issued WHERE job_id = ?").bind(j48.job.id).all()).results;
   const orig = i48.find((x) => x.format === "csv"), rep = i48.find((x) => x.format === "json");
@@ -390,6 +395,7 @@ await setSub("active", NOWMS + 86400e3);
   check("a revoked acceptance is withheld and a Free account never calls the provider", !(await caps(`?revision=${digest}`)).accepted_commentary
     && !(await caps(`?revision=${digest}`, "other_account")).commentary_available && queries === 2);
 }
+paidPlan(dbG, "solo");
 await B.createBook(dbG, { book_id: "bk_g", org_id: "solo", owner_user_id: "solo", kind: "client", purpose: "client_review", now: NOW });
 await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 const revG = buildRevision({ ...clone(EX), book_id: "bk_g", audience: "client" }).revision;
@@ -499,6 +505,7 @@ check("handler: with a consent receipt the archived job is accepted", archived.s
   check("check 12: the corrected copy names the superseded version (id, revision, original issue time, reason)",
     c.ok && hNew.body.supersedes.length === 1 && hNew.body.supersedes[0].artifact_id === replacement.artifact_id && hNew.body.supersedes[0].revision_digest === replacement.revision_digest && hNew.body.supersedes[0].issued_at === replacement.issued_at && hNew.body.supersedes[0].reason === "restated price", hNew.body);
   check("check 12: the superseded copy points forward to the correction, keeping its own issue time", hOld.body.status === "superseded" && hOld.body.replaced_by === next.artifact_id && hOld.body.issued_at === replacement.issued_at);
+  paidPlan(db3, "other");
   await B.createBook(db3, { book_id: "bk_foreign", org_id: "org2", owner_user_id: "other", kind: "client", purpose: "client_review", now: NOW });
   const fj = await createIssueJob(db3, { org_id: "org2", idempotency_key: "idem-foreign-1", book_id: "bk_foreign", review_id: rvi, revision_digest: revI.digest, formats: ["json"], archive: false, now: NOW });
   await db3.prepare(`INSERT INTO pro_issued (artifact_id, job_id, book_id, revision_digest, format, object_key, sha256, manifest_json, signature, key_id, status, issued_at) VALUES ('art_foreign',?,'bk_foreign','sha256:00','json',NULL,'00','{}','00','k','issued',?)`).bind(fj.job.id, NOW).run();
