@@ -8,3 +8,8 @@
 - `test/worker-schema-compat.mjs` runs again. It unpacked only `worker/` for old commits, but the Worker now imports files outside it, so the suite crashed before checking the schema.
 
 The list read makes 7 D1 statements at any catalogue size (6 before). No migration, no new route path.
+
+Two registry changes made at the same moment can no longer both be stored:
+
+- `worker/lib/registry-lifecycle.js`: every lifecycle operation now checks, in the batch that writes it, that the rows it decided from are unchanged. Before, two overlapping changes could both be stored: an asset with two open tickers, two assets merged into each other, or one contract with two live successors.
+- The later change is a `rejected-conflict`, stores nothing, and can be retried under the same key.
