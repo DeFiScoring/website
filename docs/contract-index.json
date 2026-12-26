@@ -439,18 +439,18 @@
   {
    "slot": "0051",
    "file": "0051_deployment_evidence.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 506,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/deployment-evidence/proposed-deployment-evidence.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416; landed by DFS-20261223-S06 (issuecomment-7997837021). Changed from the proposal: every column of an open row is immutable, a closed row names what closed it, one open row per deployment and report, and the correspondence basis keeps commit, code hash and change date apart; additive",
+   "sha256": "96956f1aeecb164c8d120994c8af9581c21164e30671685027c6a7cc07009db6"
   },
   {
    "slot": "0052",
    "file": "0052_loss_events.sql",
-   "status": "planned",
+   "status": "main",
    "owner_issue": 507,
-   "pr": 670,
-   "note": "allocated by session 03 on #200 for session 08's request 7716140416 on #200; the PR moves test/fixtures/loss-events/proposed-loss-events.sql here unchanged"
+   "note": "allocated by session 03 on #200 for session 08's request 7716140416; landed by DFS-20261223-S06 (issuecomment-7997837021). Changed from the proposal: change_reason, an unknown loss estimate without a source, consecutive revisions sealed by their event row, and the taxonomy version 1 terms; additive",
+   "sha256": "d7c0a218cef2cb93166838bec051c6467f532754c8f82efd9a5cf6f407e4fa2d"
   },
   {
    "slot": "0053",
@@ -1434,49 +1434,49 @@
    "name": "protocol_deployments",
    "owner_issue": 506,
    "migration": "0051",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_control_observations",
    "owner_issue": 506,
    "migration": "0051",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "protocol_audit_records",
    "owner_issue": 506,
    "migration": "0051",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_taxonomy",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_events",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_subjects",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_sources",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "external_loss_event_reviews",
    "owner_issue": 507,
    "migration": "0052",
-   "status": "planned"
+   "status": "implemented"
   },
   {
    "name": "review_queue_items",
