@@ -899,8 +899,7 @@ async function dispatch(request, env, peekedAddr) {
     //   /api/alerts/rules/{id}         PUT update, DELETE remove
     //   /api/alerts/channels           GET list, POST create (sends it a code)
     //   /api/alerts/channels/{id}      DELETE remove
-    //   /api/alerts/channels/{id}/code     POST sends another code
-    //   /api/alerts/channels/{id}/verify   POST { code } confirms the channel
+    //   /api/alerts/channels/{id}/code     POST sends another code; …/verify POST { code } confirms
     //   /api/alerts/deliveries         GET recent audit log
     // -----------------------------------------------------------------------
     // User-scoped wallet watchlist — distinct from the legacy per-wallet
