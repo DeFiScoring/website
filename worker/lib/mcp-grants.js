@@ -81,7 +81,16 @@ export const NEVER_SHARED = Object.freeze(['wallet address', 'email or account i
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 export const tokenHash = (t) => bytesToHex(sha256(utf8ToBytes(t)));
 
-export function emptyGrantStore() { return { proposals: new Map(), grants: new Map(), byToken: new Map(), log: [], revocations: [] }; }
+/**
+ * One grant store serves one MCP resource: createMcpServer binds it (bindResource),
+ * so a token issued for one resource is never accepted by another.
+ */
+export function emptyGrantStore() { return { resource: null, proposals: new Map(), grants: new Map(), byToken: new Map(), log: [], revocations: [] }; }
+
+export function bindResource(gs, resource) {
+  if (gs.resource != null && gs.resource !== resource) throw new TypeError('this grant store belongs to another MCP resource');
+  gs.resource = resource;
+}
 
 /** What the user sees before saying yes. */
 export function preview({ host, books, scopes, expires_at, purpose = 'ratings_lookup', revision = 'latest', book_revisions }) {
@@ -168,7 +177,7 @@ export function revokeGrant(gs, grant_id, { user, now }) {
 
 /** Backup of grants and token hashes. Proposals are not kept (they expire in minutes); the revocation journal is kept apart. */
 export function snapshotGrants(gs) {
-  return JSON.parse(JSON.stringify({ grants: [...gs.grants.values()], byToken: [...gs.byToken.entries()] }));
+  return JSON.parse(JSON.stringify({ resource: gs.resource ?? null, grants: [...gs.grants.values()], byToken: [...gs.byToken.entries()] }));
 }
 
 /**
@@ -179,6 +188,7 @@ export function snapshotGrants(gs) {
 export function restoreGrants(snapshot, { revocations } = {}) {
   if (!Array.isArray(revocations)) return fail('revocations_unavailable');
   const gs = emptyGrantStore();
+  gs.resource = snapshot.resource ?? null;
   for (const g of snapshot.grants) gs.grants.set(g.grant_id, { ...g, host: { ...g.host }, books: [...g.books], scopes: [...g.scopes],
     ...(g.book_revisions ? { book_revisions: { ...g.book_revisions } } : {}) });
   for (const [h, id] of snapshot.byToken) gs.byToken.set(h, id);
@@ -191,17 +201,20 @@ export function restoreGrants(snapshot, { revocations } = {}) {
   return { ok: true, store: gs, reapplied };
 }
 
-/** Bearer token → live grant, or a refusal. `resource` must match the token audience. */
+/**
+ * Bearer token → live grant, or a refusal. A refused grant that the token really
+ * belongs to is named in `refused`, for the owner's activity log only.
+ */
 export function grantFor(gs, token, { now, tenants }) {
   if (typeof token !== 'string' || !token.startsWith('mcp_')) return fail('invalid_token');
   const id = gs.byToken.get(tokenHash(token));
   const g = id && gs.grants.get(id);
   if (!g) return fail('invalid_token');
-  if (g.revoked_at != null && now >= g.revoked_at) return fail('revoked');
-  if (now >= g.expires_at) return fail('expired');
+  if (g.revoked_at != null && now >= g.revoked_at) return fail('revoked', { refused: g });
+  if (now >= g.expires_at) return fail('expired', { refused: g });
   const t = tenants.get(g.tenant);
   if (!t) return fail('invalid_token');
-  if (t.strict && g.host.external !== false) return fail('strict_tenant_blocks_external_host');
+  if (t.strict && g.host.external !== false) return fail('strict_tenant_blocks_external_host', { refused: g });
   return { ok: true, grant: g };
 }
 
