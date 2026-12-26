@@ -1,4 +1,4 @@
-## Unreleased — Node health is measured on a schedule and can steer routing (#1712, #209)
+## Unreleased — Node health is measured on a schedule and can steer routing (#1713, #209)
 
 - The node controller's alarm now probes every node once a minute and keeps
   its 15-minute window when the object restarts.
