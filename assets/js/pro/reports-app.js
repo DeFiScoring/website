@@ -10,6 +10,10 @@
 // sessionStorage["defiscoring.pro.handoff"] = { schema: "report-handoff/1", view, input }
 // (assets/js/pro/handoff.js builds it for the portfolio page) and links to
 // /dashboard/reports/?from=<source>. The page reads it once and clears it.
+//
+// /dashboard/reports/?scheduled=<draft id> opens a draft that a schedule
+// prepared (#782): the server is asked first whether this person may still open
+// it, then the report is built here from figures saved on this device.
 // ----------------------------------------------------------------------------
 
 import { buildRevision } from "./revision.js";
@@ -20,6 +24,8 @@ import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
 import { outputItems } from "./news-sources.js";
 import { reviewNewsReportSection } from "./news-impact.js";
+import { createClient } from "./client-work.js";
+import { buildScheduled, figuresFor, templateOf, withScenarios } from "./scheduled-draft.js";
 import { SOURCES, ITEMS, fixtureLicenceCheck } from "./news-samples.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -428,9 +434,7 @@ function startDraft(template, handoff) {
   const d = draftFromView(view, { template });
   d.input = handoff?.input || null;
   state.draft = d; state.layout = defaultLayout(d.layout.sections); state.layout = setNotes(state.layout, d.layout.notes_enabled);
-  if (d.input?.wallet_scope && d.input.scenarios?.length && state.layout.sections.includes("loans") && !state.layout.sections.includes("scenarios")) {
-    state.layout.sections.splice(state.layout.sections.indexOf("loans") + 1, 0, "scenarios");
-  }
+  state.layout.sections = withScenarios(state.layout.sections, d.input);
   state.includeCommentary = false;
   state.model = null; state.revision = null; state.mode = "current"; state.resumed = false;
   state.unsaved = null; state.opened = signature(); state.handed = !!handoff; if (!handoff) enter();
@@ -439,8 +443,8 @@ function startDraft(template, handoff) {
   else renderPreview();
   $("#pr-comp-h")?.focus();
 }
-function openDraft(id) {
-  const d = state.lib.get(id);
+function openDraft(id, unsaved) {
+  const d = unsaved || state.lib.get(id);
   if (!d) return say("That draft is no longer available");
   state.draft = d; state.layout = normalizeLayout(d.layout || {});
   state.includeCommentary = false;
@@ -454,13 +458,58 @@ function closeDraft() {
   state.draft = null; state.model = null; renderComposer(); renderPreview(); renderLibrary(); $("#pr-lib-h")?.focus();
 }
 
+/* ---------------- a draft prepared by a schedule (#782) ---------------- */
+
+async function openScheduled(id) {
+  const box = $("#pr-scheduled") || Object.assign(document.createElement("section"), { id: "pr-scheduled", className: "pr-card" });
+  const show = (title, html) => {
+    box.setAttribute("aria-labelledby", "pr-sch-h");
+    box.innerHTML = `<h2 class="pr-h" id="pr-sch-h" tabindex="-1">${esc(title)}</h2>${html}<p><a class="pr-link" href="/dashboard/report-periods/">Back to schedules</a></p>`;
+    root.prepend(box);
+    $("#pr-sch-h").focus();
+  };
+  const r = await createClient((...a) => fetch(...a)).call("GET", `/drafts/${encodeURIComponent(id)}`);
+  if (!r.ok) {
+    const later = r.status === 0 || r.status >= 500;
+    show("This draft did not open", `<p class="pr-warn">${esc(r.message)}</p><p class="pr-muted">Reports saved on this device are still in your library below.</p>${later ? `<button type="button" class="pr-btn" id="pr-sch-again">Try again</button>` : ""}`);
+    if (later) $("#pr-sch-again").onclick = () => openScheduled(id);
+    return;
+  }
+  const p = r.body.draft;
+  const opened = (d, text) => {
+    // Drop ?scheduled= so Back and a reload lead to the library, where the report now is.
+    history.replaceState(null, "", location.pathname);
+    box.remove();
+    openDraft(d.id, d.id ? null : d);
+    $("#pr-save-status").textContent = text;
+  };
+  const saved = state.lib.get(p.draft_id);
+  if (saved) return opened(saved, "Opened from this device, as you last saved it.");
+  if (!templateOf(p.template_id)) return show("This draft did not open", `<p class="pr-warn">Its template is not known here. Start a report from a template below.</p>`);
+  const { inside, other } = figuresFor(state.lib.list().drafts, p);
+  const build = (source, from) => {
+    const d = buildScheduled(p, source, { inside: from });
+    const kept = state.lib.save({ ...d, id: p.draft_id });
+    const made = `Built on this device from figures of ${d.input.cutoff.slice(0, 10)}. Check it before you use it. Nothing was approved or sent.`;
+    opened(kept.ok ? kept.draft : d, kept.ok ? made : `${made} It is not saved yet: use Save draft.`);
+  };
+  if (inside.length === 1) return build(inside[0], true);
+  const list = inside.length ? inside : other.slice(0, 5);
+  const pick = list.map((d, i) => `<li><button type="button" class="pr-btn" data-figures="${i}">Use figures of ${esc(d.input.cutoff.slice(0, 10))}</button> <span class="pr-muted">from “${esc(d.name)}”</span></li>`).join("");
+  if (inside.length) show(`Your draft for ${p.period_key}`, `<p>Figures of more than one book are saved for this period. Choose which one to use.</p><ul class="pr-list">${pick}</ul>`);
+  else show(`No figures for ${p.period_key} on this device`, `<p>The server keeps no figures, and none that you saved here are from this period. If you saved them on another device, open the draft there.</p>
+    ${pick ? `<p>You can use other figures. The report then carries their date, not ${esc(p.period_key)}.</p><ul class="pr-list">${pick}</ul>` : ""}<p><a class="pr-link" href="/dashboard/portfolio/">Start a report from your portfolio today</a></p>`);
+  box.querySelectorAll("[data-figures]").forEach((b) => (b.onclick = () => build(list[Number(b.dataset.figures)], inside.length > 0)));
+}
+
 /* ---------------- boot ---------------- */
 
 async function boot() {
+  const scheduled = new URLSearchParams(location.search).get("scheduled");
   const c = await loadCapabilities();
   state.caps = c.caps; state.unknownPlan = !!c.unknown;
   if (!c.signedIn) {
-    root.innerHTML = `<p>Sign in to create reports. <a href="/account/?next=${encodeURIComponent("/dashboard/reports/")}">Sign in</a> · <a href="/pricing/#reports">What Pro reports include</a></p>`;
+    root.innerHTML = `<p>Sign in to create reports. <a href="/account/?next=${encodeURIComponent("/dashboard/reports/" + (scheduled ? `?scheduled=${encodeURIComponent(scheduled)}` : ""))}">Sign in</a> · <a href="/pricing/#reports">What Pro reports include</a></p>`;
     return;
   }
   const uid = (await accountId()) || "this-device";
@@ -475,6 +524,7 @@ async function boot() {
     if (!t) return;
     // One unsaved report at a time: opening another must not drop it.
     if (state.unsaved) { $("#pr-continue").focus(); return say("Continue or drop your unsaved report first"); }
+    $("#pr-scheduled")?.remove();
     if (t.dataset.template) startDraft(t.dataset.template);
     else openDraft(t.dataset.open);
   });
@@ -494,6 +544,7 @@ async function boot() {
       root.prepend(p);
       say(msg);
     }
-  } else if (params.get("draft")) openDraft(params.get("draft"));
+  } else if (scheduled) await openScheduled(scheduled);
+  else if (params.get("draft")) openDraft(params.get("draft"));
 }
 boot();
