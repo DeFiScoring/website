@@ -75,7 +75,6 @@
     "pricing.js": "credentialed",
     "profiler.js": "mutating",
     "quota-widget.js": "credentialed",
-    "registry-record.js": "migrate",
     "report-issue.js": "mutating",
     "research-source.js": "migrate",
     "reviewer-incident.js": "credentialed",
