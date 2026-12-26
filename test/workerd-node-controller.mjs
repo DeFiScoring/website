@@ -503,7 +503,7 @@ await run("host-results", async (rt) => {
     "no block": () => json({ ok: true, value: "7" }), "a number as value": () => json({ ok: true, value: 7, block: { number: 8, hash: "a8" } }), "text": () => new Response("<html>"),
     "status 500": () => new Response(JSON.stringify({ ok: true, value: "7", block: { number: 8, hash: "a8" } }), { status: 500 }),
     "too much": () => json({ ok: true, value: "7".repeat(300_000), block: { number: 8, hash: "a8" } }), "a broken connection": () => { throw new Error("fixture: reset"); },
-    "its own error text": () => json({ ok: false, error: { code: "secret-host.internal refused" } }),
+    "its own error text": () => json({ ok: false, error: { code: "secret-host.example refused" } }),
   };
   const out = {};
   for (const [what, f] of Object.entries(replies)) { broken.call = f; out[what] = await rt.ha("X", "read", { key: "bad" }); }
