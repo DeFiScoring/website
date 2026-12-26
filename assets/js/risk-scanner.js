@@ -1,10 +1,13 @@
 /* DeFi Scoring – risk-scanner.js
  *
- * Drives the #defi-scanner widget defined by _includes/wallet-check.html.
+ * Drives the #defi-scanner card and the address field under it, both in
+ * _includes/wallet-check.html.
  * Flow:
- *   1. Connect via DefiWallet (EIP-6963 if available, falls back to EIP-1193).
+ *   1. Take the wallet of the page (DefiWallet.onPageWallet) or the address
+ *      entered in the field.
  *   2. POST { wallet } to <WORKER_URL>/api/exposure.
- *   3. Render exposures: protocol, chain, score, band. Highlight any score < 60.
+ *   3. Render exposures: protocol, chain, score, band. The Worker flags the
+ *      ones with a low score.
  *
  * Worker URL is taken from window.DEFI_RISK_WORKER_URL (set in the layout).
  */
@@ -14,39 +17,26 @@
 
   const STYLE_ID = "defi-scanner-style";
   const CSS = `
-    .defi-scanner{border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:14px;padding:20px;background:var(--defi-card-bg,rgba(15,23,42,.4));color:var(--defi-text,#e6ebff);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:880px;margin:24px auto}
-    .defi-scanner__header{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap;align-items:flex-start;margin-bottom:14px}
-    .defi-scanner__title{margin:0 0 6px;font-size:18px;font-weight:700}
-    .defi-scanner__subtitle{margin:0;color:var(--defi-text-dim,#94a3b8);font-size:13px;line-height:1.5;max-width:560px}
-    .defi-scanner__actions{display:flex;gap:8px;flex-wrap:wrap}
-    .defi-scanner .defi-btn{padding:8px 14px;border-radius:8px;font:600 13px/1 inherit;border:1px solid transparent;cursor:pointer;transition:opacity .15s}
-    .defi-scanner .defi-btn:disabled{opacity:.5;cursor:not-allowed}
-    .defi-scanner .defi-btn--primary{background:#5b8cff;color:#05060a;border-color:#5b8cff}
-    .defi-scanner .defi-btn--primary:hover:not(:disabled){background:#4574e6}
-    .defi-scanner .defi-btn--ghost{background:transparent;color:var(--defi-text,#e6ebff);border-color:var(--defi-border,rgba(148,163,184,.4))}
-    .defi-scanner .defi-btn--ghost:hover:not(:disabled){background:rgba(148,163,184,.08)}
-    .defi-scanner__wallet{font:500 13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--defi-text-dim,#94a3b8);background:rgba(148,163,184,.08);padding:8px 12px;border-radius:8px;margin-bottom:12px;word-break:break-all}
-    .defi-scanner__notice{font-size:13px;line-height:1.5;padding:10px 14px;border-radius:8px;background:rgba(234,179,8,.08);color:#facc15;border:1px solid rgba(234,179,8,.3);margin-bottom:12px}
-    .defi-scanner__notice--err{background:rgba(239,68,68,.08);color:#fca5a5;border-color:rgba(239,68,68,.3)}
-    .defi-scanner__verdict{padding:14px 16px;border-radius:10px;margin-bottom:14px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:10px}
-    .defi-scanner__verdict--safe{background:rgba(34,197,94,.1);color:#4ade80;border:1px solid rgba(34,197,94,.4)}
-    .defi-scanner__verdict--warn{background:rgba(239,68,68,.1);color:#fca5a5;border:1px solid rgba(239,68,68,.4)}
-    .defi-scanner__verdict--info{background:rgba(91,140,255,.08);color:#93c5fd;border:1px solid rgba(91,140,255,.3)}
-    .defi-scanner__verdict-dot{width:10px;height:10px;border-radius:50%;background:currentColor}
-    .defi-scanner__results-header,.defi-scanner__row{display:grid;grid-template-columns:2fr 1fr 1fr 1.5fr;gap:12px;padding:10px 12px;font-size:13px}
-    .defi-scanner__results-header{font-weight:700;text-transform:uppercase;font-size:11px;letter-spacing:.06em;color:var(--defi-text-dim,#94a3b8);border-bottom:1px solid var(--defi-border,rgba(148,163,184,.2))}
-    .defi-scanner__row{border-bottom:1px solid var(--defi-border,rgba(148,163,184,.12));align-items:center}
-    .defi-scanner__row:last-child{border-bottom:none}
-    .defi-scanner__row--high{background:rgba(239,68,68,.05)}
+    .defi-scanner{margin-bottom:18px}
+    .defi-scanner:focus-visible{outline:2px solid var(--defi-accent);outline-offset:4px}
+    .defi-scanner p{margin:0 0 10px;font-size:14px;line-height:1.5}
+    .defi-scanner__wallet{overflow-wrap:anywhere}
+    .defi-scanner__when,.defi-scanner .defi-scanner__scope{color:var(--defi-text-dim);font-size:13px}
+    .defi-scanner .defi-scanner__scope{margin:14px 0 0}
+    .defi-scanner__notice,.defi-scanner__verdict{padding:12px 16px;border:1px solid;border-radius:10px;margin-bottom:12px;font-size:14px;font-weight:600;line-height:1.5}
+    .defi-scanner__notice,.defi-scanner__verdict--warn{color:var(--defi-bad)}
+    .defi-scanner__verdict--safe{color:var(--defi-good)}
+    .defi-scanner__verdict--info{color:var(--defi-text)}
+    .defi-scanner__verdict[hidden],.defi-scanner__notice[hidden]{display:none}
+    .defi-scanner__actions{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+    .defi-scanner__actions:not(:has(> :not([hidden]))){display:none}
+    .defi-scanner__actions .defi-btn{min-height:44px}
+    .defi-scanner__row--high{box-shadow:inset 3px 0 var(--defi-bad)}
+    .defi-scanner .defi-cards-box td:last-child{text-align:left}
+    .defi-scanner__small{display:block;margin-top:2px;color:var(--defi-text-dim);font-size:12px}
     .defi-scanner__proto{font-weight:600}
-    .defi-scanner__proto-cat{font-size:11px;color:var(--defi-text-dim,#94a3b8);font-weight:400;display:block;margin-top:2px}
-    .defi-scanner__chain{font-size:12px;color:var(--defi-text-dim,#94a3b8)}
+    .defi-scanner__proto .defi-scanner__small{font-weight:400}
     .defi-scanner__score{font-variant-numeric:tabular-nums;font-weight:700}
-    .defi-scanner__status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;width:fit-content}
-    .defi-scanner__status--green{background:rgba(34,197,94,.12);color:#4ade80;border:1px solid rgba(34,197,94,.4)}
-    .defi-scanner__status--yellow{background:rgba(234,179,8,.12);color:#facc15;border:1px solid rgba(234,179,8,.4)}
-    .defi-scanner__status--red{background:rgba(239,68,68,.12);color:#fca5a5;border:1px solid rgba(239,68,68,.4)}
-    .defi-scanner__status--unknown{background:rgba(148,163,184,.1);color:#94a3b8;border:1px solid rgba(148,163,184,.3)}
   `;
 
   function injectStyle() {
@@ -61,22 +51,18 @@
 
   function $(id) { return document.getElementById(id); }
 
-  function setNotice(msg, isError) {
+  function setNotice(msg) {
     const el = $("defi-scanner-notice");
-    if (!el) return;
-    if (!msg) { el.hidden = true; el.textContent = ""; return; }
-    el.hidden = false;
-    el.textContent = msg;
-    el.className = "defi-scanner__notice" + (isError ? " defi-scanner__notice--err" : "");
+    el.hidden = !msg;
+    el.textContent = msg || "";
   }
 
   function setVerdict(kind, text) {
     const el = $("defi-scanner-verdict");
-    if (!el) return;
     if (!kind) { el.hidden = true; el.innerHTML = ""; return; }
     el.hidden = false;
     el.className = "defi-scanner__verdict defi-scanner__verdict--" + kind;
-    el.innerHTML = '<span class="defi-scanner__verdict-dot"></span><span>' + text + '</span>';
+    el.innerHTML = '<span>' + escapeHtml(text) + '</span>';
   }
 
   // Why a protocol has no score (#124). An unknown code gets the general line.
@@ -102,7 +88,7 @@
     const high = rows.filter((e) => e.high_risk === true).length;
     const unscored = rows.filter((e) => typeof e.score !== "number").length;
     const noScore = unscored ? " " + unscored + " of " + rows.length + " could not be scored." : "";
-    if (high) return ["warn", high + " of " + rows.length + " catalogued protocols are below the 60 risk threshold. Review the table below." + noScore + gap];
+    if (high) return ["warn", high + " of " + rows.length + " catalogued protocols score below 60. Review them first." + noScore + gap];
     if (!rows.length) {
       return ["info", "No interactions with catalogued protocols detected on " + read + "." + gap +
         " If you use protocols not in our catalog, they won't appear here yet."];
@@ -112,24 +98,32 @@
     return ["safe", rows.length === 1 ? "The one catalogued protocol we found scores 60 or above." : "All " + rows.length + " catalogued protocols we found score 60 or above."];
   }
 
+  // The chips of dashboard.css, by the band the Worker sends.
+  const BANDS = {
+    green: ["Healthy", "defi-chip--risk-low"],
+    yellow: ["Watch", "defi-chip--risk-medium"],
+    red: ["High risk", "defi-chip--risk-high"],
+    unknown: ["Not scored", "defi-chip--muted"],
+  };
+
   function renderRows(exposures) {
     const wrap = $("defi-scanner-rows");
-    if (!wrap) return;
     wrap.innerHTML = "";
     exposures.forEach((e) => {
-      const row = document.createElement("div");
+      const row = document.createElement("tr");
+      row.setAttribute("role", "row");
       // #523: band and high_risk come from /api/exposure (worker/lib/protocol-score.js
       // band() and the Worker's exposure flag); the browser types no cut-off.
-      row.className = "defi-scanner__row" + (e.high_risk === true ? " defi-scanner__row--high" : "");
-      const band = typeof e.score === "number" && e.band ? e.band : "unknown";
-      const statusLabel = band === "green" ? "Healthy" : band === "yellow" ? "Watch" : band === "red" ? "High risk" : "Not scored";
+      row.className = e.high_risk === true ? "defi-scanner__row--high" : "";
+      const band = typeof e.score === "number" && BANDS[e.band] ? e.band : "unknown";
       row.innerHTML =
-        '<div class="defi-scanner__proto">' + escapeHtml(e.name || e.slug) +
-          '<span class="defi-scanner__proto-cat">' + escapeHtml(e.category || "uncategorized") + '</span></div>' +
-        '<div class="defi-scanner__chain">' + escapeHtml(CHAIN_NAMES[e.chain_id] || ("chain " + e.chain_id)) + '</div>' +
-        '<div class="defi-scanner__score">' + (typeof e.score === "number" ? e.score : "—") + '</div>' +
-        '<div><span class="defi-scanner__status defi-scanner__status--' + band + '">' + statusLabel + '</span>' +
-          (band === "unknown" ? '<span class="defi-scanner__proto-cat">' + escapeHtml(reasonText(e)) + '</span>' : "") + '</div>';
+        '<td role="cell" data-label="Protocol" class="defi-scanner__proto">' + escapeHtml(e.name || e.slug) +
+          '<span class="defi-scanner__small">' + escapeHtml(e.category || "No category") + '</span></td>' +
+        '<td role="cell" data-label="Chain">' + escapeHtml(CHAIN_NAMES[e.chain_id] || ("Chain " + e.chain_id)) + '</td>' +
+        '<td role="cell" data-label="Safety score" class="defi-scanner__score">' + (typeof e.score === "number" ? e.score + " / 100" : "—") + '</td>' +
+        '<td role="cell" data-label="Status"><span class="defi-chip ' + BANDS[band][1] + '">' + BANDS[band][0] + '</span>' +
+          (e.high_risk === true ? '<span class="defi-scanner__small">Flagged: below 60</span>' : "") +
+          (band === "unknown" ? '<span class="defi-scanner__small">' + escapeHtml(reasonText(e)) + '</span>' : "") + '</td>';
       wrap.appendChild(row);
     });
     $("defi-scanner-results").hidden = !exposures.length;
@@ -139,70 +133,145 @@
     return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
-  async function scan(wallet) {
-    const base = (window.DEFI_RISK_WORKER_URL ?? "").replace(/\/$/, "");
-    setNotice("Scanning your wallet across Ethereum, Arbitrum, and Polygon…");
+  /* ---------- the scan ---------- */
+
+  const chains = () => list(Object.values(CHAIN_NAMES));
+  let page = { status: "checking", wallet: null, signedIn: false }; // DefiWallet.pageWallet()
+  let entered = null;   // the address from the field, while its result is shown
+  let running = null;   // the address being scanned
+  let turn = 0;         // an answer to an earlier scan is dropped
+  let last = null;      // { wallet, at } of the result on the page
+
+  const shown = () => entered || page.wallet;
+
+  function sayWhen(note) {
+    const el = $("defi-scanner-when");
+    el.hidden = !last;
+    if (!last) return;
+    const min = Math.floor((Date.now() - last.at) / 60000);
+    el.textContent = "Last scanned " + (min < 1 ? "just now" : min < 60 ? min + " min ago" : "on " + new Date(last.at).toLocaleString()) + "." + (note ? " " + note : "");
+  }
+
+  function clearResult() {
+    last = null;
     setVerdict(null);
+    sayWhen();
     $("defi-scanner-results").hidden = true;
+  }
+
+  // Why there is no result, in words. The code goes to the console.
+  function whyNot(error, status) {
+    console.warn("[scanner] scan failed:", error);
+    if (error instanceof TypeError) return "No answer from DeFi Scoring. Check your connection, then press Rescan.";
+    if (status === 429) return "Too many scans in a short time. Wait a minute, then press Rescan.";
+    return "The scan did not finish because of a problem on our side. Press Rescan in a few minutes.";
+  }
+
+  async function scan(wallet, again) {
+    const base = (window.DEFI_RISK_WORKER_URL ?? "").replace(/\/$/, "");
+    if (running === wallet) return;
+    const mine = ++turn;
+    running = wallet;
+    if (!last || last.wallet !== wallet) clearResult();
+    setNotice(null);
+    $("defi-scanner-wallet").textContent = "Scanning " + wallet + " on " + chains() + "…";
+    let status = 0;
     try {
       const res = await fetch(base + "/api/exposure", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ wallet }),
       });
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error || "scan failed");
-      setNotice(null);
-      const exposures = data.exposures || [];
+      status = res.status;
+      const data = await res.json().catch(() => ({}));
+      if (mine !== turn) return;
+      if (!data.success) throw new Error(data.error || "HTTP " + status);
       setVerdict(...verdictFor(data));
-      renderRows(exposures);
+      renderRows(data.exposures || []);
+      const at = Date.parse(data.timestamp);
+      // Nothing was read, so there is no scan to date.
+      last = data.status === "unavailable" || !at ? null : { wallet, at };
+      // The Worker answers from the last complete scan for ten minutes.
+      sayWhen(again && data.cached ? "A result is kept for 10 minutes, so a new scan can run after " +
+        new Date(at + 600000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + "." : "");
+      $("defi-scanner-wallet").textContent = "Wallet " + wallet;
     } catch (e) {
-      console.warn("[scanner] not scanned:", e);
-      setNotice("Your wallet could not be scanned just now, so we do not know what it has used. Press Rescan to try again.", true);
+      if (mine !== turn) return;
+      $("defi-scanner-wallet").textContent = "Wallet " + wallet;
+      sayWhen();
+      setNotice(whyNot(e, status) + (last ? " The result below is from the scan before." : " There is no result to show."));
+    }
+    running = null;
+  }
+
+  /* ---------- which wallet, and which buttons ---------- */
+
+  const NO_WALLET = {
+    checking: "Looking for your wallet…",
+    "signed-out": "Connect a wallet to scan it, or enter any address below.",
+    "none-linked": "No wallet is linked to your account. Link one in the bar at the top, or enter any address below.",
+    unreadable: "Your wallet could not be read. Reload the page to try again, or enter any address below.",
+  };
+
+  function update() {
+    const wallet = shown();
+    // The bar at the top has a Rescan button for the wallet of an account.
+    const inBar = page.signedIn && page.status === "wallet";
+    $("defi-scanner-connect").hidden = page.status !== "signed-out";
+    $("defi-scanner-rescan").hidden = !wallet || inBar;
+    $("defi-scanner-own").hidden = !entered || !page.wallet;
+    $("defi-scanner-disconnect").hidden = page.signedIn || !page.wallet || !!entered;
+    if (!wallet) {
+      turn++;
+      running = null;
+      clearResult();
+      setNotice(null);
+      $("defi-scanner-wallet").textContent = NO_WALLET[page.status];
     }
   }
 
-  function setConnectedUI(addr) {
-    $("defi-scanner-wallet").hidden = !addr;
-    $("defi-scanner-wallet").textContent = addr ? "Connected: " + addr : "";
-    $("defi-scanner-connect").hidden = !!addr;
-    $("defi-scanner-rescan").hidden = !addr;
-    $("defi-scanner-disconnect").hidden = !addr;
+  // The same address again keeps its result; Rescan is what replaces it.
+  function show(address) {
+    entered = address && String(address).toLowerCase() !== String(page.wallet || "").toLowerCase() ? address : null;
+    update();
+    const wallet = shown();
+    if (wallet && !(last && last.wallet === wallet)) scan(wallet);
+  }
+
+  function submitted(ev) {
+    ev.preventDefault();
+    const field = $("defi-scanner-address"), msg = $("defi-scanner-address-msg"), text = field.value.trim();
+    // The sentences of the address field on /dashboard/score/ (score-lookup.js).
+    const wrong = !text ? "Enter an address first."
+      : /^0x[0-9a-f]{40}$/i.test(text) ? ""
+      : /\.eth$/i.test(text) ? "ENS names are not supported. Paste the 0x address instead."
+      : "That is not a wallet address. An address is 0x followed by 40 characters (0–9 and a–f).";
+    msg.textContent = wrong;
+    field.setAttribute("aria-invalid", wrong ? "true" : "false");
+    if (wrong) { field.focus(); return; }
+    field.value = "";
+    show(text);
+    $("defi-scanner").focus();
   }
 
   function init() {
     if (!$("defi-scanner")) return; // widget not on this page
     injectStyle();
 
-    const tryConnect = async () => {
-      if (!window.DefiWallet) { setNotice("Wallet module not loaded.", true); return; }
-      const addr = await window.DefiWallet.connect();
-      if (!addr) return;
-      setConnectedUI(addr);
-      scan(addr);
-    };
+    const rescan = () => { if (shown()) scan(shown(), true); };
+    $("defi-scanner-connect").addEventListener("click", (ev) => window.DefiWallet.connect(ev.currentTarget));
+    $("defi-scanner-rescan").addEventListener("click", rescan);
+    $("defi-scanner-own").addEventListener("click", () => { show(null); $("defi-scanner").focus(); });
+    $("defi-scanner-disconnect").addEventListener("click", () => { window.DefiWallet.disconnect(); $("defi-scanner").focus(); });
+    $("defi-scanner-form").addEventListener("submit", submitted);
+    // The button in the bar, which is about the address on the page.
+    document.addEventListener("defi:scan", rescan);
+    setInterval(() => { if (last && !running) sayWhen(); }, 30000);
 
-    $("defi-scanner-connect").addEventListener("click", tryConnect);
-    $("defi-scanner-rescan").addEventListener("click", () => {
-      if (window.DefiWallet && window.DefiWallet.address) scan(window.DefiWallet.address);
-    });
-    $("defi-scanner-disconnect").addEventListener("click", () => {
-      if (window.DefiWallet) window.DefiWallet.disconnect();
-      setConnectedUI(null);
-      setVerdict(null);
-      setNotice(null);
-      $("defi-scanner-results").hidden = true;
-    });
-
-    // If wallet was previously connected, restore UI but don't auto-scan.
-    if (window.DefiWallet && window.DefiWallet.address) {
-      setConnectedUI(window.DefiWallet.address);
-    }
-
-    document.addEventListener("defi:wallet-changed", (e) => {
-      const addr = e.detail && e.detail.wallet;
-      setConnectedUI(addr);
-      if (addr) scan(addr);
+    window.DefiWallet.onPageWallet((now) => {
+      const other = String(now.wallet || "") !== String(page.wallet || "");
+      page = now;
+      if (other) show(null); else update();
     });
   }
 

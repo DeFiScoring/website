@@ -3,6 +3,9 @@
 // and no text runs past its right edge. The pages with the dashboard's top bar
 // are opened signed in as well, because the bar then holds more.
 //
+// The same visit reads the outline of the page as a screen reader gets it:
+// heading levels that go down by one, and the landmarks of the dashboard pages.
+//
 //   SITE_DIR=dist node test/page-width.cjs     (after npm run build)
 //
 // Emulated Chromium with /api/* stubbed. Not a run on a phone.
@@ -44,6 +47,27 @@ function pastTheEdge() {
   return { needs: Math.max(root.scrollWidth, document.body.scrollWidth), vw, cut };
 }
 
+// Headings of the page itself, under its h1: no level is left out on the way
+// down. The site footer's column titles are not part of <main>.
+function outline() {
+  const main = document.querySelector("main") || document.body, skipped = [];
+  let level = 1;
+  for (const h of main.querySelectorAll("h1, h2, h3, h4, h5, h6")) {
+    if (!h.checkVisibility() || h.closest(".df-footer")) continue;
+    const at = Number(h.tagName[1]);
+    if (at > level + 1) skipped.push(`h${level} to h${at} "${h.textContent.trim().replace(/\s+/g, " ").slice(0, 40)}"`);
+    level = at;
+  }
+  const wrong = [], footer = document.querySelector("footer.df-footer");
+  if (document.querySelector(".defi-shell")) {
+    if (!footer || footer.closest("main, article, section, nav, aside")) wrong.push("the footer is not a landmark of its own");
+    const nav = document.querySelector(".defi-sidebar__nav");
+    if (!nav || !nav.getAttribute("aria-label")) wrong.push("the menu has no name");
+    if (document.querySelectorAll("main").length !== 1) wrong.push("not one main");
+  }
+  return { skipped, wrong };
+}
+
 (async () => {
   H.requireBuilt("dashboard/alerts/index.html");
   const server = await H.serve();
@@ -81,7 +105,7 @@ function pastTheEdge() {
   const route = (f) => "/" + f.replace(/(^|\/)index\.html$/, "$1");
   const withBar = files.filter((f) => fs.readFileSync(path.join(H.SITE, f), "utf8").includes('class="defi-topbar"'));
   const jobs = [...files.map((f) => [route(f), null]), ...withBar.map((f) => [route(f), ME])];
-  const all = jobs.length, bad = { 390: {}, 320: {} }, seen = { 390: 0, 320: 0 };
+  const all = jobs.length, bad = { 390: {}, 320: {} }, seen = { 390: 0, 320: 0 }, outlines = [];
 
   await Promise.all([0, 1].map(async () => {
     const tabs = new Map();
@@ -92,6 +116,10 @@ function pastTheEdge() {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(base + where);
       await page.waitForTimeout(where.startsWith("/prototype/") ? 50 : 250);
+      if (!where.startsWith("/prototype/")) {
+        const o = await page.evaluate(outline);
+        if (o.skipped.length || o.wrong.length) outlines.push([where + (me ? " signed in" : ""), ...o.wrong, ...o.skipped.slice(0, 2)].join(": "));
+      }
       for (const width of [390, 320]) {
         if (width === 320) { await page.setViewportSize({ width, height: 640 }); await page.waitForTimeout(50); }
         const m = await page.evaluate(pastTheEdge);
@@ -107,6 +135,8 @@ function pastTheEdge() {
     ok(`${all} loads of ${files.length} pages fit a ${width}px screen and cut no text${listed.length ? `, except the ${listed.length} listed boards` : ""}`,
       withBar.length > 0 && seen[width] === all && more.length === 0 && gone.length === 0, { loads: seen[width], more: more.slice(0, 8), gone });
   }
+
+  ok("no page leaves out a heading level, and on the dashboard the footer and the menu are landmarks of their own", outlines.length === 0, outlines);
 
   // Places that have been too narrow for their text, and a link that has to look like one.
   {

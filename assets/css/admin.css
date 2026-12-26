@@ -14,6 +14,8 @@
   --ds-red:       #ef4444;
   --ds-green:     #22c55e;
 }
+/* The browser draws its own controls dark too. On screen only: print is light. */
+@media screen { :root { color-scheme: dark; accent-color: var(--ds-cyan); } }
 
 * { box-sizing: border-box; }
 /* Clears the sticky top bar (58 to 69px) for a control reached with the keyboard. */

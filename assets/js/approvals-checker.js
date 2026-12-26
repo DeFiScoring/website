@@ -482,6 +482,8 @@
 
     const btn = document.getElementById("approvals-scan-btn");
     if (btn) btn.addEventListener("click", connectAndScan);
+    // The Scan button in the bar at the top.
+    document.addEventListener("defi:scan", connectAndScan);
   }
 
   if (document.readyState === "loading") {

@@ -29,7 +29,8 @@ const ME = {
 const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 // WCAG relative-luminance contrast of an element's text on its own solid
-// background, or on the nearest ancestor with one.
+// background, or on the nearest ancestor with one. On a gradient of solid
+// colours: the lowest contrast on any of them.
 function contrastOf(sel) {
   const el = document.querySelector(sel);
   if (!el) return null;
@@ -41,9 +42,9 @@ function contrastOf(sel) {
     const c = rgb(getComputedStyle(p).backgroundColor);
     if (c.length >= 3 && (c.length < 4 || c[3] > 0.95)) bg = c;
   }
-  bg = bg || [255, 255, 255];
-  const a = lum(rgb(getComputedStyle(el).color)), b = lum(bg);
-  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const stops = (getComputedStyle(el).backgroundImage.match(/rgb\([^)]*\)/g) || []).map(rgb);
+  const a = lum(rgb(getComputedStyle(el).color));
+  return Math.min(...(stops.length ? stops : [bg || [255, 255, 255]]).map(lum).map((b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)));
 }
 
 (async () => {
@@ -121,6 +122,72 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // The scanner: which wallet it reads and when, one Rescan button at a time,
+  // and a failure that is not taken for an empty wallet.
+  {
+    const TYPED = "0x" + "1".repeat(40);
+    let reply, asked = [];
+    const result = (more) => [200, { success: true, status: "observed", cached: true, timestamp: new Date(Date.now() - 190000).toISOString(), summary: { chain_errors: null }, exposures: [
+      { slug: "a", name: "First <b>protocol</b>", category: "lending", chain_id: 1, score: 55, band: "yellow", high_risk: true, status: "observed" },
+      { slug: "b", name: "Second", category: "dex", chain_id: 137, score: 90, band: "green", high_risk: false, status: "observed" }], ...more }];
+    const api = (u, r) => {
+      if (u.pathname !== "/api/exposure") return json(r, 404, { success: false, error: "stubbed" });
+      asked.push(JSON.parse(r.request().postData()).wallet);
+      return reply ? json(r, ...reply) : r.abort();
+    };
+    const look = (page) => page.evaluate(() => {
+      const seen = (e) => e && e.checkVisibility(), say = (id) => { const e = document.getElementById(id); return seen(e) ? e.innerText.replace(/\s+/g, " ").trim() : ""; };
+      return { wallet: say("defi-scanner-wallet"), verdict: say("defi-scanner-verdict"), notice: say("defi-scanner-notice"), when: say("defi-scanner-when"), rows: [...document.querySelectorAll("#defi-scanner-rows tr")].filter(seen).map((e) => e.innerText.replace(/\s+/g, " ").trim()),
+        rescans: [...document.querySelectorAll("button")].filter((e) => seen(e) && e.textContent.trim() === "Rescan").map((e) => e.id).join(), connect: say("defi-scanner-connect"), disconnect: say("defi-scanner-disconnect"), own: say("defi-scanner-own"), field: document.getElementById("defi-scanner-address-msg").textContent, focus: document.activeElement.id };
+    });
+    const until = async (page, right) => { let v; for (let i = 0; i < 40; i++) { v = await look(page); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
+
+    reply = result();
+    let { ctx, page, errors } = await open("/dashboard/scanner/", { me: ME.member, wallets: [{ wallet_address: WALLET, is_primary: 1 }], api });
+    let v = await until(page, (x) => x.when);
+    ok("scanner, signed in: the account's wallet is scanned on load, once", asked.join() === WALLET && v.wallet === "Wallet " + WALLET && v.when === "Last scanned 3 min ago." && v.verdict.startsWith("1 of 2 "), [asked, v]);
+    ok("scanner, signed in: one Rescan, in the bar, and nothing about connecting", v.rescans === "defi-scan-btn" && !v.connect && !v.disconnect, v);
+    ok("scanner: a flagged row says so in words, and a name is text", /^First <b>protocol<\/b> lending Ethereum 55 \/ 100 Watch Flagged: below 60$/.test(v.rows[0]) && !/Flagged/.test(v.rows[1]), v.rows);
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => /kept/.test(x.when));
+    ok("scanner: Rescan asks again, and says why the time did not change", asked.length === 2 && /^Last scanned 3 min ago\. A result is kept for 10 minutes, so a new scan can run after \d/.test(v.when), v.when);
+    reply = [502, { success: false, error: "Catalog unavailable" }];
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => x.notice);
+    ok("scanner: a scan that failed keeps the last result and says it is the last one", v.notice === "The scan did not finish because of a problem on our side. Press Rescan in a few minutes. The result below is from the scan before." && v.rows.length === 2 && v.when === "Last scanned 3 min ago.", v);
+    await page.fill("#defi-scanner-address", "0x12");
+    await page.keyboard.press("Enter");
+    v = await look(page);
+    ok("scanner: what is not an address is refused beside the field, and nothing is asked", /^That is not a wallet address\./.test(v.field) && v.focus === "defi-scanner-address" && asked.length === 3, v);
+    reply = null;
+    await page.fill("#defi-scanner-address", TYPED);
+    await page.keyboard.press("Enter");
+    v = await until(page, (x) => x.notice);
+    ok("scanner: no answer for another address: said in words, with nothing of the first wallet left", asked[3] === TYPED && v.wallet === "Wallet " + TYPED && v.notice === "No answer from DeFi Scoring. Check your connection, then press Rescan. There is no result to show." && !v.verdict && !v.when && !v.rows.length && v.focus === "defi-scanner", v);
+    reply = result();
+    await page.click("#defi-scan-btn");
+    v = await until(page, (x) => x.when);
+    ok("scanner: the bar's Rescan reads the address on the page", asked[4] === TYPED && v.rows.length === 2 && v.rescans === "defi-scan-btn" && v.own === "Show my wallet", [asked, v]);
+    await page.click("#defi-scanner-own");
+    v = await until(page, (x) => x.wallet === "Wallet " + WALLET);
+    ok("scanner: back to the account's own wallet", asked[5] === WALLET && !v.own && v.focus === "defi-scanner", v);
+    ok("scanner, signed in: no page errors", errors.length === 0, errors);
+    await ctx.close();
+
+    asked = [];
+    ({ ctx, page, errors } = await open("/dashboard/scanner/", { api }));
+    v = await until(page, (x) => x.connect);
+    ok("scanner, signed out: connect or enter an address, and no empty box", v.connect === "Connect wallet" && /enter any address below/.test(v.wallet) && !v.verdict && !v.notice && !v.rescans && asked.length === 0 &&
+      await page.evaluate(() => ["defi-scanner-verdict", "defi-scanner-notice"].every((id) => getComputedStyle(document.getElementById(id)).display === "none")), v);
+    ok("scanner: its main button is the standard one", await page.evaluate(() => { const other = document.getElementById("defi-connect-btn"), mine = document.getElementById("defi-scanner-connect"); return ["backgroundImage", "borderTopLeftRadius", "color", "fontSize"].every((p) => getComputedStyle(other)[p] === getComputedStyle(mine)[p]) && mine.offsetHeight >= 44; }));
+    await page.fill("#defi-scanner-address", TYPED);
+    await page.click("#defi-scanner-form button");
+    v = await until(page, (x) => x.when);
+    ok("scanner, signed out: any address, with its own Rescan", asked.join() === TYPED && v.rescans === "defi-scanner-rescan", v);
+    ok("scanner, signed out: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+
   // #1032 admin console
   for (const width of [390, 1440]) {
     let { ctx, page } = await open("/admin/", { me: ME.admin, width });
@@ -156,6 +223,17 @@ function contrastOf(sel) {
     // Enter on anything else (the brand link on main) would navigate away.
     if (isSkip) { await page.keyboard.press("Enter"); await page.keyboard.press("Tab"); }
     ok(`#1034 ${route}: after the skip link, focus is inside <main>`, isSkip && await page.evaluate(() => !!document.activeElement.closest("main")));
+    await ctx.close();
+  }
+
+  // The browser's own controls are dark like the pages, except in print.
+  for (const route of ["/dashboard/alerts/", "/audits/", "/admin/"]) {
+    const { ctx, page } = await open(route, {});
+    const scheme = () => page.evaluate(() => { const s = getComputedStyle(document.documentElement); return [s.colorScheme, s.accentColor, getComputedStyle(document.body).backgroundColor]; });
+    const screen = await scheme();
+    await page.emulateMedia({ media: "print" });
+    const print = await scheme();
+    ok(`${route}: the browser draws its own controls dark on a screen and light in print`, screen[0] === "dark" && screen[1] === "rgb(0, 245, 255)" && screen[2] === "rgb(10, 10, 10)" && print[0] !== "dark", { screen, print });
     await ctx.close();
   }
 
@@ -673,9 +751,13 @@ function contrastOf(sel) {
       return answer ? json(r, ...answer) : r.abort();
     } });
     const asked = [];
-    page.on("dialog", (d) => { asked.push(d.message()); d.accept(d.type() === "prompt" ? "Cold storage" : undefined); });
+    page.on("dialog", (d) => { asked.push(d.message()); d.accept(); });
     await page.clock.install();
     const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+    const rename = async () => {
+      await page.evaluate(() => { const c = document.querySelector("[data-edit-cancel]"); if (c) c.click(); document.querySelector("[data-rename]").click(); });
+      await page.evaluate(() => { document.querySelector("#defi-wallet-edit-label").value = "Cold storage"; document.querySelector("[data-edit] [type=submit]").click(); });
+    };
     const link = async (signs) => {
       await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
       await press("#defi-wallet-picker-add");
@@ -689,8 +771,8 @@ function contrastOf(sel) {
       ["unlink, no answer", () => press("[data-unlink]"), null, "No answer from DeFi Scoring, so we can't tell whether the wallet was unlinked. Check your connection and try again."],
       ["unlink", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 0 }], "Unlinked 0x2222\u20262222."],
       ["unlink, a wallet with alert rules", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 2 }], "Unlinked 0x2222\u20262222. 2 alert rules for it turned off."],
-      ["rename, a server error", () => press("[data-rename]"), no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
-      ["rename, unlinked in another tab", () => press("[data-rename]"), no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
+      ["rename, a server error", rename, no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
+      ["rename, unlinked in another tab", rename, no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
       ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
       ["sign out, no answer", () => press("#defi-wallet-picker-signout"), null, "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."],
       ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
@@ -703,6 +785,8 @@ function contrastOf(sel) {
       const got = await until(box, (v) => v === want);
       ok(`wallet menu: ${what}: says so in words`, got === want, got);
     }
+    ok("wallet menu: a label that was not saved stays in its field", await page.inputValue("#defi-wallet-edit-label") === "Cold storage");
+    ok("wallet menu: only unlinking asks in a dialog of the browser", asked.length === 6 && asked.every((q) => q.startsWith("Unlink ")), asked);
     ok("wallet menu: unlinking says first what happens to the alert rules", asked[0] === "Unlink 0x2222\u20262222? Alert rules for it are turned off. You can link it again later, but its rules stay off until you turn them on.", asked[0]);
     // How the buttons wrap depends on the width, and the menu hangs from one of them.
     if (!(await page.isVisible("#defi-wallet-picker-menu"))) await press("#defi-wallet-picker-toggle");
@@ -725,6 +809,102 @@ function contrastOf(sel) {
     }
     ok("wallet menu: no page errors", errors.length === 0, errors);
     await ctx.close();
+  }
+
+  // The bar and its menu, by keyboard: where the focus goes, and that a label is
+  // written in the menu itself.
+  {
+    const wallets = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: i ? null : "Main", tags: i ? ["ledger"] : [], is_primary: i === 0 }));
+    const sent = [];
+    const { ctx, page, errors } = await open("/dashboard/portfolio/", { me: { ...ME.member, user: { ...ME.member.user, primary_wallet: W1 } }, wallets, api: (u, r) => {
+      if (r.request().method() !== "PATCH") return json(r, 404, { success: false, error: "stubbed" });
+      sent.push([u.pathname, JSON.parse(r.request().postData())]);
+      Object.assign(wallets.find((w) => u.pathname.endsWith(w.wallet_address)), sent[sent.length - 1][1]);
+      return json(r, 200, { success: true });
+    } });
+    const at = () => page.evaluate(() => { const e = document.activeElement; return { on: e.id || e.getAttribute("aria-label") || e.dataset.pick || e.tagName, open: document.querySelector("#defi-wallet-picker-menu").checkVisibility(), expanded: document.querySelector("#defi-wallet-picker-toggle").getAttribute("aria-expanded") }; });
+    const button = "defi-wallet-picker-toggle", closed = (v) => v.on === button && !v.open && v.expanded === "false";
+    const said = await page.evaluate(() => { const t = document.querySelector("#defi-wallet-picker-toggle"); return t.textContent + "|" + t.getAttribute("aria-label") + "|" + [...document.querySelectorAll(".defi-topbar__buttons button")].filter((e) => e.checkVisibility()).map((e) => e.textContent.trim()); });
+    ok("bar: the wallet in use is the button of the menu, and there is no other wallet button", said === "0x1111\u20261111|0x1111\u20261111, wallet menu|Refresh", said);
+    await page.focus("#" + button);
+    await page.keyboard.press("Enter");
+    let v = await at();
+    ok("wallet menu, by keyboard: opening it moves the focus to the wallet in use", v.on === W1 && v.open && v.expanded === "true", v);
+    await page.keyboard.press("Escape");
+    ok("wallet menu, by keyboard: Escape closes it and gives the focus back", closed(await at()), await at());
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    v = await at();
+    ok("wallet menu, by keyboard: the buttons of a wallet name the wallet", v.on === "Edit label of 0x2222\u20262222", v);
+    await page.keyboard.press("Enter");
+    v = await at();
+    ok("wallet menu, by keyboard: editing starts in the label field", v.on === "defi-wallet-edit-label" && v.open, v);
+    await page.keyboard.type("Vault");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("End");
+    await page.keyboard.type(", 2, 3, 4, 5, 6, 7, 8, 9");
+    await page.keyboard.press("Enter");
+    v = await at();
+    ok("wallet menu: a ninth tag, which would be dropped, is refused beside the field", v.on === "defi-wallet-edit-tags" && sent.length === 0 && await page.textContent("#defi-wallet-edit-error") === "Up to 8 tags are kept, and there are 9 here. Remove 1.", v);
+    await page.fill("#defi-wallet-edit-tags", "ledger, cold ");
+    await page.keyboard.press("Enter");
+    v = await until(at, (x) => /^Edit/.test(x.on));
+    ok("wallet menu: the label and tags are saved, shown, and the focus is back on their button", JSON.stringify(sent) === JSON.stringify([["/api/wallets/" + W2, { label: "Vault", tags: ["ledger", "cold"] }]]) &&
+      v.on === "Edit label of 0x2222\u20262222" && v.open && /Vault\s*Tags: ledger, cold/.test(await page.innerText("#defi-wallet-picker-list")), [sent, v]);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    v = await at();
+    ok("wallet menu, by keyboard: Escape leaves the form first", v.on === "Edit label of 0x2222\u20262222" && v.open, v);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    ok("wallet menu, by keyboard: choosing a wallet closes it and gives the focus back", closed(await at()) && await page.textContent("#" + button) === "0x2222\u20262222", await at());
+    await page.keyboard.press("Enter");
+    await page.focus("#defi-scan-btn");
+    v = await at();
+    ok("wallet menu: going to another control closes it and leaves the focus there", v.on === "defi-scan-btn" && !v.open, v);
+    await page.click("#" + button);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent("defi:session-expired")));
+    v = await at();
+    ok("wallet menu: when the session ends it closes, and the focus is on Sign in again", v.on === "defi-connect-btn" && !v.open, v);
+    ok("wallet menu, by keyboard: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+  // The sidebar: the gas prices stay inside their pill, the open page is marked.
+  for (const [route, mark, label] of [["/dashboard/scanner/", "page", "Wallet Scanner"], ["/audits/", "true", "Audit Directory"]]) {
+    const { ctx, page } = await open(route, { api: (u, r) => u.pathname === "/api/gas"
+      ? json(r, 200, { success: true, timestamp: "2026-01-02T03:04:05.000Z", chains: [["ethereum", 123.4], ["arbitrum", 0.12], ["polygon", 1234.5]].map(([chain, gwei]) => ({ chain, gwei, real: true })) }) : json(r, 404, { success: false }) });
+    const v = await page.evaluate(() => { const pill = document.querySelector(".defi-sidebar__gas"), box = pill.getBoundingClientRect(), side = document.querySelector(".defi-sidebar").getBoundingClientRect();
+      return { text: pill.textContent, past: [...pill.children].map((e) => e.getBoundingClientRect()).filter((r) => r.right > box.right || r.left < box.left || r.bottom > box.bottom).length, inside: box.right <= side.right, current: [...document.querySelectorAll(".defi-sidebar [aria-current]")].map((e) => e.getAttribute("aria-current") + " " + e.textContent.trim()) }; });
+    ok(`sidebar on ${route}: the gas prices and their unit are inside the pill`, /ETH123.*POL1235.*gwei/.test(v.text) && v.past === 0 && v.inside, v);
+    ok(`sidebar on ${route}: one item is marked as the open ${mark === "page" ? "page" : "section"}`, v.current.join() === mark + " " + label, v.current);
+    await ctx.close();
+  }
+  {
+    // Which pages have a Refresh and the currency, and the size of the controls.
+    const { ctx, page } = await open("/dashboard/", { me: ME.member, width: 390, height: 844, wallets: [{ wallet_address: W1, is_primary: 1 }] });
+    const got = {}, small = [];
+    for (const route of ["", "score/", "portfolio/", "risk-profiler/", "scanner/", "approvals/", "alerts/", "watchlist/", "settings/", "rwa-asset-score/"]) {
+      await page.goto(base + "/dashboard/" + route);
+      await page.waitForFunction(() => document.querySelector("#defi-wallet-picker").checkVisibility());
+      const v = await page.evaluate(() => { const seen = (e) => !!e && e.checkVisibility(), scan = document.querySelector("#defi-scan-btn");
+        return { has: (seen(scan) ? scan.textContent.trim() : "-") + (seen(document.querySelector("#defi-fiat-pref-select")) ? " +currency" : ""),
+          small: [...document.querySelectorAll(".defi-topbar :is(button, a, select)")].filter(seen).filter((e) => e.offsetHeight < 44 || e.offsetWidth < 44).map((e) => e.id || e.textContent) }; });
+      got[route] = v.has; small.push(...v.small);
+    }
+    const want = { "": "Refresh +currency", "score/": "Refresh", "portfolio/": "Refresh +currency", "risk-profiler/": "Refresh", "scanner/": "Rescan", "approvals/": "Scan", "alerts/": "-", "watchlist/": "-", "settings/": "-", "rwa-asset-score/": "-" };
+    ok("bar: Refresh and the currency are only on the pages that follow them", JSON.stringify(got) === JSON.stringify(want), got);
+    ok("bar on a phone: every control is at least 44px", small.length === 0, small);
+    await ctx.close();
+    const failed = await open("/dashboard/alerts/", { me: ME.member, api: (u, r) => json(r, 404, { success: false }) });
+    await failed.page.unroute("**/*").catch(() => {});
+    await failed.ctx.route("**/api/wallets", (r) => json(r, 500, { success: false }));
+    const nobody = { ...ME.member, user: { ...ME.member.user, primary_wallet: null } };
+    await failed.ctx.route("**/api/auth/me", (r) => json(r, 200, nobody));
+    await failed.page.goto(base + "/dashboard/alerts/");
+    await failed.page.waitForFunction(() => document.querySelector("#defi-wallet-picker").checkVisibility());
+    const said = await failed.page.evaluate(() => { document.querySelector("#defi-wallet-picker-toggle").click(); return [document.querySelector("#defi-wallet-picker-toggle").textContent, document.querySelector("#defi-wallet-picker-list").innerText, document.querySelector("#defi-connect-btn").checkVisibility()]; });
+    ok("bar: linked wallets that could not be read are not called missing", said[0] === "Wallets not read" && /could not be read/.test(said[1]) && said[2] === false, said);
+    await failed.ctx.close();
   }
 
   // #1043 wallet bar: once a data call answers 401 while /api/auth/me still

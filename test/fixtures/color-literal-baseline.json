@@ -11,7 +11,7 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 105,
+    "colour": 102,
     "font": 4,
     "numeric": 6
   },
@@ -86,9 +86,6 @@
     "font": 2,
     "numeric": 1
   },
-  "assets/js/fiat-pref.js": {
-    "colour": 3
-  },
   "assets/js/gas-tracker.js": {
     "colour": 10,
     "numeric": 1
@@ -127,8 +124,6 @@
     "numeric": 1
   },
   "assets/js/risk-scanner.js": {
-    "colour": 46,
-    "font": 1,
     "numeric": 1
   },
   "assets/js/rwa-asset-score.js": {

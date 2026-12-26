@@ -541,22 +541,6 @@
       "review_by": "2027-03-31"
     },
     {
-      "id": "CR-035",
-      "class": "coverage",
-      "file": "dashboard/scanner.html",
-      "match": "every protocol",
-      "count": 1,
-      "lines_at_registration": [
-        11
-      ],
-      "disposition": "reword_proposed",
-      "decision": "#540",
-      "reason": "'Detect every protocol you've interacted with' claims full coverage; the scanner reads a fixed adapter list.",
-      "proposed": "Connect a wallet to find positions in the protocols we read on Ethereum, …",
-      "added": "2026-12-15",
-      "review_by": "2027-03-31"
-    },
-    {
       "id": "CR-036",
       "class": "credit_rating",
       "file": "dashboard/score.html",

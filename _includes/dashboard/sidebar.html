@@ -3,7 +3,7 @@
 <aside class="defi-sidebar" id="defi-sidebar" aria-label="Dashboard navigation">
   <div class="defi-sidebar__brand">
     <a href="/" class="defi-sidebar__logo">
-      <img src="{{ '/assets/defiscoring-logo-white-100x100.png' | relative_url }}" alt="DeFi Scoring" class="defi-logo-image defi-logo-image--white" width="32" height="32">
+      <img src="{{ '/assets/defiscoring-logo-white-100x100.png' | relative_url }}" alt="" class="defi-logo-image defi-logo-image--white" width="32" height="32">
       <span class="defi-logo-text">DeFi Scoring</span>
     </a>
     <button type="button" class="defi-sidebar__close" data-defi-sidebar-close aria-label="Close menu">
@@ -11,7 +11,7 @@
     </button>
   </div>
 
-  <nav class="defi-sidebar__nav">
+  <nav class="defi-sidebar__nav" aria-label="Dashboard">
     {%- for group in site.data.nav.groups -%}
       {%- comment -%}
         Auto-open group if any item matches the current section. An item with
@@ -48,7 +48,7 @@
           {%- endif -%}
           {%- for item in group.items -%}
           {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
-          <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}">
+          <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}"{% if item.path == page.url %} aria-current="page"{% elsif item.match == sec %} aria-current="true"{% endif %}>
             <i class="defi-icon-svg" data-lucide="{{ item.icon }}" aria-hidden="true"></i>
             <span>{{ item.label }}</span>
           </a>
@@ -59,7 +59,7 @@
         {%- if group.id == 'footer' -%}<div class="defi-sidebar__divider"></div>{%- endif -%}
         {%- for item in group.items -%}
         {%- if item.flag and site[item.flag] != true -%}{%- continue -%}{%- endif -%}
-        <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}">
+        <a href="{{ item.path }}" class="defi-sidebar__link {% if item.match == sec %}is-active{% endif %}"{% if item.path == page.url %} aria-current="page"{% elsif item.match == sec %} aria-current="true"{% endif %}>
           <i class="defi-icon-svg" data-lucide="{{ item.icon }}" aria-hidden="true"></i>
           <span>{{ item.label }}</span>
         </a>
@@ -69,22 +69,12 @@
   </nav>
 
   <div class="defi-sidebar__footer">
-    <div class="defi-chain-selector" role="group" aria-label="Active chain">
-      <button type="button" class="defi-chain-btn is-active" data-defi-chain="ethereum">ETH</button>
-      <button type="button" class="defi-chain-btn" data-defi-chain="arbitrum">ARB</button>
-      <button type="button" class="defi-chain-btn" data-defi-chain="polygon">POL</button>
-    </div>
     <div class="defi-sidebar__gas" data-defi-gas></div>
     {%- comment -%}
-      The chain buttons above switch which chain the *page* is looking at; the
-      score reads every Tier-1 chain regardless. Without this line the three
-      buttons read as the whole coverage claim. Count and tooltip both come from
-      _config.yml → defi.scored_chains, pinned to worker/lib/chains.js by
-      test/facts.mjs.
+      The chains a score reads. The names come from _config.yml →
+      defi.scored_chains, pinned to worker/lib/chains.js by test/facts.mjs.
     {%- endcomment -%}
-    {%- assign scored_count = site.defi.scored_chains | size -%}
-    <p class="defi-sidebar__scope" title="{{ site.defi.scored_chains | join: ', ' }}">
-      Scores read {{ scored_count }} chain{% if scored_count != 1 %}s{% endif %}
-    </p>
+    {%- assign scored_last = site.defi.scored_chains | last -%}
+    <p class="defi-sidebar__scope">Scores read {% for chain in site.defi.scored_chains %}{% if forloop.first %}{% elsif chain == scored_last %} and {% else %}, {% endif %}{{ chain }}{% endfor %}.</p>
   </div>
 </aside>

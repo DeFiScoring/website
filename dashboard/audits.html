@@ -140,7 +140,8 @@ description: Browse the leading smart contract audit firms and their published r
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 14px;
   }
-  .audit-help__item h4 {
+  h2.defi-card__title { margin-top: 0; font-weight: inherit; }
+  .audit-help__item h3 {
     margin: 0 0 6px;
     font-size: 13px;
     color: var(--defi-text);
@@ -156,7 +157,7 @@ description: Browse the leading smart contract audit firms and their published r
 
 <section class="defi-section" style="margin-bottom:18px">
   <div class="defi-card">
-    <div class="defi-card__title">About this directory</div>
+    <h2 class="defi-card__title">About this directory</h2>
     <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:14px;line-height:1.6">
       Audit reports are one of the strongest off-chain signals we use when scoring a protocol's
       <strong>Security</strong> factor. This page lists the firms whose reports we ingest, their
@@ -169,7 +170,7 @@ description: Browse the leading smart contract audit firms and their published r
 </section>
 
 <section class="defi-section" style="margin-bottom:18px">
-  <div class="defi-card__title" style="margin-bottom:12px">Audit firms</div>
+  <h2 class="defi-card__title" style="margin-bottom:12px">Audit firms</h2>
   <div class="audit-filter" role="group" aria-label="Filter audit firms by specialty" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px">
     <button type="button" class="audit-filter__btn is-active" data-chip-filter="">All</button>
     <button type="button" class="audit-filter__btn" data-chip-filter="evm">EVM</button>
@@ -575,7 +576,7 @@ description: Browse the leading smart contract audit firms and their published r
 
 <section class="defi-section" style="margin-bottom:18px">
   <div class="defi-card">
-    <div class="defi-card__title">Audits for tracked protocols</div>
+    <h2 class="defi-card__title">Audits for tracked protocols</h2>
     <p style="margin:8px 0 16px;color:var(--defi-text-dim);font-size:13px">
       A non-exhaustive sample. Where we link the specific report, the rating is the highest severity level in our recorded tally of that report's findings at the time of publication; subsequent fixes may have addressed it.
       Rows marked <em>Not verified</em> link only to a protocol's or firm's audit archive, so we cannot tie a rating to a single report and do not publish one.
@@ -729,22 +730,22 @@ description: Browse the leading smart contract audit firms and their published r
 
 <section class="defi-section">
   <div class="defi-card">
-    <div class="defi-card__title">How DeFi Scoring uses audits</div>
+    <h2 class="defi-card__title">How DeFi Scoring uses audits</h2>
     <div class="audit-help" style="margin-top:12px">
       <div class="audit-help__item">
-        <h4>Tier weighting</h4>
+        <h3>Tier weighting</h3>
         <p>A Tier-1 firm audit contributes more to the Security score than an unverified or single-engineer review.</p>
       </div>
       <div class="audit-help__item">
-        <h4>Recency decay</h4>
+        <h3>Recency decay</h3>
         <p>Reports older than 18 months are discounted; protocol surface area changes faster than that.</p>
       </div>
       <div class="audit-help__item">
-        <h4>Findings status</h4>
+        <h3>Findings status</h3>
         <p>Open critical or high findings cap the Security factor regardless of how many other audits exist.</p>
       </div>
       <div class="audit-help__item">
-        <h4>Diversity bonus</h4>
+        <h3>Diversity bonus</h3>
         <p>Independent audits from two or more firms raise confidence and the floor of the Security factor.</p>
       </div>
     </div>

@@ -95,7 +95,7 @@
     if (!data) {
       const loading = !!(status && status.loading);
       el.innerHTML = '<div class="defi-votes__head"><div class="defi-votes__heading">' +
-        '<h4 class="defi-votes__name">' + escapeHtml(el.dataset.defiVotesLabel || slug) + '</h4>' +
+        '<h3 class="defi-votes__name">' + escapeHtml(el.dataset.defiVotesLabel || slug) + '</h3>' +
         (el.dataset.defiVotesCat ? '<div class="defi-votes__cat">' + escapeHtml(el.dataset.defiVotesCat) + '</div>' : '') +
         '</div><span class="defi-votes__badge defi-votes__badge--unverified">' + (loading ? "Loading votes…" : "Votes unavailable") + '</span></div>' +
         (loading ? "" : '<div class="defi-votes__notice defi-votes__notice--err" role="status">' + escapeHtml(status ? status.text : "Community votes could not be loaded.") + '</div>');
@@ -123,7 +123,7 @@
     el.innerHTML =
       '<div class="defi-votes__head">' +
         '<div class="defi-votes__heading">' +
-          '<h4 class="defi-votes__name">' + escapeHtml(label) + '</h4>' +
+          '<h3 class="defi-votes__name">' + escapeHtml(label) + '</h3>' +
           (cat ? '<div class="defi-votes__cat">' + escapeHtml(cat) + '</div>' : '') +
         '</div>' +
         badgeHtml +

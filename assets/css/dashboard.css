@@ -7,6 +7,11 @@
 --------------------------------------------------------------------------- */
 @import url("tokens.css");
 
+/* The browser draws its own controls (checkboxes, date pickers, scroll bars) dark
+   too. On screen only: the print layout is light. After the @import, which a
+   browser ignores behind any other rule. */
+@media screen { :root { color-scheme: dark; accent-color: var(--defi-accent); } }
+
 /* Colour, font-family and numeric tokens come from tokens.css (generated from
    docs/design/tokens.json, #533). The --ds-* and --defi-* colour and font names
    are aliases declared there; only layout values remain here. */
@@ -159,17 +164,19 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-card--stat .defi-card__label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--defi-text-dim); font-weight: 600; }
 .defi-card--stat .defi-card__big   { font-size: 32px; font-weight: 700; margin-top: 6px; color: var(--defi-text); }
 
-.defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
+/* The page and the site footer under it, beside the sidebar. */
+.defi-column { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
+.defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .defi-topbar {
   display: flex; align-items: center; justify-content: space-between;
   flex-wrap: wrap; gap: 12px;
-  padding: 22px 32px; border-bottom: 1px solid var(--defi-border);
+  padding: 16px 32px; border-bottom: 1px solid var(--defi-border);
   background: rgba(10, 10, 10, 0.6); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   position: sticky; top: 0; z-index: 10;
 }
 .defi-topbar__title h1 { margin: 0; font-size: 20px; font-weight: 600; }
-.defi-topbar__title p { margin: 4px 0 0; color: var(--defi-text-dim); font-size: 13px; }
+.defi-subtitle { margin: 0 0 20px; max-width: 80ch; color: var(--defi-text-dim); font-size: 14px; line-height: 1.5; }
 /* With less room than this for the title, the account controls move under it.
    Squeezed beside them it became a column of words and the sticky bar covered
    most of a small laptop screen. */
@@ -184,6 +191,9 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 /* Until the session is known these keep their room and are not offered. */
 [data-session-unknown] { visibility: hidden; }
 .defi-topbar__buttons [hidden] { display: none; }
+.defi-topbar__buttons:not(:has(> :not([hidden]))) { display: none; } /* an empty row on a phone */
+.defi-topbar__buttons .defi-btn { min-height: 44px; }
+.defi-topbar__actions .defi-fiat-pref__select { width: auto; min-height: 44px; }
 .defi-wallet-status {
   font-size: 12px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--defi-border); background: var(--defi-card);
@@ -716,13 +726,12 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   }
   .defi-topbar__title { flex: 0 0 auto; }
   .defi-topbar__title h1 { font-size: 18px; }
-  .defi-topbar__title p  { font-size: 12px; }
-  .defi-topbar__actions { width: 100%; gap: 8px; }
+  .defi-subtitle { margin-bottom: 16px; font-size: 13px; }
+  .defi-topbar__actions { position: relative; width: 100%; gap: 8px; }
   .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
-  .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
-  /* Takes the rest of its row, so that its menu, which hangs from the right
-     edge, stays on the screen. */
-  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
+  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; position: static; }
+  /* As wide as the bar and under all of it: the button can be anywhere in the row. */
+  .defi-topbar__actions .defi-wallet-picker__menu { left: 0; width: auto; max-width: none; max-height: none; }
   .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__gas {
     width: 100%;
@@ -734,7 +743,7 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
-    width: 100%;
+    flex: 1 1 auto;
   }
   .defi-topbar__buttons .defi-btn {
     flex: 1 1 0;
@@ -851,32 +860,12 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-sidebar__chevron svg { width: 14px; height: 14px; }
 .defi-sidebar__group[open] > summary > .defi-sidebar__chevron { transform: rotate(180deg); }
 
-/* ---------- Sidebar footer: chain selector + gas pill ---------- */
+/* ---------- Sidebar footer: gas pill and what the scores read ---------- */
 .defi-sidebar__footer { display: flex; flex-direction: column; gap: 10px; }
-.defi-chain-selector {
-  display: flex; gap: 6px; padding: 4px;
-  background: rgba(15,23,42,.5); border: 1px solid var(--defi-border);
-  border-radius: 10px;
-}
-.defi-chain-btn {
-  flex: 1;
-  padding: 6px 8px; font-size: 11px; font-weight: 700; letter-spacing: .04em;
-  background: transparent; color: var(--defi-text-dim);
-  border: 0; border-radius: 6px; cursor: pointer;
-  transition: background .15s ease, color .15s ease;
-}
-.defi-chain-btn:hover { color: var(--defi-text); background: rgba(255,255,255,.04); }
-.defi-chain-btn.is-active { background: linear-gradient(135deg, var(--defi-accent), var(--defi-accent-2)); color: #05060a; font-weight: 700; }
-.defi-sidebar__gas { width: 100%; }
-.defi-sidebar__gas .defi-gas { width: 100%; justify-content: center; }
-/* Coverage line under the chain selector: the selector picks a view, this
-   states what the score actually reads. */
-.defi-sidebar__scope {
-  margin: 0; display: block; text-align: center;
-  font-family: var(--defi-font-mono);
-  font-size: 9px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-  color: var(--defi-text-muted); line-height: 1.5; text-wrap: pretty;
-}
+/* The three chains and the unit need more than one line at some widths and text
+   sizes, and the pill has to hold them. */
+.defi-sidebar__gas.defi-gas { width: 100%; max-width: 100%; flex-wrap: wrap; justify-content: center; gap: 6px 8px; border-radius: 14px; white-space: normal; }
+.defi-sidebar__scope { margin: 0; color: var(--defi-text-dim); font-size: 12px; line-height: 1.5; text-wrap: pretty; }
 
 /* ---------- Tables as cards ----------
    Where the columns do not fit, each row becomes a card and each cell a line
