@@ -22,6 +22,7 @@
 // ----------------------------------------------------------------------------
 
 import { parseId, PARSE_STATUS, canonicalPath } from '../../lib/ids.js';
+import { POLICY_URL as INCLUSION_POLICY_URL } from '../../lib/inclusion.js';
 import { parseDecimal } from '../../lib/cap-math.js';
 import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ERROR_CODES } from '../../lib/read-envelope.js';
 import { classify, CLASSES } from '../../lib/classification.js';
@@ -173,7 +174,7 @@ function snapshotMeta(h, prev) {
     coverage: h.coverage == null ? null : JSON.parse(h.coverage),
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
-    corrections_policy_url: CORRECTIONS_POLICY_URL,
+    corrections_policy_url: CORRECTIONS_POLICY_URL, inclusion_policy_url: INCLUSION_POLICY_URL,
     counting_rules_url: COUNTING_RULES_URL,
   };
 }
