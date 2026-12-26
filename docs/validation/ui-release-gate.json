@@ -11225,8 +11225,7 @@
       "partly": 118,
       "not_built": 44,
       "person_run": 3,
-      "in_open_pull_request": 6,
-      "with_a_suite_ci_runs": 136
+      "in_open_pull_request": 6
     },
     "failures": 1,
     "incomplete_failures": 0,

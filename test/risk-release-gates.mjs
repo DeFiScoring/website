@@ -247,7 +247,7 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
       && broken(row, (r) => { r.suites[0].checks = 'words that no suite contains'; }).includes('check_not_in_suite') && broken(row, (r) => { r.missing = ''; }).includes('missing_not_said')
       && broken(row, (r, e) => { e.entries.splice(e.entries.indexOf(r), 1); }).includes('not_listed_once') && broken(row, (r) => { r.code = ['docs/design/tokens.md']; }).includes('not_product_code'));
     check('V2: a link to code or a suite sets no stage', gate.rows.filter((r) => r.evidence?.state === 'built').every((r) => !r.stages.implemented && !r.stages.tested));
-    check('V2: the evidence page matches the generator', readFileSync(V2.EVIDENCE_PAGE, 'utf8') === V2.evidencePage(evidence, gate, manifest));
+    check('V2: the evidence page matches the generator', readFileSync(V2.EVIDENCE_PAGE, 'utf8') === V2.evidencePage(evidence, gate));
   }
   check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0
     && gate.failures.every((f) => existsSync(f.artifact.path)), gate.failures.filter((f) => !existsSync(f.artifact.path)).map((f) => f.artifact.path));
