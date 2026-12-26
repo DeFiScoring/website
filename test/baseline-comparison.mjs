@@ -103,13 +103,15 @@ check("multiple outcomes on the same subject count separately using event identi
 check("outperformance may be claimed only where the comparison shows it",
   outperformanceClaimAllowed(cComp, cap.id) === true && outperformanceClaimAllowed(cSize, cap.id) === false && outperformanceClaimAllowed(cmp("composite", { min_events: null }), cap.id) === false);
 
-const pages = sourceFiles(root, [".md", ".html"], ["docs", "test", "scripts", "worker", "migrations", "validation"])
+// Copy also lives in scripts, data files and Worker-rendered text, so those are read too.
+const pages = sourceFiles(root, [".md", ".html", ".js", ".json", ".yml"], ["docs", "test", "scripts", "migrations", "validation", "tools"])
   .map((f) => path.join(root, f));
 const offenders = pages.map((p) => [p, outperformanceClaim(fs.readFileSync(p, "utf8"))]).filter(([, c]) => c);
 for (const copy of ["Our model outperforms a market-cap baseline.", "It is more accurate than market capitalisation alone.", "Superior to simple volatility.", "Ratings that improve on every baseline.",
-  "Beating the liquidity benchmark.", "A simple <b>baseline</b> was outperformed in every class.", "The model **beats** the\nmarket cap ranking."])
+  "Beating the liquidity benchmark.", "A simple <b>baseline</b> was outperformed in every class.", "The model **beats** the\nmarket cap ranking.",
+  "Our rating ranks risk better than size alone.", "It has a higher hit rate than market cap.", "Fewer misses than a volatility ranking."])
   check(`the copy scan catches: ${copy.replace(/\n/g, " ")}`, outperformanceClaim(copy) !== null);
-for (const copy of ["Assets are ranked by market cap.", "The baseline is shown beside the model.", "Coverage is better than last month. Liquidity is listed below."])
+for (const copy of ["Assets are ranked by market cap.", "The baseline is shown beside the model.", "Coverage is better than last month. Liquidity is listed below.", "More than ten assets are listed; market cap is shown for each."])
   check(`the copy scan ignores: ${copy}`, outperformanceClaim(copy) === null, outperformanceClaim(copy));
 check(`no public page claims the model outperforms a baseline (${pages.length} pages scanned; no comparison report on real data exists)`, pages.length > 10 && offenders.length === 0, offenders);
 
