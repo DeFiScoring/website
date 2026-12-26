@@ -12,12 +12,14 @@
 // /dashboard/reports/?from=<source>. The page reads it once and clears it.
 // ----------------------------------------------------------------------------
 
-import { buildRevision } from "./revision.js";
+import { buildRevision, usableRate } from "./revision.js";
 import { createLibrary, draftFromView, TEMPLATES } from "./library.js";
-import { defaultLayout, moveSection, setNotes, setSettings, previewModel, normalizeLayout, SECTION_LABELS } from "./composer.js";
+import { defaultLayout, moveSection, setNotes, addNotesSection, setSettings, previewModel, normalizeLayout, staleEvidence, SECTION_LABELS } from "./composer.js";
 import { toJSON, toCSV, toPrintHTML, filenameFor, deliver, esc } from "./export.js";
 import { resolveCapabilities, DENIAL_REASONS } from "./capabilities.js";
 import { SAMPLE_INPUT, SAMPLE_LABEL } from "./sample.js";
+import { canRefresh, readRefresh, writeRefresh } from "./handoff.js";
+import { revisionFromDraft } from "./client-work.js";
 import { outputItems } from "./news-sources.js";
 import { reviewNewsReportSection } from "./news-impact.js";
 import { SOURCES, ITEMS, fixtureLicenceCheck } from "./news-samples.js";
@@ -30,6 +32,19 @@ const say = (t) => { live.textContent = ""; setTimeout(() => (live.textContent =
 const state = { caps: null, account: null, lib: null, draft: null, revision: null, layout: null, model: null, mode: "current", audience: "owner", currency: "USD", authorized: new Set(),
   opened: "", unsaved: null, accepted: null, includeCommentary: false, commentaryAvailable: false };
 let frameReady;
+
+// Everything the page keeps for the open report. Each report starts from its own values, never from the last one's.
+function draftState(d, over) {
+  const book = d.input || SAMPLE_INPUT;
+  return { model: null, revision: null, accepted: null, includeCommentary: false, unsaved: null, resumed: false, handed: false, refreshed: false, audience: "owner",
+    currency: /^[A-Z]{3}$/.test(d.currency) ? d.currency : book.currency,
+    // A report last previewed as historical opens as historical: its saved digest says which.
+    mode: (revisionFromDraft(d).revision?.mode || book.mode) === "historical" ? "historical" : "current", ...over };
+}
+const isSample = () => !state.draft.input;
+const sampleNote = `Simulated sample dated ${SAMPLE_INPUT.cutoff.slice(0, 10)}. Not a real wallet and not current.`;
+/** A real book past the age limit. The sample keeps its own fixed date and says so instead. */
+const outOfDate = () => !isSample() && !!state.revision && staleEvidence(state.revision, { now: new Date().toISOString() }).length > 0;
 
 /* ---------------- capabilities ---------------- */
 
@@ -90,6 +105,7 @@ function renderLibrary() {
   ${TEMPLATES.map((t) => `<button type="button" class="pr-btn" data-template="${t.id}" ${canCreate ? "" : "disabled aria-disabled=\"true\""}>${esc(t.label)}</button>`).join("")}
   ${canCreate ? "" : `<p class="pr-muted">${esc(DENIAL_REASONS[state.caps.denied.create] || "")} <a href="/pricing/#reports">See what Pro includes</a></p>`}
   </div>
+  ${templateListHTML(canCreate)}
   <label class="pr-label" for="pr-search">Search by name, period, scope or revision</label>
   <input id="pr-search" class="pr-input" type="search" value="${esc(q)}" autocomplete="off">
   ${state.unsaved ? `<div class="pr-warn" id="pr-unsaved"><p>“${esc(state.unsaved.draft.name)}” has changes that are not saved.</p>
@@ -98,11 +114,58 @@ function renderLibrary() {
     res.drafts.length === 0 ? `<p class="pr-empty">No saved reports yet. Pick a template above; the sample book is simulated data.</p>` :
     `<ul class="pr-list" aria-label="Saved reports">${res.drafts.map((d) => `<li><button type="button" class="pr-link" data-open="${esc(d.id)}">${esc(d.name)}</button>
       <span class="pr-badge pr-badge--${esc(d.status)}">${esc(d.status)}</span> <span class="pr-muted">${esc((d.scope?.cutoff || "").slice(0, 10))}${d.revision_digest ? " · " + esc(d.revision_digest.slice(7, 15)) : ""}</span></li>`).join("")}</ul>`}`;
+  bindTemplateList();
   if (state.unsaved) {
     $("#pr-continue").onclick = () => { restoreUnsaved(); enter(); };
     $("#pr-drop").onclick = () => { state.unsaved = null; renderLibrary(); $("#pr-lib-h").focus(); say("Changes dropped"); };
   }
   $("#pr-search").addEventListener("input", () => { renderLibrary(); $("#pr-search").focus(); });
+}
+
+/* ---------------- personal templates ---------------- */
+
+const TEMPLATE_ERRORS = { name_required: "Give the template a name.", name_taken: "You already have a template with that name.",
+  storage_full: "Not saved: this browser's storage is full.", storage_denied: "Not saved: this browser blocks storage." };
+const templateError = (r) => TEMPLATE_ERRORS[r.reason] || "That did not work. Your templates are unchanged.";
+
+function templateListHTML(canCreate) {
+  const mine = state.lib.templates().templates;
+  if (!mine.length) return "";
+  return `<h3 class="pr-h3" id="pr-mine-h" tabindex="-1">Your templates</h3><ul class="pr-list" aria-labelledby="pr-mine-h">${mine.map((t) => `<li data-mine="${esc(t.id)}">
+    <button type="button" class="pr-btn" data-use="${esc(t.id)}" ${canCreate ? "" : "disabled"}>${esc(t.name)}</button>
+    <button type="button" class="pr-btn" data-mine-rename aria-label="Rename template ${esc(t.name)}">Rename</button><button type="button" class="pr-btn" data-mine-delete aria-label="Delete template ${esc(t.name)}">Delete</button></li>`).join("")}</ul>
+    <div id="pr-mine-status" role="status" class="pr-muted"></div>`;
+}
+function bindTemplateList() {
+  const status = $("#pr-mine-status");
+  const done = (text) => { renderLibrary(); ($("#pr-mine-h") || $("#pr-lib-h")).focus(); say(text); };
+  root.querySelectorAll("[data-mine]").forEach((li) => {
+    const id = li.dataset.mine, name = $("[data-use]", li).textContent;
+    $("[data-mine-rename]", li).onclick = () => {
+      status.innerHTML = `<label class="pr-label" for="pr-mine-name">New name</label><input id="pr-mine-name" class="pr-input" maxlength="60"><button type="button" class="pr-btn" id="pr-mine-ok">Save name</button><button type="button" class="pr-btn" id="pr-mine-no">Cancel</button><p id="pr-mine-error"></p>`;
+      $("#pr-mine-name").value = name; $("#pr-mine-name").focus();
+      $("#pr-mine-no").onclick = () => done("Name unchanged");
+      $("#pr-mine-ok").onclick = () => {
+        const r = state.lib.renameTemplate(id, $("#pr-mine-name").value);
+        if (r.ok) done("Template renamed"); else $("#pr-mine-error").textContent = templateError(r);
+      };
+    };
+    $("[data-mine-delete]", li).onclick = () => {
+      status.innerHTML = `<p>Delete the template “${esc(name)}”? Your reports stay as they are.</p><button type="button" class="pr-btn" id="pr-mine-yes">Delete template</button><button type="button" class="pr-btn" id="pr-mine-no">Keep it</button>`;
+      $("#pr-mine-no").focus();
+      $("#pr-mine-no").onclick = () => done("Template kept");
+      $("#pr-mine-yes").onclick = () => { const r = state.lib.deleteTemplate(id); if (r.ok) done("Template deleted"); else status.textContent = templateError(r); };
+    };
+  });
+}
+/** The layout and settings of a personal template or an earlier report, put on the open report. */
+function useLayout(from) {
+  const t = TEMPLATES.find((x) => x.id === from.template_id) || TEMPLATES[0];
+  state.draft = { ...state.draft, template_id: t.id, scenarios: Array.isArray(from.scenarios) ? from.scenarios : [], output_mode: from.output_mode };
+  state.layout = normalizeLayout(from.layout);
+  const book = state.draft.input || SAMPLE_INPUT;
+  // A saved currency applies only where this book has a dated rate for it.
+  state.currency = usableRate(book.fx?.[from.currency]?.rate) ? from.currency : book.currency;
 }
 
 /* ---------------- composer + preview ---------------- */
@@ -129,8 +192,11 @@ function renderComposer() {
   if (!state.draft) { el.innerHTML = ""; el.hidden = true; return; }
   el.hidden = false;
   const L = state.layout;
+  const notesOn = L.notes_enabled && L.sections.includes("notes");
+  const mine = state.lib.templates().templates;
   el.innerHTML = `<h2 class="pr-h" id="pr-comp-h" tabindex="-1">${esc(state.draft.name)}</h2>
   <p class="pr-muted">${state.draft.input ? "" : esc(SAMPLE_LABEL) + " · "}Cutoff ${esc((state.draft.input || SAMPLE_INPUT).cutoff)}${state.draft.scope?.excluded?.length ? ` · ${state.draft.scope.excluded.length} excluded row(s) carried from the view` : ""}</p>
+  ${state.refreshed ? `<p class="pr-muted" id="pr-refreshed">New report with newer data. It is linked to the earlier report, which is unchanged.${state.draft.notes?.length ? " Your notes were copied: check them against the new figures." : ""}</p>` : ""}
   <div class="pr-actions"><button type="button" class="pr-btn pr-btn--primary" id="pr-preview-btn">Preview report</button>
   <button type="button" class="pr-btn" id="pr-save">Save draft</button><button type="button" class="pr-btn" id="pr-dup">Duplicate</button>
   <button type="button" class="pr-btn" id="pr-discard">Discard…</button><button type="button" class="pr-btn" id="pr-close">Back to library</button></div>
@@ -142,9 +208,22 @@ function renderComposer() {
    <label class="pr-label" for="pr-period">Period label</label><input id="pr-period" class="pr-input" value="${esc(L.settings.period)}" maxlength="40">
    <label class="pr-label" for="pr-unit">Unit</label><select id="pr-unit" class="pr-input">${[["1", "Units"], ["1000", "Thousands"], ["1000000", "Millions"]].map(([v, t]) => `<option value="${v}" ${L.settings.unit === v ? "selected" : ""}>${t}</option>`).join("")}</select>
    <label class="pr-label" for="pr-paper">Paper</label><select id="pr-paper" class="pr-input">${["A4", "Letter"].map((p) => `<option ${L.settings.paper === p ? "selected" : ""}>${p}</option>`).join("")}</select>
-   <label class="pr-label" for="pr-ccy">Currency</label><select id="pr-ccy" class="pr-input">${["USD", "EUR", "GBP"].map((c) => `<option ${state.currency === c ? "selected" : ""}>${c}</option>`).join("")}</select>
-   <label class="pr-check"><input type="checkbox" id="pr-notes" ${L.notes_enabled ? "checked" : ""}> Include notes (commentary, kept apart from computed figures)</label>
+   <label class="pr-label" for="pr-ccy">Currency</label><select id="pr-ccy" class="pr-input">${[...new Set(["USD", "EUR", "GBP", (state.draft.input || SAMPLE_INPUT).currency, state.currency])].map((c) => `<option ${state.currency === c ? "selected" : ""}>${c}</option>`).join("")}</select>
+   <label class="pr-check"><input type="checkbox" id="pr-logo" ${L.settings.logo_placeholder ? "checked" : ""}> Leave a marked space for a logo (no image is added)</label>
+   <label class="pr-check"><input type="checkbox" id="pr-notes" ${notesOn ? "checked" : ""}> Include notes (commentary, kept apart from computed figures)</label>
+   <div id="pr-note-fields" ${notesOn ? "" : "hidden"}>
+    <label class="pr-label" for="pr-note-share">Your note for recipients</label><textarea id="pr-note-share" class="pr-input" rows="3" maxlength="4000"></textarea>
+    <label class="pr-label" for="pr-note-own">Your private note</label><textarea id="pr-note-own" class="pr-input" rows="3" maxlength="4000"></textarea>
+    <p class="pr-muted">Notes are your own words and never change a figure. The private note is only in your own CSV and JSON files, not on the printed page and not in a recipient's copy.</p>
+   </div>
    <label class="pr-check"><input type="checkbox" id="pr-recipient" ${state.audience === "recipient" ? "checked" : ""}> Preview as recipient (owner-only notes and restricted values removed)</label>
+  </fieldset>
+  <fieldset class="pr-fieldset"><legend>Your templates</legend>
+   ${mine.length ? `<label class="pr-label" for="pr-tpl-pick">Use a saved layout on this report</label><select id="pr-tpl-pick" class="pr-input">${mine.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("")}</select>
+   <button type="button" class="pr-btn" id="pr-tpl-use">Use this template</button>` : ""}
+   <label class="pr-label" for="pr-tpl-name">Save this layout and these settings as</label><input id="pr-tpl-name" class="pr-input" maxlength="60" autocomplete="off">
+   <button type="button" class="pr-btn" id="pr-tpl-save">Save template</button>
+   <p class="pr-muted">Kept in this browser only. A template holds no figures and no notes.</p><div id="pr-tpl-status" role="status" class="pr-muted"></div>
   </fieldset>
   <h3 class="pr-h3" id="pr-sec-h">Section order</h3>
   <p class="pr-muted" id="pr-sec-help">Use the buttons, or Alt+↑ / Alt+↓ on a section, to reorder. Figures do not change.</p>
@@ -189,13 +268,46 @@ function bindComposer() {
     };
   };
   $("#pr-close").onclick = leave;
-  const upd = (patch) => { state.layout = setSettings(state.layout, patch); };
-  $("#pr-title").onchange = (e) => upd({ title: e.target.value });
-  $("#pr-period").onchange = (e) => upd({ period: e.target.value });
-  $("#pr-unit").onchange = (e) => { upd({ unit: e.target.value }); doPreview(); };
-  $("#pr-paper").onchange = (e) => upd({ paper: e.target.value });
+  // An open preview, and so every export, follows each change at once, text while it is typed.
+  const show = () => { if (state.model) projectPreview(false, true); };
+  const upd = (patch) => { state.layout = setSettings(state.layout, patch); show(); };
+  $("#pr-title").oninput = (e) => upd({ title: e.target.value });
+  $("#pr-period").oninput = (e) => upd({ period: e.target.value });
+  $("#pr-title").onchange = $("#pr-period").onchange = () => { if (state.model) say("Preview updated"); };
+  $("#pr-unit").onchange = (e) => { state.layout = setSettings(state.layout, { unit: e.target.value }); doPreview(); };
+  $("#pr-paper").onchange = (e) => { upd({ paper: e.target.value }); if (state.model) say("Preview updated"); };
+  $("#pr-logo").onchange = (e) => { upd({ logo_placeholder: e.target.checked }); if (state.model) say("Preview updated"); };
   $("#pr-ccy").onchange = (e) => { state.currency = e.target.value; doPreview(); };
-  $("#pr-notes").onchange = (e) => { state.layout = setNotes(state.layout, e.target.checked); doPreview(); };
+  $("#pr-notes").onchange = (e) => {
+    const on = e.target.checked, add = on && !state.layout.sections.includes("notes");
+    state.layout = setNotes(add ? addNotesSection(state.layout) : state.layout, on);
+    if (add) { renderComposer(); $("#pr-notes").focus(); } else $("#pr-note-fields").hidden = !on;
+    doPreview(!add);
+    if (add) say("A Notes section was added to this report");
+  };
+  for (const [sel, id, visibility] of [["#pr-note-share", "note_recipient", "recipient"], ["#pr-note-own", "note_private", "owner"]]) {
+    const kept = Array.isArray(state.draft.notes) ? state.draft.notes : [];
+    $(sel).value = String(kept.find((n) => n?.id === id)?.text ?? "");
+    $(sel).oninput = (e) => {
+      const rest = (Array.isArray(state.draft.notes) ? state.draft.notes : []).filter((n) => n?.id !== id);
+      state.draft = { ...state.draft, notes: e.target.value.trim() ? [...rest, { id, text: e.target.value, visibility }] : rest };
+      show();
+    };
+  }
+  $("#pr-tpl-save").onclick = () => {
+    const { template_id, scenarios, output_mode } = state.draft;
+    const r = state.lib.saveTemplate({ name: $("#pr-tpl-name").value, template_id, scenarios, output_mode, layout: state.layout, currency: state.currency });
+    if (r.ok) { renderComposer(); renderLibrary(); $("#pr-tpl-pick").value = r.template.id; $("#pr-tpl-pick").focus(); }
+    $("#pr-tpl-status").textContent = r.ok ? `Saved “${r.template.name}”. Start a report from it in the library.` : templateError(r);
+  };
+  if ($("#pr-tpl-use")) $("#pr-tpl-use").onclick = () => {
+    const t = state.lib.templates().templates.find((x) => x.id === $("#pr-tpl-pick").value);
+    if (!t) return;
+    const open = !!state.model;
+    useLayout(t); renderComposer(); if (open) doPreview(false);
+    $("#pr-tpl-pick").value = t.id; $("#pr-tpl-use").focus();
+    $("#pr-tpl-status").textContent = `This report now uses “${t.name}”.`;
+  };
   $("#pr-recipient").onchange = (e) => { state.audience = e.target.checked ? "recipient" : "owner"; doPreview(); };
   const move = (id, d) => {
     const r = moveSection(state.layout, id, d);
@@ -219,19 +331,26 @@ function doPreview(announce = true) {
   if (!allowed("render_preview") && !preservedLocal()) {
     if (!freeze()) return;
     if (!savedAuthorized()) { state.revision = null; return deny(); }
+    // The same report may then be shown under its own date once its data is old.
+    state.authorized.add(state.revision.digest);
   } else if (!freeze()) return;
   projectPreview(announce);
 }
 
-function projectPreview(announce) {
+function projectPreview(announce, docOnly = false) {
   const template = TEMPLATES.find((t) => t.id === state.draft.template_id);
   const output_mode = state.draft.output_mode === "exceptions_only" ? "exceptions_only" : template?.output_mode;
   const m = previewModel(state.revision, state.layout, { output_mode, audience: state.audience, mode: state.mode, currency: state.currency, restricted_fields: state.audience === "recipient" ? ["quantity"] : [],
+    notes: state.draft.notes, ...(isSample() ? { simulated: sampleNote } : {}),
+    // Age is checked against the clock only for a report that presents itself as current.
+    ...(!isSample() && state.mode === "current" ? { now: new Date().toISOString() } : {}),
     commentary: state.accepted, include_commentary: state.includeCommentary,
     ...(state.resumed ? { freshnessAt: new Date().toISOString() } : {}) });
+  const was = state.model?.status;
   state.model = withCurrentNewsRights(m);
   if (m.status === "ready" || m.status === "withheld") state.authorized.add(state.revision.digest);
-  renderPreview();
+  // Title, period, paper, logo and notes show only inside the document: keep the panel and its buttons in place.
+  if (docOnly && was === m.status) { if ($("#pr-doc")) { showDocument(state.model); $("#pr-export-status").textContent = ""; } } else renderPreview();
   if (announce) say(m.status === "ready" ? `Preview ready: ${m.output_label}` : m.message || m.status);
 }
 
@@ -247,6 +366,12 @@ function withCurrentNewsRights(model) {
   }) };
 }
 
+function showDocument(m) {
+  const frame = $("#pr-doc");
+  frameReady = new Promise((ready) => frame.addEventListener("load", ready, { once: true }));
+  frame.srcdoc = toPrintHTML(m);
+}
+
 function renderPreview() {
   const el = $("#pro-preview");
   const m = state.model;
@@ -254,25 +379,50 @@ function renderPreview() {
   if (!m) { el.innerHTML = `<p class="pr-muted">Open or start a report to see its preview here.</p>`; return; }
   if (m.status === "choose_historical_or_refresh") {
     el.innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" role="alert">${esc(m.message)}</p>
-    <button type="button" class="pr-btn" id="pr-hist">Preview as dated historical report</button>`;
-    $("#pr-hist").onclick = () => { state.mode = "historical"; doPreview(); };
+    <button type="button" class="pr-btn" id="pr-hist">Preview as dated historical report</button>${refreshHTML()}`;
+    $("#pr-hist").onclick = () => { state.mode = "historical"; doPreview(); el.focus(); };
+    bindRefresh();
     return;
   }
   if (m.status === "fx_unknown") { el.innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" role="alert">${esc(m.message)}</p>`; return; }
   const canExport = (f) => allowed(`export_${f}`) || preservedLocal();
   el.innerHTML = `<h2 class="pr-h">Preview</h2>
   <p class="pr-mode pr-mode--${esc(m.output_mode)}"><strong>${esc(m.output_label)}</strong></p>
+  ${m.simulated ? `<p class="pr-muted" id="pr-simulated">${esc(m.simulated)}</p>` : ""}
   <p class="pr-muted">Coverage ${esc(m.coverage.label)} · Cutoff ${esc(m.cutoff)} · ${esc(m.currency)} · Revision <code>${esc(m.revision_id)}</code></p>
   ${m.parent_revision ? `<p class="pr-muted">Previous revision <code>${esc(m.parent_revision)}</code></p>` : ""}
-  ${m.freshness ? `<p class="${m.freshness.status === "stale" ? "pr-warn" : "pr-muted"}" id="pr-freshness" role="status" data-freshness="${esc(m.freshness.status)}">${esc(m.freshness.message)}</p>` : ""}
+  ${m.freshness ? `<p class="${m.freshness.status === "stale" ? "pr-warn" : "pr-muted"}" id="pr-freshness" role="status" data-freshness="${esc(m.freshness.status)}">${esc(m.simulated && m.freshness.status === "stale" ? "The sample's source data is stale. It keeps its own date, and there is nothing to refresh." : m.freshness.message)}</p>` : ""}
+  ${outOfDate() ? refreshHTML() : ""}
   <div class="pr-actions" role="group" aria-label="Export">
    ${["pdf", "csv", "json"].map((f) => `<button type="button" class="pr-btn" data-export="${f}" ${canExport(f) ? "" : "disabled"}>${f.toUpperCase()}</button>`).join("")}
   </div><div id="pr-export-status" role="status" class="pr-muted"></div>
   <iframe id="pr-doc" title="Report preview, ${esc(m.output_label)}" class="pr-doc" sandbox="allow-modals allow-same-origin"></iframe>`;
-  const frame = $("#pr-doc");
-  frameReady = new Promise((ready) => frame.addEventListener("load", ready, { once: true }));
-  frame.srcdoc = toPrintHTML(m);
+  showDocument(m);
+  bindRefresh();
   root.querySelectorAll("[data-export]").forEach((b) => (b.onclick = () => doExport(b.dataset.export)));
+}
+
+// Newer data comes from the portfolio page's own hand-off; this page never reads a wallet.
+function refreshHTML() {
+  if (!allowed("create")) return `<p class="pr-muted" id="pr-refresh-how">This report stays available here. A new report with newer data is not available: ${esc(DENIAL_REASONS[state.caps.denied.create] || "your plan does not allow it now.")}</p>`;
+  if (canRefresh(state.draft)) return `<button type="button" class="pr-btn" id="pr-refresh">Refresh into a new report</button>
+    <p class="pr-muted" id="pr-refresh-how" role="status">Opens your portfolio to load newer data for the same wallet. This report stays unchanged.</p>`;
+  const route = state.draft.origin?.route || "";
+  return `<p class="pr-muted" id="pr-refresh-how">This page cannot load newer data for this report. Go to ${/^\/[a-z0-9]/i.test(route) ? `<a class="pr-link" href="${esc(route)}">the page it came from</a>` : "the page it came from"}, load the data again and create a new report there. This report stays unchanged.</p>`;
+}
+function bindRefresh() {
+  const btn = $("#pr-refresh");
+  if (btn) btn.onclick = () => {
+    const how = $("#pr-refresh-how");
+    if (isUnsaved()) { how.textContent = "Save this report first, so that it stays here unchanged. Then refresh it."; $("#pr-save").focus(); return; }
+    const parent_revision = state.draft.revision_digest || state.revision.digest;
+    let store = null;
+    try { store = sessionStorage; } catch { /* storage blocked */ }
+    if (!writeRefresh(store, { draft_id: state.draft.id, book_id: state.draft.input.book_id, parent_revision })) {
+      how.textContent = "This browser blocks the storage this needs. Open your portfolio and create a new report there; it will not be linked to this one."; return;
+    }
+    location.href = "/dashboard/portfolio/";
+  };
 }
 
 function renderWalletSummary() {
@@ -334,6 +484,11 @@ function browserDownload(name, mime, text) {
 }
 
 async function doExport(fmt) {
+  // The data may have passed the age limit while the preview stayed open.
+  if (state.mode === "current" && outOfDate()) {
+    projectPreview(false, true);
+    if (state.model.status === "choose_historical_or_refresh") { $("#pro-preview").focus(); return; }
+  }
   let commentaryNotice = "";
   if (state.model?.commentary) {
     if (!await refreshCommentary(state.model)) return;
@@ -379,7 +534,7 @@ async function doExport(fmt) {
 /* ---------------- drafts ---------------- */
 
 // What the person can change in the composer. A report differs from what was opened or last saved when this does.
-const signature = () => JSON.stringify([state.draft.name, state.layout]);
+const signature = () => JSON.stringify([state.draft.name, state.layout, state.currency, state.draft.notes || []]);
 /** Unsaved work: edits, or a new report that was previewed or came from another page. */
 function isUnsaved() {
   if (!state.draft || state.opened === null) return false;
@@ -410,7 +565,8 @@ window.addEventListener("beforeunload", (e) => {
 
 function saveDraft() {
   const out = $("#pr-save-status");
-  state.draft = { ...state.draft, layout: state.layout, revision_digest: state.revision?.digest || state.draft.revision_digest, status: state.model ? "previewed" : state.draft.status };
+  // Only a report whose figures were shown counts as previewed.
+  state.draft = { ...state.draft, layout: state.layout, currency: state.currency, ...(preservedLocal() ? { revision_digest: state.revision.digest, status: "previewed" } : {}) };
   const r = state.lib.save(state.draft);
   if (r.ok) { state.draft = r.draft; state.opened = signature(); out.textContent = `Saved on this device at ${new Date(r.draft.updated_at).toLocaleTimeString()}.`; renderLibrary(); }
   else out.textContent = `Not saved (${r.reason === "storage_full" ? "storage is full" : r.reason === "storage_denied" ? "this browser blocks storage" : "storage error"}). Export JSON to keep a copy, or retry.`;
@@ -423,17 +579,22 @@ function validHandoff(h) {
     && Array.isArray(h.view.selected) && Array.isArray(h.input.positions) && h.view.book_id === h.input.book_id);
 }
 
-function startDraft(template, handoff) {
+// `base` is a personal template or, for a refresh, the earlier report.
+function startDraft(template, handoff, base) {
   const view = handoff?.view || { source: "sample", cutoff: SAMPLE_INPUT.cutoff, selected: SAMPLE_INPUT.positions.map((p) => ({ id: p.id, kind: "position", label: `${p.asset} (${p.kind})` })), excluded: [] };
   const d = draftFromView(view, { template });
   d.input = handoff?.input || null;
+  Object.assign(state, draftState(d, { handed: !!handoff }));
   state.draft = d; state.layout = defaultLayout(d.layout.sections); state.layout = setNotes(state.layout, d.layout.notes_enabled);
+  if (base) {
+    useLayout(base);
+    Object.assign(state.draft, { name: base.name }, base.parent_revision ? { parent_revision: base.parent_revision, notes: base.notes } : {});
+    state.refreshed = !!base.parent_revision;
+  }
   if (d.input?.wallet_scope && d.input.scenarios?.length && state.layout.sections.includes("loans") && !state.layout.sections.includes("scenarios")) {
     state.layout.sections.splice(state.layout.sections.indexOf("loans") + 1, 0, "scenarios");
   }
-  state.includeCommentary = false;
-  state.model = null; state.revision = null; state.mode = "current"; state.resumed = false;
-  state.unsaved = null; state.opened = signature(); state.handed = !!handoff; if (!handoff) enter();
+  state.opened = signature(); if (!handoff) enter();
   renderComposer();
   if (d.input?.wallet_scope) doPreview(false);
   else renderPreview();
@@ -442,15 +603,14 @@ function startDraft(template, handoff) {
 function openDraft(id) {
   const d = state.lib.get(id);
   if (!d) return say("That draft is no longer available");
+  Object.assign(state, draftState(d, { resumed: true }));
   state.draft = d; state.layout = normalizeLayout(d.layout || {});
-  state.includeCommentary = false;
-  state.model = null; state.revision = null; state.resumed = true;
-  state.unsaved = null; state.opened = signature(); state.handed = false; enter();
+  state.opened = signature(); enter();
   renderComposer(); doPreview(false);
   $("#pr-comp-h")?.focus();
 }
 function closeDraft() {
-  if (isUnsaved()) state.unsaved = { draft: state.draft, layout: state.layout, mode: state.mode, audience: state.audience, currency: state.currency, resumed: state.resumed, opened: state.opened };
+  if (isUnsaved()) state.unsaved = { draft: state.draft, layout: state.layout, mode: state.mode, audience: state.audience, currency: state.currency, resumed: state.resumed, handed: state.handed, refreshed: state.refreshed, opened: state.opened };
   state.draft = null; state.model = null; renderComposer(); renderPreview(); renderLibrary(); $("#pr-lib-h")?.focus();
 }
 
@@ -471,11 +631,14 @@ async function boot() {
   state.lib = createLibrary({ storage, accountId: uid });
   renderCaps(); renderLibrary(); renderPreview();
   root.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-template],[data-open]");
+    const t = e.target.closest("[data-template],[data-open],[data-use]");
     if (!t) return;
     // One unsaved report at a time: opening another must not drop it.
     if (state.unsaved) { $("#pr-continue").focus(); return say("Continue or drop your unsaved report first"); }
-    if (t.dataset.template) startDraft(t.dataset.template);
+    if (t.dataset.use) {
+      const mine = state.lib.templates().templates.find((x) => x.id === t.dataset.use);
+      if (mine) startDraft(mine.template_id, null, { ...mine, name: `${mine.name} · ${SAMPLE_INPUT.cutoff.slice(0, 10)}` });
+    } else if (t.dataset.template) startDraft(t.dataset.template);
     else openDraft(t.dataset.open);
   });
   // After a reload no report is open, whatever the history entry said.
@@ -483,16 +646,22 @@ async function boot() {
   // Deep-link hand-off (one read, then cleared).
   let handoff = null;
   try { handoff = JSON.parse(sessionStorage.getItem("defiscoring.pro.handoff") || "null"); sessionStorage.removeItem("defiscoring.pro.handoff"); } catch { handoff = null; }
+  let refresh = null;
+  try { refresh = readRefresh(sessionStorage, { clear: true }); } catch { /* storage blocked */ }
   const params = new URLSearchParams(location.search);
+  const notice = (id, msg) => { const p = document.createElement("p"); p.className = "pr-warn"; p.id = id; p.textContent = msg; root.prepend(p); say(msg); };
   if (params.get("from") && allowed("create")) {
     // Drop ?from= so a reload does not start a second draft.
     try { history.replaceState(null, "", location.pathname); } catch { /* ignore */ }
-    if (validHandoff(handoff)) startDraft(params.get("template") || "personal_risk_review", handoff);
-    else {
-      const msg = "The data from the previous page was not found (it is read once). Open that page again, or start from a template.";
-      const p = document.createElement("p"); p.className = "pr-warn"; p.id = "pr-handoff-missing"; p.textContent = msg;
-      root.prepend(p);
-      say(msg);
+    const earlier = refresh && state.lib.get(refresh.draft_id);
+    if (!validHandoff(handoff)) notice("pr-handoff-missing", "The data from the previous page was not found (it is read once). Open that page again, or start from a template.");
+    else if (earlier && canRefresh({ origin: handoff.view, input: handoff.input }) && handoff.input.book_id === refresh.book_id) {
+      const name = `${earlier.name.replace(/ · refreshed \d{4}-\d{2}-\d{2}$/, "")} · refreshed ${handoff.input.cutoff.slice(0, 10)}`;
+      startDraft(earlier.template_id, handoff, { ...earlier, name, parent_revision: refresh.parent_revision });
+      say("New report started with newer data. The earlier report is unchanged.");
+    } else {
+      startDraft(params.get("template") || "personal_risk_review", handoff);
+      if (refresh) notice("pr-refresh-unlinked", "This is a separate new report. It is not linked to the earlier one, because the wallet is different or the earlier report is gone.");
     }
   } else if (params.get("draft")) openDraft(params.get("draft"));
 }

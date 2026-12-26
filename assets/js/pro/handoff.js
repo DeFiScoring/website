@@ -137,6 +137,24 @@ export function portfolioHandoff(data, { now = new Date().toISOString() } = {}) 
   return { ok: true, handoff: { schema: HANDOFF_SCHEMA, view, input } };
 }
 
+/* A report that asks for newer data leaves a small record for this tab: which
+ * saved draft, which book and which revision. No figures. The portfolio page
+ * names it on its button; the Reports page reads it once and links the two. */
+export const REFRESH_KEY = "defiscoring.pro.refresh";
+export const REFRESH_SCHEMA = "report-refresh/1";
+export function writeRefresh(storage, { draft_id, book_id, parent_revision }) {
+  try { storage.setItem(REFRESH_KEY, JSON.stringify({ schema: REFRESH_SCHEMA, draft_id, book_id, parent_revision })); return true; } catch { return false; }
+}
+export function readRefresh(storage, { clear = false } = {}) {
+  try {
+    const r = JSON.parse(storage.getItem(REFRESH_KEY) || "null");
+    if (clear) storage.removeItem(REFRESH_KEY);
+    return r?.schema === REFRESH_SCHEMA && r.draft_id && r.book_id && r.parent_revision ? r : null;
+  } catch { return null; }
+}
+/** Only a single-wallet report made by portfolioHandoff can be read again on the portfolio page. */
+export const canRefresh = (draft) => draft?.origin?.source === "portfolio" && /^bk_w_/.test(draft.input?.book_id || "");
+
 /** Write the hand-off. Returns false when session storage is unavailable. */
 export function writeHandoff(storage, handoff) {
   try { storage.setItem(HANDOFF_KEY, JSON.stringify(handoff)); return true; } catch { return false; }

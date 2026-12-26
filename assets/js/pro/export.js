@@ -48,13 +48,13 @@ export function toJSON(model) {
     // Every `value` is a full amount in `currency`; the display unit only scales the `display` text.
     unit: "1", display_unit: model.unit,
     cutoff: model.cutoff, observed_at: model.observed_at, mode: model.mode,
-    title: model.title, period: model.period,
+    title: model.title, period: model.period, ...(model.simulated ? { simulated: model.simulated } : {}),
     model: model.model, methods: model.methods, policy_versions: model.policy_versions,
     coverage: model.coverage, qualifications: model.qualifications,
     sections: model.sections.map((s) => s.id),
     omitted_sections: (model.omitted_sections || []).map((s) => ({ id: s.id, reason: s.reason })),
     positions: model.positions, subtotals: model.subtotals, scenarios: model.scenarios,
-    exclusions: model.exclusions, notes: model.notes, redactions: model.redactions,
+    exclusions: model.exclusions, notes: model.notes.map((n) => ({ ...n, kind: "commentary" })), redactions: model.redactions,
     disclosures: model.disclosures.map((d) => d.text),
   };
   if (model.account_subtotals?.length) out.account_subtotals = model.account_subtotals;
@@ -126,6 +126,9 @@ export function toCSV(model) {
   // Values are full amounts, never scaled, so the row unit is always 1 (a "1000" here would be read as ×1000).
   const base = { currency: model.currency, unit: "1", revision_digest: model.revision_digest };
   R({ ...base, record_type: "meta", id: "output_mode", detail: model.output_label, status: model.output_mode, as_of: model.cutoff });
+  if (model.simulated) R({ ...base, record_type: "meta", id: "simulated", detail: model.simulated });
+  R({ ...base, record_type: "meta", id: "title", detail: model.title });
+  R({ ...base, record_type: "meta", id: "period", detail: model.period });
   R({ ...base, record_type: "meta", id: "model", detail: `${model.model.id}@${model.model.version}`, as_of: model.observed_at });
   for (const m of model.methods || []) R({ ...base, record_type: "meta", id: `method:${m.id}`, detail: m.version });
   R({ ...base, record_type: "meta", id: "coverage", coverage: model.coverage.label });
@@ -188,7 +191,7 @@ export function toCSV(model) {
       detail: `${r.label}${r.value != null && !isDecimal(r.value) ? `: ${r.value}` : ""}${r.evidence_id ? `;evidence=${r.evidence_id}` : ""}` }));
     for (const n of a.notes) R({ ...base, record_type: "attachment_note", section: a.section, id: a.id, detail: n });
   }
-  for (const n of model.notes) R({ ...base, record_type: "note", id: n.id, detail: n.text });
+  for (const n of model.notes) R({ ...base, record_type: "note", id: n.id, kind: "commentary", detail: n.text });
   if (model.commentary) R({ ...base, record_type: "commentary", id: model.commentary.id, kind: model.commentary.method, detail: model.commentary.text, reason: `evidence=${model.commentary.evidence_ids.join(" ")};accepted=${model.commentary.accepted_receipt}` });
   for (const d of model.disclosures) R({ ...base, record_type: "disclosure", id: d.id, detail: d.text });
   const body = rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
@@ -361,13 +364,13 @@ caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}
-footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:9pt;break-inside:avoid}
+${model.logo_placeholder ? ".logo{float:right;box-sizing:border-box;width:38mm;height:14mm;margin:0 0 6px 10px;border:1px dashed;display:grid;place-items:center;font-size:9pt}\n" : ""}footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:9pt;break-inside:avoid}
 </style></head><body>
-<header class="run"><h1>${esc(model.title)}</h1>
-<p><span class="mode">${esc(model.output_label)}</span></p>
+<header class="run">${model.logo_placeholder ? '<div class="logo">Logo space</div>' : ""}<h1>${esc(model.title)}</h1>
+<p><span class="mode">${esc(model.output_label)}</span></p>${model.simulated ? `<p class="tag">${esc(model.simulated)}</p>` : ""}
 ${model.left_out.length ? `<p class="omitted" data-left-out="${esc(model.left_out.map((x) => x.data).join(" "))}">Not in this report's layout, so left out of every format: ${model.left_out.map((x) => `${esc(LEFT_OUT_LABEL[x.data])} (${esc(x.section)} section)`).join(", ")}.</p>` : ""}
 ${model.omitted_sections?.length ? `<p class="omitted">Sections omitted from this report: ${model.omitted_sections.map((s) => `${esc(s.label)} (${s.reason === "notes_turned_off" ? "notes turned off" : "not included"})`).join(", ")}.</p>` : ""}
-<p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${esc(model.mode)}</p>
+<p>Period ${esc(model.period)} · Cutoff ${esc(model.cutoff)} · Observed ${esc(model.observed_at)} · Currency ${esc(model.currency)}${model.unit !== "1" ? ` (unit ${esc(model.unit)})` : ""}${model.fx ? ` · FX ${esc(model.fx.rate)} as of ${esc(model.fx.as_of)}` : ""} · Mode ${model.simulated ? "simulated sample" : esc(model.mode)}</p>
 ${walletHeader}${model.redactions?.length ? `<p class="omitted">${model.redactions.length} ${model.redactions.length === 1 ? "field is" : "fields are"} withheld from this audience.</p>` : ""}
 <p class="id">Revision ${esc(model.revision_id)} · ${esc(model.revision_digest)}</p></header>
 <main>${body}</main>
