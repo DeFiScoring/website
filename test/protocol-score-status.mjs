@@ -389,6 +389,22 @@ check("request errors unchanged: unknown protocol 404", (await get("not-a-fixtur
     /Security n\/a/.test(el2.title) && /partial data/.test(el2.title), el2.title);
 }
 
+// #194: the types are added when the answer is served, never to a stored entry.
+{
+  const { withScoreEvidenceTypes } = await import("../worker/lib/evidence-labels.js");
+  const { TYPE_NAMES } = await import("../worker/lib/evidence.js");
+  const inputs = { ...readLlamaInputs({ currentChainTvls: { Ethereum: 5 }, audits: "2", mcap: 9 }).inputs, ...contractInputs({ primary: { chainId: 1, address: "0x" + "a1".repeat(20) }, ageDays: 4, source: { verified: true, proxy: false } }) };
+  const stored = Object.freeze({ score: 80, source: "defillama+etherscan", inputs: Object.freeze(inputs) });
+  const out = withScoreEvidenceTypes(stored), t = Object.fromEntries(Object.entries(out.inputs).map(([k, v]) => [k, v.evidence_type]));
+  check("evidence types: a score is derived, and each input says what was read (#194)", out.evidence_type === "derived" && JSON.stringify(t) === JSON.stringify({
+    tvl_usd: "protocol_aggregate", tvl_change_7d_pct: "protocol_aggregate", audit_count: "protocol_aggregate", mcap_usd: "protocol_aggregate", contract_age_days: "chain_index", contract_source: null }), t);
+  check("evidence types: every label is in the taxonomy", [out.evidence_type, ...Object.values(t)].every((x) => x === null || TYPE_NAMES.includes(x)), t);
+  check("evidence types: the stored entry is not changed", !("evidence_type" in stored) && Object.values(stored.inputs).every((v) => !("evidence_type" in v)));
+  check("evidence types: a withheld score has none", withScoreEvidenceTypes({ score: null, source: "defillama", inputs }).evidence_type === null);
+  const none = { score: null, status: "unavailable" };
+  check("evidence types: an answer without a source is served as it is", withScoreEvidenceTypes(none) === none);
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);
