@@ -22,7 +22,7 @@ import { factsOf, replay } from "./sql.mjs";
 
 export const SCHEMA = "intel.api-surface.v1";
 export const DIFF_SCHEMA = "intel.api-surface-diff.v1";
-export const EXTRACTOR = Object.freeze({ name: "intel-api-surface", version: "1" });
+export const EXTRACTOR = Object.freeze({ name: "intel-api-surface", version: "3" });
 const POLICY_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), "../contracts/api-surface-policy.v1.json");
 export const DEFAULT_POLICY = JSON.parse(fs.readFileSync(POLICY_FILE, "utf8"));
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -99,12 +99,22 @@ export function templateOf(regex) {
 function dispatcherRoutes(file, text) {
   const { T, at, is, skip, textOf, string, endOfStatement } = reader(text);
   const routes = [], unread = [];
-  const isPath = (a, b) => T[b]?.t === "id" && T[b].v === "pathname" && (a === b || is(b - 1, "."));
+  // const p = url.pathname and const { pathname: p } = … give the path another name.
+  const alias = new Set(["pathname"]), named = new Set(), read_ = new Set();
+  for (let i = 0; i < T.length; i++) if (T[i].t === "id" && T[i].v === "pathname") {
+    if (is(i + 1, ":") && T[i + 2]?.t === "id" && (is(i + 3, "}") || is(i + 3, ","))) { alias.add(T[i + 2].v); named.add(i).add(i + 2); continue; }
+    let k = i;
+    while (is(k - 1, ".") && (T[k - 2]?.t === "id" || is(k - 2, ")"))) k = (is(k - 2, ")") ? T[k - 2].match : k - 2);
+    if (is(k - 1, "new")) k--;
+    if (T[k - 1]?.t === "id" && T[k - 1].v !== "return" && is(k - 2, "new")) k -= 2;
+    if (is(k - 1, "=") && T[k - 2]?.t === "id" && ["const", "let", "var"].includes(T[k - 3]?.v) && (is(i + 1, ";") || T[i + 1]?.nl)) { alias.add(T[k - 2].v); named.add(i).add(k - 2); }
+  }
+  const isPath = (a, b) => T[b]?.t === "id" && ((alias.has(T[b].v) && a === b) || (T[b].v === "pathname" && is(b - 1, ".")));
   const isMethod = (a, b) => b - a === 2 && T[b].v === "method" && is(b - 1, ".");
   const split = (a, b, op) => { const out = []; let s = a; for (let i = a; i <= b; i = skip(i) + 1) if (is(i, op)) { out.push([s, i - 1]); s = i + 1; } out.push([s, b]); return out; };
   const other = (a, b) => {
     const t = textOf(a, b);
-    if (/\bpathname\b/.test(t)) unread.push({ file, line: at(T[a].s).line, condition: t.slice(0, 160) });
+    if (T.slice(a, b + 1).some((x, k) => x.t === "id" && alias.has(x.v) && (x.v === "pathname" || !is(a + k - 1, ".")))) unread.push({ file, line: at(T[a].s).line, condition: t.slice(0, 160) });
     return [{ ...ANY, when: [t] }];
   };
   const atom = (a, b) => {
@@ -141,6 +151,7 @@ function dispatcherRoutes(file, text) {
   };
   // A condition as a list of alternatives.
   const read = (a, b) => {
+    for (let i = a; i <= b; i++) read_.add(i);
     while (is(a, "(") && skip(a) === b) { a++; b--; }
     const or = split(a, b, "||");
     if (or.length > 1) return or.flatMap(([x, y]) => read(x, y));
@@ -185,6 +196,15 @@ function dispatcherRoutes(file, text) {
     }
   };
   walk(0, T.length - 1, [ANY], 0);
+  // A path used anywhere else (switch, ?:, a table lookup) may choose a route too.
+  for (let i = 0; i < T.length; i++) {
+    if (T[i].t !== "id" || !alias.has(T[i].v) || read_.has(i) || named.has(i) || (T[i].v !== "pathname" && (is(i - 1, ".") || is(i - 1, "?.") || is(i + 1, ":")))) continue;
+    if (is(i + 1, ".") && is(i + 2, "slice")) continue;             // a sliced path is a documented limitation
+    let s = i, e = i;
+    while (s > 0 && i - s < 12 && !["{", "}", ";"].includes(T[s - 1].v)) s--;
+    while (e < T.length - 1 && e - i < 12 && !["{", "}", ";"].includes(T[e + 1].v)) e++;
+    unread.push({ file, line: at(T[i].s).line, condition: textOf(s, e).slice(0, 160) });
+  }
   return { routes, unread };
 }
 
@@ -267,6 +287,26 @@ function guardTracer(snapshot, graph, policy) {
     // Handed on: return use(x) is left to the reader.
     return false;
   };
+  // For the "{" at k: undefined unless it opens a function written inside another block of a..; then
+  // where that function is called, or null when it is only defined.
+  const localFunction = (R, a, k) => {
+    const { T, is, skip } = R;
+    let p;
+    if (is(k - 1, "=>")) p = is(k - 2, ")") ? T[k - 2].match : k - 2;
+    else if (is(k - 1, ")") && !["if", "for", "while", "switch", "catch", "with", "await"].includes(T[T[k - 1].match - 1]?.v)) p = T[k - 1].match - 1;
+    else return undefined;
+    let open = null;                                                // the bracket around the function
+    for (let j = k - 1; j >= a; j--) { if (T[j].match !== undefined && T[j].match < j) j = T[j].match; else if (["{", "(", "["].includes(T[j].v) && T[j].match > k) { open = j; break; } }
+    if (open === null) return undefined;                            // the traced function itself
+    if (is(open, "(")) return undefined;                            // handed to a call, or called on the spot
+    let name = null;
+    for (let j = p; j >= Math.max(a, p - 4); j--) {
+      if (is(j, "function")) { name = is(k - 1, "=>") ? null : T[j + 1]?.t === "id" ? T[j + 1].v : is(j - 1, "=") ? T[j - 2]?.v : is(j - 1, "async") && is(j - 2, "=") ? T[j - 3]?.v : null; break; }
+      if (is(j, "=") && T[j - 1]?.t === "id") { name = T[j - 1].v; break; }
+    }
+    if (name) for (let j = skip(k) + 1; j < T.length && j <= (T[open].match ?? T.length); j++) if (is(j, name) && is(j + 1, "(") && !is(j - 1, ".")) return j;
+    return null;
+  };
   // Is the call at i, inside a..b, reached only on some paths? An early return above it is not noticed.
   const conditional = (R, a, i) => {
     const { T, is, skip } = R, name = T[i].v;
@@ -274,6 +314,8 @@ function guardTracer(snapshot, graph, policy) {
     for (let k = i - 1; k >= a; k--) {
       if (is(k, "{")) {
         if (is(k - 1, "else") || is(k - 1, "catch") || (is(k - 1, ")") && T[k - 1].stmtParen && is(T[k - 1].match - 1, "if") && k - 1 >= a) || (is(k - 1, ")") && is(T[k - 1].match - 1, "switch"))) return true;
+        const call = localFunction(R, a, k);
+        if (call !== undefined) return call === null || conditional(R, a, call);
         inStatement = true;
         continue;
       }
@@ -412,7 +454,7 @@ export function extractSurface(snapshot, { policy = DEFAULT_POLICY, graph = buil
     try {
       const d = JSON.parse(text);
       if (!/^3\./.test(d.openapi ?? "")) throw new Error("not OpenAPI 3");
-      schemas[p] = { ok: true, sha256: sha256(text), version: d.info?.version ?? null, document: { security: d.security ?? null, paths: d.paths ?? {}, components: d.components ?? {} } };
+      schemas[p] = { ok: true, sha256: sha256(text), version: d.info?.version ?? null, document: { security: d.security ?? null, servers: d.servers ?? null, paths: d.paths ?? {}, components: d.components ?? {} } };
     } catch (e) { schemas[p] = { ok: false, sha256: sha256(text), error: String(e.message).slice(0, 120) }; }
   }
   const body = {
@@ -464,13 +506,54 @@ function compareRoutes(a, b, levels, add) {
 
 const MIN = ["minimum", "exclusiveMinimum", "minLength", "minItems", "minProperties"], MAX = ["maximum", "exclusiveMaximum", "maxLength", "maxItems", "maxProperties"];
 
+const COMPARED = new Set([...MIN, ...MAX, "type", "nullable", "enum", "const", "pattern", "format", "properties", "required", "additionalProperties", "items", "oneOf", "anyOf", "allOf"]);
+const NOTES = new Set(["title", "description", "example", "examples", "deprecated", "externalDocs", "xml", "$comment", "$defs"]);
+
+/**
+ * Follows a local "$ref" to its end, through chains. One that leaves the
+ * document, points nowhere or loops gives { "x-unresolved": ref }, never an
+ * empty object, which would compare as "nothing here".
+ */
+function deref(doc, s) {
+  const first = s?.$ref;
+  for (let n = 0; s && typeof s === "object" && typeof s.$ref === "string"; n++) {
+    if (n >= 32 || !s.$ref.startsWith("#/")) return { "x-unresolved": first };
+    s = s.$ref.slice(2).split("/").reduce((o, k) => own(o, k.replaceAll("~1", "/").replaceAll("~0", "~")), doc);
+    if (s === undefined || s === null) return { "x-unresolved": first };
+  }
+  return s;
+}
+const single = (doc, s) => s.$ref.slice(2).split("/").reduce((o, k) => own(o, k.replaceAll("~1", "/").replaceAll("~0", "~")), doc);
+const beside = ({ $ref, ...rest }) => rest;
+/** One object for a schema and the chain it points to; what stands beside a "$ref" (3.1) is kept. */
+const flat = (doc, s) => (s && typeof s === "object" && typeof s.$ref === "string" ? (unresolved(deref(doc, s)) ? deref(doc, s) : withBeside(flat(doc, single(doc, s)), beside(s))) : s);
+const withBeside = (t, rest) => (Object.keys(rest).length ? (t && typeof t === "object" ? { ...t, ...rest } : t === true ? rest : t) : t);
+/** A value and everything its references reach, so that a change behind the same "$ref" is seen. */
+function reach(doc, v) {
+  const refs = new Map(), stack = [v];
+  while (stack.length) {
+    const x = stack.pop();
+    if (!x || typeof x !== "object") continue;
+    if (typeof x.$ref === "string" && !refs.has(x.$ref)) { const t = deref(doc, { $ref: x.$ref }); refs.set(x.$ref, canonical(t ?? null)); stack.push(t); }
+    stack.push(...Object.values(x));
+  }
+  return canonical([v ?? null, [...refs].sort((p, q) => cmp(p[0], q[0]))]);
+}
+const unresolved = (o) => (o && typeof o === "object" ? own(o, "x-unresolved") : undefined);
+
 /** Is every value allowed by b also allowed by a? Reports where a client written for `a` breaks. */
 function compareSchemas(A, B, a, b, dir, where, add, seen = new Set()) {
-  const deref = (doc, s) => { for (let n = 0; s && typeof s === "object" && typeof s.$ref === "string" && n < 32; n++) { if (!s.$ref.startsWith("#/")) return { "x-external": s.$ref }; s = s.$ref.slice(2).split("/").reduce((o, k) => own(o, k.replaceAll("~1", "/").replaceAll("~0", "~")), doc) ?? { "x-dangling": s.$ref }; } return s; };
-  const key = `${dir}\0${a?.$ref ?? canonical(a ?? null)}\0${b?.$ref ?? canonical(b ?? null)}`;
+  const key = `${dir}\0${canonical(a ?? null)}\0${canonical(b ?? null)}`;
   if (seen.has(key)) return;
   seen.add(key);
-  a = deref(A, a); b = deref(B, b);
+  const lost = unresolved(deref(A, a)) ?? unresolved(deref(B, b));
+  if (lost) { add("review", "reference-unresolved", where, { ref: lost }); return; }
+  if (typeof a?.$ref === "string" && typeof b?.$ref === "string") {
+    compareSchemas(A, B, beside(a), beside(b), dir, where, add, seen);
+    compareSchemas(A, B, single(A, a), single(B, b), dir, where, add, seen);
+    return;
+  }
+  a = flat(A, a); b = flat(B, b);
   if (a === true) a = {}; if (b === true) b = {};
   if (a === undefined || b === undefined || a === false || b === false) { if (canonical(a ?? null) !== canonical(b ?? null)) add("review", "schema-changed", where, {}); return; }
   if (canonical(a) === canonical(b) && !canonical(a).includes('"$ref"')) return;
@@ -500,48 +583,72 @@ function compareSchemas(A, B, a, b, dir, where, add, seen = new Set()) {
     if (req && rb.has(p)) add("breaking", "request-property-required", `${where}.${p}`, { added: true });
     else add(!req && a.additionalProperties === false ? "review" : "info", "property-added", `${where}.${p}`, {});
   }
-  for (const p of rb) if (!ra.has(p) && own(pa, p) !== undefined && req) add("breaking", "request-property-required", `${where}.${p}`, {});
-  for (const p of ra) if (!rb.has(p) && own(pb, p) !== undefined && !req) add("breaking", "response-property-optional", `${where}.${p}`, {});
+  for (const p of rb) if (!ra.has(p) && req && (own(pa, p) !== undefined || own(pb, p) === undefined)) add("breaking", "request-property-required", `${where}.${p}`, {});
+  for (const p of ra) if (!rb.has(p) && !req && (own(pb, p) !== undefined || own(pa, p) === undefined)) add("breaking", "response-property-optional", `${where}.${p}`, {});
   const closed = (s) => s.additionalProperties === false;
   if (closed(a) !== closed(b)) add(req && closed(b) ? "breaking" : "review", "additional-properties-changed", where, { closed: closed(b) });
-  else if (a.additionalProperties && b.additionalProperties && typeof a.additionalProperties === "object") compareSchemas(A, B, a.additionalProperties, b.additionalProperties, dir, `${where}.*`, add, seen);
+  else if (!closed(a)) compareSchemas(A, B, a.additionalProperties ?? {}, b.additionalProperties ?? {}, dir, `${where}.*`, add, seen);
   if (a.items || b.items) compareSchemas(A, B, a.items ?? {}, b.items ?? {}, dir, `${where}[]`, add, seen);
   for (const k of ["oneOf", "anyOf", "allOf"]) {
     const x = a[k] ?? [], y = b[k] ?? [];
     if (x.length === y.length) x.forEach((s, i) => compareSchemas(A, B, s, y[i], dir, `${where}<${k} ${i}>`, add, seen));
     else add("review", `${k}-changed`, where, { from: x.length, to: y.length });
   }
-  for (const k of ["not", "if", "then", "else", "patternProperties", "propertyNames", "dependentRequired", "prefixItems"]) if (canonical(a[k] ?? null) !== canonical(b[k] ?? null)) add("review", "schema-changed", where, { keyword: k });
+  // Any other keyword that differs is for a reader, also one this tool does not know.
+  for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (!COMPARED.has(k) && !NOTES.has(k) && !k.startsWith("x-") && reach(A, a[k]) !== reach(B, b[k])) add("review", "schema-changed", where, { keyword: k });
 }
 
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
 
 function compareOpenapi(file, A, B, add) {
   const say = (sev, code, where, detail) => add(sev, code, `${file} ${where}`, detail);
-  const ref = (doc, o) => (o?.$ref ? o.$ref.slice(2).split("/").reduce((x, k) => own(x, k.replaceAll("~1", "/")), doc) ?? {} : o ?? {});
-  const ops = (d) => { const m = new Map(); for (const [p, item] of Object.entries(d.paths)) for (const k of METHODS) if (item[k]) m.set(`${k.toUpperCase()} ${SHAPE(p)}`, { path: p, op: item[k], shared: item.parameters ?? [] }); return m; };
+  // A part that cannot be resolved is named for review; the rest is still compared.
+  const ref = (doc, o, where) => { const x = deref(doc, o ?? {}), u = unresolved(x); if (u) say("review", "reference-unresolved", where, { ref: u }); return u ? { "x-unresolved": u } : x; };
+  const settled = (...xs) => xs.every((x) => !unresolved(x));
+  const ops = (d) => { const m = new Map(); for (const [p, raw] of Object.entries(d.paths)) { const item = ref(d, raw, p); for (const k of METHODS) if (item[k]) m.set(`${k.toUpperCase()} ${SHAPE(p)}`, { path: p, op: item[k], shared: item.parameters ?? [], servers: item[k].servers ?? item.servers }); } return m; };
   const oa = ops(A), ob = ops(B);
+  const servers = (xs, ys, where) => {
+    const list = (s) => new Map((s?.length ? s : [{ url: "/" }]).map((v) => [canonical([v.url, v.variables ?? null]), v.url]));
+    const p = list(xs), q = list(ys);
+    for (const [k, url] of p) if (!q.has(k)) say("breaking", "server-removed", where, { url });
+    for (const [k, url] of q) if (!p.has(k)) say("info", "server-added", where, { url });
+  };
+  servers(A.servers, B.servers, "servers");
   for (const [k, x] of oa) {
     const y = ob.get(k);
     if (!y) { say("breaking", "operation-removed", k, {}); continue; }
+    if (x.servers || y.servers) servers(x.servers ?? A.servers, y.servers ?? B.servers, `${k} servers`);
+    const media = (ca = {}, cb = {}, dir, at) => {
+      for (const t of Object.keys(ca)) { if (!own(cb, t)) say("breaking", "media-type-removed", `${at} ${t}`, {}); else compareSchemas(A, B, ca[t].schema ?? {}, cb[t].schema ?? {}, dir, `${at} ${t} `, say); }
+    };
     // Path parameters match by position, the others by place and name.
-    const params = (d, e) => { const names = [...e.path.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]); return new Map([...e.shared, ...(e.op.parameters ?? [])].map((p) => ref(d, p)).map((p) => [p.in === "path" ? `path ${names.indexOf(p.name)}` : `${p.in} ${p.in === "header" ? String(p.name).toLowerCase() : p.name}`, p])); };
+    const params = (d, e) => { const names = [...e.path.matchAll(/\{([^}]*)\}/g)].map((m) => m[1]); return new Map([...e.shared, ...(e.op.parameters ?? [])].map((p) => ref(d, p, k)).filter((p) => settled(p)).map((p) => [p.in === "path" ? `path ${names.indexOf(p.name)}` : `${p.in} ${p.in === "header" ? String(p.name).toLowerCase() : p.name}`, p])); };
     const pa = params(A, x), pb = params(B, y);
     for (const [n, p] of pa) {
       const q = pb.get(n);
       if (!q) { say("review", "parameter-removed", `${k} ${n}`, {}); continue; }
       if (!p.required && q.required) say("breaking", "parameter-required", `${k} ${n}`, {});
+      for (const s of ["style", "explode", "allowReserved", "allowEmptyValue"]) if (p[s] !== q[s]) say("review", "schema-changed", `${k} ${n}`, { keyword: s });
       compareSchemas(A, B, p.schema ?? {}, q.schema ?? {}, "request", `${k} ${n}`, say);
+      if (p.content || q.content) media(p.content, q.content, "request", `${k} ${n}`);
     }
     for (const [n, q] of pb) if (!pa.has(n)) say(q.required ? "breaking" : "info", q.required ? "parameter-required" : "parameter-added", `${k} ${n}`, { added: true });
-    const ba = ref(A, x.op.requestBody), bb = ref(B, y.op.requestBody);
-    if (!ba.required && bb.required) say("breaking", "request-body-required", k, {});
-    const media = (ca = {}, cb = {}, dir, at) => {
-      for (const t of Object.keys(ca)) { if (!own(cb, t)) say("breaking", "media-type-removed", `${at} ${t}`, {}); else compareSchemas(A, B, ca[t].schema ?? {}, cb[t].schema ?? {}, dir, `${at} ${t} `, say); }
+    const ba = ref(A, x.op.requestBody, `${k} request`), bb = ref(B, y.op.requestBody, `${k} request`);
+    if (settled(ba, bb) && !ba.required && bb.required) say("breaking", "request-body-required", k, {});
+    if (settled(ba, bb)) media(ba.content, bb.content, "request", `${k} request`);
+    const headers = (ha = {}, hb = {}, at) => {
+      const low = (h) => new Map(Object.entries(h).map(([n, v]) => [n.toLowerCase(), v])), p = low(ha), q = low(hb);
+      for (const [n, v] of p) {
+        if (!q.has(n)) { say("breaking", "response-header-removed", `${at} ${n}`, {}); continue; }
+        const g = ref(A, v, `${at} ${n}`), h = ref(B, q.get(n), `${at} ${n}`);
+        if (!settled(g, h)) continue;
+        if (g.required && !h.required) say("breaking", "response-property-optional", `${at} ${n}`, {});
+        compareSchemas(A, B, g.schema ?? {}, h.schema ?? {}, "response", `${at} ${n}`, say);
+      }
+      for (const n of q.keys()) if (!p.has(n)) say("info", "response-header-added", `${at} ${n}`, {});
     };
-    media(ba.content, bb.content, "request", `${k} request`);
     const xr = x.op.responses ?? {}, yr = y.op.responses ?? {};
-    for (const s of Object.keys(xr)) { if (!own(yr, s)) say(/^2/.test(s) ? "breaking" : "review", "response-removed", `${k} ${s}`, {}); else media(ref(A, xr[s]).content, ref(B, yr[s]).content, "response", `${k} ${s}`); }
+    for (const s of Object.keys(xr)) { if (!own(yr, s)) say(/^2/.test(s) ? "breaking" : "review", "response-removed", `${k} ${s}`, {}); else { const ra = ref(A, xr[s], `${k} ${s}`), rb = ref(B, yr[s], `${k} ${s}`); if (settled(ra, rb)) { media(ra.content, rb.content, "response", `${k} ${s}`); headers(ra.headers, rb.headers, `${k} ${s}`); } } }
     for (const s of Object.keys(yr)) if (!own(xr, s)) say("info", "response-added", `${k} ${s}`, {});
     const sec = (d, o) => canonical(o.op.security ?? d.security ?? []);
     if (sec(A, x) !== sec(B, y)) {
@@ -573,11 +680,17 @@ function compareMigrations(a, b, add) {
   if (!b.replay.ok) { if (a?.replay.ok !== false || canonical(a.replay) !== canonical(b.replay)) say("breaking", b.replay.refused ? "migration-refused" : "migration-fails", b.replay.file ?? "", { ...(b.replay.refused ? { refused: b.replay.refused } : { error: b.replay.error }) }); }
   const before = a?.schema, after = b.schema;
   const existed = (t) => !!own(before?.tables, t);
-  for (const f of fresh) for (const s of f.statements) {
+  const now = new Map();                                             // a table renamed on the way is still the same table
+  for (const f of fresh) for (const st of f.statements) {
+    if (st.kind === "rename-table") { now.set(st.to, now.get(st.table) ?? st.table); now.set(st.table, null); continue; }
+    const s = { ...st, table: now.has(st.table) ? now.get(st.table) : st.table };
     if (!s.table || !existed(s.table)) continue;
     if (s.kind === "add-column" && s.not_null && !s.has_default) say("breaking", "add-column-not-null-without-default", f.name, { table: s.table, column: s.column });
     if (s.kind === "delete") say("breaking", "existing-rows-deleted", f.name, { table: s.table });
-    if (s.kind === "update") say("review", "existing-rows-rewritten", f.name, { table: s.table });
+    if (s.kind === "update" || s.kind === "upsert") say("review", "existing-rows-rewritten", f.name, { table: s.table });
+    // The final schema can look the same: a column dropped and added again is empty.
+    if (s.kind === "drop-column" && own(own(before.tables, s.table).columns, s.column) && own(own(after?.tables, s.table)?.columns, s.column)) say("breaking", "existing-column-data-dropped", f.name, { table: s.table, column: s.column });
+    if (s.kind === "rename-column" && own(own(before.tables, s.table).columns, s.column) && own(own(after?.tables, s.table)?.columns, s.column)) say("breaking", "existing-column-data-moved", f.name, { table: s.table, column: s.column, to: s.to });
     if (s.kind === "drop-table" && own(after?.tables, s.table)) say("review", "existing-table-rebuilt", f.name, { table: s.table });
     if (s.kind === "create-unique-index") say("review", "unique-index-on-existing-table", f.name, { table: s.table });
   }
@@ -592,15 +705,18 @@ function compareMigrations(a, b, add) {
       if (p.type !== q.type) say("breaking", "column-type-changed", w, { from: p.type, to: q.type });
       if (!p.not_null && q.not_null) say("breaking", "column-now-not-null", w, {});
       if (p.default !== null && q.default === null && q.not_null) say("breaking", "column-default-removed", w, {});
+      else if (p.default !== q.default) say("review", "column-default-changed", w, { from: p.default, to: q.default });
       if (p.pk !== q.pk) say("breaking", "primary-key-changed", w, { from: p.pk, to: q.pk });
     }
     let added = false;
     for (const [c, q] of Object.entries(y.columns)) if (!own(x.columns, c)) { added = true; if (q.not_null && q.default === null && !q.pk) say("breaking", "column-added-required", ` ${t}.${c}`, {}); else say("info", "column-added", ` ${t}.${c}`, {}); }
     for (const u of y.unique) if (!x.unique.includes(u)) say("review", "unique-constraint-added", ` ${t}`, { columns: u });
+    for (const u of x.unique) if (!y.unique.includes(u)) say("review", "unique-constraint-removed", ` ${t}`, { columns: u });
     for (const k of y.foreign_keys) if (!x.foreign_keys.includes(k)) say("review", "foreign-key-added", ` ${t}`, { key: k });
     if (!added && canonical(x.columns) === canonical(y.columns) && x.definition !== y.definition) say("review", "table-definition-changed", ` ${t}`, {});
   }
   for (const t of Object.keys(after.tables)) if (!existed(t)) say("info", "table-added", ` ${t}`, {});
+  for (const [n, v] of Object.entries(before.views)) { const w = own(after.views, n); if (!w) { if (!own(after.tables, n)) say("breaking", "view-removed", ` ${n}`, {}); } else if (w.definition !== v.definition) say("review", "view-changed", ` ${n}`, {}); }
   for (const [n, g] of Object.entries(after.triggers)) { const p = own(before.triggers, n); if (existed(g.table) && p?.definition !== g.definition) say("review", p ? "trigger-changed" : "trigger-on-existing-table", ` ${n}`, { table: g.table }); }
   for (const [n, g] of Object.entries(before.triggers)) if (!own(after.triggers, n) && own(after.tables, g.table)) say("review", "trigger-removed", ` ${n}`, { table: g.table });
 }

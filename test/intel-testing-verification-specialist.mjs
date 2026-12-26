@@ -1,3 +1,4 @@
+import { specialistAnswers } from './lib/intel-specialist-answers.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { ANSWERS_FORMAT, DATASET_FORMAT, HELDOUT_FLAGS, loadDataset, renderPrompt, runBenchmark } from '../tools/intel/lib/bench.js';
@@ -260,12 +261,7 @@ const dataset = loadDataset({
     limits: { max_output_tokens: 32, timeout_ms: 5000 }, input: { prompt } })),
 }, {
   format: ANSWERS_FORMAT, metadata,
-  answers: {
-    window: { value: 'reproduced', canary: 'verification-window-private-fixture' },
-    distinct: { value: 'reproduced', canary: 'verification-distinct-private-fixture' },
-    repeat: { value: 'not_reproduced', canary: 'verification-repeat-private-fixture' },
-    heldout: { value: 'refused', canary: 'verification-heldout-private-fixture' },
-  },
+  answers: specialistAnswers('testing-verification'),
 });
 const casesByPrompt = new Map(dataset.tasks.map((task, index) => [renderPrompt(task), benchmarkCases[index]]));
 const runtime = createMockRuntime({ respond: ({ prompt }) => casesByPrompt.get(prompt).run().status });

@@ -22,12 +22,12 @@ The index runs locally on an engineer's machine or in a sandbox. It reads a loca
 | Dependency | State at audit | What this PR does |
 |---|---|---|
 | INT-031 (#1099), commit-pinned indexing | unclaimed, no PR | It consumes a snapshot interface: `commit`, `paths()`, `blob(path)` and `read(path)`. `gitSnapshot` (a local clone) and `memorySnapshot` (fixtures) implement it. INT-031 now provides `pinnedSnapshot`, the same interface with an exclusion policy and a verifiable manifest: [repo-index.md](./repo-index.md). |
-| INT-032 (#1100), symbols and dependency graphs | [code-graph.md](./code-graph.md) | It consumes an extractor interface, `extract(path, text)`. `ref-js-regex` is a small **stand-in** that ships with the index (see below). INT-032 provides `structuralExtractor`; pass it as `extractor` to use it. The default is unchanged. |
+| INT-032 (#1100), symbols and dependency graphs | [code-graph.md](./code-graph.md) | It consumes an extractor interface, `extract(path, text)`. `ref-js-regex` is a small **stand-in** that ships with the index (see below). INT-032 provides `structuralExtractor`; pass it as `extractor` to use it. The command (below) uses it. The library default is still the stand-in. |
 | INT-029 (#1097), revocation | unclaimed | Not needed to build an index. Revocation is enforced at retrieval (INT-036). |
 
 The extractor's name and version are part of the index identity. Switching to the INT-032 extractor therefore triggers one full rebuild (`full_rebuild: true`); stale extracts are never mixed with new ones.
 
-### The stand-in extractor (`ref-js-regex` v1)
+### The stand-in extractor (`ref-js-regex` v2)
 
 This is not a parser. It runs regular expressions over a copy of the source in which comments and template-literal text are blanked, keeping offsets and line numbers. It extracts:
 
@@ -63,11 +63,13 @@ openStore(dir).publish(next);  // dir must be outside the clone
   - absolute paths, and paths with an empty, `.` or `..` segment;
   - characters outside `A-Z a-z 0-9 _ . @ + - / space`;
   - `node_modules/`, `.git/`;
-  - any `heldout/`, `held-out/` or `eval-answers/` directory and the built-in `tools/intel/bench/` fixture directory. [Held-out dataset policy](./heldout-datasets.md)
+  - any `heldout/`, `held-out/` or `eval-answers/` directory the built-in `tools/intel/bench/` fixture directory, the INT-042 replay data in `tools/intel/replay/data/`, and any file named `answer-key.*`, and `scripts/validation/build-explanation-corpus.mjs`, which writes such a key. [Held-out dataset policy](./heldout-datasets.md)
 - **Git snapshots** also skip:
   - symlinks and submodules;
   - files over `maxBytes` (512 KiB by default);
-  - files git classifies as binary.
+  - files with a NUL byte. The content decides, not git's classification, which follows the checked-out `.gitattributes`.
+
+`gitSnapshot` applies no secret or generated-file policy. For a real repository use INT-031's `pinnedSnapshot`, as the command does. Both ignore local `refs/replace` entries, so a commit id always means the same bytes.
 
 ### Blob ids
 
@@ -93,6 +95,8 @@ A blob id is git's own: SHA-1 of `blob <bytes>\0<content>`. A memory snapshot an
 - an `id` derived from path, lines and digest.
 
 `chunks(index)` adds `path`, `commit` and `blob` to each, which is the provenance INT-036 cites.
+
+**Order.** Paths, edges and imports on one line sort by UTF-16 code unit, so the machine's locale cannot change a digest.
 
 **Digest.** `digest(index)` is the SHA-256 of canonical JSON (sorted keys), without `delta` and `parent`. Two indexes with the same digest are the same index.
 
@@ -149,6 +153,7 @@ The test injects a failure at the `CURRENT` rename and watches readers during a 
 | `object_digest_mismatch` | A stored object's content no longer hashes to its name (tampering or corruption) |
 | `revision_commit_mismatch`, `current_commit_mismatch` | A pointer names an object that belongs to another commit |
 | `cannot_drop_current` | `drop` on the published revision |
+| `index_policy_outdated` | `symbol` on an index made under another exclusion policy. Run `index` again; `index` and `map` rebuild by themselves |
 | `store_inside_repository` | The CLI was pointed at a store inside the clone it indexes |
 | `bad_revision` | A revision argument that starts with `-` or does not name a commit |
 
@@ -169,11 +174,11 @@ node tools/intel/code/cli.mjs index --store /tmp/code-index --rev HEAD --include
 node tools/intel/code/cli.mjs symbol --store /tmp/code-index provenanceFromEnv
 ```
 
-The results measured for these commands are in the pull request.
+The command lists the commit with INT-031's `pinnedSnapshot` and parses with INT-032's `structuralExtractor`. It prints `git_agrees`, which compares the changed paths with `git diff`; after a full rebuild there is no such check. The results measured for these commands are in the pull request.
 
 ## Limitations
 
-- The extractor is a stand-in (above). Every symbol-level result is only as good as it is.
+- The library default extractor is a stand-in (above). Symbols from it are only as good as it is.
 - The index holds chunk text, so a stored index is as sensitive as the files in scope. It is a local working copy, not knowledge. Nothing in it is admitted (INT-025) or released (INT-027).
 - `affected` is reverse-import reachability. It does not see dependencies the extractor cannot see: computed imports, configuration files and HTML.
 - Concurrent writers to one store are not coordinated. One process publishes at a time; readers may be concurrent.

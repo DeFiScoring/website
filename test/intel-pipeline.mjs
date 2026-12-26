@@ -123,8 +123,12 @@ const results7 = (tests, message = "boom") => Array.from({ length: tests }, (_, 
   firstFailure: `bad ${message}`, assertions: [{ name: `ok ${i}`, outcome: "passed" }, { name: `bad ${message}`, outcome: "failed" }] }));
 const recordsFor = ({ run_id = 7001, tests = 1, message, commit = HEAD } = {}) => {
   const T0 = Date.parse("2026-12-19T10:00:00Z");
-  return buildRecords({ results: results7(tests, message), startedAt: T0, finishedAt: T0 + 300000, exitCode: 1,
+  const recs = buildRecords({ results: results7(tests, "zzplanted"), startedAt: T0, finishedAt: T0 + 300000, exitCode: 1,
     provenance: { repository: REPO, commit, ref: "refs/heads/main", event: "push", source_trust: "trusted-default-branch", run_id: String(run_id), run_attempt: 2, job: "worker", workflow: "CI", producer: { name: "defi-test-runner", version: "1.0.0" }, produced_at: "2026-12-19T10:10:00Z" } });
+  // The runner withholds text that looks like a credential (#1083). Put here after it, as an old or
+  // taken-over producer would send it, so these tests still show that the server catches it.
+  const plant = (v) => (typeof v === "string" ? v.replaceAll("zzplanted", () => message ?? "boom") : v);
+  return rekey(recs.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, plant(v)]))));
 };
 const jsonl = (recs) => recs.map((r) => JSON.stringify(r) + "\n").join("");
 /** The collector's own batches for an accepted, trusted receipt. */

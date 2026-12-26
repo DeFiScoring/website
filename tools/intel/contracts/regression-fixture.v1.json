@@ -1,5 +1,5 @@
 {
-  "$comment": "Regression fixture contract (INT-040, DeFiScoring/website#1108). Internal engineering-intelligence tooling only. tools/intel/regression/fixture.mjs implements it; test/intel-regression-fixtures.mjs fails when the two disagree. Breaking changes add regression-fixture.v2.json. Status provisional: INT-025 (admission), INT-034, INT-038 and INT-010 are not merged at the audited commit.",
+  "$comment": "Regression fixture contract (INT-040, DeFiScoring/website#1108). Internal engineering-intelligence tooling only. tools/intel/regression/fixture.mjs implements it; test/intel-regression-fixtures.mjs fails when the two disagree. Breaking changes add regression-fixture.v2.json. Status provisional: INT-025 (admission), INT-034, INT-038 and INT-010 are merged but none is accepted. tools/intel/lib/failure-dossier.mjs joins a fixture to a confirmed repair by its fixing revision.",
   "contract": "intel.regression-fixture",
   "contract_version": "1",
   "status": "provisional",
