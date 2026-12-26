@@ -191,13 +191,15 @@ try {
   const down = { status: 500, body: {} }, dead = new Error("synthetic outage");
 
   // Wallet profile
-  const profile = { wallet: W1, deFiScore: 640, recentActivity: "synthetic" }, pr = "/api/profile";
+  const profile = { wallet: W1, alignmentScore: 64, recentActivity: "synthetic" }, pr = "/api/profile";
   const reply = { response: '```json\n{"riskProfile":"Moderate","summary":"s","recommendations":[{"project":"p","reason":"r","riskLevel":"Low"}]}\n```' };
   const PROFILE_CACHE = new KV();
   await hit("profile: answer is cached", "POST", pr, { body: profile, env: { reply, PROFILE_CACHE } });
   await hit("profile: from the cache", "POST", "/", { body: profile, env: { reply, PROFILE_CACHE } });
   await hit("profile: model answers prose", "POST", "/profile", { body: profile, env: { reply: { response: "hello" }, PROFILE_CACHE: new KV() } });
   await hit("profile: model fails", "POST", pr, { body: profile, env: { reply: dead } });
+  await hit("profile: the field older pages send", "POST", pr, { body: { wallet: W1, deFiScore: 64, recentActivity: "synthetic" }, env: { reply, PROFILE_CACHE } });
+  await hit("profile: alignment above 100", "POST", pr, { body: { ...profile, alignmentScore: 640 }, env: { reply } });
   await hit("profile: missing score", "POST", pr, { body: { wallet: W1 } });
   await hit("profile: not JSON", "POST", pr, { body: "{" });
 

@@ -20,6 +20,7 @@ None of the four responses carries a prompt version today. The audit, profile an
 ## Client consumers
 | File | Endpoint | What it renders |
 |---|---|---|
+| `assets/js/profiler.js` | profile | Summary and recommendations with their risk level, in a card that says an AI model wrote it. Sends the wallet address, the alignment score (out of 100) and the limit breaches, and nothing while the score is withheld |
 | `assets/js/ai-auditor.js` | audit | `safetyScore` with a Low/Medium/High risk band, three sub-scores with bands, summary and tags, in the "AI Insights" box on every dashboard page |
 | `assets/js/risk-chatbot.js` | chatbot | Risk-profile chip, recommendations with risk-level chips, summary, and a PDF |
 | `assets/js/rwa-chatbot.js` | chatbot | Profile chip, an "AI score" chip and a PDF line. Context is built from three-digit numbers scraped from module containers and averaged |
