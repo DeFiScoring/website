@@ -2,8 +2,8 @@
  * research.css and apart from it, so that the other research pages do not carry
  * these rules (their weight is budgeted, docs/validation/perf-budgets.md).
  */
-/* The body reserves a screen while busy, for the registry record under it. */
-#ra-body[aria-busy="true"] { min-height: 100vh; }
+/* The loading block reserves a screen, for the registry record under it. */
+#ra-banners[aria-busy="true"] { min-height: 100vh; align-content: start; }
 #ra-banners { display: grid; gap: 8px; margin-bottom: 8px; }
 #ra-banners:empty { margin: 0; }
 #ra-body > section { margin-top: 22px; }

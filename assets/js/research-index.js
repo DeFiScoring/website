@@ -343,7 +343,8 @@
     // The first answer fills the page from the top: its loading block stands where
     // the first notice will, so nothing on screen moves when it lands (#537).
     ($("rs-bar").hidden ? $("rs-banners") : results).innerHTML = S.block("loading", { title: "Asset index" });
-    $("rs-count").hidden = true;
+    // With the list gone, the pager would jump up into view, and down again after it.
+    $("rs-count").hidden = $("rs-pager").hidden = true;
     if ($("rs-export")) {
       $("rs-export").hidden = true;
       var failure = $("rs-export").querySelector(".defi-state");
@@ -370,7 +371,6 @@
     // With no list and no cohort to pick instead there is nothing to filter.
     $("rs-filters").hidden = !ans.ok && !ans.cohorts && !$("rs-cohort").options.length;
     $("rs-bar").hidden = false;
-    $("rs-pager").hidden = true;
 
     if (!ans.ok) {
       $("rs-strip").hidden = true;

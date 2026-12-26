@@ -311,13 +311,26 @@ async function cases(browser, base, vp) {
   let release;
   const gate = new Promise((r) => { release = r; });
   o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, async (route) => { await gate; return route.continue(); });
-  await o.page.waitForSelector('#ra-body[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
-  ok(`${vp.name} loading: busy with a loading block, no rating yet`, !(await o.page.$(".ra-rating")));
+  await o.page.waitForSelector('#research-asset [data-state="loading"]', { timeout: 5000 });
+  ok(`${vp.name} loading: busy with one loading block, no rating yet`, !!(await o.page.$('#ra-body[aria-busy="true"]')) && !(await o.page.$(".ra-rating")) &&
+    (await o.page.$$eval('#research-asset [data-state="loading"]', (l) => l.map((e) => !!e.offsetParent))).join() === "true");
   release();
   await settled(o.page);
-  ok(`${vp.name} loading → loaded`, !!(await o.page.$(".ra-rating")) && !!(await o.page.$('#ra-banners [data-state="demo"]')));
+  ok(`${vp.name} loading → loaded`, !!(await o.page.$(".ra-rating")) && !!(await o.page.$('#ra-banners [data-state="demo"]')) && !(await o.page.$('#ra-banners [data-state="loading"], #ra-banners[aria-busy]')));
   ok(`${vp.name} no horizontal page scroll after load`, await fits(o.page, vp));
   await o.ctx.close();
+
+  // Nothing on screen moves when a slow answer lands, whatever it is (#537).
+  for (const [what, query] of [["a rating", `id=${ID.AUR}`], ["an older rating", `id=${ID.AUR}&as_of=2026-11-24`], ["a shared ticker", "symbol=KEL"], ["an asset that is not there", "id=ast_00000000000000000000000000"]]) {
+    const { ctx, page } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+    await page.addInitScript(H.recordMoves);
+    await ctx.route("**/assets/fixtures/research/**", async (route) => { await new Promise((r) => setTimeout(r, 150)); await route.continue(); });
+    await page.goto(`${base}/research/asset/?${query}`);
+    await page.waitForFunction(() => { const b = document.getElementById("ra-body"); return b.children.length > 0 && !document.querySelector('#research-asset [aria-busy="true"]'); }, null, { timeout: 15000 });
+    const moved = await H.moves(page);
+    ok(`${vp.name} ${what} lands: nothing moves`, moved.length === 0, moved);
+    await ctx.close();
+  }
 }
 
 async function touch(browser, base, vp) {

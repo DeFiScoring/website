@@ -90,6 +90,16 @@ const reach = (page, selector) => page.$$eval(selector, (links) => links.map((a)
   return n;
 }));
 
+// What moves by itself on a page (layout shifts, #537): recordMoves is an init script, and
+// moves(page) reads and forgets what it saw. The browser leaves out what moves right after a
+// visitor's click, page.click() included, but not after a click by script.
+const recordMoves = () => {
+  window.__moves = [];
+  new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__moves.push([Math.round(e.value * 1e4) / 1e4, e.sources.map((s) => s.node && (s.node.id || s.node.nodeName)).join("+")])))
+    .observe({ type: "layout-shift", buffered: true });
+};
+const moves = async (page) => { await page.waitForTimeout(300); return page.evaluate(() => window.__moves.splice(0)); };
+
 // Which build a run tested (#597): the directory and a digest of every file
 // in it (path and bytes, in path order). Two runs with the same digest
 // served the same files; the default build and a rehearsal copy differ.
@@ -193,4 +203,4 @@ const heard = (page, view, re, timeout = 3000) => page.waitForFunction(([v, src]
   new RegExp(src).test((document.querySelector(`#${v} [data-defi-live]`) || {}).textContent || ""), [view, re.source], { timeout }).then(() => true, () => false);
 
 module.exports = {
-  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, touchScreen, reach, emptySortBars, counter, horizontalOverflow };
+  heard, captureFirstFailure, siteIdentity, siteBuilder, researchEntryOn, runIdentity, SITE, chromiumLaunchOptions, requireBuilt, serve, newPage, touchScreen, reach, recordMoves, moves, emptySortBars, counter, horizontalOverflow };

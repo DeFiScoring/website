@@ -263,6 +263,19 @@ async function touch(browser, base, vp) {
   await ctx.close();
 }
 
+// Nothing on screen moves when the list arrives, nor when the next one does (#537).
+async function steady(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/", { init: H.recordMoves });
+  await settled(page);
+  const arrive = await H.moves(page);
+  await page.evaluate(() => document.querySelector('#rs-table th[data-key="severity"] .rs-sort').click());
+  await page.waitForSelector('#rs-table th[data-key="severity"][aria-sort]', { timeout: 5000 });
+  const sort = { moves: await H.moves(page), pager: await page.isVisible("#rs-pager a[data-page]") };
+  ok(`${vp.name}: nothing moves when the list arrives`, arrive.length === 0, arrive);
+  ok(`${vp.name}: nor when it is sorted: the pager leaves with the old list and is back with the new one`, sort.moves.length === 0 && sort.pager, sort);
+  await ctx.close();
+}
+
 async function keyboardAndDeepLink(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   await settled(page);
@@ -669,6 +682,7 @@ async function cohortExport(browser, base, vp) {
       await filters(browser, base, vp);
       await keyboardAndDeepLink(browser, base, vp);
       await touch(browser, base, vp);
+      await steady(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);

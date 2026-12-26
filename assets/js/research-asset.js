@@ -388,10 +388,11 @@
     setTitle("Ticker " + sym);
     var body = $("ra-body"), list;
     try { list = await SRC.bySymbol(sym); } catch (e) {
-      body.removeAttribute("aria-busy");
+      S.render($("ra-banners"));
       S.render(body, "unavailable", { title: "Ticker " + sym, missing: "The ticker could not be looked up.", rely: "This does not mean no asset carries it.", view: view, action: { label: "Try again", href: location.href } });
       return;
     }
+    S.render($("ra-banners"));
     body.removeAttribute("aria-busy");
     if (!list.length) {
       S.render(body, "empty", { title: "Ticker " + sym, detail: "No asset in the dataset carries this ticker.", action: { label: "Search the index", href: "/research/?q=" + encodeURIComponent(sym) }, view: view });
@@ -409,10 +410,14 @@
   async function load() {
     var p = qs(), id = p.get("id"), asOf = p.get("as_of"), sym = p.get("symbol");
     var body = $("ra-body");
-    $("ra-banners").innerHTML = "";
-    S.render(body, "loading", { title: "Asset", view: view });
+    // The loading block stands where the first notice will, above an empty body,
+    // so that nothing on screen moves when the asset lands (#537).
+    body.innerHTML = "";
+    body.setAttribute("aria-busy", "true");
+    S.render($("ra-banners"), "loading", { title: "Asset", view: view });
     if (!id && sym) return symbolList(sym);
     var ans = await SRC.asset(id, asOf);
+    S.render($("ra-banners"));
     view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research-asset.css)
     if (!ans.ok) {
       body.removeAttribute("aria-busy");
