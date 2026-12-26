@@ -9,6 +9,7 @@ Each operation links to its MCP tool through `x-mcp-tool`. The MCP suite compare
 | Ratings, evidence, stress (#797) | `worker/lib/ratings-v2.js` | `test/ratings-v2.mjs` |
 | Scoped keys, quota, sandbox client (#798) | `worker/lib/dev-keys.js`, `docs/api/v2/client.mjs` | `test/dev-keys.mjs` |
 | Batch, events, rating card (#799) | `worker/lib/distribution-batch.js`, `worker/lib/distribution-events.js`, `worker/lib/rating-card.js` | `test/distribution-batch-events.mjs` |
+| Rules shared by every channel (#872, #1025) | the modules above | `test/channel-policy.mjs`, `test/api-v2-canonical.mjs`, `test/workerd-distribution.mjs` (local workerd) |
 | MCP server and consent (#800) | `worker/mcp/server.js`, `worker/lib/mcp-grants.js` | `test/mcp-server.mjs` |
 
 ## Operations
@@ -28,13 +29,29 @@ Each read checks these in order before it reads a value:
 1. Tenant.
 2. Environment. A sandbox key reads fixtures only.
 3. Kind.
-4. Subject. Another tenant's subject is 404, so the API never confirms it exists.
+4. Subject. Another tenant's subject is 404, so the API never confirms it exists. This comes before the scope check: a caller without the scope gets the same 404 for a foreign subject as for one that doesn't exist.
 5. Grant (scope and book).
 6. Publication authority. Older than 15 minutes means 503 `stale` with `Retry-After`.
 7. Quota. 429 with `Retry-After`. A lost counter means 503 and nothing is counted.
 8. Revision at `as_of`.
 9. Evidence: same book and final.
 10. Data rights. A withheld field is null with reason `licence`.
+
+An unknown or repeated query parameter is refused with 422 `invalid_query`, after authentication. A misspelled `asof` would otherwise return the current rating as if it were the historical one.
+
+## Data rights on every channel
+
+- **One rule.** `withheldFields` in `ratings-v2.js` combines the store's policy with the channel's. A channel can withhold more, never less. The policy is told the channel (`rest`, `mcp`, `batch`) and, for MCP, the recipient host.
+- **Evidence and stress follow the rating.** An input that is withheld from the rating is withheld from its evidence record. A stress result computed from a withheld input is withheld too, so the input can't be worked back from the result. The evidence digest is null too whenever a field is withheld: it covers every input, so it could confirm a guess. The totals in `assessed_denominator` are made from the inputs, so they are null when any field other than the source is withheld.
+- **Fails closed.** A policy that throws, returns something other than a list, or names an unknown field gives 503 `rights_unavailable` and no values. So does a production store that has no policy; only the fixture store can be read without one.
+- **Batches are checked again at retrieval.** Rights withdrawn after a batch ran apply when its results are read. Each row also carries `correction`: `status` (`current`, `superseded` or `withdrawn`) and `superseded_by`. Retrieval answers 503 `stale` in a source outage, refuses a row whose evidence is no longer final or moved to another book, and asks the policy about the recipient the job ran for.
+- **Embeds.** A card shows no value once its subject is not `approved`. A withdrawal holds until a correction arrives, and a verified event waiting for an earlier one shows as `pending_update`. A card already on a page also goes blank (`source_stalled`) once its reading is 15 minutes old, the limit after which the API answers `stale`. The 15 minutes count from `timing.checked_at`, the last check of the source, not from the read.
+
+## Keys and quota
+
+- **Rotation keeps the quota.** A key and its rotations share one `quota_id`, so rotating does not grant a fresh daily allowance.
+- **An expired key can't be rotated.** It returns `expired`; create a new key instead.
+- **Restoring a backup keeps revocations.** `restoreKeys` re-applies the append-only revocation journal and refuses to run without it.
 
 ## Response rules
 
@@ -54,6 +71,8 @@ EX-104 (from the #713 design fixture): collateral 12,500, debt 8,000, liquidatio
 | −15% | 1.0625 |
 | −20% | 1 |
 | −25% | 0.9375 |
+
+**Rounding.** Health factors have 4 decimal places. An exact tie goes to the even digit, here and in reports, scenarios, loan health and the offline packet: collateral 2,394.75, debt 9,000, threshold 0.8 and −25% give 0.1596. A health factor below 1 never shows as 1.
 
 A report published from the same revision must show the same number. If it doesn't, the API returns 503 `parity_failed` and serves no number.
 

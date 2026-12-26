@@ -65,7 +65,7 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const seen = (page, text, root = "body") => page.locator(root).getByText(text).first().waitFor({ timeout: 8000 });
   const inner = (page, sel) => page.locator(sel).innerText();
   const saveFile = async (page, act) => { const [d] = await Promise.all([page.waitForEvent("download"), act()]); return { name: d.suggestedFilename(), bytes: fs.readFileSync(await d.path()) }; };
-  const shot = async (page, name) => { if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, name + ".png"), fullPage: true }); };
+  const shot = async (page, name) => { if (!process.env.SHOTS) return; await page.evaluate(() => scrollTo(0, 0)); await page.waitForTimeout(150); await page.screenshot({ path: path.join(process.env.SHOTS, name + ".png"), fullPage: true }); };
 
   // Two saved reports on the analyst's device, one month apart.
   const input = (f) => { const x = JSON.parse(JSON.stringify(SAMPLE_INPUT)); x.notes = [{ id: "n_int", text: "Internal only: call before sending", visibility: "owner" }]; f?.(x); return x; };
