@@ -6,7 +6,7 @@ import { STRESS_SAMPLE } from "../assets/js/pro/stress-lab-sample.js";
 import * as V from "../assets/js/pro/stress-lab-view.js";
 import { render } from "../scripts/stress-lab-sample.mjs";
 import { runScenario, SCENARIO_DISCLAIMER } from "../worker/lib/scenarios.js";
-import { world, A, PF, BARE, THEIRS } from "./lib/stress-lab-world.mjs";
+import { world, A, PF, BARE, THEIRS, RISK_ONLY } from "./lib/stress-lab-world.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -32,7 +32,7 @@ const lt = (await w.api("GET", `/api/v1/portfolios/${PF}/lookthrough`)).body;
 const { labels, assets } = V.holdingsOf(lt.data);
 check("assets come from the look-through: each underlying once, by label, unpriced last", eq(assets.map((a) => a.label), ["Gov <b>Token</b>", "Stable One", "Dark (no price)"]), assets);
 const fields = (o) => (key) => o[key];
-const PEG = { "sl-horizon": "7", "sl-p-asset_id": A.STB, "sl-p-discount": "0.05", "sl-p-discount-low": "0.02", "sl-p-discount-high": "0.1" };
+const PEG = { "sl-horizon": "7", "sl-p-asset_id": A.STB, "sl-p-discount": "5", "sl-p-discount-low": "2", "sl-p-discount-high": "10" };
 const send = async (built, opts) => w.api("POST", "/api/v1/scenarios/run", JSON.stringify(built.body), opts);
 
 for (const t of cat.templates) {
@@ -45,7 +45,7 @@ check("untouched defaults are left out, so the run credits them to the template"
 const first = await send(built);
 const html = V.resultHtml(first.body.run, { labels, input_run: first.body.input_run, portfolio: PF }), words = text(html);
 check("peg loss: 1,510 affected, −75.50, range −151.00 to −30.20 with its basis (hand-worked)",
-  first.status === 201 && /Affected exposure \$1,510\.00/.test(words) && /Change in value −\$75\.50 −\$151\.00 to −\$30\.20\. Basis: discount 0\.02–0\.1/.test(words), words.slice(0, 1500));
+  first.status === 201 && /Affected exposure \$1,510\.00/.test(words) && /Change in value −\$75\.50 −\$151\.00 to −\$30\.20\. Basis: discount 2% to 10%/.test(words), words.slice(0, 1500));
 check("the wrapped holding is listed once, with its route", (words.match(/Wrapped One → Stable One/g) || []).length === 1 && /Through another asset/.test(words));
 check("horizon, assumptions with sources, inputs, what is not modelled, and the disclaimer are all printed",
   /Horizon: 7 days/.test(words) && /Source: template default, provisional/.test(words) && /snap_1/.test(words) && /reg_1/.test(words) && first.body.run.not_modelled.length > 0 && (html.match(/data-not-modelled>.*?<\/ul>/s)[0].match(/<li>/g) || []).length === first.body.run.not_modelled.length && words.includes(SCENARIO_DISCLAIMER));
@@ -57,9 +57,9 @@ check("one value and no range: says the range is not available", /Change in valu
 const unpriced = await send(V.buildRequest(T.peg_loss, PF, fields({ ...PEG, "sl-p-asset_id": A.DARK })));
 const no = V.refusalHtml(V.refusal(unpriced, labels));
 check("an unpriced asset: 422, names what is missing, prints no figure", unpriced.status === 422 && /a value for Dark \(no price\)/.test(text(no)) && !/\d/.test(text(no)), text(no));
-const depth = await send(V.buildRequest(T.liquidity_withdrawal, PF, fields({ "sl-horizon": "7", "sl-p-asset_id": A.STB, "sl-p-withdrawal_fraction": "0.5" })));
+const depth = await send(V.buildRequest(T.liquidity_withdrawal, PF, fields({ "sl-horizon": "7", "sl-p-asset_id": A.STB, "sl-p-withdrawal_fraction": "50" })));
 check("liquidity withdrawal without depth evidence: names market depth, prints no figure", depth.status === 422 && /market depth for Stable One/.test(text(V.refusalHtml(V.refusal(depth, labels)))) && !/\d/.test(text(V.refusalHtml(V.refusal(depth, labels)))), depth.body);
-const shock = await send(V.buildRequest(T.price_shock, PF, fields({ "sl-horizon": "7", "sl-p-direction": "down", "sl-p-magnitude": "0.2", "sl-p-asset_ids": `${A.GOV}, ${A.STB}` })));
+const shock = await send(V.buildRequest(T.price_shock, PF, fields({ "sl-horizon": "7", "sl-p-direction": "down", "sl-p-magnitude": "20", "sl-p-asset_ids": `${A.GOV}, ${A.STB}` })));
 check("price shock over two listed assets: 1,540 × 0.2 = −308.00", shock.status === 201 && /Change in value −\$308\.00/.test(text(V.resultHtml(shock.body.run, { labels }))), shock.body);
 w.addHolding();
 const changed = await send(built);
@@ -84,13 +84,33 @@ check("quota reached: used, limit and when it returns", quota.state === "quota" 
 /* ---------- form checks ---------- */
 for (const [name, change, field] of [
   ["horizon below the minimum", { "sl-horizon": "0.99" }, "sl-horizon"], ["horizon above the maximum", { "sl-horizon": "90.01" }, "sl-horizon"], ["horizon that is not a number", { "sl-horizon": "1e1" }, "sl-horizon"],
-  ["discount above 1", { "sl-p-discount": "1.0000000000000000001", "sl-p-discount-low": "", "sl-p-discount-high": "" }, "sl-p-discount"], ["negative low", { "sl-p-discount-low": "-0.1" }, "sl-p-discount-low"],
-  ["half a range", { "sl-p-discount-high": "" }, "sl-p-discount-high"], ["value outside its range", { "sl-p-discount": "0.2" }, "sl-p-discount"], ["no asset", { "sl-p-asset_id": "" }, "sl-p-asset_id"],
+  ["discount above 100%", { "sl-p-discount": "100.0000000000000001", "sl-p-discount-low": "", "sl-p-discount-high": "" }, "sl-p-discount"], ["negative low", { "sl-p-discount-low": "-10" }, "sl-p-discount-low"],
+  ["half a range", { "sl-p-discount-high": "" }, "sl-p-discount-high"], ["value outside its range", { "sl-p-discount": "20" }, "sl-p-discount"], ["no asset", { "sl-p-asset_id": "" }, "sl-p-asset_id"],
 ]) { const r = V.buildRequest(T.peg_loss, PF, fields({ ...PEG, ...change })); check(`form: ${name} is refused at its field`, !r.ok && r.field === field, r); }
-check("form: the bounds themselves are accepted", ["1", "90"].every((h) => V.buildRequest(T.peg_loss, PF, fields({ ...PEG, "sl-horizon": h })).ok) && V.buildRequest(T.peg_loss, PF, fields({ ...PEG, "sl-p-discount": "1", "sl-p-discount-low": "0", "sl-p-discount-high": "1" })).ok);
+check("form: the bounds themselves are accepted", ["1", "90"].every((h) => V.buildRequest(T.peg_loss, PF, fields({ ...PEG, "sl-horizon": h })).ok) && V.buildRequest(T.peg_loss, PF, fields({ ...PEG, "sl-p-discount": "100", "sl-p-discount-low": "0", "sl-p-discount-high": "100" })).ok);
 const bridge = (mode, markdown) => V.buildRequest(T.bridge_failure, PF, fields({ "sl-horizon": "7", "sl-p-bridge_id": "ent_x", "sl-p-mode": mode, "sl-p-markdown": markdown }));
-check("form: a markdown is required in markdown mode and left out when transfers stop", bridge("markdown", "").field === "sl-p-markdown" && !("markdown" in bridge("non_transferable", "0.5").body.parameters), bridge("non_transferable", "0.5"));
-check("form: an optional range without its value is not dropped in silence", V.buildRequest(T.price_shock, PF, fields({ "sl-horizon": "7", "sl-p-direction": "down", "sl-p-magnitude": "0.2", "sl-p-asset_ids": A.STB, "sl-p-recovery-low": "0.1", "sl-p-recovery-high": "0.2" })).field === "sl-p-recovery");
+check("form: a markdown is required in markdown mode and left out when transfers stop", bridge("markdown", "").field === "sl-p-markdown" && !("markdown" in bridge("non_transferable", "50").body.parameters), bridge("non_transferable", "50"));
+check("form: an optional range without its value is not dropped in silence", V.buildRequest(T.price_shock, PF, fields({ "sl-horizon": "7", "sl-p-direction": "down", "sl-p-magnitude": "20", "sl-p-asset_ids": A.STB, "sl-p-recovery-low": "10", "sl-p-recovery-high": "20" })).field === "sl-p-recovery");
+
+const sent = (discount) => V.buildRequest(T.peg_loss, PF, fields({ ...PEG, "sl-p-discount": discount, "sl-p-discount-low": "", "sl-p-discount-high": "" })).body?.parameters.discount;
+check("form: a share is entered in percent and sent as an exact fraction", eq(["7.5", "0.5", "7.5 %", "0", "100", "12.3456789"].map(sent), ["0.075", "0.005", "0.075", "0", "1", "0.123456789"]), ["7.5", "0.5", "7.5 %", "0", "100", "12.3456789"].map(sent));
+check("form: percent is said in the labels, the defaults and the bounds", /Value, %/.test(V.formHtml(T.peg_loss, assets)) && /value="5"/.test(V.formHtml(T.peg_loss, assets)) && /Allowed from 0 to 100%/.test(V.formHtml(T.peg_loss, assets)) && !/value="0\.05"/.test(V.formHtml(T.peg_loss, assets)));
+check("form: a figure that is not a share keeps its unit", /In hours\. Allowed from 1 to 2160\./.test(V.formHtml(T.network_halt, assets)) && V.buildRequest(T.network_halt, PF, fields({ "sl-horizon": "7", "sl-p-network_id": "col_x", "sl-p-halt_hours": "24" })).body.parameters.halt_hours === "24");
+check("result: assumptions in percent", /Discount: 5% \(2% to 10%\) of peg/.test(words), words);
+check("a refused bound is stated in percent too", /from 0 to 100%/.test(V.refusal({ status: 400, body: { error: "parameter_out_of_bounds", parameter: "discount", min: "0", max: "1" } }, labels, T.peg_loss).detail));
+
+/* ---------- choosing a portfolio ---------- */
+const opts = { page: "/dashboard/portfolios/", signIn: "/account/?next=x" };
+const choose = async (o, extra = {}) => V.chooserHtml(await w.api("GET", "/api/v1/portfolios", null, o), { ...opts, ...extra });
+const listed = await choose({}, { chosen: PF });
+check("chooser: the account's portfolios by name, as text, with the open one selected", /selected>Main &lt;b&gt;book/.test(listed) && /No look-through/.test(listed) && !listed.includes(THEIRS) && !listed.includes("<b>book"), listed);
+check("chooser: signed out asks to sign in and names no portfolio", /Sign in/.test(text(await choose({ sid: null }))) && /next=x/.test(await choose({ sid: null })) && !/<select/.test(await choose({ sid: null })));
+check("chooser: the list switched off is not 'you have none'", /not available yet/.test(text(await choose({ env: RISK_ONLY }))) && !/You have no portfolio/.test(await choose({ env: RISK_ONLY })) && (await choose({ env: RISK_ONLY }, { chosen: PF })) === "");
+const none0 = { status: 200, body: { ok: true, portfolios: [] } };
+check("chooser: none yet offers to create one only where that page is built", /href="\/dashboard\/portfolios\/"/.test(V.chooserHtml(none0, opts)) && !/<a/.test(V.chooserHtml(none0, { ...opts, page: "" })) && /no portfolio yet/.test(V.chooserHtml(none0, opts)));
+check("chooser: a failed read says so, never 'none'", [0, 429, 500, 503].every((status) => /could not be read/.test(V.chooserHtml({ status, body: {} }, opts)) && !/no portfolio yet/.test(V.chooserHtml({ status, body: {} }, opts))) && /could not be read/.test(V.chooserHtml({ status: 200, body: {} }, opts)));
+const twins = V.chooserHtml({ status: 200, body: { portfolios: ["2026-06-01T00:00:00Z", "2026-07-02T00:00:00Z"].map((created_at, i) => ({ portfolio_id: "prt_" + i, name: "Book", created_at })) } }, opts);
+check("chooser: two portfolios with one name are told apart by date", /Book, created 1 Jun 2026/.test(twins) && /Book, created 2 Jul 2026/.test(twins), twins);
 
 /* ---------- engine results no route can produce yet ---------- */
 const direct = (template_id, parameters, evidence, legs) => runScenario({ template_id, template_version: 1, subject: { type: "portfolio", id: PF }, as_of: "2026-06-01T00:00:00Z", parameters }, { legs: legs || lt.data.legs, snapshot_ids: [], registry_version: null, evidence });

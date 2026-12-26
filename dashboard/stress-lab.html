@@ -18,9 +18,10 @@ noindex: true
 <style>
   .sl-set{border:0;padding:0;margin:0;min-width:0}
   .sl-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,90px),1fr));gap:8px}
+  .sl-choose{display:grid;gap:8px;justify-items:start;margin-bottom:12px}.sl-choose .pr-label{margin:0}
   .sl-summary{min-height:44px;padding-block:10px;cursor:pointer}
   .sl-link{display:inline-flex;align-items:center;min-height:44px;color:var(--defi-accent,#00f5ff);text-decoration:underline}
-  .sl-summary:focus-visible,.sl-link:focus-visible,#sl-result-h:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+  #sl-h:focus-visible,.sl-summary:focus-visible,.sl-link:focus-visible,#sl-result-h:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
   .pr-btn[aria-disabled="true"]{opacity:.6;cursor:not-allowed}
   .pr-input[aria-invalid="true"]{border-color:#ff9a9a}
   .pr-table td{font-variant-numeric:tabular-nums}
@@ -29,7 +30,8 @@ noindex: true
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
 <div class="pw pw--split" id="sl-root">
   <section class="pr-card" aria-labelledby="sl-h">
-    <h2 class="pr-h" id="sl-h">Scenario settings</h2>
+    <h2 class="pr-h" id="sl-h" tabindex="-1">Scenario settings</h2>
+    <div id="sl-choose"{% if site.portfolios_page %} data-page="{{ '/dashboard/portfolios/' | relative_url }}"{% endif %}></div>
     <p class="pr-muted" id="sl-subject"></p>
     <form id="sl-form" novalidate hidden>
       <label class="pr-label" for="sl-template">Scenario</label>

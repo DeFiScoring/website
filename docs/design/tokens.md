@@ -67,7 +67,7 @@ are data status.
 
 ## Not migrated yet
 
-The baseline is 1092 literals in 58 files (1331 at the start). Largest
+The baseline is 985 literals in 56 files (1331 at the start). Largest
 remaining: `dashboard.css`, `landing.css` (component rules), `admin.css`
 and inline styles in some scripts. A literal moves to a token only when the
 token's role fits the property (a border takes a border token), not just

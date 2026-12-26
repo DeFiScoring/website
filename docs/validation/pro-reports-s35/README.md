@@ -21,7 +21,7 @@ That gives 5 × 4 × 2 × 2 = **80 cases**. The shared builder is `scripts/valid
 |---|---|---|
 | All cases build and preview | 80 | pass |
 | JSON and CSV seals verify offline | 80 | pass |
-| One revision digest in JSON, on every CSV row, in the print header and in all file names | 80 | pass |
+| One revision digest in JSON, on every CSV row, in the print Verification line and in all file names | 80 | pass |
 | Same output-mode label in all three formats | 80 | pass |
 | Same currency and unit in all three formats; FX rate and date in all three when converted | 80 | pass |
 | JSON section list equals the print section order | 60 ready | pass |

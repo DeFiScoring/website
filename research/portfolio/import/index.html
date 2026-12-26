@@ -24,7 +24,7 @@ sitemap: false
   <form id="pi-form" novalidate>
     <div class="tr-field"><label for="pi-file">CSV or JSON file</label><input type="file" id="pi-file" name="file" accept=".csv,.json,text/csv,application/json" aria-describedby="pi-paste-hint"></div>
     <div class="tr-field"><label for="pi-paste">Or paste rows</label><textarea id="pi-paste" name="paste" rows="5" spellcheck="false" aria-describedby="pi-paste-hint pi-src-err"></textarea>
-      <p class="pi-note" id="pi-paste-hint">Columns: asset_id, chain, contract, symbol, quantity, label, as_of. Write quantities as plain decimals. At most 200 rows and 128 KB at a time.</p>
+      <p class="pi-note" id="pi-paste-hint">Columns: asset_id, chain, contract, symbol, quantity, label, as_of. Separate the columns with commas. Write quantities with a point for decimals and nothing between thousands, such as 1234.5. At most 200 rows and 128 KB at a time.</p>
       <p class="tr-err" id="pi-src-err" hidden></p></div>
     <button type="submit" class="pf-act">Check the file</button>
   </form>

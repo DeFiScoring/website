@@ -40,7 +40,8 @@
   var CODE = {
     required: "no quantity",
     negative: "quantity is negative",
-    not_decimal: "quantity is not a plain decimal (no exponents or separators)",
+    has_comma: "quantity has a comma in it. Write it with a point for decimals and nothing between thousands, such as 1234.5",
+    not_decimal: "quantity is not a plain number. Write it with digits only and a point for decimals, such as 1234.5",
     must_be_string: "must be written as text, in quotes",
     identifier_required: "no asset id, contract or symbol",
     not_canonical: "not an asset id: those start with ast_",
@@ -170,15 +171,20 @@
     return (res.positions || []).length + (res.needs_choice || []).filter(function (n) { return decisions.choices[n.row]; }).length;
   }
 
+  // A spreadsheet that writes decimals with a comma puts semicolons between the
+  // columns, so the whole header line arrives as one unknown column.
+  function semicolons(b) { return b.reason === "unknown_columns" && (b.columns || []).length === 1 && b.columns[0].indexOf(";") >= 0; }
+
   function refusal(r) {
     var b = r.body || {};
     if (b.error === "invalid_row" || b.error === "unsupported_chain") {
-      return '<div class="pi-error" role="alert" data-refusal="' + esc(b.error) + '"><p><strong>Nothing was imported.</strong> ' + esc((b.rows || []).length) + " row" + ((b.rows || []).length === 1 ? " needs" : "s need") + " fixing in the file:</p></div>" +
+      return '<div class="pi-error" role="alert" data-refusal="' + esc(b.error) + '"><p><strong>Nothing was imported.</strong> ' + esc((b.rows || []).length) + " row" + ((b.rows || []).length === 1 ? " needs" : "s need") + " fixing in the file:</p><p>Row 1 is the first position. The line with the column names and empty lines are not counted.</p></div>" +
         '<div class="pf-scroll" role="region" tabindex="0" aria-label="Rows to fix"><table class="pf-table"><caption>Rows to fix</caption><thead><tr><th scope="col">Row</th><th scope="col">Column</th><th scope="col">Problem</th></tr></thead><tbody>' +
         (b.rows || []).map(function (x) { var why = problem(x); return '<tr data-row-error="' + esc(x.row) + '"><th scope="row" data-label="Row">' + esc(x.row) + "</th>" + cell("Column", x.field === "row" ? "Whole row" : esc(x.field)) + cell("Problem", esc(why.charAt(0).toUpperCase() + why.slice(1)), " data-wide") + "</tr>"; }).join("") + "</tbody></table></div>";
     }
     if (b.error === "invalid_format") return '<div class="pi-error" role="alert" data-refusal="invalid_format"><p><strong>The file could not be read.</strong> ' +
-      esc(b.reason === "unknown_columns" ? "Unknown column" + ((b.columns || []).length === 1 ? "" : "s") + ": " + (b.columns || []).join(", ") + ". Allowed: asset_id, chain, contract, symbol, quantity, label, as_of." :
+      esc(semicolons(b) ? "Its columns are separated by semicolons. Separate them with commas, and write quantities with a point for decimals, such as 1234.5." :
+        b.reason === "unknown_columns" ? "Unknown column" + ((b.columns || []).length === 1 ? "" : "s") + ": " + (b.columns || []).join(", ") + ". Allowed: asset_id, chain, contract, symbol, quantity, label, as_of." :
         words(FORMAT, b.reason) || "It is not a CSV or JSON file in a form we can read.") + " Nothing was imported.</p></div>";
     if (b.error === "file_too_large" || r.status === 413) {
       // Only the limit the file broke is known when the service refuses it.
