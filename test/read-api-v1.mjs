@@ -450,16 +450,6 @@ check("batched list items equal the per-subject detail projection, field for fie
   check("an override holds until it expires, and then the asset is undecided again on all three", await st(T0 + 12 * DAY - 1) === "excluded,excluded,1,1,0" && await st(T0 + 12 * DAY) === "pending,pending,0,0,1", [await st(T0 + 12 * DAY - 1), await st(T0 + 12 * DAY)]);
   const now = (await get(kdb, READS.detail)).body.data;
   check("…which the schema allows: the decision reads pending with reason not-evaluated", now.inclusion.decision === "pending" && now.inclusion.reasons.join() === "not-evaluated" && validate(def("directoryItem"), now).length === 0, [now.inclusion, validate(def("directoryItem"), now)]);
-
-  // A disputed name that is closed was never held as true: a read of the past must not bring it back.
-  const nm = (await mintRegistryId(kdb, "asset"));
-  await step("n", "create-asset", T0, { id: nm });
-  await addName(kdb, { subjectId: nm, nameKind: "ticker", value: "NEVER", validFrom: T0 }, prov(T0, "nn"), { reason: "disputed", eventKey: "ak:nn" });
-  kdb.db.prepare("UPDATE registry_names SET state = 'disputed' WHERE subject_id = ?").run(nm);
-  const rowId = kdb.db.prepare("SELECT id, state FROM registry_names WHERE subject_id = ?").get(nm);
-  await closeRow(kdb, "registry_names", rowId.id, { validTo: T0 + 2 * DAY }, prov(T0 + 2 * DAY, "nc"), { reason: "closed", eventKey: "ak:nc" });
-  check("a disputed name stays disputed when it is closed, so no earlier date shows it", rowId.state === "disputed" && (await get(kdb, `/api/v1/assets/${nm}?as_of=${at}`)).body.data.ticker === null && (await get(kdb, `/api/v1/resolve?ticker=NEVER&as_of=${at}`)).body.data.resolution === "not-found",
-    kdb.db.prepare("SELECT state FROM registry_names WHERE id = ?").get(rowId.id));
 }
 
 /* ---------- resolve by name, and by address without a chain (#157) ---------- */

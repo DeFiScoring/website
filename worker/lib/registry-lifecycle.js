@@ -172,7 +172,7 @@ export function rename(db, { subjectId, nameKind = 'ticker', value, effectiveAt 
       if (cur.valid_from > at) conflict('a later name is already recorded; out-of-order renames need a steward correction');
       if (cur.value === value) conflict('name unchanged');
       steps.push({
-        stmt: db.prepare(`UPDATE registry_names SET valid_to = ?, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END WHERE id = ? AND valid_to IS NULL`)
+        stmt: db.prepare(`UPDATE registry_names SET valid_to = ?, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
           .bind(at, prov.recordedAt, cur.id),
         event: { op: 'rename', subjectId: id, table: 'registry_names', rowRef: cur.id,
           before: { value: cur.value }, after: { valid_to: at } },
@@ -203,7 +203,7 @@ export function correctName(db, { subjectId, nameKind = 'ticker', value }, prov,
     const steps = [];
     if (row.valid_to == null) {
       steps.push({
-        stmt: db.prepare(`UPDATE registry_names SET valid_to = valid_from, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END WHERE id = ? AND valid_to IS NULL`)
+        stmt: db.prepare(`UPDATE registry_names SET valid_to = valid_from, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
           .bind(prov.recordedAt, row.id),
         event: { op: 'correct', subjectId: row.subject_id, table: 'registry_names', rowRef: row.id, before: { value: row.value }, after: { superseded: true } },
       });
@@ -291,7 +291,7 @@ export function delist(db, { assetId, effectiveAt }, prov, ev) {
           before: { status: row.status }, after: { status: 'delisted', effective_at: at } },
       },
       ...maps.map((m) => ({
-        stmt: db.prepare(`UPDATE registry_identifier_mappings SET valid_to = ?, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END WHERE id = ? AND valid_to IS NULL`)
+        stmt: db.prepare(`UPDATE registry_identifier_mappings SET valid_to = ?, closed_at = ?, state = 'closed' WHERE id = ? AND valid_to IS NULL`)
           .bind(Math.max(at, m.valid_from), prov.recordedAt, m.id),
         event: { op: 'delist', subjectId: row.id, table: 'registry_identifier_mappings', rowRef: m.id,
           before: { state: 'current' }, after: { state: 'closed', effective_at: at } },
@@ -369,7 +369,7 @@ export function repointRelationship(db, { kind, fromId, oldToId, newToId, effect
     const ins = insertEdge(db, kind, from, newTo, null, at, prov);
     return [
       {
-        stmt: db.prepare(`UPDATE registry_relationships SET valid_to = ?, closed_at = ?, state = CASE state WHEN 'disputed' THEN state ELSE 'closed' END
+        stmt: db.prepare(`UPDATE registry_relationships SET valid_to = ?, closed_at = ?, state = 'closed'
             WHERE id = ? AND valid_to IS NULL`).bind(at, prov.recordedAt, edge.id),
         event: { op: 'repoint-relationship', subjectId: from, table: 'registry_relationships', rowRef: String(edge.id),
           before: { kind, to_id: oldTo }, after: { kind, to_id: newTo, effective_at: at } },

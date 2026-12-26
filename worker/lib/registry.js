@@ -264,10 +264,10 @@ export async function closeRow(db, table, rowId, { validTo }, prov, ev) {
   const row = await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).bind(rowId).first();
   if (!row) return { status: 'not-found' };
   if (row.valid_to != null) return { status: 'rejected-conflict', error: `${table} row ${rowId} is already closed` };
-  const state = CLOSE_STATE[table]; // a disputed row stays disputed: a read of the past must not show it as if it had held
+  const state = CLOSE_STATE[table];
   const subjectId = row.subject_id || row.from_id || row.asset_id || row.id;
   const stmt = db.prepare(
-    `UPDATE ${table} SET valid_to = ?, closed_at = ?${state ? ", state = CASE state WHEN 'disputed' THEN state ELSE ? END" : ''} WHERE id = ? AND valid_to IS NULL`)
+    `UPDATE ${table} SET valid_to = ?, closed_at = ?${state ? ', state = ?' : ''} WHERE id = ? AND valid_to IS NULL`)
     .bind(...[validTo, prov.recordedAt, ...(state ? [state] : []), rowId]);
   return write(db, stmt, {
     op: 'close', subjectId, table, rowRef: rowId,

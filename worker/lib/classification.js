@@ -202,7 +202,7 @@ export async function expireLabel(db, { labelRowId, effectiveAt }, prov, ev) {
   if (!row) return { status: 'not-found' };
   if (row.valid_to != null) return { status: 'rejected-conflict', error: 'label already expired' };
   return batchOp(db, ev, prov, [{
-    stmt: db.prepare(`UPDATE registry_labels SET state = CASE state WHEN 'disputed' THEN state ELSE 'expired' END, valid_to = ?, closed_at = ? WHERE id = ? AND valid_to IS NULL`)
+    stmt: db.prepare(`UPDATE registry_labels SET state = 'expired', valid_to = ?, closed_at = ? WHERE id = ? AND valid_to IS NULL`)
       .bind(Math.max(effectiveAt, row.valid_from), prov.recordedAt, row.id),
     event: { op: 'expire-label', subjectId: row.subject_id, table: 'registry_labels', rowRef: row.id,
       before: { state: row.state }, after: { state: 'expired', effective_at: effectiveAt } },
