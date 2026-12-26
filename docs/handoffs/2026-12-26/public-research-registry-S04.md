@@ -1,6 +1,6 @@
 # Handoff: public research, registry, ranking and UX (`DFS-20261226-S04`)
 
-Written 2026-12-26 against `main` at `033cc8bb`. All test data is synthetic. Nothing was deployed and no production setting was touched.
+Written 2026-12-26. The issues were checked against `main` at `033cc8bb`; six pull requests merged after that, and `main` is at `2db14310`. All test data is synthetic. Nothing was deployed and no production setting was touched.
 
 ## Tests
 
@@ -9,18 +9,19 @@ Written 2026-12-26 against `main` at `033cc8bb`. All test data is synthetic. Not
 | `main` at `541c5be0`, with #1547, #1553 and #1565 | 600 of 600 suites, 41,531 checks |
 | Their suites that the runner leaves out | pass |
 | `published-links` on `main` | 30 of 33. Three broken links; #1653 repairs them |
-| `main` at `033cc8bb` with #1651, #1658, #1675, #1653, #1670 and #1657 merged locally | 599 of 600. The one failure came from a linked `node_modules` folder in the test copy, not from the code |
+| Before merging: `main` at `033cc8bb` with #1651, #1658, #1675, #1653, #1670 and #1657 merged locally | 599 of 600. The one failure came from a linked `node_modules` folder in the test copy, not from the code |
+| `main` at `2db14310`: `build-snapshot`, `rank-snapshot`, `rank-history-replay`, `cohort-reconstruction`, `supply-netting`, `source-eligibility`, `corrections-admin`, `published-links` | all pass |
 
 ## Pull requests
 
-**Ready, tested together, not merged.** They need the owner, or a session the owner names. Order: #1651, #1658, #1675, #1653, #1670, #1657. No migration and no workflow change.
+**Merged with the owner's approval of that exact list:** #1651, #1658, #1675, #1653, #1670, #1657. No migration and no workflow change.
 
 **New today**
 
 | PR | What | Merge after |
 |---|---|---|
-| #1701 | Every ranking, history and coverage figure follows the source licence register | #1675, which it contains |
-| #1702 | An older name recorded late no longer blocks later name changes; a race test on a real local D1 | #1651, which it contains |
+| #1701 | Every ranking, history and coverage figure follows the source licence register | any time; #1675 is in |
+| #1702 | An older name recorded late no longer blocks later name changes; a race test on a real local D1 | any time; #1651 is in |
 | #1706 | Public registry lists are dated, sourced and readable in the past; policy pages list their versions | any time |
 | #1709 | A fifth peer in the discovery prototype is refused with a message; closes #728 | any time |
 | #1700 | Two Stripe reports handled at once keep the newer state | goes into #1689's branch |
@@ -31,7 +32,7 @@ Written 2026-12-26 against `main` at `033cc8bb`. All test data is synthetic. Not
 
 ## Issues
 
-Closed: #716, #722 here; #162 and #535 by S03. #728 closes with #1709 and #164 with #1658.
+Closed: #164, #716 and #722 here; #162 and #535 by S03. #728 closes with #1709.
 
 | Issue | What is missing |
 |---|---|
@@ -39,8 +40,8 @@ Closed: #716, #722 here; #162 and #535 by S03. #728 closes with #1709 and #164 w
 | #153 | Owner: wording. Integrator: a schedule line for the evaluation job. #1706 |
 | #154 | Integrator: a schedule line. Owner: provider licences. A trial period, and a `stale` run state |
 | #156 | A person's risk-research review |
-| #157, #166 | Owner: a read limit and the wording. #1706, #1701, #1658 |
-| #158 | Integrator: connect the steward route. Owner: the change to roles. #1651, #1702. Class and supply corrections cannot be accepted yet |
+| #157, #166 | Owner: a read limit and the wording. #1706, #1701 |
+| #158 | Integrator: connect the steward route. Owner: the change to roles. #1702. Class and supply corrections cannot be accepted yet |
 | #161 | Owner: licences. Then tolerances, after a measured trial |
 | #165 | Integrator: a schedule line for the builder. Everything else is on `main` |
 | #167 | Owner: wording. #1701 |
@@ -64,7 +65,6 @@ The one list is on [#547](https://github.com/DeFiScoring/website/issues/547#issu
 
 ## Next, without a decision
 
-1. After the merges: rerun `build-snapshot`, `rank-snapshot`, `rank-history-replay` and `cohort-reconstruction` on `main`, and check that #164 closed correctly.
-2. #139: move focus to the heading on the nine older views listed in `test/acceptance/views.json`.
-3. #741, #809 and #820: the items in the table that need no owner.
-4. Runner lines for `corrections-d1`, `published-links` and `source-eligibility` (asked for on #200).
+1. #139: move focus to the heading on the nine older views listed in `test/acceptance/views.json`.
+2. #741, #809 and #820: the items in the table that need no owner.
+3. Runner lines for `corrections-d1`, `published-links` and `source-eligibility` (asked for on #200).
