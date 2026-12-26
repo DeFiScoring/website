@@ -226,7 +226,7 @@ async function caseAutoOpen(browser, base, vp) {
 // and a visitor part way through the steps still resumes.
 async function casePublicAudits(browser, base, vp) {
   const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
-  for (const route of ["/audits/", "/audits/aave-v3-openzeppelin/"]) {
+  for (const route of ["/audits/", "/audits/aave-v3-openzeppelin/", "/dashboard/report-issue/"]) {
     await page.goto(base + route);
     await page.waitForFunction(() => !!window.DefiOnboarding);
     await page.waitForTimeout(400); // auto-open follows DefiAuth.init()
