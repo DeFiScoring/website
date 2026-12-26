@@ -45,7 +45,7 @@ Publisher helpers (pure; the private key is passed in and never stored):
 6. **Staleness.** Once the applied notice passes `expires_at`, retrieval fails closed with `stale` until a fresh notice is applied. An expired notice from the channel is refused with `notice-expired`.
 7. **Local state.** The applied notice is kept as its signed envelope (`revocations/notice-<sha256>.json`) and re-verified on every read. `state.json` holds only its digest and the fail-closed flag. Clearing that field gives `stale`, and editing or deleting the file gives `local-tampered`. When `state.json` has lost the applied notice (after `recoverState()` or a local edit), the highest-sequence stored notice that still verifies becomes the floor, so replaying an older notice is refused. `recoverState()` also starts the client failed closed until its next good sync. Deleting the whole client directory resets the floor: a new device is protected from the first notice it applies.
 
-A crash before `fetch-revocation` or `apply-revocation` leaves the previous notice in force, and the next sync applies the new one.
+A crash before `fetch-revocation` or `apply-revocation` leaves the previous notice in force, and the next sync applies the new one. A notice file that `state.json` does not name yet counts as not applied.
 
 ## Reasons
 

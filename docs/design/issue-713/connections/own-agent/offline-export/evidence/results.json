@@ -1,0 +1,105 @@
+{
+  "issue": 870,
+  "release_gate": 833,
+  "route": "/connections/own-agent/offline-export/",
+  "entry": "/connections/own-agent/",
+  "return": "/connections/own-agent/",
+  "tested_on": "2026-12-22",
+  "engine": "Chromium 156.0.8078.79",
+  "role": "synthetic Pro owner",
+  "entitlement": "personal JSON export and permitted book sources",
+  "frames": [
+    {
+      "file": "desktop-review-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/own-agent/offline-export/"
+    },
+    {
+      "file": "desktop-verified-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/own-agent/offline-export/"
+    },
+    {
+      "file": "desktop-changed-file-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/own-agent/offline-export/"
+    },
+    {
+      "file": "desktop-expired-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/own-agent/offline-export/"
+    },
+    {
+      "file": "phone-reflow-320.png",
+      "viewport": {
+        "width": 320,
+        "height": 568
+      },
+      "route": "/connections/own-agent/offline-export/"
+    },
+    {
+      "file": "phone-export-390.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "route": "/connections/own-agent/offline-export/"
+    },
+    {
+      "file": "desktop-withdrawn-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "route": "/connections/own-agent/offline-export/?scenario=withdrawn"
+    }
+  ],
+  "checks": [
+    "The desktop-agent export panel opens the optional local JSON workflow",
+    "The first keyboard stop is the export and verification skip link",
+    "The review shows the approved book, revision and recall warning, and focuses confirmation",
+    "Preview lists private and authentication exclusions",
+    "Keyboard cancel returns focus to review",
+    "Actual downloaded JSON matches the isolated CLI reader on North",
+    "Reading the downloaded file locally shows the four required facts and no current-status claim",
+    "Verified desktop view returned no axe WCAG A/AA violations []",
+    "A changed file clears the previous figures",
+    "A different schema is shown separately from checksum failure",
+    "Expired data remains explicitly dated and reports unknown current status",
+    "Return path goes back to the agent screen without a page error",
+    "Export and file chooser reflow at 320×568",
+    "320px at 200% text size preserves reflow",
+    "Export and file chooser reflow at 360×800",
+    "Export and file chooser reflow at 375×812",
+    "Export and file chooser reflow at 390×844",
+    "Phone export returned no axe WCAG A/AA violations []",
+    "Export and file chooser reflow at 430×932",
+    "Export and file chooser reflow at 768×1024",
+    "Export and file chooser reflow at 1440×900",
+    "denied provides no download and leaves local file verification available",
+    "withdrawn provides no download and leaves local file verification available",
+    "source_restricted provides no download and leaves local file verification available",
+    "No external browser requests were attempted"
+  ],
+  "reviewer": null,
+  "released": false,
+  "unrun": [
+    "iOS Safari",
+    "Android Chrome",
+    "Assistive technology",
+    "Live portfolio authorization",
+    "Issuer verification"
+  ]
+}

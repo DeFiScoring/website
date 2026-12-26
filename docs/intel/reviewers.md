@@ -52,7 +52,7 @@ Rendered from the contract by `roleMatrixMarkdown`. The test fails if this table
 
 | Rule | Refusal |
 |---|---|
-| The reviewer is not the item's submitter (ids compare case-insensitively) | `self-approval` |
+| The reviewer is not the item's submitter (ids compare case-insensitively; `jane`, `github:jane` and `jane@v2` are one party) | `self-approval` |
 | The reviewer is not a processor that acted on the item, nor named in `reviewer_must_not_be` | `separation-of-duties` |
 | A reviewer never also holds `release-signer`, `collector-operator` or `processor-operator` (the people-level form of the INT-004 `separation_of_duties` pairs) | `conflicting-duties` (registry invalid, and the decision is refused) |
 | Only the `reviewer` role decides | `not-a-reviewer` |

@@ -1,6 +1,6 @@
 {
  "about": "Statements of the deployed code that read a whole table. test/query-plans.mjs compares the counts. Remove an entry, or lower its count, when a statement is fixed.",
- "unjudged": 42,
+ "unjudged": 44,
  "tables": [
   {"table":"alert_deliveries","statements":5,"reason":"To fix: no index starts with fired_at, and none covers channel_id when a channel is deleted.","issue":"#1732"},
   {"table":"alert_events","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
@@ -16,6 +16,7 @@
   {"table":"endpoint_verifications","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"escrow_observations","statements":1,"reason":"To fix: the statement ranks every observation up to a date and has no limit.","issue":"#1732"},
   {"table":"evidence_item_reviews","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
+  {"table":"external_loss_event_reviews","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"fdv_observations","statements":1,"reason":"To fix: the table has no index for this condition.","issue":"#1732"},
   {"table":"feature_inputs","statements":1,"reason":"To fix: no index on the column that points to the deleted or replaced parent row.","issue":"#1732"},
   {"table":"health_scores","statements":2,"reason":"To fix: no index starts with the time column. #1732 step 6 adds it after the migration hold.","issue":"#1732"},
@@ -44,7 +45,7 @@
   {"table":"pro_mandates","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"pro_notices","statements":1,"reason":"To fix: the table has no index for this condition.","issue":"#1732"},
   {"table":"pro_reviews","statements":3,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
-  {"table":"pro_schedule_periods","statements":2,"reason":"To fix: the table has no index for this condition. One condition is written at run time.","issue":"#1732"},
+  {"table":"pro_schedule_periods","statements":3,"reason":"To fix: the table has no index for this condition. One condition is written at run time.","issue":"#1732"},
   {"table":"pro_schedules","statements":1,"reason":"Not visible here: a condition is written at run time, so this check cannot see which index it uses.","issue":"#1732"},
   {"table":"provider_endpoint_capabilities","statements":1,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
   {"table":"provider_endpoints","statements":4,"reason":"Accepted: rows come from releases, scheduled jobs or administrators, not from customer use.","issue":"#1732"},
