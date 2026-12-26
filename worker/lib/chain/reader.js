@@ -224,7 +224,9 @@ export async function chainReader(env, {
     if (!heads.has(chainId)) heads.set(chainId, read(chainId, "getHead", { tag: readClass === "published" ? "finalized" : "latest" }));
     const head = await heads.get(chainId);
     if (!head.ok) return head;
-    return read(chainId, "callAt", { to, data, block: head.value.number });
+    const r = await read(chainId, "callAt", { to, data, block: head.value.number });
+    // No contract view the ratings read answers with nothing, so the present path is asked instead.
+    return r.ok && r.value === "0x" ? refused("empty_answer") : r;
   }
   /** Every answer, or the first failure: a batch is never part routed and part legacy. */
   async function callAll(chainId, calls) {

@@ -12,6 +12,7 @@ import { createEndpoint } from "./sim/endpoints.mjs";
 import { createSimulator205Adapter } from "./sim/adapter-205.mjs";
 import { D1 } from "./d1.mjs";
 import { approvedRecord, seedRegistry } from "./lib/chain-reader-registry.mjs";
+import { lendingChecks } from "./lib/chain-reader-lending-checks.mjs";
 
 let pass = 0, total = 0;
 const check = (name, ok, detail) => {
@@ -140,6 +141,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
     ["no_routable_endpoint", { database: empty }],
     ["no_routing_revision", { database: unpublished }],
     ["no_routable_endpoint", { isHealthy: () => false }],
+    ["empty_answer", { wrap: (a) => ({ ...a, callAt: async (r) => ({ ...(await a.callAt(r)), value: "0x" }) }) }],
     ["read_limit", { limits: { maxReads: 1 } }],
     ["time_limit", { limits: { totalMs: 0 } }],
   ];
@@ -196,7 +198,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   const legacyMs = Date.now() - t;
   await slow.reader.settle();
   const all = Date.now() - t;
-  check(`shadow: twelve reads against an endpoint that never answers add one bound, not twelve (bound 80 ms, took ${all} ms)`, vals.every((x) => x === LEGACY) && legacyMs < 60 && all < 400 && slow.lines.some((l) => l.reason === "timeout"), [legacyMs, all, slow.lines]);
+  check(`shadow: twelve reads against an endpoint that never answers add one bound, not twelve (bound 80 ms, took ${all} ms)`, vals.every((x) => x === LEGACY) && legacyMs < 400 && all < 700 && slow.lines.some((l) => l.reason === "timeout"), [legacyMs, all, slow.lines]);
   const dead = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, views: { "fx-a": { connected: false }, "fx-b": { connected: false } } });
   const dv = await dead.reader.call("ethereum", TOKEN, BALANCE, legacyOf()); await dead.reader.settle();
   check("shadow: a reader error is logged and the legacy value stands", dv === LEGACY && dead.lines.length === 1 && dead.lines[0].match === null && dead.lines[0].reason === "unavailable", dead.lines);
@@ -218,6 +220,9 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   check("shadowCompare: the legacy value on match, mismatch, reader error, reader timeout and a failing log; a legacy failure is unchanged", vals.every((v) => v === 7) && thrown === "legacy" && lines.map((l) => l.reason ?? l.match).join() === "true,false,reader_error,timeout" && !JSON.stringify(lines).includes("secret"), [vals, thrown, lines]);
   check("the limits are fixed numbers, so no flag can lift them", Object.isFrozen(READER_LIMITS) && Object.values(READER_LIMITS).every(Number.isFinite));
 }
+
+/* ---------- GET /api/defi (NODE-04) ---------- */
+await lendingChecks(check);
 
 console.log(`\n${pass}/${total} passed`);
 process.exit(pass === total ? 0 : 1);

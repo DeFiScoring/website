@@ -53,7 +53,7 @@ again in that request.
 
 Reasons for a legacy value: `no_routable_endpoint`, `no_routing_revision`,
 `registry_state_stale`, `timeout`, `time_limit`, `read_limit`, `reader_error`,
-and the adapter codes of the [interface](chain-interface.md) (`unavailable`,
+`empty_answer` (a contract read that returned `0x`), and the adapter codes of the [interface](chain-interface.md) (`unavailable`,
 `rate_limited`, `wrong_network`, `malformed`, …).
 
 Logs hold the family, the chain, a function selector, an endpoint id and codes.
@@ -93,6 +93,34 @@ const reader = await chainReader(env, { family: "lending" });
 
 One reader serves one request. Only the request budgets of the registry rows
 are shared between requests of an isolate.
+
+## Lending and health factor reads (`GET /api/defi`)
+
+`worker/handlers/defi.js` makes one reader per request (family `lending`) and
+hands it down as `ctx.reader` to every contract read of `lib/defi.js` and
+`lib/morpho.js`. The record permits the five tier-1 chains. The Morpho log scan
+and the token prices stay on the present path. No other caller of these modules
+passes a reader, so wallet scores, alerts and sign-in are unchanged.
+
+With the reader off or in shadow, the response has the same bytes as before it
+existed (`test/fixtures/chain-reader/defi-golden.json`). A chain that is `on`
+gains:
+
+- `source.requested`: `chain_reader`;
+- `source.effective`: the endpoint id, or `legacy_alchemy`, `legacy_etherscan`
+  or `legacy_public`, or `none` when nothing answered. When several sources
+  answered it is the weakest one, with `source.mixed: true`;
+- `source.reason`: the first reason for a legacy value, when there was one;
+- `unverified_source: true`: at least one value came from the public RPC, which
+  has no credential and no network identity check (#212).
+
+A read that nobody answers stays `readFailed`, as before; it is never zero debt.
+
+**Cost.** A routed contract read takes about four requests to the endpoint
+(chain identity, block, call, block again) and several database reads, where the
+present path takes one request, and a batch becomes single reads. Check the
+Worker's subrequest limit before switching `on`: on a plan with 50 per request
+it would not fit.
 
 ## Not in this slice
 

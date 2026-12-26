@@ -1,0 +1,140 @@
+// GET /api/defi through the chain reader (NODE-04, #212): called from
+// test/chain-reader.mjs. The golden bytes were recorded before the reader
+// existed. The routed path is the production one: registry row, egress, the
+// HTTPS adapter and the routing revision, against simulated nodes.
+import fs from "node:fs";
+import { handleDeFi } from "../../worker/handlers/defi.js";
+import { COMPOUND_V3_MARKETS } from "../../worker/lib/defi-protocols.js";
+import { D1 } from "../d1.mjs";
+import { approvedRecord, bindingOf, seedRegistry } from "./chain-reader-registry.mjs";
+import { createWorld, fixtureChains, GOLDEN_CASES, LEGACY_ENV, PUBLIC_ONLY_ENV, stableBody, TIER1, WALLET } from "./chain-reader-world.mjs";
+
+const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf8");
+// The market addresses are public contracts; the fixture names them by chain.
+const GOLDEN = JSON.parse(read("test/fixtures/chain-reader/defi-golden.json").replace(/<market:(\w+)>/g, (_, chain) => COMPOUND_V3_MARKETS[chain][0].address));
+const IDS = TIER1.map((c) => c.id);
+const FLAGS = { CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: IDS.join(",") };
+const isNode = (h) => h.host.endsWith(".node.test.invalid");
+
+export async function lendingChecks(check) {
+  const realFetch = globalThis.fetch;
+  const chains = fixtureChains();
+  const db = await seedRegistry({ chains });
+  const record = approvedRecord();
+
+  /** One request. `nodes(label, chainId)` gives the behaviour of fx-a / fx-b on a chain. */
+  async function ask({ env = LEGACY_ENV, mode, flags = {}, set = {}, nodes = () => ({}), options = { record }, database = db } = {}) {
+    const w = createWorld({ chains }), lines = [], bindings = {};
+    Object.assign(w.state, set);
+    for (const id of IDS) for (const p of ["fx-a", "fx-b"]) {
+      const { endpoint = {}, ...rest } = nodes(p, id);
+      bindings[bindingOf(`${p}:${id}`)] = w.addNode(`${p}-${id}`, id, endpoint);
+      Object.assign(w.state.node[`${p}-${id}`], rest);
+    }
+    globalThis.fetch = w.fetch;
+    try {
+      const res = await handleDeFi(new Request(`https://x.test/api/defi?tier=1&wallet=${WALLET}`),
+        { ...env, ...(database ? { HEALTH_DB: database } : {}), ...bindings, ...(mode ? { ...FLAGS, CHAIN_READER_MODE: mode } : {}), ...flags }, {}, { log: (l) => lines.push(l), ...options });
+      const text = stableBody(await res.text());
+      return { status: res.status, headers: Object.fromEntries(res.headers), body: text, json: JSON.parse(text), hits: w.hits, lines };
+    } finally { globalThis.fetch = realFetch; }
+  }
+  const same = (r, name) => r.status === GOLDEN[name].status && JSON.stringify(r.headers) === JSON.stringify(GOLDEN[name].headers) && r.body === GOLDEN[name].body;
+  /** The answer without the fields the reader adds. */
+  const numbers = (r) => { const j = structuredClone(r.json); for (const c of j.chains) { delete c.source; delete c.unverified_source; } return JSON.stringify(j); };
+  const sources = (r) => r.json.chains.map((c) => c.source);
+
+  /* ---------- off ---------- */
+  {
+    const out = {}, hits = {};
+    const variants = {
+      "no variable": {}, "mode only": { flags: { CHAIN_READER_MODE: "on" } }, "mode off": { mode: "off" }, "unknown mode": { mode: "yes" },
+      "another family": { mode: "on", flags: { CHAIN_READER_FAMILIES: "wallet_score" } }, "tier-2 chains": { mode: "on", flags: { CHAIN_READER_CHAINS: "bnb,gnosis,zksync" } },
+      "tables missing": { mode: "on", database: { prepare: () => ({ all: async () => { throw new Error("D1_ERROR: no such table: chains"); }, first: async () => null }) } },
+    };
+    for (const [name, c] of Object.entries(GOLDEN_CASES)) for (const [v, opts] of Object.entries(variants)) {
+      const r = await ask({ env: c.env, set: c.set, ...opts });
+      if (!same(r, name)) out[`${name} / ${v}`] = r.body.slice(0, 200);
+      if (r.hits.some(isNode)) hits[`${name} / ${v}`] = true;
+    }
+    check(`/api/defi off: the bytes equal the golden for five chains (${Object.keys(GOLDEN_CASES).join(", ")}) in ${Object.keys(variants).length} ways of being off, and no node is asked`, !Object.keys(out).length && !Object.keys(hits).length, [out, hits]);
+    const g = JSON.parse(GOLDEN.managed.body);
+    check("/api/defi golden: it holds debts, health factors and an LP value on the five chains, so equal bytes mean something", g.chains.map((c) => c.chain).join() === IDS.join() && g.chains.every((c) => c.protocols[0].healthFactor === 2.0625) && g.totalDebtUsd > 60000 && g.chains.some((c) => c.protocols.some((p) => p.lpValueUsd > 0)) && g.chains[0].protocols.some((p) => p.protocol === "morpho-blue" && p.healthFactor > 0));
+  }
+
+  /* ---------- shadow ---------- */
+  {
+    const wrongNumber = () => "0x" + "7".padStart(64, "0").repeat(6);
+    const cases = {
+      match: {}, mismatch: { nodes: () => ({ callAnswer: wrongNumber }) }, down: { nodes: () => ({ down: true }) },
+      slow: { nodes: () => ({ delayMs: 400 }), options: { record, limits: { shadowMs: 60 } } },
+      "wrong network": { nodes: () => ({ endpoint: { wrongNetwork: true } }) },
+    };
+    const bad = [], logs = {};
+    for (const [k, opts] of Object.entries(cases)) {
+      const r = await ask({ mode: "shadow", ...opts });
+      logs[k] = r.lines;
+      const lastLegacy = r.hits.findLastIndex((h) => !isNode(h)), firstNode = r.hits.findIndex(isNode);
+      if (!same(r, "managed") || firstNode < lastLegacy || firstNode < 0) bad.push([k, lastLegacy, firstNode, r.body.slice(0, 120)]);
+    }
+    check(`/api/defi shadow: the bytes equal the golden on a ${Object.keys(cases).join(", ")}, and a node is asked only after the last legacy read`, bad.length === 0, bad);
+    const matches = (k) => logs[k].filter((l) => l.event === "chain_reader_shadow").map((l) => l.match);
+    check("/api/defi shadow: a match and a mismatch are both logged as what they are, the rest with a reason", matches("match").some((m) => m === true) && !matches("match").includes(false) && matches("mismatch").includes(false) && !matches("mismatch").includes(true)
+      && ["down", "slow", "wrong network"].every((k) => logs[k].length && !matches(k).includes(true) && !matches(k).includes(false)), logs);
+    check("/api/defi shadow: no log line holds the wallet or an answer", !JSON.stringify(logs).toLowerCase().includes(WALLET.slice(2, 20)) && !/0x[0-9a-f]{9,}/i.test(JSON.stringify(logs)));
+    const proposed = await ask({ mode: "on", options: {} });
+    check("/api/defi on, with the committed record (proposed): it runs in shadow, so the bytes still equal the golden", same(proposed, "managed") && proposed.lines.length > 0, proposed.lines.slice(0, 3));
+  }
+
+  /* ---------- on ---------- */
+  {
+    const r = await ask({ mode: "on" });
+    check("/api/defi on: the same numbers on five chains, read from the nodes", numbers(r) === GOLDEN.managed.body && sources(r).every((s, i) => JSON.stringify(s) === JSON.stringify({ requested: "chain_reader", effective: `fx-a:${IDS[i]}` })) && r.json.chains.every((c) => !("unverified_source" in c)) && r.lines.length === 0, [sources(r), r.lines]);
+    check(`/api/defi on: no contract read went to a legacy provider (${r.hits.filter(isNode).length} node requests; ${r.hits.length} in all, ${(await ask()).hits.length} with the flag absent)`, !r.hits.some((h) => h.host.endsWith("alchemy.com") || h.method === "eth_call" && !isNode(h)), r.hits.filter((h) => !isNode(h)));
+    const standby = await ask({ mode: "on", nodes: (p) => (p === "fx-a" ? { endpoint: { wrongNetwork: true } } : {}) });
+    check("/api/defi on: a primary on another network is never used; the standby gives the same numbers", numbers(standby) === GOLDEN.managed.body && sources(standby).every((s, i) => s.effective === `fx-b:${IDS[i]}`) && !standby.hits.some((h) => h.host.startsWith("fx-a") && h.method === "eth_call"), sources(standby));
+
+    const down = await ask({ mode: "on", nodes: () => ({ down: true }) });
+    check("/api/defi on, no node answers: the legacy numbers, with the legacy source and the reason", numbers(down) === GOLDEN.managed.body && sources(down).every((s) => s.requested === "chain_reader" && s.effective === "legacy_alchemy" && s.reason === "unavailable"), sources(down));
+    const oneDown = await ask({ mode: "on", nodes: (_p, id) => (id === "base" ? { down: true } : {}) });
+    check("/api/defi on, one chain's nodes are down: only that chain is served by the legacy path", numbers(oneDown) === GOLDEN.managed.body && sources(oneDown).map((s) => s.effective).join() === "fx-a:ethereum,fx-a:optimism,fx-a:arbitrum,legacy_alchemy,fx-a:polygon", sources(oneDown));
+    const empty = await ask({ mode: "on", database: new D1("./migrations") });
+    check("/api/defi on, against the seeded registry with nothing enrolled: the legacy numbers, reason no_routable_endpoint, logged once per chain", numbers(empty) === GOLDEN.managed.body && sources(empty).every((s) => s.reason === "no_routable_endpoint") && empty.lines.filter((l) => l.event === "chain_reader_fallback" && l.reason === "no_routable_endpoint").length === 5, [sources(empty), empty.lines]);
+    const two = await ask({ mode: "on", flags: { CHAIN_READER_CHAINS: "base" } });
+    check("/api/defi on for one chain: the other rows keep their bytes and have no source", numbers(two) === GOLDEN.managed.body && two.json.chains.filter((c) => "source" in c).map((c) => c.chain).join() === "base", sources(two));
+
+    const pub = await ask({ mode: "on", env: PUBLIC_ONLY_ENV, nodes: () => ({ down: true }) });
+    check("/api/defi on: values from the public RPC are named legacy_public and marked unverified_source", numbers(pub) === GOLDEN.public_rpc_only.body && pub.json.chains.every((c) => c.source.effective === "legacy_public" && c.unverified_source === true), sources(pub));
+  }
+
+  /* ---------- a failed read is never no debt ---------- */
+  {
+    const outage = { alchemy: "down", etherscan: "down" };
+    const cases = {
+      "nodes down, providers down": { nodes: () => ({ down: true }), set: outage },
+      "nodes revert, providers down": { nodes: () => ({ callAnswer: () => null }), set: outage },
+      "nodes answer 0x, providers down": { nodes: () => ({ callAnswer: () => "0x" }), set: outage },
+      "nodes answer one word, providers down": { nodes: () => ({ callAnswer: () => "0x" + "0".repeat(64) }), set: outage },
+    };
+    const bad = [];
+    for (const mode of ["on", "shadow"]) for (const [k, opts] of Object.entries(cases)) {
+      const r = await ask({ mode, ...opts }), h = r.json.healthSummary;
+      const aave = r.json.chains.map((c) => c.protocols.find((p) => p.protocol === "aave-v3"));
+      if (h.band !== "unknown" || h.complete !== false || h.lowestHealthFactor !== null || !aave.every((p) => p.readFailed === true && !("debtUsd" in p))) bad.push([mode, k, h, aave[0]]);
+    }
+    check(`/api/defi: a debt that nobody could read is shown as unread, never as zero (${Object.keys(cases).length} outages, shadow and on)`, bad.length === 0, bad);
+    const saved = await ask({ mode: "on", nodes: () => ({ callAnswer: () => "0x" }) });
+    check("/api/defi on: a node that answers 0x does not hide a debt the legacy path can read", numbers(saved) === GOLDEN.managed.body && sources(saved).every((s) => s.reason === "empty_answer"), sources(saved));
+  }
+
+  /* ---------- the wiring ---------- */
+  {
+    const defi = read("worker/lib/defi.js"), morpho = read("worker/lib/morpho.js");
+    const direct = [defi, morpho].flatMap((s) => s.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /https?:\/\/|\bfetch\(|scoringFetch|alchemyRpc\(/.test(l)));
+    check("the lending modules call no provider URL themselves", direct.length === 0, direct);
+    const calls = [defi, morpho].flatMap((s) => [...s.matchAll(/(?:await |=> |\n\s+|\? |return )(ethCall|alchemyRpcBatch|readMany)\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)/g)].map((m) => m[0]));
+    const without = calls.filter((c) => !/\bctx\)$/.test(c) && !c.includes("eth_getLogs"));
+    check(`every contract read of the lending modules is handed the reader (${calls.length} calls; the Morpho log scan stays on the present path)`, calls.length >= 24 && without.length === 0, without);
+    check("the route passes no reader option, so nothing but the three variables and the record can switch it on", /return handleDeFi\(request, env, corsHeadersFor\(request, env\)\);/.test(read("worker/index.js")) && !/CHAIN_READER/.test(read("wrangler.jsonc")));
+  }
+}
