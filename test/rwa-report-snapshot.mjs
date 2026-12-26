@@ -208,6 +208,8 @@ const allStatuses = (s) => {
     R.toCsv(s).startsWith("# SAMPLE DATA") && /SAMPLE DATA/.test(R.toHtmlSummary(s)) &&
     R.toPdfModel(s).watermark === s.watermark && JSON.parse(R.toJson(s)).watermark === s.watermark);
   check("demo: never an export event", R.eventFor(s) === null);
+  check("the files explain it the same way: a wallet is named, or the report is a sample",
+    /RWA scan of the wallet named in the report/.test(s.methodology) && /names no wallet is a watermarked sample/.test(s.methodology) && !/connected/i.test(s.methodology), s.methodology);
 }
 // --- all healthy ------------------------------------------------------------------------------------
 {

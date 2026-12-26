@@ -45,8 +45,8 @@
   ];
   const SCORE_UNIT = "score_300_850";
 
-  // Shown only with no wallet connected, never under a wallet label, never in
-  // a real total, never logged as an export event.
+  // Shown only to a visitor who is signed out, never under a wallet label, never
+  // in a real total, never logged as an export event.
   const DEMO_HOLDINGS = [
     { asset: "BUIDL",           issuer: "BlackRock / Securitize", value_usd: 124000 },
     { asset: "OUSG",            issuer: "Ondo Finance",           value_usd:  87000 },
@@ -59,11 +59,11 @@
   const METHODOLOGY =
     "Composite is the unweighted mean of the module scores whose status is observed; modules that did not " +
     "report, withheld their score or failed are listed with their status and excluded, and the report states how " +
-    "many were included. With no observed module the composite is withheld. Holdings come only from the connected " +
-    "wallet's RWA scan: a scan that found nothing is an empty report, a holding with no price is listed as unpriced " +
-    "and excluded from every total and share, and a scan that could not run is unavailable. With no wallet connected " +
-    "the report is a watermarked sample and carries no wallet. Values are USD. Tiers: 750+ Low Risk · 650+ Moderate " +
-    "Risk · 550+ Elevated Risk · <550 High Risk. Module figures are curated research summaries with their own review " +
+    "many were included. With no observed module the composite is withheld. Holdings come only from the RWA scan of " +
+    "the wallet named in the report: a scan that found nothing is an empty report, a holding with no price is listed " +
+    "as unpriced and excluded from every total and share, and a scan that could not run is unavailable. A report that " +
+    "names no wallet is a watermarked sample. Values are USD. Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ " +
+    "Elevated Risk · <550 High Risk. Module figures are curated research summaries with their own review " +
     "dates, not live feeds. Informational only; not investment advice. Full methodology at /methodology/.";
 
   const isStatus = (s) => STATUSES.indexOf(s) !== -1;
