@@ -65,10 +65,12 @@ try {
     "over-usage": "malformed-output", filtered: "malformed-output", "repeated-key": "malformed-output", "bad-utf8": "malformed-output", "cut-off": "provider-unavailable", endless: "malformed-output",
     upgrade: "provider-error", "answer-and-error": "malformed-output", "stream-chunk": "malformed-output", refusal: "malformed-output", "free-text": "malformed-output", "half-character": "malformed-output" };
   for (const [mode, expected] of Object.entries(want)) { const got = await code(mode); check(`a ${mode} answer is ${expected}`, got === expected, got); }
-  const s2 = await stats();
   check("an empty refusal or error field beside an answer is not a refusal", (await runtime("empty-fields").generate(base)).ok);
+  let s2 = await stats();
+  // The server records the count when it sees the connection close, which can be after our answer.
+  for (let i = 0; i < 100 && !Number.isInteger(s2.counts.endlessBytes); i++) { await new Promise((r) => setTimeout(r, 50)); s2 = await stats(); }
   check("a redirect is not followed", s2.counts.redirect === 2 && !s2.seen.some((x, i) => x.mode === "ok" && s2.seen[i - 1]?.mode === "redirect"), s2.counts);
-  check("an endless answer is cut off near the limit, not read to the end", s2.counts.endlessBytes < 8 * 1024 * 1024, s2.counts.endlessBytes);
+  check("an endless answer is cut off near the limit, not read to the end", Number.isInteger(s2.counts.endlessBytes) && s2.counts.endlessBytes < 8 * 1024 * 1024, s2.counts.endlessBytes ?? "never recorded");
   const leaked = JSON.stringify([await runtime("error").generate(base), await runtime("busy").generate(base)]);
   check("no error returned to the caller holds the server's text or the prompt", !/PROMPT-CANARY|server read/.test(leaked) && !/PROMPT-CANARY|server read/.test(JSON.stringify(logs)), leaked);
 
