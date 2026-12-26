@@ -547,7 +547,7 @@ if (dist.missing) {
   const gs = G.emptyGrantStore();
   const tenants = new Map([["ten_fixture_a", { id: "ten_fixture_a", strict: false }], ["ten_fixture_b", { id: "ten_fixture_b", strict: false }]]);
   const srv = SV.createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [], store, grants: gs, tenants,
-    quota: fx.quotaCounter({ limit: 10_000 }), now: () => clock });
+    quota: fx.quotaCounter({ limit: 10_000 }), now: () => clock, mayRead: () => true });
   const host = { id: "host_generic", name: "Generic client", external: true };
   const rpc = async (token, method, params) => {
     const res = await srv.fetch(new Request("https://mcp.invalid/mcp", { method: "POST", headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
