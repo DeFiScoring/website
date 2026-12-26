@@ -122,9 +122,6 @@
   "assets/js/quota-widget.js": {
     "colour": 3
   },
-  "assets/js/report-issue.js": {
-    "colour": 8
-  },
   "assets/js/risk-badge.js": {
     "colour": 21,
     "numeric": 1

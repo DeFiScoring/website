@@ -4,30 +4,49 @@ permalink: /dashboard/report-issue/
 title: Report an Issue – DeFi Scoring
 dashboard_section: report
 dashboard_title: Report an Issue
-dashboard_subtitle: Bugs, feature requests, and feedback are filed straight into the public GitHub repo.
+dashboard_subtitle: Tell us about a bug, a missing feature or anything else. Reports are public.
 sitemap: false
 ---
+
+<style>
+  .report-form { position: relative; display: flex; flex-direction: column; gap: 16px; }
+  .report-form__field { display: flex; flex-direction: column; gap: 6px; }
+  .report-form__field label { font-size: 11px; color: var(--defi-text-dim); text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  .report-form__count { align-self: flex-end; font-size: 12px; color: var(--defi-text-dim); }
+  .report-form__count[data-near] { color: var(--defi-warn); }
+  .report-form__count[data-over] { color: var(--defi-bad); font-weight: 600; }
+  .report-form__page { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 0; color: var(--defi-text-dim); font-size: 13px; line-height: 1.5; }
+  .report-form__page[hidden] { display: none; }
+  .report-form__page span { min-width: 0; overflow-wrap: anywhere; }
+  .report-form__page input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--defi-accent); }
+  .report-form .defi-btn { min-height: 44px; }
+  .report-form .defi-btn[aria-disabled="true"] { opacity: .7; cursor: progress; }
+  .report-form__said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .report-form__result:empty { margin-top: -16px; } /* no gap for a line that says nothing */
+  .report-form__result:not(:empty) { padding: 14px 16px; border: 1px solid var(--defi-border); border-radius: 10px; color: var(--defi-text); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+  .report-form__result[role="alert"] { border-color: var(--defi-bad); }
+  .report-form__result[data-done] { border-color: var(--defi-good); }
+  .report-form__result a { color: var(--defi-accent); display: inline-block; padding: 2px 0; }
+</style>
 
 <section class="defi-section" style="margin-bottom:18px">
   <div class="defi-card">
     <div class="defi-card__title">How this works</div>
     <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:14px;line-height:1.6">
-      The form below creates a real issue in our public GitHub repository.
-      Submission is proxied through our Cloudflare Worker, so your browser
-      never sees a GitHub token. Only the path of the page you are on is
-      added to the issue. Your wallet address and browser details are not
-      sent. Don't include private keys, seed phrases, wallet addresses, or
-      anything else you wouldn't post on a public bug tracker.
+      Your report becomes an issue in our public GitHub repository, where anyone can read it.
+      We add only the time and the path of the page you came from, if you leave it ticked below.
+      Your wallet address, your account and your browser details are not sent. Don't write anything
+      private: no private keys, recovery phrases, wallet addresses or contact details.
     </p>
   </div>
 </section>
 
 <section class="defi-section">
   <div class="defi-card" style="max-width:720px">
-    <form id="report-issue-form" autocomplete="off" style="display:flex;flex-direction:column;gap:16px">
+    <form id="report-issue-form" class="report-form" autocomplete="off" novalidate>
 
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <label for="issue-type" style="font-size:11px;color:var(--defi-text-dim);text-transform:uppercase;letter-spacing:.06em;font-weight:600">Type</label>
+      <div class="report-form__field">
+        <label for="issue-type">Type</label>
         <select id="issue-type" class="defi-select">
           <option value="bug">Bug — something is broken</option>
           <option value="feature">Feature request — something is missing</option>
@@ -35,25 +54,42 @@ sitemap: false
         </select>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <label for="issue-title" style="font-size:11px;color:var(--defi-text-dim);text-transform:uppercase;letter-spacing:.06em;font-weight:600">Title</label>
-        <input id="issue-title" class="defi-input" type="text" maxlength="200"
+      <div class="report-form__field">
+        <label for="issue-title">Title</label>
+        <p id="issue-title-error" class="defi-field-error" role="alert"></p>
+        <input id="issue-title" class="defi-input" type="text" data-limit="200" aria-describedby="issue-title-error issue-title-count"
                placeholder="e.g. Score not updating after wallet switch" required>
+        <span id="issue-title-count" class="report-form__count"></span>
       </div>
 
-      <div style="display:flex;flex-direction:column;gap:6px">
-        <label for="issue-description" style="font-size:11px;color:var(--defi-text-dim);text-transform:uppercase;letter-spacing:.06em;font-weight:600">Description</label>
-        <textarea id="issue-description" class="defi-input" rows="7" maxlength="8000"
+      <div class="report-form__field">
+        <label for="issue-description">Description</label>
+        <p id="issue-description-error" class="defi-field-error" role="alert"></p>
+        <textarea id="issue-description" class="defi-input" rows="7" data-limit="8000" aria-describedby="issue-description-error issue-description-count"
                   placeholder="What did you do, what did you expect, what happened instead?" required
                   style="resize:vertical;min-height:160px;font-family:inherit"></textarea>
+        <span id="issue-description-count" class="report-form__count"></span>
       </div>
+      <p id="issue-count-said" class="report-form__said" role="status"></p>
 
-      <div style="margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <label class="report-form__page" id="issue-page-row" hidden>
+        <input id="issue-page" type="checkbox" checked>
+        <span>Add the page you came from: <strong id="issue-page-path"></strong></span>
+      </label>
+      <p class="report-form__page" id="issue-page-unknown" hidden>We don't know which page you came from. If your report is about one page, name it in the description.</p>
+
+      <div>
         <button id="report-button" type="submit" class="defi-btn defi-btn--primary">Submit</button>
       </div>
 
-      <div id="report-result" aria-live="polite"></div>
+      <div id="report-failed" class="report-form__result" role="alert"></div>
+      <div id="report-result" class="report-form__result" role="status"></div>
     </form>
+    {%- comment -%} An address to write to when a report cannot be filed: support_email in _config.yml. Empty, nothing is printed. {%- endcomment -%}
+    {%- assign support = site.support_email | default: "" %}
+    {%- if support != "" %}
+    <template id="report-mail">You can also write to <a href="mailto:{{ support | escape }}">{{ support | escape }}</a>.</template>
+    {%- endif %}
   </div>
 </section>
 

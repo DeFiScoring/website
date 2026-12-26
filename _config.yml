@@ -33,6 +33,10 @@ organization:
   alternate_name: "DeFiScore"
   logo: "/assets/defiscoring-logo-white-2_1776667771148.png"
 
+# The address that people can write to for help. Empty: no contact link is shown
+# anywhere. With a value the footer of every page shows "Contact support".
+support_email: ""
+
 # DeFi Scoring runtime configuration. Override per-environment if needed.
 defi:
   # Scoring facts the static site needs to state correctly. These duplicate
