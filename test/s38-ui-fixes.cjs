@@ -1132,11 +1132,12 @@ function contrastOf(sel) {
       ok("public menu: Shift+Tab out of it does the same", shut(s) && s.focus === "Open menu", s);
       await button.click(); await page.mouse.click(195, 800); s = await at();
       ok("public menu: a click outside closes it and returns focus to the button", shut(s) && s.focus === "Open menu", s);
-      await button.click(); await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(100); s = await at();
+      await button.click(); await page.setViewportSize({ width: 1280, height: 800 });
+      await page.waitForFunction(() => document.querySelector("[data-ds-menu-toggle]").getAttribute("aria-expanded") === "false", null, { timeout: 5000 }).catch(() => {}); s = await at();
       ok("public menu: a wider window does not keep it open", s.shown && s.expanded === "false" && s.name === "Open menu", s);
       for (const [width, height] of [[640, 360], [320, 256]]) {
-        await page.setViewportSize({ width, height }); await page.waitForTimeout(100);
-        await button.click(); await page.locator("#ds-menu a").last().focus();
+        await page.setViewportSize({ width, height });
+        await button.click(); await page.waitForFunction(() => document.getElementById("ds-menu").contains(document.activeElement), null, { timeout: 5000 }).catch(() => {}); await page.locator("#ds-menu a").last().focus();
         const last = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { text: document.activeElement.textContent, top: r.top, bottom: r.bottom, h: innerHeight }; });
         ok(`public menu: the last link can be scrolled into view at ${width}x${height}`, last.text === "Open dashboard" && last.top >= 0 && last.bottom <= last.h, last);
         await page.keyboard.press("Escape");
@@ -1193,11 +1194,11 @@ function contrastOf(sel) {
       const code = await page.evaluate(() => document.querySelector(".snippet").getBoundingClientRect().width / document.querySelector(".snippet-row").getBoundingClientRect().width);
       ok(`badge@${width}: no Copy button covers its code, and a phone gives the code the full width`, over === 0 && (width > 640 || code > 0.99), { over, code });
       await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => Promise.reject(new Error("denied")) } }));
-      await page.getByRole("button", { name: "Copy HTML", exact: true }).click(); await page.waitForTimeout(100);
+      await page.getByRole("button", { name: "Copy HTML", exact: true }).click(); await page.waitForFunction(() => [...document.querySelectorAll(".badge-said")].some((p) => p.textContent), null, { timeout: 5000 }).catch(() => {});
       const said = await page.evaluate(() => ({ text: document.querySelector(".badge-said").textContent, picked: String(getSelection()), code: document.getElementById("snip-html").textContent }));
       ok(`badge@${width}: a copy that fails says so and selects the text`, /^Could not copy\./.test(said.text) && said.picked.trim() === said.code, said);
       await page.evaluate(() => { navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
-      await page.getByRole("button", { name: "Copy Share link", exact: true }).click(); await page.waitForTimeout(100);
+      await page.getByRole("button", { name: "Copy Share link", exact: true }).click(); await page.waitForFunction(() => [...document.querySelectorAll(".badge-said")].some((p) => p.textContent), null, { timeout: 5000 }).catch(() => {});
       ok(`badge@${width}: a copy that works says so`, (await page.evaluate(() => window.__copied)) === (await page.textContent("#snip-share")) && (await page.locator(".badge-said:visible").last().textContent()) === "Share link copied.");
       ok(`badge@${width}: no script error`, errors.length === 0, errors);
       await ctx.close();
