@@ -149,6 +149,13 @@ async function states(browser, base, vp) {
   ok(`${vp.name} quota reached: deleting a rule makes room, and the form appears`, !(await page.$('[data-access-reason="quota_exhausted"]')) && /4 of 5 rules/.test(await page.textContent("[data-quota]")) && (await announced(page, /^Rule deleted\.$/)));
   await ctx.close();
 
+  // A portfolio's link to all alerts leads to the list, which is drawn after the page has opened.
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR) + "#tr-list-h", stub()));
+  const atList = await page.waitForFunction(() => { const h = document.activeElement, r = h.getBoundingClientRect(), top = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+    return h.id === "tr-list-h" && r.top >= 0 && r.bottom <= innerHeight && h.contains(top); }, null, { timeout: 4000 }).then(() => true, () => false);
+  ok(`${vp.name} opened at the list: its heading has the focus and is on screen, clear of the header`, atList, await page.evaluate(() => [document.activeElement.id, document.activeElement.getBoundingClientRect().top, innerHeight]));
+  await ctx.close();
+
   // Wallet alerts count toward the plan's number of rules, so the service lists them, read-only.
   const { legacyRuleView } = await worker("alert-rules-v1.js"), W = "0x" + "11".repeat(20), mixed = clone(F.rulesAnswer);
   const kinds = [["health_factor", { threshold: 1.5, direction: "below" }], ["price", { threshold: 2000, direction: "above" }], ["score_change", { delta: 50, direction: "down" }, 0], ["approval_change", {}], ["liquidation_risk", { threshold: 1.1 }], ["protocol_event", { protocol: "x" }]];
@@ -251,6 +258,8 @@ async function formFlow(browser, base, vp) {
   await page.waitForFunction(() => { const li = document.querySelector('[data-rule-id="rule_armed"]'); return !!li && /Paused/.test(li.textContent); });
   ok(`${vp.name} pause: PUT status paused, button now Resume`, writes(st).some((c) => c.method === "PUT" && c.body.status === "paused") && /Resume/.test(await page.textContent('[data-rule-id="rule_armed"] [data-pause]')));
   ok(`${vp.name} pause: announced, focus on the button that takes it back`, (await announced(page, /^Rule paused\.$/)) && (await page.evaluate(() => document.activeElement.dataset.pause)) === "rule_armed");
+  await page.keyboard.press("Tab"); await page.keyboard.press("Shift+Tab");
+  ok(`${vp.name} pause: Tab and back again reaches that button`, (await page.evaluate(() => document.activeElement.dataset.pause)) === "rule_armed", await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-rule-id="rule_breached"] [data-delete-rule]')) && !writes(st).some((c) => c.method === "DELETE"));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');

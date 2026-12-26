@@ -99,6 +99,7 @@ checked; "frames only" means no page renders it yet. Browser suites
 | Import | preview: clean, mixed, invalid row, unsupported chain, invalid format, file too large | built | `portfolio-import.mjs`; `portfolio-import-a11y.cjs` |
 | Import | the service refuses the file or the confirm, or does not answer: the reason in words, beside the button that was pressed | built | `portfolio-import.mjs`; `portfolio-import-a11y.cjs` |
 | Import | import in progress | frames only | — |
+| Alert rule | opened at the list of every rule (`#tr-list-h`, the portfolio's "All your threshold alerts"): the list has the focus | built | `threshold-rule-a11y.cjs`; `portfolio-analysis-a11y.cjs` |
 | Alert rule | loading, empty, unavailable; armed, breached; coverage lost ("No data since …" with the reason in words beside it, never the breached style) | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
 | Alert rule | delivery: every confirmed channel starts chosen (at most 3, the service's limit); with none chosen a warning beside the buttons, and a second press ("Save without delivery") before it is saved | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
 | Alert rule | save, pause or delete refused, or no answer: the list of rules is read again, so "not saved", "not paused" and "not deleted" are only said when the list shows it; an unreadable list is "we cannot tell" | built | `threshold-rule-a11y.cjs` |

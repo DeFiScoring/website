@@ -497,7 +497,8 @@
         await load();
         if (keep.metric) draw(keep, {});
         var b = view.querySelector('[data-rule-id="' + id + '"] [data-pause]') || doc.getElementById("tr-list-h");
-        if (b) { b.tabIndex = b.tabIndex || -1; b.focus(); }
+        // A heading takes the focus only with the attribute; a button has its place in the tab order and keeps it.
+        if (b) { if (b.tabIndex < 0) b.tabIndex = -1; b.focus(); }
         say("Rule " + word + ".");
         return;
       }
@@ -510,5 +511,9 @@
     }
   });
 
-  load();
+  // "All your threshold alerts" on a portfolio leads to the list, which is not in the page yet when it opens.
+  load().then(function () {
+    var h = root.location.hash === "#tr-list-h" && doc.getElementById("tr-list-h");
+    if (h) { h.tabIndex = -1; h.focus(); }
+  });
 })(typeof window !== "undefined" ? window : globalThis);
