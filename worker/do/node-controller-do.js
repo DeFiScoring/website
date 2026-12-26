@@ -49,7 +49,10 @@ export class NodeControllerDO {
     }
   }
 
-  async fetch(request) {
+  // Reached only through the binding.
+  fetch = (request) => this.handle(request);
+
+  async handle(request) {
     let body;
     try { body = await request.json(); } catch { body = null; }
     if (!body || typeof body !== "object") return Response.json({ ok: false, reason: "invalid_request" }, { status: 400 });
