@@ -189,6 +189,8 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-topbar__buttons:not(:has(> :not([hidden]))) { display: none; } /* an empty row on a phone */
 .defi-topbar__buttons .defi-btn { min-height: 44px; }
 .defi-topbar__actions .defi-fiat-pref__select { width: auto; min-height: 44px; }
+/* Filled in by a script. */
+#defi-fiat-pref { min-width: 115px; min-height: 44px; }
 .defi-wallet-status {
   font-size: 12px; padding: 6px 12px; border-radius: 999px;
   border: 1px solid var(--defi-border); background: var(--defi-card);
@@ -262,16 +264,16 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   padding-bottom: 20px; margin-bottom: 20px;
   border-bottom: 1px solid var(--defi-border);
 }
-.defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; height: 201px; }
-/* No rotate() here, unlike the old full-circle gauge: this arc is positioned
-   in polar coordinates by dashboard-score.js, so the SVG stays upright and
-   the tick labels stay readable. */
+.defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; min-height: 201px; }
+/* The arc is placed, not rotated, so its labels stay upright. The words give
+   the height: enlarged text makes the gauge grow. */
+.defi-cred__gauge svg { position: absolute; left: 0; }
 .defi-cred__tick {
   font-family: var(--defi-font-mono); font-size: 9px; font-weight: 700;
   fill: var(--defi-text-muted); letter-spacing: .04em;
 }
 .defi-cred__readout {
-  position: absolute; left: 0; right: 0; top: 107px; text-align: center; pointer-events: none;
+  position: relative; padding-top: 107px; text-align: center; pointer-events: none;
 }
 .defi-cred__score {
   font-family: var(--defi-font-mono); font-size: 54px; font-weight: 700;
@@ -744,9 +746,9 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 
   /* Score panel: stack dial above factor bars on mobile. */
   .defi-cred__head { flex-direction: column; align-items: center; gap: 20px; }
-  .defi-cred__gauge { width: 200px; height: 167px; }
+  .defi-cred__gauge { width: 200px; min-height: 167px; }
   .defi-cred__gauge svg { width: 200px; height: 167px; }
-  .defi-cred__readout { top: 87px; }
+  .defi-cred__readout { padding-top: 87px; }
   .defi-cred__score { font-size: 44px; }
   .defi-cred__summary { min-width: 0; width: 100%; }
   .defi-factors { min-width: 0; width: 100%; }

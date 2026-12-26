@@ -26,7 +26,7 @@ const FILED = [200, { success: true, issueNumber: 7, issueUrl: "https://github.c
   const open = async ({ width = 1280, from = null, answer = FILED } = {}) => {
     const state = { answer, sent: [] };
     const x = await H.newPage(browser, base, { width, height: 844, api: async (u, r) => {
-      if (u.pathname !== "/api/report-issue") return r.fulfill({ status: 401, contentType: "application/json", body: '{"success":false,"error":"unauthenticated"}' });
+      if (u.pathname !== "/api/report-issue") return r.fulfill({ status: 401, contentType: "application/json", body: '{"success":false,"error":"unauthorized"}' });
       state.sent.push(r.request().postDataJSON());
       const a = typeof state.answer === "function" ? await state.answer() : state.answer;
       if (a === "drop") return r.abort();

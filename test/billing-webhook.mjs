@@ -635,6 +635,37 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
         fast.status === 200 && late.status === 200 && row.status === "canceled", { fast, late, row });
     }
 
+    // The same, with all three writes in one millisecond: the time of a write
+    // is what tells the first answer that the row is no longer the one it read.
+    {
+      await reset();
+      const report = (id) => ({ id, type: "customer.subscription.updated", data: { object: canonicalSub() } });
+      stripe.byId = {}; stripe.next = canonicalSub();
+      const clock = Date.now, frozen = clock();
+      Date.now = () => frozen;
+      try {
+        await deliver(report("evt_tie_0"));
+        let answer; stripe.next = new Promise((r) => { answer = r; });
+        const asked = stripe.calls, slow = deliver(report("evt_tie_1"));
+        while (stripe.calls === asked) await tick(1);
+        stripe.next = canonicalSub({ price: "price_plus" });
+        await deliver(report("evt_tie_2"));
+        answer(canonicalSub());
+        await slow;
+      } finally { Date.now = clock; }
+      const row = await subRow();
+      check("two reports in the same millisecond: the older answer does not replace the newer plan", row.tier === "plus", row);
+    }
+
+    // The billing portal opens for the customer of the subscription that is stored.
+    {
+      await reset();
+      stripe.next = { ...canonicalSub(), customer: "cus_of_subscription" };
+      await deliver(checkoutEvent("evt_customer"));
+      const row = await env.HEALTH_DB.prepare("SELECT stripe_customer_id FROM subscriptions WHERE user_id = 'u1'").first();
+      check("the stored customer is the subscription's own, not the one named in the report", row?.stripe_customer_id === "cus_of_subscription", row);
+    }
+
     // --- the owner sets a new price for a plan --------------------------------
     // Subscriptions keep the price they started with, and so their plan.
     const renewedAt = async (tier, price, setup) => {

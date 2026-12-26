@@ -26,6 +26,7 @@ const CODE = {
   not_scanned: "Not read yet", partial_scan: "Only partly read", scan_failed: "Could not be read", borrowing_not_scanned: "Borrowing not read yet",
   later_read_partial: "A later read was only partly complete", later_read_failed: "A later read failed",
 };
+export const knownCode = (code) => Object.hasOwn(CODE, String(code ?? ""));
 /** A stored code in words. A code without its own words loses its underscores, so nothing is hidden. */
 export function codeText(code) {
   const c = String(code ?? "");

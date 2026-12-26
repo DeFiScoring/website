@@ -38,8 +38,11 @@
 
   function setAddress(addr) {
     state.address = addr || null;
-    if (state.address) localStorage.setItem(STORAGE_KEY, state.address);
-    else localStorage.removeItem(STORAGE_KEY);
+    // Signed in, the stored wallet is the account's choice (DefiState.setWallet).
+    if (!window.DefiAuth || !window.DefiAuth.snapshot().isSignedIn) {
+      if (state.address) localStorage.setItem(STORAGE_KEY, state.address);
+      else localStorage.removeItem(STORAGE_KEY);
+    }
     emit("change", state.address);
     document.dispatchEvent(new CustomEvent("defi:wallet-changed", { detail: { wallet: state.address } }));
   }

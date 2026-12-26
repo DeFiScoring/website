@@ -128,7 +128,7 @@ function hardToUse() {
       width: 390, height: 844,
       api: (u, r) => {
         if (r.request().resourceType() === "document") return r.continue(); // /api/ and /api/migration/ are pages
-        if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthenticated" });
+        if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthorized" });
         if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
         return json(r, 404, { success: false, error: "stubbed" });
       },
@@ -220,6 +220,45 @@ function hardToUse() {
     await page.waitForFunction(() => window.DefiWalletModal);
     await page.evaluate(() => { window.DefiWalletModal.open(); });
     ok("wallet dialog on the account page: the terms link looks like a link", await page.$eval(".defi-wm__footer a", (a) => getComputedStyle(a).textDecorationLine) === "underline");
+    await ctx.close();
+  }
+
+  // Signed out, the dashboard home loads without moving, and its sample stays readable.
+  {
+    const { ctx, page } = await H.newPage(browser, base, { api: async (u, r) => {
+      await new Promise((go) => setTimeout(go, 300));
+      return json(r, u.pathname === "/api/auth/me" ? 401 : 404, { success: false, error: "stubbed" });
+    } });
+    await ctx.addInitScript(() => {
+      window.tops = [];
+      const look = () => { const e = document.querySelector(".defi-content"); if (e) { const y = Math.round(e.getBoundingClientRect().top + scrollY); if (window.tops.at(-1) !== y) window.tops.push(y); } requestAnimationFrame(look); };
+      look();
+    });
+    const moved = {};
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(base + "/dashboard/");
+      await page.waitForFunction(() => document.getElementById("defi-wallet-status").textContent === "Not signed in" && document.querySelector("#defi-fiat-pref select"));
+      await page.waitForTimeout(150);
+      const tops = await page.evaluate(() => window.tops);
+      if (tops.length !== 1) moved[width] = tops;
+    }
+    ok("dashboard home, signed out: the content keeps its place while the page loads, at 390, 360 and 320px", Object.keys(moved).length === 0, moved);
+    const over = [];
+    for (const [where, width] of [["/dashboard/", 390], ["/dashboard/score/", 390], ["/dashboard/", 1440]]) for (const k of [1, 1.5, 2]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(base + where);
+      await page.waitForSelector("[data-gate-sample] svg, .defi-gate__sample svg");
+      await page.waitForFunction(() => document.querySelector(".defi-gate__sample .defi-cred__readout")?.getClientRects().length);
+      const gap = await page.evaluate((x) => {
+        const all = [...document.querySelectorAll("body *")].filter((e) => !e.closest("svg")), px = all.map((e) => parseFloat(getComputedStyle(e).fontSize));
+        all.forEach((e, i) => e.style.setProperty("font-size", px[i] * x + "px", "important"));
+        const at = (s) => document.querySelector(".defi-gate__sample " + s).getBoundingClientRect();
+        return Math.round(at("figcaption").top - at(".defi-cred__scale").bottom);
+      }, k);
+      if (gap < 0) over.push([where, width, k, gap]);
+    }
+    ok("the sample score: the line that calls it a sample stays below the number with text at 100, 150 and 200%", over.length === 0, over);
     await ctx.close();
   }
 

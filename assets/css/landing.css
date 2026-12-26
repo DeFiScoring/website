@@ -218,6 +218,12 @@ code {
 @media (max-width: 1080px) {
   .ds-nav__links { gap: 22px; }
 }
+/* Enlarged text needs more than one row. The links wrap instead of running
+   past the window. */
+@media (min-width: 961px) {
+  .ds-nav__inner, .ds-nav__links { flex-wrap: wrap; }
+  .ds-nav__links { row-gap: 4px; }
+}
 @media (max-width: 960px) {
   .ds-nav__links { display: none; }
   .ds-nav__toggle { display: inline-flex; }
@@ -259,7 +265,6 @@ code {
   transition: transform 160ms ease, box-shadow 220ms ease, background 160ms ease, border-color 160ms ease;
   white-space: nowrap;
 }
-.ds-btn__icon { flex-shrink: 0; }
 .ds-btn--lg { padding: 14px 26px; font-size: 15px; }
 /* A long label breaks onto a second line instead of running past a phone. */
 .ds-btn--wrap { white-space: normal; text-wrap: balance; text-align: center; line-height: 1.3; }

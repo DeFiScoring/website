@@ -14,8 +14,8 @@
  *   - Freshness rows are printed as the evaluator returned them; this file
  *     compares nothing against a budget.
  *   - Coverage that is not available reads "Not available", never 0%.
- *   - A failed read keeps no server text. 401 reads "Session ended"; 403 and
- *     404 read "Not found", never a sign-in prompt.
+ *   - A failed read keeps no server text. 401 reads "Sign in required", with a
+ *     link; 403 and 404 read "Not found", never a sign-in prompt.
  *   - All text is escaped.
  */
 

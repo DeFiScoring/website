@@ -91,6 +91,9 @@ const wide = check("asset_id,quantity\nast_a,1,mine\n", "csv");
 const comma = check('asset_id,quantity,label\nast_a,"1,5",\nast_a,1,5,mine\nast_a,"1,234.5",\nast_a,1,234,567.5,mine\nast_a,1.5,mine\nast_a,1,mine,5\n', "csv");
 ok("a comma in a quantity: its row and the quantity column, also when it split the cell; other surplus values are not called that",
   JSON.stringify(comma.rows.map((r) => [r.row, r.field, r.code])) === JSON.stringify([[1, "quantity", "has_comma"], [2, "quantity", "has_comma"], [3, "quantity", "has_comma"], [4, "quantity", "has_comma"], [6, "row", "too_many_cells"]]), comma);
+const left = check("asset_id,quantity,label\nast_a,1,234.5\nast_a,1,5\nast_a,1.5,7\nast_a,2,12th\nast_a,2,\n", "csv");
+ok("a comma in a quantity whose rest took the place of a label that was left out",
+  JSON.stringify(left.rows.map((r) => [r.row, r.field, r.code])) === JSON.stringify([[1, "quantity", "has_comma"], [2, "quantity", "has_comma"]]), left);
 const commaText = text(I.refusal({ status: 400, body: comma }));
 ok("a comma in a quantity: the form that works is shown, and which row is row 1", (commaText.match(/quantity Quantity has a comma in it\. Write it with a point for decimals and nothing between thousands, such as 1234\.5/g) || []).length === 4 &&
   /Row 1 is the first position\. The line with the column names and empty lines are not counted\./.test(commaText), commaText);

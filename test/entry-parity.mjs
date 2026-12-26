@@ -265,6 +265,8 @@ try {
   await hit("review: proxy with a multi-file implementation, truncated", "POST", au, { body: { address: C1, chain_id: 137 }, env: { ...scan, reply: verdict, AUDIT_MAX_SOURCE_CHARS: "900" } });
   world = { source: () => ({ ...verified, SourceCode: JSON.stringify({ sources: { "a.sol": { content: source } } }) }) };
   await hit("review: model answers prose, not cached", "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response: "no" } } });
+  const KVN = new KV();
+  for (const response of ["null", "[]"]) await hit(`review: model answers ${response}, not cached`, "POST", au, { body: { address: C1 }, env: { ...scan, reply: { response }, DEFI_CACHE: KVN } });
   await hit("review: model fails", "POST", au, { body: { address: C1 }, env: { ...scan, reply: dead } });
   world = { source: () => ({ SourceCode: "" }) };
   await hit("review: unverified source", "POST", au, { body: { address: C1 }, env: { ...scan, reply: verdict } });

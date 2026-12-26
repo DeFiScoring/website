@@ -149,6 +149,8 @@
   }
   async function send(msgEl, what, method, path, b, focusSel) {
     var r = await api(method, path, b);
+    // Already gone is what was asked for, unless the service itself is not there.
+    if (r.status === 404 && method === "DELETE") { var left = await api("GET", ""); if (left.ok && Array.isArray(left.body.views)) r = left; }
     if (r.ok) { await load(focusSel); say(what + ": done."); return; }
     if (r.status === 0 || r.status >= 500) {
       var now = await api("GET", "");

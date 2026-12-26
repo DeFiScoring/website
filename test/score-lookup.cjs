@@ -59,7 +59,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: async (u, r) => {
       calls.push(r.request().method() + " " + u.pathname + u.search);
       if (u.pathname === "/api/auth/logout") { state.signedIn = false; return json(r, 200, { success: true }); }
-      if (u.pathname === "/api/auth/me") return state.signedIn ? json(r, 200, ME) : json(r, 401, { success: false, error: "unauthenticated" });
+      if (u.pathname === "/api/auth/me") return state.signedIn ? json(r, 200, ME) : json(r, 401, { success: false, error: "unauthorized" });
       if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: state.signedIn ? wallets : [] });
       if (u.pathname === "/api/wallet-score") { const a = await state.answer((u.searchParams.get("wallet") || "").toLowerCase()); return a ? json(r, ...a) : undefined; }
       const more = await state.other(u.pathname + u.search);
@@ -405,6 +405,28 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     const card = await page.locator(".defi-breakdown-modal.is-open").innerText();
     ok("own page, not scored: the breakdown shows none either", /Not scored/i.test(card) && !/\d \/ 100|neutral 50|Score as of/.test(card), card);
     await page.keyboard.press("Escape");
+    // The breakdown says about each part what its row says: read and empty, or not read.
+    const dialogOf = async (reason, name) => {
+      state.answer = (w) => [200, unscored(w, reason)];
+      await page.click("#defi-scan-btn"); await page.waitForTimeout(400);
+      await row(name).click();
+      const t = await page.locator(".defi-breakdown-modal.is-open").innerText();
+      await page.keyboard.press("Escape");
+      return t;
+    };
+    const nothing = await dialogOf("no_onchain_history", "Loan reliability"), failed = await dialogOf("data_unavailable", "Loan reliability");
+    ok("own page, not scored: the breakdown of an empty part says that nothing was found", /No activity found\./.test(nothing) && /Read on 2026-12-20/.test(nothing) && !/Could not be read/.test(nothing), nothing);
+    ok("own page, not scored: the breakdown of an unread part says so, and gives no day of reading", /Could not be read\./.test(failed) && !/Read on|No activity found/.test(failed) && /model 2026\.11/.test(failed), failed);
+    // Three chains or more: one "and".
+    state.answer = (w) => [200, scored(w, { inputs_failed: ["base", "polygon", "ethereum"].map((chain) => ({ input: "defi", chain, source: "aave-v3:read" })), pillars: { ...PILLARS, governance: { weight: 0.1, real: true, value: 55, rationale: "3 Snapshot votes across 2 DAOs." } } })];
+    await page.click("#defi-scan-btn"); await shows(page, "#score-incomplete", /Polygon/);
+    const missing = await text(page, "#score-incomplete");
+    ok("own page: three chains that did not answer are one list", /Aave V3 loans on Base, Polygon and Ethereum could not be read/.test(missing), missing);
+    // The page's own code fails.
+    await page.evaluate(() => { window.DefiAPI.getScore = () => { throw new Error("broken"); }; });
+    await page.click("#defi-scan-btn"); await shows(page, "#score-notice", /could not be shown/);
+    const [note, button] = [await text(page, "#score-notice"), await text(page, "#defi-scan-btn")];
+    ok("own page: a score that could not be shown names the button that is there", note === `Your score could not be shown. Press ${button} to try again.`, [note, button]);
     ok("own page: no page errors", errors.length === 0, errors);
     await ctx.close();
   }

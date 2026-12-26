@@ -76,9 +76,9 @@
   function day(iso) { return iso ? String(iso).slice(0, 10) : ""; }
   function when(iso) { return iso ? '<time datetime="' + esc(iso) + '">' + esc(String(iso).slice(0, 16).replace("T", " ")) + " UTC</time>" : ""; }
   function groupDigits(dec) {
-    var s = String(dec), parts = s.split("."), int = parts[0], out = "";
+    var s = String(dec), sign = s[0] === "-" ? "-" : "", parts = s.slice(sign.length).split("."), int = parts[0], out = "";
     while (int.length > 3) { out = "," + int.slice(-3) + out; int = int.slice(0, -3); }
-    return int + out + (parts[1] ? "." + parts[1] : "");
+    return sign + int + out + (parts[1] ? "." + parts[1] : "");
   }
   function pct(frac) { var n = frac == null || frac === "" ? NaN : Number(frac); return isFinite(n) ? Math.round(n * 1000) / 10 + "%" : null; }
   // Rest of a tag showing an id. A 64-character observation id wraps to one
@@ -96,7 +96,7 @@
   // Plain text, for callers that compose a sentence and escape it once.
   function fmtValueText(v, unit) {
     if (v == null) return null;
-    if (unit === "USD") return "$" + groupDigits(v);
+    if (unit === "USD") { var usd = groupDigits(v); return usd[0] === "-" ? "-$" + usd.slice(1) : "$" + usd; }
     return String(v) + (unit === "%" ? "%" : unit ? " " + unit : "");
   }
   // The same value as markup-safe HTML.

@@ -668,6 +668,12 @@ if (maj < 22 || (maj === 22 && min < 5)) {
   process.exit(1);
 }
 
+// A suite is run on its own by its file. An argument here would be overlooked and start them all.
+if (process.argv.length > 2) {
+  console.error(`test/run.mjs takes no arguments and always runs every suite. To run one: node test/${/^\w[\w-]*$/.test(process.argv[2]) ? process.argv[2] : "<suite>"}.mjs`);
+  process.exit(2);
+}
+
 // Each suite's output is streamed as before; test/lib/run-summary.mjs also
 // keeps its check count and first failing check for the summary below.
 const results = [];

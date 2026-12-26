@@ -416,7 +416,7 @@
 
   function compare(ids, asOf) {
     return (live() ? fromLive("compare", ids, asOf) : fixtureCompare(ids, asOf)).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "The comparison could not be loaded (" + e.message + ")." };
+      return unread("The comparison", e);
     });
   }
   function peers(id, asOf) {
@@ -432,7 +432,7 @@
     if (live()) return fromLive("licences");
     if (!licP) licP = getJson(FIXTURES + "licences.json")
       .then(function (j) { return { ok: true, register: j }; })
-      .catch(function (e) { licP = null; return { ok: false, reason: "unavailable", message: "The licence register could not be loaded (" + e.message + ")." }; });
+      .catch(function (e) { licP = null; return unread("The licence register", e); });
     return licP;
   }
 
@@ -452,7 +452,7 @@
       var entries = q.type ? all.filter(function (e) { return e.type === q.type; }) : all;
       return { ok: true, demo: true, entries: entries, total: all.length, types: CL_TYPES };
     } catch (e) {
-      return { ok: false, reason: "unavailable", message: "The changelog could not be loaded (" + e.message + ")." };
+      return unread("The changelog", e);
     }
   }
   async function rating(id, snapshotId) {

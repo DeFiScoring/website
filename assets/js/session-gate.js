@@ -43,6 +43,7 @@
     each("[data-session-unknown]", function (el) { el.removeAttribute("data-session-unknown"); });
     var scan = $("#defi-scan-btn");
     if (scan) scan.hidden = !s.isSignedIn && !s.sessionExpired;
+    if ($("#defi-wallet-status")) $("#defi-wallet-status").title = "";
     if (state === "unreadable" && !s.isSignedIn) sayUnchecked();
   }
 
@@ -73,11 +74,8 @@
     button.removeAttribute("aria-disabled");
     if (button.textContent === "Checking\u2026") button.textContent = "Try again";
     if (stateNow() === "unreadable") window.DefiToast("Your sign-in still could not be checked. Try again in a few minutes.", "bad");
-    else {
-      if ($("#defi-wallet-status")) $("#defi-wallet-status").title = window.DefiState && window.DefiState.wallet || "";
-      // The button went away with the block it was in.
-      if (!button.getClientRects().length && $("#defi-main")) $("#defi-main").focus({ preventScroll: true });
-    }
+    // The button went away with the block it was in.
+    else if (!button.getClientRects().length && $("#defi-main")) $("#defi-main").focus({ preventScroll: true });
   }
 
   document.addEventListener("click", function (ev) {

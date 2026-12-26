@@ -140,6 +140,12 @@ H.requireBuilt("dashboard/reports/index.html");
     ok(`${w}px: an unconfirmed CSV request does not change the saved draft or make a report-bearing request`,
       /confirm it was saved/.test(await page.locator("#pr-export-status").innerText()) && JSON.stringify(await stored()) === JSON.stringify(saved) && calls.length === 0);
     ok(`${w}px: reflow and no page errors`, (await H.horizontalOverflow(page)) <= 0 && errors.length === 0, errors);
+    // A stored draft that no longer fits is refused in words; the code is for the console.
+    await page.evaluate(() => { for (const k of Object.keys(localStorage).filter((x) => x.startsWith("defiscoring.pro.reports.v1:"))) localStorage.setItem(k, localStorage.getItem(k).replace(/"scenarios":\[[^\]]*\]/g, '"scenarios":[{"id":"bad id"}]')); });
+    await page.reload();
+    await page.locator("[data-open]").first().click();
+    const refused = await page.locator("#pr-freeze-error").innerText({ timeout: 5000 }).catch(() => "");
+    ok(`${w}px: a report that cannot be built says so in words, without a code`, /^This report cannot be built from its data\. Nothing was changed\./.test(refused) && !/invalid|\(/.test(refused), refused);
     await ctx.close();
   }
 

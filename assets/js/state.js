@@ -222,12 +222,14 @@
     var total = chains.length;
     var failed = chains.filter(function (c) { return c && (c.error || (c.errors && c.errors.length)); }).length;
     if (!total) return { state: "unavailable", total: 0, failed: 0, missing: "No chain answered" };
+    var positions = Array.isArray(p.positions) ? p.positions.length : Number(p.totalTokens || 0);
+    // What a partly read chain did hold is still shown.
+    if (failed === total && positions) return { state: "partial", total: total, failed: failed, missing: "No chain could be read in full" };
     if (failed === total) return { state: "unavailable", total: total, failed: failed, missing: "All " + total + " chains unavailable" };
     if (failed > 0) {
       return { state: "partial", total: total, failed: failed,
         missing: failed + " of " + total + " chain" + (total === 1 ? "" : "s") + " unavailable" };
     }
-    var positions = Array.isArray(p.positions) ? p.positions.length : Number(p.totalTokens || 0);
     if (!positions) return { state: "no-holdings", total: total, failed: 0, missing: null };
     return { state: null, total: total, failed: 0, missing: null };
   }

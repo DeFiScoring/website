@@ -182,7 +182,9 @@
     const page = pageWallet();
     waiting = page.status === "checking";
     if (waiting) return;
-    if (!page.signedIn && page.status !== "unreadable") { endSession(); return; }
+    // A sign-in check that failed says nothing about the session: the read answers that.
+    const unchecked = !!(window.DefiAuth && window.DefiAuth.snapshot().error);
+    if (!page.signedIn && page.status !== "unreadable" && !unchecked) { endSession(); return; }
     setBusy(true);
     setStatus("Reading your holdings…");
     let portfolio = null, refusal = null;

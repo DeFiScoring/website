@@ -177,8 +177,8 @@ function aiText(x) {
 }
 const usdText = (nano) => "USD " + (nano / 1e9).toFixed(2);
 function planTable(cmp, caption) {
-  return `<div class="pr-table-wrap"><table class="pr-table"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption><thead><tr><th scope="col">Feature</th>${cmp.plans.map((p) => `<th scope="col">${esc(p.label)}</th>`).join("")}</tr></thead>
-  <tbody>${cmp.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cmp.plans.map((p) => `<td>${esc(cellText[r.cells[p.id]] || r.cells[p.id])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  return `<div class="pr-table-wrap"><table class="pr-table pr-stack"><caption class="pr-muted" style="text-align:left">${esc(caption)}</caption><thead><tr><th scope="col">Feature</th>${cmp.plans.map((p) => `<th scope="col">${esc(p.label)}</th>`).join("")}</tr></thead>
+  <tbody>${cmp.rows.map((r) => `<tr><th scope="row">${esc(r.label)}</th>${cmp.plans.map((p) => `<td data-label="${esc(p.label)}">${esc(cellText[r.cells[p.id]] || r.cells[p.id])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 function renderPlan() {
   const f = PLAN_FIXTURES[planState.i];

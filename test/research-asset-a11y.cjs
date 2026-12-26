@@ -206,6 +206,15 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} CVO: source disagreement flagged with both values and the rule`, /Sources disagree/.test(await text(o.page, "[data-disagreement]")) &&
     /\$10,000,000/.test(await text(o.page, "[data-disagreement]")) && /Counterevidence/.test(await text(o.page, "#ra-body")));
   await o.ctx.close();
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.CVO}`, async (route) => {
+    const r = await route.fetch(), d = await r.json(), amounts = ["-123", "-1234.5"];
+    const walk = (x) => { if (x && typeof x === "object") { if (x.disagreement) x.disagreement.sources.forEach((q, i) => { q.value = amounts[i % 2]; q.unit = "USD"; }); Object.values(x).forEach(walk); } };
+    walk(d);
+    return route.fulfill({ response: r, json: d });
+  });
+  await settled(o.page);
+  ok(`${vp.name} amounts below zero: the sign before the currency, commas only between digits`, /-\$123 vs .*-\$1,234\.5/.test(await text(o.page, "[data-disagreement]")), await text(o.page, "[data-disagreement]"));
+  await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/asset/?id=${ID.TWC}`);
   await settled(o.page);

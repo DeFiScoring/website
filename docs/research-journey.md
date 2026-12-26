@@ -16,7 +16,7 @@ decision. Live data waits on #111, #110, #112 and #113.
 | Route | Page | Issue | Layout | Indexed |
 |---|---|---|---|---|
 | `/` | Home: the wallet action, "See how it works", then "Preview the asset index (sample data)" as a secondary button (flag) | #136 | `landing` | yes |
-| `/dashboard/` (signed out) | Connect option, plus "Preview the asset index (sample data)" (flag) | #136 | `dashboard` | — |
+| `/dashboard/` (signed out) | "Sign in", plus "Preview the asset index (sample data)" (flag) | #136 | `dashboard` | — |
 | `/research/` | Asset index for one cohort snapshot | #217 | `default` | no (`noindex`, outside the sitemap) |
 | `/research/asset/` | Asset detail: rating, drivers, evidence, timeline, peers | #218 | `default` | no |
 | `/research/compare/` | Two to four assets side by side, with comparability checks | #219 | `default` | no |

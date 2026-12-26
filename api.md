@@ -4,7 +4,7 @@ title: API Documentation
 permalink: /api/
 description: "Programmatic access to the DeFi Scoring Protocol Safety Score and the multi-chain wallet credit score."
 toc: true
-crumb: API reference
+crumb: API Documentation
 ---
 
 

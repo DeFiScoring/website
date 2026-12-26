@@ -118,7 +118,8 @@ function freeze() {
     state.revision = null;
     state.model = null;
     renderPreview();
-    const why = `This report cannot be built: ${r.error.replace(/_/g, " ")}${r.field ? ` (${r.field})` : ""}. Nothing was changed.`;
+    console.warn("[reports] the report cannot be built:", r.error, r.field || "");
+    const why = "This report cannot be built from its data. Nothing was changed. You can go back to the library and start another report.";
     $("#pro-preview").innerHTML = `<h2 class="pr-h">Preview</h2><p class="pr-warn" id="pr-freeze-error">${esc(why)}</p>`;
     say(why);
     return false;

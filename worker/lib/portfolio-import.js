@@ -240,6 +240,9 @@ function parseCsv(text) {
     // the quantity when they and the quantity itself are all numbers.
     const at = header.indexOf("quantity"), parts = cells.slice(at, at + 1 + cells.length - header.length);
     if (row._shape && parts.every((v) => /^\s*\d+(\.\d+)?\s*$/.test(v))) row._shape = "has_comma";
+    // With the label left out the rest of the quantity lands in the label's place,
+    // and no cell is surplus. A label that is a bare number is refused with it.
+    if (!row._shape && header[at + 1] === "label" && /^\d+$/.test(row.quantity || "") && /^\d+(\.\d+)?$/.test(row.label || "")) row._shape = "has_comma";
     return row;
   });
   return { ok: true, rows };

@@ -373,7 +373,7 @@
       canvas.style.display = "none";
       if (window.DefiChartTable) window.DefiChartTable.attach(canvas, { title: "Score trend", summary: text, empty: text, expanded: false,
         columns: [{ key: "date", label: "Date (UTC)" }, { key: "score", label: "Score" }], rows: [] });
-      trendNote(note, "unavailable", text);
+      trendNote(note, "unavailable", text, "Your score above does not depend on it.");
       return;
     }
     history = withGaps(history);

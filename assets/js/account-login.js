@@ -130,11 +130,18 @@
     }
     byId("account-delete-who").textContent = who ? "This is the account of " + who + "." : "";
     var tier = session.subscription && session.subscription.tier;
+    // What the pricing page says about the same plan.
+    var sub = session.subscription || {}, overdue = sub.status === "past_due", note = "";
+    if (sub.status === "incomplete" && tier !== "free") note = "The payment for this plan is not complete. ";
+    else if (overdue) note = "Your last payment did not go through. ";
+    else if (sub.cancel_at_period_end && tier !== "free") {
+      note = (sub.current_period_end ? "It runs until " + new Date(sub.current_period_end).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) + " and" : "It") + " will not renew. ";
+    }
     var link = document.createElement("a");
     link.className = "btn-link";
     link.href = "/pricing/";
-    link.textContent = tier && tier !== "free" ? "Manage your plan" : "See plans";
-    byId("account-plan").replaceChildren(tier ? "Plan: " + (PLANS[tier] || tier) + ". " : "Your plan could not be read. ", link);
+    link.textContent = (tier && tier !== "free") || overdue ? "Manage your plan" : "See plans";
+    byId("account-plan").replaceChildren(tier ? "Plan: " + (PLANS[tier] || tier) + ". " + note : "Your plan could not be read. ", link);
   }
 
   async function showSession(session) {
@@ -331,6 +338,13 @@
           var said = e.detail || {}, at = { after: wallet, focus: wallet };
           if (auth.isSessionExpired()) return showEnded(true);
           if (handleLinkError(said, at)) return;
+          if (said.error === "wallet_limit_reached") {
+            fail("Your " + (PLANS[said.current_tier] || "current") + " plan includes " + said.limit + " linked wallet" + (said.limit === 1 ? "" : "s") +
+              " and you have " + said.current + ", so nothing was linked. " +
+              (said.current_tier === "free" ? "Choose a larger plan to link more." : "Unlink " + (said.current > said.limit ? said.current - said.limit + 1 : "one") + " in the dashboard's wallet menu to make room."),
+              { after: wallet, focus: wallet, link: ["See plans", "/pricing/"] });
+            return;
+          }
           if (said.__status !== 401 || said.error === "unauthorized") throw e;
           console.warn("[account] signature not accepted:", said.error);
           fail("The signature was not accepted, so the wallet was not linked. You are still signed in. Try again and approve the request within 5 minutes.", at);

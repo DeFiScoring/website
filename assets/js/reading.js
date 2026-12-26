@@ -68,6 +68,12 @@
     // A heading that a link has just opened stands 88px down, below the header.
     let next = null;
     for (const h of headings) { if (h.getBoundingClientRect().top > 120) break; next = h; }
+    // The last sections cannot reach the top. At the end of the page the one
+    // that a link has opened counts, or else the last one.
+    if (scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2) {
+      const opened = headings.find((h) => h.id === decodeURIComponent(location.hash.slice(1)));
+      next = opened && opened.getBoundingClientRect().top >= 0 ? opened : headings[headings.length - 1];
+    }
     if (next === current) return;
     if (current) links.get(current.id).forEach((a) => a.removeAttribute("aria-current"));
     current = next;

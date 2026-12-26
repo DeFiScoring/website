@@ -290,6 +290,12 @@ async function formFlow(browser, base, vp) {
   ok(`${vp.name} pause: Tab and back again reaches that button`, (await page.evaluate(() => document.activeElement.dataset.pause)) === "rule_armed", await page.evaluate(() => document.activeElement.outerHTML.slice(0, 200)));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-rule-id="rule_breached"] [data-delete-rule]')) && !writes(st).some((c) => c.method === "DELETE"));
+  // The other half of a double-click and a held Enter key are no answer.
+  await page.$eval('[data-rule-id="rule_breached"] [data-delete-rule]', (b) => b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+  await page.focus('[data-delete-rule="rule_armed"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  ok(`${vp.name} delete: a double-click and a held Enter key only ask`, /Press again/.test(await page.textContent('[data-delete-rule="rule_armed"]')) && !writes(st).some((c) => c.method === "DELETE"), writes(st).filter((c) => c.method === "DELETE"));
   await page.click('[data-rule-id="rule_breached"] [data-delete-rule]');
   await page.waitForFunction(() => !document.querySelector('[data-rule-id="rule_breached"]'));
   ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("/rule_breached")));

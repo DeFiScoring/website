@@ -1,7 +1,7 @@
 # Signed-in risk routes: asset watchlists, subject alert rules, alert preferences (#226, #227, #228)
 
 Handler: `worker/handlers/account-risk-v1.js` (`handleAccountRiskV1`). Tests:
-`node test/account-risk-v1.mjs` (77 checks, node:sqlite D1 shim, synthetic users,
+`node test/account-risk-v1.mjs` (node:sqlite D1 shim, synthetic users,
 the #152 registry fixtures, no network) and `node test/v1-dispatch.mjs`.
 
 ## Activation

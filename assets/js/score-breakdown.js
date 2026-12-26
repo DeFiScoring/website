@@ -140,12 +140,12 @@
   // the modal says which, and links to the methodology. A date the score
   // does not carry reads "date unavailable", never the time of the page load.
   var METHODOLOGY_URL = "/methodology/#model-versioning";
-  function citeHtml(factor) {
+  function citeHtml(factor, unread) {
     var iso = factor.asOf || "";
     var ok = /^\d{4}-\d{2}-\d{2}/.test(iso) && !isNaN(Date.parse(iso));
     return '<p class="defi-breakdown-modal__cite" data-citation data-as-of="' + (ok ? escapeHtml(iso) : "") + '">' +
-      (ok ? (factor.scored === false ? "Read on" : "Score as of") + ' <time datetime="' + escapeHtml(iso) + '">' + escapeHtml(iso.slice(0, 10)) + "</time>" : (factor.scored === false ? "Read on" : "Score as of") + ": date unavailable") +
-      " · " + (factor.model ? "model " + escapeHtml(factor.model) : "model version not recorded") +
+      (unread ? "" : (ok ? (factor.scored === false ? "Read on" : "Score as of") + ' <time datetime="' + escapeHtml(iso) + '">' + escapeHtml(iso.slice(0, 10)) + "</time>" : (factor.scored === false ? "Read on" : "Score as of") + ": date unavailable") +
+      " · ") + (factor.model ? "model " + escapeHtml(factor.model) : "model version not recorded") +
       ' · <a href="' + METHODOLOGY_URL + '" data-methodology>Methodology</a></p>';
   }
 
@@ -178,7 +178,7 @@
   function open(factor) {
     var modal = buildModal();
     var tpl = templateFor(factor.name);
-    var src = window.DefiBands.sourceFor(factor.real, factor.value != null, factor.failed);
+    var src = window.DefiBands.sourceFor(factor.real, factor.scored === false || factor.value != null, factor.failed);
     // A neutral 50 is not a verdict on the wallet, so only an observed value
     // gets a word like "Thin"; the others say where they came from.
     var scored = factor.scored !== false;
@@ -231,7 +231,8 @@
             inputsHtml +
           '</div>'
         : "") +
-      citeHtml(factor);
+      // A part that could not be read was not "read on" any day.
+      citeHtml(factor, !scored && src.key === "estimated");
 
     opener = document.activeElement;
     modal.classList.add("is-open");
