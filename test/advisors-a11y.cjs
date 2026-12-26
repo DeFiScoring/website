@@ -299,6 +299,10 @@ async function advisor(browser, base, vp, kind) {
       facts.some((f) => /can be wrong\. Nothing it writes is financial advice/.test(f)) && facts.some((f) => /Never type a seed phrase or a private key/.test(f)), facts);
     ok(`${at}, before the start: ${kind === "rwa" ? "names the other things the model gets, and what it does not get" : "nothing else is sent, so nothing else is named"}`,
       facts.some((f) => /if a wallet is linked to your account or connected in this browser, the names and issuers of the RWA tokens found in it\. It does not get your wallet address or any amounts/.test(f)) === (kind === "rwa") && facts.length === (kind === "rwa" ? 5 : 4), facts);
+    if (kind === "rwa") {
+      const banner = await page.waitForFunction(() => { const b = document.querySelector("[data-rwa-provenance]"); return /No dated record published/.test(b.innerText) && b.innerText.replace(/\s+/g, " "); }, null, { timeout: 8000 }).then((h) => h.jsonValue(), () => "");
+      ok(`${at}: the banner prints no review date while no record behind the advisor has one`, /so the advisor is told that these pages have no score/.test(banner) && !/Last reviewed|dataset/.test(banner), banner || await page.locator("[data-rwa-provenance]").innerText());
+    }
     const all = words(await page.locator("body").innerText()) + " " + words(await page.locator(".chat").evaluate((n) => n.textContent));
     ok(`${at}: no internal wording, and nothing that promises an email with the report`, !/module 10|flagship|gated|institutional|mailing list|\blead\b|unlock|we.ll (send|email)|emailed to you/i.test(all), all.match(/.{30}(module 10|flagship|gated|institutional|mailing list|\blead\b|unlock).{30}/i));
     let v = await chatState(page);

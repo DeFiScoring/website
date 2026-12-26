@@ -68,7 +68,7 @@
     doc.roundedRect(M, y, PAGE_W - M * 2, 70, 6, 6, "F");
     doc.setFontSize(11);
     doc.setTextColor(100, 116, 139);
-    doc.text("COMPOSITE PORTFOLIO RISK SCORE · " + model.composite.statusText.toUpperCase(), M + 16, y + 22);
+    doc.text(model.composite.label + " · " + model.composite.statusText, M + 16, y + 22);
     doc.setFontSize(22);
     doc.setTextColor(40, 40, 40);
     doc.setFont("helvetica", "bold");
@@ -95,7 +95,7 @@
     doc.setFontSize(13);
     doc.setFont("helvetica", "bold");
     doc.setTextColor(40, 40, 40);
-    doc.text("Portfolio Holdings", M, y);
+    doc.text(model.holdingTitle, M, y);
     doc.setFont("helvetica", "normal");
     if (model.holdingRows.length) {
       y = table(model.holdingHead, model.holdingRows, y + 8, [91, 140, 255]);
@@ -182,15 +182,6 @@
     return reg.reported().length >= reg.MODULE_KEYS.length || Date.now() - since >= (scanRunning(page) ? SCAN_MS : SETTLE_MS);
   }
 
-  // The pages behind the research modules. Each reports how many of its records have a date and a source.
-  const RESEARCH = ["issuer-due-diligence", "legal-compliance", "custody-por", "oracle-integrity", "liquidity-redemption", "yield-risk-adjusted"];
-  /** How many of them are usable: 0 only when every page said so, null while that is not known. */
-  function datedRecords(pages) {
-    const banner = window.DefiRwaProvenance;
-    const counts = pages.map((p) => (banner && banner.usableRecords ? banner.usableRecords(p) : null));
-    if (counts.some((n) => n > 0)) return counts.reduce((sum, n) => sum + (n || 0), 0);
-    return counts.every((n) => n === 0) ? 0 : null;
-  }
 
   /**
    * What the page can offer now: { stage, title, said, snap }.
@@ -234,7 +225,7 @@
       return { stage: "ready", title: "Ready to export", said, snap };
     }
     // The wallet was read and holds none of the tokens: then the records are what is missing.
-    const noRecords = snap.holdings.status === "observed_zero" && datedRecords(RESEARCH) === 0;
+    const noRecords = snap.holdings.status === "observed_zero" && Lib.datedRecords(Lib.RESEARCH_PAGES) === 0;
     return { stage: "empty", title: "Nothing to export yet", snap, said: noRecords ? {
       state: "insufficient", title: "No issuer has a dated research record yet",
       detail: "The records are being reviewed, and none of the tracked RWA tokens is in this wallet. The files would list each part without a result.",
@@ -305,7 +296,7 @@
       if (before === "loading" && !quiet && S && document.body) S.announce(document.body, heard(now));
     });
     const banner = window.DefiRwaProvenance;
-    if (banner && banner.setUsableRecords) banner.setUsableRecords("audit-toolkit", datedRecords(RESEARCH.concat("rwa-asset-score")));
+    if (Lib && banner && banner.setUsableRecords) banner.setUsableRecords("audit-toolkit", Lib.datedRecords(Lib.RESEARCH_PAGES.concat("rwa-asset-score")));
     return now;
   }
   function heard(now) {

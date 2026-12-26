@@ -5,7 +5,7 @@
     "kind": "curated",
     "summary": "Curated research dossier — not a live feed.",
     "detail": "Figures on this page are hand-compiled from the issuer and custodian disclosures listed below. They are not read from a live oracle, attestation endpoint or on-chain source, and they can go stale between reviews.",
-    "detail_without_records": "Records for this page are compiled by hand from the sources below, never read from a live oracle, attestation endpoint or chain. Each one appears here together with its own review date and source.",
+    "detail_without_records": "Records for this page are compiled by hand from the sources below, not read live. A record will appear here once it has a review date and a source.",
     "reviewed_at": "2026-08-01",
     "sources": []
   },
@@ -86,7 +86,7 @@
     "portfolio-rwa-exposure": {
       "summary": "Issuer profiles are curated research; holdings come from a scan of your wallet.",
       "detail": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals and the score. The per-issuer risk attributes are hand-compiled research, not a live feed.",
-      "detail_without_records": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals. The per-issuer risk attributes are hand-compiled research. None has a review date and a source yet, so no wallet gets a score from them.",
+      "detail_without_records": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals. The issuer figures behind the score of the sample are sample figures. None has a review date and a source yet, so no wallet gets a score from them.",
       "reviewed_at": "2026-08-01",
       "sources": [
         "Issuer disclosures (curated)",
@@ -142,6 +142,7 @@
     "rwa-chatbot": {
       "summary": "The advisor gets the results of this site's curated research — not a live feed.",
       "detail": "Those results come from hand-compiled records with their own dates; only TVL is read from DeFiLlama, when the page loads. Where a page has no score yet, the advisor is told so. The answers are written by a language model: they can be wrong, and nothing in them is investment or legal advice.",
+      "detail_without_records": "No curated research record has a review date and a source yet, so the advisor is told that these pages have no score. Only TVL is read from DeFiLlama, when the page loads. The answers are written by a language model: they can be wrong, and nothing in them is investment or legal advice.",
       "reviewed_at": "2026-08-01",
       "sources": [
         "The curated RWA research dossiers used across this section"

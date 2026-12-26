@@ -145,7 +145,7 @@ const fake = (digit) => "0x" + digit.repeat(40);
     };
     const shown = await run("signed out", { api: site(null) }, "Sample export", [/You are not signed in/, /SAMPLE DATA/, /\$346,000 \(sample\)/], /0x[0-9a-f]{4}/i, "Download sample files");
     ok("the promise about the files is made once, in the banner", (shown.page.match(/nothing is sent when you export/gi) || []).length === 1 && (shown.page.match(/not an audit/gi) || []).length === 1, shown.page.slice(0, 400));
-    await run("a wallet with a tracked token", { api: site(member(MINE), portfolio([USDY])) }, "Ready to export", [/Wallet 0xa1a1…a1a1/, /RWA value in USD \$110 /, /USDY Ondo Finance 0x96f6…985c \$110 Priced/, /Issuer & Protocol Due Diligence No dated record —/],
+    await run("a wallet with a tracked token", { api: site(member(MINE), portfolio([USDY])) }, "Ready to export", [/Wallet 0xa1a1…a1a1/, /RWA value in USD \$110 /, /USDY Ondo Finance 0x96f6…985c \$110 100 USDY Priced/, /Issuer Due Diligence No dated record —/],
       /sample|record_undated|insufficient|observed/i, "Download PDF, CSV and JSON", { primary: true });
     await run("a wallet without one", { api: site(member(MINE), portfolio([])) }, "Nothing to export yet", [/No issuer has a dated research record yet/, /None of the tracked RWA tokens is in this wallet\./], /sample|did not answer/i, "Download files without results");
     await run("a wallet that could not be read", { api: site(member(MINE), 500) }, "Nothing to export yet", [/did not answer\. That does not mean the wallet is empty\./, /RWA value in USD Not available/, /The wallet was not read/],

@@ -33,16 +33,19 @@
   const STATUSES = ["observed", "observed_zero", "stale", "partial", "unavailable",
     "insufficient", "unpriced", "demo", "conflicting"];
 
+  // [key, label in the JSON, name for people]. The last is the page's name in the
+  // menu (_data/nav.yml), so that a reader finds the page a part came from.
   const MODULES = [
-    ["assetRisk",           "Module 1 · Asset & Protocol Risk"],
-    ["issuerDueDiligence",  "Module 2 · Issuer & Protocol Due Diligence"],
-    ["legalCompliance",     "Module 3 · Legal & Regulatory Compliance"],
-    ["custodyPor",          "Module 4 · Custody & Proof-of-Reserves"],
-    ["oracleIntegrity",     "Module 5 · Oracle & Data Integrity"],
-    ["liquidityRedemption", "Module 6 · Liquidity & Redemption Risk"],
-    ["yieldRiskAdjusted",   "Module 7 · Yield & Risk-Adjusted Performance"],
-    ["portfolioAggregate",  "Module 8 · Portfolio Exposure Aggregator"],
+    ["assetRisk",           "Module 1 · Asset & Protocol Risk",             "RWA Asset Risk Score"],
+    ["issuerDueDiligence",  "Module 2 · Issuer & Protocol Due Diligence",   "Issuer Due Diligence"],
+    ["legalCompliance",     "Module 3 · Legal & Regulatory Compliance",     "Legal & Regulatory"],
+    ["custodyPor",          "Module 4 · Custody & Proof-of-Reserves",       "Custody & PoR"],
+    ["oracleIntegrity",     "Module 5 · Oracle & Data Integrity",           "Oracle & Data Integrity"],
+    ["liquidityRedemption", "Module 6 · Liquidity & Redemption Risk",       "Liquidity & Redemption"],
+    ["yieldRiskAdjusted",   "Module 7 · Yield & Risk-Adjusted Performance", "Yield & Risk-Adjusted"],
+    ["portfolioAggregate",  "Module 8 · Portfolio Exposure Aggregator",     "Portfolio RWA Exposure"],
   ];
+  const partName = (key) => MODULES.find((m) => m[0] === key)[2];
   const SCORE_UNIT = "score_300_850";
 
   // Shown only to a visitor who is signed out, never under a wallet label, never
@@ -57,13 +60,13 @@
   const DEMO_WATERMARK = "SAMPLE DATA — illustrative portfolio, not a wallet and not an observation";
 
   const METHODOLOGY =
-    "Composite is the unweighted mean of the module scores whose status is observed; modules that did not " +
+    "The overall score is the unweighted mean of the parts that have a current score; parts that did not " +
     "report, withheld their score or failed are listed with their status and excluded, and the report states how " +
-    "many were included. With no observed module the composite is withheld. Holdings come only from the RWA scan of " +
+    "many were included. Without a scored part the overall score is withheld. Holdings come only from the RWA scan of " +
     "the wallet named in the report: a scan that found nothing is an empty report, a holding with no price is listed " +
     "as unpriced and excluded from every total and share, and a scan that could not run is unavailable. A report that " +
     "names no wallet is a watermarked sample. Values are USD. Tiers: 750+ Low Risk · 650+ Moderate Risk · 550+ " +
-    "Elevated Risk · <550 High Risk. Module figures are curated research summaries with their own review " +
+    "Elevated Risk · <550 High Risk. Research figures are curated research summaries with their own review " +
     "dates, not live feeds. Informational only; not investment advice. Full methodology at /methodology/.";
 
   const isStatus = (s) => STATUSES.indexOf(s) !== -1;
@@ -144,6 +147,8 @@
         chain: r.chain ? String(r.chain) : null,
         contract: /^0x[0-9a-fA-F]{40}$/.test(r.contract || r.address || "") ? String(r.contract || r.address).toLowerCase() : null,
         quantity_raw: rawQuantity(r),
+        // The same quantity in tokens, where the scan knew the decimals.
+        amount: num(r.amount) != null && r.amount >= 0 ? r.amount : null,
         value_usd: priced ? v : null,
         status: priced ? (v === 0 ? "observed_zero" : (r.status === "stale" ? "stale" : "observed")) : "unpriced",
         as_of: r.as_of || h.as_of || null,
@@ -282,7 +287,8 @@
     module_not_reported: "No answer yet",
     record_undated: "No dated record", no_evidence_record: "No dated record", issuer_profiles_undated: "Issuers not rated yet",
     no_research_record: "No issuer record", no_assigned_issuer: "No issuer record",
-    issuer_unassigned: "No issuer selected", no_asset_selected: "No asset to score",
+    // Nobody is asked for an issuer here: it follows from the wallet, or there is none.
+    issuer_unassigned: "No dated record", no_asset_selected: "No asset to score",
     record_incomplete: "Record incomplete", evidence_incomplete: "Record incomplete",
     review_expired: "Review date passed", evidence_stale: "Review date passed",
     no_rwa_holdings: "No tracked token found", all_holdings_unpriced: "No token has a price",
@@ -315,9 +321,18 @@
       : h.status === "partial" ? "The wallet was read only in part. No tracked RWA token was found in the part that was read."
       : "The wallet was not read, so its RWA holdings are not known.";
   }
+  // A number of tokens, or null where it is not known. Something held is never shown as 0.
+  function amountText(r) {
+    if (r.amount == null) return null;
+    if (r.amount > 0 && r.amount < 1e-6) return "<0.000001";
+    return r.amount.toLocaleString("en-US", { maximumFractionDigits: r.amount < 1 ? 6 : 2 });
+  }
   function moduleValueText(m) { return m.value == null ? "—" : String(m.value); }
   function compositeText(c) { return c.value == null ? "Withheld" : c.value + " " + c.grade + " · " + c.tier; }
-  function includedText(c) { return c.included + " of " + c.of + " modules included"; }
+  function includedText(c) { return c.included + " of " + c.of + " parts included"; }
+  // The names of the figures, the same on the page and in the PDF.
+  const SAY = { total: "RWA value in", unpriced: "Holdings without a price", overall: "Overall score",
+    part: "Part", score: "Score", status: "Status", date: "Date", holdings: "RWA holdings", amount: "Amount" };
 
   // ---- renderers --------------------------------------------------------------------
   function toJson(s) { return JSON.stringify(s, null, 2); }
@@ -352,8 +367,8 @@
     const c = s.composite;
     row(["composite", "score", c.value, c.status, SCORE_UNIT, "", "", c.model_version, c.included + "/" + c.of, c.reason]);
     L.push("");
-    L.push("asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw");
-    h.rows.forEach((r) => row([r.asset, r.issuer, r.value_usd, r.share_pct, r.status, r.as_of, r.source, r.reason, r.chain, r.contract, r.quantity_raw]));
+    L.push("asset,issuer,value_usd,share_pct,status,as_of,source,reason,chain,contract,quantity_raw,amount");
+    h.rows.forEach((r) => row([r.asset, r.issuer, r.value_usd, r.share_pct, r.status, r.as_of, r.source, r.reason, r.chain, r.contract, r.quantity_raw, r.amount]));
     return L.join("\n");
   }
 
@@ -369,18 +384,19 @@
         ["Subject", s.subject.label],
         ["Report status", wholeStatusText(s.status)],
         ["Currency", s.currency],
-        ["Total RWA exposure", totalText(s)],
-        ["Unpriced holdings", unpricedText(s.holdings)],
+        [SAY.total + " " + s.currency, totalText(s)],
+        [SAY.unpriced, unpricedText(s.holdings)],
       ],
-      composite: { text: compositeText(c), status: c.status, statusText: wholeStatusText(c.status), included: includedText(c) },
-      moduleHead: ["Module", "Score", "Grade", "Status", "As of", "Source", "Model"],
+      composite: { label: SAY.overall, text: compositeText(c), status: c.status, statusText: wholeStatusText(c.status), included: includedText(c) },
+      moduleHead: [SAY.part, SAY.score, "Grade", SAY.status, SAY.date, "Source", "Model"],
       moduleRows: MODULES.map(([k]) => {
         const m = s.modules[k];
-        return [m.label, moduleValueText(m), m.value == null ? "—" : gradeFor(m.value), moduleStatusText(m),
+        return [partName(k), moduleValueText(m), m.value == null ? "—" : gradeFor(m.value), moduleStatusText(m),
           m.as_of || "—", m.source || "—", m.model_version || "—"];
       }),
-      holdingHead: ["Asset", "Issuer", "Contract", "Quantity (base units)", "Value (USD)", "% of total", "Status"],
-      holdingRows: s.holdings.rows.map((r) => [r.asset, r.issuer || "—", r.contract || "—", r.quantity_raw || "—", usd(r.value_usd),
+      holdingTitle: SAY.holdings,
+      holdingHead: ["Asset", "Issuer", "Contract", SAY.amount, "Quantity (base units)", "Value (USD)", "% of total", SAY.status],
+      holdingRows: s.holdings.rows.map((r) => [r.asset, r.issuer || "—", r.contract || "—", amountText(r) || "—", r.quantity_raw || "—", usd(r.value_usd),
         r.share_pct == null ? "—" : r.share_pct.toFixed(2) + "%", holdingStatusText(r)]),
       emptyHoldingsText: s.holdings.rows.length ? null : emptyHoldingsText(s.holdings),
       methodology: s.methodology,
@@ -390,7 +406,6 @@
   function esc(t) {
     return String(t == null ? "" : t).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
   }
-  const partName = (m) => m.label.replace(/^Module \d+ · /, "");
   function whenHtml(iso, withTime, attrs) {
     if (!iso) return "—";
     const text = withTime ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : String(iso).slice(0, 10);
@@ -418,7 +433,7 @@
     const rows = MODULES.map(([k]) => {
       const m = s.modules[k];
       return `<tr data-module="${esc(k)}" data-status="${esc(m.status)}" data-source="${esc(m.source || "")}" data-model="${esc(m.model_version || "")}" data-as-of="${esc(m.as_of || "")}">` +
-        `<th scope="row" style="${cell};font-weight:500">${esc(partName(m))}</th>` +
+        `<th scope="row" style="${cell};font-weight:500">${esc(partName(k))}</th>` +
         (scored ? `<td style="${right}">${f("module." + k, moduleValueText(m), m.status)}</td>` : "") +
         `<td style="${cell}">${esc(moduleStatusText(m))}</td><td style="${cell};padding-right:0;font-size:12px;${DIM}">${whenHtml(m.as_of)}</td></tr>`;
     }).join("");
@@ -427,19 +442,20 @@
       `<th scope="row" style="${cell};font-weight:500">${f("holding." + i + ".asset", r.asset)}` +
       `<span style="display:flex;flex-wrap:wrap;gap:0 10px;margin-top:2px;font-size:12px;font-weight:400;${DIM}">${f("holding." + i + ".issuer", r.issuer || "Issuer not known")}` +
       (r.contract ? ` <span style="white-space:nowrap">${esc(shortWallet(r.contract))}</span>` : "") + `</span></th>` +
-      `<td style="${right}">${f("holding." + i, usd(r.value_usd), r.status)}</td><td style="${cell};padding-right:0">${esc(holdingStatusText(r))}</td></tr>`).join("");
+      `<td style="${right}">${f("holding." + i, usd(r.value_usd), r.status)}` +
+      (r.amount == null ? "" : `<br><span style="font-size:12px;${DIM}">${f("holding." + i + ".amount", amountText(r))} ${esc(r.asset)}</span>`) + `</td><td style="${cell};padding-right:0">${esc(holdingStatusText(r))}</td></tr>`).join("");
     return `<div class="rwa-report-summary" data-schema="${esc(s.schema_version)}" data-report-status="${esc(s.status)}">` +
       title("What the files hold") +
       (s.watermark ? `<p class="rwa-report-watermark" role="note" style="margin:0 0 14px"><strong>${esc(s.watermark)}</strong></p>` : "") +
       `<dl style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px 24px;margin:0 0 12px;font-size:13px">` +
       fact(s.subject.kind === "demo" ? "For" : "Wallet", f("subject", s.subject.label, s.subject.kind === "demo" ? "demo" : null)) +
-      fact(`RWA value in ${f("currency", s.currency)}`, f("total", totalText(s), h.total_status)) +
-      fact("Holdings without a price", f("unpriced_count", unpricedText(h))) +
-      fact("Overall score", f("composite", compositeText(c), c.status) + ` <span style="font-weight:400;${DIM}">· ${f("composite_included", c.included + " of " + c.of + " parts included")}</span>`) +
+      fact(`${SAY.total} ${f("currency", s.currency)}`, f("total", totalText(s), h.total_status)) +
+      fact(SAY.unpriced, f("unpriced_count", unpricedText(h))) +
+      fact(SAY.overall, f("composite", compositeText(c), c.status) + ` <span style="font-weight:400;${DIM}">· ${f("composite_included", includedText(c))}</span>`) +
       `</dl>` +
-      `<table aria-label="Parts of the export" ${table}><thead><tr>${th("Part")}${scored ? th("Score", right) : ""}${th("Status")}${th("Date", cell + ";padding-right:0")}</tr></thead><tbody>${rows}</tbody></table>` +
-      title("RWA holdings", "rwa-report-holdings") +
-      (hrows ? `<div style="overflow-x:auto" tabindex="0" role="region" aria-labelledby="rwa-report-holdings"><table ${table}><thead><tr>${th("Token and issuer")}${th("Value", right)}${th("Status", cell + ";padding-right:0")}</tr></thead><tbody>${hrows}</tbody></table></div>`
+      `<table aria-label="Parts of the export" ${table}><thead><tr>${th(SAY.part)}${scored ? th(SAY.score, right) : ""}${th(SAY.status)}${th(SAY.date, cell + ";padding-right:0")}</tr></thead><tbody>${rows}</tbody></table>` +
+      title(SAY.holdings, "rwa-report-holdings") +
+      (hrows ? `<div style="overflow-x:auto" tabindex="0" role="region" aria-labelledby="rwa-report-holdings"><table ${table}><thead><tr>${th("Token and issuer")}${th(h.rows.some((r) => r.amount != null) ? `Value and ${SAY.amount.toLowerCase()}` : "Value", right)}${th(SAY.status, cell + ";padding-right:0")}</tr></thead><tbody>${hrows}</tbody></table></div>`
         : `<p style="margin:0">${f("holdings_empty", emptyHoldingsText(h), h.status)}</p>`) +
       `<p class="rwa-report-generated" style="margin:14px 0 0;font-size:12px;${DIM}">Prepared ${whenHtml(s.generated_at, true, ' data-field="generated_at"')}</p></div>`;
   }
@@ -454,6 +470,16 @@
       total_usd: s.holdings.total_status === "observed" || s.holdings.total_status === "observed_zero" ? s.holdings.total_usd : null,
       total_status: s.holdings.total_status,
     };
+  }
+
+  // The pages behind the research modules. Each reports how many of its records have a date and a source.
+  const RESEARCH_PAGES = ["issuer-due-diligence", "legal-compliance", "custody-por", "oracle-integrity", "liquidity-redemption", "yield-risk-adjusted"];
+  /** How many of them are usable: 0 only when every page said so, null while that is not known. */
+  function datedRecords(pages) {
+    const banner = window.DefiRwaProvenance;
+    const counts = pages.map((p) => (banner && banner.usableRecords ? banner.usableRecords(p) : null));
+    if (counts.some((n) => n > 0)) return counts.reduce((sum, n) => sum + (n || 0), 0);
+    return counts.every((n) => n === 0) ? 0 : null;
   }
 
   // ---- registry ---------------------------------------------------------------------
@@ -509,6 +535,6 @@
   return {
     SCHEMA_VERSION, STATUS_VERSION, STATUSES, MODULES, DEMO_WATERMARK, METHODOLOGY,
     buildSnapshot, toJson, toCsv, toPdfModel, toHtmlSummary, eventFor, createRegistry,
-    gradeFor, tierFor, usd,
+    gradeFor, tierFor, usd, partName, RESEARCH_PAGES, datedRecords,
   };
 });
