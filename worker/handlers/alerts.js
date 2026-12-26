@@ -146,30 +146,32 @@ export async function handleAlertRuleCreate(request, env) {
 
   // Quota
   const cap = tierLimit(sub.tier, "alerts.rules");
-  const { count } = await env.HEALTH_DB.prepare(
-    "SELECT COUNT(*) as count FROM alert_rules WHERE user_id = ?"
-  ).bind(auth.user.id).first();
-  if (count >= cap) {
-    return json({
-      success: false, error: "alert_limit_reached",
-      current: count, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/",
-    }, 402);
-  }
-
   const id = newId();
   const now = Date.now();
-  await env.HEALTH_DB.prepare(
+  // Counted in the statement that adds the row, so that requests at the same
+  // moment cannot get past the limit together.
+  const res = await env.HEALTH_DB.prepare(
     `INSERT INTO alert_rules
        (id, user_id, wallet_address, kind, params_json, channels_json, is_active, cooldown_secs, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
+     WHERE (SELECT COUNT(*) FROM alert_rules WHERE user_id = ?2) < ?11`
   ).bind(
     id, auth.user.id, wallet_address.toLowerCase(), kind,
     JSON.stringify(params || {}),
     JSON.stringify([...new Set(channels)]),
     is_active === false ? 0 : 1,
     Math.max(60, Math.min(86400, parseInt(cooldown_secs, 10) || 3600)),
-    now, now,
+    now, now, cap,
   ).run();
+  if (!res.meta.changes) {
+    const { count } = await env.HEALTH_DB.prepare(
+      "SELECT COUNT(*) as count FROM alert_rules WHERE user_id = ?"
+    ).bind(auth.user.id).first();
+    return json({
+      success: false, error: "alert_limit_reached",
+      current: count, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/",
+    }, 402);
+  }
 
   return json({ success: true, id });
 }

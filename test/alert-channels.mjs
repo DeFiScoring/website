@@ -620,6 +620,12 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("two channels at the same time do not go over the plan's limit: the second is refused, stored nowhere and not sent a code",
     end() && between.status === 200 && over.status === 402 && over.json.error === "channel_limit_reached" && over.json.limit === 2 && over.json.current === 2
       && (await two.list()).channels.length === 2 && outbox.length === sent + 2 && last().to === "last@example.test", [row(over), row(between)]);
+  const add = () => two.call("POST", "/api/alerts/rules", { wallet_address: two.wallet, kind: "approval_change", params: {}, channels: ["email"] });
+  for (let i = 0; i < 9; i++) await add();
+  end = justBefore(env, /INSERT INTO alert_rules/, async () => { between = await add(); });
+  const eleventh = await add(), count10 = (await two.call("GET", "/api/alerts/rules")).json.rules.length;
+  check("nor do two rules at the same time: the second is refused with the number there is",
+    end() && between.status === 200 && eleventh.status === 402 && eleventh.json.error === "alert_limit_reached" && eleventh.json.limit === 10 && eleventh.json.current === 10 && count10 === 10, [row(eleventh), row(between), count10]);
   check("a destination that is there already is no reason to say that the plan is full", (await two.add("email", "last@example.test")).json.already_added === true);
   const again = await plus.call("POST", "/api/alerts/rules", { wallet_address: plus.wallet, kind: "approval_change", params: {}, channels: ["email", "telegram", "email"] });
   const kinds = async () => (await plus.call("GET", "/api/alerts/rules")).json.rules.find((r) => r.id === again.json.id).channels.join();
