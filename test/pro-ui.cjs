@@ -8,6 +8,9 @@
 //   - keyboard reorder (Alt+↓) announced, figures unchanged.
 //   - save, reload, resume; storage denied shows no false "saved".
 //   - CSV/JSON download content; no report-bearing request.
+//   - changes after a preview reach the open preview and every export; nothing
+//     leaks from one report into the next; old data needs the dated mode or a
+//     refresh into a linked new report; notes, logo space, personal templates.
 //   - Free plan: creation disabled with the plan reason; capability route
 //     unreachable: plan-unknown notice.
 //
@@ -113,6 +116,7 @@ H.requireBuilt("dashboard/reports/index.html");
       if (location.search.includes("from=fixture")) sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(h));
       localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}');
     }, handoff);
+    await page.clock.setFixedTime(Date.parse(input.cutoff) + 6 * 3600e3); // fresh book: old data is checked further down
     await page.goto(`${base}/dashboard/reports/?from=fixture&template=exceptions`);
     await page.getByRole("button", { name: "Preview report" }).click();
     const before = await frameText(page);
@@ -226,6 +230,167 @@ H.requireBuilt("dashboard/reports/index.html");
     ok("storage denied: no false saved badge, export offered", /Not saved/.test(await page.locator("#pr-save-status").innerText()) && /Export JSON/.test(await page.locator("#pr-save-status").innerText()));
     await ctx.close();
   }
+
+  /* --- one report's settings, age, refresh, notes and templates (#777, #778) --- */
+  const { portfolioHandoff } = await import("../assets/js/pro/handoff.js");
+  const DAY = 86400e3, ago = (ms) => new Date(Date.now() - ms).toISOString();
+  const wallet = (n, at, value) => portfolioHandoff({ address: "0x" + String(n).repeat(40), fiat: "USD", updatedAt: at, positions: [{ chainId: "eth", symbol: "OWN", amount: 2, value_usd: value }] }).handoff;
+  const press = (page, name) => page.getByRole("button", { name, exact: true }).click();
+  const srcdoc = (page) => page.locator("#pr-doc").getAttribute("srcdoc");
+  const file = async (page, kind) => { const [d] = await Promise.all([page.waitForEvent("download"), page.click(`[data-export=${kind}]`)]); return fs.readFileSync(await d.path(), "utf8"); };
+  const arrive = async (page, h) => {
+    await page.evaluate((v) => sessionStorage.setItem("defiscoring.pro.handoff", JSON.stringify(v)), h);
+    await page.goto(`${base}/dashboard/reports/?from=portfolio`); await page.waitForSelector("#pr-comp-h");
+  };
+  const preview = (page) => page.locator("#pro-preview").innerText();
+  const drafts = (page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => /:draft:/.test(k)).map(([, v]) => JSON.parse(v)));
+  const settled = async (label, fn) => { try { await fn(); } catch (e) { ok(label + ": completed", false, String(e).slice(0, 400)); } };
+
+  const sized = async (width, height) => {
+    await settled(`${width}px settings`, async () => {
+      const { ctx, page, errors } = await open({ width, height, api: api("pro") });
+      await press(page, "Personal risk review"); await press(page, "Preview report"); await frameText(page);
+      await page.fill("#pr-title", "Year <b>end"); await page.fill("#pr-period", "Q4 2026"); await page.selectOption("#pr-paper", "Letter");
+      const html = await srcdoc(page), seen = await frameText(page);
+      ok(`${width}px: title, period and paper reach the open preview`, /Year <b>end/.test(seen) && /Period Q4 2026/.test(seen) && /size:Letter/.test(html) && !/size:A4/.test(html), html.slice(0, 200));
+      const pages = await (async () => { // the same document, printed by its own page rule
+        const p = await ctx.newPage(); await p.setContent(html); const pdf = await p.pdf({ preferCSSPageSize: true }); await p.close(); return pdf.toString("latin1").match(/\/MediaBox\s*\[([^\]]*)\]/)[1].trim().split(/\s+/).map(Number);
+      })();
+      ok(`${width}px: the printed page is Letter`, Math.round(pages[2]) === 612 && Math.round(pages[3]) === 792, pages);
+      // The export is pressed straight from the title field: the change must be in, and the press must not be lost.
+      await page.fill("#pr-title", "Straight to file");
+      const csv = await file(page, "csv"), j = JSON.parse(await file(page, "json"));
+      ok(`${width}px: the CSV and JSON carry them too`, /\r\nmeta,,title,.*Straight to file/.test(csv) && /\r\nmeta,,period,.*Q4 2026/.test(csv) && j.title === "Straight to file" && j.period === "Q4 2026");
+      ok(`${width}px: the sample is labelled as simulated at its own date, on screen and in every file`, /Simulated sample dated 2026-12-01/.test(await preview(page)) && /Simulated sample dated 2026-12-01/.test(html) && /simulated,.*Simulated sample/.test(csv) && /not current/.test(j.simulated));
+      await page.click("#pr-logo");
+      ok(`${width}px: the logo space shows in the preview, with no image`, /class="logo"/.test(await srcdoc(page)) && await page.frameLocator("#pr-doc").getByText("Logo space").isVisible() && await page.frameLocator("#pr-doc").locator("img").count() === 0);
+
+      // Notes on a layout without a notes section.
+      await press(page, "Back to library"); await press(page, "Drop changes"); await press(page, "Blank report");
+      ok(`${width}px: a layout without a notes section shows notes as off`, !(await page.isChecked("#pr-notes")) && !(await page.isVisible("#pr-note-own")));
+      await page.click("#pr-notes");
+      ok(`${width}px: turning notes on adds the section and the fields`, await page.locator('[data-sec="notes"]').count() === 1 && await page.isChecked("#pr-notes") && await page.isVisible("#pr-note-own"));
+      const figures = async () => { const { positions, subtotals, scenarios, coverage, revision_digest } = JSON.parse(await file(page, "json")); return JSON.stringify({ positions, subtotals, scenarios, coverage, revision_digest }); };
+      const before = await figures();
+      await page.fill("#pr-note-own", "PRIVATE plan"); await page.fill("#pr-note-share", '=1+1 <img src=x onerror="parent.hit=1"> shared');
+      const own = JSON.parse(await file(page, "json"));
+      ok(`${width}px: notes change no figure; the private one is in the owner's file and not on paper`, await figures() === before && own.notes.some((n) => n.text === "PRIVATE plan" && n.kind === "commentary") && !/PRIVATE plan/.test(await srcdoc(page)));
+      ok(`${width}px: a note is shown as commentary text, never run as markup`, /Commentary — not a computed figure/.test(await srcdoc(page)) && /=1\+1 <img/.test(await frameText(page)) && await page.evaluate(() => window.hit) === undefined);
+      await page.click("#pr-recipient");
+      const rcsv = await file(page, "csv"), rjson = await file(page, "json");
+      ok(`${width}px: a recipient's copy has the shared note only, safe in a spreadsheet`, !/PRIVATE plan/.test(rcsv + rjson + await srcdoc(page)) && /\r\nnote,,note_recipient,commentary,.*"'=1\+1 /.test(rcsv));
+      ok(`${width}px: no sideways scroll and no page errors`, (await H.horizontalOverflow(page)) <= 0 && errors.length === 0, errors);
+      await ctx.close();
+    });
+
+    await settled(`${width}px templates`, async () => {
+      const { ctx, page, errors } = await open({ width, height, api: api("pro") });
+      await press(page, "Lending stress"); await page.selectOption("#pr-paper", "Letter"); await page.click("#pr-logo"); await page.fill("#pr-title", "House style");
+      await page.locator('[data-sec="loans"]').focus(); await page.keyboard.press("Alt+ArrowUp");
+      await page.selectOption("#pr-ccy", "EUR");
+      await press(page, "Save template"); ok(`${width}px: a template needs a name`, /name/.test(await page.innerText("#pr-tpl-status")));
+      await page.fill("#pr-tpl-name", "House <i>"); await press(page, "Save template");
+      ok(`${width}px: the template is saved and said so`, /Saved “House <i>”/.test(await page.innerText("#pr-tpl-status")));
+      const raw = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.endsWith(":templates"))[0][1]);
+      ok(`${width}px: it holds the layout only, no figure or note`, !/positions|12500|Owner-only|evidence/.test(raw), raw);
+      await press(page, "Back to library"); await press(page, "Drop changes");
+      await page.reload(); await page.waitForSelector("#pr-mine-h", { timeout: 5000 });
+      await press(page, "House <i>");
+      ok(`${width}px: a report starts from it after a reload`, await page.inputValue("#pr-title") === "House style" && await page.inputValue("#pr-paper") === "Letter" && await page.isChecked("#pr-logo") && await page.inputValue("#pr-ccy") === "EUR"
+        && (await page.locator("[data-sec]").evaluateAll((e) => e.map((x) => x.dataset.sec))).slice(0, 2).join() === "loans,summary");
+      await press(page, "Preview report"); ok(`${width}px: with the figures of its kind`, /1\.0625/.test(await frameText(page)));
+      await press(page, "Back to library"); await press(page, "Drop changes");
+      await press(page, "Rename template House <i>"); await page.fill("#pr-mine-name", "Office"); await press(page, "Save name");
+      ok(`${width}px: rename`, await page.getByRole("button", { name: "Office", exact: true }).count() === 1 && await page.evaluate(() => document.activeElement.id) === "pr-mine-h");
+      // On another open report.
+      await press(page, "Blank report"); await press(page, "Use this template");
+      ok(`${width}px: a template can be put on the open report`, await page.inputValue("#pr-title") === "House style" && await page.locator('[data-sec="loans"]').count() === 1);
+      await press(page, "Back to library"); await press(page, "Drop changes");
+      await press(page, "Delete template Office"); ok(`${width}px: deleting asks first`, await page.evaluate(() => document.activeElement.textContent) === "Keep it");
+      await press(page, "Delete template"); await page.reload(); await page.waitForSelector("#pr-lib-h");
+      ok(`${width}px: a deleted template is gone; no page errors`, await page.locator("[data-mine]").count() === 0 && (await H.horizontalOverflow(page)) <= 0 && errors.length === 0, errors);
+      await ctx.close();
+    });
+
+    await settled(`${width}px age and refresh`, async () => {
+      const { ctx, page, errors } = await open({ width, height, api: api("pro") });
+      await arrive(page, wallet(1, ago(3 * DAY), 111.25)); await press(page, "Preview report");
+      ok(`${width}px: a real book past the limit is not shown as current`, await page.locator("#pr-doc").count() === 0 && await page.isVisible("#pr-hist") && await page.isVisible("#pr-refresh") && !/111\.25/.test(await preview(page)), await preview(page));
+      await page.click("#pr-refresh");
+      ok(`${width}px: an unsaved report must be saved before a refresh`, /Save this report first/.test(await page.innerText("#pr-refresh-how")) && await page.evaluate(() => document.activeElement.id) === "pr-save");
+      await page.click("#pr-hist");
+      ok(`${width}px: the dated mode shows it, labelled historical, with the refresh beside it`, /Historical report/.test(await preview(page)) && /111\.25 USD/.test(await frameText(page)) && await page.isVisible("#pr-refresh"));
+      await page.fill("#pr-title", "Kept title"); await page.fill("#pr-note-own", "copied words"); await press(page, "Save draft");
+      const [was] = await drafts(page);
+      await Promise.all([page.waitForURL(/\/dashboard\/portfolio\//), page.click("#pr-refresh")]);
+      await arrive(page, wallet(1, ago(60e3), 222.5)); await press(page, "Preview report");
+      const text = await frameText(page);
+      ok(`${width}px: the refresh starts a new report with newer data and the same settings`, /222\.50 USD/.test(text) && !/111\.25/.test(text) && !/Historical/.test(text) && await page.inputValue("#pr-title") === "Kept title" && await page.inputValue("#pr-note-own") === "copied words" && /linked to the earlier report/.test(await page.innerText("#pr-refreshed")));
+      ok(`${width}px: it names the earlier revision, on screen and in the file`, (await preview(page)).includes(was.revision_digest) && JSON.parse(await file(page, "json")).parent_revision === was.revision_digest);
+      const now = await drafts(page);
+      ok(`${width}px: the earlier report is unchanged`, now.length === 1 && JSON.stringify(now[0]) === JSON.stringify(was));
+      await press(page, "Save draft"); ok(`${width}px: both are kept`, (await drafts(page)).length === 2);
+      // Another wallet: a new report, not linked.
+      await page.evaluate((r) => sessionStorage.setItem("defiscoring.pro.refresh", JSON.stringify(r)), { schema: "report-refresh/1", draft_id: was.id, book_id: was.book_id, parent_revision: was.revision_digest });
+      await arrive(page, wallet(2, ago(60e3), 5)); await press(page, "Preview report"); await frameText(page);
+      ok(`${width}px: another wallet's data is not linked to the earlier report, and the page says so`, /not linked/.test(await page.innerText("#pr-refresh-unlinked")) && JSON.parse(await file(page, "json")).parent_revision === null);
+      // A book this page cannot read again.
+      const other = wallet(3, ago(3 * DAY), 9); other.view.source = "inbox"; other.view.route = "/dashboard/inbox/";
+      await arrive(page, other); await press(page, "Preview report");
+      ok(`${width}px: where no newer data can be loaded, the page says what to do`, await page.locator("#pr-refresh").count() === 0 && /cannot load newer data/.test(await page.innerText("#pr-refresh-how")) && await page.getAttribute("#pr-refresh-how a", "href") === "/dashboard/inbox/");
+      // A preview left open past the limit is not exported as current.
+      await arrive(page, wallet(1, ago(60e3), 7)); await press(page, "Preview report"); await frameText(page);
+      await page.clock.setFixedTime(Date.now() + 2 * DAY); await page.click("[data-export=csv]");
+      ok(`${width}px: a preview that has gone old is not exported as current`, await page.isVisible("#pr-hist") && await page.locator("#pr-doc").count() === 0);
+      ok(`${width}px: no sideways scroll and no page errors (age)`, (await H.horizontalOverflow(page)) <= 0 && errors.length === 0, errors);
+      await ctx.close();
+    });
+
+    await settled(`${width}px one report's settings`, async () => {
+      const { ctx, page, errors } = await open({ width, height, api: api("pro") });
+      const own = async () => ({ ccy: await page.inputValue("#pr-ccy"), recipient: await page.isChecked("#pr-recipient"), title: await page.inputValue("#pr-title"), note: await page.inputValue("#pr-note-own"), mode: await page.locator("#pr-hist").count() ? "asks" : /Historical/.test(await preview(page)) ? "historical" : "current" });
+      const clean = { ccy: "USD", recipient: false, title: "", note: "", mode: "current" };
+      // A: everything changed, historical, saved.
+      await arrive(page, { ...wallet(1, ago(3 * DAY), 50), input: { ...wallet(1, ago(3 * DAY), 50).input, fx: { EUR: { rate: "0.5", as_of: ago(3 * DAY), evidence_id: "ev_fx" } } } });
+      await press(page, "Preview report"); await page.click("#pr-hist"); await page.selectOption("#pr-ccy", "EUR"); await page.click("#pr-recipient"); await page.fill("#pr-title", "A title"); await page.fill("#pr-note-own", "A note");
+      await press(page, "Save draft"); const [a] = await drafts(page);
+      await page.click("#pr-close"); await page.locator("#pr-lib-h").waitFor();
+      await press(page, "Personal risk review"); await press(page, "Preview report"); await frameText(page);
+      ok(`${width}px: a new report starts from its own settings, not the last one's`, JSON.stringify(await own()) === JSON.stringify(clean), await own());
+      await page.selectOption("#pr-ccy", "EUR"); await page.click("#pr-recipient");
+      await press(page, "Back to library"); await press(page, "Continue");
+      ok(`${width}px: an unsaved report comes back with its own settings`, await page.inputValue("#pr-ccy") === "EUR" && await page.isChecked("#pr-recipient"));
+      await press(page, "Back to library"); await press(page, "Drop changes");
+      await page.locator(`[data-open="${a.id}"]`).click(); await frameText(page);
+      ok(`${width}px: a saved report opens with its own currency and dated mode, for its owner`, JSON.stringify(await own()) === JSON.stringify({ ccy: "EUR", recipient: false, title: "A title", note: "A note", mode: "historical" }) && /25\.00 EUR/.test(await frameText(page)), await own());
+      // A book priced in another currency opens in it.
+      const eur = wallet(4, ago(60e3), 30); eur.input.currency = "CHF"; eur.input.fx = { CHF: { rate: "0.8", as_of: ago(60e3), evidence_id: "ev_fx" } };
+      await arrive(page, eur); await press(page, "Preview report");
+      ok(`${width}px: a book opens in the currency it was priced in`, await page.inputValue("#pr-ccy") === "CHF" && /30\.00 CHF/.test(await frameText(page)));
+      ok(`${width}px: no page errors (settings)`, errors.length === 0, errors);
+      await ctx.close();
+    });
+  };
+  await Promise.all([sized(390, 844), sized(1440, 900)]);
+
+  await settled("lapsed plan, own book", async () => {
+    const { ctx, page } = await open({ width: 390, height: 844, api: api("pro") });
+    await arrive(page, wallet(1, ago(60e3), 77)); await press(page, "Preview report"); await frameText(page); await press(page, "Save draft");
+    await arrive(page, wallet(2, ago(3 * DAY), 88)); await press(page, "Preview report"); await press(page, "Save draft");
+    const saved = await drafts(page), seen = saved.find((d) => d.input.positions[0].value === "77"), unseen = saved.find((d) => d.input.positions[0].value === "88");
+    ok("a report whose figures were never shown is not saved as previewed", seen.status === "previewed" && unseen.status === "draft" && !unseen.revision_digest, [seen.status, unseen.status]);
+    await ctx.route("**/api/v2/reports/capabilities", (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(caps.resolveCapabilities({ account: { id: "u1", plan: "pro", plan_status: "expired" }, flags: { pro_reports: true } })) }));
+    await page.clock.setFixedTime(Date.now() + 5 * DAY);
+    await page.goto(`${base}/dashboard/reports/?draft=${seen.id}`); await page.waitForSelector("#pr-hist");
+    ok("lapsed plan: an old previewed report is not called current, and offers no new report", !/77\.00/.test(await preview(page)) && await page.locator("#pr-refresh").count() === 0 && /not available/.test(await page.innerText("#pr-refresh-how")));
+    await page.click("#pr-hist");
+    ok("lapsed plan: it still opens under its own date, with its files", /77\.00 USD/.test(await frameText(page)) && /Historical report/.test(await preview(page)) && await page.isEnabled("[data-export=csv]"));
+    await press(page, "Save draft"); await page.goto(`${base}/dashboard/reports/?draft=${seen.id}`);
+    ok("lapsed plan: and again after it is saved and reloaded", /77\.00 USD/.test(await frameText(page)));
+    await page.goto(`${base}/dashboard/reports/?draft=${unseen.id}`); await page.waitForSelector('#pro-preview [role="alert"]');
+    ok("lapsed plan: a report whose figures were never shown stays closed", await page.locator("#pr-hist, #pr-doc").count() === 0);
+    await ctx.close();
+  });
 
   // --- Free and unknown plan ---
   {

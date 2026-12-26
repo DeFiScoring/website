@@ -234,7 +234,8 @@ function renderComposer() {
 }
 
 function bindComposer() {
-  $("#pr-preview-btn").onclick = () => { doPreview(); $("#pro-preview").focus(); };
+  // Focus alone may centre a tall preview and push its label off a small screen.
+  $("#pr-preview-btn").onclick = () => { doPreview(); $("#pro-preview").focus(); $("#pro-preview .pr-h")?.scrollIntoView({ block: "nearest" }); };
   $("#pr-save").onclick = saveDraft;
   const status = $("#pr-save-status");
   $("#pr-name").onchange = (e) => {

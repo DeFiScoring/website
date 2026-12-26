@@ -189,6 +189,21 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
         !/sample/i.test(comp.split("\n").find((l) => /Cutoff/.test(l)) || "sample") && /2026-12-16/.test(comp) && !/from=/.test(r.page.url()), comp.slice(0, 300));
       ok("reports: the hand-off is read once", await r.page.evaluate(() => sessionStorage.getItem("defiscoring.pro.handoff")) === null);
       ok("reports: the wallet address is not on the page", !comp.toLowerCase().includes(W));
+      // #777: the holdings are days old. The dated mode or a refresh through the portfolio page is needed.
+      {
+        const P = await r.ctx.newPage(), tap = (name) => P.getByRole("button", { name, exact: true }).click();
+        await P.goto(base + from809); await P.locator("#port-report-link").click(); await P.waitForSelector("#pr-comp-h");
+        await tap("Preview report"); await tap("Save draft");
+        ok("refresh: old holdings are not previewed as current", await P.locator("#pr-doc").count() === 0 && await P.locator("#pr-hist").count() === 1);
+        PORT.updatedAt = new Date().toISOString(); PORT.positions[0].value_usd = 4100.5;
+        await tap("Refresh into a new report"); await P.waitForURL(/\/dashboard\/portfolio\//);
+        await P.locator("#port-report-link").waitFor({ state: "visible" });
+        ok("refresh: the portfolio page says what its button now does", /Refresh your report from this portfolio/.test(await P.locator("#port-report-link").innerText()));
+        await P.locator("#port-report-link").click(); await P.waitForSelector("#pr-refreshed"); await tap("Preview report");
+        await P.waitForFunction(() => /4100\.50 USD/.test(document.querySelector("#pr-doc")?.contentDocument?.body?.innerText || ""));
+        ok("refresh: a new report with the newer figure names the earlier revision; the earlier one is still in the library", /Previous revision sha256:/.test(await P.locator("#pro-preview").innerText()) && await P.evaluate(() => Object.keys(localStorage).filter((k) => /:draft:/.test(k)).length) === 1);
+        await P.close();
+      }
       // #809: Back from the draft returns to the permitted route with its filter.
       await r.page.goBack();
       await r.page.waitForURL((u) => u.pathname === "/dashboard/portfolio/", { timeout: 10000 }).catch(() => {});

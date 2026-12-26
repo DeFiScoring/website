@@ -170,16 +170,18 @@ Additive fields are minor changes. A renamed or removed field, or a change to th
 
 ## Preview (`report-preview/1`)
 
-`previewModel(revision, layout, {audience, mode, currency, output_mode, restricted_fields, now, maxAgeHours})` returns one of these statuses:
+`previewModel(revision, layout, {audience, mode, currency, output_mode, restricted_fields, now, maxAgeHours, notes, simulated})` returns one of these statuses:
 
 - `ready`
 - `withheld`
-- `choose_historical_or_refresh`: stale evidence in current mode
+- `choose_historical_or_refresh`: in current mode, evidence marked stale, or older than `maxAgeHours` (24) at `now`. A book without evidence records is dated by its positions. A withheld revision stays `withheld` at any age.
 - `fx_unknown`: the currency switch is refused
 
 Rules for the figures:
 
 - An amount is converted and scaled exactly, then rounded once. Totals are summed from the frozen rows before conversion, so they reconcile in every currency.
+- **Rounding.** `value` is the converted amount rounded half-even to 2 places. The shown figure has 2 places in units, and 3 in thousands or millions. `value` never depends on the display unit.
+- **An amount that is not zero never reads as zero.** If `value` would round to zero, it is the exact converted amount instead, for example `"0.004"` or `"-0.004"`. If the shown figure would round to zero, it is `<0.01 USD` for a positive amount and `>-0.01 USD` for a negative one; in thousands and millions, `<0.001` and `>-0.001`. Only an exact zero has `value` `"0"` and shows `0.00`. This holds for positions, subtotals and loan buffers, in print, CSV and JSON.
 - A group with rows but nothing assessed has no value. It is never shown as zero. An account's debt is zero only when every row of that account was read.
 - When `value` is restricted, every total, loan figure and attached value is withheld too. When `quantity` is restricted, flow amounts and costs are withheld.
 - Two wallets with the same alias are shown as `Main` and `Main 2`. A row without a wallet, in a report that has wallets, reads `No wallet recorded`.
@@ -188,12 +190,23 @@ The library's Exceptions-only template passes `output_mode: "exceptions_only"` t
 
 Preview as recipient removes owner-only notes and `restricted_fields` **before** rendering, and records `redactions[]`. The four mandatory disclosures are locked. Notes are `commentary`; every other section is `computed`. An owner-only note is in the owner's CSV and JSON but never on the printed page, which says how many were left out.
 
+### The Reports page
+
+- **Changes after a preview.** Title, period, paper, unit, currency, logo space and notes reach the open preview and every later export at once.
+- **Each report has its own state.** A report opens for its owner, never as recipient. Its currency is the one saved with it, or else the currency of its book. It opens as historical only if it was last previewed that way.
+- **Age.** The page passes the current time for every real book in current mode, and checks again when a file is asked for. The built-in sample keeps its fixed date and is not blocked. `simulated` labels it in the preview, print, CSV (`meta` row `simulated`) and JSON (`simulated`). A report made only of attached sections has no evidence of its own; each section prints its own date.
+- **Lapsed plan.** A report already previewed on this device still opens. Once its data is old it opens under its own date. Saving records a digest only for a report whose figures were shown.
+- **Refresh.** A saved single-wallet portfolio report that is out of date offers "Refresh into a new report". The page writes `sessionStorage["defiscoring.pro.refresh"]` = `{ schema: "report-refresh/1", draft_id, book_id, parent_revision }` and opens the portfolio page. That page's usual hand-off then starts a new draft with the earlier layout, settings and notes, and with `parent_revision` set to the earlier digest. The record is read once. For another wallet the new report is not linked, and the page says so. The earlier draft is never written. For any other source the page says where to load the data again.
+- **Notes.** The owner's own notes are saved with the draft and passed to the preview as `notes: [{ id, text, visibility }]`. They are not part of the revision, so they change neither a figure nor the digest, and they are not in a review file. The owner-only rule below applies; a note without a visibility is owner-only. Turning notes on adds a notes section to a layout that has none.
+- **Logo space.** `logo_placeholder` prints a marked empty box. There is no upload and no image.
+- **Personal templates.** `library.js` keeps named layouts on this device, per account: section order, settings, currency and scenarios. They hold no book, figure, note or recipient. A saved currency applies only where the book has a dated rate for it.
+
 ## Exports (`report-export/1`)
 
 | Format | Shape |
 |---|---|
 | JSON | `value` is always a full amount in `currency`, so `unit` is `"1"`. `display_unit` is the unit the layout shows and scales only the `display` text. The file holds the preview's figures, exclusions, coverage, model, methods, digest and disclosures |
-| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest, account`. `account` is the wallet alias; it was added at the end, and files sealed before it still verify. `value` is a full amount, so `unit` is always `1`; a `display_unit` row names the layout's unit when it differs. Record types are `meta` (including `left_out_by_layout` when the layout leaves data out, one `qualification:<code>` row per reason, and `redactions`), `flow_count`, `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. |
+| CSV | UTF-8 with a BOM and CRLF, RFC 4180 quoting. Columns are `record_type, section, id, kind, chain, asset, status, reason, value, currency, unit, quantity, unit_scale, as_of, coverage, detail, revision_digest, account`. `account` is the wallet alias; it was added at the end, and files sealed before it still verify. `value` is a full amount, so `unit` is always `1`; a `display_unit` row names the layout's unit when it differs. Record types are `meta` (including `title`, `period`, `left_out_by_layout` when the layout leaves data out, one `qualification:<code>` row per reason, and `redactions`), `flow_count`, `position`, `subtotal`, `account_subtotal`, `source`, `flow`, `scenario`, `exclusion`, `note`, `commentary`, `disclosure` and a closing `integrity` row. Flow rows include economic transactions (with `evidence=` source receipts in `detail`) and `cost` rows for fees (#852). A text cell starting with `= + - @ \t \r` is prefixed with `'`; decimal values are not. An unvalued row has an empty `value`, never `0`. Notes have `kind` `commentary`, in JSON too. |
 | Print | Positions name their wallet when the report has wallets. A self-contained HTML document with `@page` A4 or Letter, repeating table headers and no remote fonts, images, scripts or styles. Disclosures sit in a footer that is never clipped. |
 | Filename | `defiscoring-<kind>-<cutoff day>-<digest 12 hex>.<ext>`, with no book, address or name |
 | Section scope (S35) | Every format carries only what the layout shows. Holdings, subtotals, account subtotals and flows need `exposure`. Baseline loans need `loans`, and stress rows need `scenarios`. Exclusions need `coverage`, and notes and the accepted explanation need `notes`. Data the layout leaves out is named in JSON `left_out_by_layout`, in a CSV `meta` row `left_out_by_layout` and in a print line under the header (`data-left-out`). Identity (revision id, digest, sources, disclosures) is in every file. `test/pro-export-parity.mjs` checks this across all 80 template × state × audience × currency cases. |
