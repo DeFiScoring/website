@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   ARCHIVE_FORMAT, OBSERVATION_FIELDS, STORAGE_CLASS_FOR_LICENCE, MEMBERSHIP_FIELDS, ArchiveError,
-  admit, buildArchive, knownAt, observationsAsOf, valueAt, cohortAsOf,
+  valueHash, admit, buildArchive, knownAt, observationsAsOf, valueAt, cohortAsOf,
   cohortManifest, resolveManifest, publicationGate, lateArrivals, exportReplay, importReplay,
 } from "../validation/lib/pit-archive.js";
 import { canonicalJson, seededRandom } from "../validation/lib/canonical.js";
@@ -248,6 +248,40 @@ check("replay export as of day 30 excludes the restatement ingested on day 35",
 const back = importReplay(exportReplay(archive, { from: dayDate(1), to: dayDate(60) }));
 check("replay export round-trips: same manifest hashes after import",
   days.every((d, i) => manifestAt(back.archive, d).manifest_hash === ref[i]));
+
+// --- what an export and a cohort must keep out ---------------------------------
+{
+  const [idA, idB] = subjects;
+  const at = (day, time = "00:05:00.000") => `${dayDate(day)}T${time}Z`;
+  const obs = (storage_class, value, o = {}) => admit({ kind: "observation", subject_id: idA, source: `fixture_${storage_class}`, dataset: "price_usd", observed_at: at(5, "00:00:00.000"), effective_date: dayDate(5),
+    unit: "usd", value, status: "observed", storage_class, ingested_at: at(5), ...o });
+  const member = (subject_id, universe, day = 1) => admit({ kind: "membership", subject_id, universe, valid_from: dayDate(day), evidence: "fixture", ingested_at: at(day) });
+  const lines = (a, o) => exportReplay(a, o).trim().split("\n").slice(1).map((l) => JSON.parse(l));
+
+  const licensed = buildArchive([obs("full", 111.25), obs("internal", 222.5), obs("hash_only", 333.75)]);
+  const span = { from: dayDate(5), to: dayDate(5) };
+  const { internal: kept, full: open } = Object.fromEntries(lines(licensed, span).map((e) => [e.storage_class, e]));
+  check("export: an internal value leaves as its hash only; a full value leaves as it is", kept.value === null && !!kept.value_hash && open.value === 111.25, { kept, open });
+  check("export: no licensed value appears anywhere in the text", !/222\.5|333\.75/.test(exportReplay(licensed, span)) && licensed.entries.find((e) => e.storage_class === "internal").value === 222.5);
+
+  const days3 = buildArchive([4, 5, 6].map((d) => obs("full", d, { observed_at: at(d, "00:00:00.000"), effective_date: dayDate(d), ingested_at: at(d) })));
+  check("export: both end dates are inside the range and the days around it are not", lines(days3, { ...span, knowledge_time: at(9) }).map((e) => e.effective_date).join() === dayDate(5)
+    && lines(days3, { from: dayDate(4), to: dayDate(6), knowledge_time: at(9) }).length === 3);
+  const two = buildArchive([member(idA, UNIVERSE, 5), member(idB, "another-universe", 6)]);
+  check("export: a membership that starts on the last day is in, one that starts later is not", lines(two, { ...span, knowledge_time: at(9) }).map((e) => e.subject_id).join() === idA);
+  check("cohort: a member of another universe is never counted", cohortAsOf(two, UNIVERSE, dayDate(9)).active.map((m) => m.subject_id).join() === idA && cohortAsOf(two, "another-universe", dayDate(9)).active.map((m) => m.subject_id).join() === idB);
+
+  // Both arrive after the day they describe; one exactly at the cutoff, one a millisecond later.
+  const onTime = buildArchive([member(idA, UNIVERSE), obs("full", 1, { ingested_at: at(5, "23:59:59.999") })]);
+  const late = buildArchive([member(idA, UNIVERSE), obs("full", 1, { ingested_at: at(6, "00:00:00.000") })]);
+  const flagged = (a) => lateArrivals(a, cohortManifest(a, { universe: UNIVERSE, date: dayDate(5) })).length;
+  check("late arrivals: an entry received at the cutoff is on time, one a millisecond later is late", flagged(onTime) === 0 && flagged(late) === 1, [flagged(onTime), flagged(late)]);
+  const age = (ms) => valueAt(onTime, { subject_id: idA, dataset: "price_usd" }, at(5, "23:59:59.999"), { max_age_ms: ms }).status;
+  check("a freshness limit of 0 is a limit, not no limit", age(0) === "stale" && age(null) === "observed", [age(0), age(null)]);
+
+  check("a delivered hash that is not the value's is refused, and the right one is accepted", throwsCode(() => obs("full", 1, { value_hash: valueHash(2) }), "value_hash_mismatch") && obs("full", 1, { value_hash: valueHash(1) }).value === 1);
+  check("a time without a zone and a date with a time are refused", throwsCode(() => obs("full", 1, { ingested_at: "2026-01-05" }), "bad_time") && ["2026-1-05", at(5)].every((d) => throwsCode(() => obs("full", 1, { effective_date: d }), "bad_date")));
+}
 
 // --- example file in the contract doc is valid ---------------------------------
 const example = fs.readFileSync(path.join(root, "validation/fixtures/pit-archive/example.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
