@@ -365,9 +365,12 @@ export async function getErc20Balances(chain, env, address) {
         const batch = await alchemyRpcBatch(
           chain, env,
           slice.map((t) => ({ method: 'alchemy_getTokenMetadata', params: [t.contractAddress] })),
-        ).catch(() => slice.map(() => undefined));
+        );
         metas.push(...batch);
       }
+      // Without its decimals an amount cannot be told: $10,000 in USDC would
+      // read as $0. The next source is asked instead.
+      if (metas.includes(undefined)) throw new Error('token details missing');
       const enriched = capped.map((t, i) => {
         const meta = metas[i] || {};
         const decimals = meta.decimals ?? 18;

@@ -286,6 +286,12 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
     ? Response.json({ jsonrpc: "2.0", id: 1, error: { code: 3, message: "execution reverted" } }) : viaHarness(input, init));
   r = await tokens(() => null);
   globalThis.fetch = viaHarness;
+  // Alchemy lists the token and does not say how many decimals it has.
+  const details = (q) => (Array.isArray(q.rpc) && q.rpc[0]?.method === "alchemy_getTokenMetadata" ? "http429" : null);
+  let d = await tokens(details, { ALCHEMY_KEY: "test-key" });
+  check("token details: when they do not arrive, the next source is asked and no decimals are guessed", same(d.v, [1000]) && d.asked.includes(list), d);
+  d = await tokens((q, n) => details(q) || (n ? "http5xx" : null), { ALCHEMY_KEY: "test-key" });
+  check("token details: when no source has them, the balances are a failed read", d.v === "threw", d);
   check("token balance: a contract that reverts is left out, and the rest of the list stands", same(r.v, []), r);
 }
 h.restore();
