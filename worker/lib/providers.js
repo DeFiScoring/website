@@ -86,7 +86,17 @@ async function alchemyRpc(chain, env, method, params) {
 // rest of the wallet's chains silently unscanned.
 // Exported so protocol readers can amortise per-item reads (e.g. one
 // eth_call per Uniswap V3 position) into a single HTTP subrequest.
-export async function alchemyRpcBatch(chain, env, calls, signal) {
+// With a `reader`, a batch of eth_calls may be answered by it (see ethCall).
+export async function alchemyRpcBatch(chain, env, calls, { reader, signal } = {}) {
+  if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
+  if (!calls.length) return [];
+  if (reader && calls.every((c) => c.method === 'eth_call')) {
+    return reader.callMany(chain.id, calls.map((c) => c.params[0]), async (served) => {
+      const out = await alchemyRpcBatch(chain, env, calls, { signal });
+      served('legacy_alchemy');
+      return out;
+    });
+  }
   const entries = await alchemyBatch(chain, env, calls, signal);
   const errors = entries.filter((e) => e.error);
   if (errors.length && errors.length === calls.length) {
@@ -245,8 +255,13 @@ export async function onceMoreWhenBusy(ask, again = ask) {
 // for ABI-decoding via hexWord() below. Returns null on any failure so the
 // caller can degrade gracefully (a chain with no Aave deployment, or an RPC
 // that times out, must never bubble up as a 500).
-export async function ethCall(chain, env, to, data) {
-  return (await readContract(chain, env, to, data)).hex;
+//
+// `reader` is the request's chain reader (lib/chain/reader.js). It decides
+// whether these tiers are asked first, only compared with, or kept as the
+// fallback; without one, nothing changes. `served` is told which tier answered.
+export async function ethCall(chain, env, to, data, { reader, served } = {}) {
+  if (reader) return reader.call(chain.id, to, data, (note) => ethCall(chain, env, to, data, { served: note }));
+  return (await readContract(chain, env, to, data, served)).hex;
 }
 
 // ethCall, and for a call without a result whether the contract itself
@@ -254,17 +269,17 @@ export async function ethCall(chain, env, to, data) {
 // else is a read that failed.
 const isRevert = (e) => !!e && /revert|invalid opcode|out of gas/i.test(String(e.message || e));
 
-async function readContract(chain, env, to, data) {
+async function readContract(chain, env, to, data, served = () => {}) {
   const tiers = [
-    () => alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest']),
-    () => nodeRpc(chain, env, 'eth_call', [{ to, data }, 'latest']),
-    () => etherscanCall(chain, env, { module: 'proxy', action: 'eth_call', to, data, tag: 'latest' }),
+    ['legacy_alchemy', () => alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest'])],
+    ['legacy_public', () => nodeRpc(chain, env, 'eth_call', [{ to, data }, 'latest'])],
+    ['legacy_etherscan', () => etherscanCall(chain, env, { module: 'proxy', action: 'eth_call', to, data, tag: 'latest' })],
   ];
   let reverted = false;
-  for (const ask of tiers) {
+  for (const [name, ask] of tiers) {
     try {
       const hex = await ask();
-      if (isHex(hex)) return { hex, reverted: false };
+      if (isHex(hex)) { served(name); return { hex, reverted: false }; }
     } catch (e) {
       if (isRevert(e)) reverted = true;
     }
@@ -582,7 +597,7 @@ async function firstTxFromNode(chain, env, address, signal) {
   const oldest = { fromBlock: '0x0', toBlock: 'latest', category: ['external'], order: 'asc',
                    maxCount: '0x1', excludeZeroValue: false, withMetadata: true };
   const sides = await alchemyRpcBatch(chain, env, [{ fromAddress: address }, { toAddress: address }]
-    .map((side) => ({ method: 'alchemy_getAssetTransfers', params: [{ ...oldest, ...side }] })), signal);
+    .map((side) => ({ method: 'alchemy_getAssetTransfers', params: [{ ...oldest, ...side }] })), { signal });
   const dates = [];
   for (const side of sides) {
     if (!Array.isArray(side?.transfers)) throw new Error('alchemy: no transfer list');

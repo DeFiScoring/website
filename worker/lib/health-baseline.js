@@ -35,10 +35,11 @@ const FAILED = new Set(["failed", "aborted"]);
 const peak = (days, key) => days.reduce((m, x) => (x.queue?.[key] == null ? m : Math.max(m ?? 0, x.queue[key])), null);
 
 // Which catalog jobs are switched off by configuration: DISABLED_JOBS, and
-// ingestion through its own switch (INGEST_ENABLED, worker/handlers/ingest.js).
+// ingestion and the snapshot builder through their own switches.
+export const JOB_SWITCH = Object.freeze({ ingest: "INGEST_ENABLED", "build-snapshot": "RANK_SNAPSHOT_JOB_ENABLED" });
 export function disabledJobs(env) {
   const off = new Set(Object.keys(parseDisabledJobs(env?.DISABLED_JOBS)));
-  if (String(env?.INGEST_ENABLED ?? "") !== "1") off.add("ingest");
+  for (const [job, name] of Object.entries(JOB_SWITCH)) if (String(env?.[name] ?? "") !== "1") off.add(job);
   return off;
 }
 

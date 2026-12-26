@@ -419,7 +419,7 @@ check("AC1 #856 treats all three personal Pro report formats as zero-inference r
   }));
 const all = [OUT.json, OUT.csv, OUT.pdf];
 check("AC2 the report flags account B below threshold in every format",
-  J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td>[^<]*<\/td><td>[^<]*<\/td><td>0\.8000<\/td><td class="num">[^<]*<\/td><td>Breach/.test(OUT.pdf));
+  J.scenarios.find((s) => s.id === "baseline").markets.find((m) => m.account === "Cold storage").breach && C.some((r) => r.record_type === "scenario" && r.id.startsWith("Cold storage") && /breach=true/.test(r.detail)) && /Cold storage<\/td><td[^>]*>[^<]*<\/td><td[^>]*>[^<]*<\/td><td[^>]*>0\.8000<\/td><td class="num">[^<]*<\/td><td[^>]*>Breach/.test(OUT.pdf));
 check("AC2 1.16 is never published as a portfolio HF", all.every((t) => !/\b1\.16\b/.test(t)));
 check("AC2 399.50 is never published as trade volume: only as labelled venue detail",
   all.every((t) => !/volume[^\n]{0,40}399\.5|399\.5[^\n]{0,40}volume(?!\))/i.test(t.replace(/not member volume|not volume/gi, ""))) && OUT.pdf.includes("pool-leg inputs 399.5") && OUT.csv.includes("venue_pool_leg_inputs=399.5"));
@@ -431,7 +431,7 @@ check("AC2 scope counts and consolidation survive all three export formats", J.w
   && C.some((r) => r.record_type === "consolidated_exposure" && r.kind === "holdings" && r.value === J.consolidated_exposure.holdings.value)
   && OUT.pdf.includes("2 included · 0 excluded · 0 unread") && OUT.pdf.includes("Consolidated assessed holdings"));
 check("AC2 input and output wallets and scenario assumptions are visible in all formats", J.flows.economic[0].accounts.gave === "Main wallet"
-  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && OUT.pdf.includes("200 ast_usdc<br>Main wallet")
+  && C.some((r) => r.record_type === "flow" && r.detail.includes("gave_from=Main wallet")) && OUT.pdf.includes('<span class="n">200</span> <span class="n">ast_usdc</span><br><span class="n">Main wallet</span>')
   && J.scenarios.find((s) => s.id === "shock_15_a").accounts.join() === "Main wallet"
   && C.some((r) => r.record_type === "scenario_assumption" && r.detail.includes("held fixed"))
   && OUT.pdf.includes("Debt and liquidation thresholds are held fixed"));

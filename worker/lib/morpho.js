@@ -143,17 +143,17 @@ export async function discoverMarkets(chain, env, wallet) {
 }
 
 /** Batch helper that degrades to serial ethCall when no batch endpoint exists. */
-async function readMany(chain, env, calls) {
+async function readMany(chain, env, calls, ctx) {
   if (chain.alchemy && env.ALCHEMY_KEY) {
     return alchemyRpcBatch(chain, env, calls.map((c) => ({
       method: 'eth_call', params: [{ to: c.to, data: c.data }, 'latest'],
-    }))).catch(() => []);
+    })), ctx).catch(() => []);
   }
   // Without batching each read is its own subrequest, so this path is only
   // affordable because MAX_MARKETS is small.
   const out = [];
   for (const c of calls) {
-    out.push(await ethCall(chain, env, c.to, c.data).catch(() => null));
+    out.push(await ethCall(chain, env, c.to, c.data, ctx).catch(() => null));
   }
   return out;
 }
@@ -189,7 +189,7 @@ export function healthFactorFor({ collateral, borrowShares, totalBorrowAssets, t
  * Shape matches the other protocol readers in lib/defi.js so the pillar can
  * treat it uniformly: { protocol, hasPosition, healthFactor, ... }.
  */
-export async function getMorphoPosition(chain, env, wallet) {
+export async function getMorphoPosition(chain, env, wallet, ctx = {}) {
   const morpho = MORPHO_BLUE[chain.id];
   const base = { protocol: 'morpho-blue', category: 'lending', chain: chain.id,
                  chainName: chain.name, chainId: chain.chainId };
@@ -214,9 +214,9 @@ export async function getMorphoPosition(chain, env, wallet) {
   const ids = found.ids;
   const [positions, markets, params] = await Promise.all([
     readMany(chain, env, ids.map((id) => ({
-      to: morpho, data: SEL_POSITION + pad32(id) + pad32(wallet) }))),
-    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_MARKET + pad32(id) }))),
-    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_ID_TO_MARKET_PARAMS + pad32(id) }))),
+      to: morpho, data: SEL_POSITION + pad32(id) + pad32(wallet) })), ctx),
+    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_MARKET + pad32(id) })), ctx),
+    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_ID_TO_MARKET_PARAMS + pad32(id) })), ctx),
   ]);
 
   // Oracles differ per market, so their prices are a second round.
@@ -227,7 +227,7 @@ export async function getMorphoPosition(chain, env, wallet) {
     return /^0x0+$/.test(addr) ? null : addr;
   });
   const priceCalls = oracles.filter(Boolean).map((o) => ({ to: o, data: SEL_ORACLE_PRICE }));
-  const priceResults = priceCalls.length ? await readMany(chain, env, priceCalls) : [];
+  const priceResults = priceCalls.length ? await readMany(chain, env, priceCalls, ctx) : [];
   const priceByOracle = {};
   let pi = 0;
   for (const o of oracles) {

@@ -99,9 +99,13 @@ function decodeState(cp) {
 // trigger, budget, checkpoints, retry and order; a sink owns only the write.
 // Contract: async write(env, { source, partition, observations, runId, now, page })
 // (page = { cursor, next_cursor, as_of }: the page's identity)
+// Optional: async before(env, { source, partition }) runs before each request
+// and returns { value, metrics } or null: write() gets the value as `before`,
+// and the metrics count even if the request then fails. It must not write.
 // → { written: number, dead_letters?: number } and must be idempotent (a
 // replayed page writes 0). A page with dead letters is partial (#197).
-// It throws only on a storage failure; the scheduler then leaves the
+// It throws only when the page could not be stored; the error's `reason` is
+// reported, "sink_failed" without one. The scheduler then leaves the
 // checkpoint where it was so the page is read again. A source names its sink
 // in INGEST_SOURCES ("sink": "<id>"); the default is the staging table.
 // #162 (market ingestion, #354) is expected to register its #160 writer here.
@@ -218,7 +222,15 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         op: opId("ingest", w.key, st.cursor ?? "start", now),
       }, { env });
       if (lane && !lane.admitted) { r.reason = "lane:" + lane.reason; break; }
-      let page;
+      let page, noted = null;
+      try { noted = await w.sink.before?.(env, { source: w.source, partition: w.partition }) ?? null; }
+      catch (e) {
+        console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed before the request:`, e && e.message);
+        await settleCall(opts.admission, lane, { now, used: 0 });
+        r.reason = "sink_failed"; r.state = "sink_failed";
+        break;
+      }
+      addCost(cost, noted?.metrics);
       try {
         page = await w.adapter.fetchObservations(w.source, w.partition, st.cursor, { fetch: fetchImpl, now });
       } catch (e) {
@@ -243,7 +255,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         let n, spent, dead;
         try {
           ({ written: n, metrics: spent, dead_letters: dead = 0 } = await w.sink.write(env, {
-            source: w.source, partition: w.partition, observations: page.observations || [], runId, now,
+            source: w.source, partition: w.partition, observations: page.observations || [], runId, now, before: noted?.value ?? null,
             // Page identity: stable across a re-read of the same page, so a sink
             // can key an idempotent attempt to it (#197).
             page: { cursor: st.cursor ?? null, next_cursor: page.nextCursor ?? null, as_of: page.asOf ?? null },
@@ -262,7 +274,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
             // Storage failed after a good page: the source is not at fault, so no
             // backoff; the checkpoint stays put and the page is read again.
             console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
-            r.reason = "sink_failed"; r.state = "sink_failed";
+            r.reason = typeof e?.reason === "string" ? e.reason : "sink_failed"; r.state = "sink_failed";
             break;
           }
         }
