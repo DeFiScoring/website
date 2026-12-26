@@ -406,8 +406,9 @@
     var d;
     try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
     catch (e) {
-      return e.status === 404 ? { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." }
-        : { ok: false, reason: "unavailable", message: "The rating record could not be loaded (" + e.message + ")." };
+      if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
+      console.warn("[research] the rating record could not be loaded: " + e.message);
+      return { ok: false, reason: "unavailable", message: "The rating record could not be loaded." };
     }
     var dates = Object.keys(d.snapshots || {}).sort();
     var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];

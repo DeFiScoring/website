@@ -56,7 +56,7 @@ async function ratingPages(browser, base, vp) {
   ok(`${vp.name} KEL current: demo label, corrected banner, no superseded banner`, !!(await page.$('#rr-banners [data-state="demo"]')) &&
     !!(await page.$('[data-banner="corrected"]')) && !(await page.$('[data-banner="superseded"]')));
   const corr = await page.$$eval('[data-section="corrections"] li', (l) => l.map((x) => x.innerText));
-  ok(`${vp.name} KEL current: the correction is listed with date and what it amends`, corr.length === 1 && /2026-12-03/.test(corr[0]) && /14% to 11%/.test(corr[0]) && /amends/.test(corr[0]), corr);
+  ok(`${vp.name} KEL current: the correction is listed with date and what it amends`, corr.length === 1 && /2026-12-03/.test(corr[0]) && /14% to 11%/.test(corr[0]) && /; amends an earlier entry, and both are kept$/.test(corr[0]) && !/tl_/.test(corr[0]), corr);
   // N20: the correction is shown, but the published number stays as published.
   const pub = String(KELROW.rating.value);
   ok(`${vp.name} KEL current: corrected record keeps the published severity`, new RegExp("\\b" + pub + "\\s*/\\s*100").test(await page.$eval("#research-rating", (v) => v.innerText)), pub);
@@ -99,6 +99,12 @@ async function ratingPages(browser, base, vp) {
     await settled(page, "rr-body");
     ok(`${vp.name} KEL superseded: Enter opens the newer rating`, !(await page.$('[data-banner="superseded"]')));
   }
+  await ctx.close();
+
+  // The newer record withholds the rating: it is announced as a record, not as a rating.
+  ({ ctx, page, errors } = await open(browser, base, vp, rr(FLX, "ds-demo-2026-11-24"), "rr-body"));
+  const newer = await page.innerText('[data-banner="superseded"]');
+  ok(`${vp.name} superseded by a record without a rating: not called a newer rating`, /^Superseded\. This is the record as published on 2026-11-24\. A newer record was published on 2026-12-01\. Go to the record of 2026-12-01$/.test(newer), newer);
   await ctx.close();
 
   // Reviewer-withheld: no number anywhere.
@@ -173,6 +179,7 @@ async function ratingPages(browser, base, vp) {
     { glob: "**/assets/fixtures/research/assets/*.json", handler: (r) => r.fulfill({ status: 503, body: "{}" }) }));
   ok(`${vp.name} unavailable: unavailable block with a retry link, announced`, !!(await page.$('#rr-body [data-state="unavailable"] a')) &&
     await H.heard(page, "research-rating", /unavailable/));
+  ok(`${vp.name} unavailable: says what could not be loaded, without a status number`, /The rating record could not be loaded\./.test(await page.innerText("#rr-body")) && !/HTTP|503/.test(await page.innerText("#research-rating")), await page.innerText("#rr-body"));
   ok(`${vp.name} unavailable: the tab never says not found, the way back to the asset stays`, (await page.title()) === "Rating record unavailable · DeFi Scoring" && !/not found/i.test(await page.$eval("#research-rating", (v) => v.innerText)) &&
     (await parent(page)).href === `/research/asset/?id=${AUR}`, await page.title());
   await ctx.close();

@@ -70,9 +70,10 @@
     if (ans.demo) b.push(demoNote(ans.snapshot.as_of));
     if (ans.superseded_by) {
       var s = ans.superseded_by;
-      b.push('<div class="rs-historical" data-banner="superseded"><strong>Superseded.</strong> This is the rating as published on ' + t(ans.snapshot.as_of) +
-        ". A newer rating was published on " + t(s.as_of) + '. <a href="' + esc(C.href({ asset_id: ans.asset.asset_id, snapshot_id: s.snapshot_id })) +
-        '" data-forward>Go to the rating of ' + esc(day(s.as_of)) + "</a></div>");
+      // Either record can withhold the rating, so neither is called a rating here.
+      b.push('<div class="rs-historical" data-banner="superseded"><strong>Superseded.</strong> This is the record as published on ' + t(ans.snapshot.as_of) +
+        ". A newer record was published on " + t(s.as_of) + '. <a href="' + esc(C.href({ asset_id: ans.asset.asset_id, snapshot_id: s.snapshot_id })) +
+        '" data-forward>Go to the record of <span class="num">' + esc(day(s.as_of)) + "</span></a></div>");
     }
     if (!ans.superseded_by && ans.currency_unknown) b.push('<div class="rs-historical" data-banner="unknown"><strong>Not checked.</strong> Whether a newer rating has been published could not be checked. The record below is as published.</div>');
     if (ans.corrections_unknown) b.push('<div class="rs-historical" data-banner="corrections-unknown"><strong>Not checked.</strong> Corrections to this asset could not be loaded, so none are listed here.</div>');
@@ -110,7 +111,7 @@
     return '<section aria-labelledby="rr-corr-h" data-section="corrections"><h2 id="rr-corr-h">Corrections</h2><ul class="rl-list">' +
       ans.corrections.map(function (e) {
         return '<li data-correction="' + esc(e.id || "") + '">' + t(e.occurred_at) + " · " + esc(e.summary || "Correction") +
-          '<span class="rs-sub">Recorded ' + esc(day(e.recorded_at)) + (e.amends ? "; amends timeline entry " + esc(e.amends) : "") + "</span></li>";
+          '<span class="rs-sub">Recorded ' + esc(day(e.recorded_at)) + (e.amends ? "; amends an earlier entry, and both are kept" : "") + "</span></li>";
       }).join("") + "</ul></section>";
   }
 
