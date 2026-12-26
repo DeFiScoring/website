@@ -305,9 +305,10 @@ ${table("subtotals", "Subtotals with coverage", ["Section", "Kind", "Assessed va
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
   const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : m.status)}${td(m.coverage)}</tr>`).join("")).join("");
   const loanColumns = hasAcct ? `<colgroup>${[15, 7, 14, 13, 9, 10, 13, 10, 9].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
-  const scenTable = (caption, list) => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`, loanColumns);
-  sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
-  sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
+  const scenTable = (caption, list, none) => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">${none}</td></tr>`, loanColumns);
+  sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"), "No lending positions");
+  sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"),
+    model.scenarios.some((s) => s.id !== "baseline") ? "No lending positions" : "No scenario in this report");
   sec.scenarios += model.scenarios.filter((s) => s.accounts).map((s) => `<p>${esc(s.label)} · ${esc(s.accounts.join(", "))}. ${esc(s.assumptions)}</p>`).join("");
   sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td>${td(x.status)}${td(x.reason, "", true)}</tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
 ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;

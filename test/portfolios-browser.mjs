@@ -173,6 +173,41 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     c.check(at("deleted only after the yes"), sent.filter((s) => s[0] === "DELETE").length === 1 && /No portfolio yet/.test(await text(page)));
     await ctx.close();
   }
+  { // a report over two wallets, from a snapshot (#871)
+    const w = world(), id = await w.make("Main", [["a1", "linked"], ["d1", "watched"]]), ONE = "ast_" + "1".repeat(26), TWO = "ast_" + "2".repeat(26);
+    w.sql("INSERT INTO portfolio_sources (id, portfolio_id, type, ref, created_at) VALUES ('src_1', ?, 'file', 'f', 1)", id);
+    w.sql("INSERT INTO portfolio_import_runs (id, portfolio_id, source_id, status, preview_json, created_at) VALUES ('run_1', ?, 'src_1', 'confirmed', '{}', 1)", id);
+    [ONE, TWO].forEach((a, i) => w.sql("INSERT INTO portfolio_positions (position_id, portfolio_id, source_id, run_id, chain, asset_id, raw_ref, quantity, read, provenance_json, created_at) VALUES (?, ?, 'src_1', 'run_1', 'base', ?, 'x', '1', 'ok', '{}', 1)", "pos_" + i, id, a));
+    let down = false;
+    const { page, ctx, sent, errors } = await open(w, "?portfolio=" + id, { fake: (u) => (down && u.pathname.endsWith("/report") ? { status: 503, body: {} } : null) });
+    await act(page, '[data-act="snapshot"]');
+    c.check(at("report: not offered on a snapshot nobody has read"), await page.locator('[data-act="report"]').count() === 0);
+    const job = await page.locator("#pf-snap [data-snapshot]").getAttribute("data-snapshot"), t = Date.parse((await w.views.loadView("usr_a", id, job)).job.cutoff);
+    const read = (kind, key, rows) => ({ kind, key, outcome: "ok", observed_at: t, input_hash: "sha256:" + kind + key.slice(-3), rows, ...(kind === "wallet" ? { chain: "eip155:1" } : {}) });
+    await w.views.sealJob(job, [read("wallet", acct("a1"), [{ asset_id: ONE, quantity: "10" }]), read("wallet", acct("d1"), [{ asset_id: ONE, quantity: "5" }, { asset_id: TWO, quantity: "1" }]),
+      ...[[ONE, "2"], [TWO, "900"]].flatMap(([a, p]) => [read("market", a, [{ price: p }]), read("token", a, [{ decimals: 18 }])])]);
+    await act(page, '[data-act="open-snapshot"]');
+    down = true; await act(page, '[data-act="report"]');
+    c.check(at("report: a failed read says so and opens nothing"), /could not do that/.test(await msg(page)) && await page.locator("#pf-report").count() === 0, await msg(page));
+    down = false; await act(page, '[data-act="report"]');
+    const card = await page.locator("#pf-report").innerText();
+    c.check(at("report: the choice says loans are not read and the file holdings stay out; focus on it"), /Loans are not read/.test(card) && /2 holdings recorded from a file are not in this report/.test(card) && await focus(page) === "pf-report-h" && await page.locator('#pf-report input:checked').count() === 0, card);
+    await audit(page, "report choice"); await shot(page, "report");
+    const n = sent.length;
+    await page.locator(`#pf-report input[value="${TWO}"]`).check();
+    await page.route("**/dashboard/reports/**", (r) => r.fulfill({ contentType: "text/html", body: "<title>reports</title>" }));
+    await Promise.all([page.waitForURL(/\/dashboard\/reports\/\?from=portfolios$/), page.locator('[data-act="report-open"]').click()]);
+    const h = JSON.parse(await page.evaluate(() => sessionStorage.getItem("defiscoring.pro.handoff")));
+    const value = (a) => h.input.positions.filter((p) => p.asset === a && p.status === "assessed").map((p) => p.value).sort();
+    c.check(at("report: both wallets are handed to the Reports page, the ticked asset only as excluded, nothing was written"), h.schema === "report-handoff/1" && value(ONE).join() === "10,20" && value(TWO).length === 0
+      && h.view.excluded.length === 1 && h.input.wallet_scope.length === 2 && sent.length === n && !/0x[0-9a-f]{40}/i.test(JSON.stringify(h)) && !errors.filter((e) => !/503/.test(e)).length, [h.view, errors]);
+    await ctx.close();
+    const again = await open(w, "?portfolio=" + id);
+    await w.json("POST", `/api/v1/portfolios/${id}/members`, JSON.stringify({ op: "remove", chain: 1, address: W("d1") }), { ifMatch: '"2"' });
+    await act(again.page, '[data-act="open-snapshot"]');
+    c.check(at("report: not offered once the wallets have changed"), /have changed since/.test(await again.page.locator("#pf-snap").innerText()) && await again.page.locator('[data-act="report"]').count() === 0);
+    await again.ctx.close();
+  }
   { // a file, through the import page and the real import routes
     const w = world(), id = await w.make("Main", [["a1", "linked"]]), { page, ctx, sent } = await open(w, "?portfolio=" + id);
     await page.locator("#pf-import").click(); await page.waitForSelector("#pi-paste");
