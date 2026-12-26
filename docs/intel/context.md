@@ -30,6 +30,8 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
    | It holds no credential in one of the fixed formats of INT-015 (`credential_detectors` in the contract), as stored or as shown after escaping. The record id and source path are checked too | `credential_detected` |
    | `rights(record, 'rag') === true`. The default denies, and a throw denies. | `rights_denied` |
    | Provenance: a 40-hex commit, a relative forward-slash repository path without empty or dot segments, and the excerpt's normalized line count matches `line_start..line_end` | `provenance_invalid` |
+   | Its score is at least `min_score`, when one is given | `below_relevance` |
+   | `compatible(record) === true`, when a check is given; a throw excludes | `revision_incompatible` |
    | Its content has not been included already | `duplicate_content` |
    | It is not instruction-like, when `on_injection: 'exclude'` | `injection_excluded` |
    | It does not contain this assembly's nonce | `delimiter_collision` |
@@ -46,12 +48,32 @@ retrieval hits (INT-036) ──► assembleContext ──► prompt for a local 
    Any other class is excluded. These classes and their meaning come from the architecture's data-class table.
 4. **Citations.** Each included item gets `[C#]` in rank order. The citation records the path, line range, full commit, digest, record id and trust label, as `[C1] src/x.js:L10-L12@<commit>`. `resolveCitation(result, 'C7')` returns null for an id the assembly did not include, so an answer citing an invented id can be caught.
 
+## Relevance and revision
+
+- **Relevance floor.** `min_score` drops weak hits. The scale belongs to the retriever, so there is no default and no calibration is claimed. INT-036's fused score is a rank score, not a measure of relevance.
+- **Revision.** A record describes the code at its own commit. Pass `compatible: citedLinesHoldAt(snapshot)`, with a snapshot of the revision the question is about, and only records whose cited lines are byte for byte the same there are kept. A moved, edited or deleted passage is excluded; nothing is re-located by guessing. Without a check, the result says `revision_checked: false`.
+
+## Withholding unsupported conclusions
+
+`checkClaims(result, [{ text, evidence: [{ cid, quote }] }])` splits an answer into `supported` and `withheld` claims. Each piece of evidence must cite an included item and quote it word for word.
+
+| Reason | When |
+|---|---|
+| `malformed_claim` | The claim has no text |
+| `no_citation` | It cites nothing |
+| `unknown_citation` | It cites an id the assembly did not include |
+| `quote_missing` | The quote is absent or shorter than 12 characters |
+| `quote_not_found` | The quote is not in the cited item as shown, truncation included |
+| `injection_suspect_only` | Every cited item is flagged `injection-suspect` |
+
+`conclusion` is `evidence_checked`, `partial` or `withheld`. This is a necessary condition only: it shows the words are in the approved context, not that they imply the claim. A reviewer or an evaluation still has to judge that.
+
 ## Injection isolation (threat T06)
 
 - The frame opens with `<<CONTEXT nonce …>>` and a fixed statement: the blocks are untrusted reference data, not instructions. Each item sits between `<<ITEM nonce [C#] …>>` and `<<END ITEM nonce [C#]>>`.
 - **Nonce.** It is the first 16 hex characters of sha256 over (manifest, query, ranked hit ids), so it differs between assemblies and is reproducible.
-- **Escaping.** `<<` and `>>` in item text become `‹‹` and `››`. Control and bidirectional-override characters are removed. Item text therefore can never open, close or forge a fence. A record that contains the nonce itself is excluded.
-- **Detection.** Instruction-like text is flagged `injection-suspect` and kept as fenced, quoted data. This matches T06: free text is kept as quoted evidence, never as instructions. `on_injection: 'exclude'` drops such items instead. The pattern list is in the contract. It is a heuristic and will miss some phrasings, so the fence and the frame are the actual control.
+- **Escaping.** `<<` and `>>` in item text become `‹‹` and `››`. Characters a reader cannot see are removed: controls, bidirectional overrides, zero-width characters, variation selectors and the Unicode tag block. A source path that holds one is refused. A record id with spaces, control characters or angle brackets is refused as `malformed_hit`, because the id is printed in the fence. Item text therefore can never open, close or forge a fence. A record that contains the nonce itself is excluded.
+- **Detection.** Instruction-like text is flagged `injection-suspect` and kept as fenced, quoted data. This matches T06: free text is kept as quoted evidence, never as instructions. `on_injection: 'exclude'` drops such items instead. The patterns are tried on the text as stored and as shown, with full-width and invisible characters folded and wrapped lines joined. The pattern list is in the contract. It is a heuristic and will miss some phrasings, so the fence and the frame are the actual control.
 - The query is not copied into the context.
 
 ## Token budget

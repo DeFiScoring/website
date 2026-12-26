@@ -40,7 +40,7 @@ The rehearsal found one defect, now fixed: after a reorg, the outbox refused the
 
 | Level | State on 2026-12-25 | What it would take |
 |---|---|---|
-| Local, synthetic | Shown for the pieces in the table above, and for the liquidation boundary under Aave V3.0 rules (`test/lending-fail-closed.mjs`). eMode, isolation mode, stable debt and the rounding of 3.1 and later are not computed | Fixtures for those cases (#790) |
+| Local, synthetic | Shown for the pieces in the table above, and for eMode, isolation mode, stable debt, rounding and the liquidation boundary of Aave V3.0 to V3.7, against the published contract source (`test/lending-aave-versions.mjs`) | The contract version and code of the real pool (#790) |
 | Isolated live test | Not started. Sepolia access is approved, but there is no endpoint or credential | The owner creates both (#787) |
 | Infrastructure ready | Not shown. Recovery, queues and storage ran on local D1, R2 and Queues only | An isolated Cloudflare environment and a measured restore (#80, #788, #789) |
 | Network admitted | None. Ethereum is a candidate and 24 networks are blocked | D05 and D13 answered, then a signed decision |

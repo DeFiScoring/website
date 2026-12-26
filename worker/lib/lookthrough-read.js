@@ -35,7 +35,7 @@ export const LOOKTHROUGH_READ_VERSION = "1.0.0";
 export const MAX_DEPTH_LIMIT = 8;
 /** Relationship edges older than this, relative to the as-of, are stale. */
 export const DEFAULT_RELATIONSHIP_MAX_AGE_MS = 90 * 24 * 3600_000;
-export const HHI_FORMULA_URL = "/docs/data-contracts/lookthrough/#concentration";
+export const HHI_FORMULA_URL = "/api/#concentration-index";
 const SHARE_SCALE = 12;
 
 /** #227 metric ids. Keys are canonical ids or the words opaque, unknown, not_bridged. */

@@ -308,8 +308,10 @@ export const SCHEMA_RULE = Object.freeze({
   }),
   // Columns that match the score-like pattern but are not quantities of a subject.
   not_scores: Object.freeze({
+    external_loss_event_sources: '`source_confidence` is the kind of source behind a loss figure, not a quantity',
     registry_labels: '`confidence` is how sure an identifier label is, not a quantity',
     registry_identifier_mappings: '`confidence` is how sure a provider-id mapping is, not a quantity',
+    registry_attributions: '`confidence` is how sure an operator or entity attribution is, not a quantity',
   }),
 });
 

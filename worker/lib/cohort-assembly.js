@@ -142,7 +142,7 @@ function rankedSupply(row, whole, legRows, escrow) {
   const backing = (e) => (escrow.get(e.deploymentId)?.obs_ids ? { minted_obs_id: legRows.get(e.deploymentId)?.obs_id ?? null, escrow_obs_ids: escrow.get(e.deploymentId).obs_ids } : {});
   const listed = row.excluded.map((e) => ({ deployment_id: e.deploymentId, reason: e.reason, backed_by: e.backed_by ?? null, ...backing(e) }));
   if (WITHHELD_STATUSES.includes(row.status)) return { unreconciled: row.reasons.join(',') || row.status, netted: listed };
-  if (!whole) return {};
+  if (!whole) return { netted: listed };
   if (sameAmount(tokens(whole), row.counted)) {
     return { supply: tokens(whole), netted: listed };
   }

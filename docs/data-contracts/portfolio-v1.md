@@ -93,6 +93,9 @@ it. The rules are those of `sealView()`:
   still be read with `?view=`.
 - The database refuses updates to jobs and views, and refuses a skipped version.
 
+A sealed snapshot becomes a stored look-through run through
+[portfolio-view-run.js](portfolio-risk-v1.md#from-a-snapshot-to-a-run).
+
 Account export (`portfolio_snapshots`) and deletion cover both tables.
 
 ## The page (#845)

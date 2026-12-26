@@ -98,6 +98,7 @@ import {
 } from "./handlers/alerts.js";
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
+import { runSnapshotBuild } from "./handlers/build-snapshot.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
@@ -132,7 +133,8 @@ import { handleAdminGovernance } from "./handlers/admin/governance.js";
 import { handleAdminConsoleRead } from "./handlers/admin/console-read.js";
 import { handleAdminAnswerReviews } from "./handlers/admin/answer-reviews.js";
 import { handleV1 } from "./handlers/v1/index.js";
-import { handleReportsV2 } from "./handlers/reports-v2.js";
+import { handleReportsV2, runSchedules } from "./handlers/reports-v2.js";
+import { purgeReportRecords } from "./lib/report-records-d1.js";
 import { SECURITY_HEADERS, applySecurityHeaders, withAssetCaching, canonicalRedirect } from "./lib/edge-headers.js";
 import { isInternalPath } from "./lib/internal-paths.js";
 
@@ -353,6 +355,7 @@ export default {
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
+  //                     and runSnapshotBuild (rank snapshots, #165; off by default)
   // We dispatch by event.cron so a missed/added trigger doesn't accidentally
   // run the wrong job.
   async scheduled(event, env, ctx) {
@@ -386,6 +389,9 @@ export default {
           return r;
         })
       );
+      // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
+      track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
+      track("report-retention", () => purgeReportRecords(env));
       return;
     }
     if (event.cron === "*/5 * * * *") {
@@ -400,6 +406,10 @@ export default {
     // checkpoints. Off unless INGEST_ENABLED=1 (recorded as `skipped`).
     if (event.cron === "*/30 * * * *") {
       track("ingest", (run) => runScheduledIngest(env, ctx, { run }));
+      // Rank snapshots (#165) read only what is stored, so they need no order
+      // with ingestion: an incomplete crawl waits for a later tick. Off unless
+      // RANK_SNAPSHOT_JOB_ENABLED=1 (recorded as `skipped`).
+      track("build-snapshot", (run) => runSnapshotBuild(env, { run }));
       return;
     }
     // Unknown cron — log and bail rather than guessing.

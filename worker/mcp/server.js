@@ -15,8 +15,8 @@
 // can change a grant, a publication or a customer permission.
 // ----------------------------------------------------------------------------
 
-import { getRating, getEvidence, postStress, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
-import { grantFor, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
+import { getRating, getEvidence, postStress, authorityFresh, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
+import { grantFor, bindResource, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
 import { readBoundedJson } from '../lib/bounded-json.js';
@@ -70,6 +70,10 @@ function checkArgs(tool, args) {
 /**
  * deps: { resource, authorizationServers, allowedOrigins, store, grants,
  *         tenants: Map, quota, now: () => ms,
+ *         mayRead({ tenant, user, book }): whether this person still belongs to
+ *           the account (book null) and may still open the book. Asked on every
+ *           request; only `true`, or a promise of it, lets the read through
+ *         rights?: extra data-rights policy on top of store.rights
  *         portfolio?: { pstore, dataQuota } }   // #867 tools only when given
  * No AI binding, ledger or payment dependency is accepted.
  */
@@ -80,6 +84,8 @@ export function createMcpServer(deps) {
       || !Number.isFinite(deps.portfolio.pstore.max_age_ms) || deps.portfolio.pstore.max_age_ms <= 0)) {
     throw new TypeError('Portfolio MCP requires current account and source policy, a freshness limit and a data quota');
   }
+  if (typeof deps.mayRead !== 'function') throw new TypeError('MCP server needs mayRead: a grant must end with the access of the person who gave it');
+  bindResource(deps.grants, deps.resource);
   const tools = deps.portfolio ? [...TOOLS, ...PORTFOLIO_TOOLS] : [...TOOLS];
   const cursors = new Map();
   const metaUrl = new URL('/.well-known/oauth-protected-resource', deps.resource).toString();
@@ -107,7 +113,7 @@ export function createMcpServer(deps) {
     const ctx = {
       auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
         scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
-      quota: deps.quota, now: deps.now(),
+      quota: deps.quota, now: deps.now(), rights: deps.rights, channel: 'mcp', recipient: grant.recipient,
     };
     if (name === 'get_rating') return getRating(ctx, deps.store, args);
     if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
@@ -149,20 +155,24 @@ export function createMcpServer(deps) {
     if (pv && !PROTOCOL_VERSIONS.includes(pv)) return json(400, { error: 'unsupported_protocol_version', supported: PROTOCOL_VERSIONS });
 
     const auth = /^Bearer\s+(\S+)$/i.exec(request.headers.get('authorization') || '')?.[1];
-    const current = () => grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
-    const rejectGrant = ({ code }) => {
-      log({ grant_id: null, method: null, tool: null, outcome: code });
+    const mayRead = async (g, book) => { try { return await deps.mayRead({ tenant: g.tenant, user: g.user, book }) === true; } catch { return false; } };
+    const current = async () => {
+      const r = grantFor(deps.grants, auth, { now: deps.now(), tenants: deps.tenants });
+      return r.ok && !(await mayRead(r.grant, null)) ? { ok: false, code: 'permission_lost', refused: r.grant } : r;
+    };
+    const rejectGrant = ({ code, refused }) => {
+      log({ grant_id: refused?.grant_id ?? null, ...(refused ? { host: refused.host.id } : {}), method: null, tool: null, outcome: code });
       const strict = code === 'strict_tenant_blocks_external_host';
       return json(strict ? 403 : 401, { error: code }, { 'www-authenticate': challenge(strict ? '' : ', error="invalid_token"') });
     };
-    const initial = current();
+    const initial = await current();
     if (!initial.ok) return rejectGrant(initial);
 
     const input = await readBoundedJson(request, 8192);
     if (!input.ok) return input.reason === 'too_large'
       ? rpcError(null, -32600, 'request too large')
       : rpcError(null, -32700, 'parse error');
-    const live = current();
+    const live = await current();
     if (!live.ok) return rejectGrant(live);
     const grant = live.grant;
     const msg = input.body;
@@ -199,10 +209,13 @@ export function createMcpServer(deps) {
           { 'www-authenticate': challenge(`, error="insufficient_scope", scope="${scope}"`) });
       }
       const args = params.arguments || {};
-      if (!checkArgs(tool, args)) return rpcError(id, -32602, 'invalid arguments');
+      if (!checkArgs(tool, args)) {
+        log({ grant_id: grant.grant_id, host: grant.host.id, method, tool: tool.name, outcome: 'invalid_arguments' });
+        return rpcError(id, -32602, 'invalid arguments');
+      }
       let r;
       if (PORTFOLIO_TOOL_NAMES.includes(tool.name)) {
-        const read = (active) => callPortfolioTool(active, tool, args, { pstore: deps.portfolio.pstore, cursors, now: deps.now() });
+        const read = (active) => callPortfolioTool(active, tool, args, { pstore: deps.portfolio.pstore, cursors, now: deps.now(), confirmed: authorityFresh({ now: deps.now() }, deps.store).ok });
         r = read(grant);
         if (r.ok && r.body.status === 'ok') {
           let quota;
@@ -211,7 +224,7 @@ export function createMcpServer(deps) {
           } catch {
             quota = null;
           }
-          const latest = current();
+          const latest = await current();
           if (!latest.ok) return rejectGrant(latest);
           if (latest.grant.grant_id !== grant.grant_id) return rejectGrant({ code: 'invalid_token' });
           r = read(latest.grant);
@@ -221,7 +234,9 @@ export function createMcpServer(deps) {
           }
         }
       } else {
-        r = callTool(grant, tool.name, args);
+        const open = [];
+        for (const book of grant.books) if (await mayRead(grant, book)) open.push(book);
+        r = callTool({ ...grant, books: open }, tool.name, args);
       }
       const ref = args.subject || args.position || args.id || args.report_id || args.book || args.run_id || 'list';
       const result = toolResult(grant, tool.name, r);

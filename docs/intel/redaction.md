@@ -136,7 +136,8 @@ to inspect in quarantine:
 - No rule can waive a definite credential detector (class `restricted`),
   `secret_field`, or a credential found in a key. A false positive there
   costs a redaction; a wrong waiver leaks a credential. A fixture that
-  legitimately looks like a secret has to be renamed or regenerated.
+  legitimately looks like a secret has to be renamed or regenerated. Names of
+  checks are withheld by the test runner itself (`ci-instrumentation.md`).
 - A rule applies only at its own path, never to sibling or parent fields.
 
 ## Tests

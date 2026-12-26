@@ -3,6 +3,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { D1 } from "./d1.mjs";
 import { mintId } from "../worker/lib/ids.js";
+import { d1LossEventStore } from "../worker/lib/loss-events-d1.js";
+import { canonical } from "../worker/lib/evidence-rows.js";
 import * as LE from "../worker/lib/loss-events.js";
 
 const {
@@ -45,7 +47,7 @@ const event = (over = {}) => ({
 check("event ids use the ele_ prefix and a #149-shaped body", isEventId(EV1) && EV1.length === 30 && !isEventId(PRT_A) && !isEventId("inc_" + EV1.slice(4)));
 {
   const names = Object.keys(LE);
-  const sql = readFileSync("test/fixtures/loss-events/proposed-loss-events.sql", "utf8");
+  const sql = readFileSync("migrations/0052_loss_events.sql", "utf8");
   const sqlCode = sql.replace(/--.*$/gm, "");
   const tables = [...sqlCode.matchAll(/CREATE TABLE IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
   const objects = [...sqlCode.matchAll(/CREATE (?:TABLE|INDEX|UNIQUE INDEX|TRIGGER) IF NOT EXISTS (\w+)/g)].map((m) => m[1]);
@@ -54,7 +56,7 @@ check("event ids use the ele_ prefix and a #149-shaped body", isEventId(EV1) && 
   check("no exported name, field, table, index, trigger or code identifier uses 'incident' (#232 names)",
     !names.some((n) => /incident/i.test(n)) && !Object.keys(FIELD_SPECS).some((k) => /incident/i.test(k))
     && !objects.some((o) => /incident/i.test(o)) && !/incident/i.test(lib), { names, objects });
-  check("every proposed table starts with external_loss_event and none is a #232 or review-queue table",
+  check("every table starts with external_loss_event and none is a #232 or review-queue table",
     tables.length === 5 && tables.every((t) => t.startsWith("external_loss_event")) && !tables.some((t) => /^(incidents?|incident_\w+|review_\w+)$/.test(t)));
   check("an entry carrying an incident-named field is rejected", validateEvent(event({ incident_id: "inc_x" })).problems.includes("field_name_not_allowed:incident_id"));
 }
@@ -249,34 +251,104 @@ check("subject reviews validate; reviewer, dates and searched sources required",
   check("doc keeps the #249 relation and does not change outcomes.md", /One ledger, not two/.test(doc) && /does not change `outcomes.md`/.test(doc));
 }
 
-// ── proposed schema ────────────────────────────────────────────────────────
+// ── migration 0052 (node:sqlite) ───────────────────────────────────────────
 {
   const db = new D1("./migrations");
-  const sql = readFileSync("test/fixtures/loss-events/proposed-loss-events.sql", "utf8");
-  let applied = true; try { db.db.exec(sql); db.db.exec(sql); } catch (e) { applied = e.message; }
-  check("proposed schema applies (twice) after every landed migration", applied === true, applied);
+  const sql = readFileSync("migrations/0052_loss_events.sql", "utf8");
+  let applied = true; try { db.db.exec(sql); } catch (e) { applied = e.message; }
+  check("0052 applies again on top of every migration (additive, IF NOT EXISTS)", applied === true, applied);
   const ins = (table, row) => { try { const k = Object.keys(row); db.db.prepare(`INSERT INTO ${table} (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`).run(...Object.values(row)); return true; } catch { return false; } };
-  for (const [term, definition] of Object.entries(EVENT_KINDS)) ins("external_loss_event_taxonomy", { taxonomy_version: "1", term_type: "event_kind", term, definition, added_at: "2026-12-14" });
-  for (const [term, definition] of Object.entries(ROOT_CAUSES)) ins("external_loss_event_taxonomy", { taxonomy_version: "1", term_type: "root_cause", term, definition, added_at: "2026-12-14" });
-  const ev = { event_id: EV1, revision: 1, taxonomy_version: "1", event_kind: "contract_exploit", root_cause: "code_logic_error", state: "reported",
+  const terms = (type) => Object.fromEntries(db.db.prepare("SELECT term, definition FROM external_loss_event_taxonomy WHERE taxonomy_version = ? AND term_type = ? ORDER BY rowid").all(TAXONOMY_VERSION, type).map((r) => [r.term, r.definition]));
+  check("0052 holds exactly the taxonomy in the code, and no event or review",
+    canonical(terms("event_kind")) === canonical(EVENT_KINDS) && canonical(terms("root_cause")) === canonical(ROOT_CAUSES)
+    && ["external_loss_events", "external_loss_event_reviews"].every((t) => db.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n === 0));
+  // One revision in one transaction: children first, the event row last.
+  const evRow = { event_id: EV1, revision: 1, taxonomy_version: "1", event_kind: "contract_exploit", root_cause: "code_logic_error", state: "reported",
     first_seen_at: "2026-03-01", confirmed_at: "unknown", resolved_at: "unknown", loss_channel: "funds_taken", recovery_state: "unknown",
     remediation_status: "unknown", reviewer: "analyst:a", reviewed_at: "2026-03-05", review_by: "2026-09-05", recorded_at: 1, recorded_by: "steward:t" };
-  check("schema: a valid event inserts; an unknown kind and an incident-style id are refused",
-    ins("external_loss_events", ev) && !ins("external_loss_events", { ...ev, revision: 2, event_kind: "rug" }) && !ins("external_loss_events", { ...ev, event_id: "inc_" + EV1.slice(4) }));
-  check("schema: a reviewer is required", !ins("external_loss_events", { ...ev, revision: 3, reviewer: "" }));
-  const lo = { event_id: EV1, revision: 1, kind: "loss_estimate", source_ref: SRC1, loss_state: "single_source", loss_low: "1", loss_high: "1", loss_currency: "USD" };
-  check("schema: a loss figure without method and source confidence is refused",
-    !ins("external_loss_event_sources", { ...lo, seq: 1 }) && !ins("external_loss_event_sources", { ...lo, seq: 2, loss_method: "issuer_postmortem" })
-    && ins("external_loss_event_sources", { ...lo, seq: 3, loss_method: "issuer_postmortem", source_confidence: "issuer_statement" })
-    && ins("external_loss_event_sources", { event_id: EV1, revision: 1, seq: 4, kind: "loss_estimate", source_ref: SRC1, loss_state: "unknown" }));
-  check("schema: subjects need a registry id and a role", ins("external_loss_event_subjects", { event_id: EV1, revision: 1, subject_id: DEP_A1, role: "affected" })
-    && !ins("external_loss_event_subjects", { event_id: EV1, revision: 1, subject_id: "uniswap-v3-pool-xxxxxxxxxxxxxx", role: "affected" })
-    && !ins("external_loss_event_subjects", { event_id: EV1, revision: 1, subject_id: DEP_A2, role: "victim" }));
-  let noDel = false; try { db.db.exec("DELETE FROM external_loss_events"); } catch { noDel = true; }
-  let noUpd = false; try { db.db.exec("UPDATE external_loss_events SET state = 'retracted'"); } catch { noUpd = true; }
-  let noTax = false; try { db.db.exec("DELETE FROM external_loss_event_taxonomy"); } catch { noTax = true; }
-  check("schema: events are append-only (retract by revision) and the taxonomy is additive", noDel && noUpd && noTax);
-  check("schema: reviews need searched sources", !ins("external_loss_event_reviews", { subject_id: AST_C, taxonomy_version: "1", reviewer: "a", reviewed_at: "x", review_by: "y", sources_searched: "[]", recorded_at: 1, recorded_by: "t" }));
+  const key = { event_id: EV1, revision: 1 };
+  const S = { subject: ["external_loss_event_subjects", { ...key, subject_id: DEP_A1, role: "affected" }], evidence: ["external_loss_event_sources", { ...key, seq: 1, kind: "source", role: "evidence", source_ref: SRC1 }],
+    loss: ["external_loss_event_sources", { ...key, seq: 2, kind: "loss_estimate", loss_state: "unknown" }], event: ["external_loss_events", evRow] };
+  const tx = (...rows) => { db.db.exec("BEGIN"); try { for (const [t, row] of rows) { const k = Object.keys(row); db.db.prepare(`INSERT INTO ${t} (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`).run(...Object.values(row)); } db.db.exec("COMMIT"); return true; } catch { try { db.db.exec("ROLLBACK"); } catch { /* COMMIT already failed closed */ } return false; } };
+  const w = (name, over) => [S[name][0], { ...S[name][1], ...over }];
+  check("schema: an event without a subject, an evidence source or a loss estimate is refused",
+    !tx(S.evidence, S.loss, S.event) && !tx(S.subject, S.loss, S.event) && !tx(S.subject, S.evidence, S.event) && !tx(S.subject, w("evidence", { role: "pointer" }), S.loss, S.event));
+  check("schema: subjects and sources without their event are refused at commit", !tx(S.subject, S.evidence, S.loss));
+  check("schema: an unknown kind, an incident-style id, no reviewer and a wrong first revision are refused",
+    !tx(S.subject, S.evidence, S.loss, w("event", { event_kind: "rug" })) && !tx(w("subject", { event_id: "inc_" + EV1.slice(4) }), w("evidence", { event_id: "inc_" + EV1.slice(4) }), w("loss", { event_id: "inc_" + EV1.slice(4) }), w("event", { event_id: "inc_" + EV1.slice(4) }))
+    && !tx(S.subject, S.evidence, S.loss, w("event", { reviewer: "" })) && !tx(...["subject", "evidence", "loss", "event"].map((x) => w(x, { revision: 2 }))));
+  const fig = { loss_state: "single_source", loss_low: "1", loss_high: "1", loss_currency: "USD", source_ref: SRC1 };
+  check("schema: a loss figure without method and source confidence is refused; so are a figure on an unknown estimate and an unsourced figure",
+    !tx(S.subject, S.evidence, w("loss", fig), S.event) && !tx(S.subject, S.evidence, w("loss", { ...fig, loss_method: "issuer_postmortem" }), S.event)
+    && !tx(S.subject, S.evidence, w("loss", { loss_low: "0", loss_high: "0" }), S.event)
+    && !tx(S.subject, S.evidence, w("loss", { ...fig, source_ref: null, loss_method: "issuer_postmortem", source_confidence: "issuer_statement" }), S.event));
+  check("schema: subjects need a registry id and a role", !tx(w("subject", { subject_id: "uniswap-v3-pool-xxxxxxxxxxxxxx" }), S.evidence, S.loss, S.event) && !tx(w("subject", { role: "victim" }), S.evidence, S.loss, S.event));
+  check("schema: a complete revision is stored, with an unknown loss that names no source", tx(S.subject, S.evidence, S.loss, S.event));
+  check("schema: a stored revision is sealed: no subject, source or second copy can be added",
+    !tx(w("subject", { subject_id: DEP_A2 })) && !tx(w("evidence", { seq: 9 })) && !tx(S.event));
+  const no = (sql) => { try { db.db.exec(sql); return false; } catch { return true; } };
+  check("schema: nothing is edited, deleted or replaced", ["external_loss_events", "external_loss_event_subjects", "external_loss_event_sources", "external_loss_event_taxonomy"].every((t) => no(`DELETE FROM ${t}`))
+    && no("UPDATE external_loss_events SET state = 'retracted'") && no("INSERT OR REPLACE INTO external_loss_events SELECT * FROM external_loss_events")
+    && no("INSERT OR REPLACE INTO external_loss_event_taxonomy SELECT taxonomy_version, term_type, term, 'other', added_at FROM external_loss_event_taxonomy LIMIT 1"));
+  check("schema: reviews need searched sources", no(`INSERT INTO external_loss_event_reviews (subject_id, taxonomy_version, reviewer, reviewed_at, review_by, sources_searched, recorded_at, recorded_by) VALUES ('${AST_C}', '1', 'a', 'x', 'y', '[]', 1, 't')`));
+}
+
+// ── D1 store (worker/lib/loss-events-d1.js) ────────────────────────────────
+{
+  const db = new D1("./migrations"), store = d1LossEventStore(db), by = { recorded_by: "steward:t" };
+  const n = (t) => db.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
+  const iso = (r) => ({ ...r, recorded_at: new Date(r.recorded_at).toISOString() });
+  const order = (r) => ({ ...r, subjects: [...r.subjects].sort((a, b) => (a.subject_id + a.role < b.subject_id + b.role ? -1 : 1)) });
+  const e1 = event();
+  check("store: an event reads back as the record given", (await store.recordEvent(e1, by)).action === "recorded" && canonical((await store.records({ as_of: "2026-12-01" }))[0]) === canonical(order(iso(e1))), (await store.records({ as_of: "2026-12-01" }))[0]);
+  check("store: the same revision again is unchanged; other content under it is refused", (await store.recordEvent(e1, by)).action === "unchanged" && (await store.recordEvent(event({ state: "disputed" }), by)).reason === "revision_exists" && n("external_loss_events") === 1);
+  check("store: an invalid entry, an unattributed write, a repeated subject and a field with no column are refused",
+    (await store.recordEvent(event({ reviewer: "" }), by)).problems.includes("reviewer_missing") && (await store.recordEvent(event({ event_id: EV2 }), {})).reason === "recorded_by_missing"
+    && (await store.recordEvent(event({ event_id: EV2, subjects: [e1.subjects[0], e1.subjects[0]] }), by)).problems.join() === "subject_listed_twice"
+    && (await store.recordEvent(event({ event_id: EV2, summary: "x" }), by)).problems.join() === "not_storable:summary"
+    && (await store.recordEvent(event({ event_id: EV2, timeline: [{ ...e1.timeline[0], block: 7 }] }), by)).problems.join() === "not_storable:timeline" && n("external_loss_event_sources") === 3);
+  const e2 = event({ revision: 2, root_cause: "oracle_design", subjects: [{ subject_id: PRT_A, role: "origin" }], recorded_at: "2026-04-01T00:00:00Z" });
+  check("store: a revision that reclassifies needs a reason, keeps it, and cannot skip a number",
+    (await store.recordEvent(e2, by)).reason === "revision_problem" && (await store.recordEvent({ ...e2, revision: 3, change_reason: "r" }, by)).reason === "revision_problem"
+    && (await store.recordEvent({ ...e2, change_reason: "post-mortem v2" }, by)).ok && (await store.records({ as_of: "2026-12-01" }))[1].change_reason === "post-mortem v2");
+  const march = await store.records({ as_of: "2026-03-31" });
+  check("store: as of a date, later revisions are invisible", march.length === 1 && march[0].revision === 1 && (await store.records({ as_of: "2026-01-01" })).length === 0);
+  check("store: a subject dropped by a later revision is found before it and not after",
+    (await store.statusOf(DEP_A1, { as_of: "2026-03-31" })).state === "events_found" && (await store.statusOf(DEP_A1, { as_of: "2026-12-01" })).state === "not_reviewed" && (await store.statusOf(PRT_A, { as_of: "2026-12-01" })).state === "events_found");
+  const e3 = event({ event_id: EV3, loss_estimates: [{ state: "unknown" }], timeline: [] });
+  check("store: an unknown loss stays unknown, never 0", (await store.recordEvent(e3, by)).ok && lossRange((await store.records({ as_of: "2026-12-01" })).find((r) => r.event_id === EV3)).state === "unknown");
+  const r = await store.recordEvent({ ...e3, revision: 2, state: "retracted", recorded_at: "2026-05-01T00:00:00Z" }, by);
+  const st = await store.statusOf(DEP_A2, { as_of: "2026-12-01" });
+  check("store: a retraction is a new revision, and the event is kept and listed as retracted", r.ok && st.retracted_ids.join() === EV3 && st.state === "not_reviewed" && n("external_loss_events") === 4, st);
+  const both = await Promise.all(["a", "b"].map((x) => store.recordEvent(event({ event_id: EV2, reviewer: `analyst:${x}` }), by)));
+  check("store: two writers racing on one revision store one; the loser is told and leaves no rows",
+    both.filter((x) => x.ok).length === 1 && both.some((x) => x.reason === "revision_exists") && db.db.prepare("SELECT COUNT(*) AS n FROM external_loss_event_subjects WHERE event_id = ?").get(EV2).n === e1.subjects.length, both);
+  const review = { subject_id: AST_C, reviewer: "analyst:a", reviewed_at: "2026-06-01T00:00:00Z", review_by: "2026-12-01", recorded_at: "2026-06-02T00:00:00Z", taxonomy_version: TAXONOMY_VERSION, sources_searched: ["fixture:index"] };
+  const rr = [await store.recordReview(review, by), await store.recordReview(review, by)].map((x) => x.action).join();
+  check("store: a review is stored once and changes not_reviewed into none recorded as of its date", rr === "recorded,unchanged" && (await store.statusOf(AST_C, { as_of: "2026-06-01" })).state === "not_reviewed"
+    && (await store.statusOf(AST_C, { as_of: "2026-07-01" })).state === "none_recorded_as_of" && (await store.statusOf(AST_C, { as_of: "2026-12-20" })).state === "review_stale", rr);
+  check("store: a review is not returned before it was recorded", (await store.reviewsFor(AST_C, { as_of: "2026-06-01T12:00:00Z" })).length === 0 && (await store.reviewsFor(AST_C, { as_of: "2026-06-02T00:00:00Z" })).length === 1);
+  // Each guard on its own: the message names the table's own trigger.
+  const guards = [];
+  for (const t of ["external_loss_event_taxonomy", "external_loss_events", "external_loss_event_subjects", "external_loss_event_sources", "external_loss_event_reviews"]) {
+    const col = db.db.prepare(`PRAGMA table_info(${t})`).all()[1].name;
+    for (const [op, sql] of [["delete", `DELETE FROM ${t}`], ["edit", `UPDATE ${t} SET ${col} = ${col}`], ["replace", t === "external_loss_event_taxonomy"
+      ? `INSERT OR REPLACE INTO ${t} SELECT taxonomy_version, term_type, term, 'other', added_at FROM ${t} LIMIT 1` : `INSERT OR REPLACE INTO ${t} SELECT * FROM ${t} LIMIT 1`]]) {
+      let m0 = "accepted"; try { db.db.exec(sql); } catch (e) { m0 = e.message; }
+      if (!m0.startsWith(`${t}:`)) guards.push([t, op, m0]);
+    }
+  }
+  check("0052: every table refuses delete, edit and replace with its own message", guards.length === 0, guards);
+  const cols = db.db.prepare("PRAGMA table_info(external_loss_events)").all().map((c) => c.name);
+  const reclass = (cause, reason) => {
+    const vals = { revision: "3", root_cause: `'${cause}'`, change_reason: reason, recorded_at: "recorded_at + 1" };
+    const copy = (t, w0) => { const c = db.db.prepare(`PRAGMA table_info(${t})`).all().map((x) => x.name); return `INSERT INTO ${t} (${c.join(",")}) SELECT ${c.map((x) => (x === "revision" ? "3" : x)).join(",")} FROM ${t} WHERE event_id = '${EV3}' AND revision = 2${w0};`; };
+    try { db.db.exec(`BEGIN; ${copy("external_loss_event_subjects", "")} ${copy("external_loss_event_sources", "")} INSERT INTO external_loss_events (${cols.join(",")}) SELECT ${cols.map((c) => vals[c] ?? c).join(",")} FROM external_loss_events WHERE event_id = '${EV3}' AND revision = 2; ROLLBACK;`); return "accepted"; }
+    catch (e) { db.db.exec("ROLLBACK"); return e.message; }
+  };
+  check("0052: SQL alone refuses a revision that changes the root cause without a reason", reclass("oracle_design", "'why'") === "accepted" && reclass("code_logic_error", "NULL") === "accepted" && /change_reason/.test(reclass("oracle_design", "NULL")), [reclass("oracle_design", "'why'"), reclass("oracle_design", "NULL")]);
+  const cov = await store.cohortCoverage([AST_C, PRT_A], { as_of: "2026-07-01" });
+  check("store: coverage counts reviewed subjects, not events", cov.reviewed_current === 1 && cov.not_reviewed === 1);
 }
 
 // ── a review that cannot expire is no review ────────────────────────────────

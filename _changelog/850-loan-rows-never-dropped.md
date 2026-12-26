@@ -20,3 +20,8 @@
 - A repayment or supply that someone else makes for a member counts what
   arrived, after any transfer fee. A supply is labelled a deposit, not a
   repayment.
+- A health factor just below 1 no longer shows as 1.00. The alerts page, score
+  text, loan figures, stress results and Pro reports now show it below 1 (for
+  example 0.99), because the loan can already be liquidated. A loan that is
+  short by less than half a cent shows a deficit of 0.01, not 0.00.
+- The loan figures and the Pro report now round a tie the same way.
