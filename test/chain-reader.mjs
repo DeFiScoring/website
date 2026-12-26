@@ -4,7 +4,7 @@
 //   node --no-warnings test/chain-reader.mjs
 import fs from "node:fs";
 import * as iface from "../worker/lib/chain/interface.js";
-import { chainReader, permittedPlan, shadowCompare, READER_LIMITS } from "../worker/lib/chain/reader.js";
+import { chainReader, permittedPlan, shadowCompare, sourceClass, READER_LIMITS } from "../worker/lib/chain/reader.js";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
 import { checkSourceModes, renderSourceModes } from "../scripts/rating-source-modes.mjs";
 import { createChain } from "./sim/chain.mjs";
@@ -111,6 +111,19 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   const { reader: r2, ends } = await mk({ database: owner, views: { "fx-a": { connected: false } } });
   const v = await r2.callLatest("ethereum", TOKEN, BALANCE);
   check("on: a node of the owner that the record allows in shadow only is never asked for a published value", !v.ok && !ends["fx-b:ethereum"] && !!ends["fx-a:ethereum"], v);
+  const byHosting = {};
+  for (const hosting of ["on_prem", "private_vm", "external_rpc", null]) {
+    const hosted = await seedRegistry({ chains });
+    await hosted.prepare("UPDATE provider_endpoints SET hosting = ? WHERE id = 'fx-a:ethereum'").bind(hosting).run();
+    const one = await mk({ database: hosted });
+    byHosting[hosting] = [await one.reader.call("ethereum", TOKEN, BALANCE, legacyOf()), one.reader.sourceOf("ethereum").source.effective, !!one.ends["fx-a:ethereum"]];
+  }
+  check("on: an endpoint hosted on_prem or private_vm is a node of the owner whatever its provider row says, so it is not asked while that source is shadow only",
+    ["on_prem", "private_vm"].every((h) => byHosting[h].join() === [LEGACY, "fx-b:ethereum", false].join()) && ["external_rpc", null].every((h) => byHosting[h].join() === [LEGACY, "fx-a:ethereum", true].join()), byHosting);
+  const p = { kind: "https_rpc", owner_class: "third_party" };
+  check("sourceClass: the owner's node by owner class or by hosting, for every provider kind", sourceClass(p, {}) === "external_rpc" && sourceClass({ ...p, kind: "managed" }, {}) === "managed_provider"
+    && sourceClass({ ...p, owner_class: "designated_owner" }, { hosting: "external_rpc" }) === "self_hosted_node" && sourceClass({ ...p, kind: "managed" }, { hosting: "on_prem" }) === "self_hosted_node");
+  check("record: a node of the owner behind RPC_URL_<chainId> is self_hosted_node, so the two sources do not overlap", /RPC_URL_<chainId>.*only when.*not.*owner/.test(RECORD.sources.external_rpc) && /whatever binding/.test(RECORD.sources.self_hosted_node), RECORD.sources);
 }
 
 /* ---------- on ---------- */

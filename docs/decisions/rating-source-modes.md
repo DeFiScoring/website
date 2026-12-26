@@ -3,13 +3,13 @@
 
 Status: **proposed. Nothing in this record is approved.** Every value below is a proposal for the owner. While the status is `proposed`, the chain reader runs a permitted family and chain in `shadow` at most, whatever the flag says.
 
-Record: [rating-source-modes.json](rating-source-modes.json), revision `2026-12-26.1`. Read by `worker/lib/chain/reader.js`; contract: [chain-reader.md](../data-contracts/chain-reader.md).
+Record: [rating-source-modes.json](rating-source-modes.json), revision `2026-12-26.2`. Read by `worker/lib/chain/reader.js`; contract: [chain-reader.md](../data-contracts/chain-reader.md).
 
 ## Words used
 
 - `managed_provider`: a third-party managed API that production already reads (Alchemy, Moralis, Etherscan)
-- `external_rpc`: a third-party RPC URL held in a Worker binding, such as `RPC_URL_<chainId>` or `ETH_RPC_URL`
-- `self_hosted_node`: a node run by the designated owner, over HTTPS or the outbound connector
+- `external_rpc`: a third-party RPC URL held in a Worker binding, such as `RPC_URL_<chainId>` or `ETH_RPC_URL`; such a binding counts here only when its URL is not a node of the owner
+- `self_hosted_node`: a node run by the designated owner, over HTTPS or the outbound connector, whatever binding holds its URL; the registry says so by `owner_class` designated_owner or by `hosting` on_prem or private_vm
 - `strict_gateway`: the Cloudflare-native source of the strict mode (#712, #785)
 - **publish**: its answers may be used in a served or stored rating
 - **shadow**: its answers are compared with the present answer and never served

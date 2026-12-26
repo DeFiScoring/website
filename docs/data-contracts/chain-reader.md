@@ -69,6 +69,13 @@ can speak to it. Today that is an `https_rpc` endpoint with a `bind:` locator.
 Managed providers have no adapter yet and connector endpoints have no session,
 so both are passed over.
 
+An endpoint counts as `self_hosted_node` when its provider's `owner_class` is
+`designated_owner` or its own `hosting` is `on_prem` or `private_vm`. The
+binding does not matter: `RPC_URL_<chainId>` is `external_rpc` only when its URL
+is not a node of the owner. The reader cannot see that from a URL, so record
+`hosting` before enrolling such an endpoint; without it, the endpoint is taken
+for `external_rpc`.
+
 The seeded chains have no genesis hash recorded and no revision is published.
 **In production every read would therefore fall back with
 `no_routable_endpoint`** until an operator records identities, verifies

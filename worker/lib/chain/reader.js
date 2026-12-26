@@ -75,10 +75,15 @@ export function permittedPlan(record, family, chainId, asked) {
   return { mode: "shadow", sources: any, reason: asked !== "on" ? null : approved ? "shadow_only" : "record_not_approved" };
 }
 
-/** The record's name for where an endpoint's answers come from. */
-export function sourceClass(provider) {
-  if (provider.kind === "managed") return "managed_provider";
-  return provider.owner_class === "designated_owner" ? "self_hosted_node" : "external_rpc";
+/**
+ * The record's name for where an endpoint's answers come from. A node of the
+ * owner is one by its provider's owner class or by where it runs (migration
+ * 0038), so one attached through a binding such as RPC_URL_<chainId>, whose
+ * provider row says third_party, still counts as the owner's.
+ */
+export function sourceClass(provider, endpoint) {
+  if (provider.owner_class === "designated_owner" || ["on_prem", "private_vm"].includes(endpoint.hosting)) return "self_hosted_node";
+  return provider.kind === "managed" ? "managed_provider" : "external_rpc";
 }
 
 /**
@@ -169,7 +174,7 @@ export async function chainReader(env, {
     for (const e of registry.endpoints) {
       if (!chain || e.chain_id !== chainId) continue;
       const provider = registry.providers.find((p) => p.id === e.provider_id);
-      if (!provider || !allowed.includes(sourceClass(provider))) continue;
+      if (!provider || !allowed.includes(sourceClass(provider, e))) continue;
       try { const a = build(e, provider, chain); if (a) out[e.id] = a; } catch { /* a row that cannot be read stays out */ }
     }
     adaptersByChain.set(chainId, out);
