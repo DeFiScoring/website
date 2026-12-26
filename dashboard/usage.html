@@ -46,7 +46,7 @@ noindex: true
   /* Phone reflow: tables become labelled cards, no horizontal document scroll. */
   @media (max-width:640px){
     .pu-cards thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-    .pu-cards,.pu-cards tbody,.pu-cards tr,.pu-cards td,.pu-cards th{display:block;width:100%;box-sizing:border-box}
+    .pu-cards,.pu-cards caption,.pu-cards tbody,.pu-cards tr,.pu-cards td,.pu-cards th{display:block;width:100%;box-sizing:border-box}
     .pu-cards tr{border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:8px;margin:0 0 10px}
     .pu-cards td,.pu-cards th{border:0;padding:3px 0}
     .pu-cards td[data-label]:not(:empty)::before{content:attr(data-label);display:block;font-size:12px;color:#a9b4c6}
