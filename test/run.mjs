@@ -227,6 +227,7 @@ const SUITES = [
   ["source-trace", "per-source trace through market ingestion: gated, healthy and degraded runs (S07-N39)"],
   ["ops-trace", "one ingestion partition healthy, degraded and recovered through the real cron entry, with its costs (S07-N41/N42)"],
   ["disabled-no-calls", "every off switch of a scheduled data job makes no provider call (S07-N44)"],
+  ["operational-evidence", "a missing, short or edited operations export is never read as met (#146, #148, #196)"],
   ["health-baseline", "one-week health export: one coverage value per job-day, absent coverage never zero (S07-N46, #148)"],
   ["quota-state", "an unknown allowance is never zero remaining; zero only when count and limit are confirmed (S06-054)"],
   ["quota-api", "GET /api/quota: failed/malformed/unsupported counts are unknown (never 0), genuine zero kept, alerts counts match the write path"],

@@ -184,6 +184,7 @@
   {"id": "google-signin-e2e", "file": "test/google-signin-e2e.cjs", "lane": "workflow-step", "workflows": [".github/workflows/tests.yml"], "prerequisites": ["chromium", "site-build", "workerd"], "owner": "#566", "exit": {"code": 0, "total": "count"}, "budget_s": 300, "timeout_s": 600},
   {"id": "governance", "file": "test/governance.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#75", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "ha-controller", "file": "test/ha-controller.mjs", "lane": "runner", "prerequisites": [], "owner": "#425", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "operational-evidence", "file": "test/operational-evidence.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#146", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 60, "timeout_s": 120},
   {"id": "health-baseline", "file": "test/health-baseline.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#616", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "heldout-eval", "file": "test/heldout-eval.mjs", "lane": "runner", "prerequisites": [], "owner": "#866", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
   {"id": "heldout-evidence-eval", "file": "test/heldout-evidence-eval.mjs", "lane": "runner", "prerequisites": ["network-guard"], "owner": "#866", "exit": {"code": 0, "total": "passed-failed"}, "budget_s": 60, "timeout_s": 120},
