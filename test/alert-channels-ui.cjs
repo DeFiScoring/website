@@ -102,7 +102,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     x.at = async (role, name) => { const f = await until(x.focus, (n) => n.role === role && (name instanceof RegExp ? name.test(n.name) : n.name === name)); x.now = f; return f.role === role && (name instanceof RegExp ? name.test(f.name) : f.name === name); };
     // Tab, or Shift+Tab, to a control by its name. Labels in capitals (CSS) are capitals in the tree.
     x.tab = async (name, key = "Tab") => {
-      for (let i = 0; i < 40; i++) { await page.keyboard.press(key); if ((await x.focus()).name.toLowerCase() === name.toLowerCase()) return true; }
+      for (let i = 0; i < 40; i++) { await page.keyboard.press(key); if (((await x.focus()).name || "").toLowerCase() === name.toLowerCase()) return true; }
       throw new Error(`${key} does not reach "${name}"`);
     };
     x.type = async (text, key = "Enter") => { await page.keyboard.press("Control+a"); await page.keyboard.type(text); if (key) await page.keyboard.press(key); };
@@ -122,6 +122,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.goto(base + (tour || "/dashboard/alerts/"));
     if (tour) await page.waitForSelector(".defi-ob-backdrop.is-open #ob-create-rule");
     if (!page.url().endsWith("/alerts/")) return x;
+    await page.waitForSelector("#alerts-app", { state: "visible" }); // until then its loading lines count as hidden
     await page.waitForSelector("#channels-loading", { state: "hidden" });
     await page.waitForSelector("#deliveries-loading", { state: "hidden" });
     return x;
@@ -537,6 +538,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
       await page.waitForTimeout(600);
       await page.keyboard.press("Enter");
       const gone = await until(() => ids(table), (l) => !l.includes(id));
+      await until(() => page.locator(`tr[data-id=${id}]`).count(), (n) => n === 0); // the page takes the next press once it has the answer
       if (title) ok(`a plan that ended: so can the last one, and the focus goes to the title "${title}"`, gone === "" && await until(() => page.evaluate(() => document.activeElement.textContent), (t) => t === title) === title && await x.clear(), [gone, await page.evaluate(() => document.activeElement.outerHTML)]);
     }
     await x.reread();
@@ -621,7 +623,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const held = new Promise((r) => { go = r; }), w = await world({ proven: "me@example.test" });
     w.answer = (u) => { if (u.pathname === "/api/alerts/channels") asked++; return null; };
     const x = await open(w, { width: 320, height: 568, tour: "/dashboard/", file: (route) => file(route) }), { page } = x;
-    const height = () => page.evaluate(() => document.getElementById("defi-ob-body").offsetHeight);
+    const height = () => page.evaluate(() => document.getElementById("defi-ob-body").getBoundingClientRect().height);
     await page.focus("#ob-create-rule");
     for (const time of ["", " again"]) {
       await page.keyboard.press("Enter");
@@ -670,7 +672,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const lost = "No answer from DeFi Scoring, so we can't tell whether the rule was made. Check your connection and try again.";
     ok("tour: no answer: it does not claim to know, and the button works again", await press(lost) && await x.at("button", "Send alerts to me@example.test") && !x.now.busy, [x.heard, x.now]);
     let go;
-    const held = new Promise((r) => { go = r; }), height = () => page.evaluate(() => document.getElementById("defi-ob-body").offsetHeight), before = await height();
+    const held = new Promise((r) => { go = r; }), height = () => page.evaluate(() => document.getElementById("defi-ob-body").getBoundingClientRect().height), before = await height();
     w.answer = async (u, method) => { if (method !== "POST" || u.pathname !== "/api/alerts/rules") return null; await held; return "drop"; };
     await page.keyboard.press("Enter");
     const again = [await x.at("button", "Creating\u2026"), !(await x.tree()).some((n) => n.role === "status" && n.text === lost), await height() === before];
@@ -719,6 +721,12 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const later = open(w), page = await until(async () => browser.contexts().flatMap((c) => c.pages())[0], (p) => p);
     const loading = await until(() => page.evaluate(() => ["channels", "rules", "deliveries"].map((k) => { const e = document.getElementById(k + "-loading"); return e && e.offsetHeight ? e.getAttribute("role") + ": " + e.textContent : null; })).catch(() => []), (l) => l.length === 3 && l.every(Boolean));
     ok("loading: each list says that it is loading, and none says that it is empty", loading.join("|") === "status: Loading your delivery channels\u2026|status: Loading your alert rules\u2026|status: Loading your recent triggers\u2026" && await page.locator("#channels-empty:visible, #rules-empty:visible, #deliveries-empty:visible").count() === 0, loading);
+    await page.click("#rule-new-btn");
+    await page.getByLabel("HF threshold (alert if below)").fill("abc", { timeout: 2000 }).catch(() => {});
+    await page.keyboard.press("Enter");
+    const wrong = await until(() => page.innerText("#rule-threshold-error"), Boolean);
+    ok("loading: the rule form already says what to enter", wrong === "Enter a number above 0, such as 1.5.", wrong);
+    await page.click("#rule-cancel");
     go();
     const x = await later;
     w.answer = null;

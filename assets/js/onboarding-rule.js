@@ -93,7 +93,7 @@
     // The last answer goes, so that the same one is announced again. It keeps
     // its room, and so does a label of several lines, or the dialog would jump.
     if (said) said.style.visibility = "hidden";
-    btn.style.minHeight = btn.offsetHeight + "px";
+    btn.style.minHeight = btn.getBoundingClientRect().height + "px"; // offsetHeight is rounded
     btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
     btn.textContent = "Creating…";
     var result = await makeSuggestedRule(address);

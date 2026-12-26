@@ -694,6 +694,7 @@
   }
 
   async function refreshRuleFormOptions() {
+    updateRuleThresholdHint();
     // Wallets dropdown
     var snap = window.DefiAuth.snapshot();
     var sel = $("#rule-wallet");
@@ -713,7 +714,6 @@
     var r = await readList("channels", "/api/alerts/channels");
     if (r.success) useChannels(r);
     else box.innerHTML = '<span role="status" style="color:var(--defi-text-dim);font-size:12px">Your delivery channels could not be loaded. Nothing was changed.</span>';
-    updateRuleThresholdHint();
   }
 
   // The channels to choose from. A rule names kinds of channel, and goes to every
