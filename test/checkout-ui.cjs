@@ -369,6 +369,8 @@ const read = (page) => page.evaluate(() => {
     })(H.SITE);
     const kinds = [...new Set([...scripts].flatMap((s) => [...fs.readFileSync(path.join(H.SITE, s), "utf8").matchAll(/DefiIntel\.log\("(\w+)"/g)].map((m) => m[1])))].sort();
     ok("privacy: every report a page can send is named on the page", kinds.length > 0 && kinds.every((k) => NAMED[k] && NAMED[k].test(text)), kinds);
+    ok("privacy: the profiler reports on opening as well, for the profile that is selected then", /opening or running the risk profiler sends us the selected profile \(Balanced unless you pick another\)/.test(text)
+      && /let selectedId = "balanced"/.test(fs.readFileSync(path.join(H.SITE, "assets/js/dashboard-risk.js"), "utf8")), text);
     ok("privacy: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
@@ -386,7 +388,14 @@ const read = (page) => page.evaluate(() => {
     await page.waitForFunction(() => window.DefiWallet && window.DefiIntel);
     await page.evaluate((w) => Object.defineProperty(window.DefiWallet, "address", { value: w, configurable: true }), WALLET);
     await page.waitForTimeout(1200);   // the banner looks again every half second
-    ok(`dashboard: an old "${value}" ${asks ? "is asked again, because nothing was ever shared" : "stays a refusal"}`, (await page.locator("#defi-consent-banner").isVisible()) === asks);
+    const question = page.locator("#defi-consent-banner");
+    ok(`dashboard: an old "${value}" ${asks ? "is asked again, because nothing was ever shared" : "stays a refusal"}`, (await question.isVisible()) === asks);
+    if (asks) {
+      const text = (await question.innerText()).replace(/\s+/g, " ");
+      ok("dashboard: the question names what the privacy page names, and leads there", /risk profiler sends us the selected profile and your result\./.test(text)
+        && /approvals scan sends us the network, how many approvals it found and how many of them are unlimited\. Each report also carries a code made from your wallet address \(a hash\), not the address itself\./.test(text)
+        && (await question.getByRole("link", { name: "privacy preferences" }).getAttribute("href")) === "/account/privacy/", text);
+    }
     await ctx.close();
   }
 

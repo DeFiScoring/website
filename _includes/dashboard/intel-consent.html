@@ -2,13 +2,17 @@
   Opt-in banner for the Market Intelligence Hub. Hidden by default, shown
   by JS only when the user has not yet made a consent choice and a wallet
   is connected. CSS lives in dashboard.css under `.defi-consent`.
+  The text says the same as /account/privacy/, which describes every report.
 {%- endcomment -%}
 <div id="defi-consent-banner" class="defi-consent" hidden>
   <div class="defi-consent__text">
-    <strong>Help advance DeFi research.</strong>
-    Share <em>anonymized</em> usage data (hashed wallet, score, risk profile) so we
-    can publish aggregated market reports. Your address never leaves your
-    browser in the clear, and you can opt out anytime.
+    <strong>Share usage data?</strong>
+    We add it to daily totals, so that we can publish market reports. Opening or
+    running the risk profiler sends us the selected profile and your result. An
+    approvals scan sends us the network, how many approvals it found and how many
+    of them are unlimited. Each report also carries a code made from your wallet
+    address (a hash), not the address itself. You can change this at any time in
+    your <a href="{{ '/account/privacy/' | relative_url }}">privacy preferences</a>.
   </div>
   <div class="defi-consent__actions">
     <button type="button" class="defi-btn defi-btn--ghost" data-intel-consent="off">No thanks</button>
