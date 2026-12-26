@@ -152,7 +152,7 @@ check("#780 without the issuance service's key → unavailable, nothing signed",
 let seq = 0;
 const rnd = () => `tok_${(++seq).toString(36)}_${"x".repeat(20)}`;
 const g = await createGrant(db3, { artifact_id: art.artifact_id, book_id: "bk_i", recipient_ref: "rcp_1", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
-check("#781 public link carries no identifying information", /^\/r\/tok_[a-z0-9]+_x+$/.test(g.link_path) && !g.link_path.includes("bk_i"));
+check("#781 public link carries no identifying information", /^\/trust\/shared-report\/#tok_[a-z0-9]+_x+$/.test(g.link_path) && !g.link_path.includes("bk_i"));
 const got = await retrieve(db3, r2, { token: g.token, format: "csv", now: NOW });
 check("#781 retrieve: 200, no-store, through the Worker", got.status === 200 && got.headers["cache-control"].includes("no-store") && got.body.length > 0);
 const cond = await retrieve(db3, r2, { token: g.token, format: "csv", if_none_match: got.headers.etag, now: NOW });

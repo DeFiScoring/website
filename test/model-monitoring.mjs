@@ -105,6 +105,37 @@ check("the first version of a class is promoted with a changelog entry", (await 
 await recordGateEvent(db, CLASS, "passed", { version_id: v1, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
 check("with a review record it becomes active", (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(v1).first()).state === "active");
 {
+  // Two ways around that rule: a family that calls itself outside the gate, and a version that claims to be older than the cutover.
+  const refused = async (f) => { try { await f(); return null; } catch (x) { return x; } };
+  const outside = (d, family_id, at) => registerFamily(d, { family_id, quantity: "risk_severity", description: "synthetic", outside_gate: 1 }, at);
+  const draft = (d, family_id, at, version = "1.0.0") => registerVersion(d, { family_id, version, class_label: CLASS, subject_types: ["asset"], params: { ...PARAMS, hysteresis: 7 }, author_role: "risk_research" }, at);
+  const activate = (d, id, at) => transition(d, id, "active", { actor_role: "model_owner", reason: "fixture", at });
+  await outside(db, "side-door", T(0, 2));
+  const side = (await draft(db, "side-door", T(0, 2), "legacy-2026")).version_id;
+  const e = await refused(() => activate(db, side, T(0, 2)));
+  check("after the cutover a new family registered outside the gate cannot go from draft to active",
+    e?.code === "change_control_required" && (await db.prepare("SELECT state FROM model_versions WHERE version_id = ?").bind(side).first()).state === "draft", e?.message);
+  const back = await refused(() => draft(db, FAM, T(-1), "8.0.0"));
+  check("a rated version registered after the cutover cannot carry an earlier date, which would exempt it from review and validation",
+    back?.code === "registration_backdated" && !(await db.prepare("SELECT 1 FROM model_versions WHERE version_id = ?").bind(`${FAM}@8.0.0`).first()), back?.message);
+  check("…whatever its family: promote() applies the same exemption outside the gate", (await refused(() => draft(db, "side-door", T(-1), "legacy-2025")))?.code === "registration_backdated");
+  check("…nor a date that cannot be read", (await refused(() => draft(db, FAM, "yesterday", "8.0.0")))?.code === "registration_backdated");
+
+  // A cutover recorded today for a later day: versions registered in between are really older than it.
+  const ahead = fresh();
+  await registerFamily(ahead, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+  ahead.db.prepare("INSERT INTO model_governance_cutover (cutover_id, cutover_at, actor_role, reason, recorded_at) VALUES (1, ?, 'model_owner', 'fixture cutover', ?)").run(T(10), T(5));
+  check("a version registered between the recording and a later cutover date is accepted; one dated before the recording is not",
+    (await refused(() => draft(ahead, FAM, T(6)))) === null && (await refused(() => draft(ahead, FAM, T(4), "2.0.0")))?.code === "registration_backdated");
+
+  // Unchanged: the legacy models, and everything while no cutover is recorded.
+  check("the legacy models can still be registered after the cutover", (await refused(() => registerLegacyModels(db, T(0, 3)))) === null);
+  const open = fresh();
+  await outside(open, "side-door", T(0));
+  check("without a cutover an outside-gate family still activates directly, and any date is accepted",
+    (await refused(async () => activate(open, (await draft(open, "side-door", T(-9), "legacy-2026")).version_id, T(0)))) === null);
+}
+{
   const v9 = await newVersion("9.0.0", T(0, 1), { card: "" });
   await M.recordVersionReview(db, REVIEW(v9), { at: T(0, 1) });
   const miss = await M.activationMissing(db, v9, { cutover_at });
@@ -232,6 +263,40 @@ check("each item names indicator, window and version", sink.items.every((i) => i
   check("storing again adds no row (append-only, keyed by snapshot, version, indicator, window)", (await M.storedIndicators(db, snaps[3])).length === stored.length);
 }
 check("no rating, band, snapshot hash or registry state changed", hashes() === before);
+
+{
+  // One cohort, two classes, each with its own model: nothing moves, so neither model may show a shift.
+  const mixed = fresh();
+  const FAMS = { [CLASS]: FAM, native_crypto: "native-crypto-risk" };
+  const ids = {};
+  for (const [cls, family_id] of Object.entries(FAMS)) {
+    await registerFamily(mixed, { family_id, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+    const v = await registerVersion(mixed, { family_id, version: "1.0.0", class_label: cls, subject_types: ["asset"], params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+    ids[cls] = v.version_id;
+    for (const a of ARTIFACTS) await recordArtifact(mixed, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+    for (const st of ["shadow", "canary", "active"]) await transition(mixed, v.version_id, st, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(mixed) });
+    await recordGateEvent(mixed, cls, "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+  }
+  const classOf = (id) => (Number(id.split("_").pop()) <= 5 ? CLASS : "native_crypto");
+  // Subjects 1 to 5 rate moderate, 6 to 20 rate elevated; on day 2 one of the 15 moves to high.
+  const members = Array.from({ length: 20 }, (_, k) => ({ subject_type: "asset", subject_id: `mixed_${k + 1}` }));
+  const out = [];
+  for (let d = 0; d <= 2; d++) {
+    for (const [k, S] of members.entries()) for (const [key, value_text, unit] of [["price_consensus", "1.0000", "USD"], ["top10_share", k < 5 ? "0.30" : d === 2 && k === 19 ? "0.70" : "0.50", "ratio"]]) {
+      const o = await recordObservation(mixed, { ...S, metric_key: key, unit, source_id: "feed", source_class: "indexer", evidence: syntheticEvidence("indexer"), value_text, status: "observed", observed_at: T(d, 11), ingested_at: T(d, 11) });
+      await recordFeature(mixed, { ...S, feature_key: key, definition_version: "1", value_text, unit, status: "observed", window_start: T(d, 11), window_end: T(d, 11), sampling: {}, computed_at: T(d, 11), age_seconds: 0, missingness: [], disagreement: null }, [o.observation_id]);
+    }
+    const { snapshot_id } = await runPublicationJob(mixed, { cohort_id: COHORT, familyFor: (c) => FAMS[c], subjects: members, as_of: T(d, 12), published_at: T(d, 12), evaluators: { [FAM]: EVAL[FAM], "native-crypto-risk": EVAL[FAM] },
+      contextFor: async (x) => ({ class: classOf(x.subject_id), coverage: 1, sources: 2, history_days: 60 }) });
+    const row = {};
+    for (const [cls, version_id] of Object.entries(ids)) row[cls] = Object.fromEntries((await M.computeIndicators(mixed, { snapshot_id, version_id })).map((i) => [i.indicator, [i.numerator, i.denominator]]));
+    out.push(row);
+  }
+  check("two classes in one cohort: with every band unchanged, neither model shows a band shift",
+    out[1][CLASS].band_distribution_shift.join("/") === "0/1" && out[1].native_crypto.band_distribution_shift.join("/") === "0/1" && out[1][CLASS].coverage.join("/") === "1/1", out[1]);
+  check("…and a move of 1 in 15 shows as 1/15 for its own model only",
+    out[2][CLASS].band_distribution_shift.join("/") === "0/1" && out[2].native_crypto.band_distribution_shift.join("/") === "1/15" && out[2].native_crypto.band_change_share.join("/") === "1/15", out[2]);
+}
 
 // ── review queue (S14) ──────────────────────────────────────────────────────
 {
