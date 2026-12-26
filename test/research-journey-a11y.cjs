@@ -102,13 +102,12 @@ async function journey(browser, base, vp) {
   ok(`${vp.name} index: the score column names its subject and direction`, /severity/i.test(sev), sev);
   ok(`${vp.name} index: snapshot as-of shown`, /2026-12-01/.test(await page.$eval("#rs-table caption", (c) => c.innerText)));
 
-  // Filter by keyboard: severity band → Apply; the count changes and is announced.
+  // Filter by keyboard: a severity band applies when it is chosen; the count changes and is announced.
   const before = await page.$eval("#rs-count", (c) => c.textContent);
   await page.focus("#rs-band");
   await page.selectOption("#rs-band", "low");
-  ok(`${vp.name} index filter: Apply reachable by Tab`, await tabTo(page, focusedIs("#rs-filters button[type=submit]"), 20));
-  await page.keyboard.press("Enter");
   await page.waitForFunction((b) => document.getElementById("rs-count").textContent !== b, before, { timeout: 5000 });
+  ok(`${vp.name} index filter: the band is in the address without another press, focus stays on it`, new URL(page.url()).searchParams.get("band") === "low" && await page.evaluate(() => document.activeElement.id) === "rs-band", page.url());
   const after = await page.$eval("#rs-count", (c) => c.textContent);
   ok(`${vp.name} index filter: visible count changes and is announced`, after !== before && await H.heard(page, "research-index", new RegExp(after.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\.$/, ""))), { before, after });
 

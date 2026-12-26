@@ -209,6 +209,21 @@ async function cases(browser, base, vp) {
   ok(`${vp.name} not found: labelled, link back to the index, no rating`, /Asset not found/.test(await o.page.title()) && !!(await o.page.$('#ra-body a[href="/research/"]')) && !(await o.page.$(".ra-rating")));
   await o.ctx.close();
 
+  // What was typed can be searched for, unless the index search would not cover it.
+  const ways = async (id) => {
+    o = await open(browser, base, vp, `/research/asset/?id=${encodeURIComponent(id)}`);
+    await settled(o.page);
+    const links = await o.page.$$eval("#ra-body a", (as) => as.map((a) => [a.textContent, a.getAttribute("href")]));
+    const rated = !!(await o.page.$(".ra-rating"));
+    await o.ctx.close();
+    return JSON.stringify(rated ? "a rating" : links);
+  };
+  const back = ["Back to the index", "/research/"];
+  ok(`${vp.name} not found, a name typed: a search for it on the index, and the way back`, await ways("bitcoin") === JSON.stringify([['Search the index for "bitcoin"', "/research/?q=bitcoin"], back]), await ways("bitcoin"));
+  ok(`${vp.name} not found, markup typed: shown as text and escaped in the link`, await ways('"><b>&x') === JSON.stringify([['Search the index for ""><b>&x"', `/research/?q=${encodeURIComponent('"><b>&x')}`], back]), await ways('"><b>&x'));
+  for (const [what, id] of [["a contract address", "0x1111111111111111111111111111111111111111"], ["a whole identifier", "ast_00000000000000000000000000"], ["no identifier", ""]])
+    ok(`${vp.name} not found, ${what}: no search that cannot find it, only the way back`, await ways(id) === JSON.stringify([back]), await ways(id));
+
   // #139: under the Pages SPA fallback a missing fixture answers HTTP 200
   // with the home page. That is not-found, not an outage.
   o = await open(browser, base, vp, "/research/asset/?id=ast_000000000000000000000000zz", (r) =>

@@ -105,17 +105,84 @@ async function chainFilter(browser, base, vp) {
   await settled(page);
   await page.focus("#rs-chain");
   await page.selectOption("#rs-chain", { label: "Demo chain 990002" });
-  await page.focus("#rs-q");
-  await page.keyboard.press("Enter");
   await settled(page);
   const ids = await rowIds(page), f = await fits(page, vp);
-  ok(`${vp.name}: the chain filter narrows the rows, is in the address and the page still fits`, ids.length === 3 && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await H.heard(page, "research-index", /3 of 30 assets match/) && f.ok, { ids, url: page.url(), f });
+  ok(`${vp.name}: choosing a chain narrows the rows at once, is in the address and the page still fits`, ids.length === 3 && await page.evaluate(() => document.activeElement.id) === "rs-chain" && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await H.heard(page, "research-index", /3 of 30 assets match/) && f.ok, { ids, url: page.url(), f });
   await page.reload();
   await settled(page);
   ok(`${vp.name}: reload keeps the chain filter`, (await rowIds(page)).join() === ids.join() && await page.inputValue("#rs-chain") === "eip155:990002", page.url());
   await page.goto(base + "/research/?chain=eip155:1");
   await settled(page);
   ok(`${vp.name}: a chain in the link that no asset here is on is shown by name, with a way to clear it`, (await rowIds(page)).length === 0 && await page.$eval("#rs-chain", (s) => s.selectedOptions[0].textContent) === "Ethereum" && /clear/i.test(await page.innerText("#rs-results")), await page.innerText("#rs-results"));
+  await ctx.close();
+}
+
+// Every select applies when it changes, and nothing chosen or typed is lost on
+// the way; the button is for the typed text. A class or chain that the next list
+// does not have is cleared, and the count line says so.
+async function filters(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/");
+  const params = () => Object.fromEntries(new URL(page.url()).searchParams);
+  const count = () => page.$eval("#rs-count", (e) => ({ text: e.innerText.trim(), shown: e.offsetParent !== null }));
+  const pick = async (sel, value) => { await page.focus(sel); await page.selectOption(sel, value); await settled(page); };
+  await settled(page);
+  await pick("#rs-band", "high");
+  const bands = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => /High risk/.test(tr.querySelector('[data-label="Risk severity"]').innerText)));
+  ok(`${vp.name} filters: a severity band applies as soon as it is chosen, focus stays on it`, params().band === "high" && bands.length > 0 && bands.every(Boolean) &&
+    await page.evaluate(() => document.activeElement.id) === "rs-band" && /^\d+ of 30 assets match\.$/.test((await count()).text), { params: params(), bands, count: await count() });
+  await page.focus("#rs-q");
+  await page.keyboard.type("a");
+  await pick("#rs-status", "rated");
+  ok(`${vp.name} filters: typed text not yet searched for is applied with the next choice, not dropped`, params().q === "a" && params().status === "rated" && params().band === "high" &&
+    await page.inputValue("#rs-q") === "a", params());
+  await pick("#rs-asof", "2026-11-24");
+  ok(`${vp.name} filters: another date keeps band, status and text`, JSON.stringify(params()) === JSON.stringify({ cohort: "fungible", as_of: "2026-11-24", band: "high", status: "rated", q: "a" }), params());
+
+  await page.goto(base + "/research/?class=bridged&chain=eip155:990002&band=low&status=rated");
+  await settled(page);
+  await pick("#rs-cohort", "rwa");
+  let c = await count();
+  ok(`${vp.name} filters: another cohort keeps band and status, clears a class and chain it does not have, and says so`,
+    JSON.stringify(params()) === JSON.stringify({ cohort: "rwa", band: "low", status: "rated" }) && c.shown && c.text.endsWith("Class and chain filters cleared: not available in this cohort.") &&
+    await H.heard(page, "research-index", /Class and chain filters cleared: not available in this cohort\./), [params(), c]);
+  await pick("#rs-band", "");
+  c = await count();
+  ok(`${vp.name} filters: the note goes with the next choice`, /assets?( match)?\.$/.test(c.text) && !/cleared/.test(c.text), c);
+  await page.goto(base + "/research/?class=defi-token");
+  await settled(page);
+  await pick("#rs-cohort", "rwa");
+  c = await count();
+  ok(`${vp.name} filters: a class the other cohort has is kept`, params().class === "defi-token" && (await rowIds(page)).length === 1 && await page.inputValue("#rs-class") === "defi-token" && !/cleared/.test(c.text), [params(), c]);
+
+  await page.goto(base + "/research/");
+  await settled(page);
+  await page.fill("#rs-q", "aur");
+  ok(`${vp.name} search: the button for the typed text says Search`, (await page.innerText('#rs-filters button[type="submit"]')).trim() === "Search");
+  await page.click('#rs-filters button[type="submit"]');
+  await settled(page);
+  await page.click('#rs-filters button[type="submit"]');
+  await settled(page);
+  const searched = params().q;
+  await page.goBack();
+  await settled(page);
+  ok(`${vp.name} search: pressing Search again does not add a step to go back over`, searched === "aur" && !new URL(page.url()).search && await page.inputValue("#rs-q") === "", page.url());
+
+  // A miss says what was looked for, where, and what the search covers.
+  const miss = async (url) => { await page.goto(base + url); await settled(page); return (await page.innerText("#rs-results")).replace(/\s+/g, " "); };
+  const address = "0x1111111111111111111111111111111111111111";
+  let m = await miss(`/research/?q=${address}`);
+  ok(`${vp.name} no match: names the search, the list and its date, and says addresses are not covered`,
+    m.includes(`No asset matches "${address}" in Fungible tokens, snapshot 2026-12-01. Search covers name, ticker and ast_ identifier, not contract addresses.`), m);
+  m = await miss("/research/?cohort=nft&q=zzzz&band=severe");
+  ok(`${vp.name} no match: names the other filters and the identifiers of that list`, /No asset matches "zzzz" and the other filters in NFT collections .*Search covers name, ticker and col_ identifier/.test(m), m);
+  m = await miss("/research/?band=severe&class=native");
+  ok(`${vp.name} no match: without a search it speaks of the filters only`, /No asset matches the filters in Fungible tokens, snapshot 2026-12-01\./.test(m) && !/Search covers/.test(m), m);
+  m = await miss(`/research/?q=${encodeURIComponent("<img src=x>")}`);
+  ok(`${vp.name} no match: a search is shown as text`, m.includes('No asset matches "<img src=x>"') && !(await page.$("#rs-results img")), m);
+  await miss("/research/?q=zzzz&chain=eip155:1");
+  await page.click('#rs-results a:has-text("Clear filters")');
+  await settled(page);
+  ok(`${vp.name} no match: Clear filters clears the chain too`, !new URL(page.url()).search && (await rowIds(page)).length === 25, page.url());
   await ctx.close();
 }
 
@@ -452,16 +519,32 @@ async function cohortExport(browser, base, vp) {
   await page.click("#rs-export [data-cohort-export='csv']");
   await page.waitForFunction(() => /export code did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
   ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: the export code did not load/.test(await liveText(page)) && !early, await liveText(page));
+  const shownFailure = () => page.$$eval('#rs-export [data-state="error"]', (es) => es.map((e) => (e.offsetParent !== null ? "" : "hidden: ") + e.innerText.replace(/\s+/g, " ")));
+  let fail = await shownFailure();
+  ok(`${vp.name} cohort export: the failure is shown beside the buttons, with what to do`, fail.length === 1 && /^\S+ Something went wrong · Export The export code did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(fail[0]), fail);
   page.off("download", onEarly);
   await ctx.unroute("**/research-export.js");
+  // A file that takes a while: the button says so, and a second press starts nothing more.
+  await ctx.route("**/research-export.js", async (r) => { await new Promise((done) => setTimeout(done, 900)); return r.continue(); });
   await page.focus("#rs-export [data-cohort-export='csv']");
-  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
+  const label = () => page.$eval("#rs-export [data-cohort-export='csv']", (b) => b.textContent);
+  let files = 0;
+  page.on("download", () => { files++; });
+  const coming = page.waitForEvent("download", { timeout: 5000 });
+  await page.keyboard.press("Enter");
+  const preparing = await page.waitForFunction(() => /^Preparing…/.test(document.querySelector("#rs-export [data-cohort-export='csv']").textContent), null, { timeout: 3000 }).then(() => true, () => false);
+  await page.keyboard.press("Enter");
+  const dl = await coming;
+  await page.waitForFunction(() => /^Download CSV/.test(document.querySelector("#rs-export [data-cohort-export='csv']").textContent), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: a slow file shows Preparing… on its button, then the name again, and is saved once`, preparing && await label() === "Download CSV of this ranking snapshot" && files === 1, [preparing, await label(), files]);
+  await ctx.unroute("**/research-export.js");
   const text = fs.readFileSync(await dl.path(), "utf8");
   const lines = text.trim().split("\r\n");
   ok(`${vp.name} cohort export CSV: named by cohort and snapshot, every row of the snapshot (both pages), each with the snapshot id`,
     dl.suggestedFilename() === "ranking_fungible_ds-demo-2026-12-01.csv" && lines.length === FIX.rows.length + 1 &&
     lines.slice(1).every((l) => l.startsWith('"ds-demo-2026-12-01","fungible","2026-12-01T00:00:00Z"')), [dl.suggestedFilename(), lines.length]);
   await page.waitForFunction(() => /Exported 30 rows of snapshot 2026-12-01 as CSV/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: the shown failure is gone after a download that worked`, (await shownFailure()).length === 0, await shownFailure());
   ok(`${vp.name} cohort export: completion announced`, await H.heard(page, "research-index", /Exported 30 rows of snapshot 2026-12-01 as CSV\./), await liveText(page));
   const [dj] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.click("#rs-export [data-cohort-export='json']")]);
   const j = JSON.parse(fs.readFileSync(await dj.path(), "utf8"));
@@ -476,6 +559,12 @@ async function cohortExport(browser, base, vp) {
   await page.click("#rs-export [data-cohort-export='csv']");
   await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
   ok(`${vp.name} cohort export: failure announced, nothing downloaded`, await H.heard(page, "research-index", /Export failed/) && !downloaded, await liveText(page));
+  fail = await shownFailure();
+  ok(`${vp.name} cohort export: a list that cannot be read is said beside the buttons, without the browser's own error text`, fail.length === 1 && /The snapshot could not be loaded\. Nothing was downloaded\./.test(fail[0]) && !/fetch|HTTP/i.test(fail[0] + await liveText(page)), fail);
+  await ctx.unroute("**/assets/fixtures/research/rankings-*");
+  await page.selectOption("#rs-band", "low");
+  await settled(page);
+  ok(`${vp.name} cohort export: a failure is not carried over to another list`, (await shownFailure()).length === 0, await shownFailure());
   ok(`${vp.name} cohort export: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }
@@ -491,6 +580,7 @@ async function cohortExport(browser, base, vp) {
       await loaded(browser, base, vp);
       await subjectSearch(browser, base, vp);
       await chainFilter(browser, base, vp);
+      await filters(browser, base, vp);
     await keyboardAndDeepLink(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);

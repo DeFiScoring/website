@@ -153,6 +153,31 @@
     return (root.DefiResearchExport ? Promise.resolve() : script("/assets/js/research-export.js"))
       .then(function () { return root.DefiResearchExport || null; }, function () { return null; });
   }
+  // A press on a download button of the index or the asset page. job(X) saves the
+  // file and answers { done: what to announce } or { failed: the reason }. The
+  // reason is also shown beside the buttons: the live region cannot be seen, and
+  // a button that does nothing looks broken.
+  async function saveFile(view, button, job) {
+    var S = root.DefiStatus, box = button.parentNode, label = button.firstChild, name = label.data, old = box.querySelector(".defi-state"), r;
+    if (button.hasAttribute("aria-busy")) return;
+    if (old) old.remove();
+    button.setAttribute("aria-busy", "true");
+    var slow = setTimeout(function () { label.data = "Preparing…"; }, 400); // a quick file needs no sign of work
+    try {
+      var X = await exporter();
+      r = X ? await job(X) : { failed: "the export code did not load" };
+    } catch (e) { r = { failed: "the file could not be built (" + e.message + ")" }; }
+    clearTimeout(slow);
+    label.data = name;
+    button.removeAttribute("aria-busy");
+    if (r.failed) {
+      console.warn("[export] " + r.failed);
+      // Codes and browser messages in brackets stay in the console.
+      var why = r.failed.replace(/ \(.*\)/, "").replace(/\.$/, "") + ". Nothing was downloaded. Press the button to try again.";
+      box.insertAdjacentHTML("beforeend", S.block("error", { title: "Export", detail: why.charAt(0).toUpperCase() + why.slice(1) }));
+      S.announce(view, "Export failed: " + why);
+    } else S.announce(view, r.done);
+  }
   function liveSource() {
     if (!liveP) liveP = (async function () {
       if (!root.DefiApi) await script("/assets/js/api-client.js");
@@ -449,5 +474,5 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, exporter: exporter, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, saveFile: saveFile, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

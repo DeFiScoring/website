@@ -24,6 +24,8 @@ const settled = (page) => page.waitForFunction(() => {
   return b && !b.hasAttribute("aria-busy") && !b.querySelector('[data-state="loading"]');
 }, null, { timeout: 10000 });
 const live = (page) => page.evaluate(() => (document.querySelector("#research-asset [data-defi-live]") || {}).textContent || "");
+// The failure a reader sees in the export section; "" when there is none.
+const shown = (page) => page.$$eval('[data-section="export"] [data-state="error"]', (es) => es.filter((e) => e.offsetParent !== null).map((e) => e.innerText.replace(/\s+/g, " ").trim()).join(" | "));
 const fits = (page, vp) => page.evaluate((w) => document.documentElement.scrollWidth <= w, vp.width);
 
 async function open(browser, base, vp, url, route) {
@@ -55,10 +57,14 @@ async function rated(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
   ok(`${vp.name} AUR: export code that does not load is announced, nothing downloaded`, /Export failed: the export code did not load/.test(await live(page)) && !early, await live(page));
+  ok(`${vp.name} AUR: that failure is shown beside the buttons, focus stays on the button`,
+    /^\S+ Something went wrong · Export The export code did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(await shown(page)) &&
+    await page.evaluate(() => document.activeElement.matches('[data-export="json"]')), await shown(page));
   page.off("download", onEarly);
   await ctx.unroute("**/research-export.js");
   const j = await grab(page, `${sec} [data-export="json"]`);
   const x = JSON.parse(j.text);
+  ok(`${vp.name} AUR JSON: the shown failure is gone once the file is there`, (await shown(page)) === "", await shown(page));
   ok(`${vp.name} AUR JSON: file named by symbol, identifier and snapshot`, j.name === `AUR_${id("AUR")}_ds-demo-2026-12-01.json`, j.name);
   await page.waitForFunction(() => /Exported AUR snapshot 2026-12-01 as JSON/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
   ok(`${vp.name} AUR JSON: completion announced with the value count`, /Exported AUR snapshot 2026-12-01 as JSON, \d+ values\./.test(await live(page)), await live(page));
@@ -114,6 +120,8 @@ async function cases(browser, base, vp) {
   await o.page.keyboard.press("Enter");
   await o.page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-asset [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});
   ok(`${vp.name} register unavailable: failure announced, nothing downloaded`, /Export failed: The licence register could not be loaded/.test(await live(o.page)) && !got, await live(o.page));
+  ok(`${vp.name} register unavailable: shown beside the buttons with the reason, and no error code`,
+    /The licence register could not be loaded\. Without it, restricted values cannot be left out\. Nothing was downloaded\. Press the button to try again\.$/.test(await shown(o.page)) && !/HTTP|503/.test(await shown(o.page) + await live(o.page)), await shown(o.page));
   await o.ctx.close();
 }
 

@@ -47,12 +47,12 @@ sitemap: false
         <option value="pending_review">Pending review</option><option value="not_published">Not scored</option>
       </select></div>
     <div class="rs-field rs-field--grow"><label for="rs-q">Search name, ticker or identifier</label><input id="rs-q" name="q" type="search" autocomplete="off"></div>
-    <div class="rs-field rs-field--actions"><button type="submit" class="rs-btn">Apply</button> <button type="button" class="rs-btn rs-btn--ghost" id="rs-clear">Clear filters</button></div>
+    <div class="rs-field rs-field--actions"><button type="submit" class="rs-btn">Search</button> <button type="button" class="rs-btn rs-btn--ghost" id="rs-clear">Clear filters</button></div>
   </form>
 
   <p class="rs-count" id="rs-count" hidden></p>
-  <p class="rc-picker rs-export" id="rs-export" hidden><button type="button" class="rs-btn rs-btn--ghost" data-cohort-export="csv">Download CSV<span class="defi-sr-only"> of this ranking snapshot</span></button>
-    <button type="button" class="rs-btn rs-btn--ghost" data-cohort-export="json">Download JSON<span class="defi-sr-only"> of this ranking snapshot</span></button></p>
+  <div class="rc-picker rs-export" id="rs-export" hidden><button type="button" class="rs-btn rs-btn--ghost" data-cohort-export="csv">Download CSV<span class="defi-sr-only"> of this ranking snapshot</span></button>
+    <button type="button" class="rs-btn rs-btn--ghost" data-cohort-export="json">Download JSON<span class="defi-sr-only"> of this ranking snapshot</span></button></div>
   <div id="rs-results"></div>
   <nav class="rs-pager" id="rs-pager" aria-label="Pages" hidden></nav>
   <section class="rs-tray" id="rs-tray" aria-label="Assets selected for comparison" hidden><p id="rs-tray-note" hidden></p></section>

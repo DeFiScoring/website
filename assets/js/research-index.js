@@ -73,7 +73,8 @@
       if (q[k]) p.set(k, q[k]);
     });
     var url = location.pathname + (p.toString() ? "?" + p.toString() : "");
-    history[push ? "pushState" : "replaceState"](null, "", url);
+    // The same view again is not a step to go back over.
+    history[push && url !== location.pathname + location.search ? "pushState" : "replaceState"](null, "", url);
     remember();
     view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
   }
@@ -197,6 +198,10 @@
       "</dd><dt>Status</dt><dd>" + esc(x.status) + "</dd><dt>Identifier</dt><dd class=\"rs-id\">" + esc(r.asset_id) + "</dd></dl></details>";
   }
 
+  function cohortLabel(ans) {
+    var id = ans.snapshot.cohort;
+    return (ans.cohorts.filter(function (c) { return c.id === id; })[0] || {}).label || id;
+  }
   // Through the shared table (#535). This is one page of a larger answer, so
   // nothing is ordered here: rank, name and severity ask the source to sort.
   function sortBy(key, dir) {
@@ -207,12 +212,11 @@
     measure = ans.measure || null;
     ans.rows.forEach(function (r) { dupes[r.symbol] = (dupes[r.symbol] || 0) + 1; });
     dupes[""] = 0; // no recorded ticker is not a shared ticker
-    var cohortLabel = (ans.cohorts.filter(function (c) { return c.id === s.cohort; })[0] || {}).label || s.cohort;
     var ordered = function (key, type) { return { sort: type, serverSort: key, headAttrs: { "data-key": key } }; };
     var extra = function (key, label, more) { return Object.assign({ key: key, label: label, className: "rs-secondary", cell: function (r) { return esc(secondary(r)[key]); } }, more); };
     return window.DefiTable.html({
       id: "rs-table", className: "rs-table", plain: true, region: false, complete: false, sortClass: "rs-sort",
-      caption: { text: cohortLabel + " ranked by " + (measure ? measure.noun : "circulating capitalization") + " · snapshot " + day(s.as_of) + " · universe of " + s.universe_count + " assets · showing " +
+      caption: { text: cohortLabel(ans) + " ranked by " + (measure ? measure.noun : "circulating capitalization") + " · snapshot " + day(s.as_of) + " · universe of " + s.universe_count + " assets · showing " +
         ans.rows.length + " of " + ans.total + (ans.total < ans.unfiltered ? " matching" : "") },
       sort: { key: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? "descending" : "ascending", onSort: sortBy },
       rows: ans.rows, rowAttrs: function (r) { return { "data-asset": r.asset_id }; },
@@ -278,28 +282,48 @@
       (ans.page < ans.pages ? '<a href="' + esc(hrefWith({ page: ans.page + 1 })) + '" data-page="' + (ans.page + 1) + '">Next page</a>' : "");
   }
 
+  // Also after an answer with no list: the cohorts it names can be picked, and the
+  // filters in the link stay set for the next one.
   function fillControls(ans, q) {
     var opt = function (v, label, sel) { return '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(label) + "</option>"; };
-    $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return opt(c.id, c.label, c.id === ans.snapshot.cohort); }).join("");
+    var s = ans.snapshot, cohort = s ? s.cohort : q.cohort || "fungible";
+    if (ans.cohorts) $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return opt(c.id, c.label, c.id === cohort); }).join("");
     // Select the snapshot on screen: an as_of between snapshots resolves to the one in force.
-    var shown = day(ans.snapshot.as_of);
-    $("rs-asof").innerHTML = (ans.snapshots || []).map(function (d, i) {
+    if (s) $("rs-asof").innerHTML = (ans.snapshots || []).map(function (d, i) {
       var now = d === (ans.current || ans.snapshots[0]); // the API's current snapshot is not always the newest
-      return opt(now ? "" : d, d + (!now ? "" : ans.newer_than_current || (ans.current && i > 0) ? " (current)" : " (most recent)"), shown === d);
+      return opt(now ? "" : d, d + (!now ? "" : ans.newer_than_current || (ans.current && i > 0) ? " (current)" : " (most recent)"), day(s.as_of) === d);
     }).join("");
-    var cls = $("rs-class");
-    cls.innerHTML = opt("", "All classes", !q.class) + (ans.classes || []).map(function (c) { return opt(c, c, q.class === c); }).join("");
-    // A chain in the link that no asset here is on stays selected, so the empty
-    // list is explained by a filter the reader can see and clear.
-    var chains = (ans.chains || []).slice();
-    if (q.chain && chains.indexOf(q.chain) < 0) chains.push(q.chain);
-    $("rs-chain").innerHTML = opt("", "All chains", !q.chain) + chains.map(function (c) { return opt(c, CHAIN[c] || c, q.chain === c); }).join("");
+    // A class or chain in the link that no asset here has stays selected, so the
+    // empty list is explained by a filter the reader can see and clear.
+    var fill = function (k, all, values, words) {
+      values = (values || []).slice();
+      if (q[k] && values.indexOf(q[k]) < 0) values.push(q[k]);
+      $("rs-" + k).innerHTML = opt("", all, !q[k]) + values.map(function (v) { return opt(v, words && words[v] || v, q[k] === v); }).join("");
+    };
+    fill("class", "All classes", ans.classes);
+    fill("chain", "All chains", ans.chains, CHAIN);
     ["chain", "band", "status"].forEach(function (k) {
       var off = (ans.unsupported || []).indexOf(k) >= 0;
       $("rs-" + k).disabled = off;
       $("rs-" + k).value = off ? "" : q[k] || ""; // a filter that was not applied is not shown as set
     });
-    $("rs-q").value = q.q || "";
+  }
+  // What the reader has chosen and typed, whether or not it has been applied. A
+  // control that is off or still empty says nothing: the link keeps its value.
+  function controls() {
+    var q = { q: $("rs-q").value.trim(), page: 1 };
+    ["cohort", "as_of", "class", "chain", "band", "status"].forEach(function (k) {
+      var el = $("rs-" + k.replace("_", ""));
+      if (el.options.length && !el.disabled) q[k] = el.value;
+    });
+    return q;
+  }
+  // A miss says what was looked for and where, so it does not read as "there is no such asset".
+  function missText(ans, q) {
+    var s = ans.snapshot, where = " in " + cohortLabel(ans) + ", snapshot " + day(s.as_of) + ".";
+    var filtered = ["class", "chain", "band", "status"].some(function (k) { return q[k] && (ans.unsupported || []).indexOf(k) < 0; });
+    return (!q.q ? "No asset matches the filters" : 'No asset matches "' + q.q + '"' + (filtered ? " and the other filters" : "")) + where +
+      (q.q ? " Search covers name, ticker and " + (s.cohort === "nft" ? "col_" : "ast_") + " identifier, not contract addresses." : "");
   }
 
   var seq = 0;
@@ -309,17 +333,36 @@
     try { sessionStorage.setItem("defi.research.index", location.search.slice(1)); } catch (e) { /* storage blocked: the link opens the default view */ }
   }
 
-  async function load(push) {
+  // "cohort" or "snapshot" from the change of either until its list is here.
+  var moved = null;
+  async function load(how, note) {
     var q = readQuery();
     remember();
+    $("rs-q").value = q.q || ""; // known now: text typed while the list loads is kept
     var my = ++seq;
     var results = $("rs-results");
     results.setAttribute("aria-busy", "true");
     results.innerHTML = S.block("loading", { title: "Asset index" });
     $("rs-count").hidden = true;
-    if ($("rs-export")) $("rs-export").hidden = true;
+    if ($("rs-export")) {
+      $("rs-export").hidden = true;
+      var failure = $("rs-export").querySelector(".defi-state");
+      if (failure) failure.remove(); // about the list that was here before
+    }
     var ans = await SRC.rankings({ cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, chain: q.chain, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: q.page });
     if (my !== seq) return; // a newer request owns the page
+    // Another cohort or date: a class or chain that no asset there has would only
+    // empty the list, so it is dropped, and the count line says so.
+    if (ans.ok && moved) {
+      var gone = [["class", ans.classes], ["chain", ans.chains]].filter(function (f) { return q[f[0]] && (f[1] || []).indexOf(q[f[0]]) < 0; }).map(function (f) { return f[0]; });
+      var here = moved;
+      moved = null;
+      if (gone.length) {
+        gone.forEach(function (k) { q[k] = null; });
+        writeQuery(q, false);
+        return load(how, (gone.length > 1 ? "Class and chain filters" : gone[0] === "class" ? "Class filter" : "Chain filter") + " cleared: not available in this " + here + ".");
+      }
+    }
     results.removeAttribute("aria-busy");
     // The filters arrive with the first answer (#537): their cohort and snapshot
     // options come from it, and showing them earlier meant the banners and strip
@@ -330,8 +373,7 @@
     if (!ans.ok) {
       $("rs-strip").hidden = true;
       $("rs-banners").innerHTML = "";
-      // Nothing published for this cohort: the reader can still pick another.
-      if (ans.cohorts) $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === (q.cohort || "fungible") ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("");
+      fillControls(ans, q);
       var action = ans.lastGood ? { label: "Open the last complete snapshot (" + ans.lastGood + ")", href: hrefWith({ as_of: ans.lastGood, page: null }) }
         : ans.reason === "not-found" && ans.cohorts && !(ans.snapshots || []).length ? (q.cohort && q.cohort !== "fungible" ? { label: "Open the fungible tokens list", href: location.pathname } : { label: "Try again", href: location.href })
         : ans.reason === "not-found" ? { label: "Go to the most recent snapshot", href: hrefWith({ as_of: null, page: null }) } : { label: "Try again", href: location.href };
@@ -356,28 +398,30 @@
     view.dataset.asOf = day(ans.snapshot.as_of); // snapshot on screen, for pinned views (#233)
     strip(ans);
     banners(ans);
+    var count = $("rs-count"), tail = note ? " " + note : "";
+    count.textContent = note || "";
+    count.hidden = !note;
     if (!ans.unfiltered) {
       S.render(results, "empty", { title: "Asset index", detail: "This snapshot has no assets in the cohort.", view: view });
-      S.announce(view, "No assets in this snapshot.");
+      S.announce(view, "No assets in this snapshot." + tail);
       return;
     }
     if (!ans.total) {
-      S.render(results, "empty", { title: "No matches", detail: "No asset in this snapshot matches the filters.", view: view,
-        action: { label: "Clear filters", href: hrefWith({ class: null, band: null, status: null, q: null, page: null }) } });
-      S.announce(view, "0 assets match.");
+      S.render(results, "empty", { title: "No matches", detail: missText(ans, q), view: view,
+        action: { label: "Clear filters", href: hrefWith({ class: null, chain: null, band: null, status: null, q: null, page: null }) } });
+      S.announce(view, "0 assets match." + tail);
       return;
     }
     results.innerHTML = table(ans, q);
     tray();
     pager(ans);
-    var count = $("rs-count");
     var from = (ans.page - 1) * SRC.PAGE_SIZE + 1, to = from + ans.rows.length - 1;
     count.textContent = (ans.total === ans.unfiltered ? ans.total + " assets" : ans.total + " of " + ans.unfiltered + " assets match") +
-      (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + ".";
+      (ans.pages > 1 ? ", showing " + from + "–" + to + " (page " + ans.page + " of " + ans.pages + ")" : "") + "." + tail;
     count.hidden = false;
     if ($("rs-export")) $("rs-export").hidden = false;
     S.announce(view, count.textContent);
-    if (push === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }
+    if (how === "focus") { var t = $("rs-table"); if (t) { t.setAttribute("tabindex", "-1"); t.focus(); } }
   }
 
   // ---- Events -----------------------------------------------------------------
@@ -386,16 +430,14 @@
     writeQuery(q, true);
     return load(how);
   }
-  $("rs-filters").addEventListener("submit", function (e) {
-    e.preventDefault();
-    go({ cohort: $("rs-cohort").value, as_of: $("rs-asof").value, class: $("rs-class").value, chain: $("rs-chain").value, band: $("rs-band").value,
-      status: $("rs-status").value, q: $("rs-q").value.trim(), page: 1 });
-  });
-  ["rs-cohort", "rs-asof"].forEach(function (id) {
-    $(id).addEventListener("change", function () {
-      // A different cohort or date has different classes and chains: drop the class and chain filters.
-      go({ cohort: $("rs-cohort").value, as_of: id === "rs-cohort" ? null : $("rs-asof").value, class: null, chain: null, page: 1 });
-    });
+  // Every select applies as soon as it changes; the button is for the typed text.
+  $("rs-filters").addEventListener("submit", function (e) { e.preventDefault(); go(controls()); });
+  $("rs-filters").addEventListener("change", function (e) {
+    var id = e.target.id, q = controls();
+    if (id === "rs-q") return; // Enter or Search
+    if (id === "rs-cohort") q.as_of = null; // another cohort has its own dates
+    moved = id === "rs-cohort" ? "cohort" : id === "rs-asof" ? "snapshot" : moved;
+    go(q);
   });
   $("rs-clear").addEventListener("click", function () { go({ class: null, chain: null, band: null, status: null, q: null, page: 1 }); });
   $("rs-results").addEventListener("click", function (e) {
@@ -437,28 +479,30 @@
   // in the source's order), with the snapshot id and as-of on each row. Built
   // by research-export.js, so CSV cells are formula-safe there as on the asset page.
   var exportBox = $("rs-export");
-  if (exportBox) exportBox.addEventListener("click", async function (e) {
-    var b = e.target.closest && e.target.closest("[data-cohort-export]");
-    if (!b) return;
-    var fmt = b.getAttribute("data-cohort-export"), q = readQuery();
-    var X = await SRC.exporter();
+  async function exportList(X, fmt) {
+    var q = readQuery();
     var base = { cohort: q.cohort || "fungible", as_of: q.as_of, cls: q.class, chain: q.chain, band: q.band, status: q.status, q: q.q, sort: q.sort || "rank", page: 1 };
     var first = await SRC.rankings(base);
-    if (!X || !first.ok) { S.announce(view, "Export failed: " + (!X ? "the export code did not load. Check your connection and try again" : first.message) + "."); return; }
+    if (!first.ok) return { failed: first.message };
     var sid = function (a) { return a.snapshot.id || a.snapshot.snapshot_id; };
     var rows = first.rows.slice();
     for (var pg = 2; pg <= first.pages; pg++) {
       var a = await SRC.rankings(Object.assign({}, base, { page: pg }));
       // Every page must come from the same snapshot, or nothing is exported.
-      if (!a.ok || sid(a) !== sid(first)) { S.announce(view, "Export failed: page " + pg + " " + (a.ok ? "came from another snapshot" : "could not be loaded") + "; nothing was exported."); return; }
+      if (!a.ok) return { failed: "page " + pg + " of the list could not be loaded" };
+      if (sid(a) !== sid(first)) return { failed: "the snapshot changed while the file was being prepared" };
       rows = rows.concat(a.rows);
     }
     var filters = { class: q.class || null, chain: q.chain || null, band: q.band || null, status: q.status || null, q: q.q || null, sort: base.sort };
     if (fmt === "csv") X.download(X.cohortFileName(first, "csv"), "text/csv;charset=utf-8", X.cohortCSV(first, rows));
     else X.download(X.cohortFileName(first, "json"), "application/json", X.cohortJSON(first, rows, filters));
-    S.announce(view, "Exported " + rows.length + " rows of snapshot " + day(first.snapshot.as_of) + " as " + fmt.toUpperCase() + ".");
+    return { done: "Exported " + rows.length + " rows of snapshot " + day(first.snapshot.as_of) + " as " + fmt.toUpperCase() + "." };
+  }
+  if (exportBox) exportBox.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-cohort-export]");
+    if (b) SRC.saveFile(view, b, function (X) { return exportList(X, b.getAttribute("data-cohort-export")); });
   });
-  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  window.addEventListener("popstate", function () { moved = null; load().then(function () { SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "index", slot: document.getElementById("vw-slot") });
   load().then(function () { SRC.focusHeading(); });

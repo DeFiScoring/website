@@ -63,7 +63,7 @@ Home        [Logo] Features Methodology Pricing Research | Open App
 Index       Research › Asset index
             [Demo data · as of 2026-12-01]  [banners: historical / stale / partial / corrections]
             Snapshot strip: cohort · as-of · universe · rated share · ties · model
-            Filters: cohort, snapshot, class, band, status, search  [Apply] [Clear]
+            Filters: cohort, snapshot, class, chain, band, status (each applies when it is changed), search  [Search] [Clear filters]
             "30 of 30 assets, page 1 of 2."
             Table: Rank | Asset (links to the detail page) [Compare ☐] | Classes | Cap (USD, as-of) | Risk severity (0–100, higher = more risk) | Confidence | Coverage | Status
                    The header says what the severity number means; a row shows the number, its band and the dated citation
@@ -237,7 +237,7 @@ at 1280px and 390px, except that each index row has one more control at 390px ("
 
 | Screen | Order |
 |---|---|
-| Index | breadcrumb → heading → saved views → cohort, snapshot, class, band, status, search → Apply, Clear → downloads → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → compare tray |
+| Index | breadcrumb → heading → saved views → cohort, snapshot, class, chain, band, status, search → Search, Clear filters → downloads → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → compare tray |
 | Asset | breadcrumb → heading → snapshot → watch → **Rating** → **What drives this rating** (table, each driver links to its evidence) → **Evidence** (table) → **Peers** (each with its rating and a compare link) → **Export this snapshot** → **Timeline** → **Registry record** |
 | Comparison | breadcrumb → heading → saved views → comparability checks and warnings → asset picker → table (each asset: link, watch, remove; then its rating) → link to this view |
 
@@ -256,11 +256,13 @@ Labels never depend on colour, and an outage never reads as a zero.
 |---|---|---|
 | Loading | all | "Loading · Asset index" (region `aria-busy`) |
 | Empty | index (cohort has no assets) | "This snapshot has no assets in the cohort." |
-| Zero matches | index | "No asset in this snapshot matches the filters." + Clear filters |
+| Zero matches | index | "No asset matches "{search}" in {cohort}, snapshot {date}. Search covers name, ticker and ast_ identifier, not contract addresses." Without a search: "No asset matches the filters in …" + Clear filters |
+| Filter cleared | index (another cohort or snapshot) | after the count: "Class filter cleared: not available in this cohort." Band, status and search are kept |
+| Download failed | index, detail | beside the buttons and announced: the reason, "Nothing was downloaded. Press the button to try again." |
 | Partial | index or detail | "Partial … Figures cover only the sources that did" + what is missing |
 | Stale | index, detail or cap | "Stale" badge + "as of" date; banner names the budget |
 | Unavailable | all | "The rankings service did not answer … No ranks or ratings are shown rather than guessed." + last complete snapshot |
-| Not found | detail | "Asset not found" + back to the index; a ticker is not an identifier |
+| Not found | detail | "Asset not found" + back to the index; a ticker is not an identifier. A name or ticker in the link adds "Search the index for "{text}"" |
 | Withheld | detail or compare | "Not scored" + "Withheld by a reviewer while evidence is checked"; no number anywhere |
 | Demo | all | "Demo data · Invented assets and figures from the research demo fixture, not market data." |
 | Historical | all | "Historical view … as published on or before {date}" + link to the latest |

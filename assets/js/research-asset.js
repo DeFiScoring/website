@@ -400,11 +400,17 @@
     if (!ans.ok) {
       body.removeAttribute("aria-busy");
       setTitle(ans.reason === "not-found" ? "Asset not found" : "Asset unavailable");
+      // A name or ticker typed where an identifier belongs can be searched for. The
+      // index does not search a whole identifier it lacks, nor a contract address.
+      var typed = ans.reason === "not-found" && ans.resolver && id && !/^((ast|col)_[0-9a-z]{26}|0x[0-9a-f]+)$/i.test(id);
       S.render(body, ans.reason === "not-found" ? "empty" : "unavailable", { title: "Asset", view: view,
         detail: ans.reason === "not-found" ? ans.message : undefined, missing: ans.reason === "not-found" ? null : ans.message,
         rely: ans.reason === "not-found" ? null : "No rating is shown rather than guessed.",
         action: ans.reason !== "not-found" ? { label: "Try again", href: location.href }
-          : ans.snapshots ? { label: "Open the most recent snapshot", href: selfHref({ as_of: null }) } : { label: "Back to the index", href: "/research/" } });
+          : ans.snapshots ? { label: "Open the most recent snapshot", href: selfHref({ as_of: null }) }
+          : typed ? { label: 'Search the index for "' + id + '"', href: ans.resolver } : { label: "Back to the index", href: "/research/" } });
+      // The block takes one action.
+      if (typed) body.querySelector(".defi-state__action").insertAdjacentHTML("afterend", '<p class="defi-state__action"><a href="/research/">Back to the index</a></p>');
       return;
     }
     last = ans;
@@ -470,8 +476,8 @@
       (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
         return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
       }).join(" ") + "</p></section>" :
-      '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
-      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
+      '<div class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></div></section>");
   }
 
   view.addEventListener("change", function (e) {
@@ -488,12 +494,9 @@
     }
   });
   // The export code loads on the first press (as on the index), so a page view does not carry it.
-  view.addEventListener("click", async function (e) {
+  view.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-export]");
-    if (!b) return;
-    var X = await SRC.exporter();
-    if (X) X.run(view, b.getAttribute("data-export"));
-    else S.announce(view, "Export failed: the export code did not load. Nothing was exported; press the button to try again.");
+    if (b) SRC.saveFile(view, b, function (X) { return X.run(b.getAttribute("data-export")); });
   });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });

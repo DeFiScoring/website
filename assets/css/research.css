@@ -167,6 +167,7 @@ html { scroll-padding-top: 88px; }
 .rc-checks .rc-mark { font-weight: 700; margin-right: 6px; }
 .rc-picker { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 0 0 14px; }
 .rc-picker .rs-field { flex: 1 1 260px; }
+.rc-picker > .defi-state { flex: 1 1 100%; }
 .rc-wrap { position: relative; overflow-x: auto; max-width: 100%; border: 1px solid var(--ds-border); border-radius: 10px; }
 .rc-table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 13px; }
 .rc-table caption { caption-side: top; text-align: left; padding: 8px 10px; color: var(--ds-text-dim); font-size: 12px; }
