@@ -38,11 +38,11 @@ sitemap: false
       <span tabindex="-1">Delivery channels</span>
       <button type="button" id="channel-new-btn" class="defi-btn defi-btn--ghost">+ Add channel</button>
     </div>
-    <!-- Populated once, by assets/js/dashboard-alerts.js, when a webhook
-         channel is created. The signing secret is returned by that one
-         response and by nothing else, so it needs a surface the user
-         dismisses rather than one that times out. -->
-    <div id="webhook-secret" class="defi-card" role="group" aria-label="Webhook signing secret" tabindex="-1" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
+    <!-- assets/js/dashboard-alerts.js puts a box here when a webhook channel is
+         created. The signing secret is returned by that one response and by
+         nothing else, so it needs a surface the user dismisses rather than
+         one that times out. -->
+    <div id="webhook-secret"></div>
 
     <div id="channels-loading" class="defi-empty" role="status">Loading your delivery channels…</div>
     <div id="channels-error" class="defi-empty" role="status" style="display:none"></div>

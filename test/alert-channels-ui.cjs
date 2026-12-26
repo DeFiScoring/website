@@ -52,7 +52,7 @@ async function world({ proven = null, plan = "plus" } = {}) {
   const mail = mailFetch(inbox, async (raw, init = {}) => {
     const u = new URL(String(raw));
     if (u.hostname === "api.telegram.org") return u.pathname.endsWith("/getMe") ? Response.json({ ok: true, result: { id: 1, is_bot: true, username: "SyntheticAlertsBot" } }) : take("telegram", String(JSON.parse(init.body).chat_id), JSON.parse(init.body).text);
-    if (u.href === HOOK) return take("webhook", u.href, init.body);
+    if (u.hostname === new URL(HOOK).hostname) return take("webhook", u.href, init.body);
     throw new TypeError("no network in this suite: " + u.hostname);
   });
   globalThis.fetch = (raw, init) => (w.refuse.email && /^https:\/\/gmail/.test(String(raw)) ? Promise.resolve(new Response("{}", { status: w.refuse.email })) : mail(raw, init));
@@ -233,33 +233,71 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
 
   /* ---------- webhook: the code comes in a signed test event ---------- */
   {
-    const w = await world(), x = await open(w), { page } = x;
+    const w = await world(), x = await open(w, { width: 320, height: 568 }), { page } = x, OTHER = "https://hooks.example.com/other", box = (to) => page.getByRole("group", { name: "Signing secret of " + to, exact: true });
     await x.add("webhook", HOOK);
     const event = JSON.parse(w.sent[0].text), secret = await page.locator("#webhook-secret code").innerText();
     ok("webhook: the code came in an event of its own type", event.event === "channel.confirmation" && /^\d{8}$/.test(event.code) && !(await page.locator("body").innerText()).includes(event.code), event);
     ok("webhook: the signing secret is shown once, and the message says to copy it", secret.length > 20 && await x.says("status", "Webhook channel added. Copy its signing secret now, it is shown only once."), x.heard);
-    ok("webhook: the field says that a test event was sent, and where", await x.at("textbox", "Code") && /^We sent a test event with an 8-digit code to hooks\.example\.com\. Enter the code here within 30 minutes, by /.test(x.now.description), x.now);
-    await page.locator("[data-webhook-secret-dismiss]").focus();
+    ok("webhook: focus is on the secret, which names its endpoint and is in view", await x.at("group", "Signing secret of " + HOOK) && (await box(HOOK).innerText()).includes("For " + HOOK + ".") && await x.clear("#webhook-secret code"), x.now);
+    await x.add("webhook", OTHER);
+    ok("webhook: another one gets a box of its own, and the first secret stays", await x.at("group", "Signing secret of " + OTHER) && await box(HOOK).locator("code").innerText() === secret && await box(OTHER).locator("code").innerText() !== secret);
+    await box(HOOK).getByRole("button", { name: "Done" }).focus();
     await page.keyboard.press("Enter");
-    ok("webhook: Done takes the secret off the page and leads on to the code", await x.at("textbox", "Code") && !(await page.content()).includes(secret), x.now);
+    ok("webhook: Done takes that secret off the page and leads on to the code of its channel", await x.at("textbox", "Code") && !(await page.content()).includes(secret) && await box(OTHER).count() === 1 && await page.evaluate(() => document.activeElement.form.getAttribute("aria-label")) === "Confirm " + HOOK, x.now);
+    ok("webhook: the field says that a test event was sent, and where", /^We sent a test event with an 8-digit code to hooks\.example\.com\. Enter the code here within 30 minutes, by /.test(x.now.description), x.now);
     await x.type(event.code);
     ok("webhook: confirmed", await x.says("status", "Webhook channel confirmed. Add a rule to get alerts there."), x.heard);
+    await page.getByRole("button", { name: "Remove " + OTHER, exact: true }).click();
+    await page.waitForTimeout(520);
+    await page.keyboard.press("Enter");
+    ok("webhook: removing a channel takes its secret along", await x.says("status", "Webhook channel removed.") && await page.locator("#webhook-secret").innerHTML() === "", x.heard);
     await x.ctx.close();
   }
   {
     // What the endpoint did, in words. Each one leaves no code valid.
-    const w = await world(), x = await open(w), { page } = x;
+    // The address is as long as those that carry a key of their own.
+    const w = await world(), x = await open(w, { width: 320, height: 568 }), { page } = x, LONG = HOOK + "/" + "0123456789".repeat(14);
+    const refused = "Your endpoint answered with status 403. It has to answer with 200 to 299. If it checks signatures, give it the signing secret first. Then send a new code.";
     w.refuse.webhook = 403;
-    await x.add("webhook", HOOK);
+    await x.add("webhook", LONG);
+    ok("webhook that is refused: focus is on the secret, and the page does not scroll away from it", await x.says("alert", refused) && await x.at("group", "Signing secret of " + LONG) && await x.clear("#webhook-secret code"), [x.heard, x.now]);
+    await page.locator("[data-webhook-secret-dismiss]").click();
+    ok("webhook that is refused: Done leads to the button for a new code, because none was sent", await x.at("button", "Send a new code to " + LONG) && x.now.description === refused, x.now);
     for (const [refuse, says] of [
-      [403, "Your endpoint answered with status 403. It has to answer with 200 to 299. If it checks signatures, give it the signing secret first. Then send a new code."],
+      // The secret cannot be shown again.
+      [403, refused + " If you no longer have the secret, remove this channel and add it again."],
       [302, "Your endpoint answered with a redirect, and we do not follow those. Turn the redirect off and send a new code, or remove this channel and add the final address."],
       ["throw", "We could not reach your endpoint. Check that it is online and has a valid certificate. Then send a new code."],
     ]) {
       w.refuse.webhook = refuse;
       w.run("DELETE FROM auth_email_throttles");
-      if (refuse !== 403) { await page.locator("[data-channel-resend]").focus(); await page.keyboard.press("Enter"); await x.idle(); }
-      ok(`webhook, ${refuse === "throw" ? "no answer" : "status " + refuse}: says what happened and what to do`, await x.says("alert", says) && await x.at("button", "Send a new code to " + HOOK) && w.sent.length === 0, x.heard);
+      await page.locator("[data-channel-resend]").focus();
+      await page.keyboard.press("Enter");
+      await x.idle();
+      ok(`webhook, ${refuse === "throw" ? "no answer" : "status " + refuse}: says what happened and what to do`, await x.says("alert", says) && await x.at("button", "Send a new code to " + LONG) && w.sent.length === 0, x.heard);
+    }
+    await x.ctx.close();
+  }
+
+  {
+    // Both forms stand below a long list, and the top bar is higher in a window of the second size.
+    const w = await world();
+    for (let i = 0; i < 8; i++) w.channel("c" + i, "email", `reader${i}@example.test`, 1);
+    const x = await open(w, { width: 1180, height: 700 }), { page } = x;
+    const enter = async () => { await page.evaluate(() => scrollTo(0, document.body.scrollHeight)); await page.keyboard.press("Enter"); await x.idle(); };
+    for (const [width, height, to] of [[1180, 700, HOOK], [1024, 768, HOOK + "/2"]]) {
+      await page.setViewportSize({ width, height });
+      await page.click("#channel-new-btn");
+      await page.selectOption("#channel-kind", "webhook");
+      await page.fill("#channel-destination", to);
+      await enter();
+      ok(`long list @${width}: the page leads back up to the secret, and the top bar does not cover it`, await x.at("group", "Signing secret of " + to) && await x.clear("#webhook-secret code"), x.now);
+      await page.click("[data-webhook-secret-dismiss]");
+      await page.click("#rule-new-btn");
+      await page.fill("#rule-threshold", "abc");
+      await enter();
+      ok(`long list @${width}: so does what is wrong with a field`, await x.says("alert", "Enter a number above 0, such as 1.5.") && await x.clear("#rule-threshold-error") && await x.clear(), x.heard);
+      await page.click("#rule-cancel");
     }
     await x.ctx.close();
   }
@@ -634,6 +672,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.answer = null;
     await x.add("email", "me@example.test");
     await x.add("webhook", HOOK);
+    await page.locator("[data-webhook-secret-dismiss]").press("Enter");
     await x.type(w.code());
     await x.says("status", "Webhook channel confirmed. Alerts can be sent there now.");
     const question = async (to) => { await page.getByRole("button", { name: "Remove " + to, exact: true }).click(); const text = (await page.getByRole("group", { name: `Remove ${to}?`, exact: true }).innerText()).split("\n")[0]; const f = await x.focus(); await page.keyboard.press("Escape"); return [text, f.role, f.name, f.description]; };

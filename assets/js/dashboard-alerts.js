@@ -244,7 +244,7 @@
     // The signing secret is returned once and never again: the column holds it
     // but no endpoint reads it back. It gets a panel the user has to dismiss,
     // not a message that disappears on a timer.
-    if (r.secret) showWebhookSecret(r.id, r.secret, r.secret_notice);
+    if (r.secret) showWebhookSecret(r.id, destination, r.secret, r.secret_notice);
     if (r.code_sent) justSent[r.id] = "first";
     await renderChannels(!r.already_added && "The new channel was added." + (r.code_expires_at ? " Try again, then enter the code we sent to confirm it." : ""));
     ready(); // not before: another Enter would add the channel a second time
@@ -255,6 +255,7 @@
     else (channels ? $("#channel-new-btn") : $("#channels-error").querySelector("a, button")).focus();
     toast(addedText(kind, r), r.unheard && kind === "webhook" ? "warn" : "ok");
     if (form && r.reason) sayCode(form, whyNotSent(r, c));
+    if (r.secret) focusSecret(r.id); // last: it has to be copied first, and nothing may scroll it away
   }
   // What to say about a channel that is in the list now, and what comes next.
   function addedText(kind, r) {
@@ -272,30 +273,38 @@
   // A secret shown once needs somewhere it cannot be missed. Rendered inline
   // above the channel table and dismissed by hand, because a message that
   // times out is not a place to publish a credential the user cannot recover.
-  function showWebhookSecret(id, secret, notice) {
-    var host = $("#webhook-secret");
-    host.dataset.channel = id;
-    host.innerHTML =
+  // Each endpoint has its own: another one must not take the place of a secret
+  // that was not copied yet.
+  function showWebhookSecret(id, endpoint, secret, notice) {
+    var box = document.createElement("div");
+    box.className = "defi-card defi-secret";
+    box.dataset.secretOf = id;
+    box.tabIndex = -1;
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Signing secret of " + endpoint);
+    box.innerHTML =
       '<div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center;gap:12px">' +
         "<span>Webhook signing secret</span>" +
         '<button type="button" class="defi-btn defi-btn--ghost" data-webhook-secret-dismiss>Done</button>' +
       "</div>" +
-      '<p style="margin:6px 0 10px;font-size:12.5px;color:var(--defi-text-dim);line-height:1.55">' +
+      "<code>" + escapeHtml(secret) + "</code>" +
+      "<p>For <strong>" + escapeHtml(endpoint) + "</strong>. " +
         escapeHtml(notice || "Copy this now — it is shown once and cannot be retrieved later.") +
-      "</p>" +
-      '<code style="display:block;padding:10px 12px;border-radius:8px;background:var(--defi-bg-3);' +
-      'border:1px solid var(--defi-border);font-family:var(--defi-font-mono);font-size:12.5px;' +
-      'word-break:break-all;color:var(--defi-accent)">' + escapeHtml(secret) + "</code>";
-    host.style.display = "";
+      "</p>";
+    $("#webhook-secret").prepend(box); // the list below starts with the newest one too
   }
-  // Clears the node as well as hiding it: the secret should not sit in the DOM
-  // after the user says they have it. Returns the id of the channel it was for.
-  function hideWebhookSecret() {
-    var host = $("#webhook-secret"), id = host.dataset.channel;
-    host.innerHTML = "";
-    host.style.display = "none";
-    host.dataset.channel = "";
-    return id;
+  function secretBox(id) { return $$("[data-secret-of]").find(function (box) { return box.dataset.secretOf === id; }); }
+  // With a long address in it the box is higher than a small screen.
+  function focusSecret(id) {
+    var box = secretBox(id);
+    box.focus({ preventScroll: true });
+    box.querySelector("code").scrollIntoView({ block: "nearest" });
+  }
+  // Takes the secret of a channel off the page, or without an id all of them.
+  // Removed, not hidden: it should not sit in the DOM after the user says they
+  // have it.
+  function hideWebhookSecret(id) {
+    $$("[data-secret-of]").forEach(function (box) { if (!id || box.dataset.secretOf === id) box.remove(); });
   }
 
   // A failed load is not an empty list (#1043). Before this, a 401 after the
@@ -512,7 +521,8 @@
       return ["Telegram does not let us write to this " + (group ? "group yet. Add " : "chat yet. Open "), bot,
         (group ? " to the group." : " in Telegram and press Start.") + again + " If that does not help, check the chat ID."];
     }
-    if (r.reason === "webhook_refused") return "Your endpoint answered with status " + r.endpoint_status + ". It has to answer with 200 to 299. If it checks signatures, give it the signing secret first." + again;
+    if (r.reason === "webhook_refused") return "Your endpoint answered with status " + r.endpoint_status + ". It has to answer with 200 to 299. If it checks signatures, give it the signing secret first." + again +
+      (secretBox(String(c.id)) ? "" : " If you no longer have the secret, remove this channel and add it again.");
     if (r.reason === "webhook_redirect") return "Your endpoint answered with a redirect, and we do not follow those. Turn the redirect off and send a new code, or remove this channel and add the final address.";
     if (r.reason === "webhook_timeout") return "Your endpoint did not answer within 5 seconds, so that code does not count. Check the endpoint." + again;
     if (r.reason === "webhook_unreachable") return "We could not reach your endpoint. Check that it is online and has a valid certificate." + again;
@@ -656,7 +666,7 @@
     var index = $$("#" + kind + "s-tbody tr").indexOf(rowOf(kind, id));
     if (kind === "channel") {
       channels = without(channels, id);
-      if ($("#webhook-secret").dataset.channel === id) hideWebhookSecret();
+      hideWebhookSecret(id);
       showChannels();
     } else {
       rules = without(rules, id);
@@ -1096,8 +1106,9 @@
       }
       if (button && button.hasAttribute("data-webhook-secret-dismiss")) {
         // On to the code of that channel, when it still needs one.
-        var form = codeForm(hideWebhookSecret());
-        if (form) focusCode(form, true);
+        var id = button.closest("[data-secret-of]").dataset.secretOf, form = codeForm(id);
+        hideWebhookSecret(id);
+        if (form) focusCode(form, byId(channels, id).code_expires_at);
         else $("#channel-new-btn").focus();
         return;
       }

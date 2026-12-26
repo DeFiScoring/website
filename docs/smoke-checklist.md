@@ -142,6 +142,7 @@ and an endpoint that logs its requests and answers 200.
 1. Add all three as channels. The mail names the site, and its subject does not
    show the code. The endpoint logs a `channel.confirmation` event whose
    signature matches the secret that the page showed once (`api.md`, section 6).
+   **Done** at the secret leads to the field for the code of that channel.
    The Telegram row says to press Start and links to the bot: do that, then
    choose **Send a new code**.
 2. Enter one wrong code. The row says how many tries are left. Enter the right
