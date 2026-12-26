@@ -303,7 +303,8 @@ window). An invalid entry is never classified as `signing`.
 - Signatures authenticate the hop, not the content's truth: quarantine and
   review still apply to everything a valid identity sends.
 - Replay protection is only as strong as the nonce store. The in-memory store
-  is per process; the Worker uses the shared D1 store.
+  is per process; the ingest Worker keeps its nonces in the quarantine bucket
+  with create-only writes, which every instance shares.
 - Response signing and release-artefact signing are not covered by this
   request contract.
 - The identity list follows the INT-004 claim (DeFiScoring/website#1072),
