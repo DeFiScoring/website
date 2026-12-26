@@ -187,12 +187,11 @@ rule (no send without a claim) using its own claim row:
   for one token and spender in the blocks read, only the last one counts: an
   approval that is granted and revoked between two ticks is not reported. An
   answer of the explorer that is full (1,000 events) moves the cursor only to the
-  last block it holds in full. An
-  approval found during the cooldown waits in the rule's `last_value`
-  (`waiting`, the newest 100, and `dropped`, how many more there were) and is sent when the cooldown is over, unless it
-  has been revoked by then. Still open: a tick that stops early moves the cursors
-  of the wallets it has read, so another account's rule for the same wallet that
-  comes after the stop does not see those approvals.
+  last block it holds in full. An approval found during the cooldown waits in the
+  rule's `last_value` (`waiting`, the newest 100, and `dropped`, how many more
+  there were) and is sent when the cooldown is over, unless it has been revoked
+  by then. A tick that stops early does not move the cursor
+  of a wallet that has a rule which did not get its turn.
 - A rule that fires while none of its channels is confirmed gets one
   `suppressed: no_verified_channel` row, and its reference and cooldown advance
   as if it had been sent. When a channel of one of its kinds is confirmed,

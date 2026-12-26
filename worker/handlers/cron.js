@@ -339,7 +339,19 @@ async function scanRules(rawEnv, opts) {
 
   // The approvals count as read only now that every rule about them had its
   // turn: a run that is cut off before this reads them again.
-  for (const read of shared.approvals.values()) {
+  // The same goes for a wallet of which a rule did not have its turn because the
+  // run stopped. A full answer of the explorer moves on in any case, or events
+  // that others write could keep the scan in one place.
+  let missed = [];
+  if (capped && shared.approvals.size) {
+    missed = await env.HEALTH_DB.prepare(
+      `SELECT DISTINCT wallet_address FROM alert_rules WHERE kind = 'approval_change' AND is_active = 1 AND ${served}
+         AND updated_at < ? AND wallet_address IN (SELECT value FROM json_each(?))`
+    ).bind(tickStart, JSON.stringify([...shared.approvals.keys()])).all()
+      .then((r) => r.results.map((x) => x.wallet_address), () => [...shared.approvals.keys()]);
+  }
+  for (const [wallet, read] of shared.approvals) {
+    if (missed.includes(wallet) && !read.full) read.hold = true;
     meter.hold(-CURSOR_WRITE_D1 * read.commits.length);
     if (!read.hold) for (const commit of read.commits) await commit();
   }
@@ -904,12 +916,12 @@ async function prefetchPrices(env, rows, shared) {
  * scans (cursor, tip] and advances the cursor only when the scan succeeded,
  * so a failed scan retries the same range instead of skipping it.
  *
- * Returns { list, revoked, commits, hold, refused }. The caller runs the `commits`,
+ * Returns { list, revoked, commits, hold, refused, full }. The caller runs the `commits`,
  * which advance the cursors, once the rules have used the list. `readAt` on the
  * list is when it was read; undefined when no chain answered.
  */
 async function fetchNewApprovals(env, wallet, shared, meter) {
-  const out = { list: [], revoked: [], commits: [], hold: false, refused: false };
+  const out = { list: [], revoked: [], commits: [], hold: false, refused: false, full: false };
   let answered = 0;
   shared.budget.refused = false;
   for (const chain of TIER1) {
@@ -936,6 +948,7 @@ async function fetchNewApprovals(env, wallet, shared, meter) {
     answered++;
     out.list.push(...res.approvals);
     out.revoked.push(...res.revoked);
+    if (res.readTo < tip) out.full = true;
     out.commits.push(() => writeApprovalCursor(env, chain.id, wallet, res.readTo, c));
     meter.hold(CURSOR_WRITE_D1);
   }

@@ -703,6 +703,26 @@ const HOUR = 3600_000;
     scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", [w.said(), scans]);
 }
 
+{
+  // Whatever the budget is, and wherever the run stops, both accounts are told once.
+  const lost = [];
+  let between = 0;
+  for (let budget = 15; budget <= 30; budget++) {
+    const w = await approvalWorld({ owners: 2 }), run = w.run;
+    w.approve(1);
+    for (let i = 0; i < 5; i++) {
+      w.env.ALERT_SCAN_D1_BUDGET = budget;
+      const scan = await run();
+      if (scan.capped && scan.processed === 1) between++;
+    }
+    w.env.ALERT_SCAN_D1_BUDGET = 60; // the smallest ones do not even pay for a message
+    await run();
+    const said = w.said().split(" ").sort().join();
+    if (said !== "1:1,2:1") lost.push([budget, said]);
+  }
+  check("approvals: a run that stops between two accounts takes nothing from the second one", between > 0 && !lost.length, [between, lost]);
+}
+
 // 26. more wallets than one run can read from the chain take turns
 {
   const w = await approvalWorld();
