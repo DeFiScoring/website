@@ -30,6 +30,7 @@ import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
 import { onPlanSql } from "../lib/tiers.js";
+import { withScoringBudget } from "../lib/scoring-fetch.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
@@ -81,6 +82,7 @@ const HAS_CHANNEL = `EXISTS (SELECT 1 FROM alert_channels WHERE user_id = alert_
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
 const MAX_RUN_MS = 4 * 60_000;   // ends before the next run starts; the next one goes on from there
 const SENDS_AT_ONCE = 5;         // a Worker has at most six requests open at a time
+const CHAIN_READ_MS = 8_000;     // for one answer from a node, a block explorer or a price source
 const ENDPOINT_MS = 20_000;      // what one webhook endpoint may take of a run, over all rules
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
@@ -127,6 +129,12 @@ const CURSOR_PARTITION = "rules";
 
 export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   if (!rawEnv.HEALTH_DB) return { ok: false, error: "db_unavailable" };
+  // One node that hardly answers must not use up the time of everybody's
+  // alerts. What was not read in time counts as not read.
+  return withScoringBudget({ used: 0, limit: Infinity, timeoutMs: CHAIN_READ_MS }, () => scanRules(rawEnv, opts));
+}
+
+async function scanRules(rawEnv, opts) {
   const maxRules = opts.maxRules ?? MAX_RULES_PER_RUN;
   // #757: an explicit D1 call budget for the tick (opts.d1Budget, else the
   // optional ALERT_SCAN_D1_BUDGET variable; unset = unbounded, as before).

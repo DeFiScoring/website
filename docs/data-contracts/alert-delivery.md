@@ -198,7 +198,8 @@ rule (no send without a claim) using its own claim row:
   recorded as `failed: endpoint_slow`.
 - **Time.** A tick ends after 4 minutes, before the next one starts, and reports
   `capped` with `stopped_on: "time"`. The next one goes on from the cursor.
-- **Chain reads.** A tick makes about 30 (`makeBudget`). When they do not last
+- **Chain reads.** Each one has 8 seconds. One that takes longer counts as not
+  read. A tick makes about 30 (`makeBudget`). When they do not last
   for every wallet, the rules left over keep their last reading, and the next
   tick begins with the first of them, so that the wallets take turns. With many
   wallets a reading is then older than five minutes. The other rules are checked

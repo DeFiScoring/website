@@ -9,7 +9,9 @@ import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import { scanAlertRules, claimKey, knownRejection, d1Meter, writeApprovalCursor } from "../worker/handlers/cron.js";
 import { send as sendEmail } from "../worker/lib/email.js";
-import { send as sendTelegram } from "../worker/lib/telegram.js";
+import { getMe, send as sendTelegram } from "../worker/lib/telegram.js";
+import { send as sendWebhook } from "../worker/lib/webhook.js";
+import { etherscanCall } from "../worker/lib/providers.js";
 import { MAIL_SETTINGS } from "./lib/mailbox.mjs";
 import { REASON } from "../worker/lib/alert-delivery.js";
 import { TIER_RANK, getSubscription, onPlanSql } from "../worker/lib/tiers.js";
@@ -220,10 +222,19 @@ function failing(db, match) {
   check("mail: when Gmail does not let us in, nothing was sent, and that is known", before.every((r) => r.ok === false && knownRejection(r)), before);
   check("mail: when the connection breaks while the message is sent, the outcome is unknown", (await mail(token, lost)).threw === "network connection lost");
   check("mail: both requests have a time limit", (await mail(token, () => Response.json({ id: "m" }))).ok && asked.length === 2 && asked.every(Boolean), asked);
-  let limited = false;
-  globalThis.fetch = async (url, init) => { limited = init.signal instanceof AbortSignal; return Response.json({ ok: true, result: {} }); };
-  try { await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" }); } finally { globalThis.fetch = real; }
-  check("Telegram: the request has a time limit", limited);
+  const limited = [];
+  globalThis.fetch = async (url, init) => { limited.push(init?.signal instanceof AbortSignal); return Response.json({ ok: true, result: {} }); };
+  try { await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" }); await getMe({ TELEGRAM_BOT_TOKEN: "fixture" }); } finally { globalThis.fetch = real; }
+  check("Telegram: a message and the question for the bot's name have a time limit", limited.join() === "true,true", limited);
+
+  // An endpoint that never answers: only the request's own signal ends it.
+  globalThis.fetch = (url, init) => new Promise((resolve, reject) => {
+    const over = setTimeout(() => reject(new Error("still waiting")), 1000);
+    init.signal?.addEventListener("abort", () => { clearTimeout(over); reject(init.signal.reason); });
+  });
+  let hung;
+  try { hung = await sendWebhook({}, { url: HOOK, secret: "synthetic-signing-secret", payload: {}, deliveryId: "d", timeoutMs: 20 }); } finally { globalThis.fetch = real; }
+  check("webhook: the request ends when its time is over", hung.ok === false && hung.error === "timeout", hung);
 }
 
 // 8. completion write fails after a successful send: uncertain, no second effect
@@ -572,6 +583,7 @@ async function approvalWorld({ owners = 1, between = 0 } = {}) {
     onSend: null,
   };
   w.run = () => tick(env, { fetch: async (url, init) => {
+    if (String(url).includes("etherscan") && !(init?.signal instanceof AbortSignal)) w.unlimited = true;
     const u = new URL(String(url)), q = u.searchParams;
     if (u.hostname === "api.telegram.org") { sent.push(JSON.parse(init.body)); w.onSend?.(); return answer(); }
     if (u.hostname !== "api.etherscan.io") throw new Error("no network in this test");
@@ -608,6 +620,11 @@ const HOUR = 3600_000;
   w.approve(2);
   await w.later(HOUR); await w.run();
   check("approvals: and the next one is read from where the last one ended", w.said() === "1:2 2:2");
+  const real = globalThis.fetch;
+  let asked = 0, limit;
+  globalThis.fetch = async (url, init) => { asked++; limit = init?.signal; return Response.json({ status: "1", message: "OK", result: [] }); };
+  try { await etherscanCall({ chainId: 1 }, w.env, { module: "logs" }); } finally { globalThis.fetch = real; }
+  check("chain reads: those of a scheduled run have a time limit, others do not", !w.unlimited && asked === 1 && !limit, [w.unlimited, asked]);
 }
 
 // 23. a run that ends on time before the rule for approvals had its turn
