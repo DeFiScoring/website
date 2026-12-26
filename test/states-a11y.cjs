@@ -562,7 +562,7 @@ const GATED = [["/dashboard/", "#defi-home-empty"], ["/dashboard/score/", "#scor
 async function signedOutPages(browser, base, vp) {
   const NOBODY = [401, { success: false, error: "unauthenticated" }];
   const member = (wallet) => [200, { success: true, user: { id: 1, email: "member@example.test", primary_wallet: wallet }, subscription: { tier: "free" } }];
-  const visit = async (path, session, { stored = null } = {}) => {
+  const visit = async (path, session, { stored = null, late = null } = {}) => {
     const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, route) => {
       const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
       const [status, body] = await session.me;
@@ -572,6 +572,7 @@ async function signedOutPages(browser, base, vp) {
       if (u.pathname === "/api/watched-wallets") return status === 200 ? json(200, { success: true, count: 0, entries: [] }) : json(status, body);
       return json(status === 200 ? 404 : status, { success: false, error: "stubbed" });
     } });
+    if (late) await page.route(late, async (route) => { await page.waitForFunction(() => window.DefiAuth && window.DefiAuth.snapshot().ready); await route.fallback(); });
     await ctx.addInitScript((wallet) => {
       localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}');
       if (wallet) localStorage.setItem("defi.wallet", wallet);
@@ -613,9 +614,9 @@ async function signedOutPages(browser, base, vp) {
 
     // A failed check is not "signed out": the wallet stays, and Try again works.
     const failing = { me: [503, { success: false, error: "unavailable" }] };
-    ({ ctx, page, errors } = await visit(path, failing, { stored: OV_WALLET }));
+    // On one page the check fails before the script that holds the wallet has run.
+    ({ ctx, page, errors } = await visit(path, failing, { stored: OV_WALLET, late: path === "/dashboard/portfolio/" ? "**/assets/js/dashboard.js*" : null }));
     await until(page, "Sign-in not checked");
-    await page.waitForFunction(() => window.DefiState.wallet, null, { timeout: 5000 }).catch(() => {});
     v = await look(page, block);
     ok(n(path, "check failed: says so, offers it again and keeps the wallet"), v.status === "Sign-in not checked" && v.button === "Try again" && v.wallet === OV_WALLET && !v.asked && !v.scan, v);
     if (path === "/dashboard/alerts/") ok(n(path, "check failed: the page says so too"), /could not be checked/.test(v.text) && /Try again/.test(v.text) && !v.href, v);

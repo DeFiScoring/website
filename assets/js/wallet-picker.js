@@ -452,11 +452,12 @@
   if (window.DefiAuth) {
     // dashboard.js loads after this file. If the session answered first, the
     // wallet had nowhere to go, so hand it over now, an ended session included:
-    // the page then says the session ended, not "sign in" (#1043).
+    // the page then says the session ended, not "sign in" (#1043). A check that
+    // failed told us nothing about the wallet, so that one stays.
     document.addEventListener("defi:state-ready", function () {
       var s = window.DefiAuth.snapshot();
       if (!s.ready) return;
-      setLegacyWallet(s.isSignedIn ? activeWallet(s) : "");
+      if (s.isSignedIn || !s.error) setLegacyWallet(s.isSignedIn ? activeWallet(s) : "");
       render(s);
     });
     window.DefiAuth.subscribe(render);
