@@ -226,7 +226,7 @@ export function flowMatchedBenchmark({ opening, basket, marks, flows_after = [] 
   let flow0 = q(flows_after[0] ?? "0");
   if (!flow0.isZero()) buy(units, flow0, marks[0]);
   // A withdrawal is sold at the basket weights. After prices have moved that can
-  // be more of one asset than is held, and a hold benchmark never sells short.
+  // be more of one asset than the basket has. Holding never sells short.
   const short = () => w.some(([asset]) => units[asset].cmp(0) < 0);
   let contributedExtra = flow0;
   for (let j = 1; j < marks.length; j++) {
