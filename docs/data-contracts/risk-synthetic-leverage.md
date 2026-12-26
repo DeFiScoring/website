@@ -1,6 +1,6 @@
 # Synthetic margin, PT leverage and custodian settlement (R12, #771)
 
-Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/4`); test `test/risk-synthetic-leverage.mjs`. Research-only fixtures: no venue connection, no trading.
+Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/5`); test `test/risk-synthetic-leverage.mjs`. Research-only fixtures: no venue connection, no trading.
 
 - `transferCeiling` = max(0, equity − max(initial margin, retention × notional)), with venue, margin mode and rules version pinned. Shared spot and margin balances are counted once, by balance id. One id with two different amounts returns `state: "conflicting_balance"` with a null ceiling. Before version 2 it kept whichever row came first, so the ceiling depended on input order. `billShortfall` treats a null ceiling as no available funds.
 - `retentionBuffer` shows the buffer at fixed price under the effective retention and infers no execution. Contingent rebates count only after a reconciled receipt.
@@ -19,3 +19,11 @@ Module `worker/lib/risk/synthetic-leverage.js` (`synthetic-leverage/4`); test `t
 
 - `stressMatched` returns `state: "invalid_input"`, the `fields` and no figure for a missing, negative or non-numeric input. Before, an unknown release delay gave `missed_settlement: false`, and days given as text were compared as text, so a release on day 10 counted as in time for day 9.
 - `retentionBuffer` counts a rebate id once. One id with two different rows returns `conflicting_rebate` and no buffer.
+
+## Version 5 (2026-12-25): no figure from an unknown input
+
+- `transferCeiling` and `retentionBuffer` return `state: "invalid_input"`, the `fields` and no figure for a missing, unreadable or negative input, and the ceiling also for a missing rules version. A notional is a size. Before, a short position given as a negative notional lowered the requirement and raised the ceiling.
+- `tracePtLoop` stops at an edge of another kind (`unknown_edge_kind`) and names edges it never reached (`edges_not_reached`). Before, it passed over both and called the trace complete.
+- It also stops at an edge whose amount is missing, unreadable or negative (`unusable_amount`), and gives no value without a face of zero or more (`unresolved_face`). Before, a negative borrow counted as a negative debt and raised `net`.
+- `stressMatched` returns `invalid_input` for text that is not a number, as version 4 already promised, and accepts part days.
+- Without a discount from 0 to 1 (`unresolved_discount`), or when `expired` is not stated (`unresolved_expiry_unknown`), `pt_value` and `net` are null.

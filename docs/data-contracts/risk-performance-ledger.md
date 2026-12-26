@@ -1,6 +1,6 @@
 # Performance ledger and hold benchmark (R8, #767)
 
-Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/2`); test `test/risk-performance-ledger.mjs`. Exact rationals.
+Module `worker/lib/risk/performance-ledger.js` (`performance-ledger/3`); test `test/risk-performance-ledger.mjs`. Exact rationals.
 
 - `returns({opening, periods})`: closing value, time-weighted `strategy_return` and `investor_pnl`. Withheld on zero starting capital or a missing mark.
 - `moneyWeighted(flows)`: the per-period IRR, reported only when it is unique (exactly one sign change). Otherwise `money_weighted_not_unique`.
@@ -28,3 +28,9 @@ In `rollForward`, internal transfers must net to zero within the boundary, other
 - `rewardStep` withholds with `counter_decreased` or `invalid_collection`. `netReturn` withholds a missing charge, a negative charge or negative capital.
 - `rollForward` accepts only the kinds in `LINE_KINDS`; any other blocks with `unknown_line_kind`. Before, an unknown kind was added as income. It also blocks on `duplicate_line` (one id twice), `invalid_fx`, a negative contribution (`sign_convention`), and `closing_not_observed`. A line with no `ccy` is in the reporting currency.
 - `holdBenchmark` withholds an empty basket and a negative price.
+
+## Version 3 (S06, 2026-12-25)
+
+- `returns` withholds with `missing_flow_mark` when `flow_after` is `null`, which means the flow is not known. A flow left out still means there was none. Version 2 read `null` as zero.
+- `returns` withholds with `unrecorded_flow` when a stated `start_value` differs from the value the last sub-period closed at. Version 2 ignored `start_value`, so 100 that arrived between two sub-periods without a record came out as a gain of 110%.
+- `flowMatchedBenchmark` withholds with `missing_flow_mark` on a `null` flow, and with `benchmark_would_be_short` when a withdrawal needs more of one asset than the basket still holds. A withdrawal is sold at the basket weights; version 2 let the benchmark go short without saying so. `pathFromReturns` refuses a step with neither a return nor a flow.

@@ -24,18 +24,27 @@
 //   loadRegister(version)   → the licence register stored under that version, or null
 //   exportBuilder           → the research-export API (assets/js/research-export.js, `build`)
 //   portfolioBuilder        → the #120 RWA report API (assets/js/rwa-report-snapshot.js, `buildSnapshot`)
+//   loadRun(run_id)         → the stored look-through run as loadLookthroughRun() returns it, or for a
+//                             scenario { scenario, lookthrough }, or null
+//   computeScenario         → the stress-lab run over a stored look-through (worker/handlers/portfolio-risk-v1.js)
 //
-// Supported report types: `asset` (research-export) and `portfolio_exposure`
-// (#120 RWA report). Any other type answers `unsupported_kind`: there is no
-// producer in the repository that rebuilds it from stored identifiers yet.
+// Supported report types: `asset` (research-export), `portfolio_exposure`
+// (#120 RWA report), `lookthrough` (#230) and `scenario_run` (#231). The last
+// two compute every figure again from the run's stored inputs; the run id is a
+// hash of those inputs, so a result that differs is refused, never shown.
+// `comparison` and `incident` answer `unsupported_kind`: they have no producer yet.
 // ----------------------------------------------------------------------------
 
 import { canonicalJson, contentHash, verifyStored, verifyRegeneration } from "./report-record.js";
+import { concentration, graphKnownBy, lookThrough } from "./lookthrough.js";
+import { TEMPLATES } from "./scenarios.js";
 import { FORMATS, renderReport, verifyArtifact, parseRendered } from "./report-render.js";
 
 /** Schema of the typed snapshot an `asset` record stores: research-export's object, versioned. */
 export const ASSET_SNAPSHOT_SCHEMA = "research-export/1";
-export const SUPPORTED_TYPES = Object.freeze(["asset", "portfolio_exposure"]);
+export const SUPPORTED_TYPES = Object.freeze(["asset", "portfolio_exposure", "lookthrough", "scenario_run"]);
+export const LOOKTHROUGH_SNAPSHOT_SCHEMA = "lookthrough-report/1";
+export const SCENARIO_SNAPSHOT_SCHEMA = "scenario-report/1";
 
 const fail = (error, extra = {}) => ({ ok: false, error, ...extra });
 /** Canonical copy: drops undefined keys, refuses NaN/Infinity, so the stored and rebuilt forms compare cleanly. */
@@ -52,6 +61,15 @@ export function regenerateSnapshot(record, deps = {}) {
     return fail("unsupported_kind", { type: record.type ?? null, supported: SUPPORTED_TYPES });
   }
   const inputs = record.inputs || {};
+  if (record.type === "lookthrough" || record.type === "scenario_run") {
+    if (typeof inputs.run_id !== "string" || !inputs.run_id) return fail("input_missing", { input: "run_id", reason: "not stored on the record" });
+    if (typeof deps.loadRun !== "function") return fail("input_missing", { input: "run_id", reason: "no run store" });
+    try {
+      return record.type === "lookthrough" ? regenerateLookthrough(inputs, deps) : regenerateScenario(inputs, deps);
+    } catch {
+      return fail("regeneration_failed", { type: record.type });
+    }
+  }
   for (const k of ["snapshot_ids", "model_versions", "registry_version"]) {
     const v = inputs[k];
     if (v == null || (Array.isArray(v) && !v.length)) return fail("input_missing", { input: k, reason: "not stored on the record" });
@@ -117,6 +135,82 @@ function regeneratePortfolio(record, inputs, deps) {
   // generated_at is the record's own time, so the producer never reads a clock.
   const snap = deps.portfolioBuilder.buildSnapshot({ wallet, generated_at: record.created_at, modules, holdings });
   return { ok: true, snapshot: canon(snap) };
+}
+
+/** The look-through computed again from the positions and relationships its run stored. */
+function rebuildLookthrough(s) {
+  const stored = s.result.inputs;
+  const again = lookThrough(s.input_positions, graphKnownBy(s.graph, Date.parse(s.run.as_of)).graph, { maxDepth: s.run.max_depth, inputs: stored });
+  return again.lookthrough_id === s.result.lookthrough_id ? again : null;
+}
+const changed = (id) => fail("input_mismatch", { input: "run_id", id, reason: "the stored inputs no longer give this run" });
+const differs = (inputs, found) => Object.keys(found).find((k) => cj(inputs[k]) !== cj(found[k]));
+
+/** The identifiers a report on this look-through run stores. */
+export const lookthroughInputs = (s) => ({ run_id: s.run.run_id, lookthrough_id: s.result.lookthrough_id,
+  registry_version: s.result.inputs.registry_version, price_snapshot_id: s.result.inputs.price_snapshot_id });
+
+function regenerateLookthrough(inputs, deps) {
+  const s = deps.loadRun(inputs.run_id);
+  if (!s) return fail("input_missing", { input: "run_id", id: inputs.run_id, reason: "run not retained" });
+  const key = differs(inputs, lookthroughInputs(s));
+  if (key) return fail("input_mismatch", { input: key, expected: inputs[key] ?? null });
+  const r = rebuildLookthrough(s);
+  if (!r) return changed(inputs.run_id);
+  const known = graphKnownBy(s.graph, Date.parse(s.run.as_of)).graph;
+  return { ok: true, snapshot: canon({
+    schema_version: LOOKTHROUGH_SNAPSHOT_SCHEMA, kind: "lookthrough",
+    subject: { type: "portfolio", id: s.run.portfolio_id }, as_of: s.run.as_of, currency: s.run.currency,
+    contract_version: r.contract_version, inputs: lookthroughInputs(s), totals: r.totals, legs: r.legs,
+    concentration: Object.fromEntries(["underlying", "issuer"].map((by) => [by, concentration(r, by, known)])),
+    guards: r.guards, duplicates: r.duplicates,
+  }) };
+}
+
+/**
+ * The request that gives this stored run again, read back from the run itself.
+ * It need not be guessed right: the run id is a hash of the request, so a wrong
+ * reading gives another id and the report is refused.
+ */
+export function scenarioRequest(run) {
+  const given = (p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v != null && !(Array.isArray(v) && !v.length))); // the engine fills these in itself
+  const base = { subject: run.subject, as_of: run.as_of, horizon: run.horizon?.value };
+  if (run.composite) return { ...base, shocks: run.shocks.map((s) => ({ template_id: s.template.id, template_version: s.template.version, parameters: given(s.parameters) })) };
+  const pick = { ...base, template_id: run.template.id, template_version: run.template.version };
+  if (run.shocks) return { ...pick, parameters: given(run.shocks[0].parameters) };
+  const parameters = {}, thresholds = {};
+  const names = TEMPLATES.find((t) => t.id === run.template.id && t.version === run.template.version)?.parameters.map((p) => p.key) ?? [];
+  for (const a of run.assumptions) {
+    if (a.key === "health_factor_threshold" && a.source === "request") thresholds.health_factor = a.value;
+    if (names.includes(a.key)) parameters[a.key] = a.low === undefined ? a.value : { value: a.value, low: a.low, high: a.high };
+  }
+  const share = run.breaches.find((b) => /^concentration_share/.test(b.metric));
+  if (share) thresholds.concentration_share = share.threshold;
+  return { ...pick, parameters, ...(Object.keys(thresholds).length ? { thresholds } : {}) };
+}
+
+/** The identifiers and settings a report on this scenario run stores. */
+export function scenarioInputs(run) {
+  const q = scenarioRequest(run);
+  return { run_id: run.run_id, template_id: q.template_id ?? "composite", template_version: q.template_version ?? run.contract_version,
+    parameters: { ...(q.shocks ? { shocks: q.shocks } : { values: q.parameters }), ...(q.thresholds ? { thresholds: q.thresholds } : {}), horizon: q.horizon },
+    snapshot_ids: run.inputs.snapshot_ids, registry_version: run.inputs.registry_version };
+}
+
+function regenerateScenario(inputs, deps) {
+  if (typeof deps.computeScenario !== "function") return fail("producer_missing", { producer: "scenarios" });
+  const s = deps.loadRun(inputs.run_id);
+  if (!s?.scenario || !s.lookthrough) return fail("input_missing", { input: "run_id", id: inputs.run_id, reason: "run not retained" });
+  const run = s.scenario, key = differs(inputs, scenarioInputs(run));
+  if (key) return fail("input_mismatch", { input: key, expected: inputs[key] ?? null });
+  const result = rebuildLookthrough(s.lookthrough);
+  if (!result) return changed(inputs.run_id);
+  const again = deps.computeScenario(scenarioRequest(run), { ...s.lookthrough, result });
+  // Every figure must come out the same. Only where an assumption came from (the member or a
+  // default) cannot be computed; that wording is kept from the stored run.
+  const figures = (x) => cj({ ...x, assumptions: x.assumptions.map(({ source, ...a }) => a) });
+  if (!again.ok || figures(again.run) !== figures(run)) return changed(inputs.run_id);
+  return { ok: true, snapshot: canon({ schema_version: SCENARIO_SNAPSHOT_SCHEMA, ...run }) };
 }
 
 function loadRegister(version, deps) {

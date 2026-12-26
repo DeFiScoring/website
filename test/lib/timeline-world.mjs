@@ -71,7 +71,7 @@ export async function buildTimelineWorld() {
   await reviewChange(db, { version_id: v2, previous_version_id: v1, fixtures: { positive: 1, failed: 0 }, decision: "approved", reviewer_role: "model_reviewer", reason: "fixture", at: T(6) });
   await transition(db, v2, "shadow", { actor_role: "model_owner", reason: "fixture", at: T(6) });
   await runShadow(db, { version_id: v2, cycles: [T(5, 12)], subjects: all, contextFor, evaluators: EVAL, at: T(6, 1) });
-  await startCanary(db, { version_id: v2, subjects: all, fraction: 0.99, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
+  await startCanary(db, { version_id: v2, subjects: all, fraction: 0.99, entry_criteria: { shadow_runs: 1 }, exit_criteria: { reviewed: true }, // no canary cycle is published here, so none is declared
     guardrails: { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, actor_role: "model_owner", at: T(6, 2) });
   await promote(db, { version_id: v2, changelog: { what: "Redemption becomes required.", why: "Synthetic fixture.", expected_effect: "Items without it are not rated." }, actor_role: "model_owner", at: T(6, 3) });
   await day(6, "0.70");

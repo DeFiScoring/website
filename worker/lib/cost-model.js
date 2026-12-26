@@ -115,6 +115,8 @@ export function monthCost({ prices, profile, month }) {
   for (const unit of METERED_UNITS) {
     const forward = usageAt(profile, unit, month);
     const replay = replayUsageAt(profile, unit, month);
+    // A negative figure is a mistake in the profile, not a saving.
+    if (cmp(forward, "0") < 0 || cmp(replay, "0") < 0) throw new RangeError(`negative_usage:${unit}`);
     const usage = add(forward, replay);
     const cat = categoryOf(unit);
     if (cmp(usage, "0") === 0) { lines[unit] = { usage, replay_usage: replay, cost: "0", replay_cost: "0" }; continue; }
@@ -180,7 +182,7 @@ export function projection({ prices, profile, grant = null, fx = null }) {
     : { rate: null, reason: "no_dated_rate" };
   return {
     profile: profile.id, months, years, total, chf, unknown_units: unknown, unstated_units: unstatedUnits(profile), total_is_lower_bound: unknown.length > 0 || unstatedUnits(profile).length > 0,
-    grant: grant ? { amount_usd: String(grant.amount_usd), expires_after_month: grant.expires_after_month, unused_at_expiry: grant ? months[Math.min(grant.expires_after_month, MONTHS) - 1].grant_remaining : null } : null,
+    grant: grant ? { amount_usd: String(grant.amount_usd), expires_after_month: grant.expires_after_month, unused_at_expiry: grant.expires_after_month >= 1 ? months[Math.min(grant.expires_after_month, MONTHS) - 1].grant_remaining : String(grant.amount_usd) } : null,
   };
 }
 
