@@ -1,4 +1,4 @@
-## Unreleased — Sealed reviews need every reviewer, and withheld amounts stay out of free text (#744, #750)
+## Unreleased — Sealed reviews need every reviewer, and withheld amounts stay out of free text (#1773, #744, #750)
 
 - A correction is approved only when every assigned reviewer has answered and all agree. Two reviewers who say they cannot judge approve nothing; the case waits for an adjudicator.
 - A sealed answer cannot be found by trying every possible judgment. It can still be checked once it is opened.
