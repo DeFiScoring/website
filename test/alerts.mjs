@@ -619,9 +619,16 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     check("budget 0: scan completes on the snapshot without firing",
       s10.ok && s10.fired === 0, s10);
     check("budget 0: no live fetches attempted", fetches === 0, fetches);
+    check("budget 0: a rule nobody read for has no reading and no time", await reading(env10, rule10.json.id) == null, await reading(env10, rule10.json.id));
+
+    // Asked this time, and nothing usable came back: the snapshot stands in.
+    delete env10.ALERT_LIVE_BUDGET;
+    globalThis.fetch = async () => new Response("{}", { status: 200 });
+    await scanAlertRules(env10, { waitUntil() {} });
+    globalThis.fetch = realFetch10;
     const row10 = await env10.HEALTH_DB.prepare("SELECT computed_at FROM health_scores").first();
     const kept = await reading(env10, rule10.json.id);
-    check("budget 0: the reading has the time of the snapshot, not of this pass", kept.hf === 2.5 && kept.at === row10.computed_at, kept);
+    check("live read failed: the reading has the time of the snapshot, not of this pass", kept?.hf === 2.5 && kept?.at === row10.computed_at, kept);
   }
 
   // =========================================================================
