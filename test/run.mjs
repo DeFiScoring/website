@@ -556,6 +556,7 @@ const SUITES = [
   ["usage-billing", "usage billing invariants: price acceptance, spending ceilings, immutable price books (#858)"],
   ["usage-settlement", "settlement scenarios beyond the happy path (#859)"],
   ["usage-statement", "quote/receipt/statement and #861 recurring AI review consent (#860)"],
+  ["paid-ai-locks", "each lock that keeps paid AI from being charged (#860)"],
   ["write-order-d1", "delivery order and replay on the D1 observation store (#197)"],
   ["shared-observation-store-d1", "shared observation jobs on D1 (#848)"],
   ["intel-d1-schema", "the intelligence D1 schema, tools/intel/infra/migrations/ (#1087)"],
