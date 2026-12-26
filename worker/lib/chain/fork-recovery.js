@@ -57,6 +57,8 @@ export function classifyFork({ stored, incoming, source, finalized, stalledFor =
       // Every held block above the ancestor is replaced or retracted, the
       // ones at and above the incoming height included.
       const replaced = replacedFrom(n + 1);
+      // Without a finalized height nobody can say the replaced blocks were not final.
+      if (replaced.length && !Number.isSafeInteger(finalized)) return { kind: "finalized_conflict", reason: "finalized_height_unknown", ancestor: n, replaced, finalized: null };
       if (replaced.length && replaced[0].number <= finalized) return { kind: "finalized_conflict", ancestor: n, replaced, finalized };
       return { kind: replaced.length ? "shallow_reorg" : "none", ancestor: n, replaced };
     }
@@ -68,7 +70,8 @@ export function classifyFork({ stored, incoming, source, finalized, stalledFor =
 export function releaseReview(quarantine, { reviewer, decision }) {
   if (!QUARANTINE_KINDS.includes(quarantine.kind)) throw new Error("not_quarantined");
   // Without a recorded raiser nobody can be shown to be independent of them.
-  if (!reviewer || !quarantine.raised_by || reviewer === quarantine.raised_by) return { released: false, reason: "independent_reviewer_required" };
+  const who = (s) => (typeof s === "string" ? s.trim().toLowerCase() : "");
+  if (!who(reviewer) || !who(quarantine.raised_by) || who(reviewer) === who(quarantine.raised_by)) return { released: false, reason: "independent_reviewer_required" };
   if (decision !== "release") return { released: false, reason: "review_declined" };
   return { released: true, reviewer };
 }
@@ -178,7 +181,10 @@ export async function runRange({ from, to, fetchRange, filters = ["all"], checkp
   let splitAt = null;
   if (checkpoint.next !== from && !checkpoint.hash) return { status: "stopped", reason: "checkpoint_without_hash", at: checkpoint.next, checkpoint, calls, recovered, pages };
   while (checkpoint.next <= to) {
-    if (headLag() > settings.head_pressure_blocks) return { status: "suspended", reason: "head_pressure", checkpoint, calls, recovered, pages };
+    const lag = headLag();
+    // An unknown lag is not a lag of zero.
+    if (!Number.isFinite(lag)) return { status: "suspended", reason: "head_lag_unknown", checkpoint, calls, recovered, pages };
+    if (lag > settings.head_pressure_blocks) return { status: "suspended", reason: "head_pressure", checkpoint, calls, recovered, pages };
     if (calls >= maxCalls) return { status: "suspended", reason: "call_budget", checkpoint, calls, recovered, pages };
     const a = checkpoint.next, b = Math.min(to, a + size - 1);
     let got = [];
@@ -187,6 +193,9 @@ export async function runRange({ from, to, fetchRange, filters = ["all"], checkp
       calls += 1;
       const r = await fetchRange(a, b, f);
       if (!r.ok) { failed = r.error; break; }
+      // Each part of a split block names the block. One that does not may be
+      // leaving out its events, so the block is not whole.
+      if (splitAt === a && size === 1 && !r.blocks.some((x) => x.number === a)) { failed = "gap"; break; }
       got.push(...r.blocks);
     }
     if (failed === "incomplete_history") return { status: "no_go", reason: "history_not_reconstructable", at: a, checkpoint, calls, recovered, pages };

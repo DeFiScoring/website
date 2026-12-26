@@ -11,6 +11,8 @@
  *     200 → the frozen portfolio_analysis payload
  *     401 / 402 → access refusal (DefiAccess)
  *     404 → not found; 422 insufficient_inputs { missing[] } → no numbers
+ *   GET /api/v1/portfolios/{id}/lookthrough/runs?limit=&after= → the stored
+ *     runs, dates only, read when the list is opened (#233)
  *   GET /api/v1/alerts/rules → chips for rules whose subject is this portfolio
  *
  * Rules the view keeps (from the #224 review by session 11):
@@ -376,6 +378,67 @@
     }).join("") + "</ul><p>" + create + ' <a href="/research/alerts/rule/">All your threshold alerts</a></p>';
   }
 
+  // The portfolio's stored runs, newest first (#233). Read when opened. Dates
+  // only: the figures of a run are shown by opening it.
+  var runsEl = doc.getElementById("pf-runs"), runsBody = doc.getElementById("pf-runs-body");
+  function runLink(r) {
+    var p = new URLSearchParams(q);
+    ["view", "as_of"].forEach(function (k) { p.delete(k); });
+    p.set("run", r.lookthrough_id);
+    return "/research/portfolio/?" + p.toString();
+  }
+  function runRow(r) {
+    var when = "As of " + day(r.as_of), here = q.get("run") === r.lookthrough_id && r.opened_by_id;
+    var note = "stored " + day(r.stored_at) + (r.opened_by_id ? "" : ". Same figures as a run stored earlier, so only that one opens.");
+    return '<li data-run-id="' + esc(r.run_id) + '">' + (r.opened_by_id
+      ? '<a href="' + esc(runLink(r)) + '"' + (here ? ' aria-current="true"' : "") + ">" + esc(when) + "</a>" + (here ? " (shown above)" : "")
+      : "<span>" + esc(when) + "</span>") + ' <span class="pf-note">' + esc(note) + "</span></li>";
+  }
+  async function runs(after) {
+    var btn = runsBody.querySelector("[data-runs-more]");
+    if (btn) btn.disabled = true;
+    else runsBody.innerHTML = '<p data-runs="loading">Loading stored runs…</p>';
+    var r = await get("/api/v1/portfolios/" + encodeURIComponent(id) + "/lookthrough/runs?limit=20" + (after ? "&after=" + encodeURIComponent(after) : ""));
+    var list = r.body.data && r.body.data.runs;
+    if (!r.ok || !Array.isArray(list)) {
+      var why = r.status === 401 ? "Sign in to see the stored runs." : "The stored runs could not be loaded. This does not mean there are none.";
+      // Rows already on screen stay; the button is offered again.
+      if (btn) { btn.disabled = false; btn.previousElementSibling.textContent = why; }
+      else runsBody.innerHTML = '<p data-runs="unavailable">' + why + '</p><p><button type="button" class="pf-act" data-runs-more>Try again</button></p>';
+      say(why);
+      return;
+    }
+    var next = (r.body.links || {}).next, last = list.length ? list[list.length - 1].run_id : null;
+    if (!after && !list.length) {
+      runsBody.innerHTML = '<p data-runs="none">No run is stored for this portfolio yet.</p>';
+      say("No stored runs.");
+      return;
+    }
+    var ul = after ? runsBody.querySelector("ul") : null;
+    if (!ul) {
+      runsBody.innerHTML = '<p>Each run keeps its figures as they were on its date. Newest date first.</p><ul class="pf-unc"></ul>';
+      ul = runsBody.querySelector("ul");
+    }
+    var had = ul.children.length;
+    ul.insertAdjacentHTML("beforeend", list.map(runRow).join(""));
+    var more = runsBody.querySelector("[data-runs-foot]");
+    if (more) more.remove();
+    if (next && last) runsBody.insertAdjacentHTML("beforeend", '<div data-runs-foot><p data-runs-note></p><button type="button" class="pf-act" data-runs-more data-after="' + esc(last) + '">Show older runs</button></div>');
+    // The button that had focus is gone or moved: continue at the first new row.
+    if (had && ul.children[had]) { ul.children[had].tabIndex = -1; ul.children[had].focus(); }
+    say(plural(ul.children.length, "stored run", "stored runs") + " listed" + (next ? ", more available." : "."));
+  }
+  function offerRuns() {
+    if (!runsEl || !runsBody) return;
+    runsEl.hidden = false;
+    runsEl.addEventListener("toggle", function () { if (runsEl.open && !runsBody.firstChild) runs(); });
+    runsBody.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-runs-more]");
+      if (b && b.dataset.after) runs(b.dataset.after);
+      else if (b) { runsBody.innerHTML = ""; runs(); }
+    });
+  }
+
   // A saved view pinned to one stored run (#233). Only that run is read: when
   // it cannot be, the page says so and offers current data as a link.
   async function pinnedRun() {
@@ -390,6 +453,7 @@
       say("Sign in to see your portfolio.");
       return;
     }
+    offerRuns();
     var d = r.body.data || {};
     if (!r.ok || !d.run || d.lookthrough_id !== run || !Array.isArray(d.rows)) {
       var gone = r.status === 404 && d.error && d.error.field === "run";
@@ -434,6 +498,7 @@
       say("Portfolio not found.");
       return;
     }
+    offerRuns();
     if (r.status === 422 && r.body.error === "insufficient_inputs") {
       var miss = r.body.missing || [];
       body.innerHTML = '<div data-state-root>' + S.block("insufficient", { title: "Not enough data for this analysis", detail: "No figures are shown, because a partial figure would be misleading." }) +
