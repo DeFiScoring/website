@@ -18,13 +18,14 @@ nothing into `main`, deployed nothing, changed no setting and closed no issue.
 | #1665 (new) | `d55fdea9` | The author of a model change may not review or promote it, compared by person. Migration 0088 |
 | #1680 (new) | `5b130c74` | Every role on every client-report route. It found one defect, fixed there: a plan or consent that could not be read paused a recurring draft for good |
 | #1683 (new) | first push | Sign-out says when the server could not end the session; it used to report success. Account routes tested with one table down at a time |
+| #1687 (new) | first push | Health shows a check it could not run as unknown; it used to show failing channels as idle. Staff routes tested under storage faults |
 
 `main` gained #1542 and #1529. #1592 and #1600 are both inside #1480; #1600 has
 no commit of its own left and can be closed.
 
 **Merge order.** Without a migration, in any order: #1612, #1618, #1625, #1638,
 #1654, #1664,
-#1680, #1683. After the hold: #1476, #1480, #1576, #1581, #1509, #1665.
+#1680, #1683, #1687. After the hold: #1476, #1480, #1576, #1581, #1509, #1665.
 
 **One conflict needs care.** #1654 and #1581 both change `authorize()` in
 `worker/lib/permissions.js`. Keep #1581's version, and in its `decide()` replace
@@ -45,6 +46,7 @@ All of these branches merged together on `aa109725`, in a local container:
   `identity-link` 125/125, `review-incidents` 124/124.
 - #1680 came after that run and is not in the combined tree. On its own branch:
   `client-book-matrix` 331/331, `client-books` 53/53, `reports-v2-route` 64/64.
+- #1687 came later still: `staff-storage-faults` 137/137, `admin-health-ui` 17/17.
 - #1683 also came later: `account-storage-faults` 207/207, `account-login-ui` passes.
 - Headless Chromium: `s38-ui-fixes` 161/161, `alert-inbox-a11y` 48/48,
   `review-incidents-a11y` 72/72, `reviewer-incident-a11y` 81/81,
@@ -119,7 +121,7 @@ an owner decision, or evidence from people or devices. What moved:
 
 ## Next
 
-1. `test/run.mjs` lines for `security-config`, `model-people`, `member-route-matrix`, `client-book-matrix` and
-   `account-storage-faults` (Session 01 or 03).
+1. `test/run.mjs` lines for `security-config`, `model-people`, `member-route-matrix`, `client-book-matrix`,
+   `account-storage-faults` and `staff-storage-faults` (Session 01 or 03).
 2. After #1438 merges, call `decide()` from `worker/lib/purpose-policy.js` in the read, report, partner and assistant handlers (#745).
 3. When a route first records a model review, pass the signed-in account's reference to `reviewChange` and `requestPromotion`.
