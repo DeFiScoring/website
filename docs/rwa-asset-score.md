@@ -87,6 +87,8 @@ The reasons are for the console and the report. The page says the same in a sent
 
 **Events.** `defi:rwa:wallet-scan` (`{ wallet, scan }`) as soon as the wallet has answered, which is what the exposure page waits for. `defi:rwa:issuer` when the page is complete.
 
+The six research pages follow `defi:rwa:issuer` until the reader picks an issuer. Then an answer that arrives later does not replace it, until the reader takes the choice back or the page is about another wallet. `mount()` in `assets/js/rwa-research-record.js` holds this rule for all six, with the card for a part that failed.
+
 **Refresh**, "Try again" and Scan in the account bar read the wallet, the feed and the records again past the browser's cache. A request to draw that arrives during a run is carried out after it. Another wallet does not wait: its run starts at once, and what the run before it still brings is dropped. The market data is drawn as soon as the feed and the records have answered, and the wallet card follows. A session check that does not answer is given up after 10 seconds.
 
 ## Report publication (#120)

@@ -69,7 +69,7 @@
     "numeric": 1
   },
   "assets/js/custody-por.js": {
-    "colour": 19
+    "colour": 18
   },
   "assets/js/dashboard-home.js": {
     "colour": 6,
@@ -102,19 +102,19 @@
     "numeric": 1
   },
   "assets/js/issuer-due-diligence.js": {
-    "colour": 18
+    "colour": 17
   },
   "assets/js/legal-compliance.js": {
-    "colour": 19
+    "colour": 18
   },
   "assets/js/liquidity-redemption.js": {
-    "colour": 18
+    "colour": 17
   },
   "assets/js/onboarding.js": {
     "colour": 5
   },
   "assets/js/oracle-integrity.js": {
-    "colour": 22
+    "colour": 21
   },
   "assets/js/portfolio-rwa-exposure.js": {
     "colour": 30
@@ -160,7 +160,7 @@
     "colour": 26
   },
   "assets/js/yield-risk-adjusted.js": {
-    "colour": 14
+    "colour": 13
   },
   "_includes/dashboard/pro-shell.html": {
     "colour": 6

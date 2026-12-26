@@ -17,7 +17,7 @@
 (function () {
   if (window.DefiLegalCompliance) return;
   // Shared research-record gate (#128): no default issuer, no generic profile, dated records only.
-  const R = () => window.DefiRwaResearch;
+  const R = window.DefiRwaResearch;
 
   // -------- Curated issuer regulatory dossier ---------------------------
   // Each entry is auditable and easy to extend. Numbers are 0–100 strength
@@ -136,12 +136,9 @@
     },
   };
 
-  let activeIssuer = null;
   // What the shared gate needs to know about this page: its banner key, name, table and required fields.
   const PAGE = { id: "legal-compliance", title: "Regulatory research review", table: REGULATORY_DATA,
     required: ["complianceScoreBase", "riskMap", "pillars", "trendData"] };
-  let inflight = null;
-  let lastResult = null;   // typed result published to DefiRwaReport
 
   // -------- helpers ------------------------------------------------------
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
@@ -174,13 +171,6 @@
   }
 
   // -------- rendering ----------------------------------------------------
-  function renderShell(container) {
-    container.innerHTML = `
-      <div class="defi-card" style="text-align:center;padding:30px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Analyzing regulatory posture…</div>
-      </div>`;
-  }
-
   function buildHtml(issuerKey, issuerDisplay, result, matched) {
     const c = color(result.score);
     const riskCells = Object.entries(result.riskMap).map(([j, lvl]) => {
@@ -309,74 +299,22 @@
   }
 
   // -------- public render ------------------------------------------------
-  async function render(force) {
-    const container = document.getElementById("legal-compliance-container");
-    if (!container) return;
-    if (inflight && !force) return inflight;
-
-    renderShell(container);
-
-    inflight = (async () => {
-      try {
-        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
-        R().publishUsable(PAGE);
-        if (!g.ok) {
-          container.innerHTML = R().stateHtml(PAGE, g);
-          R().bindChooser(container, setIssuer);
-          lastResult = R().publish("legalCompliance", R().result(g, null));
-          return;
-        }
-        const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
-        R().bindChooser(container, setIssuer);
-        lastResult = R().publish("legalCompliance", R().result(g, result.score));
-
-        const btn = document.getElementById("legal-refresh-btn");
-        if (btn) btn.addEventListener("click", () => render(true));
-        renderHeatmap(result.pillars, g);
-        renderTrend(result.trendData, g);
-      } catch (err) {
-        console.warn("[legal-compliance] render failed:", err);
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px">
-            <div style="color:#fca5a5;font-size:14px">Could not load compliance data right now.</div>
-            <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
-    })();
-    return inflight;
+  function show(container, g) {
+    const result = calculate(g.key);
+    container.innerHTML = R.recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
+    document.getElementById("legal-refresh-btn").addEventListener("click", view.render);
+    renderHeatmap(result.pillars, g);
+    renderTrend(result.trendData, g);
+    return result.score;
   }
 
-  function setIssuer(name) {
-    activeIssuer = name || null;
-    return render(true);
+  if (!R) {
+    const box = document.getElementById("legal-compliance-container");
+    if (box) box.innerHTML = `<p class="defi-card" role="alert">This page did not load completely, so no record can be shown. Reload the page to try again.</p>`;
+    return;
   }
-
-  // -------- bootstrap ----------------------------------------------------
-  function init() {
-    if (!document.getElementById("legal-compliance-container")) return;
-    render(false);
-    window.addEventListener("defi:rwa:issuer", (e) => {
-      // A null issuer propagates: an unassigned asset score clears this module too (#121/#128).
-      const newIssuer = R().issuerFromEvent(e);
-      if (newIssuer !== activeIssuer) {
-        activeIssuer = newIssuer;
-        render(true);
-      }
-    });
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
-  }
-
-  window.DefiLegalCompliance = { render: () => render(false), refresh: () => render(true), setIssuer,
-    result: () => lastResult, records: REGULATORY_DATA };
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
-    init();
-  }
+  const view = R.mount(PAGE, { box: "legal-compliance-container", key: "legalCompliance", show });
+  window.DefiLegalCompliance = { render: view.render, refresh: view.render, setIssuer: view.setIssuer,
+    result: view.result, records: REGULATORY_DATA };
+  view.start();
 })();

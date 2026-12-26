@@ -37,9 +37,24 @@ const SCORE_RE = />\s*[3-8]\d\d\s*</;
 // Text that reads as a measurement (from the issue's reproduction).
 const METRIC_RE = /\d+\s*ms\b|\d+(\.\d+)?%|incidents|drawdown|correlation|No registration found|Compliance Grade/i;
 
-function load(m, { activeIssuer = null } = {}) {
-  const els = {};
-  const el = (id) => (els[id] = els[id] || { innerHTML: "", addEventListener() {}, querySelector: () => null });
+/**
+ * live: the container finds the chooser and the retry button in its markup, so
+ * that choose() and press() do what a reader does. wallet: what DefiWallet says first.
+ */
+function load(m, { activeIssuer = null, live = false, wallet } = {}) {
+  const els = {}, bound = {}, spoken = [];
+  let focus = null, follow = () => {};
+  const found = (box) => (sel) => {
+    if (!sel.startsWith("[") || !box.innerHTML.includes(sel.slice(1, -1))) return null;
+    const node = { value: "", focus() { focus = sel; }, addEventListener: (type, fn) => { bound[sel] = { node, fn }; } };
+    return node;
+  };
+  const el = (id) => {
+    if (els[id]) return els[id];
+    els[id] = { innerHTML: "", addEventListener() {}, focus() { focus = "container"; }, querySelector: () => null };
+    if (live) els[id].querySelector = found(els[id]);
+    return els[id];
+  };
   const listeners = {};
   const banner = [];   // what the module tells the provenance banner: [page, usable records]
   const window = {
@@ -48,6 +63,7 @@ function load(m, { activeIssuer = null } = {}) {
     addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
     dispatchEvent(e) { (listeners[e.type] || []).forEach((fn) => fn(e)); return true; },
     DefiRWAScore: { activeIssuer },
+    ...(wallet ? { DefiWallet: { onPageWallet(cb) { follow = cb; cb(wallet); } } } : {}),
     DefiRwaProvenance: { setUsableRecords: (page, n) => banner.push([page, n]) },
     Date, Promise, Object, Array, Math, JSON, Number, String, RegExp, Error, isNaN, isFinite, parseInt,
   };
@@ -55,11 +71,14 @@ function load(m, { activeIssuer = null } = {}) {
   vm.runInNewContext(GRADES, window);
   vm.runInNewContext(SNAP, window);
   vm.runInNewContext(STATE, window);
+  if (live) { window.document.body = {}; window.DefiStatus.announce = (_, text) => spoken.push(text); }
   vm.runInNewContext(HELPER, window);
   vm.runInNewContext(read(`assets/js/${m.file}.js`), window);
   const api = window[m.api];
   return {
-    window, api, banner,
+    window, api, banner, focused: () => focus, heard: () => spoken, wallet: (now) => follow(now),
+    press: (sel) => bound[sel].fn(),
+    choose(name) { const { node, fn } = bound["[data-rwa-issuer-select]"]; node.value = name; return fn(); },
     html: () => els[m.el].innerHTML,
     published: () => window.DefiRwaReport.snapshot({ wallet: "0x" + "a".repeat(40) }).modules[m.key],
     emit: (issuer) => window.dispatchEvent({ type: "defi:rwa:issuer", detail: { issuer } }),
@@ -186,7 +205,7 @@ for (const m of MODULES) {
     await t.api.setIssuer("Fixture Partial Issuer"); await tick();
     const h = t.html();
     check(`${m.file}: record missing ${req} → partial, score withheld, field listed, not defaulted`,
-      lastResult().reason === "record_incomplete" && new RegExp("Unavailable: " + req).test(h) && !SCORE_RE.test(h) &&
+      lastResult().reason === "record_incomplete" && />Missing: base score</.test(h) && !h.includes(req) && !SCORE_RE.test(h) &&
       t.published().status === "insufficient", lastResult());
   }
   {
@@ -198,11 +217,77 @@ for (const m of MODULES) {
   {
     // A null issuer from the asset score clears the module.
     t.emit("Fixture Dated Issuer"); await tick();
+    check(`${m.file}: the wallet's issuer is followed while the reader chose none`, lastResult().issuer_id === "Fixture Dated Issuer", lastResult());
     t.window.DefiRWAScore.activeIssuer = null;
     t.emit(null); await tick();
     check(`${m.file}: defi:rwa:issuer with null clears the module to unassigned`, lastResult().reason === "issuer_unassigned" &&
       /No issuer selected/.test(t.html()));
   }
+}
+
+// The required fields of every table have words. One that has none is counted: its name in the code says nothing to a reader.
+{
+  const unnamed = [];
+  for (const m of MODULES) {
+    const t = load(m), first = t.api.records[Object.keys(t.api.records)[0]];
+    const required = JSON.parse("[" + /required: \[([^\]]+)\]/.exec(read(`assets/js/${m.file}.js`))[1] + "]");
+    t.api.records["Fixture Dated Issuer"] = dated(first);
+    t.api.records["Fixture Empty Issuer"] = dated({});
+    await t.api.setIssuer("Fixture Empty Issuer"); await tick();
+    const said = (/>Missing: ([^<]*)</.exec(t.html()) || [])[1] || "";
+    if (said.split(", ").length !== required.length || /\bfigures?\b/.test(said) || required.some((f) => /[A-Z]/.test(f) && t.html().includes(f))) unnamed.push([m.file, said]);
+  }
+  check("every required field of every page is named in words when it is missing", unnamed.length === 0, unnamed);
+  const { window } = load(MODULES[0]);
+  const page = { id: "x", title: "Fixture", required: ["scoreBase", "newField", "otherField"], table: { "Fixture Ok": dated({ scoreBase: 1, newField: 1, otherField: 1 }), "Fixture Gap": dated({}), "Fixture One": dated({ scoreBase: 1, otherField: 1 }) } };
+  const says = (chosen) => /Missing: ([^<]*)</.exec(window.DefiRwaResearch.stateHtml(page, window.DefiRwaResearch.gate({ table: page.table, chosen, required: page.required })))[1];
+  check("a missing field without words is counted, not printed as it is called in the code", says("Fixture Gap") === "base score and 2 more figures" && says("Fixture One") === "1 figure", [says("Fixture Gap"), says("Fixture One")]);
+}
+
+// What fails is said in words, with a way to try again, and never reads like a rating.
+for (const m of MODULES) {
+  const t = load(m, { live: true });
+  const warned = [];
+  t.window.console.warn = (...a) => warned.push(a.map(String).join(" "));
+  t.api.records["Fixture Dated Issuer"] = dated(t.api.records[Object.keys(t.api.records)[0]]);
+  const grades = t.window.DefiRwaGrades;
+  t.window.DefiRwaGrades = undefined;   // a script of the page did not arrive
+  await t.api.setIssuer("Fixture Dated Issuer"); await tick();
+  const h = t.html();
+  check(`${m.file}: a failure is said in words, with Try again; the raw error is only in the console`,
+    /data-state="error"/.test(h) && /could not be shown/.test(h) && /This says nothing about any issuer/.test(h) && /<button type="button"[^>]*data-rwa-retry>Try again</.test(h) &&
+    !/undefined|Cannot read|TypeError|gradeOf/.test(h) && !SCORE_RE.test(h) && !TIER_RE.test(h) && warned.some((w) => /TypeError/.test(w)), [h, warned]);
+  check(`${m.file}: a failure is not kept as an earlier result, and the export is told`, t.api.result().value === null &&
+    t.published().status === "unavailable" && t.published().reason === "render_failed", t.published());
+  t.window.DefiRwaGrades = grades;
+  t.press("[data-rwa-retry]"); await tick();
+  check(`${m.file}: Try again shows the record once the page works, says so and keeps the reader there`, SCORE_RE.test(t.html()) && t.published().status === "observed" &&
+    t.focused() === "container" && t.heard().some((x) => / is shown\.$/.test(x)), [t.focused(), t.heard()]);
+  const el = {};
+  const bare = { console: { warn() {} }, document: { readyState: "complete", getElementById: (id) => (el[id] ||= { innerHTML: "" }) } };
+  bare.window = bare;
+  vm.runInNewContext(read(`assets/js/${m.file}.js`), bare);
+  check(`${m.file}: without the shared script it says that the page did not load completely`, /did not load completely/.test(el[m.el].innerHTML) && !SCORE_RE.test(el[m.el].innerHTML), el);
+}
+
+// The reader's own choice, and a page that is drawn again.
+for (const m of MODULES) {
+  const t = load(m, { live: true, wallet: { status: "checking", wallet: null } });
+  const keys = Object.keys(t.api.records), at = () => t.api.result().issuer_id;
+  for (const n of ["Fixture One", "Fixture Two"]) t.api.records[n] = dated(t.api.records[keys[0]]);
+  await t.api.render(); await tick();
+  check(`${m.file}: drawing the page again shows what changed since the first time`, options(t.html()).some((o) => o.value === "Fixture One" && !/disabled/.test(o.attrs)), t.html().slice(0, 300));
+  await t.choose("Fixture One"); await tick();
+  t.wallet({ status: "wallet", wallet: "0x" + "1".repeat(40) });
+  t.emit(null); await tick(); const kept = [at()];
+  t.emit("Fixture Two"); await tick(); kept.push(at());
+  check(`${m.file}: the wallet's issuer arrives late and does not replace the one the reader chose`, kept.join() === "Fixture One,Fixture One", kept);
+  t.wallet({ status: "wallet", wallet: "0x" + "2".repeat(40) });
+  t.emit("Fixture Two"); await tick();
+  check(`${m.file}: for another wallet the page follows the wallet again`, at() === "Fixture Two", at());
+  await t.choose("Fixture One"); await tick();
+  await t.choose(""); t.emit(null); await tick();
+  check(`${m.file}: a reader who takes the choice back gets the wallet's issuer, here none`, at() === null && t.api.result().reason === "issuer_unassigned", t.api.result());
 }
 
 // Legal headline wording.
