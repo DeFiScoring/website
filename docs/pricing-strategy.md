@@ -162,7 +162,8 @@ it?* Gate the second, never the first.
 
 ### Re-price only (no engineering)
 - Pro $15 → $19; add annual billing at 10 months' price on both paid tiers.
-  Requires new Stripe prices, not new code.
+  Requires new Stripe prices, not new code. Subscriptions at the old price keep
+  that price and their plan (`planOf()` in `worker/handlers/billing.js`).
 - `history.days` pro 30 → 90; `alerts.rules` pro 10 → 25. Two integers in
   `TIERS`.
 

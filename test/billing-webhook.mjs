@@ -466,7 +466,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     r = await checkoutAfter("same_plan", { status: "active", price: "price_pro" }, "pro");
     check("checkout: refused for the plan the account already has", refused(r), r);
     r = await checkoutAfter("unknown_price", { status: "active", price: "price_not_ours" });
-    check("checkout: refused for a live subscription to a price we no longer list (plan reads Free)", refused(r), r);
+    check("checkout: refused for a live subscription to a price we no longer list", refused(r), r);
     r = await checkoutAfter("ending", { status: "active", price: "price_pro", cancelAtEnd: true });
     check("checkout: refused while a cancelled plan still runs", refused(r), r);
 
@@ -566,11 +566,31 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     own("sub_new", "plus", "incomplete"); await report("created", "sub_new");
     check("several subscriptions: a row whose plan has ended is free for the next one", await held() === "plus/incomplete sub_new", await held());
 
+    // --- the owner sets a new price for a plan --------------------------------
+    // Subscriptions keep the price they started with, and so their plan.
+    const renewedAt = async (tier, price, setup) => {
+      const names = { pro: "STRIPE_PRICE_ID_PRO", plus: "STRIPE_PRICE_ID_PLUS" }, was = env[names[tier]];
+      await forget();
+      await setup();
+      env[names[tier]] = price;
+      await report("updated", "sub_new");
+      env[names[tier]] = was;
+      return held();
+    };
+    const wantPro = await renewedAt("pro", "price_pro_2", async () => { own("sub_new", "pro", "active"); await report("created", "sub_new"); });
+    check("a new price for Pro: a customer at the old one stays on Pro", wantPro === "pro/active sub_new", wantPro);
     // Changed in the billing portal: the note from the checkout still says Pro.
-    await forget();
-    own("sub_new", "pro", "active"); await report("created", "sub_new");
-    own("sub_new", "pro", "active", { items: { data: [{ price: { id: "price_plus" } }] } }); await report("updated", "sub_new");
-    check("an upgrade in the same subscription counts, although its first note says Pro", await held() === PAID, await held());
+    const moved = { items: { data: [{ price: { id: "price_plus" } }] } };
+    let upgraded;
+    const wantPlus = await renewedAt("plus", "price_plus_2", async () => {
+      own("sub_new", "pro", "active"); await report("created", "sub_new");
+      own("sub_new", "pro", "active", moved); await report("updated", "sub_new");
+      upgraded = await held();
+    });
+    check("an upgrade in the same subscription counts, although its first note says Pro", upgraded === PAID, upgraded);
+    check("a new price for Plus: somebody who moved up from Pro stays on Plus", wantPlus === PAID, wantPlus);
+    const unseen = await renewedAt("plus", "price_plus_2", async () => { own("sub_new", "plus", "active"); });
+    check("a new price: a subscription we have no row for is what its checkout says", unseen === PAID, unseen);
     stripe.byId = {};
   }
 

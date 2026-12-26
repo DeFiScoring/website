@@ -312,16 +312,31 @@ function mayReplace(held, status) {
   return paid.includes(status) || (status === "past_due" && !paid.includes(held.status));
 }
 
+/* Which plan a subscription is. After the owner sets a new price for a plan,
+ * older subscriptions keep theirs, so a price that is not configured does not
+ * mean Free. What the row says about that same price comes before the note from
+ * the checkout: a plan changed in the billing portal keeps its first note. */
+function planOf(env, stripeSub, priceId, held) {
+  const configured = tierForPriceId(env, priceId);
+  if (configured) return configured;
+  const before = held?.stripe_subscription_id === stripeSub.id && held.tier !== "free" ? held.tier : null;
+  let priceBefore = null;
+  try { priceBefore = JSON.parse(held.metadata).price_id; } catch { /* no usable metadata */ }
+  if (before && priceBefore === priceId) return before;
+  const noted = stripeSub.metadata?.tier;
+  return noted === "pro" || noted === "plus" ? noted : before || "free";
+}
+
 async function upsertSubscriptionRow(env, { userId, customerId, stripeSub }) {
   const held = await env.HEALTH_DB.prepare(
-    `SELECT stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+    `SELECT tier, stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
        FROM subscriptions WHERE user_id = ?`
   ).bind(userId).first();
   const heldId = held?.stripe_subscription_id ?? null;
   if (heldId !== stripeSub.id && hasLiveSubscription(held) && !mayReplace(held, stripeSub.status)) return;
 
   const priceId = stripeSub.items?.data?.[0]?.price?.id;
-  const tier = tierForPriceId(env, priceId) || "free";
+  const tier = planOf(env, stripeSub, priceId, held);
   const status = stripeSub.status === "active" || stripeSub.status === "trialing"
     ? stripeSub.status
     : (stripeSub.status === "past_due" ? "past_due"
