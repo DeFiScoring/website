@@ -87,6 +87,8 @@ export function classify(pos, { cutoff, label_maturity_days }) {
   if (repay) return { outcome: "repaid", at: repay.t };
   const gone = has("disappeared");
   if (gone) return { outcome: "unresolved", at: gone.t, reason: "disappeared_without_outcome" };
+  // Not knowing how long a position was watched is not having watched it long enough.
+  if (!Number.isFinite(pos.observed_until)) return { outcome: "censored", reason: "observation_end_unknown", observed_until: null };
   const observedUntil = Math.min(pos.observed_until, cutoff);
   if (observedUntil < pos.opened_at + label_maturity_days * DAY) return { outcome: "censored", reason: "label_not_mature", observed_until: observedUntil };
   if (distress) return { outcome: "economic_distress", at: distress.t };

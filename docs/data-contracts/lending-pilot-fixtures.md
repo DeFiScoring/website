@@ -193,7 +193,7 @@ Every comparison states that a monitoring cadence does not prevent liquidation.
 | `repaid` | no later distress |
 | `migrated` | only with a known destination |
 | `economic_distress` | |
-| `censored` | the label is not yet mature |
+| `censored` | the label is not yet mature, or nobody recorded how long the position was watched |
 | `unresolved` | a disappearance, a migration with no known destination, or no terminal event |
 
 Disappearance is never read as default. `unresolved` and `censored` are never success.
@@ -228,6 +228,8 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 - `residual_debt_positions` counts known positives as its lower bound and all positives plus unknowns as its upper bound.
 - `amount` is always `null`. An open masking path or an unknown residual keeps `estimate` at `not_estimable`. Otherwise it is `bounded_by_observation`.
 - **Limits:** the bounds count positions, not value. A masked-loss rate needs the evidence named for each path, and none of it is in the slice. The feasibility answer for a real run is therefore: positions can be bounded, but loss amounts cannot be estimated without rescue-funding and destination-outcome sources.
+
+**Independent reference.** `scripts/oracle/cohort_study_oracle.py` is written from this section and shares no code with the module. `test/quant-oracles.mjs` compares the two on 1,500 random synthetic cohorts: who is counted, every outcome, the labels, gaps, coverage, blockers and bounds. It does not cover events without a time.
 
 **Exclusions.** The module writes no R2 partitions and no D1 manifest. The manifest is the proposed D1 row shape. A real run waits for #748, #789, #790 and #746, plus owner clearance (D12 in the packet).
 
