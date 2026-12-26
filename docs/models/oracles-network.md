@@ -8,7 +8,9 @@ The oracle takes the factor list, the applicability and the required flags from 
 
 ## Definitions
 
-**Usable observation.** It has a source, a readable date not after `as_of`, and a value that is not null.
+**Usable observation.** It has a source, a readable date not after `as_of`, and a stated value. If it names a network, that is this network. If the matrix lists `values` for the factor, the value is one of them.
+
+**Stated value.** Not null, not blank, not the text `unknown`, `null`, `undefined`, `nan`, `infinity`, `-infinity`, `n/a`, `na`, `not available`, `not known`, `not stated`, `not disclosed`, `undisclosed`, `unavailable`, `tbd`, `pending`, `?` or a lone dash (`-`, `--`, `–`, `—`) in any case, not below zero, not infinite, and not an empty object or list. Every part of an object or list follows the same rule, except that an inner list may be empty.
 
 **What a source says.** All its usable observations at its own latest date. An older observation of the same source is replaced.
 
@@ -21,6 +23,7 @@ The oracle takes the factor list, the applicability and the required flags from 
 | The factor does not apply to the mechanism | `not_applicable` |
 | No usable observation | `insufficient` |
 | The sources' statements hold more than one distinct value. One source giving two values for one date counts | `conflicting` |
+| `consensus_mechanism` states another mechanism than the network's classification | `conflicting` |
 | The newest statement is older than `max_age_days`, exactly the limit being allowed | `stale` |
 | The factor needs first-party data and no statement is first-party | `later_first_party` |
 | Otherwise | `assessed` |
@@ -33,7 +36,7 @@ The oracle takes the factor list, the applicability and the required flags from 
 
 1. a network already visited: `unresolved_loop`;
 2. more than `max_depth` networks: `unresolved_depth`;
-3. a missing or withheld profile: `insufficient`.
+3. a missing or withheld profile, or a profile of another network: `insufficient`.
 
 A walk that ends gives the worst state over every dimension with an applicable required factor, of every network on the path.
 

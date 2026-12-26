@@ -60,8 +60,8 @@ async function ingest(day) {
   return T(day, 12);
 }
 const contextFor = async () => ({ class: "stablecoin", coverage: 1, sources: 2, history_days: 60 });
-const job = async (as_of) => getSnapshot(db, (await runPublicationJob(db, { cohort_id: COHORT, family_id: FAM, class_label: "stablecoin",
-  subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor })).snapshot_id);
+const job = async (as_of, extra = {}) => getSnapshot(db, (await runPublicationJob(db, { cohort_id: COHORT, family_id: FAM, class_label: "stablecoin",
+  subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor, ...extra })).snapshot_id);
 const idOf = (i) => i.subject.id;
 const missingIds = [...MISSING].map((i) => SUBJECTS[i].subject_id);
 
@@ -78,8 +78,9 @@ const v2 = await newVersion("1.1.0", P2, T(2));
 await reviewChange(db, { version_id: v2, previous_version_id: v1, fixtures: { positive: 1, failed: 0 }, decision: "approved", reviewer_role: "model_reviewer", reason: "fixture", at: T(2) });
 await transition(db, v2, "shadow", { actor_role: "model_owner", reason: "approved", at: T(2) });
 await runShadow(db, { version_id: v2, cycles: [a1], subjects: SUBJECTS, contextFor, evaluators: EVAL, at: T(2, 1) });
-await startCanary(db, { version_id: v2, subjects: SUBJECTS, fraction: 0.2, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
+const can2 = await startCanary(db, { version_id: v2, subjects: SUBJECTS, fraction: 0.2, entry_criteria: { shadow_runs: 1 }, exit_criteria: { canary_cycles: 1 },
   guardrails: { max_band_change_share: 1, max_abstention_rate: 1, max_evaluation_failures: 0 }, actor_role: "model_owner", at: T(2, 2) });
+await job(await ingest(2), { canary: { version_id: v2, subject_ids: can2.subject_ids } });
 await promote(db, { version_id: v2, changelog: { what: "Redemption becomes a required dimension.", why: "Synthetic fixture.", expected_effect: "Items without a redemption assessment are not rated." }, actor_role: "model_owner", at: T(3) });
 const s2 = await job(await ingest(3));
 check("after promotion no item is rated (the new required dimension is never assessed)", s2.items.every((i) => i.state !== "rated"), s2.items.map((i) => i.state));
