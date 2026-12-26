@@ -213,9 +213,13 @@ export const RECORD_SOURCES = {
 
 // api(path) → { status, headers, json?, body? } | { error }
 // download(artifact) → { status, headers, bytes } | { error }
-export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, at = new Date().toISOString() }) {
+// Were the records behind the newest runs found too? A report written before
+// `older` existed says nothing about it and keeps its former meaning.
+export const olderKnown = (report) => !report?.older || ["ok", "not-needed"].includes(report.older.state);
+
+export async function collectRecords({ api, download, repo, workflow = "deploy.yml", branch = "main", limit = 50, olderLimit = 20, olderMax = 100, at = new Date().toISOString() }) {
   const source = RECORD_SOURCES[workflow] ?? { component: null, artifact: "release-record", file: "release-record.json" };
-  const report = { schema: 1, repo, workflow, component: source.component, branch, collected_at: at, listing: null, listing_detail: null, runs: [], counts: {} };
+  const report = { schema: 1, repo, workflow, component: source.component, branch, collected_at: at, listing: null, listing_detail: null, older: null, runs: [], counts: {} };
   const records = [];
   const list = await api(`/repos/${repo}/actions/workflows/${workflow}/runs?branch=${encodeURIComponent(branch)}&per_page=${limit}`);
   report.listing = classifyHttp(list);
@@ -223,41 +227,80 @@ export async function collectRecords({ api, download, repo, workflow = "deploy.y
     report.listing_detail = list.error ?? `HTTP ${list.status}`;
     return { report: finishCounts(report), records };
   }
-  for (const run of list.json?.workflow_runs ?? []) {
+  const listed = list.json?.workflow_runs ?? [];
+  const read = async (run, known = null) => {
     const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, head_sha: run.head_sha, event: run.event,
                   conclusion: run.conclusion ?? run.status ?? null, created_at: run.created_at, updated_at: run.updated_at ?? null, state: null, detail: null };
     report.runs.push(row);
-    const arts = (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
+    const arts = known ? { status: 200, json: { artifacts: known } } : (await api(`/repos/${repo}/actions/runs/${run.id}/artifacts?per_page=100`)) ?? { error: "API returned nothing" };
     const ac = classifyHttp(arts);
-    if (ac !== "ok") { row.state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; continue; }
+    if (ac !== "ok") { row.state = ac === "expired" ? "fetch-failed" : ac; row.detail = arts.error ?? `artifact list: HTTP ${arts.status}`; return; }
     const named = (arts.json?.artifacts ?? []).filter((a) => a.name === source.artifact)
       .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
-    if (!named.length) { row.state = "absent"; row.detail = `the run uploaded no ${source.artifact} artifact`; continue; }
+    if (!named.length) { row.state = "absent"; row.detail = `the run uploaded no ${source.artifact} artifact`; return; }
     const live = named.find((a) => !a.expired);
-    if (!live) { row.state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; row.artifact_id = named[0].id; continue; }
+    if (!live) { row.state = "expired"; row.detail = `expired at ${named[0].expires_at ?? "unknown"}`; row.artifact_id = named[0].id; return; }
     row.artifact_id = live.id; row.expires_at = live.expires_at ?? null;
     const d = (await download(live)) ?? { error: "downloader returned nothing" };
     const dc = classifyHttp(d);
-    if (dc !== "ok") { row.state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; continue; }
+    if (dc !== "ok") { row.state = dc; row.detail = d.error ?? `download: HTTP ${d.status}`; return; }
     let rec = null;
     try {
       const raw = d.json ?? JSON.parse(String(readZipEntry(d.bytes, source.file) ?? ""));
       rec = raw && raw.schema === 1 && raw.commit && raw.end_state ? raw : null;
       if (!rec) row.detail = `${source.file} is not a schema-1 record`;
     } catch (e) { row.detail = e.message; }
-    if (!rec) { row.state = "unreadable"; continue; }
+    if (!rec) { row.state = "unreadable"; return; }
     // Not this run's record (#585): left out of the ledger, and a read failure.
     const differs = recordMismatch(run, rec, { component: source.component });
     if (differs.length) {
       const shown = (d, v) => (v == null ? "none" : d.field === "commit" ? String(v).slice(0, 12) : String(v));
       row.state = "mismatched"; row.mismatch = differs.map((d) => d.field);
       row.detail = differs.map((d) => `${d.field}: listed ${shown(d, d.listed)}, record says ${shown(d, d.record)}`).join("; ");
-      continue;
+      return;
     }
     row.state = "present"; row.end_state = rec.end_state;
     records.push(rec);
-  }
+  };
+  for (const run of listed) await read(run);
+  report.older = listed.length < limit ? { state: "not-needed", unread: [] } : await olderRecords();
   return { report: finishCounts(report), records };
+
+  // A full window hides older runs, and cancelled runs fill it: on 2026-12-25
+  // 49 of 50 deploys were superseded, and the run that published production
+  // was outside (#585). Artifacts are listed by name across all runs, so the
+  // older records are found without reading every cancelled run. The newest
+  // `olderLimit` are read, and then as many as it takes to reach a verified
+  // release: a refused or superseded deploy leaves a record too, so a long hold
+  // would push the release in production past any fixed number. `olderMax` ends
+  // the search; the records not read are named in `unread`, by commit.
+  async function olderRecords() {
+    const seen = new Set(listed.map((r) => r.id)), byRun = new Map();
+    for (let page = 1; ; page++) {
+      const res = (await api(`/repos/${repo}/actions/artifacts?name=${encodeURIComponent(source.artifact)}&per_page=100&page=${page}`)) ?? { error: "API returned nothing" };
+      const state = classifyHttp(res);
+      if (state !== "ok") return { state, detail: res.error ?? `artifacts by name: HTTP ${res.status}`, unread: [] };
+      const got = res.json?.artifacts ?? [];
+      for (const a of got) {
+        const w = a.workflow_run;
+        if (!w || seen.has(w.id) || w.head_branch !== branch) continue;
+        if (!byRun.has(w.id)) byRun.set(w.id, []);
+        byRun.get(w.id).push(a);
+      }
+      if (got.length < 100) break;
+      if (page === 20) return { state: "too-many", detail: "more than 2000 records by that name", unread: [] };
+    }
+    const unread = []; let taken = 0;
+    for (const [id, arts] of [...byRun].sort(([a], [b]) => b - a)) {
+      if (taken >= olderMax || (taken >= olderLimit && records.some((r) => r.end_state === "published-verified"))) { unread.push({ run_id: id, head_sha: arts[0].workflow_run.head_sha ?? null }); continue; }
+      const one = (await api(`/repos/${repo}/actions/runs/${id}`)) ?? { error: "API returned nothing" };
+      const state = classifyHttp(one);
+      if (state !== "ok") return { state, detail: `run ${id}: ${one.error ?? `HTTP ${one.status}`}`, unread: [] };
+      if (one.json?.path !== `.github/workflows/${workflow}`) continue;   // another workflow's artifact of the same name
+      taken++; await read(one.json, arts);
+    }
+    return { state: "ok", unread };
+  }
 }
 function finishCounts(report) {
   report.counts = Object.fromEntries(FETCH_STATES.map((s) => [s, report.runs.filter((r) => r.state === s).length]));
@@ -427,9 +470,15 @@ const newestFirst = (a, b) => String(b.created_at).localeCompare(String(a.create
 // `schedule-unknown`, since a run the list cannot place in time may be one
 // that fired or one that did not. A `now` that is not a time leaves nothing to
 // count against: `observed: null`, with the reason.
+//
+// An hourly run is one GitHub's schedule started, or one the outside scheduler
+// started with `hourly: true` (#573): attest.yml gives that run this title. A
+// manual run has another title and is never counted.
+export const HOURLY_TITLE = "Hourly attestation (outside scheduler)";
+export const isHourlyRun = (r) => r?.event === "schedule" || (r?.event === "workflow_dispatch" && r.display_title === HOURLY_TITLE);
 export function observeSchedule(runs = [], { branch = "main", now = new Date().toISOString(), expectEveryHours = 1, currentRunId = null, maxGapIntervals = 3, maxSkewMinutes = 5 } = {}) {
   const nowMs = isoTimeMs(now);
-  const onBranch = runs.filter((r) => r.event === "schedule" && r.head_branch === branch);
+  const onBranch = runs.filter((r) => isHourlyRun(r) && r.head_branch === branch);
   if (nowMs == null) return { observed: null, branch, total_runs: runs.length, scheduled_runs: onBranch.length, invalid_runs: [],
     reason: `the report time ${JSON.stringify(now ?? null)} is not a time, so the scheduled runs cannot be placed against it` };
   const skewMs = (Number.isFinite(maxSkewMinutes) && maxSkewMinutes >= 0 ? maxSkewMinutes : 0) * 60e3;
@@ -449,6 +498,7 @@ export function observeSchedule(runs = [], { branch = "main", now = new Date().t
   const out = { observed: !!last, branch, total_runs: runs.length, scheduled_runs: sched.length,
                 last_run_at: last?.created_at ?? null, last_conclusion: last?.conclusion ?? null,
                 last_run_url: last?.html_url ?? null, runs_last_24h: day.length,
+                outside_runs_last_24h: day.filter((r) => r.event !== "schedule").length,
                 expected_last_24h: Math.floor(windowHours / expectEveryHours), invalid_runs: invalid };
   if (!last) {
     out.reason = invalid.length
@@ -498,7 +548,13 @@ export async function listScheduledRuns({ api, repo, workflow = "attest.yml", br
     return { listing: "ok", listing_detail: null, runs: r.json.workflow_runs };
   };
   const sched = await read(`branch=${encodeURIComponent(branch)}&event=schedule&per_page=${limit}`);
-  if (sched.listing !== "ok" || sched.runs.length) return { workflow, branch, ...sched };
+  if (sched.listing !== "ok") return { workflow, branch, ...sched };
+  // The runs the outside scheduler started. If they cannot be read, the counts
+  // would be too low, so the whole list is unread.
+  const manual = await read(`branch=${encodeURIComponent(branch)}&event=workflow_dispatch&per_page=${limit}`);
+  if (manual.listing !== "ok") return { workflow, branch, ...manual };
+  const runs = [...sched.runs, ...manual.runs.filter((r) => r.event === "workflow_dispatch" && isHourlyRun(r))];
+  if (runs.length) return { workflow, branch, ...sched, runs };
   return { workflow, branch, ...(await read(`per_page=${limit}`)) };
 }
 const shownValue = (v) => (typeof v === "string" ? JSON.stringify(v) : String(v));
@@ -548,7 +604,7 @@ export function scheduleObservation(listed, opts = {}) {
 // download(artifact) → { status, headers, bytes } | { error }
 export async function collectAttestations({ api, download, repo, runs = [], branch = "main", currentRunId = null, limit = 30 }) {
   const out = { schema: 1, artifact: "attestation", runs: [], stopped: "end" };
-  const done = runs.filter((r) => r.event === "schedule" && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
+  const done = runs.filter((r) => isHourlyRun(r) && r.head_branch === branch && isCompleted(r) && String(r.id ?? "") !== String(currentRunId ?? "")).sort(newestFirst);
   for (const run of done) {
     if (out.runs.length >= limit) { out.stopped = "limit"; break; }
     const row = { run_id: run.id, run_attempt: run.run_attempt ?? null, created_at: run.created_at, conclusion: run.conclusion ?? null,
@@ -724,10 +780,11 @@ export function buildEvidence({ attestation = null, ledger = null, fetchReport =
     runs: runs.length, counts,
     known_gaps: runs.filter((r) => KNOWN_GAPS.has(r.state)).length,
     read_failures: failed.length,
-    complete: !!fetchReport && fetchReport.listing === "ok" && failed.length === 0,
+    complete: !!fetchReport && fetchReport.listing === "ok" && failed.length === 0 && olderKnown(fetchReport),
   };
   if (!fetchReport) add("records-not-collected", "unknown", "no fetch report: the ledger's inputs are unknown");
   else if (fetchReport.listing !== "ok") add(`records-listing-${fetchReport.listing}`, "unknown", `deploy runs could not be listed (${fetchReport.listing_detail ?? fetchReport.listing}); an empty ledger here means unread, not no releases`);
+  else if (!olderKnown(fetchReport)) add(`records-older-${fetchReport.older.state}`, "unknown", `the newest ${runs.length} deploy runs were read, but older release records could not be listed (${fetchReport.older.detail ?? fetchReport.older.state})`);
   // A mismatched record names what differs from its listed run (#585).
   for (const s of READ_FAILURES) if (counts[s]) add(`records-${s}`, "unknown", s === "mismatched"
     ? `${counts[s]} deploy run(s) whose release-record is not that run's, left out of the ledger: ${runs.filter((r) => r.state === s).map((r) => `run ${r.run_id} (${r.detail ?? "no detail"})`).join("; ")}`
@@ -1149,7 +1206,7 @@ function scheduleCell(s) {
   if (s.observed === null) return "unknown (the report time is not a time)";
   if (!s.observed) return `not observed${s.invalid_runs?.length ? `; ${s.invalid_runs.length} run(s) with an unusable time` : ""}`;
   return `last completed ${s.last_completed_at ? `${s.last_completed_at} (${s.last_completed_conclusion})` : "none"}, `
-    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}`
+    + `${s.runs_last_24h}/${s.expected_last_24h} in ${s.window_hours} h, longest gap ${s.longest_gap_hours} h${s.overdue ? ", overdue" : ""}${s.outside_runs_last_24h ? ` (${s.outside_runs_last_24h} started by the outside scheduler)` : ""}`
     + `${s.invalid_runs?.length ? `; ${s.invalid_runs.length} run(s) with an unusable time` : ""}`;
 }
 // The second-publisher row (#548): not read, a read that failed, or the

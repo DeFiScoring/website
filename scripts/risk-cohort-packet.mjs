@@ -109,7 +109,7 @@ export async function runOnce(M, members, mode) {
   for (const f of Object.values(FAMILY)) if (!EVAL[f]) EVAL[f] = () => { throw new Error(`evaluator for ${f} must not run`); };
   const history_days = mode === "synthetic_fixture" ? SYNTHETIC_RUN.history_days : null;
   const pub = await runPublicationJob(db, { cohort_id: `first25:${mode}`, familyFor: (c) => FAMILY[c], subjects: members.map((m) => ({ subject_type: "asset", subject_id: m.subject_id })),
-    as_of: AS_OF, published_at: AS_OF, evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days }) });
+    as_of: AS_OF, published_at: AS_OF, evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days, evaluation: { subject_state: "assessable" } }) });
   const snap = await getSnapshot(db, pub.snapshot_id);
   const out = cohortOutcomes(snap, classOf, versionClass);
   const items = [], exports = {};
@@ -163,7 +163,7 @@ async function noFabricationCases() {
 
 function gateReport(run, cases) {
   const bundle = {
-    schema: "release-evidence/1", candidate: `risk-cohort-packet:${run.mode}`, evaluated_at: AS_OF, flags: { risk_snapshots: true },
+    schema: "release-evidence/1", candidate: `risk-cohort-packet:${run.mode}`, evaluated_at: AS_OF, flags: { risk_snapshots: true, top25_ranking: false, research_views: false },
     gates: {
       provenance: { snapshots: [{ id: run.snapshot_id, model_version: run.model_versions.join(","), as_of: run.as_of,
         items: run.items.map((it) => ({ subject: it.subject_id, value: it.overall ? it.overall.severity : null, status: it.state === "rated" ? "observed" : "insufficient",

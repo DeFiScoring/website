@@ -11,7 +11,9 @@ Status: draft (#179). Schema: [`migrations/0021_risk_snapshots.sql`](../../migra
 4. Apply bands and abstention (#178).
 5. Record a deterministic evaluation.
 
-`publishCohort` then validates the whole cohort: exactly one item per subject, a primary reason on every withheld item, direction and horizon on every rating, and each item agreeing with its stored evaluation. Only a valid cohort is written. The snapshot row, its items and the pointer event that makes it current go in one batch.
+`publishCohort` then validates the whole cohort: exactly one item per subject, a primary reason on every withheld item, direction and horizon on every rating, each item agreeing with its stored evaluation, and at least one stored input behind every rating (`rating_without_inputs`). Only a valid cohort is written. The snapshot row, its items and the pointer event that makes it current go in one batch.
+
+`runPublicationJob` refuses an unreadable as-of (`as_of_invalid`) and a publication time before the as-of (`published_before_as_of`). An accepted, unresolved, material contradiction withholds the dimension it names; see [evidence-items.md](../data-contracts/evidence-items.md).
 
 A run that fails validation is recorded as `failed`. It is never readable as a snapshot and can never become current (trigger). The previous snapshot stays current and is reported as `current_but_aged` with its age.
 
@@ -35,7 +37,7 @@ Snapshots, items and pointer events refuse `UPDATE` and `DELETE`. Readers also c
 | `GET /api/v1/snapshots/latest?cohort=…` | Current snapshot: `current`, `current_but_aged` or `no_snapshot_yet`, with age |
 | `GET /api/v1/snapshots/{id}` | Snapshot and items as published, plus the superseded marker; `unknown_id` |
 | `GET /api/v1/snapshots/{id}/items/{subject_type}/{subject_id}` | One item: snapshot id, as-of, published-at, model version, class label, coverage (value, sources, history days; null if withheld before evaluation), dimensions, reasons, evidence links, stable URL; `item_withheld`, `subject_not_in_cohort` |
-| `GET …/reconstruct` | The observation → feature → evaluation chain, recomputed values, `equal`, the published `item_hash` and `content_hash`, `recomputed_item_hash` and `hash_equal`; `evaluator_unavailable` (503, `no-store`) |
+| `GET …/reconstruct` | The observation → feature → evaluation chain, the item's `as_of`, recomputed values, `equal`, the published `item_hash` and `content_hash`, `recomputed_item_hash` and `hash_equal`; `evaluator_unavailable` (503, `no-store`) |
 
 Any of these answers `integrity_error` (500, `no-store`) when the stored snapshot fails the read checks above.
 

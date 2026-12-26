@@ -49,7 +49,6 @@ export const PROVISIONAL = Object.freeze({ reference: "DeFiScoring/website#1112"
 
 /** Documented divergences of the system under test, found by these properties. */
 export const DIVERGENCES = Object.freeze({
-  "DIV-001": Object.freeze({ sut: "position-math", kind: "display", summary: "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value within 5e-9 of a 2-place midpoint can display one step off (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value." }),
   "DIV-002": Object.freeze({ sut: "loan-health", kind: "resolution-conservative", summary: "18-place fixed point truncates collateral products (since #850 the state compares the truncated sums, not the truncated health factor): within that resolution a scope can be reported one state worse than its exact value (breached or at_threshold for an exactly at or above position)." }),
   "DIV-003": Object.freeze({ sut: "loan-health", kind: "resolution-non-conservative", summary: "A shocked debt value is truncated (rounded down) to 18 places, so a scope breached by less than 1e-18 USD per shocked debt position can be reported at_threshold or healthy, and a shocked dust debt below 1e-18 USD becomes no_debt." }),
   "DIV-005": Object.freeze({ sut: "position-math", kind: "order", summary: "When one leg is stale and another unknown, the outcome kind (stale_input or unknown_price) is that of the first such leg in input order." }),
@@ -117,8 +116,9 @@ function legTerms(legs, shocks = {}) {
   const c = shockFactor(shocks.collateral_pct), d = shockFactor(shocks.debt_pct);
   return legs.map((l) => {
     const value = qMul(qMul(qDec(l.amount), qDec(l.price)), l.side === "collateral" ? c : d);
-    const eligible = l.side === "collateral" && l.collateral_enabled !== false;
     const lt = l.side === "collateral" ? (shocks.lt_bps ?? l.lt_bps) : null;
+    // Aave V3 skips a reserve with a zero liquidation threshold in every collateral total.
+    const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;
     return { id: l.id, side: l.side, value, eligible, lt, weighted: eligible ? qMul(value, q(BigInt(lt), PERCENT)) : q(0n) };
   });
 }
@@ -151,7 +151,7 @@ export const defaultReference = Object.freeze({
   },
   /** Scope identity, independent of the module's scopeKey. */
   scopeOf(p) { return JSON.stringify([p.protocol, p.account_id, p.scope === "market" ? p.market : null]); },
-  /** Exact per-scope totals for loan-health positions (first claim id wins, as documented in the module). */
+  /** Exact per-scope totals for loan-health positions (claim ids must be unique: LH-08 covers repeats). */
   scopeTotals(positions, { shock = {} } = {}) {
     const seen = new Set(), out = new Map();
     const parse18 = (s) => (typeof s === "string" && /^-?\d+(\.\d{1,18})?$/.test(s) ? qDec(s) : null);
@@ -407,12 +407,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const withAmounts = (legs, f) => legs.map((l) => ({ ...l, amount: f(l.amount, l) }));
 const scaleStr = (s, k) => qToDecimal(qMul(qDec(s), qPow10(k)));
 
-/** Exact display under the module's documented rule, with DIV-001 for double rounding at 8 places. */
-function displayCheck(label, shown, exact, factor) {
-  const want = qFixed(qMul(exact, factor), 2);
+/** Exact display under the module's documented rule. Rounding twice (to 8 places, then 2) fails: it was DIV-001. An HF below 1 never displays as 1 (`belowOne`). */
+function displayCheck(label, shown, exact, factor, belowOne = false) {
+  const rounded = qFixed(qMul(exact, factor), 2), want = belowOne && qCmp(exact, q(1n)) < 0 && rounded === "1.00" ? "0.99" : rounded;
   if (shown === want) return null;
-  const double = qFixed(qMul(qRound(exact, 8), factor), 2);
-  if (shown === double) return { divergence: { label, shown, correctly_rounded: want, exact: qStr(exact) } };
   return { fail: { label, shown, want, exact: qStr(exact) } };
 }
 
@@ -595,7 +593,7 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-07", area: "Conservation", sut: "position-math",
-    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
     applicability: [...PM_APPLIES],
     units: "base currency", rounding: "exact", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
@@ -616,16 +614,16 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-08", area: "Display rounding", sut: "position-math",
-    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), except the double-rounding cases of DIV-001; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
-    applicability: [...PM_APPLIES, "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"],
-    units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: ["DIV-001"],
+    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
+    applicability: PM_APPLIES,
+    units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
     check(x, sut, { reference: ref }) {
       const A = computed(sut, ref, x);
       if (A.early) return A.early;
       const r = A.r, t = ref.positionTotals(x);
       const checks = [];
-      if (r.health_factor.defined) checks.push(displayCheck("hf", r.health_factor.display, qDiv(t.weighted, t.debt), q(1n)));
+      if (r.health_factor.defined) checks.push(displayCheck("hf", r.health_factor.display, qDiv(t.weighted, t.debt), q(1n), true));
       if (r.ltv.defined) checks.push(displayCheck("ltv", r.ltv.display_pct, qDiv(t.debt, t.eligible), q(100n)));
       if (r.weighted_threshold.defined) checks.push(displayCheck("threshold", r.weighted_threshold.display_pct, qDiv(t.weighted, t.eligible), q(100n)));
       const bad = checks.find((c) => c?.fail);
@@ -634,8 +632,7 @@ export const INVARIANTS = Object.freeze([
         const c = qCmp(t.weighted, t.debt);
         if (r.relation !== (c < 0 ? "below" : c === 0 ? "at" : "above")) return fail("relation does not follow the exact comparison", { relation: r.relation, display: r.health_factor.display });
       }
-      const dv = checks.find((c) => c?.divergence);
-      return dv ? divergence("DIV-001", dv.divergence) : PASS;
+      return PASS;
     },
   },
   {
@@ -802,7 +799,7 @@ export const INVARIANTS = Object.freeze([
       const res = sut.scopeHealth(x.positions, { shock: x.shock });
       const keys = new Set(x.positions.map((p) => ref.scopeOf(p)));
       if (res.scopes.length !== keys.size) return fail("scope count differs from distinct protocol/account/market scopes", { got: res.scopes.map((s) => s.scope), want: [...keys] });
-      if (Object.keys(res).sort().join() !== "duplicate_claims,scopes") return fail("an extra (possibly cross-scope) field appeared", Object.keys(res));
+      if (Object.keys(res).sort().join() !== "conflicting_claims,duplicate_claims,scopes,unidentified") return fail("an extra (possibly cross-scope) field appeared", Object.keys(res));
       for (const k of keys) {
         const alone = sut.scopeHealth(x.positions.filter((p) => ref.scopeOf(p) === k), { shock: x.shock }).scopes;
         const inAll = res.scopes.filter((s) => JSON.stringify([s.protocol, s.account_id, s.market]) === k);
@@ -845,9 +842,9 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "LH-05", area: "Display rounding", sut: "loan-health",
-    statement: "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values; the display is consistent with the state (breached ⇒ HF ≤ 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
+    statement: "The 4-place HF and 2-place deficit/buffer are within half a display step (plus the fixed-point resolution) of the exact values, except that a breached scope never displays an HF of 1.0000 or a deficit of 0.00: it displays 0.9999 and 0.01; the display is consistent with the state (breached ⇒ HF < 1.0000, healthy ⇒ HF ≥ 1.0000); a deficit is shown only for breached scopes and a buffer only for at_threshold or healthy ones.",
     applicability: ["the scope has no missing price and positive debt", "tolerance adds (2·collateral + debt positions) × 1e-18 / debt for 18-place truncation"],
-    units: "HF dimensionless; USD", rounding: "half up (away from zero), 4 places HF, 2 places USD", fixture: "positions", known_divergences: [],
+    units: "HF dimensionless; USD", rounding: "half even, 4 places HF; half up (away from zero), 2 places USD", fixture: "positions", known_divergences: [],
     gen: (ctx) => G.weighted([[1, scopesGen(ctx.reference, { shocks: "collateral" })], [1, scopesGen(ctx.reference, { mode: "boundary" })]]),
     check(x, sut, { reference: ref }) {
       const res = sut.scopeHealth(x.positions, { shock: x.shock }), totals = ref.scopeTotals(x.positions, { shock: x.shock });
@@ -860,11 +857,13 @@ export const INVARIANTS = Object.freeze([
         const res18 = qMul(q(BigInt(2 * t.nCol + t.nDebt + 1)), ULP18);
         const tolHf = qAdd(q(5n, 100_000n), qDiv(res18, t.D)), tolUsd = qAdd(q(5n, 1000n), res18);
         const hf = qDec(s.health_factor), exact = qDiv(t.W, t.D);
-        if (qCmp(qAbs(qSub(hf, exact)), tolHf) > 0) return fail("HF display is more than half a step from the exact HF", { scope: s.scope, display: s.health_factor, exact: qFixed(exact, 8) });
-        if (s.state === "breached" && qCmp(hf, q(1n)) > 0) return fail("breached but HF displays above 1", s);
+        const nearest = s.state === "breached" && s.health_factor === "0.9999" ? q(1n) : hf; // the one display that is not the nearest
+        if (qCmp(qAbs(qSub(hf, exact)), tolHf) > 0 && qCmp(qAbs(qSub(nearest, exact)), tolHf) > 0) return fail("HF display is more than half a step from the exact HF", { scope: s.scope, display: s.health_factor, exact: qFixed(exact, 8) });
+        if (s.state === "breached" && (qCmp(hf, q(1n)) >= 0 || qIsZero(qDec(s.deficit_usd)))) return fail("breached but HF displays 1 or more, or the deficit 0", s);
         if (s.state === "healthy" && qCmp(hf, q(1n)) < 0) return fail("healthy but HF displays below 1", s);
         const gap = qSub(t.D, t.W), shown = s.deficit_usd ?? (s.buffer_usd == null ? null : `-${s.buffer_usd}`.replace(/^--/, ""));
-        if (shown != null && qCmp(qAbs(qSub(qDec(shown), gap)), tolUsd) > 0) return fail("deficit/buffer is more than half a cent from exact", { scope: s.scope, shown, exact: qFixed(gap, 8) });
+        const least = s.deficit_usd === "0.01" ? q(0n) : null; // nor is this one
+        if (shown != null && qCmp(qAbs(qSub(qDec(shown), gap)), tolUsd) > 0 && !(least && qCmp(qAbs(qSub(least, gap)), tolUsd) <= 0)) return fail("deficit/buffer is more than half a cent from exact", { scope: s.scope, shown, exact: qFixed(gap, 8) });
       }
       return PASS;
     },
@@ -872,7 +871,7 @@ export const INVARIANTS = Object.freeze([
   {
     id: "LH-06", area: "Permutation", sut: "loan-health",
     statement: "scopeHealth is invariant to the order of positions.",
-    applicability: ["claim ids are unique (with a duplicate claim id the first position in input order is counted: order dependent by design)"],
+    applicability: ["claim ids are unique (LH-08 covers repeated ids, also in any order)"],
     units: "-", rounding: "-", fixture: null, known_divergences: [],
     gen: (ctx) => scopesGen(ctx.reference, { shocks: "both" }),
     check(x, sut) {
@@ -901,17 +900,34 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "LH-08", area: "Scope netting", sut: "loan-health",
-    statement: "A claim is counted once: with repeated claim ids the first position in input order wins, later copies (in any scope, with any value) change nothing, and every later copy's claim id is listed in duplicate_claims in input order.",
-    applicability: ["copies are appended after the original, sometimes in another scope or with another value", "portfolioLoans (portfolio ranking and the suppressed cross-scope HF) is outside the injected interface and not covered"],
+    statement: "A claim is counted once, whatever the order: rows that agree on scope, side, value and threshold count once and the repeats are listed in duplicate_claims; when rows with one claim id disagree, every scope any of them names is unknown with no health factor and the id is listed in conflicting_claims. Scopes the repeated claim does not touch are unchanged.",
+    applicability: ["copies are inserted among the originals in a random order, sometimes in another scope or with another value", "portfolioLoans (portfolio ranking and the suppressed cross-scope HF) is outside the injected interface and not covered"],
     units: "USD", rounding: "-", fixture: null, known_divergences: [],
-    gen: (ctx) => G.record({ base: scopesGen(ctx.reference, { shocks: "collateral" }), picks: G.array(G.int(0, 50), { min: 1, max: 3 }), moves: G.array(G.pick([false, true]), { min: 3, max: 3 }), values: G.array(lhValue, { min: 3, max: 3 }) }),
-    check(x, sut) {
+    gen: (ctx) => G.record({ base: scopesGen(ctx.reference, { shocks: "collateral" }), picks: G.array(G.int(0, 50), { min: 1, max: 3 }), moves: G.array(G.pick([false, true]), { min: 3, max: 3 }), values: G.array(lhValue, { min: 3, max: 3 }), exact: G.array(G.pick([false, true]), { min: 3, max: 3 }), at: G.array(G.int(0, 50), { min: 3, max: 3 }) }),
+    check(x, sut, { reference: ref }) {
       const ps = x.base.positions;
       if (!ps.length) return discard("no positions");
-      const copies = x.picks.map((n, i) => ({ ...ps[n % ps.length], value_usd: x.values[i], ...(x.moves[i] ? { account_id: "acct_Z", protocol: "lend-z", scope: "account" } : {}) }));
-      const got = sut.scopeHealth([...ps, ...copies], { shock: x.base.shock }), want = sut.scopeHealth(ps, { shock: x.base.shock });
-      if (!same(got.scopes, want.scopes)) return fail("a repeated claim id changed the result (the first must win)", { copies: copies.map((c) => [c.claim_id, c.value_usd, c.account_id]) });
-      if (!same(got.duplicate_claims, [...want.duplicate_claims, ...copies.map((c) => c.claim_id)])) return fail("duplicate_claims does not list every later copy in input order", { got: got.duplicate_claims });
+      const copies = x.picks.map((n, i) => ({ ...ps[n % ps.length], ...(x.exact[i] ? {} : { value_usd: x.values[i] }), ...(!x.exact[i] && x.moves[i] ? { account_id: "acct_Z", protocol: "lend-z", scope: "account" } : {}) }));
+      const mixed = [...ps];
+      copies.forEach((c, i) => mixed.splice(x.at[i] % (mixed.length + 1), 0, c));
+      const got = sut.scopeHealth(mixed, { shock: x.base.shock }), want = sut.scopeHealth(ps, { shock: x.base.shock });
+      // Written from the rule: two rows agree when they differ in nothing a loan is computed from.
+      const agree = (a, b) => ref.scopeOf(a) === ref.scopeOf(b) && a.side === b.side && qCmp(qDec(a.value_usd), qDec(b.value_usd)) === 0
+        && (a.side === "debt" || qCmp(qDec(a.threshold), qDec(b.threshold)) === 0);
+      const byId = new Map();
+      for (const p of mixed) byId.set(p.claim_id, [...(byId.get(p.claim_id) ?? []), p]);
+      const conflicts = [...byId].filter(([, rows]) => rows.some((r) => !agree(r, rows[0])));
+      const repeats = [...byId].filter(([id, rows]) => rows.length > 1 && !conflicts.some(([c]) => c === id)).flatMap(([id, rows]) => rows.slice(1).map(() => id));
+      const touched = new Set(conflicts.flatMap(([, rows]) => rows.map((r) => ref.scopeOf(r))));
+      if (!same([...got.conflicting_claims].sort(), conflicts.map(([id]) => id).sort())) return fail("conflicting_claims is not the set of ids whose rows disagree", { got: got.conflicting_claims });
+      if (!same([...got.duplicate_claims].sort(), repeats.sort())) return fail("duplicate_claims does not list every exact repeat", { got: got.duplicate_claims });
+      const keyOf = (s) => JSON.stringify([s.protocol, s.account_id, s.market]);
+      const seen = new Set(got.scopes.map(keyOf));
+      for (const k of [...touched, ...want.scopes.map(keyOf)]) if (!seen.has(k)) return fail("a scope named by a row is missing from the result", { scope: k });
+      for (const s of got.scopes) {
+        if (touched.has(keyOf(s))) { if (s.state !== "unknown" || s.health_factor !== null) return fail("a scope with a disputed claim is not unknown", s); }
+        else if (!same(s, want.scopes.find((w) => keyOf(w) === keyOf(s)))) return fail("a repeated claim id changed a scope it does not touch", s);
+      }
       return PASS;
     },
   },

@@ -33,6 +33,7 @@
  * The contract is tools/intel/contracts/model-registry.v1.json;
  * test/intel-model-registry.mjs fails when the two drift.
  */
+import { utcMs } from "../lib/utc-time.mjs";
 import { FEATURES } from "./runtime.mjs";
 import { placeModel, BACKENDS } from "./hardware.mjs";
 
@@ -86,7 +87,7 @@ const SPDX = /^(?:[A-Za-z0-9.+-]{1,64}|LicenseRef-[A-Za-z0-9.-]{1,64})$/;
 const NC = new RegExp(LICENCE_POLICY.non_commercial_pattern, "i");
 const isInt = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max;
 const plain = (o) => o !== null && typeof o === "object" && !Array.isArray(o) && Object.getPrototypeOf(o) === Object.prototype;
-const isTime = (t) => typeof t === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(t) && Number.isFinite(Date.parse(t));
+const isTime = (t) => Number.isFinite(utcMs(t));
 
 /* Deep copy of JSON data only; anything else (functions, getters' results are
  * taken once, symbols, cycles) is rejected by the validators afterwards. */
@@ -229,6 +230,9 @@ export function applyEvent(registry, input, { authorize = () => false } = {}) {
       if (v.status !== "rights-qualified") return rejected("wrong-status", v.status);
       if (ev.by.id === v.proposer) return rejected("separation-of-duties");
       if (!validateEvidence(ev.evidence)) return rejected("invalid-evidence");
+      if (Date.parse(ev.evidence.measured_at) > Date.parse(ev.at)) return rejected("invalid-evidence", "measured after this event");
+      // One run measures one model version, so its digest qualifies one.
+      if ([...state.values()].some((other) => other !== v && other.history.some((h) => h.evidence?.digest === ev.evidence.digest))) return rejected("invalid-evidence", "already used for another model version");
       break;
     case "suspend":
       if (v.status === "revoked") return rejected("already-revoked");

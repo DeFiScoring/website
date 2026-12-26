@@ -1,7 +1,7 @@
 {
   "schema": "report-export/1",
-  "revision_id": "rev_7f639f8c0a6f9abe2aa8460f",
-  "revision_digest": "sha256:7f639f8c0a6f9abe2aa8460f47a7a47b93398753cd93734da09d52ef9ca89baa",
+  "revision_id": "rev_3a27053d9b049be3c5ed3c27",
+  "revision_digest": "sha256:3a27053d9b049be3c5ed3c2753756a8412ffaa5e019c34f2496136c6c43551a5",
   "parent_revision": null,
   "output_mode": "exceptions_only",
   "output_label": "Exceptions-only report — not a complete book",
@@ -9,6 +9,7 @@
   "currency": "USD",
   "fx": null,
   "unit": "1",
+  "display_unit": "1",
   "cutoff": "2026-12-10T13:00:00Z",
   "observed_at": "2026-12-10T13:00:00Z",
   "mode": "current",
@@ -184,7 +185,7 @@
     },
     {
       "as_of": "2026-12-10T12:00:00Z",
-      "id": "att_treasury_7fe5940367c151df",
+      "id": "att_treasury_bf02072f6feb01d8",
       "kind": "treasury_schedule",
       "notes": [
         "Read-only schedule. No payment, withdrawal or transfer is initiated from this report.",
@@ -195,7 +196,7 @@
           "at": "2026-12-10T12:00:00Z",
           "evidence_id": null,
           "label": "Recorded schedule (baseline)",
-          "reason": "policy prio_sample_1; allocator cash-allocator/2; currency USD",
+          "reason": "policy prio_sample_1; allocator cash-allocator/3; currency USD",
           "state": "baseline",
           "value": null
         },
@@ -275,7 +276,7 @@
           "at": null,
           "evidence_id": null,
           "label": "Frozen section hash",
-          "reason": "sha256:a65fe3e20cb30246b11fef0d9808ed01dff4eb20a9abb869572498b6d4aec510",
+          "reason": "sha256:b85922123e35af12b5daa6701e50047e7e22485f515c0c76e2bd57fb197ffff1",
           "state": "original",
           "value": null
         }
@@ -297,6 +298,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:4413494c18455c3ec726684f5731c3de20c076669848fa6ed9a4fafe0b783e88"
+    "content_digest": "sha256:4f70dde21ac78c371c5092305985a5d93be012add1c426a2ee7405c9668148fa"
   }
 }

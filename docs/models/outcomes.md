@@ -1,10 +1,12 @@
 # Outcome definitions, warning metrics and the calibration rule
 
-Status: **draft specification v0.1.1** (#249). Machine form: [`scripts/validation/outcomes.mjs`](../../scripts/validation/outcomes.mjs), offline tooling only. Tests: [`test/outcomes.mjs`](../../test/outcomes.mjs) on labelled synthetic series.
+Status: **draft specification v0.1.3** (#249). Machine form: [`scripts/validation/outcomes.mjs`](../../scripts/validation/outcomes.mjs), offline tooling only. Tests: [`test/outcomes.mjs`](../../test/outcomes.mjs) on labelled synthetic series.
 
 These definitions say what counts as a bad outcome, so that a model's historical warnings can be compared with what happened. They describe history, not forecasts. **Every numeric threshold below is pending baseline measurement.** In the code they are `null`, and labelling functions take thresholds as explicit arguments. The values used in the test fixtures are fixture parameters, not proposals.
 
 ## Outcomes
+
+Duration: only `peg_loss` has a minimum duration. `severe_drawdown` and `liquidity_shock` start at the first sample at or beyond the threshold and end at the last such sample. Any confirmed `redemption_suspension` counts from its dated start.
 
 | Outcome | Definition | Source | Threshold | Horizon | Classes | Exclusions |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -14,6 +16,10 @@ These definitions say what counts as a bad outcome, so that a model's historical
 | `liquidity_shock` | Executable depth at a stated trade size falls by at least a threshold relative to its trailing-window maximum. An unavailable or non-finite reading is skipped, never read as zero. | Order books or pool state | drop, window, trade size: pending baseline measurement | 30 days | all | venue outages (unavailable, not zero) |
 
 Event states: `confirmed`, `candidate` (awaiting evidence review), `disputed`, `not_applicable` to the class, `censored` (the horizon runs past the archive).
+
+**At the threshold.** Shares are compared at 12 decimals, so a price of 0.995 is exactly 0.5% from 1 and not above 0.5%. A fall of exactly the threshold counts.
+
+**Refused input.** A labelling function refuses a threshold that is not set (`threshold_not_set`), a time it cannot read (`unreadable_time`) and two different readings for one time (`conflicting_readings`). The order of the samples does not matter. A negative price or depth is not a reading.
 
 ## Event ledger
 
@@ -34,8 +40,8 @@ Every reported metric carries its horizon and data range.
 
 ## Calibration rule
 
-A probability for a cell is estimated and shown only when the cell has at least a minimum number of events (pending baseline measurement), and always with its horizon. Below that minimum, or while the minimum is unset, the output shows counts only: no probability and no rate with implied precision. A shown probability is a historical frequency over the stated horizon, not a forecast. Until then the product shows ordinal bands (#178) and event counts.
+A probability for a cell is estimated and shown only when the cell has at least a minimum number of events (pending baseline measurement), and always with its horizon and data range. The count is of subjects with an event, so it cannot exceed the subjects at risk; a cell where it does is refused. Below that minimum, or while the minimum is unset, the output shows counts only: no probability and no rate with implied precision. A shown probability is a historical frequency over the stated horizon, not a forecast. Until then the product shows ordinal bands (#178) and event counts.
 
 ## Versioning
 
-Definitions are versioned (`OUTCOMES_VERSION`) and fixed before any walk-forward report that uses them (#248). Changing a definition or a threshold creates a new version.
+Definitions are versioned (`OUTCOMES_VERSION`) and fixed before any walk-forward report that uses them (#248). Changing a definition or a threshold creates a new version. `definitionsHash()` hashes the definitions as written; the test pins it to the version, and every walk-forward report carries it.

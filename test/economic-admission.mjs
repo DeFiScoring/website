@@ -130,6 +130,27 @@ const ctx = (at, over = {}) => ({ at, upgrades: fx.upgrades, endpoint: "ok", mod
   check("an unknown route is refused by the table", route);
 }
 
+// ── what nobody stated never admits a use ──
+{
+  const at = "2026-12-05T00:00:00Z";
+  const go = (over = {}, c = {}) => A.resolve([{ ...clone(borrowRec), ...over }], q(borrowRec), ctx(at, { upgrades: [], ...c }));
+  const up = { chain_id: borrowRec.chain_id, deployment: borrowRec.deployment, implementation_hash: "impl_x", at: "2026-12-01T00:00:00Z", material: true };
+  check("control: the stated record is admitted and usable", go().usable === true, go());
+  for (const [name, u] of [["whose materiality is not stated", { ...up, material: undefined }], ["with no date", { ...up, at: null }], ["with an unreadable date", { ...up, at: "soon" }]])
+    check(`an upgrade ${name} suspends the use as unresolved`, go({}, { upgrades: [u] }).verdict === "suspended" && go({}, { upgrades: [u] }).reason === "upgrade_unresolved", go({}, { upgrades: [u] }));
+  check("an upgrade stated to be immaterial, before the record, or later than the question does not suspend it",
+    [{ ...up, material: false }, { ...up, at: borrowRec.effective_from }, { ...up, at: "2026-12-06T00:00:00Z" }].every((u) => go({}, { upgrades: [u] }).verdict === "admitted"));
+  for (const v of [undefined, null, "unknown"]) check(`next review ${v}: the use stays a candidate`, go({ next_review: v }).reason === "next_review_missing", go({ next_review: v }));
+  check("a withdrawal with an unreadable date still withdraws", go({ withdrawn_at: "unknown" }).verdict === "withdrawn");
+  for (const [name, c] of [["endpoint state", { endpoint: undefined }], ["upgrade history", { upgrades: undefined }], ["model approval", { model: undefined }]])
+    check(`no stated ${name}: not usable, and the blocker is named`, go({}, c).usable === false && go({}, c).blocked_by.length === 1, go({}, c));
+  check("evidence that does not say whether it is synthetic is treated as synthetic",
+    go({ evidence: { ...borrowRec.evidence, synthetic: undefined } }, { allowSynthetic: false }).usable === false && go({ evidence: { ...borrowRec.evidence, synthetic: false } }, { allowSynthetic: false }).usable === true);
+  const st = fx.packets.redeem.stages, bad = (f) => { const s = clone(st); f(s); return A.reconcileRedemption(s).state; };
+  check("a redemption with a missing amount, a negative fee or an undated receipt is unreconciled, not settled and not an error",
+    [(s) => delete s.claim, (s) => delete s.terms, (s) => { s.terms.fee = "-5"; }, (s) => delete s.transfer, (s) => { s.settled_receipt.at = null; }].every((f) => bad(f) === "unreconciled"));
+}
+
 console.log(`\n${pass}/${pass + fail} economic-admission checks passed`);
 console.log("suite-result " + JSON.stringify({ suite: "economic-admission", passed: pass, failed: fail, total: pass + fail }));
 process.exit(fail ? 1 : 0);

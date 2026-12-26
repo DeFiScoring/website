@@ -24,6 +24,7 @@
 // lines and pinned, so they can only go down together with the inventory.
 import fs from "node:fs";
 import vm from "node:vm";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanSource, scanTree, inventoryProblems, functionSource } from "../scripts/browser-scorers.mjs";
@@ -206,8 +207,8 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const changed = scan.sites.map((s) => s.site === "assets/js/ai-auditor.js#bandFor" ? { ...s, cutoffs: [79, 50] } : s);
   const ch = inventoryProblems({ ...scan, sites: changed }, inv);
   check("a changed cut-off fails", ch.some((p) => p.startsWith("cut-offs differ for assets/js/ai-auditor.js#bandFor")), ch);
-  const stale = inventoryProblems({ ...scan, sites: scan.sites.filter((s) => s.site !== "assets/js/profiler.js#localSummary") }, inv);
-  check("a removed scorer leaves a stale entry that fails", stale.some((p) => p.startsWith("stale inventory entry assets/js/profiler.js#localSummary")), stale);
+  const stale = inventoryProblems({ ...scan, sites: scan.sites.filter((s) => s.site !== "assets/js/ai-auditor.js#bandFor") }, inv);
+  check("a removed scorer leaves a stale entry that fails", stale.some((p) => p.startsWith("stale inventory entry assets/js/ai-auditor.js#bandFor")), stale);
   const table = inventoryProblems(merged({ file: "assets/js/new-module.js", text: "var ROWS = [{ grade: 'A', floor: 700 }, { grade: 'B', floor: 300 }];\n" }), inv);
   check("an unlisted band table fails", table.some((p) => p.startsWith("unlisted band table in assets/js/new-module.js")), table);
   const moved = inventoryProblems({ ...scan, tables: scan.tables.map((t) => t.file === "assets/js/rwa-grade-bands.js" ? { ...t, floors: [800, 740, 700, 650, 600, 550, 500] } : t) }, inv);
@@ -222,6 +223,22 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   check("a multi-line block comment hides only its own text", multi.sites.length === 1 && JSON.stringify(multi.sites[0].cutoffs) === "[750]", multi.sites);
   const url = scanSource("assets/js/x.js", "const u = 'https://example.test'; if (score >= 640) go();\n");
   check("a // inside a string does not hide the rest of the line", url.sites.length === 1 && url.sites[0].cutoffs[0] === 640, url.sites);
+  // Forms the scan used to miss (#523).
+  const cut = (src) => scanSource("assets/js/x.js", src);
+  const sites = { "a grade function with another argument name": "function gradeFor(n) {\n  if (n >= 750) return 'A';\n  return 'D';\n}\n", "the literal first": "function pick(score) {\n  return 750 <= score ? 'A' : 'B';\n}\n",
+    "both at once": "const riskTier = (v) => 750 < v ? 'x' : 'y';\n" };
+  for (const [name, src] of Object.entries(sites)) check(`the scan finds ${name}`, cut(src).sites.length === 1 && cut(src).sites[0].cutoffs[0] === 750, cut(src).sites);
+  const tables = { "pairs of a cut-off and a band": "const T = [[750, 'Low'], [650, 'Moderate risk']];\n", "pairs on separate lines": "const T = [\n  [750, 'A+'],\n  [650, 'BBB'],\n];\n", "rows with min and grade": "const T = [{ min: 750, grade: 'A' }, { min: 650, grade: 'B' }];\n" };
+  for (const [name, src] of Object.entries(tables)) check(`the scan finds a table of ${name}`, JSON.stringify(cut(src).tables[0]?.floors) === "[750,650]", cut(src).tables);
+  check("a list of chain ids, a single pair and a length check are not scorers", cut("const C = [[1, 'Ethereum'], [10, 'Optimism']];\nconst one = [5, 'high'];\nfunction tierOf(rows) {\n  return rows.length > 1;\n}\n").tables.length === 0
+    && cut("function tierOf(rows) {\n  return rows.length > 1;\n}\n").sites.length === 0);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scorers-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "assets/js/pro/deep"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "assets/js/pro/deep/new.js"), "function gradeFor(n) {\n  return n >= 750;\n}\n");
+    check("files in folders under assets/js are scanned", scanTree(tmp).sites.map((s) => s.site).join() === "assets/js/pro/deep/new.js#gradeFor", scanTree(tmp).sites);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  check("the quantity contract links the inventory", read("docs/data-contracts/quantities.md").includes("](browser-scorers.json)"));
   const arrow = scanSource("assets/js/x.js", "const tier = (score) =>\n  score >= 750 ? 'x' : 'y';\n");
   check("an arrow-function scorer is keyed by its name", arrow.sites.length === 1 && arrow.sites[0].function === "tier", arrow.sites);
 }
@@ -333,7 +350,13 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const good = await run(base);
   check("alignment: eligible allocation preserves the existing local formula and AI fallback", good.score === 100 && good.source === "local" && requests === 1);
   const src = functionSource(read("assets/js/dashboard-risk.js"), "bandFor");
-  const bandFor = new Function(`${src}; return bandFor;`)();
+  const bandFor = new Function("window", `${src}; return bandFor;`)(box.window);
+  check("alignment: the label and the sentence read one table: dashboard-risk.js holds no cut-off, and every value from 0 to 100 keeps its sentence",
+    !scanSource("assets/js/dashboard-risk.js", read("assets/js/dashboard-risk.js")).sites.length &&
+    Array.from({ length: 101 }, (_, i) => i).every((i) => box.window.DefiProfiler.alignmentRow(i).summary("X", []).startsWith(
+      i >= 85 ? "Your portfolio is closely aligned" : i >= 65 ? "Slight drift" : i >= 40 ? "Meaningful drift" : "Portfolio is significantly off")));
+  const page = read("dashboard/risk-profiler.html");
+  check("alignment: the risk page loads the table before the script that reads it", page.indexOf("/assets/js/profiler.js") > 0 && page.indexOf("/assets/js/profiler.js") < page.indexOf("/assets/js/dashboard-risk.js"));
   check("alignment: all 101 values keep the target labels without wallet-credit classes",
     Array.from({ length: 101 }, (_, i) => i).every(i => {
       const b = bandFor(i);
@@ -373,7 +396,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const open = {
     private_copy: count("private_copy"),
     typed_cutoff: count("typed_cutoff"),
-    unregistered: count("unregistered"),
+    unregistered: count("unregistered") + Object.values(inv.shared_tables).filter((t) => t.state === "unregistered").length,
     severity_conflict_files: Object.values(inv.severity_label_files).filter((v) => v.startsWith("conflict")).length,
     band_class_conflict_files: Object.values(inv.wallet_band_class_files).filter((v) => v.startsWith("conflict")).length,
     unregistered_scale_maps: inv.scale_maps.filter((m) => m.state === "unregistered").length,
@@ -386,7 +409,7 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   // S21: the scan found defi-onchain.js#preliminaryScore (one unregistered
   // scale map, one composite); it was removed on the owner's decision of
   // 2026-12-18, so both counts are 0.
-  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 3, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
+  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 2, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
   const grew = Object.keys(PINNED).filter((k) => open[k] > PINNED[k]);
   check("no open count grew past its pinned value (lower the pin when one falls)", grew.length === 0, { open, PINNED });
   const fell = Object.keys(PINNED).filter((k) => open[k] < PINNED[k]);

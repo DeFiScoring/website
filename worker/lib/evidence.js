@@ -274,7 +274,8 @@ export const CALL_SITES = Object.freeze({
   "worker/lib/ingest-adapters.js#fetchObservations": { type: "market_feed", sub_kind: "spot_price", by: "per adapter (#144); the fixture adapter serves synthetic spot prices" },
   "worker/lib/ingest-market-sink.js#fetchTransport": { type: "market_feed", by: "per #162 dataset: price → spot_price; supply:* → supply" },
   "worker/lib/chain/egress.js#rpcCall": { type: "chain_state", by: "read-only JSON-RPC to a registry endpoint (#210): eth_getBalance → account_balance; eth_call, eth_getCode, eth_getStorageAt → contract_call; eth_getTransactionCount → tx_count; eth_blockNumber, eth_getBlockBy*, eth_chainId, net_version → block_tip; eth_getLogs → event_log; eth_getTransactionByHash, eth_getTransactionReceipt → chain_state with no sub-kind of their own" },
-  "worker/lib/protocols.js#fetchDefillamaTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
+  "worker/lib/protocols.js#fetchTvl": { type: "protocol_aggregate", sub_kind: "tvl" },
+  "worker/lib/protocols.js#loadMetadata": { type: "protocol_aggregate", sub_kind: "protocol_metadata" },
   "worker/lib/score.js#pillarGovernance": { type: "chain_index", sub_kind: "offchain_governance" },
   "worker/lib/sanctions.js#refreshSanctionsList": { type: "issuer_disclosure", sub_kind: "sanctions_list" },
   "worker/lib/etherscan-legacy.js#etherscanCall": { type: "chain_state", by: "as providers.js#etherscanCall" },
@@ -416,6 +417,29 @@ export function counterevidenceEffect(itemsWithState) {
   return out;
 }
 
+/**
+ * The contradictions that make a dimension `conflicting` in a publication at
+ * `as_of` (#184): the rule above, on the items recorded and the reviews made by
+ * then, so a later review never changes an earlier cut-off. One marker per
+ * dimension, in key order; empty when nothing conflicts.
+ */
+export async function contradictionsAsOf(db, subject, as_of) {
+  const by = Date.parse(as_of);
+  // Without a readable time nobody can say whether the evidence was known. Leaving it out would publish the rating it contradicts.
+  const known = (t) => { const at = Date.parse(t); if (Number.isNaN(at) || Number.isNaN(by)) throw new EvidenceItemError("evidence_time_unreadable", String(Number.isNaN(by) ? as_of : t)); return at <= by; };
+  const items = (await evidenceItemsFor(db, subject)).filter((it) => known(it.recorded_at)).map((it) => ({ ...it, reviews: it.reviews.filter((r) => known(r.at)) }));
+  const effect = counterevidenceEffect(effectiveStates(items));
+  const open = new Map(items.map((it) => [it.item_id, it]));
+  return Object.keys(effect).filter((k) => effect[k].effect === "conflicting").sort()
+    .map((dimension) => ({ dimension, reason_code: effect[dimension].reason_code, item_ids: effect[dimension].contradicting_ids.filter((id) => open.get(id).material).sort() }));
+}
+
+/** Dimensions with the markers applied: an assessed one that a marker names is `conflicting` and carries no severity. */
+export function applyContradictions(dims, markers) {
+  const named = new Set((markers || []).map((m) => m.dimension));
+  return named.size ? dims.map((d) => (d.state === "assessed" && named.has(d.key) ? { ...d, state: "conflicting", severity: null } : d)) : dims;
+}
+
 /** Licence check, the same rule as the browser export: only a register entry saying "allowed" is redistributable. */
 export function redistributable(register, source_id) {
   const e = register?.sources?.[source_id];
@@ -543,6 +567,7 @@ export async function evidenceItemId(it) {
 export async function recordEvidenceItem(db, it, { at }) {
   const problems = evidenceItemProblems(it);
   if (problems.length) throw new EvidenceItemError("evidence_item_invalid", problems.join(", "));
+  if (Number.isNaN(Date.parse(at))) throw new EvidenceItemError("evidence_time_unreadable", String(at));
   const obj = await db.prepare("SELECT ref, state FROM evidence_objects WHERE ref = ?").bind(it.storage_ref).first();
   if (!obj || obj.state !== "stored") throw new EvidenceItemError("evidence_object_not_stored", it.storage_ref);
   for (const k of ["contradicts_item_id", "supersedes_id"]) {
@@ -566,6 +591,7 @@ export async function reviewEvidenceItem(db, { item_id, decision, reviewer_role,
   if (!REVIEW_DECISIONS.includes(decision)) throw new EvidenceItemError("unknown_decision", decision);
   if (!ROLE_RE.test(String(reviewer_role || ""))) throw new EvidenceItemError("reviewer_role_required");
   if (!reason || !String(reason).trim()) throw new EvidenceItemError("reason_required");
+  if (Number.isNaN(Date.parse(at))) throw new EvidenceItemError("evidence_time_unreadable", String(at));
   const it = await db.prepare("SELECT stance FROM evidence_items WHERE item_id = ?").bind(item_id).first();
   if (!it) throw new EvidenceItemError("item_not_found", item_id);
   if (decision === "resolved" && it.stance !== "contradicts") throw new EvidenceItemError("only_contradicting_items_are_resolved");

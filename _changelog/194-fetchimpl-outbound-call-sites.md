@@ -28,3 +28,14 @@ uses the same scan.
   call is detected, a member call is not, the two sites classify as above, an
   unclassified new site fails) and `test/trust-register.mjs` (the two sites
   map to the rows above; an unclassified scanned site fails).
+
+Unreleased — Wallet and NFT responses say what kind of evidence a figure is (#194, #198)
+
+- `/api/portfolio`, `/api/onchain-snapshot`, `/api/defi` and `/api/nfts` have an
+  `evidence_type` beside `source`. NFT rows also have `floor_evidence_type`,
+  because a floor price is a listed ask and not ownership data. No existing field
+  changes.
+- A failed cache read can be told apart from a missing entry (`cacheRead`), and
+  is logged without the full key.
+- `/api/score/{slug}` has `evidence_type` too: `derived` for the score, and one for each
+  input. Whether a contract's source is verified gets `null`, because no type covers it.

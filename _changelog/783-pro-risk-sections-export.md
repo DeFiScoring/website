@@ -16,3 +16,7 @@ These sections sit behind `pro_reports`, which stays off. Everything runs on sim
   export now follows one rule.
 - `test/risk-pro-report-sections.mjs`: 3 new checks, which fail on the old
   code.
+- A receipt with an unreadable bank credit date no longer counts as settled cash. A source with an unreadable date, amount or fee, or in another currency, pays nothing and is listed as excluded.
+- A bill with no readable due date or amount stops the calculation and is named.
+- Report section access is refused when the expiry date, the evidence date or the clock cannot be read.
+- New route `POST /api/v1/report-sections`, off unless `REPORT_SECTIONS_ENABLED` is `"true"`. A signed-in Pro user states bills or cash flows and gets the frozen section back as JSON or CSV. Free, expired, stale and malformed requests are refused. Nothing is stored.

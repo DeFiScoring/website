@@ -189,13 +189,16 @@ export function measureConcentration(holdings, {
 
   const weights = new Map();
   for (const h of holdings) {
-    if (!(fin(h.weight) && h.weight > 0)) continue;
     const k = key(h.participant);
+    // The participant with the unreadable weight may be the largest one: skipping it would understate every figure.
+    if (!fin(h.weight) || h.weight < 0) return insufficient(level, 'weight_unreadable', { participant: k });
+    if (h.weight === 0) continue;
     if (weights.has(k) && weights.get(k) !== h.weight) return insufficient(level, 'conflicting_weights_for_one_participant', { participant: k });
     weights.set(k, h.weight);
   }
   const participants = [...weights.keys()].sort(cmp);
   if (!participants.length) return insufficient(level, 'no_weight');
+  if (!fin([...weights.values()].reduce((s, x) => s + x, 0))) return insufficient(level, 'weight_not_computable');
 
   const groups = new Map(); // unit -> { weight, members, attributions }
   const unattributed = [];

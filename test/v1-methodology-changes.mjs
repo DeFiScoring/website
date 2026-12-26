@@ -22,7 +22,7 @@ function check(name, cond, detail) {
 }
 const w = await buildTimelineWorld();
 await w.put(w.S.input, 8, "1.0000", "0.75", 11.5);
-const reissued = await w.publish(8, { revision_of: w.snapshots[8], revision_reason: "A synthetic input was restated", published_at: T(9, 3) });
+const reissued = await w.publish(8, { revision_of: w.snapshots[8], revision_reason: "A synthetic input was restated", revision: { revision_kind: "source_restatement", actor_role: "publisher" }, published_at: T(9, 3) });
 const P = "/api/v1/methodology/changes";
 const ask = async (q = "", { db = w.db, now = NOW } = {}) => { const r = await handleV1(new Request("https://x.test" + (q.startsWith("/") ? q : P + q)), { HEALTH_DB: db }, { now: () => now }); return { status: r.status, cache: r.headers.get("cache-control"), body: await r.json() }; };
 const all = (await ask()).body.data.entries;

@@ -101,13 +101,17 @@ function requireId(id, ...kinds) {
   return p.id;
 }
 
-/** True when the registry tables exist in this database. */
+/**
+ * True when the registry tables exist in this database. The statement names
+ * every table, so it fails when one is missing. It looks up a row id no table
+ * has, with LIMIT 0, so it scans nothing.
+ * Asking sqlite_master instead reads the whole schema (about 435 rows) on
+ * every public request (#157).
+ */
 export async function registryAvailable(db) {
   try {
-    const row = await db.prepare(
-      "SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name IN (" +
-      REGISTRY_TABLES.map(() => '?').join(',') + ')').bind(...REGISTRY_TABLES).first();
-    return Number(row?.n) === REGISTRY_TABLES.length;
+    await db.prepare(`SELECT 1 FROM ${REGISTRY_TABLES.join(', ')} WHERE ${REGISTRY_TABLES.map((t) => `${t}.rowid = 0`).join(' AND ')} LIMIT 0`).first();
+    return true;
   } catch { return false; }
 }
 

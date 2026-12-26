@@ -202,6 +202,7 @@
     var unscored = score.scored === false || score.score == null;
     var ended = score.reason === "session_ended";
     var denied = score.reason === "access_denied";
+    var paused = score.reason === "score_paused"; // #820: a price feed has stopped
     var gauge = document.getElementById("score-mini-circle");
     if (gauge) gauge.innerHTML = C.gaugeHtml(unscored ? null : score.score);
 
@@ -210,7 +211,7 @@
       var meta = unscored ? B.UNKNOWN : B.forScore(score.score);
       pill.className = "defi-cred__band " + (unscored ? "" : B.className(score.score));
       pill.style.color = unscored ? B.UNKNOWN.color : "";
-      pill.textContent = ended ? "Session ended" : denied ? "Access denied" : score.unavailable && window.DefiStatus
+      pill.textContent = ended ? "Session ended" : paused ? "Paused" : denied ? "Access denied" : score.unavailable && window.DefiStatus
         ? window.DefiStatus.STATES.unavailable.icon + " " + window.DefiStatus.STATES.unavailable.label
         : meta.glyph + " " + meta.label +
         (unscored ? "" : " · " + B.rangeFor(meta.key)) +
@@ -220,7 +221,7 @@
     var head = document.getElementById("score-headline");
     if (head) {
       head.textContent = ended ? "Session ended — sign in again to see your score."
-        : denied ? "Score access denied." : score.unavailable
+        : denied ? "Score access denied." : paused ? "Current scores are paused — a price feed has stopped." : score.unavailable
         ? "Score unavailable — our sources did not answer. This is not a zero."
         : unscored
         ? "No score yet — nothing has been read on-chain for this wallet."
@@ -350,14 +351,14 @@
   // The trend note carries two meanings: "nothing yet" (plain .defi-empty)
   // and "could not draw" (the shared unavailable state, #138), so a failed
   // chart never looks like an empty history.
-  function trendNote(note, state, text) {
+  function trendNote(note, state, text, rely) {
     if (!note) return;
     note.style.display = "";
     if (state && window.DefiStatus) {
       note.classList.remove("defi-empty");
       note.setAttribute("data-state", state);
       window.DefiStatus.render(note, state, { title: "Score trend", detail: text,
-        rely: "Your score history is unaffected; the table has the same values." });
+        rely: rely || "Your score history is unaffected; the table has the same values." });
     } else {
       note.classList.add("defi-empty");
       note.removeAttribute("data-state");
@@ -384,6 +385,10 @@
     }
     if (!history || history.length === 0) {
       canvas.style.display = "none";
+      if (meta && meta.unread) {
+        trendNote(note, "unavailable", "Your score history could not be read. Try again later.", "Your score above does not depend on it.");
+        return;
+      }
       trendNote(note, null, "Historical score trend will appear here once the scoring backend has snapshotted this wallet over time.");
       return;
     }
@@ -648,7 +653,7 @@
       // this catch and re-rendered with score.history, which mapWalletScore
       // hard-codes to [], producing "no snapshots yet" for a wallet with years
       // of them. Only a failed FETCH is allowed to fall back.
-      let hist = null, histMeta = null;
+      let hist = null, histMeta = { unread: true };
       try {
         const base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");
         const histResp = await fetch(base + "/api/health-score/" + encodeURIComponent(wallet) + "/history?days=365",

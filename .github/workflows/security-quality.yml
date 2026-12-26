@@ -3,7 +3,9 @@ name: Security and quality
 # Owner: Session 06 (#469). The job names "Dependency review" and
 # "Source quality" are stable: branch protection and any merge queue key on
 # them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
-# python, ruby, actions); do not add a second CodeQL workflow here.
+# python, actions; ruby left with Jekyll, #79, and default setup stops
+# scanning it once no Ruby source remains); do not add a second CodeQL
+# workflow here.
 # What these checks cover, and each exclusion with its reason:
 # docs/security-quality.md.
 #
@@ -21,9 +23,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: security-quality-${{ github.ref }}
-  cancel-in-progress: true
+# Each job has its own group; ci.yml says why (#571).
 
 jobs:
   dependency-review:
@@ -31,6 +31,9 @@ jobs:
     # The review compares a PR with its base. A queue commit holds PRs that
     # were each reviewed already; ci.yml's verdict checks that evidence.
     if: github.event_name == 'pull_request'
+    concurrency:
+      group: dependency-review-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,6 +44,9 @@ jobs:
 
   source-quality:
     name: Source quality
+    concurrency:
+      group: source-quality-${{ github.ref }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -81,7 +87,7 @@ jobs:
         # major of one unit at most (docs/action-updates.md, #574).
         run: node scripts/action-compat.mjs --base HEAD^1
       - name: Check the Dependabot config against the repository
-        # Ecosystems, groups, cooldowns and the Bundler removal condition (#578).
+        # Ecosystems, groups, cooldowns, and no Bundler left behind (#578, #79).
         run: node test/dependabot-config.mjs
       - name: Lint workflow files
         # actionlint 1.7.12 from its release tarball, checked against the

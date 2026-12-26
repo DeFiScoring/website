@@ -20,10 +20,13 @@
  * must not carry contact details or links.
  */
 
+import { onboardingProblems } from './asset-bands.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import { containsCredential } from './evidence.js';
 import { QUANTITIES, SUBJECT_TYPES, isHorizon } from './quantity.js';
-import { bandTableProblems, aggregationProblems } from './asset-bands.js';
+import { bandTableProblems, aggregationProblems, ABSTENTION_CONTRACT } from './asset-bands.js';
+import { governanceCutover, cutoverRecord } from './model-monitoring.js';
 
 export const LIFECYCLE = Object.freeze(['draft', 'shadow', 'canary', 'active', 'retired', 'rolled_back']);
 export const ALLOWED_EDGES = Object.freeze([
@@ -47,6 +50,8 @@ export const LEGACY_VERSION = /^[a-z0-9][a-z0-9.-]{0,31}$/;
 export const ROLE_PATTERN = /^[a-z][a-z0-9_]{0,47}$/;
 const CONTACT_IN_TEXT = [/[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b/, /\bhttps?:\/\//i];
 
+const INTERNAL_HOST = /\blocalhost\b|\b(?:[a-z0-9-]+\.)+(?:internal|local|corp|lan|intranet)\b|\b(?:\d{1,3}\.){3}\d{1,3}\b/i;
+
 export function assertRole(role, field = 'actor_role') {
   if (typeof role !== 'string' || !ROLE_PATTERN.test(role)) throw new RegistryError('bad_role', `${field} must be a role name (${ROLE_PATTERN}), never a person`);
   return role;
@@ -54,6 +59,9 @@ export function assertRole(role, field = 'actor_role') {
 export function assertPublicReason(reason) {
   if (typeof reason !== 'string' || !reason.trim()) throw new RegistryError('actor_and_reason_required');
   if (CONTACT_IN_TEXT.some((re) => re.test(reason))) throw new RegistryError('reason_contains_contact', 'transition reasons are public: no emails or links');
+  // These texts are served unauthenticated. A person's name cannot be recognised here; the reviewer checks for that.
+  if (containsCredential(reason)) throw new RegistryError('reason_contains_credential');
+  if (INTERNAL_HOST.test(reason)) throw new RegistryError('reason_contains_internal_host');
   return reason;
 }
 
@@ -109,6 +117,7 @@ export function parameterProblems(doc, { quantity, outside_gate }) {
     for (const k of ['min_required_assessed', 'min_coverage', 'min_sources', 'max_input_age_days', 'min_history_days', 'effective_from']) {
       if (!onb || !(k in onb)) p.push('onboarding_key_missing:' + k); // null is allowed (= not set); absent is not
     }
+    p.push(...onboardingProblems(onb));
     if (typeof doc.hysteresis !== 'number' || doc.hysteresis < 0) p.push('hysteresis_missing');
     // #525/#186: weighted_mean must declare its non-compensating dimensions; standalone ⊆ declared.
     // Registration only: stored documents are never re-validated.
@@ -255,6 +264,12 @@ export async function registerVersion(db, v, at = nowIso()) {
   if (typeof v.version !== 'string' || !(legacy ? LEGACY_VERSION : SEMVER).test(v.version)) {
     throw new RegistryError('bad_version', `${v.version}: ${legacy ? 'legacy label' : 'semantic version'} expected`);
   }
+  // Versions older than the governance cutover are exempt from its rules (#526), so a version registered
+  // after the cutover was recorded cannot carry an earlier date.
+  const cutover = await cutoverRecord(db);
+  if (cutover && !(Date.parse(at) >= Math.min(Date.parse(cutover.cutover_at), Date.parse(cutover.recorded_at)))) {
+    throw new RegistryError('registration_backdated', `${v.family_id}@${v.version}: dated ${at}, before the recorded governance cutover`);
+  }
   assertRole(v.author_role, 'author_role');
   if (v.reviewer_role != null) assertRole(v.reviewer_role, 'reviewer_role');
   const params_json = canonicalJson(v.params);
@@ -308,6 +323,13 @@ export async function transition(db, version_id, to, { actor_role, reason, at = 
       "SELECT version_id FROM model_versions WHERE family_id = ? AND class_label = ? AND state = 'active' AND version_id <> ?",
     ).bind(row.family_id, row.class_label, version_id).first();
     if (other) throw new RegistryError('active_exists', `${other.version_id} is active for ${row.family_id}/${row.class_label}; retire or roll it back first`);
+    // Once the governance cutover (#526) is recorded, promote() is the only way a rated model becomes active: it holds
+    // every activation rule and writes the changelog entry. A second path would have to repeat them, and would fall behind.
+    // The registered legacy models are the only exception: a new family cannot leave the rules by calling itself outside the gate.
+    const legacyModel = LEGACY_MODELS.some((m) => m.family.family_id === row.family_id);
+    if (!legacyModel && await governanceCutover(db)) {
+      throw new RegistryError('change_control_required', `${version_id} ${edge}: after the governance cutover a version becomes active only through promote()`);
+    }
   }
   await db.batch([
     db.prepare('INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?,?,?,?,?,?)')
@@ -452,5 +474,9 @@ export async function getModelPublic(db, version_id) {
   ).bind(version_id).all();
   const published = m.legacy || m.effective.from !== null;
   return { ...m, params: published ? JSON.parse(row.params_json) : null,
-    ...(published ? {} : { params_withheld: 'never_active' }), transitions: results };
+    ...(published ? {} : { params_withheld: 'never_active' }),
+    // The reasons a rating can be withheld for, and the label shown then (#178). Asset severity models only:
+    // the legacy wallet and protocol models withhold under their own rules.
+    ...(m.quantity === 'risk_severity' && !m.legacy ? { abstention_contract: ABSTENTION_CONTRACT } : {}),
+    transitions: results };
 }

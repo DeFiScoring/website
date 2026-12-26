@@ -27,6 +27,7 @@ import { CHAINS } from '../lib/chains.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
 import { FIAT_RE } from '../lib/fx.js';
 import { STATUS } from '../lib/data-status.js';
+import { failedInputs } from '../lib/score-inputs.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
@@ -68,6 +69,13 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
     }
   }
 
+  // "No debt" needs lending reads that answered. After a failed one, or a debt without a health factor, it is a guess.
+  const unread = failedInputs({ defiByChain: perChain }).filter((f) => !f.source.startsWith('uniswap'));
+  const borrows = perChain.some((c) => (c.protocols || []).some((p) => p.debtUsd > 0 || p.borrowAmount > 0));
+
+  // More Morpho markets than the reader takes: the ones left out may be worse.
+  const truncated = perChain.some((c) => (c.protocols || []).some((p) => p.truncated));
+
   return jsonRes({
     success: true,
     address,
@@ -80,11 +88,14 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
     healthSummary: {
       lowestHealthFactor: lowestHealth,
       // Aave convention: <1 = liquidatable, 1-1.5 = risky, 1.5-2 = caution, >2 = safe
-      band: lowestHealth == null ? 'no-debt'
+      // `unknown`: a lending read failed, so a debt may be missing here.
+      band: lowestHealth == null ? (unread.length || borrows ? 'unknown' : 'no-debt')
           : lowestHealth < 1   ? 'liquidatable'
           : lowestHealth < 1.5 ? 'risky'
           : lowestHealth < 2   ? 'caution'
                                 : 'safe',
+      // False when a lending read failed or was cut short: a lower health factor may exist.
+      complete: unread.length === 0 && !truncated,
     },
     chains: perChain,
     updatedAt: new Date().toISOString(),
@@ -95,9 +106,9 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
 // was not converted on this route, so its figure is unavailable here.
 function usdOnlyFx(requestedFiat) {
   if (requestedFiat === 'USD') {
-    return { status: STATUS.OBSERVED, requested_fiat: 'USD', rate: 1, as_of: null, source: 'identity' };
+    return { status: STATUS.OBSERVED, requested_fiat: 'USD', rate: 1, as_of: null, source: 'identity', evidence_type: null };
   }
-  return { status: STATUS.UNAVAILABLE, requested_fiat: requestedFiat, rate: null, as_of: null, source: null, reason: 'usd_only' };
+  return { status: STATUS.UNAVAILABLE, requested_fiat: requestedFiat, rate: null, as_of: null, source: null, evidence_type: null, reason: 'usd_only' };
 }
 
 function jsonRes(data, status, baseHeaders) {

@@ -64,7 +64,8 @@
       const err = new Error(msg);
       err.status = res.status;
       err.body = body;
-      if ((res.status === 401 || res.status === 403) && String(path).startsWith("/api/admin/")) {
+      // A step-up refusal is about this one change, not about access (#242).
+      if ((res.status === 401 || (res.status === 403 && !window.AdminStepUp?.isStepUpError(body))) && String(path).startsWith("/api/admin/")) {
         authLost(res.status);
       }
       throw err;
@@ -99,8 +100,8 @@
 
   // Critical admin actions need a reason, stored with the audit row (#236).
   // Returns the trimmed reason, or null when the operator cancels.
-  function askReason(label) {
-    const r = window.prompt(label + " — reason (recorded in the audit log):", "");
+  function askReason(label, previous) {
+    const r = window.prompt(label + " — reason (recorded in the audit log):", previous || "");
     if (r == null) return null;
     const t = r.trim();
     if (!t) { toast("A reason is required", true); return null; }
@@ -284,23 +285,31 @@
     const wrap = $("#admin-modal");
     const noteEl = wrap.querySelector("#user-note");
 
+    let lastReason = "";   // kept when a change is cancelled, so it need not be typed again
     async function patch(updates, label) {
       try {
         const note = (noteEl.value || "").trim();
         const body = note ? { ...updates, note } : { ...updates };
         if ("suspended" in updates || "is_admin" in updates) {
-          const reason = askReason(label);
+          const reason = askReason(label, lastReason);
           if (!reason) return;
-          body.reason = reason;
+          body.reason = lastReason = reason;
         }
-        await api(`/api/admin/users/${encodeURIComponent(u.id)}`, {
+        const send = (extra) => api(`/api/admin/users/${encodeURIComponent(u.id)}`, {
           method: "PATCH",
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, ...extra }),
         });
+        const saved = "is_admin" in updates
+          ? await window.AdminStepUp.run({
+              api, send, action: "users.admin_flag", resource: { user_id: u.id }, payload: { is_admin: updates.is_admin },
+              change: { what: `Admin access of ${shortAddr(u.primary_wallet)}`, before: u.is_admin ? "Yes" : "No", after: updates.is_admin ? "Yes" : "No", reason: body.reason },
+            })
+          : await send();
+        if (!saved) return toast("Nothing was changed", true);
         toast(label + " saved");
         closeModal();
         loadUsers();
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { toast(err.status ? err.message : "No answer. Reload to see whether it was saved.", true); }
     }
     wrap.querySelector("#user-suspend")?.addEventListener("click", () => patch({ suspended: true }, "Suspension"));
     wrap.querySelector("#user-unsuspend")?.addEventListener("click", () => patch({ suspended: false }, "Reactivation"));
@@ -722,7 +731,7 @@
       "</tr></thead><tbody>";
     (h.channels || []).forEach((c) => {
       out += "<tr><td>" + escapeHtml(c.channel) + "</td><td>" + healthPill(c.status) + "</td><td>" +
-        escapeHtml(c.detail) + "</td><td>" + c.last_7d.sent + "</td><td>" + c.last_7d.failed + "</td></tr>";
+        escapeHtml(c.detail) + "</td><td>" + (c.last_7d ? c.last_7d.sent : "—") + "</td><td>" + (c.last_7d ? c.last_7d.failed : "—") + "</td></tr>";
     });
     out += "</tbody></table></div>";
 

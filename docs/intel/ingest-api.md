@@ -1,7 +1,7 @@
 # Intelligence ingestion endpoint
 
 INT-013 (#1081). Code: `tools/intel/lib/ingest.js`. Contract:
-`intel-ingest-api/2`, pinned by `tools/intel/contracts/ingest-api.v1.json`
+`intel-ingest-api/4`, pinned by `tools/intel/contracts/ingest-api.v1.json`
 (`intel.ingest-api.v1` in the INT-001 interface contract). Tests:
 `test/intel-ingest.mjs`.
 
@@ -52,18 +52,19 @@ Each step fails closed before the next one runs.
 
 | # | Check | Failure |
 |---|---|---|
-| 1 | **Environment.** Only allowlisted names may be bound: INT-002's bindings and vars, the kill switch, and INT-004's verifier secrets. `INTEL_ENVIRONMENT` is `intel`, ingestion is enabled, and the kill switch reads exactly `enabled`. | 503 `misconfigured` or `ingest_disabled` |
+| 1 | **Environment.** Only the ingest Worker's own names may be bound: the quarantine bucket, the queue, its vars and the collectors' public keys. The database or the evidence bucket is refused (T17). `INTEL_ENVIRONMENT` is `intel-local`, `intel-staging` or `intel-production`, ingestion is enabled, and the kill switch reads exactly `enabled`. | 503 `misconfigured` or `ingest_disabled` |
 | 2 | Route and method | 404, 405 |
 | 3 | All seven signature headers present, checked before any byte of the body is read | 401 |
 | 4 | Content type; declared length present, numeric, within the batch limit | 415, 411, 400, 413 |
 | 5 | Body read with a running byte cap | 413 |
 | 6 | `verifyRequest`: key and state, identity bound to the key, audience, time window, body digest, signature, then single-use nonce | 401. 503 if the verifier config or nonce store fails |
 | 7 | The identity holds `ingest.submit` (only `collector`) | 403 |
-| 8 | Per-identity quota, when `admit` is injected | 429, or 503 if its store fails |
+| 8 | Queue backlog, then per-identity quota (INT-006). A refusal carries `Retry-After`. | 429. 503 `overloaded` for a very deep or old queue. 503 if the quota store fails |
 | 9 | Strict validation; provenance fields present | 422 `invalid_batch`, `missing_provenance` |
 | 10 | Classification of the header and of every record. Any customer data refuses the whole batch, and so does a known credential format in the header. Nothing is stored. | 422 `customer_data`, `credential_in_header` |
 | 11 | **Credentials are removed.** Every `restricted` record is replaced by its redacted copy; every other line is kept byte for byte. The result is validated again. | 422 `not_redactable` (a marker does not fit the field, for example `record_id`) |
-| 12 | Create-only write to quarantine at `quarantine/sha256/<hex>`. The provenance row names the verified key as `collector`. | 409 `rejected_by_store`, 503 `store_unavailable` |
+| 12 | Create-only write to quarantine at `quarantine/sha256/<hex>`. The receipt, `inbox/<hex>`, names the verified key as `collector` and keeps the signed headers for the processor. | 409 `rejected_by_store`, 503 `store_unavailable` |
+| 13 | The work is queued, for new and repeated batches alike | 503 `store_unavailable`; the batch is stored, and sending it again completes this step |
 
 **Success**
 
@@ -71,7 +72,8 @@ Each step fails closed before the next one runs.
 - 200: the identical bytes are already there (`duplicate: true`).
 
 The body has these fields: `batch_id`, `digest`, `object_key`, `duplicate`,
-`exact` (the stored bytes are the signed bytes), `records`, `accepted`, `accepted_redacted` and `quarantined`.
+`exact` (the stored bytes are the signed bytes), `records`, `accepted`, `accepted_redacted`, `quarantined` and
+`processing` (always `queued`: whether the work was already done is known to the processor only, and a repeated message changes nothing there).
 
 **Credentials are removed before anything is stored** (owner decision of
 2026-12-22, CI24-05). Until contract `/1`, the exact bytes were stored.
@@ -113,22 +115,9 @@ Body bytes, signatures and keys cannot reach it.
 
 ## Wiring into the Worker
 
-INT-002's Worker (`tools/intel/worker/index.js`, #1144) answers `/ingest` with
-503 until this lands. Once #1144 and the stores exist, its `/ingest` branch
-becomes a call to:
-
-```js
-createIngestHandler({
-  registry,                                   // INT-007 schemas (#1075)
-  keyring: (env) => loadKeyring(JSON.parse(env.INTEL_COLLECTOR_VERIFY_KEYS)),
-  nonces,                                     // shared nonce store, INT-019 (#1087)
-  quarantine: (env) => createQuarantine({ objects: r2Objects(env.INTEL_QUARANTINE), manifest, authorize }),
-  admit,                                      // INT-006 admitRequest over a shared counter store
-})
-```
-
-`test/fixtures/intel/ingest/entry.js` is exactly this wiring, using the
-in-memory nonce store and manifest. The test runs it in workerd.
+`ingestRole()` in `tools/intel/lib/pipeline.mjs` builds the handler with the
+INT-007 registry, the D1 nonce store, quota counters and quarantine manifest,
+and the queue. The Worker calls it for `/ingest`. See [pipeline.md](pipeline.md).
 
 ## Tests
 
@@ -179,17 +168,5 @@ node --import ./test/lib/net-guard.mjs test/intel-ingest.mjs
 
 ## Dependencies and limitations
 
-This branch is stacked on #1148 (INT-018), #1149 (INT-016), #1082 (INT-014)
-and #1083 (INT-015). It must merge after them.
-
-- **Record schemas (INT-007, #1075).** Until they land, only header-only
-  batches pass.
-- **Shared nonce store (INT-019, #1087).** The in-memory store is per isolate,
-  so replay protection across instances needs the shared store.
-- **Quarantine manifest in D1 (INT-016/INT-019).** The tests use the
-  in-memory manifest.
-- **The processing queue message (INT-017, #1085).** The architecture has
-  the Worker enqueue after the write. That is left to INT-017, so messages
-  do not pile up in the DLQ before a consumer exists.
 - **Live resources, keys and the account decision (INT-002 #1070, INT-004
   #1072).** These are owner actions.

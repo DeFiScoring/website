@@ -11,6 +11,7 @@ import worker from "../worker/index.js";
 import router from "../functions-src/pages-router.js";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { readWorker } from "../scripts/attest.mjs";
 import { runSmoke, summarize, smokeRecord, CHECKS, WWW_PROBES } from "../scripts/smoke.mjs";
 
 const BASE = "https://defiscoring.com";
@@ -114,6 +115,13 @@ const faultyDb = (db, how, times = Infinity) => {
   for (const rest of ["300 Poor", "712 Good", "850 Excellent", "712 Good · 65% data", "— no scan yet"]) {
     out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(`DeFi Score ${rest}`)), ...fast });
     check(`a badge labelled "${rest}" passes`, out.ok, failedNames(out));
+  }
+  // #820: scores are held while the site is not up to date.
+  out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel("DeFi Score Paused last 2026-12-20", { [STATUS_HEADER]: "stale" })), ...fast });
+  check("a held badge, marked stale and dated, passes", out.ok && /^held: /.test(badgeCheck(out).detail), badgeCheck(out).detail);
+  for (const [label, headers] of [["DeFi Score Paused last 2026-12-20", {}], ["DeFi Score Paused", { [STATUS_HEADER]: "stale" }], ["DeFi Score Paused last 712", { [STATUS_HEADER]: "stale" }], ["DeFi Score Paused last date unknown", { [STATUS_HEADER]: "stale" }]]) {
+    out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label, headers)), ...fast });
+    check(`a paused badge without its marker or its date ("${label}"${headers[STATUS_HEADER] ? ", marked" : ""}) fails badge-svg, and only that`, failedNames(out).join() === "badge-svg" && /a paused badge needs/.test(badgeCheck(out).detail), badgeCheck(out).detail);
   }
   for (const label of ["DeFi Score — 712", "DeFi Score — no scan yet 712", "712 Good", "DeFi Score"]) {
     out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), withLabel(label)), ...fast });
@@ -243,6 +251,23 @@ const faultyDb = (db, how, times = Infinity) => {
   out = await runSmoke({ base: BASE, sha: SHA, fetchImpl: through(makeEnv(), notJson), ...fast });
   const wh = out.results.find((r) => r.name === "worker-health");
   check("a /health body that is not JSON fails worker-health structurally", !wh.ok && /not JSON/.test(wh.detail), wh);
+
+  // ---- the Worker's own version id (#585): the real /health, read by the
+  // reader the attestation uses
+  {
+    const V = "11111111-2222-4333-8444-555555555555";
+    const health = async (extra) => {
+      const r = await worker.fetch(new Request(BASE + "/health"), { ...makeEnv(), ...extra }, { waitUntil() {}, passThroughOnException() {} });
+      const body = await r.text();
+      return { json: JSON.parse(body), read: readWorker({ status: r.status, type: "application/json", body }) };
+    };
+    const bound = await health({ CF_VERSION_METADATA: { id: V, tag: "", timestamp: "2026-12-23T00:00:00Z" } });
+    check("/health reports the version_metadata id as `version`, and the attestation reads it",
+      bound.json.version === V && bound.read.version_id === V && bound.read.sha === SHA, bound);
+    const bare = await health({});
+    check("/health without the binding reports version null, never an invented id",
+      bare.json.version === null && bare.read.version_id === undefined && bare.read.version_invalid === undefined && bare.read.sha === SHA, bare);
+  }
 
   // ---- propagation: the previous worker answers once, then the new one
   const propEnv = makeEnv({ workerSha: "f".repeat(40) });

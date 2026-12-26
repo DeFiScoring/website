@@ -34,7 +34,7 @@ A gated risk-severity version's parameter document must carry: `direction: "high
 | One row per (family, version) | `UNIQUE (family_id, version)`; the library refuses first with `version_exists` |
 | Version format | library: `bad_version` (semver for gated families, legacy label pattern otherwise) |
 | A new version changes something | library: `duplicate_parameters` when the parameter hash equals another version of the same family and class. A live legacy family may repeat its document only with a different `code_revision` (legacy documents describe code). Synthetic outside-gate families are not checked |
-| Actors are roles, reasons carry no contact details | library: `bad_role` for `actor_role`, `author_role`, `reviewer_role`; `reason_contains_contact` for an email or link in a transition reason (reasons are public). No DB CHECK yet |
+| Actors are roles, reasons carry no contact details | library: `bad_role` for `actor_role`, `author_role`, `reviewer_role`; `reason_contains_contact` for an email or link in a transition reason (reasons are public), `reason_contains_credential` for a key or token, `reason_contains_internal_host` for an internal host name or IP address. A person's name cannot be recognised, so the reviewer checks for that. No DB CHECK yet |
 | A later version of a live legacy family is a change | library: `change_control_required` (below). Schema: 0046, see below |
 
 Allowed edges: `draft→shadow`, `draft→retired`, `shadow→canary`, `shadow→draft`, `shadow→retired`, `canary→active`, `canary→rolled_back`, `canary→retired`, `active→retired`, `active→rolled_back`. Legacy families (`outside_gate = 1`) may also go `draft→active`, for attribution only.
@@ -65,7 +65,7 @@ Migration `0046_model_transition_guards.sql` refuses both cases at the database 
 
 ## Public read model
 
-`listModelsPublic` / `getModelPublic` produce the bodies for `GET /api/v1/models` and `GET /api/v1/models/{id}`: version, family, class, subject types, quantity, state, parameter hash, card reference, effective dates, legacy flag, and, on the detail view, the parameters and the transition history (roles and reasons, no names).
+`listModelsPublic` / `getModelPublic` produce the bodies for `GET /api/v1/models` and `GET /api/v1/models/{id}`: version, family, class, subject types, quantity, state, parameter hash, card reference, effective dates, legacy flag, and, on the detail view, the parameters and the transition history (roles and reasons, no names). An asset severity version also carries `abstention_contract` (#178): every reason a rating can be withheld for, the publication states and the absent label, with the contract version and hash. Legacy models carry none, because they withhold under their own rules.
 
 `worker/handlers/v1/models.js` (`handleV1Models`) serves them in the `/api/v1` envelope, together with `GET /api/v1/models/{id}/transitions` and `GET /api/v1/models/changelog?family=<family_id>`. Unknown id: 404 `not_found`; malformed id: 400 `invalid_id`; no database: 503 `registry_unavailable` (no-store). It is routed through `V1_ROUTES` in `worker/handlers/v1/index.js`. The registry is empty in production until the owner registers the legacy models there, and until then the list answers `none-yet`. Payloads are pinned in `test/fixtures/models/v1-models-payloads.json` and scanned for emails, hosts, secrets, author/reviewer fields and code revisions.
 

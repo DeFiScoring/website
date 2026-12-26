@@ -107,6 +107,24 @@ const case2 = (over = {}) => ({
   const m2 = measureOutcomes(f, { payroll: { status: "paid", paid_at: D(1, 20), due_at: D(1, 17) }, debt: { status: "short", due_at: D(3, 17) } });
   check("late settlement is its own count; a predicted shortfall that was short is correct", m2.late_settlement.join() === "payroll" && m2.correct.join() === "debt" && m2.false_coverage.length === 0);
 }
+// Inputs that cannot be read (#783): never counted as money, never dropped from what is owed.
+{
+  const bills = (o = {}) => [{ id: "payroll", category: "payroll", amount: "100", due_at: D(1, 17), ...o }];
+  const one = (s, b = bills()) => allocate({ currency: "USD", sources: [{ id: "s", kind: "cash", amount: "100", ...s }], bills: b });
+  const refused = (s, reason) => { const r = one(s); return bill(r, "payroll").shortfall === "100" && bill(r, "payroll").status === "short" && r.excluded_sources.length === 1 && r.excluded_sources[0].reason === reason; };
+  check("a receipt whose bank credit date reads 'pending' is not settled cash", refused({ kind: "receipt", bank_credit_at: "pending" }, "invalid_date"));
+  check("a source with an unreadable date pays nothing", refused({ available_at: "next week" }, "invalid_date"));
+  check("a negative fee, a negative amount and a reversed range pay nothing",
+    refused({ amount: "50", fee: "-50" }, "invalid_amount") && refused({ amount: "-5" }, "invalid_amount") && refused({ amount: { low: "100", high: "0" } }, "invalid_amount") && refused({ amount: "a lot" }, "invalid_amount"));
+  check("a source stated in another currency pays nothing; the same currency still pays", refused({ currency: "JPY" }, "other_currency") && bill(one({ currency: "USD" }), "payroll").shortfall === "0");
+  const both = allocate({ currency: "USD", sources: [{ id: "s", kind: "cash", amount: "100" }, { id: "s", kind: "cash", amount: "x" }], bills: bills() });
+  check("a second, readable listing of the same source does not rescue it", bill(both, "payroll").shortfall === "100" && both.excluded_sources.length === 1, both.excluded_sources);
+  const throws = (b) => { try { one({}, b); return null; } catch (e) { return e.message; } };
+  check("a bill with no due date, an unreadable one or an unreadable amount refuses the calendar and names the bill",
+    [{ due_at: undefined }, { due_at: "soon" }, { cutoff_at: "soon" }, { amount: "-5" }, { amount: null }].every((o) => /^bill payroll: /.test(throws(bills(o)))));
+  check("two bills with one id refuse the calendar", /own id/.test(throws([...bills(), ...bills()])));
+  check("a known range and an unknown amount are still allowed", bill(one({ amount: { low: "0", high: "100" } }), "payroll").status === "unresolved_bound" && one({ amount: null }).excluded_sources.length === 0);
+}
 // Shared resources and repeated ids (#766): never counted twice, never order-dependent.
 {
   const debt = (amount) => [{ id: "debt", category: "debt", amount, due_at: D(3, 17) }];
@@ -188,6 +206,104 @@ const case2 = (over = {}) => ({
     if (got.bills.some((b, j) => b.id !== ordered[j].id || Number(b.covered) !== want[j] || b.sources.reduce((a, x) => a + Number(x.amount), 0) !== want[j])) bad = { run, want, got: got.bills, sources, bills };
   }
   check(`coverage equals the independent formula in 600 generated treasuries (${facilities} facilities, ${tight} short bills)`, !bad, bad);
+}
+// Unknown amounts behind a shared limit (#766, #829): more of one can leave a later bill with less.
+{
+  const bills = [{ id: "b1", category: "ops", amount: "50", due_at: D(2, 17) }, { id: "b2", category: "payroll", amount: "50", due_at: D(5, 17) }];
+  const claim = (id, amount, o = {}) => ({ id, kind: "claim", reviewed: true, amount, available_at: D(1), ...o });
+  const some = { low: "0", high: "50" }, all = (r) => r.bills.map((b) => [b.status, b.shortfall_range.low, b.shortfall_range.high].join());
+  const queue = allocate({ currency: "USD", bills, resources: { q: { cap: "50" } }, sources: [claim("a", some, { uses: ["ops"], resource_id: "q" }), claim("b", "50", { uses: ["payroll"], resource_id: "q" })] });
+  check("an unknown source on a shared queue may use up the queue: the later bill is not covered", all(queue).join(" ") === "unresolved_bound,0,50 unresolved_bound,0,50", queue.bills);
+  const loan = allocate({ currency: "USD", bills, sources: [{ id: "f", kind: "facility", limit: "50", secured_by: ["c1", "c2"] }, claim("c1", some), claim("c2", "50", { available_at: D(4) })] });
+  check("the same for an unknown claim behind a facility's limit", all(loan).join(" ") === "unresolved_bound,0,50 unresolved_bound,0,50", loan.bills);
+  // No declared cap: the resource is as large as its largest member, so the worst value is in the middle of the range.
+  const small = bills.map((b) => ({ ...b, amount: "5" })), to10 = { low: "0", high: "10" }, five = claim("b", "5", { uses: ["payroll"], resource_id: "q" }), second = (sources) => { const x = allocate({ currency: "USD", bills: small, sources }); return [all(x)[1], x.range_not_narrowed === true].join(); };
+  check("with no declared cap the worst case can lie between the ends, also net of a fee", second([claim("a", to10, { uses: ["ops"], resource_id: "q" }), five]) === "unresolved_bound,0,5,false" && second([claim("a", { low: "2", high: "12" }, { uses: ["ops"], resource_id: "q", fee: "2" }), five]) === "unresolved_bound,0,5,false", second([claim("a", { low: "2", high: "12" }, { uses: ["ops"], resource_id: "q", fee: "2" }), five]));
+  const via = (limit, amount) => [{ id: "f", kind: "facility", limit, secured_by: ["c"], uses: ["ops"], resource_id: "q" }, claim("c", amount), five];
+  check("a facility on such a resource, with its limit, its claim or another member unknown, is not promised cover",
+    [via(to10, "10"), via("10", to10), [claim("a", to10, { uses: ["ops"], resource_id: "q" }), { id: "f", kind: "facility", limit: "100", secured_by: ["c"], uses: ["payroll"], resource_id: "q" }, claim("c", "5")]].every((x) => second(x) === "unresolved_bound,0,5,true"));
+  const plan = allocate({ currency: "USD", bills, sources: [{ id: "c", kind: "cash", amount: "100", scenario: "raise" }] }, { scenarios: ["raise"] });
+  check("cash that exists only in a scenario is conditional, never settled", plan.bills.every((b) => b.status === "covered_conditional"), plan.bills);
+  const many = allocate({ currency: "USD", bills, resources: { q: { cap: "50" } }, sources: Array.from({ length: 9 }, (_, i) => claim("a" + i, some, { resource_id: "q", ...(i ? {} : { uses: ["ops"] }) })) });
+  check("with more unknown amounts than can be tried, nothing is promised and the result says so", many.range_not_narrowed === true && all(many).join(" ") === "unresolved_bound,0,50 unresolved_bound,0,50" && !("range_not_narrowed" in queue), many);
+}
+// Every whole value of every unknown amount, tried one by one with the formula above in place of the allocator.
+{
+  let seed = 829, bad = null, against = 0, open = 0, wide = 0;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const pick = (xs) => xs[rnd(xs.length)], cats = ["ops", "payroll"];
+  const cover = (sources, bills, declared) => {
+    const serves = (s, b) => (!s.uses || s.uses.includes(b.category)) && (!s.available_at || Date.parse(s.available_at) <= Date.parse(b.due_at));
+    const backs = (f) => f.secured_by.map((id) => sources.find((c) => c.id === id));
+    const size = (s) => (s.kind === "facility" ? Math.min(s.limit, backs(s).reduce((a, c) => a + c.amount, 0)) : s.amount);
+    const pool = declared ?? Math.max(0, ...sources.filter((s) => s.resource_id).map(size));
+    const draw = (set) => {
+      let free = 0, shared = 0;
+      for (const s of sources) {
+        if (s.kind === "claim") continue;
+        const x = s.kind === "cash" ? (set.some((b) => serves(s, b)) ? s.amount : 0) : Math.min(s.limit, backs(s).filter((c) => set.some((b) => serves(s, b) && serves(c, b))).reduce((a, c) => a + c.amount, 0));
+        if (s.resource_id) shared += x; else free += x;
+      }
+      return free + Math.min(pool, shared);
+    };
+    const got = [];
+    bills.forEach((b, j) => {
+      let best = b.amount;
+      for (let mask = 0; mask < 1 << j; mask++) { const prior = got.map((_, k) => k).filter((k) => mask & (1 << k)); best = Math.min(best, draw([...prior.map((k) => bills[k]), b]) - prior.reduce((a, k) => a + got[k], 0)); }
+      got.push(best);
+    });
+    return got;
+  };
+  for (let run = 0; run < 1200 && !bad; run++) {
+    const range = (n) => { const low = rnd(n); return rnd(2) ? low : { low, high: low + 1 + rnd(7) }; };
+    const sources = [], declared = rnd(2) ? 1 + rnd(12) : null;
+    for (let i = 0; i < 1 + rnd(3); i++) sources.push({ id: `s${i}`, kind: "cash", amount: range(8), available_at: D(1 + rnd(4)), ...(rnd(2) ? { uses: [pick(cats)] } : {}), ...(rnd(2) ? { resource_id: "q" } : {}) });
+    if (rnd(2)) {
+      for (const id of ["c0", "c1"]) sources.push({ id, kind: "claim", reviewed: true, amount: range(8), available_at: D(1 + rnd(5)) });
+      sources.push({ id: "f", kind: "facility", limit: range(12), secured_by: ["c0", "c1"], ...(rnd(3) ? {} : { uses: [pick(cats)] }), ...(rnd(3) ? {} : { resource_id: "q" }) });
+    }
+    const field = (s) => (s.kind === "facility" ? "limit" : "amount"), unknown = sources.filter((s) => typeof s[field(s)] === "object");
+    if (unknown.length > 3) continue;
+    const bills = Array.from({ length: 1 + rnd(3) }, (_, i) => ({ id: `b${i}`, category: pick(cats), amount: 1 + rnd(12), due_at: D(1 + rnd(5), 17) })).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at) || (a.id < b.id ? -1 : 1));
+    const text = (v) => (typeof v === "object" ? { low: String(v.low), high: String(v.high) } : String(v));
+    const got = allocate({ currency: "USD", sources: sources.map((s) => ({ ...s, [field(s)]: text(s[field(s)]) })), bills: bills.map((b) => ({ ...b, amount: String(b.amount) })), ...(declared ? { resources: { q: { cap: String(declared) } } } : {}) });
+    let cases = [sources];
+    for (const u of unknown) { const { low, high } = u[field(u)]; cases = cases.flatMap((c) => Array.from({ length: high - low + 1 }, (_, k) => c.map((s) => (s.id === u.id ? { ...s, [field(s)]: low + k } : s)))); }
+    const seen = cases.map((c) => cover(c, bills, declared));
+    bills.forEach((b, j) => {
+      const xs = seen.map((x) => b.amount - x[j]), low = Math.min(...xs), high = Math.max(...xs), row = got.bills[j], r = row.shortfall_range;
+      if (high > low) open++;
+      if (high > Number(row.shortfall)) against++;
+      const fits = got.range_not_narrowed ? Number(r.low) <= low && Number(r.high) >= high : Number(r.low) === low && Number(r.high) === high;
+      const status = Number(r.high) === 0 ? row.status.startsWith("covered") : row.status === (Number(r.low) === 0 ? "unresolved_bound" : "short");
+      if (row.id !== b.id || !fits || !status || !xs.includes(Number(row.shortfall))) bad = { run, bill: b.id, low, high, row, sources, bills, declared };
+    });
+    if (got.range_not_narrowed) wide++;
+  }
+  check(`the range is exactly what trying every value gives (${open} open bills, ${against} worse than the low-end allocation, ${wide} not narrowed)`, !bad && open > 300 && against > 10, bad);
+}
+{
+  // A shared limit that is itself a range, against every whole value of it.
+  let seed = 520, bad = null, open = 0; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  for (let run = 0; run < 500 && !bad; run++) {
+    const sources = Array.from({ length: 2 + rnd(2) }, (_, i) => ({ id: `s${i}`, kind: "cash", amount: rnd(3) ? String(rnd(8)) : { low: String(rnd(3)), high: String(3 + rnd(5)) }, available_at: D(1 + rnd(4)), ...(rnd(3) ? { resource_id: "q" } : {}) }));
+    const bills = Array.from({ length: 1 + rnd(3) }, (_, i) => ({ id: `b${i}`, category: "a", amount: String(1 + rnd(9)), due_at: D(1 + rnd(5), 17) }));
+    const low = rnd(6), high = low + rnd(6), book = (cap) => ({ currency: "USD", sources, bills, resources: { q: { cap } } });
+    const got = allocate(book({ low: String(low), high: String(high) })), each = Array.from({ length: high - low + 1 }, (_, k) => allocate(book(String(low + k))));
+    got.bills.forEach((b, j) => {
+      const l = Math.min(...each.map((x) => Number(x.bills[j].shortfall_range.low))), h = Math.max(...each.map((x) => Number(x.bills[j].shortfall_range.high)));
+      if (h > l) open++;
+      if (Number(b.shortfall_range.low) !== l || Number(b.shortfall_range.high) !== h) bad = { run, b, l, h };
+    });
+  }
+  check(`a shared limit given as a range covers every value of it (${open} open bills)`, !bad && open > 100, bad);
+  const one = { currency: "USD", sources: [{ id: "a", kind: "cash", amount: "10", resource_id: "q" }, { id: "b", kind: "cash", amount: "2" }], bills: [{ id: "x", category: "a", amount: "5", due_at: D(2) }] };
+  const refused = ["-3", "many", { low: "5", high: "1" }, { low: "1" }].map((cap) => allocate({ ...one, resources: { q: { cap } } }));
+  check("a shared limit that is negative, unreadable or crossed pays nothing, and says so", refused.every((r) => r.bills[0].covered === "2" && r.excluded_sources[0].id === "a" && r.excluded_sources[0].reason === "invalid_resource_cap" && !r.shared_resources.length), refused[0]);
+  const cash = (...xs) => settledCashAt(xs.map((x) => ({ kind: "cash", ...x })), D(5));
+  check("settled cash: a repeat counts once, two different listings count as nothing", cash({ id: "a", amount: "10" }, { amount: "10", id: "a" }, { id: "b", amount: "1" }) === "11" && cash({ id: "a", amount: "10" }, { id: "a", amount: "9" }, { id: "b", amount: "1" }) === "1");
+  check("settled cash: a fee stays with its source; an unknown amount counts at its low end", cash({ id: "a", amount: "1", fee: "5" }, { id: "b", amount: "10" }) === "10" && cash({ id: "a", amount: null }, { id: "b", amount: { low: "3", high: "9" }, fee: "1" }) === "2");
+  check("settled cash: an unreadable date or amount counts as nothing", cash({ id: "a", amount: "10", available_at: "soon" }, { id: "b", amount: "-4" }, { id: "c", amount: "1" }) === "1");
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

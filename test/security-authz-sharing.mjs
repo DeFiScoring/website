@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { D1, KV } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
@@ -110,6 +111,9 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO portfolio_lookthrough_runs (id, portfolio_id, lookthrough_id, contract_version, as_of, currency, max_depth, positions_sha256, input_positions_json, graph_json, edges_json, guards_json, duplicates_json, totals_json, created_at) VALUES (?, ?, ?, '1.0.0', '2026-06-01T00:00:00.000Z', 'USD', 4, 'sha', '[]', '{}', '[]', '[]', '[]', ?, ?)", `lkr-${tag}`, pf, `lkt-${tag}`, `{"marker":"totals-${tag}"}`, NOW_MS);
   r("INSERT INTO portfolio_exposures (run_id, leg_index, position_id, source_id, path, underlying_id, direct, value, status, bridges_json, lineage_json) VALUES (?, 0, ?, ?, 'ast_fixture', 'ast_fixture', 1, '1', 'ok', '[]', '[]')", `lkr-${tag}`, `leg-${tag}`, `ps-${tag}`);
   r("INSERT INTO scenario_runs (id, user_id, portfolio_id, lookthrough_run_id, contract_version, run_json, created_at) VALUES (?, ?, ?, ?, '1.0.0', ?, ?)", `scn-${tag}`, uid, pf, `lkr-${tag}`, `{"marker":"scenario-${tag}"}`, NOW_MS);
+  // Snapshot jobs and sealed views (#847, migration 0069).
+  r("INSERT INTO portfolio_view_jobs (job_id, user_id, portfolio_id, membership_version, cutoff, policy_revision, policy_json, snapshot_json, required_json, created_at) VALUES (?, ?, ?, 1, ?, 'p', '{}', ?, '[]', ?)", `job_${tag}`, uid, pf, NOW_MS, `{"marker":"viewjob-${tag}"}`, NOW_MS);
+  r("INSERT INTO portfolio_views (job_id, seq, view_hash, status, supersedes, view_json, sealed_at) VALUES (?, 1, ?, 'partial', NULL, ?, ?)", `job_${tag}`, `vh-${tag}`, `{"marker":"sealed-${tag}"}`, NOW_MS);
   r("INSERT INTO report_records (id, owner_user_id, record_schema, type, subject_type, subject_id, inputs_json, snapshot_schema, snapshot_json, content_hash, created_at, expires_at) VALUES (?, ?, 'report-record/1', 'asset', 'asset', 'a', '{}', 's', ?, 'sha256:x', ?, '2099-01-01T00:00:00.000Z')", `rpt_${tag.padEnd(26, "0")}`, uid, `{"marker":"stored-${tag}"}`, NOW_ISO);
   r("INSERT INTO report_record_events (report_id, seq, owner_user_id, action, detail_json, at, prev_hash, entry_hash) VALUES (?, 1, ?, 'created', '{}', ?, 'p', 'e')", `rpt_${tag.padEnd(26, "0")}`, uid, NOW_ISO);
   r("INSERT INTO shared_observation_jobs (job_id, source, network, address, filter, lane, active, interval_ms, next_due_at, created_at) VALUES (?, 'fixture', 'eip155:1', ?, 'all', 'background', 1, 1000, ?, ?)", `obs_${tag}`, w, NOW_MS, NOW_MS);
@@ -125,7 +129,7 @@ function seedAccount(h, uid, tag) {
   r("INSERT INTO pro_corrections (correction_id, artifact_id, kind, reason, at) VALUES (?, ?, 'withdrawal', ?, ?)", `co_${tag}`, `art_${tag}`, `reason-${tag}`, NOW_ISO);
   r("INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?, ?, ?, ?, '2099-01-01T00:00:00.000Z', ?)", `gr_${tag}`, `art_${tag}`, `bk_${tag}`, `rcp_${tag}`, NOW_ISO);
   r("INSERT INTO pro_schedules (schedule_id, book_id, owner_user_id, cadence, tz, template_id, state, created_at, updated_at) VALUES (?, ?, ?, 'weekly', 'UTC', 't', 'active', ?, ?)", `sc_${tag}`, `bk_${tag}`, uid, NOW_ISO, NOW_ISO);
-  return { wallet: w, markers: [`bk_${tag}`, `alias-${tag}`, `cr_${tag}`, `rv_${tag}`, `art_${tag}`, `reason-${tag}`, `rcp_${tag}`, `sc_${tag}`, `lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `stored-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
+  return { wallet: w, markers: [`viewjob-${tag}`, `sealed-${tag}`, `bk_${tag}`, `alias-${tag}`, `cr_${tag}`, `rv_${tag}`, `art_${tag}`, `reason-${tag}`, `rcp_${tag}`, `sc_${tag}`, `lkr-${tag}`, `lkt-${tag}`, `totals-${tag}`, `leg-${tag}`, `scenario-${tag}`, `purpose-${tag}`, `rmv_${tag}`, `prf_${tag}`, `awl_${tag}`, `list-${tag}`, `item-note-${tag}`, `sar_${tag}`, `ast_target-${tag}`, `prefs-${tag}`, `stored-${tag}`, `vw_${tag}`, `view-${tag}`, `params-${tag}`, `sob_${tag}`, `proj-${tag}`, uid, `${tag}-owner@example.com`, `google-sub-${tag}`, w, `label-${tag}`, `quota-${tag}`, `ww-${tag}`, `watch-${tag}`, `ar-${tag}`, `rule-${tag}`,
     `ac-${tag}`, `alerts-${tag}@example.com`, `ad-${tag}`, `delivery-${tag}`, `ak-${tag}`, `key-${tag}`, `pf-${tag}`, `book-${tag}`, `ps-${tag}`, `pr-${tag}`, `asset:${tag}-usdc`] };
 }
 
@@ -152,7 +156,7 @@ function rowsOf(h, uid) {
   for (const t of userTables(h)) { const n = h.one(`SELECT COUNT(*) AS n FROM "${t}" WHERE user_id = ?`, uid).n; if (n) left[t] = n; }
   for (const [t, col, par] of [["api_key_usage", "key_id", "SELECT id FROM api_keys"], ["portfolio_sources", "portfolio_id", "SELECT id FROM portfolios"],
     ["portfolio_positions", "portfolio_id", "SELECT id FROM portfolios"], ["portfolio_import_runs", "portfolio_id", "SELECT id FROM portfolios"],
-    ["portfolio_lookthrough_runs", "portfolio_id", "SELECT id FROM portfolios"], ["portfolio_exposures", "run_id", "SELECT id FROM portfolio_lookthrough_runs"]]) {
+    ["portfolio_lookthrough_runs", "portfolio_id", "SELECT id FROM portfolios"], ["portfolio_exposures", "run_id", "SELECT id FROM portfolio_lookthrough_runs"], ["portfolio_views", "job_id", "SELECT job_id FROM portfolio_view_jobs"]]) {
     // children of this account's parents, plus orphans left by a parent delete
     const n = h.one(`SELECT COUNT(*) AS n FROM "${t}" WHERE ${col} LIKE ? OR ${col} NOT IN (${par})`, `%-${uid === "usr-secauthz-a" ? "a" : "b"}`).n;
     if (n) left[t] = n;
@@ -372,7 +376,9 @@ if (pro.missing) {
   const EXP = "2026-12-20T00:00:00Z";
   const db = fresh();
   // Tenant 1 (org-sec-1) and tenant 2 (org-sec-2), each with a client book.
+  paidPlan(db, "own-t1");
   await Bk.createBook(db, { book_id: "bk_sec_t1", org_id: "org-sec-1", owner_user_id: "own-t1", kind: "client", client_alias: "Alias T1", purpose: "client_review", now: NOW });
+  paidPlan(db, "own-t2");
   await Bk.createBook(db, { book_id: "bk_sec_t2", org_id: "org-sec-2", owner_user_id: "own-t2", kind: "client", client_alias: "Alias T2 secret", purpose: "client_review", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t1", book_id: "bk_sec_t1", user_id: "rev-t1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t2", book_id: "bk_sec_t2", user_id: "rev-t2", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
@@ -428,6 +434,7 @@ if (pro.missing) {
   const r2 = { async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); }, async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; }, async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; } };
   pro.r2 = r2;
   const signer = I.ed25519Signer("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "sec-test-key"); // RFC 8032 test vector 1
+  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
   const j1 = await I.createIssueJob(db, { org_id: "own-t1", idempotency_key: "idem-sec-t1-0001", book_id: "bk_sec_t1", review_id: rv1, revision_digest: "sha256:rev-t1", formats: ["json", "csv"], archive: true, now: NOW });
   const p1 = await I.processIssueJob(db, j1.job.id, { now: NOW, recheck: async () => ({ ok: true }), render: async (job, f) => new TextEncoder().encode(`{"fixture":"${f}-t1"}`), r2, signer });
   const [artJ, artC] = ["json", "csv"].map((f) => p1.artifacts.find((a) => a.format === f));
@@ -435,7 +442,6 @@ if (pro.missing) {
   const rnd = () => `tok_sec_${(++seq).toString(36)}_${"q".repeat(24)}`;
 
   // [25] consent scoped to recipient and purpose
-  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
   check(25, "consent: archive consent for book T1 does not authorize another book, another purpose or another user",
     await Bk.activeConsent(db, { user_id: "own-t1", scope: "archive", book_id: "bk_sec_t1" }) &&
     !(await Bk.activeConsent(db, { user_id: "own-t1", scope: "archive", book_id: "bk_sec_other" })) &&

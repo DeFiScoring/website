@@ -32,7 +32,8 @@
 
 import { isCanonicalId, parseId, PARSE_STATUS } from './ids.js';
 import { COMMON_DIMENSIONS, AVAILABILITY } from './common-dimensions.js';
-import { controlState, sourceAdmission } from './deployment-evidence.js';
+import { controlState, sourceAdmission, CORRESPONDENCE_STATES } from './deployment-evidence.js';
+import { isStatedValue } from './stated-value.js';
 import { subjectStatus } from './loss-events.js';
 
 export const PROTOCOL_TRACK_VERSION = 'draft-0.1.0';
@@ -231,33 +232,64 @@ export function subjectKindOf(ref) {
 
 const STATE_OF = Object.freeze({ value: 'assessed', none: 'observed-none', unknown: 'insufficient', stale: 'stale', conflicting: 'conflicting' });
 
-/** Observations that name a different protocol: another protocol's evidence is never borrowed. */
+/** Observations that do not name this protocol: evidence for another, or for nobody in particular, is never borrowed. */
 function foreign(observations, subject_id) {
-  return (observations || []).filter((o) => o?.protocol_id != null && o.protocol_id !== subject_id).map((o) => o.source_ref ?? null);
+  return (observations || []).filter((o) => o?.protocol_id !== subject_id).map((o) => o.source_ref ?? null);
 }
 
 function unadmitted(observations) {
   return (observations || []).filter((o) => !sourceAdmission(o?.source_ref).admitted).map((o) => o.source_ref);
 }
 
+/** The observations known at `as_of`. A later record never changes an earlier evaluation. */
+function visibleAt(observations, as_of) {
+  const t = Date.parse(as_of);
+  return observations.filter((o) => Date.parse(o?.recorded_at) <= t && Date.parse(o?.observed_at) <= t);
+}
+
+const FACTOR_BY_KEY = Object.freeze(Object.fromEntries(FACTORS.map((f) => [f.key, f])));
+const namesNeverInput = (v) => !!v && typeof v === 'object' && Object.entries(v).some(([k, x]) => NEVER_INPUTS.includes(k.toLowerCase().replace(/_usd$/, '')) || namesNeverInput(x));
+
+/** Why an observation cannot be read as evidence for this factor, or null. */
+function observationProblem(o, key) {
+  if (typeof o.source_ref !== 'string' || !o.source_ref.trim()) return 'source_ref_missing';
+  if (!FACTOR_BY_KEY[key].evidence_types.includes(o.source_class)) return 'source_class_not_accepted';
+  if (o.value_state === 'unknown') return null;
+  if (o.value_state === 'none') return o.value === undefined || o.value === null ? null : 'value_state_contradicts_value';
+  if (o.value_state !== 'value') return 'value_state_invalid';
+  if (!isStatedValue(o.value)) return 'value_not_usable';
+  if (namesNeverInput(o.value)) return 'never_an_input';
+  if (key === 'audit_correspondence') {
+    if (!CORRESPONDENCE_STATES.includes(o.value)) return 'value_not_usable';
+    if (o.value === 'not-assessed' || o.value === 'not-stated') return 'correspondence_not_established';
+  }
+  return null;
+}
+
 /** Generic factor: a list of dated, sourced observations (as in #506). */
 function observedFactor(key, input, as_of, staleness, subject_id) {
   if (!input || !Array.isArray(input.observations) || !input.observations.length) return { state: 'insufficient', reason: 'evidence_missing' };
-  if (foreign(input.observations, subject_id).length) return { state: 'insufficient', reason: 'evidence_for_other_subject' };
-  const bad = unadmitted(input.observations);
+  const obs = visibleAt(input.observations, as_of);
+  if (!obs.length) return { state: 'insufficient', reason: 'not_assessed' };
+  if (foreign(obs, subject_id).length) return { state: 'insufficient', reason: 'evidence_for_other_subject' };
+  const bad = unadmitted(obs);
   if (bad.length) return { state: 'insufficient', reason: 'source_not_admitted_195', sources: bad };
-  const s = controlState(input.observations, { as_of, max_age_ms: staleness });
+  const problem = obs.map((o) => observationProblem(o, key)).find(Boolean);
+  if (problem) return { state: 'insufficient', reason: problem };
+  const s = controlState(obs, { as_of, max_age_ms: staleness });
   return { state: STATE_OF[s.state], reason: s.reason ?? null, ...(s.state === 'value' ? { value: s.value } : {}), observed_at: s.observed_at ?? null, sources: s.source_refs ?? s.sources?.map((x) => x.source_ref) ?? [] };
 }
 
 const REQUIRED_CONTROL_FACETS = Object.freeze(['upgrade_authority', 'admin_role', 'timelock_delay', 'pause_power']);
 
 function controlFactor(input, as_of, staleness, subject_id) {
-  const obs = input?.observations;
-  if (!Array.isArray(obs) || !obs.length) return { state: 'insufficient', reason: 'control_evidence_missing' };
+  const obs = Array.isArray(input?.observations) ? visibleAt(input.observations, as_of) : [];
+  if (!obs.length) return { state: 'insufficient', reason: 'control_evidence_missing' };
   if (foreign(obs, subject_id).length) return { state: 'insufficient', reason: 'evidence_for_other_subject' };
   const bad = unadmitted(obs);
   if (bad.length) return { state: 'insufficient', reason: 'source_not_admitted_195', sources: bad };
+  const problem = obs.map((o) => observationProblem(o, 'control_evidence')).find(Boolean);
+  if (problem) return { state: 'insufficient', reason: problem };
   const facets = Object.fromEntries(REQUIRED_CONTROL_FACETS.map((f) => [f, controlState(obs.filter((o) => o.facet === f), { as_of, max_age_ms: staleness }).state]));
   const states = Object.values(facets);
   const state = states.includes('conflicting') ? 'conflicting' : states.includes('unknown') ? 'insufficient' : states.includes('stale') ? 'stale' : 'assessed';

@@ -162,7 +162,7 @@ Their fields are in `docs/data-contracts/read-api-v1.md`.
 | `events[].attribution` | object | yes: no cause was stored | true or false for `model_change`, `input_change`, `coverage_change` | #112 |
 | `events[].evidence_ids[]` | text | no, may be empty | | #112 |
 | `events[].status` | text | no | `recorded` is the only value today | #112 |
-| `coverage.from`, `.to` | ISO time | yes: no rating is published | | #112 |
+| `coverage.from`, `.to` | ISO time | yes: the asset is in no published snapshot | | #112 |
 | `coverage.gaps[]` | object | no, may be empty | | #112 |
 
 ### Peers and comparison: `GET /api/v1/assets/{id}/peers`, `GET /api/v1/compare`
@@ -293,18 +293,19 @@ so the default `_site/` and every other browser step are unchanged:
 
 ```bash
 printf 'research_entry: true\n' > "$RUNNER_TEMP/flag-on.yml"
-bundle exec jekyll build --config _config.yml,"$RUNNER_TEMP/flag-on.yml" --destination "$RUNNER_TEMP/site-research-on"
+SITE_OUT="$RUNNER_TEMP/site-research-on" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/flag-on.yml" node scripts/build-site.mjs --target worker
 SITE_DIR="$RUNNER_TEMP/site-research-on" node test/research-journey-a11y.cjs
 ```
 
 Each run prints one `run:` line (and appends it to the step summary): browser
-and version, Playwright version, builder (`SITE_BUILDER`), flag state and a
+and version, Playwright version, builder (`SITE_BUILDER`, else read from the
+build's release.json: `node-worker` / `node-pages`), flag state and a
 digest of the build it served. The two builds have different digests, so a
 log shows which candidate each result belongs to.
 
 **Activation rule.** The flag is turned on only from a commit whose CI
 control (`--expect-off`) and rehearsal steps are green, on the lockfile's
-Chromium with the Jekyll build, and only by the owner's recorded decision.
+Chromium with the Node build, and only by the owner's recorded decision.
 `test/research-entry.mjs` fails if `research_entry` is true without those
 steps in `tests.yml`, or if any one of them is removed once present. A
 passing rehearsal does not turn the flag on.
