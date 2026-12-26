@@ -68,6 +68,7 @@
     {"method": "DELETE", "route": "/api/alerts/rules/{id}", "sample": "/api/alerts/rules/id-1", "handler": "handleAlertRuleDelete", "module": "worker/handlers/alerts.js"},
     {"method": "GET", "route": "/api/alerts/channels", "sample": "/api/alerts/channels", "handler": "handleAlertChannelsList", "module": "worker/handlers/alerts.js"},
     {"method": "POST", "route": "/api/alerts/channels", "sample": "/api/alerts/channels", "handler": "handleAlertChannelCreate", "module": "worker/handlers/alerts.js"},
+    {"method": "POST", "route": "/api/alerts/channels/{id}/code", "sample": "/api/alerts/channels/id-1/code", "handler": "handleAlertChannelCode", "module": "worker/handlers/alerts.js"},
     {"method": "POST", "route": "/api/alerts/channels/{id}/verify", "sample": "/api/alerts/channels/id-1/verify", "handler": "handleAlertChannelVerify", "module": "worker/handlers/alerts.js"},
     {"method": "DELETE", "route": "/api/alerts/channels/{id}", "sample": "/api/alerts/channels/id-1", "handler": "handleAlertChannelDelete", "module": "worker/handlers/alerts.js"},
     {"method": "GET", "route": "/api/alerts/deliveries", "sample": "/api/alerts/deliveries", "handler": "handleAlertDeliveriesList", "module": "worker/handlers/alerts.js"},

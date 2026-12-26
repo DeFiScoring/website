@@ -12,9 +12,19 @@ import { eip191Digest } from "../worker/lib/auth.js";
 import { validateWebhookUrl, signPayload } from "../worker/lib/webhook.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
 import worker from "../worker/index.js";
+import { MAIL_SETTINGS, mailFetch } from "./lib/mailbox.mjs";
 
 const ORIGIN = "https://defiscoring.com";
 const HOOK = "https://hooks.example.com/defiscoring";
+
+// A new channel is sent a code (test/alert-channels.mjs). Sections that look at
+// outgoing requests replace this fetch with one of their own.
+const inbox = [], hookPosts = [];
+globalThis.fetch = mailFetch(inbox, async (url, init) => {
+  if (String(url) !== HOOK) throw new Error("no network in this test: " + url);
+  hookPosts.push({ headers: init.headers, json: JSON.parse(init.body) });
+  return new Response("ok");
+});
 
 const results = [];
 function check(name, cond, detail) {
@@ -52,6 +62,7 @@ function makeEnv() {
     DEFI_CACHE: new KV(),
     SESSION_HMAC_KEY: "test-hmac-key",
     ALLOWED_ORIGINS: ORIGIN,
+    ...MAIL_SETTINGS,
   };
 }
 
@@ -188,14 +199,14 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     proAttempt.status === 402 && proAttempt.json.required_tier === "plus", proAttempt.json);
 
   // The Alerts page says these answers in words: a full plan, a channel that
-  // is still pending, and a row that another tab has removed already.
+  // is not confirmed, and a row that another tab has removed already.
   const pair = [];
   for (const n of [1, 2]) pair.push((await call("POST", "/api/alerts/channels", { kind: "email", destination: `ops${n}@example.test` })).json.id);
   const third = await call("POST", "/api/alerts/channels", { kind: "email", destination: "ops3@example.test" });
   check("a third channel on Pro is refused with the plan, its limit and the count",
     third.status === 402 && third.json.error === "channel_limit_reached" && third.json.current_tier === "pro" && third.json.limit === 2 && third.json.current === 2, third.json);
   const fresh = (await call("GET", "/api/alerts/channels")).json.channels;
-  check("a new channel is not verified", fresh.length === 2 && fresh.every((c) => c.is_verified === 0), fresh);
+  check("a new channel is not confirmed, and each was sent one code", fresh.length === 2 && fresh.every((c) => c.is_verified === 0) && inbox.length === 2, fresh);
   for (const id of pair) await call("DELETE", "/api/alerts/channels/" + id);
   const gone = [await call("DELETE", "/api/alerts/channels/" + pair[0]), await call("DELETE", "/api/alerts/rules/none"), await call("PUT", "/api/alerts/rules/none", { is_active: true })];
   check("a channel or rule that is gone already is named as such",
@@ -221,9 +232,11 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
   check("channel list never echoes the secret back",
     !!listed && !("secret" in listed) && !JSON.stringify(list.json).includes(secret), listed);
 
-  const ver = await call("POST", `/api/alerts/channels/${created.json.id}/verify`,
-    { token: created.json.verification_token });
-  check("webhook channel verifies", ver.json.success === true, ver.json);
+  check("creation sends the endpoint a test event of its own type, signed with that secret",
+    hookPosts.length === 1 && hookPosts[0].headers["x-defiscoring-event"] === "channel.confirmation" && /^\d{8}$/.test(hookPosts[0].json.code)
+      && !JSON.stringify(created.json).includes(hookPosts[0].json.code), hookPosts);
+  const ver = await call("POST", `/api/alerts/channels/${created.json.id}/verify`, { code: hookPosts[0].json.code });
+  check("the code from that event confirms the webhook channel", ver.status === 200 && ver.json.success === true && ver.json.confirmed === true, ver.json);
 
   // =========================================================================
   // 4. End-to-end: the cron scanner actually POSTs, signs, and audits
@@ -307,7 +320,7 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
 
   const audit = await call("GET", "/api/alerts/deliveries");
   check("delivery surfaces in the user-facing audit log",
-    audit.json.success && (audit.json.deliveries || []).some((d) => d.status === "sent"),
+    audit.json.success && (audit.json.deliveries || []).some((d) => d.status === "sent" && /^[A-Z][^{}]+$/.test(d.summary)),
     audit.json.deliveries);
 
   // =========================================================================
@@ -329,15 +342,15 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
     failed?.status === "failed" && /http_500/.test(failed?.error_message || ""), failed);
 
   // =========================================================================
-  // 6. "Fired, but you had no verified channel" is recorded, not swallowed
+  // 6. "Fired, but you had no confirmed channel" is recorded, not swallowed
   // =========================================================================
-  // The email rule from section 2 has no verified email channel. Its
+  // The email rule from section 2 has no confirmed email channel. Its
   // suppression row used to bind channel_id='none', which the FK rejected —
   // the rule fired, nothing was delivered, and nothing said so.
   const suppressed = await env.HEALTH_DB.prepare(
     "SELECT channel_id, status, error_message FROM alert_deliveries WHERE status = 'suppressed' LIMIT 1"
   ).first();
-  check("a rule with no verified channel records a suppressed delivery", !!suppressed, suppressed);
+  check("a rule with no confirmed channel records a suppressed delivery", !!suppressed, suppressed);
   check("suppressed row carries a NULL channel_id, not a sentinel",
     suppressed?.channel_id === null, suppressed);
   check("suppressed row says why", suppressed?.error_message === "no_verified_channel", suppressed);

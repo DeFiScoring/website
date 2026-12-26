@@ -180,14 +180,14 @@ function contrastOf(sel) {
   // First-run step 3: the rule it makes is the one it describes, and without an
   // address that mail can go to it makes none and says so.
   for (const [name, channels, posts, says] of [
-    ["a confirmed address", [{ id: "c", kind: "email", is_verified: 1 }], 1, /Rule active/],
-    ["an address that is not confirmed", [{ id: "c", kind: "email", is_verified: 0 }], 0, /not confirmed yet, so no rule was made/],
-    ["no address", [{ id: "c", kind: "telegram", is_verified: 1 }], 0, /no email address for alerts yet, so no rule was made/],
+    ["a confirmed address", [{ id: "c", kind: "email", destination: "m@example.test", is_verified: 1 }], 1, /Rule active\..* we'll email m@example\.test when/],
+    ["an address that is not confirmed", [{ id: "c", kind: "email", destination: "m@example.test", is_verified: 0 }], 0, /not confirmed yet, so no rule was made/],
+    ["no address", [{ id: "c", kind: "telegram", destination: "4242424242", is_verified: 1 }], 0, /no email address for alerts yet, so no rule was made/],
     ["settings that cannot be read", null, 0, /could not be read, so no rule was made/],
   ]) {
     const made = [];
     const { ctx, page } = await open("/account/privacy/", { me: ME.member, api: (u, r) => {
-      if (u.pathname === "/api/alerts/channels") return channels ? json(r, 200, { success: true, channels }) : json(r, 500, { success: false, error: "internal_error" });
+      if (u.pathname === "/api/alerts/channels") return channels ? json(r, 200, { success: true, channels, sign_in_email: null }) : json(r, 500, { success: false, error: "internal_error" });
       if (u.pathname === "/api/alerts/rules" && r.request().method() === "POST") { made.push(r.request().postDataJSON()); return json(r, 200, { success: true, id: "r" }); }
       return json(r, 404, { success: false });
     } });
@@ -235,9 +235,11 @@ function contrastOf(sel) {
     const gap = await page.evaluate(() => { const box = document.querySelector("#rules-error"), b = box.querySelector("button"), text = document.createRange(); text.setStart(box, 0); text.setEndBefore(b); return b.getBoundingClientRect().top - text.getBoundingClientRect().bottom; });
     await page.focus("#rules-error [data-alerts-retry]");
     await page.keyboard.press("Enter");
+    const trying = await page.locator("#rules-error [data-alerts-retry]").innerText();
     const again = await until(() => page.evaluate(() => ({ focus: document.activeElement.textContent, inside: document.activeElement.parentNode.id, alert: document.querySelector(".defi-toast [role=alert]").textContent })), (v) => v.alert);
     ok("alerts 503: a second failure is said, and focus is on the new Try again, clear of the text above it",
       again.alert === "Your alert rules still could not be loaded. Try again in a few minutes." && again.focus === "Try again" && again.inside === "rules-error" && gap >= 8, { again, gap });
+    ok("alerts 503: the button says that it is trying, and no list still says that it is loading", trying === "Trying again\u2026" && await page.locator("#channels-loading:visible, #rules-loading:visible, #deliveries-loading:visible").count() === 0, trying);
     // Retry after recovery: the real (empty) state replaces the failure.
     await page.unroute("**/*").catch(() => {});
     await page.route("**/*", (r) => {
@@ -334,10 +336,14 @@ function contrastOf(sel) {
       if (a) return json(r, a[0], a[1]);
       if (m === "PUT") rules.find((x) => x.id === id).is_active = body.is_active;
       if (m === "DELETE") for (const list of [rules, channels]) { const i = list.findIndex((x) => x.id === id); if (i >= 0) list.splice(i, 1); }
-      if (m === "POST" && p.endsWith("/channels")) channels.unshift({ id: "c9", ...body, is_verified: 0, created_at: 1765000000000 });
+      if (m === "POST" && p.endsWith("/channels")) {
+        const code = { code_sent: true, code_expires_at: Date.now() + 1800000 };
+        channels.unshift({ id: "c9", ...body, is_verified: 0, created_at: 1765000000000, code_expires_at: code.code_expires_at });
+        return json(r, 200, { success: true, id: "c9", confirmed: false, ...code });
+      }
       return json(r, 200, { success: true, rules, channels, deliveries: [] });
     } });
-    s.page.on("dialog", (d) => { said.push(d.message()); d.accept(); });
+    s.page.on("dialog", (d) => { said.push(d.message()); d.dismiss(); });
     const message = () => s.page.evaluate(() => { const t = document.querySelector(".defi-toast"); return { status: t.querySelector("[role=status]").textContent, alert: t.querySelector("[role=alert]").textContent }; });
     const announced = async (role, text) => (await until(message, (m) => m[role] === text))[role] === text;
     return { ...s, sent, said, message, announced };
@@ -405,16 +411,48 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
-  // Removing: the question names the item, and focus goes to the next one.
-  {
-    const { ctx, page, said, sent, announced } = await alertsPage();
-    const focus = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id);
-    await page.getByRole("button", { name: /^Remove rule: health factor below 1\.3/ }).press("Enter");
-    ok("alerts: removing a rule names it, says it is done and moves focus to the next one", await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.") && /Health factor below 1\.3 for 0x1111\u20261111/.test(said[0]) && /^Remove rule: score drop/.test(await focus()), { said, focus: await focus() });
-    await page.getByRole("button", { name: /^Remove rule:/ }).press("Enter");
-    ok("alerts: after the last rule, focus is on + Add rule", await announced("status", "Rule removed: score drop of 30 points or more for 0x2222\u20262222.") && await focus() === "rule-new-btn" && await page.isVisible("#rules-empty"), await focus());
-    await page.getByRole("button", { name: "Remove member@example.test" }).press("Enter");
-    ok("alerts: removing a channel names it", await announced("status", "Email channel removed.") && /^Remove member@example\.test\?/.test(said[2]) && sent.length === 3, { said, sent });
+  // Removing asks in the row itself: the question names the item, and focus
+  // goes into it, back out of it, or to the next row when the item is gone.
+  for (const [width, height] of [[1440, 900], [390, 844], [320, 568]]) {
+    let reply = null;
+    const { ctx, page, said, sent, announced } = await alertsPage({ width, height, answer: (m) => (m === "DELETE" ? reply : null) });
+    const n = (what) => `alerts@${width}: ${what}`, HF_RULE = "Remove rule: health factor below 1.3 for 0x1111\u20261111", DROP_RULE = "Remove rule: score drop of 30 points or more for 0x2222\u20262222";
+    const focus = () => page.evaluate(() => { const a = document.activeElement; return a.getAttribute("aria-label") || a.id || a.textContent; });
+    const question = (name) => page.getByRole("group", { name: name + "?", exact: true });
+    const columns = () => page.evaluate(() => [...document.querySelectorAll("#channels-table th, #rules-table th")].map((e) => Math.round(e.getBoundingClientRect().left)).join());
+    const wide = width >= 1440 && await columns();
+    await page.getByRole("button", { name: HF_RULE, exact: true }).press("Enter");
+    ok(n("Remove asks first, in the row, and focus is on the answer"), await question(HF_RULE).isVisible() && await focus() === "Remove" && (await question(HF_RULE).innerText()).startsWith("Remove this rule?") && sent.length === 0, await focus());
+    ok(n("the question fits: no sideways scroll, no column moves, its buttons are 44px high in a card"), (await H.horizontalOverflow(page)) <= 0 && (!wide || await columns() === wide) &&
+      await question(HF_RULE).locator("button").evaluateAll((b, card) => b.length === 2 && b.every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height >= (card ? 44 : 24); }), !wide));
+    await page.keyboard.press("Tab");
+    const keep = await focus();
+    await page.keyboard.press("Enter");
+    ok(n("Keep removes nothing and gives focus back"), keep === "Keep" && await focus() === HF_RULE && sent.length === 0 && await question(HF_RULE).count() === 0, [keep, await focus()]);
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    ok(n("and so does Escape"), await focus() === HF_RULE && sent.length === 0 && await question(HF_RULE).count() === 0, await focus());
+    await page.getByRole("button", { name: HF_RULE, exact: true }).dblclick();
+    ok(n("a double click asks and does not answer"), await question(HF_RULE).isVisible() && sent.length === 0, sent);
+    await page.getByRole("button", { name: DROP_RULE, exact: true }).click();
+    ok(n("one question at a time"), await question(DROP_RULE).isVisible() && await question(HF_RULE).count() === 0);
+    await page.keyboard.press("Escape");
+
+    const remove = async (name) => { await page.getByRole("button", { name, exact: true }).press("Enter"); await page.waitForTimeout(520); await page.keyboard.press("Enter"); };
+    reply = [500, { success: false, error: "internal_error" }];
+    await remove(HF_RULE);
+    ok(n("not removed: says so, the row stays and focus is on its button"), await announced("alert", "The rule was not removed because of a problem on our side. Try again in a few minutes.") && await focus() === HF_RULE && sent.length === 1, await focus());
+    reply = null;
+    await remove(HF_RULE);
+    ok(n("removing a rule says it is done and moves focus to the next one"), await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.") && await focus() === DROP_RULE, await focus());
+    await remove(DROP_RULE);
+    ok(n("after the last rule, focus is on + Add rule"), await announced("status", "Rule removed: score drop of 30 points or more for 0x2222\u20262222.") && await focus() === "rule-new-btn" && await page.isVisible("#rules-empty"), await focus());
+    await page.getByRole("button", { name: "Remove member@example.test", exact: true }).press("Enter");
+    const asked = await question("Remove member@example.test").innerText();
+    await page.waitForTimeout(520);
+    await page.keyboard.press("Enter");
+    ok(n("removing a channel says what stops, then that it is done"), /^Remove this channel\? Alerts will no longer be sent there\./.test(asked) && await announced("status", "Email channel removed.") && /^Remove https:/.test(await focus()) && sent.length === 4, { asked, sent, focus: await focus() });
+    ok(n("no browser window asks anything"), said.length === 0, said);
     await ctx.close();
   }
 
@@ -449,13 +487,14 @@ function contrastOf(sel) {
     await ctx.close();
   }
   {
-    // A new channel is pending: nothing sends a verification message.
+    // A new channel is not confirmed. The way to confirm it, through the real
+    // Worker: test/alert-channels-ui.cjs.
     const { ctx, page, message, announced } = await alertsPage({ channels: [] });
     await page.click("#channel-new-btn");
     await page.fill("#channel-destination", "second@example.test");
     await page.click("#channel-form button[type=submit]");
-    ok("alerts: a channel that was added is called pending, and no e-mail is promised", await announced("status", "Email channel added. It is pending: no alerts are sent to it until it is verified.") &&
-      await until(() => page.getByRole("cell", { name: /Pending/ }).count(), (n) => n === 1) === 1, await message());
+    ok("alerts: a channel that was added is called not confirmed, and says where its code went", await announced("status", "Email channel added. Enter the code we sent to confirm it.") &&
+      await until(() => page.getByRole("cell").filter({ hasText: /^Not confirmedWe sent an 8-digit code to s\u2026\u2060@example\.test\. Enter it here within 30 minutes, by / }).count(), (n) => n === 1) === 1, await message());
     await ctx.close();
   }
 

@@ -3,7 +3,7 @@
 // zoom, against a stubbed /api/v1/alerts contract (synthetic fixtures in
 // test/fixtures/threshold-rules/build.cjs). States: no subject, signed-out,
 // plan without alerts, unavailable, loaded with armed / breached / no data /
-// paused / not-evaluated rules, no rules, no verified channel, metric
+// paused / not-evaluated rules, no rules, no confirmed channel, metric
 // unavailable for the subject, subject not scored, quota reached, validation
 // errors (summary focused, fields marked), replay (labelled past data) and
 // replay unavailable, save, save failed (entries kept), duplicate, pause,
@@ -103,7 +103,7 @@ async function states(browser, base, vp) {
   const none = clone(F.rulesAnswer); none.rules = []; none.channels = [F.channels[1]]; none.quota.used = 0;
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: none })));
   ok(`${vp.name} no rules: empty state`, !!(await page.$('[data-section="rules"] [data-state="empty"]')));
-  ok(`${vp.name} no verified channel: banner, unverified channel shown but not selectable`, !!(await page.$('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled)));
+  ok(`${vp.name} no confirmed channel: banner, and the channel is shown as not confirmed and is not selectable`, /^No confirmed channel\. /.test(await page.innerText('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled && i.parentNode.textContent.trim().endsWith(" (not confirmed)"))));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));

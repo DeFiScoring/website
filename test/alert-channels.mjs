@@ -1,0 +1,565 @@
+// Alert channels are confirmed with a code that is sent to them.
+//
+// The whole way through the real Worker, the real migrations and the real
+// scheduled scan: a channel is added, its code is read from the message that
+// went out, typed, and the next alert is found at that address. Mail, Telegram
+// and the receiving endpoint are stubbed at fetch, so every message is checked
+// as the bytes that would have been sent. Synthetic people and addresses only.
+//   node --no-warnings --import ./test/lib/net-guard.mjs test/alert-channels.mjs
+import { createHmac, generateKeyPairSync } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { D1, KV } from "./d1.mjs";
+import worker from "../worker/index.js";
+import { createSession, signSessionToken } from "../worker/lib/auth.js";
+import { scanAlertRules } from "../worker/handlers/cron.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const ORIGIN = "https://defiscoring.com";
+const HOOK = "https://hooks.example.com/defiscoring";
+const MAIL = "reader@example.test";
+const MIN = 60 * 1000;
+const LABEL = "Label <b>4711</b>";
+// What the Alerts page tells people about the code.
+const PAGE_MINUTES = Number(/var CODE_MINUTES = (\d+);/.exec(readFileSync(path.join(root, "assets/js/dashboard-alerts.js"), "utf8"))?.[1]);
+
+let passed = 0, failed = 0;
+const say = console.log.bind(console);
+function check(name, cond, detail) {
+  if (cond) passed++; else failed++;
+  say((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + String(JSON.stringify(detail)).slice(0, 700)));
+}
+
+/* ---------- the clock, the logs and what must not get out ---------- */
+
+const realNow = Date.now;
+let ahead = 0;
+Date.now = () => realNow() + ahead;
+
+const logged = [];
+for (const level of ["log", "info", "warn", "error", "debug"]) console[level] = (...a) => logged.push(a.map((x) => (x instanceof Error ? x.stack : typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+
+const secretsSeen = { codes: new Set(), stored: new Set(), destinations: new Set([MAIL, HOOK]) };
+const answers = [];
+
+/* ---------- the outside world ---------- */
+
+const outbox = [];                     // every message a transport accepted
+const mode = {};                       // kind → HTTP status, "throw" or a function
+let requests = 0;
+const codeIn = (m) => (m.kind === "webhook" ? m.json.code : /\b(\d{8})\b/.exec(m.kind === "email" ? m.text : m.json.text)?.[1]) || null;
+const unfold = (mime, type) => {
+  const part = mime.split(/\r\n--/).find((p) => p.includes("Content-Type: " + type)) || "";
+  const [head, ...body] = part.split("\r\n\r\n");
+  const raw = body.join("\r\n\r\n");
+  return /base64/i.test(head) ? Buffer.from(raw.replace(/\s+/g, ""), "base64").toString("utf8")
+    : /quoted-printable/i.test(head) ? raw.replace(/=\r\n/g, "").replace(/=([0-9A-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : raw;
+};
+async function take(kind, message) {
+  const m = mode[kind];
+  if (typeof m === "function") { const r = await m(message); if (r) return r; }
+  if (m === "throw") throw new TypeError("connection reset by " + message.to);
+  if (typeof m === "number") {
+    // What a provider says can repeat the destination and the message itself.
+    return new Response(JSON.stringify({ ok: false, error_code: m, description: "refused " + message.to + " " + codeIn(message) }),
+      { status: m, headers: m >= 300 && m < 400 ? { location: "https://hooks.example.com/elsewhere" } : {} });
+  }
+  outbox.push(message);
+  return Response.json({ ok: true, id: "m", result: { message_id: 1 } });
+}
+globalThis.fetch = async (raw, init = {}) => {
+  const url = new URL(String(raw));
+  requests++;
+  if (url.href === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "synthetic", expires_in: 3600 });
+  if (url.hostname === "gmail.googleapis.com") {
+    const mime = Buffer.from(JSON.parse(init.body).raw, "base64url").toString("utf8");
+    return take("email", { kind: "email", to: /^To: (.*)$/m.exec(mime)[1].trim(), subject: /^Subject: (.*)$/m.exec(mime)[1].trim(), mime, text: unfold(mime, "text/plain"), html: unfold(mime, "text/html") });
+  }
+  if (url.hostname === "api.telegram.org") {
+    if (url.pathname.endsWith("/getMe")) return mode.getMe ? new Response("no", { status: mode.getMe }) : Response.json({ ok: true, result: { id: 1, is_bot: true, username: mode.bot || "SyntheticAlertsBot" } });
+    const json = JSON.parse(init.body);
+    return take("telegram", { kind: "telegram", to: String(json.chat_id), json });
+  }
+  if (url.hostname === "hooks.example.com") return take("webhook", { kind: "webhook", to: url.href, headers: init.headers, redirect: init.redirect, body: init.body, json: JSON.parse(init.body) });
+  throw new Error("no network in this test: " + url.hostname);
+};
+
+/* ---------- people ---------- */
+
+const PRIVATE_KEY = generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" });
+const MAIL_SETTINGS = { GOOGLE_SA_EMAIL: "sender@example.test", GMAIL_SENDER: "alerts@example.test", GOOGLE_SA_PRIVATE_KEY: PRIVATE_KEY };
+function makeEnv(settings = { ...MAIL_SETTINGS, TELEGRAM_BOT_TOKEN: "synthetic-bot-token" }) {
+  return {
+    HEALTH_DB: new D1(path.join(root, "migrations")), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "synthetic-key", ALLOWED_ORIGINS: ORIGIN,
+    ACCOUNT_API_ORIGIN: ORIGIN, ACCOUNT_APP_ORIGIN: ORIGIN, AUTH_EMAIL_ENABLED: "true", ...settings,
+  };
+}
+async function request(env, cookie, method, route, body, raw) {
+  const res = await worker.fetch(new Request(ORIGIN + route, {
+    method, headers: { origin: ORIGIN, "cf-connecting-ip": "192.0.2.7", ...(cookie ? { cookie } : {}), ...(body === undefined && raw === undefined ? {} : { "content-type": "application/json" }) },
+    body: raw !== undefined ? raw : body === undefined ? undefined : JSON.stringify(body),
+  }), env, { waitUntil() {} });
+  const text = await res.text();
+  // Remembered for the last section: nothing secret in an answer, a log or an export.
+  answers.push(route + " " + res.status + " " + JSON.stringify([...res.headers]) + " " + text);
+  for (const m of outbox) { const c = codeIn(m); if (c) secretsSeen.codes.add(c); }
+  for (const r of env.HEALTH_DB.db.prepare("SELECT verification_token AS v FROM alert_channels WHERE verification_token IS NOT NULL").all()) secretsSeen.stored.add(r.v);
+  let json; try { json = JSON.parse(text); } catch { json = { __raw: text.slice(0, 200) }; }
+  return { status: res.status, json, headers: res.headers };
+}
+let people = 0;
+/** One account with a session. Everything it does goes through the Worker. */
+async function person(env, { tier = "plus", contact = null } = {}) {
+  const n = ++people, id = "u" + n, wallet = "0x" + n.toString(16).padStart(2, "0").repeat(20), now = Date.now();
+  const sql = (q, ...a) => env.HEALTH_DB.db.prepare(q).run(...a);
+  sql("INSERT INTO users (id, primary_wallet, email, created_at, last_login_at) VALUES (?, ?, ?, ?, ?)", id, wallet, contact, now, now);
+  sql("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, ?, 'active', ?, ?)", id, tier, now, now);
+  sql("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES (?, ?, 'x', 'x', 1, ?, ?)", id, wallet, now, now);
+  const session = await createSession(env, { userId: id, walletAddress: wallet, request: new Request(ORIGIN + "/") });
+  return handle(env, id, wallet, "ds_session=" + signSessionToken(session.id, env.SESSION_HMAC_KEY));
+}
+function handle(env, id, wallet, cookie) {
+  const call = (method, route, body, raw) => request(env, cookie, method, route, body, raw);
+  return {
+    id, wallet, call,
+    add: (kind, destination, label) => call("POST", "/api/alerts/channels", { kind, destination, label }),
+    again: (channel) => call("POST", `/api/alerts/channels/${channel}/code`),
+    enter: (channel, code) => call("POST", `/api/alerts/channels/${channel}/verify`, { code }),
+    remove: (channel) => call("DELETE", "/api/alerts/channels/" + channel),
+    list: async () => (await call("GET", "/api/alerts/channels")).json,
+    channel: async (channel) => (await call("GET", "/api/alerts/channels")).json.channels.find((c) => c.id === channel),
+    contact: () => env.HEALTH_DB.db.prepare("SELECT email FROM users WHERE id = ?").get(id).email,
+  };
+}
+const stored = (env, id) => env.HEALTH_DB.db.prepare("SELECT is_verified, verified_at, verification_token, destination FROM alert_channels WHERE id = ?").get(id);
+const last = () => outbox[outbox.length - 1];
+const wrong = (code) => String((Number(code) + 1) % 100000000).padStart(8, "0");
+const only = (r, keys) => Object.keys(r.json).sort().join() === keys.slice().sort().join();
+const reset = () => { for (const k of Object.keys(mode)) delete mode[k]; };
+
+/** Runs `then` once, just before the first statement that matches is carried out. */
+function justBefore(env, pattern, then) {
+  const db = env.HEALTH_DB, prepare = db.prepare;
+  let armed = true;
+  db.prepare = function (sql) {
+    const wrap = (st) => new Proxy(st, { get(t, k) {
+      if (k === "bind") return (...a) => wrap(t.bind(...a));
+      if (!["run", "first", "all"].includes(k)) return t[k];
+      return async (...a) => { if (armed && pattern.test(sql)) { armed = false; await then(); } return t[k](...a); };
+    } });
+    return wrap(prepare.call(db, sql));
+  };
+  return () => { db.prepare = prepare; return !armed; };
+}
+
+/* ============================================================
+ * 1. The whole way, for each kind of channel
+ * ============================================================ */
+for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["webhook", HOOK]]) {
+  const env = makeEnv(), me = await person(env);
+  secretsSeen.destinations.add(destination);
+  const before = Date.now();
+  const added = await me.add(kind, destination, LABEL);
+  const id = added.json.id;
+  const expected = ["success", "id", "confirmed", "code_sent", "code_expires_at", ...(kind === "webhook" ? ["secret", "secret_notice"] : [])];
+  check(`${kind}: adding a channel says that a code was sent, until when it is valid, and nothing else`,
+    added.status === 200 && added.json.success === true && added.json.confirmed === false && added.json.code_sent === true && only(added, expected), added.json);
+  check(`${kind}: the code is valid for 30 minutes, and the page says so`, PAGE_MINUTES === 30 && Math.abs(added.json.code_expires_at - before - 30 * MIN) < 5000, [PAGE_MINUTES, added.json.code_expires_at - before]);
+
+  const message = last(), code = codeIn(message);
+  const words = kind === "email" ? message.text : kind === "telegram" ? message.json.text : message.json.message;
+  check(`${kind}: one message with an 8-digit code went to that destination`, outbox.length > 0 && message.kind === kind && message.to === destination && /^\d{8}$/.test(code), message);
+  check(`${kind}: it says who writes, why, how long the code is valid and what happens when it is ignored`,
+    /DeFi Scoring/.test(words) && /defiscoring\.com/.test(words) && /was added to an account/.test(words) && /to receive its alerts/.test(words) && /within 30 minutes/.test(words)
+      && /If you did not ask for this, ignore this message/.test(words) && /No alerts are sent here unless the code is entered/.test(words), words);
+  check(`${kind}: no text typed by the account holder is in it`, !JSON.stringify(message).includes("4711") && !(message.mime || "").includes("4711"), words);
+  if (kind === "email") {
+    check("email: the text and the formatted part carry the same code and link to the Alerts page",
+      message.html.includes(code) && message.text.includes(code) && message.html.includes('href="https://defiscoring.com/dashboard/alerts/"') && message.text.includes("https://defiscoring.com/dashboard/alerts/"), message.html);
+    check("email: the code is not in the subject line, which shows on a locked screen", !message.subject.includes(code) && /DeFi Scoring/.test(message.subject), message.subject);
+  }
+  if (kind === "telegram") check("telegram: the message is sent as HTML with only the tags it means to have",
+    message.json.parse_mode === "HTML" && message.json.text.replace(/<\/?(b|code)>|<a href="https:\/\/defiscoring\.com\/dashboard\/alerts\/">|<\/a>/g, "").indexOf("<") === -1, message.json);
+  if (kind === "webhook") {
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(message.headers["x-defiscoring-signature"] || "");
+    check("webhook: the code comes in a signed event of its own type",
+      message.headers["x-defiscoring-event"] === "channel.confirmation" && message.json.event === "channel.confirmation" && message.json.expires_at === added.json.code_expires_at
+        && Object.keys(message.json).join() === "event,sent_at,code,expires_at,message,alerts_url" && message.redirect === "manual" && !!message.headers["x-defiscoring-delivery"]
+        && m && createHmac("sha256", added.json.secret).update(`${m[1]}.${message.body}`).digest("hex") === m[2], message);
+    const documented = JSON.parse(/```json\n\/\/ channel\.confirmation\n([\s\S]*?)```/.exec(readFileSync(path.join(root, "api.md"), "utf8"))[1]);
+    check("webhook: api.md shows this event: the same fields, the same sentence, codes and times of the same form",
+      Object.keys(documented).join() === Object.keys(message.json).join() && documented.message === message.json.message && documented.event === message.json.event
+        && documented.alerts_url === message.json.alerts_url && /^\d{8}$/.test(documented.code) && documented.expires_at - documented.sent_at === 30 * MIN, { documented, sent: message.json });
+  }
+  const row = stored(env, id);
+  check(`${kind}: what is stored is a keyed digest with an end and a number of attempts, never the code`,
+    /^v1\.\d{13}\.5\.[0-9a-f]{64}$/.test(row.verification_token) && !row.verification_token.includes(code) && row.is_verified === 0, row);
+
+  // A rule that fires while the channel is not confirmed.
+  const rule = await me.call("POST", "/api/alerts/rules", { wallet_address: me.wallet, kind: "health_factor", params: { threshold: 1.5, direction: "below" }, channels: [kind], cooldown_secs: 60 });
+  await env.HEALTH_DB.prepare("INSERT INTO health_scores (wallet, score, source_json, computed_at) VALUES (?, ?, ?, ?)").bind(me.wallet, 690, JSON.stringify({ health_factor: 1.05 }), Date.now()).run();
+  const n = outbox.length;
+  const early = await scanAlertRules(env, { waitUntil() {} });
+  const log = (await me.call("GET", "/api/alerts/deliveries")).json.deliveries;
+  check(`${kind}: before the channel is confirmed the rule fires, nothing is sent and the log says why`,
+    rule.json.success === true && early.fired === 1 && outbox.length === n && log.length === 1 && log[0].status === "suppressed" && log[0].error_message === "no_verified_channel", { early, log });
+
+  const listed = await me.channel(id);
+  check(`${kind}: the list says that it is not confirmed and until when a code can be entered`,
+    listed.is_verified === 0 && listed.code_expires_at === added.json.code_expires_at && Object.keys(listed).sort().join() === "code_expires_at,created_at,destination,id,is_verified,kind,label,verified_at", listed);
+  const done = await me.enter(id, code);
+  const after = await me.channel(id);
+  check(`${kind}: the code from the message confirms the channel`,
+    done.status === 200 && done.json.success === true && done.json.confirmed === true && only(done, ["success", "confirmed"]) && after.is_verified === 1 && after.verified_at > 0 && after.code_expires_at === null, { done: done.json, after });
+  check(`${kind}: nothing of the code is kept`, stored(env, id).verification_token === null, stored(env, id));
+
+  // The next event of the same rule.
+  await env.HEALTH_DB.prepare("UPDATE alert_rules SET last_fired_at = 1, last_value = NULL").run();
+  const late = await scanAlertRules(env, { waitUntil() {} });
+  const alert = last();
+  check(`${kind}: once it is confirmed the alert arrives at that address`,
+    late.fired === 1 && outbox.length === n + 1 && alert.kind === kind && alert.to === destination
+      && /health factor/i.test(kind === "email" ? alert.text : kind === "telegram" ? alert.json.text : alert.json.summary || JSON.stringify(alert.json).replace(/_/g, " ")), alert);
+  if (kind === "webhook") check("webhook: an alert keeps its own event name", alert.headers["x-defiscoring-event"] === "alert.fired" && alert.json.event === "alert.fired", alert.headers);
+  const sentRow = env.HEALTH_DB.db.prepare("SELECT status, channel_id FROM alert_deliveries WHERE status = 'sent'").all();
+  check(`${kind}: the log has it as sent through this channel`, sentRow.length === 1 && sentRow[0].channel_id === id, sentRow);
+
+  // The account's own copy of its data, with a second channel whose code is open.
+  await me.add("email", "second@example.test");
+  const copy = await me.call("GET", "/api/account/export");
+  const channels = copy.json.sections?.alert_channels || copy.json.alert_channels || copy.json.data?.alert_channels;
+  check(`${kind}: the account export lists the channels without a code, a digest or a secret`,
+    copy.status === 200 && JSON.stringify(copy.json).includes("second@example.test") && !/verification_token|v1\.\d{13}|whsec_/.test(JSON.stringify(copy.json)), channels || Object.keys(copy.json));
+}
+
+/* ============================================================
+ * 2. The answers to a code
+ * ============================================================ */
+{
+  const env = makeEnv(), me = await person(env), other = await person(env);
+  const { json: { id } } = await me.add("email", MAIL);
+  const code = codeIn(last());
+  for (const [what, body, raw] of [["no code", {}], ["a number", { code: Number(code) }], ["seven digits", { code: code.slice(1) }], ["nine digits", { code: code + "0" }],
+    ["letters", { code: "abcdefgh" }], ["digits of another script", { code: "١٢٣٤٥٦٧٨" }], ["the old token form", { token: code }], ["null", null], ["no JSON", undefined, "code=" + code]]) {
+    const r = await me.call("POST", `/api/alerts/channels/${id}/verify`, body, raw);
+    check(`not a code (${what}): 400 without using an attempt`, r.status === 400 && /^invalid_(code|json)$/.test(r.json.error) && stored(env, id).verification_token.split(".")[2] === "5", r.json);
+  }
+  const theirs = [await other.enter(id, code), await other.again(id), await other.enter("none", code), await other.again("none")];
+  check("another person's channel, or none, is a 404 that uses nothing up",
+    theirs.every((r) => r.status === 404 && r.json.error === "channel_not_found" && only(r, ["success", "error"])) && stored(env, id).verification_token.split(".")[2] === "5", theirs.map((r) => r.json));
+  const nobody = [await request(env, null, "POST", `/api/alerts/channels/${id}/verify`, { code }), await request(env, null, "POST", `/api/alerts/channels/${id}/code`)];
+  check("without a session: 401, and nothing is sent or used up", nobody.every((r) => r.status === 401) && stored(env, id).verification_token.split(".")[2] === "5", nobody.map((r) => r.json));
+
+  const guesses = [];
+  for (let i = 0; i < 6; i++) guesses.push(await me.enter(id, wrong(code)));
+  check("wrong codes are answered 422 with the attempts that are left",
+    guesses.slice(0, 5).every((r, i) => r.status === 422 && r.json.error === "wrong_code" && r.json.attempts_left === 4 - i && only(r, ["success", "error", "attempts_left"])), guesses.map((r) => r.json));
+  check("after five there are no attempts left (429)", guesses[5].status === 429 && guesses[5].json.error === "no_attempts_left" && !guesses[5].headers.has("retry-after"), guesses[5].json);
+  const tooLate = await me.enter(id, code);
+  check("then the right code does not confirm the channel either", tooLate.status === 429 && stored(env, id).is_verified === 0, tooLate.json);
+  check("and the list says that no code can be entered", (await me.channel(id)).code_expires_at === null);
+
+  const next = await me.again(id);
+  check("another code can be sent, with five new attempts", next.status === 200 && only(next, ["success", "confirmed", "code_sent", "code_expires_at"]) && next.json.code_sent === true && next.json.confirmed === false, next.json);
+  ahead += 30 * MIN + 1000;
+  const expired = await me.enter(id, codeIn(last()));
+  check("after 30 minutes the right code is answered 410", expired.status === 410 && expired.json.error === "code_expired" && stored(env, id).is_verified === 0, expired.json);
+  await me.again(id);
+  ahead += 30 * MIN - 5000;
+  const inTime = await me.enter(id, codeIn(last()));
+  const at = stored(env, id).verified_at;
+  check("just before that it confirms the channel", inTime.status === 200 && at > 0, inTime.json);
+  ahead += 1000;
+  const repeat = await me.enter(id, codeIn(last())), n = outbox.length, more = await me.again(id);
+  check("a confirmed channel is answered 200 again, without a change", repeat.status === 200 && repeat.json.confirmed === true && stored(env, id).verified_at === at, repeat.json);
+  check("and asking for a code says that it is confirmed and sends nothing", more.status === 200 && more.json.confirmed === true && !("code_sent" in more.json) && outbox.length === n && stored(env, id).is_verified === 1, more.json);
+}
+
+/* ============================================================
+ * 3. Requests at the same time
+ * ============================================================ */
+{
+  const env = makeEnv(), me = await person(env);
+  const first = (await me.add("email", "one@example.test")).json.id, code1 = codeIn(last());
+  const many = await Promise.all(Array.from({ length: 12 }, (_, i) => me.enter(first, String(Number(wrong(code1)) + i).padStart(8, "0").slice(-8)).then((r) => [r.status, r.json.attempts_left])));
+  check("twelve guesses at once get five attempts between them, each its own number",
+    many.filter((r) => r[0] === 422).map((r) => r[1]).sort().join() === "0,1,2,3,4" && many.filter((r) => r[0] === 429).length === 7, many);
+  check("and the right code is of no use after them", (await me.enter(first, code1)).status === 429 && stored(env, first).is_verified === 0);
+
+  const second = (await me.add("email", "two@example.test")).json.id, code2 = codeIn(last());
+  const pair = await Promise.all([me.enter(second, wrong(code2)), me.enter(second, wrong(code2))]);
+  check("two parallel guesses use up two attempts", pair.map((r) => r.json.attempts_left).sort().join() === "3,4" && stored(env, second).verification_token.split(".")[2] === "3", pair.map((r) => r.json));
+  const same = await Promise.all([me.enter(second, code2), me.enter(second, code2)]);
+  check("the right code twice at once is confirmed twice, once in the database", same.every((r) => r.status === 200 && r.json.confirmed) && stored(env, second).is_verified === 1, same.map((r) => r.json));
+
+  // Between the comparison and the confirmation.
+  const third = (await me.add("email", "three@example.test")).json.id, code3 = codeIn(last());
+  let end = justBefore(env, /SET is_verified = 1/, () => me.enter(third, wrong(code3)));
+  const despite = await me.enter(third, code3);
+  check("a wrong guess that slips in between does not lose the right one", end() && despite.status === 200 && stored(env, third).is_verified === 1, despite.json);
+  const fourth = (await me.add("email", "four@example.test")).json.id, code4 = codeIn(last());
+  end = justBefore(env, /SET is_verified = 1/, () => me.again(fourth));
+  const replaced = await me.enter(fourth, code4);
+  check("a new code that slips in between makes the old one wrong", end() && replaced.status === 422 && replaced.json.attempts_left === 4 && stored(env, fourth).is_verified === 0, replaced.json);
+  check("and the new one confirms the channel", (await me.enter(fourth, codeIn(last()))).status === 200);
+  const fifth = (await me.add("email", "five@example.test")).json.id, code5 = codeIn(last());
+  end = justBefore(env, /SET is_verified = 1/, () => me.remove(fifth));
+  const removed = await me.enter(fifth, code5);
+  check("a channel removed in between is a 404, not confirmed", end() && removed.status === 404, removed.json);
+
+  // Two new codes at once: both go out, and only the one stored last counts.
+  const sixth = (await me.add("email", "six@example.test")).json.id;
+  const n = outbox.length;
+  const both = await Promise.all([me.again(sixth), me.again(sixth)]);
+  const open = stored(env, sixth).verification_token, results = [];
+  for (const m of outbox.slice(n)) {
+    results.push((await me.enter(sixth, codeIn(m))).status);
+    await env.HEALTH_DB.prepare("UPDATE alert_channels SET is_verified = 0, verification_token = ? WHERE id = ?").bind(open, sixth).run();
+  }
+  check("of two codes asked for at once exactly one is valid", both.every((r) => r.json.code_sent) && results.sort().join() === "200,422", { both: both.map((r) => r.json), results });
+}
+
+/* ============================================================
+ * 4. A code fits one channel of one account, and only the newest
+ * ============================================================ */
+{
+  const env = makeEnv(), me = await person(env), other = await person(env);
+  const a = (await me.add("email", MAIL)).json.id, codeA = codeIn(last());
+  const b = (await me.add("telegram", "424242")).json.id, codeB = codeIn(last());
+  const c = (await other.add("email", MAIL)).json.id, codeC = codeIn(last());
+  const crossed = [await me.enter(b, codeA), await me.enter(a, codeB), await me.enter(a, codeC), await other.enter(c, codeA)];
+  check("a code of another channel or another account is a wrong code", crossed.every((r) => r.status === 422), crossed.map((r) => r.json));
+  await env.HEALTH_DB.prepare("UPDATE alert_channels SET destination = 'elsewhere@example.test' WHERE id = ?").bind(a).run();
+  check("a code does not fit the same channel with another destination", (await me.enter(a, codeA)).status === 422);
+  await env.HEALTH_DB.prepare("UPDATE alert_channels SET destination = ? WHERE id = ?").bind(MAIL, a).run();
+  await me.again(a);
+  const newest = codeIn(last());
+  const old = await me.enter(a, codeA);
+  check("a new code cancels the old one at once and brings five attempts", newest !== codeA && old.status === 422 && old.json.attempts_left === 4, old.json);
+  const right = [await me.enter(a, newest), await me.enter(b, codeB), await other.enter(c, codeC)];
+  check("each code confirms its own channel", right.every((r) => r.status === 200), right.map((r) => r.json));
+}
+
+/* ============================================================
+ * 5. How many codes are sent
+ * ============================================================ */
+{
+  const env = makeEnv(), me = await person(env), other = await person(env);
+  const counts = () => env.HEALTH_DB.db.prepare("SELECT count FROM auth_email_throttles ORDER BY count").all().map((r) => r.count).join();
+  for (let i = 0; i < 3; i++) await me.remove((await me.add("email", i % 2 ? "Reader@EXAMPLE.test" : "reader@example.test")).json.id);
+  const n = outbox.length, before = counts();
+  const refused = await me.add("email", MAIL);
+  const wait = Number(refused.headers.get("retry-after"));
+  check("a fourth code to one address in ten minutes is refused, also when the channel was removed and added again",
+    refused.status === 429 && refused.json.error === "too_many_codes" && only(refused, ["success", "error", "retry_after_s"]), refused.json);
+  check("the answer says when to try again", wait === refused.json.retry_after_s && wait > 0 && wait <= 600, { wait, body: refused.json });
+  check("nothing is stored, sent or counted for it", (await me.list()).channels.length === 0 && outbox.length === n && counts() === before, { before, after: counts() });
+  check("the limit protects the address from other accounts too", (await other.add("email", MAIL)).status === 429);
+  check("sign-in codes to the same address have their own count",
+    (await request(env, null, "POST", "/api/auth/email/start", { email: MAIL })).status === 202);
+
+  const kept = (await other.add("telegram", "0099")).json.id;
+  check("a chat ID with leading zeros is the same chat", stored(env, kept).destination === "99", stored(env, kept));
+  await other.again(kept); await other.again(kept);
+  const fourth = await other.again(kept);
+  check("asking again counts in the same way", fourth.status === 429 && Number(fourth.headers.get("retry-after")) > 0 && stored(env, kept).verification_token !== null, fourth.json);
+  check("a refused request leaves the last code valid", (await other.enter(kept, codeIn(last()))).status === 200);
+
+  for (let i = 0; i < 7; i++) await me.remove((await me.add("email", `many${i}@example.test`)).json.id);
+  const eleventh = await me.add("telegram", "515151");
+  check("an account gets ten codes in ten minutes over all its channels", eleventh.status === 429 && eleventh.json.error === "too_many_codes", eleventh.json);
+  check("another account is not held up by that", (await other.add("telegram", "515151")).json.code_sent === true);
+  ahead += 10 * MIN + 1000;
+  check("ten minutes later both limits are open again", (await me.add("email", MAIL)).json.code_sent === true);
+}
+
+/* ============================================================
+ * 6. A message that does not arrive
+ * ============================================================ */
+{
+  const env = makeEnv(), me = await person(env);
+  const failing = async (kind, how) => { mode[kind] = how; const r = await me.again(ids[kind]); reset(); return r; };
+  const ids = {};
+
+  mode.email = 503;
+  const kept = await me.add("email", MAIL, LABEL);
+  ids.email = kept.json.id;
+  check("email: when this one message fails the channel is kept and the answer says so",
+    kept.status === 200 && kept.json.success === true && kept.json.confirmed === false && kept.json.code_sent === false && kept.json.reason === "not_sent" && only(kept, ["success", "id", "confirmed", "code_sent", "reason"]), kept.json);
+  check("no code is open then", stored(env, ids.email).verification_token === null && (await me.channel(ids.email)).code_expires_at === null);
+  const none = await me.enter(ids.email, "12345678");
+  check("so a code is answered 410", none.status === 410 && none.json.error === "code_expired", none.json);
+  for (let i = 0; i < 4; i++) await me.again(ids.email);
+  reset();
+  const works = await me.again(ids.email);
+  check("messages that failed do not count as sent", works.status === 200 && works.json.code_sent === true, works.json);
+  const valid = codeIn(last());
+  const down = await failing("email", 503);
+  check("asking again: 502 with the reason", down.status === 502 && down.json.error === "code_not_sent" && down.json.reason === "not_sent" && only(down, ["success", "error", "code_sent", "reason"]), down.json);
+  check("a new code that did not arrive leaves none valid, not even the one before", (await me.enter(ids.email, valid)).status === 410);
+  const thrown = await failing("email", "throw");
+  check("email: no answer from the mail service is the same", thrown.status === 502 && thrown.json.reason === "not_sent", thrown.json);
+
+  mode.telegram = 400;
+  const chat = await me.add("telegram", "424242");
+  ids.telegram = chat.json.id;
+  check("telegram: 400 until the person has pressed Start, with the name of the bot to open",
+    chat.status === 200 && chat.json.code_sent === false && chat.json.reason === "telegram_start_required" && chat.json.bot === "SyntheticAlertsBot" && only(chat, ["success", "id", "confirmed", "code_sent", "reason", "bot"]), chat.json);
+  const blocked = await failing("telegram", 403);
+  check("telegram: 403 is the same", blocked.status === 502 && blocked.json.reason === "telegram_start_required" && blocked.json.bot === "SyntheticAlertsBot", blocked.json);
+  mode.telegram = 403; mode.getMe = 500;
+  check("telegram: without an answer about the bot its name is null, not made up", (await me.again(ids.telegram)).json.bot === null);
+  mode.getMe = 0; mode.bot = 'x"><script>';
+  check("telegram: a name that is no user name is not passed on", (await me.again(ids.telegram)).json.bot === null);
+  reset();
+  const busy = await failing("telegram", 500);
+  check("telegram: any other failure does not blame the person", busy.json.reason === "not_sent" && !("bot" in busy.json), busy.json);
+  check("telegram: after Start the next code arrives and confirms the chat", (await me.again(ids.telegram)).json.code_sent === true && (await me.enter(ids.telegram, codeIn(last()))).status === 200);
+
+  mode.webhook = 500;
+  const hook = await me.add("webhook", HOOK);
+  ids.webhook = hook.json.id;
+  check("webhook: the answer names the status of the endpoint and still carries the secret",
+    hook.status === 200 && hook.json.code_sent === false && hook.json.reason === "webhook_refused" && hook.json.endpoint_status === 500 && /^whsec_/.test(hook.json.secret), hook.json);
+  const moved = await failing("webhook", 302);
+  check("webhook: a redirect is its own reason", moved.json.reason === "webhook_redirect", moved.json);
+  const gone = await failing("webhook", "throw");
+  check("webhook: an endpoint that cannot be reached", gone.json.reason === "webhook_unreachable" && !("endpoint_status" in gone.json), gone.json);
+  const slow = await failing("webhook", () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); });
+  check("webhook: an endpoint that does not answer in time", slow.json.reason === "webhook_timeout", slow.json);
+
+  // Somebody guesses while the message is on its way, and then it fails.
+  mode.webhook = async () => { mode.webhook = null; await me.enter(ids.webhook, "00000000"); return new Response("", { status: 500 }); };
+  await me.again(ids.webhook);
+  reset();
+  check("a guess during a failing delivery does not keep its code open", stored(env, ids.webhook).verification_token === null, stored(env, ids.webhook));
+
+  // Tries have their own limit, so a failing endpoint is not an open tap.
+  ahead += 11 * MIN;
+  mode.webhook = 500;
+  const outside = requests, statuses = [];
+  for (let i = 0; i < 32; i++) statuses.push((await me.again(ids.webhook)).status);
+  reset();
+  check("thirty failing tries in ten minutes, then 429", statuses.filter((s) => s === 502).length === 30 && statuses.slice(30).join() === "429,429" && requests - outside === 30, { statuses, requests: requests - outside });
+}
+
+/* ============================================================
+ * 7. A server that cannot send
+ * ============================================================ */
+{
+  const env = makeEnv({}), me = await person(env);
+  const mail = await me.add("email", MAIL), chat = await me.add("telegram", "424242");
+  check("without mail or Telegram set up no such channel is stored: 503, each with its own code",
+    mail.status === 503 && mail.json.error === "email_unavailable" && chat.status === 503 && chat.json.error === "telegram_unavailable" && (await me.list()).channels.length === 0, [mail.json, chat.json]);
+  check("a webhook needs neither", (await me.add("webhook", HOOK)).json.code_sent === true);
+  Object.assign(env, MAIL_SETTINGS);
+  const { json: { id } } = await me.add("email", MAIL);
+  const code = codeIn(last());
+  delete env.GMAIL_SENDER;
+  const off = await me.again(id);
+  check("asking for another code then is a 503 too, and the last code stays valid", off.status === 503 && off.json.error === "email_unavailable" && (await me.enter(id, code)).status === 200, off.json);
+}
+
+/* ============================================================
+ * 8. An address the account has proven by signing in
+ * ============================================================ */
+{
+  const env = makeEnv();
+  // A real sign-in with a code, which stores the identity.
+  const start = await request(env, null, "POST", "/api/auth/email/start", { email: "Me.Signed@Example.test" });
+  const signIn = await request(env, null, "POST", "/api/auth/email/verify", { challenge_id: start.json.challenge_id, code: codeIn(last()) });
+  const cookie = signIn.headers.get("set-cookie").split(";")[0];
+  const id = env.HEALTH_DB.db.prepare("SELECT user_id FROM account_identities WHERE provider = 'email'").get().user_id;
+  await env.HEALTH_DB.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'plus', 'active', 1, 1) ON CONFLICT(user_id) DO UPDATE SET tier = 'plus'").bind(id).run();
+  const me = handle(env, id, null, cookie), n = outbox.length;
+  check("the list names the address the account signs in with", (await me.list()).sign_in_email === "Me.Signed@example.test", await me.list());
+  const buckets = () => env.HEALTH_DB.db.prepare("SELECT COUNT(*) AS n FROM auth_email_throttles").get().n;
+  const before = buckets();
+  check("an account email from sign-in alone is no contact address yet", me.contact() === null, me.contact());
+  const added = await me.add("email", " Me.Signed@EXAMPLE.test ");
+  const row = stored(env, added.json.id);
+  check("the address of the sign-in is confirmed at once, and the answer says why",
+    added.status === 200 && added.json.confirmed === true && added.json.confirmed_by === "sign_in" && only(added, ["success", "id", "confirmed", "confirmed_by"]), added.json);
+  check("no code is sent, stored or counted for it", outbox.length === n && row.is_verified === 1 && row.verified_at > 0 && row.verification_token === null && buckets() === before, row);
+  check("and it becomes the contact address", me.contact() === "Me.Signed@example.test", me.contact());
+  const spelled = await me.add("email", "me.signed@example.test");
+  check("another spelling before the @ can be another mailbox, so it needs a code", spelled.json.confirmed === false && spelled.json.code_sent === true, spelled.json);
+
+  const other = await person(env, { contact: MAIL });
+  const typed = await other.add("email", MAIL);
+  check("an address that only stands in the account's contact field needs a code", typed.json.confirmed === false && typed.json.code_sent === true && stored(env, typed.json.id).is_verified === 0, typed.json);
+  check("so does an address that somebody else signs in with", (await other.add("email", "Me.Signed@example.test")).json.confirmed === false);
+  check("a wallet account has no sign-in address", (await other.list()).sign_in_email === null);
+
+  // Google's account number is all that is kept of a Google sign-in (0015).
+  const google = await person(env);
+  await env.HEALTH_DB.prepare("INSERT INTO account_identities (provider, subject, user_id) VALUES ('google', '102938475610293847561', ?)").bind(google.id).run();
+  const viaGoogle = await google.add("email", "google@example.test");
+  check("a Google sign-in keeps no address, so the address needs a code", (await google.list()).sign_in_email === null && viaGoogle.json.confirmed === false && viaGoogle.json.code_sent === true, viaGoogle.json);
+}
+
+/* ============================================================
+ * 9. The contact address, the plans and the size of a request
+ * ============================================================ */
+{
+  const env = makeEnv(), me = await person(env), other = await person(env, { contact: "kept@example.test" });
+  const a = (await me.add("email", MAIL)).json.id, code = codeIn(last());
+  check("an address becomes the contact address only when it is confirmed", me.contact() === null);
+  await me.enter(a, wrong(code));
+  check("not by a wrong code", me.contact() === null);
+  await me.enter(a, code);
+  check("but by the right one", me.contact() === MAIL, me.contact());
+  const b = (await other.add("email", "new@example.test")).json.id;
+  await other.enter(b, codeIn(last()));
+  check("a contact address that is there already is kept", other.contact() === "kept@example.test", other.contact());
+  const chat = await person(env), t = (await chat.add("telegram", "77")).json.id;
+  await chat.enter(t, codeIn(last()));
+  check("a chat is no contact address", chat.contact() === null);
+
+  const free = await person(env, { tier: "free" }), pro = await person(env, { tier: "pro" });
+  check("a Free account cannot add a channel", (await free.add("email", "free@example.test")).status === 402);
+  const hook = (await pro.add("email", "pro@example.test")).json.id;
+  await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'free' WHERE user_id = ?").bind(pro.id).run();
+  const n = outbox.length, lapsed = await pro.again(hook);
+  check("without the plan no further code is sent", lapsed.status === 402 && lapsed.json.error === "upgrade_required" && outbox.length === n, lapsed.json);
+  const plus = await person(env), w = (await plus.add("webhook", HOOK)).json.id;
+  await env.HEALTH_DB.prepare("UPDATE subscriptions SET tier = 'pro' WHERE user_id = ?").bind(plus.id).run();
+  check("nor to a webhook below its plan", (await plus.again(w)).json.required_tier === "plus");
+
+  // Workers limits the database calls and outside requests of one request.
+  const count = async (work) => {
+    const prepare = env.HEALTH_DB.prepare; let statements = 0; const from = requests;
+    env.HEALTH_DB.prepare = function (sql) { statements++; return prepare.call(this, sql); };
+    try { await work(); } finally { env.HEALTH_DB.prepare = prepare; }
+    return { statements, requests: requests - from };
+  };
+  const user = await person(env); let id;
+  const cost = {
+    add: await count(async () => { id = (await user.add("email", "cost@example.test")).json.id; }),
+    confirm: await count(() => user.enter(id, codeIn(last()))),
+    refused: await count(async () => { mode.telegram = 403; await user.add("telegram", "88"); reset(); }),
+  };
+  check("adding, confirming and a refused delivery stay far below the limits of a request",
+    Object.values(cost).every((c) => c.statements <= 20 && c.requests <= 3), cost);
+}
+
+/* ============================================================
+ * 10. Nothing secret gets out
+ * ============================================================ */
+{
+  const said = { answers: answers.join("\n"), logs: logged.join("\n") };
+  // Whole 8-digit words only: a code is also some part of many a timestamp.
+  const words = (text) => new Set(text.match(/\b\d{8}\b/g) || []);
+  const leaked = Object.entries(said).map(([where, text]) => [where, [...secretsSeen.codes].filter((c) => words(text).has(c)),
+    [...secretsSeen.stored].filter((v) => text.includes(v) || text.includes(v.split(".")[3]))]);
+  check("codes were sent and stored in this run", secretsSeen.codes.size > 40 && secretsSeen.stored.size > 40 && answers.length > 200, [secretsSeen.codes.size, secretsSeen.stored.size, answers.length]);
+  check("no code or digest is in any answer", leaked[0][1].length === 0 && leaked[0][2].length === 0, leaked[0]);
+  check("no code or digest is in any log line", leaked[1][1].length === 0 && leaked[1][2].length === 0, leaked[1]);
+  check("failed deliveries are logged by kind and reason", logged.some((l) => /channel code not sent: webhook webhook_refused 500/.test(l)) && logged.some((l) => /channel code not sent: telegram telegram_start_required/.test(l)), logged.slice(0, 5));
+  check("no destination or bot token is in any log line", ![...secretsSeen.destinations, "synthetic-bot-token"].some((d) => said.logs.includes(d)) && !/@example\.test|hooks\.example\.com|whsec_/.test(said.logs), logged.filter((l) => /example|whsec|424242/.test(l)).slice(0, 5));
+  check("what a provider answered is not passed on", !/refused reader|connection reset|description/.test(said.answers.replace(/"error_message":"[^"]*"/g, "")), null);
+}
+
+say(`\n${passed}/${passed + failed} alert-channels checks passed`);
+process.exitCode = failed ? 1 : 0;

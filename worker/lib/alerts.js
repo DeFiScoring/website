@@ -33,6 +33,8 @@
  *   }
  */
 
+import { CHAINS_BY_ID } from "./chains.js";
+
 const PARAM_DEFAULTS = {
   health_factor:    { threshold: 1.5,  direction: "below" },
   price:            { token: null, chain: "ethereum", threshold: null, direction: "below" },
@@ -220,47 +222,136 @@ function notReady(reason) {
 }
 function safeParseJson(s) { try { return JSON.parse(s); } catch { return null; } }
 
-/* ---------- delivery payload formatters ---------- */
+/* ---------- what an alert says ----------
+ *
+ * One sentence for each kind of rule, made from the reading that the
+ * evaluators above store. The mail, the Telegram message and the list of
+ * recent triggers on the Alerts page all use it. Raw JSON is for webhooks only.
+ *
+ * Token names and labels are written by strangers, so none is ever repeated
+ * here: tokens and spenders are shown by their address.
+ */
+const SITE = "https://defiscoring.com";
+const LISTED = 5; // approvals or events named one by one
 
-export function formatAlertHtml(rule, evaluation) {
-  const wallet = rule.wallet_address;
-  const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-  const title = titleFor(rule.kind);
-  const lines = [];
-  lines.push(`<h2 style="margin:0 0 8px;color:#0a0a0a;font-family:Inter,sans-serif">${title}</h2>`);
-  lines.push(`<p style="margin:0 0 16px;color:#444;font-family:Inter,sans-serif">Wallet <code>${short}</code> just triggered an alert.</p>`);
-  lines.push(`<pre style="background:#0a0a0a;color:#00f5ff;padding:12px;border-radius:6px;font-family:JetBrains Mono,monospace;font-size:12px;overflow:auto">${escapeHtml(JSON.stringify(evaluation.snapshot, null, 2))}</pre>`);
-  lines.push(`<p style="margin:16px 0 0;font-family:Inter,sans-serif"><a href="https://defiscoring.com/dashboard/?wallet=${wallet}" style="color:#a855f7">Open dashboard →</a></p>`);
-  return lines.join("\n");
-}
+const shortAddress = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
+const number = (n, digits = 8, least = 0) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
+const dollars = (n, digits) => `$${number(n, digits, n % 1 ? 2 : 0)}`;
 
-export function formatAlertText(rule, evaluation) {
-  const wallet = rule.wallet_address;
-  const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-  return [
-    titleFor(rule.kind),
-    `Wallet ${short} just triggered an alert.`,
-    "",
-    JSON.stringify(evaluation.snapshot, null, 2),
-    "",
-    `https://defiscoring.com/dashboard/?wallet=${wallet}`,
-  ].join("\n");
-}
-
-export function formatAlertTelegram(rule, evaluation) {
-  const wallet = rule.wallet_address;
-  const short = `${wallet.slice(0, 6)}…${wallet.slice(-4)}`;
-  return [
-    `<b>${escapeHtml(titleFor(rule.kind))}</b>`,
-    `Wallet <code>${escapeHtml(short)}</code> triggered an alert.`,
-    `<pre>${escapeHtml(JSON.stringify(evaluation.snapshot, null, 2))}</pre>`,
-    `<a href="https://defiscoring.com/dashboard/?wallet=${wallet}">Open dashboard</a>`,
-  ].join("\n");
+// How many decimals a reading needs beside its limit: rounded, but never so
+// far that it seems to be on the other side of it.
+function decimals(value, limit) {
+  let digits = value > 0 && value < 1 ? 2 - Math.floor(Math.log10(value)) : 2;
+  while (digits < 12 && (Number(value.toFixed(digits)) - limit) * (value - limit) <= 0) digits++;
+  return digits;
 }
 
 /**
+ * What a rule fired on. Without the numbers only the kind of rule is named.
+ * "Was below", not "fell below": the first reading of a new rule fires too.
+ */
+export function whatFired(kind, snapshot) {
+  const s = snapshot || {};
+  const side = s.direction === "above" ? "above" : "below";
+  if (kind === "health_factor" && isNumber(s.hf) && isNumber(s.threshold)) {
+    return `Health factor was ${number(s.hf, decimals(s.hf, s.threshold))}, ${side} ${number(s.threshold)}`;
+  }
+  if (kind === "liquidation_risk" && isNumber(s.hf) && isNumber(s.threshold)) {
+    return `Liquidation risk: health factor was ${number(s.hf, decimals(s.hf, s.threshold))}, below ${number(s.threshold)}`;
+  }
+  if (kind === "price" && isNumber(s.price) && isNumber(s.threshold)) {
+    return `Token price was ${dollars(s.price, decimals(s.price, s.threshold))}, ${side} ${dollars(s.threshold)}${s.token ? ` (token ${shortAddress(s.token)})` : ""}`;
+  }
+  if (kind === "score_change" && isNumber(s.delta) && isNumber(s.score)) {
+    const points = number(Math.abs(s.delta), 2);
+    return `Score ${s.delta < 0 ? "fell" : "rose"} ${points} ${points === "1" ? "point" : "points"}` +
+      `${isNumber(s.previous) ? `, from ${number(s.previous, 2)}` : ""} to ${number(s.score, 2)}`;
+  }
+  if (kind === "approval_change" && Array.isArray(s.new) && s.new.length) {
+    return s.new.length === 1 ? "1 new token approval" : `${s.new.length} new token approvals`;
+  }
+  return titleFor(kind);
+}
+
+// The single approvals or events behind the sentence, one line each.
+function details(kind, snapshot) {
+  const list = kind === "approval_change" ? snapshot?.new : kind === "protocol_event" ? snapshot?.events : null;
+  if (!Array.isArray(list)) return [];
+  const lines = list.slice(0, LISTED).map((x) => (kind === "approval_change"
+    ? `${x.spender} may spend ${x.unlimited ? "any amount" : "a limited amount"} of token ${x.token} on ${CHAINS_BY_ID[x.chain]?.name || x.chain || "Ethereum"}`
+    : [x.protocol, String(x.kind || "event").replace(/_/g, " "), x.class, x.evidence_ref && `reference ${x.evidence_ref}`].filter(Boolean).join(", ")));
+  if (list.length > LISTED) lines.push(`and ${list.length - LISTED} more`);
+  return lines;
+}
+
+const LIQUIDATION = "Below 1, the lending protocol may liquidate the position. More collateral or less debt raises the number.";
+// How the thing works, no advice.
+const NOTE = {
+  health_factor: LIQUIDATION,
+  liquidation_risk: LIQUIDATION,
+  approval_change: "A spender can move the token until the approval is revoked.",
+};
+
+// Everything a message holds. `at` is when the reading was made; without it
+// the message names no time.
+function message(rule, evaluation, at) {
+  const { kind, wallet_address: wallet } = rule, s = evaluation.snapshot;
+  const links = [["Change or stop this alert", `${SITE}/dashboard/alerts/`]];
+  if (kind === "approval_change") links.unshift(["Check your token approvals", `${SITE}/dashboard/approvals/`]);
+  else if (kind !== "price" && kind !== "protocol_event") links.unshift(["See the score of this wallet", `${SITE}/dashboard/score/?wallet=${encodeURIComponent(wallet)}`]);
+  return {
+    title: whatFired(kind, s), wallet, links, lines: details(kind, s),
+    checked: at ? `${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC` : null,
+    note: s?.direction === "above" ? null : NOTE[kind] || null,
+  };
+}
+
+/** Plain ASCII, so that no mail program has to decode it. */
+export function alertSubject(rule, evaluation) {
+  return `[DeFi Scoring] ${whatFired(rule.kind, evaluation.snapshot)}, wallet ${shortAddress(rule.wallet_address)}`.replace(/…/g, "...");
+}
+
+const PARAGRAPH = "margin:0 0 14px;font:400 15px/1.5 Arial,sans-serif;color:#222222";
+
+export function formatAlertHtml(rule, evaluation, at) {
+  const m = message(rule, evaluation, at);
+  return [
+    `<h2 style="margin:0 0 14px;font:700 20px/1.3 Arial,sans-serif;color:#111111">${escapeHtml(m.title)}</h2>`,
+    `<p style="${PARAGRAPH}">Wallet <span style="word-break:break-all">${escapeHtml(m.wallet)}</span>${m.checked ? `<br>Checked ${m.checked}` : ""}</p>`,
+    m.lines.length && `<ul style="${PARAGRAPH};padding-left:20px;word-break:break-word">${m.lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>`,
+    m.note && `<p style="${PARAGRAPH}">${m.note}</p>`,
+    `<p style="${PARAGRAPH}">${m.links.map(([label, url]) => `<a href="${url}" style="color:#5b21b6">${label}</a>`).join("<br>")}</p>`,
+  ].filter(Boolean).join("\n");
+}
+
+export function formatAlertText(rule, evaluation, at) {
+  const m = message(rule, evaluation, at);
+  return [
+    `${m.title}\n\nWallet: ${m.wallet}${m.checked ? `\nChecked: ${m.checked}` : ""}`,
+    m.lines.map((l) => `- ${l}`).join("\n"),
+    m.note,
+    m.links.map(([label, url]) => `${label}: ${url}`).join("\n"),
+  ].filter(Boolean).join("\n\n");
+}
+
+export function formatAlertTelegram(rule, evaluation, at) {
+  const m = message(rule, evaluation, at);
+  return [
+    `<b>${escapeHtml(m.title)}</b>`,
+    `Wallet <code>${escapeHtml(m.wallet)}</code>`,
+    m.checked && `Checked ${m.checked}`,
+    ...m.lines.map((l) => `• ${escapeHtml(l)}`),
+    m.note,
+    ...m.links.map(([label, url]) => `<a href="${url}">${label}</a>`),
+  ].filter(Boolean).join("\n");
+}
+
+/* ---------- webhook payload ---------- */
+
+/**
  * Machine-readable payload for webhook channels. Unlike the email/telegram
- * formatters this is a plain object, not a string — the delivery path
+ * messages this is a plain object, not a string — the delivery path
  * serialises it once and signs those exact bytes, so nothing may re-stringify
  * it downstream or the receiver's MAC check will fail.
  */
@@ -275,7 +366,7 @@ export function formatAlertWebhook(rule, evaluation) {
     },
     reason: evaluation.reason,
     snapshot: evaluation.snapshot,
-    dashboard_url: `https://defiscoring.com/dashboard/?wallet=${rule.wallet_address}`,
+    dashboard_url: `${SITE}/dashboard/score/?wallet=${rule.wallet_address}`,
   };
 }
 
@@ -285,7 +376,7 @@ function titleFor(kind) {
     price:            "Price alert",
     score_change:     "Score change alert",
     approval_change:  "New token approval",
-    liquidation_risk: "⚠ Liquidation risk",
+    liquidation_risk: "Liquidation risk",
     protocol_event:   "Protocol event",
   }[kind] || "DeFi Scoring alert";
 }

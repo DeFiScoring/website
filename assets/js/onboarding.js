@@ -12,7 +12,9 @@
      2. First scan → fetch /api/wallet-score (GET), show 300-850 number,
         confetti for >= 670.
      3. Stay protected → pre-fill HF<1.3 rule for largest borrow position;
-        Pro+ users can one-click create, free users see upgrade CTA.
+        Pro+ users can one-click create, and add the address they sign in
+        with when there is none for alerts (onboarding-rule.js). Free users
+        see upgrade CTA.
      4. Unlock more → soft upsell to /pricing/ + "Done"
 
    Soft nudge: after the user's 5th scan on the free tier we show a
@@ -447,7 +449,7 @@
         ' via email, with a 1-hour cooldown.' +
       '</div>' +
       (isPaid ?
-        '<div id="ob-alert-result" style="margin-bottom:14px"></div>' : '') +
+        '<div id="ob-alert-result" role="status" style="margin-bottom:14px;font-size:13px;overflow-wrap:anywhere"></div>' : '') +
       (!isPaid ?
         '<div class="defi-ob__upsell">' +
           '<h4>Alerts unlock with Pro ($15/mo)</h4>' +
@@ -467,8 +469,9 @@
     document.getElementById("ob-skip3").addEventListener("click", function () { finishOnboarding("skipped"); });
 
     if (isPaid) {
+      loadRuleFile();
       document.getElementById("ob-skip-rule").addEventListener("click", function () { renderStep(4); });
-      document.getElementById("ob-create-rule").addEventListener("click", createSuggestedRule);
+      document.getElementById("ob-create-rule").addEventListener("click", function () { createRule(this); });
     } else {
       document.getElementById("ob-go-pricing").addEventListener("click", function () {
         // We mark complete BEFORE the navigation so the modal doesn't pop again on return.
@@ -477,47 +480,35 @@
     }
   }
 
-  async function createSuggestedRule() {
-    var snap = window.DefiAuth.snapshot();
-    var btn = document.getElementById("ob-create-rule");
-    var resultEl = document.getElementById("ob-alert-result");
-    btn.disabled = true; btn.textContent = "Creating…";
-
-    // Mail goes to a confirmed address only (handlers/cron.js). Without one the
-    // rule could not reach anyone, so none is made here and the Alerts page, where
-    // an address is added and confirmed, is the next step.
-    var chans = await api("/api/alerts/channels");
-    var emails = (chans.channels || []).filter(function (c) { return c.kind === "email"; });
-    if (!emails.some(function (c) { return c.is_verified; })) {
-      resultEl.innerHTML =
-        '<div style="color:var(--defi-warn);font-size:13px">' +
-        (!chans.success ? "Your alert settings could not be read, so no rule was made. Try again, or make it on the " :
-          emails.length ? "Your alert email address is not confirmed yet, so no rule was made. Confirm it, then make the rule on the " :
-          "There is no email address for alerts yet, so no rule was made. Add one, then make the rule on the ") +
-        '<a href="/dashboard/alerts/" style="color:var(--defi-accent)">Alerts page</a>.' +
-        '</div>';
-      btn.disabled = false; btn.textContent = "Create rule →";
-      return;
-    }
-
-    var r = await api("/api/alerts/rules", {
-      method: "POST",
-      body: JSON.stringify({
-        wallet_address: snap.primaryWallet,
-        kind: "health_factor",
-        params: { threshold: 1.3, direction: "below" },
-        channels: ["email"],
-        cooldown_secs: 3600,
-      }),
+  // What "Create rule" does is in a file of its own, because few page views open
+  // this step. It is loaded with the step, and by a press when it is not there.
+  var RULE_FILE = document.currentScript.src.replace("onboarding.js", "onboarding-rule.js"), loading = null;
+  function loadRuleFile() {
+    if (window.DefiTourRule) return Promise.resolve();
+    return loading = loading || new Promise(function (resolve) {
+      var s = document.createElement("script");
+      s.src = RULE_FILE;
+      s.onload = s.onerror = function () { s.remove(); loading = null; resolve(); };
+      document.head.appendChild(s);
     });
-    if (!r.success) {
-      resultEl.innerHTML = '<div style="color:var(--defi-bad);font-size:13px">' +
-        'Couldn\'t create rule: ' + r.error + '</div>';
-      btn.disabled = false; btn.textContent = "Create rule →";
-      return;
+  }
+  async function createRule(btn) {
+    if (!window.DefiTourRule) {
+      if (btn.getAttribute("aria-busy")) return;
+      var label = btn.textContent, result = document.getElementById("ob-alert-result");
+      if (result.firstChild) result.firstChild.style.visibility = "hidden"; // keeps its room, so nothing moves
+      btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
+      btn.textContent = "Creating…";
+      await loadRuleFile();
+      btn.removeAttribute("aria-busy");
+      btn.textContent = label;
+      if (!window.DefiTourRule) {
+        result.innerHTML = '<span style="color:var(--defi-bad)">Part of this page did not load, so no rule was made. Check your connection and try again.</span>';
+        btn.scrollIntoView({ block: "center" }); // the message can push it out of a low dialog
+        return;
+      }
     }
-    resultEl.innerHTML = '<div style="color:var(--defi-good);font-size:13px">✓ Rule active. Rules are evaluated on a 5-minute schedule, and we\'ll email you when this one sees HF below 1.3.</div>';
-    setTimeout(function () { renderStep(4); }, 1100);
+    window.DefiTourRule(btn, { api: api, finish: finishOnboarding, step: renderStep });
   }
 
   function renderStep4(body) {

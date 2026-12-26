@@ -74,7 +74,7 @@ session user and the tier limit the handler resolved (`alerts.rules`, S12).
 | `remove(user, id)` | `204`; another user's rule is `404` (same as missing) |
 | `dryRun(user, body)` | the dry run above over `deps.history(subject_type, subject_id)` |
 
-A rule with no verified channel is saved with `warnings: ["no_verified_channel"]`;
+A rule with no confirmed channel is saved with `warnings: ["no_verified_channel"]`;
 a channel the user does not own is refused (`unknown_channel`).
 
 ## Notification content

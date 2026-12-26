@@ -1,5 +1,6 @@
 /* DeFiScoring – the message box of every dashboard page:
  *   window.DefiToast(message, kind)   kind: "ok" (default), "warn" or "bad"
+ *   window.DefiToast.hide()   takes away a message that is no longer true
  *   window.DefiToast.whyNot(answer, "the rule", "added")   a failure in words
  * One message at a time; "ok" is announced politely, the others at once.
  * Styles: .defi-toast in assets/css/wallet-picker.css.
@@ -44,6 +45,7 @@
     box.className = "defi-toast is-show defi-toast--" + (kind || "ok");
     wait();
   };
+  window.DefiToast.hide = hide;
 
   // The code stays in the console. No status means that no answer came, which
   // is not a refusal: the change may have reached the server.

@@ -22,6 +22,7 @@ import {
   proposeLink, activateLink, expireLink, endLink, memoryLinkStore,
 } from "../worker/lib/identity-link.js";
 import { PERMISSIONS } from "../worker/lib/permissions.js";
+import { MAIL_SETTINGS, mailFetch, newestCode } from "./lib/mailbox.mjs";
 
 const results = [];
 function check(name, cond, detail) {
@@ -75,13 +76,14 @@ check("the static check catches a planted email read and an alert-channel read, 
 const ORIGIN = "https://defiscoring.com";
 const env = {
   HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new KV(), SESSION_HMAC_KEY: "test-session-key",
-  ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles",
+  ALLOWED_ORIGINS: ORIGIN, AUDIT_ENV: "test", AUTHZ_MODE: "roles", ...MAIL_SETTINGS,
 };
 const db = env.HEALTH_DB;
 const ctx = { waitUntil() {} };
 let fetched = 0;
 const warn = console.warn; console.warn = (...a) => { if (!String(a[0]).startsWith("[authz] dual-mode disagreement")) warn(...a); };
-globalThis.fetch = async () => { fetched++; return new Response("network disabled", { status: 599 }); };
+const inbox = []; // the codes that confirm an alert channel
+globalThis.fetch = mailFetch(inbox, async () => { fetched++; return new Response("network disabled", { status: 599 }); });
 const keyFor = (n) => new Uint8Array(32).fill(n);
 const addrFor = (n) => "0x" + Buffer.from(keccak_256(secp256k1.getPublicKey(keyFor(n), false).slice(1))).toString("hex").slice(-40);
 const sign = (msg, n) => { const s = secp256k1.sign(eip191Digest(msg), keyFor(n)); return "0x" + Buffer.from(s.toCompactRawBytes()).toString("hex") + (27 + s.recovery).toString(16).padStart(2, "0"); };
@@ -151,14 +153,20 @@ const ROUTES = [
   const SHARED_OWNER = "owner-role@ops.example";
   const SHARED_ADMIN = "legacy-admin@ops.example";
   const dest = { owner: SHARED_OWNER, legacy: SHARED_ADMIN, none: SHARED_OWNER, twin: SHARED_OWNER.toUpperCase(), support: SHARED_ADMIN, analyst: "analyst@ops.example" };
-  let channelWrites = 0;
+  const readEmails = async () => (await db.prepare(`SELECT id, email FROM users WHERE id IN (${Object.values(P).map(() => "?").join(",")})`).bind(...Object.values(P).map((p) => p.id)).all()).results;
+  let channelWrites = 0, confirmed = 0, early = 0;
   for (const [name, p] of Object.entries(P)) {
     env.AUTHZ_MODE = "roles";
     const r = await call("/api/alerts/channels", { cookie: p.cookie, method: "POST", body: { kind: "email", destination: dest[name] } });
     if (r.status === 200 || r.status === 201) channelWrites++;
+    if ((await readEmails()).find((u) => u.id === p.id).email) early++;
+    // The address is written when the code that was sent to it is entered.
+    const v = await call(`/api/alerts/channels/${JSON.parse(r.text).id}/verify`, { cookie: p.cookie, method: "POST", body: { code: newestCode(inbox) } });
+    if (v.status === 200) confirmed++;
   }
-  const emails = (await db.prepare(`SELECT id, email FROM users WHERE id IN (${Object.values(P).map(() => "?").join(",")})`).bind(...Object.values(P).map((p) => p.id)).all()).results;
-  check("the alert-channel path wrote users.email for every fixture principal", channelWrites === Object.keys(P).length && emails.every((u) => u.email), { channelWrites, emails: emails.map((u) => !!u.email) });
+  const emails = await readEmails();
+  check("the alert-channel path wrote users.email for every fixture principal, and only once its code was entered",
+    channelWrites === Object.keys(P).length && confirmed === channelWrites && early === 0 && inbox.length === channelWrites && emails.every((u) => u.email), { channelWrites, confirmed, early, mails: inbox.length, emails: emails.map((u) => !!u.email) });
   check("the no-role principal now shares the owner's email, and support shares the legacy admin's",
     emails.find((u) => u.id === P.none.id).email.toLowerCase() === emails.find((u) => u.id === P.owner.id).email.toLowerCase()
     && emails.find((u) => u.id === P.support.id).email === emails.find((u) => u.id === P.legacy.id).email);
@@ -297,7 +305,7 @@ const ROUTES = [
     check("a wallet change does not move a link: a new principal id starts at none", linkDecision(await st.get("u_c2_new_wallet"), T0).code === "identity_link_required");
   }
 
-  check("no network request was attempted", fetched === 0, fetched);
+  check("no network request was attempted but the mails with a code", fetched === 0, fetched);
   const failed = results.filter((r) => !r.ok).length;
   console.log(`\nauthz-identity-fields: ${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);

@@ -1,7 +1,8 @@
 /* DeFiScoring – Webhook alert delivery
  *
  * POSTs an alert payload as JSON to a user-supplied URL, signed with the
- * per-channel secret so the receiver can prove the request came from us.
+ * per-channel secret so the receiver can prove the request came from us. The
+ * test event that confirms a new channel goes out the same way.
  *
  * Signature scheme (Stripe-style, timestamped to defeat replay):
  *
@@ -124,8 +125,9 @@ export function isConfigured() {
 /**
  * Deliver one alert payload. Never throws; returns { ok, error?, status? } so
  * the cron dispatcher can record the outcome uniformly with email/telegram.
+ * `event` names another kind of message (lib/channel-code.js).
  */
-export async function send(env, { url, secret, payload, deliveryId, timeoutMs = 10000 }) {
+export async function send(env, { url, secret, payload, deliveryId, event = "alert.fired", timeoutMs = 10000 }) {
   const guard = validateWebhookUrl(url);
   if (!guard.ok) return { ok: false, error: `unsafe_url:${guard.error}` };
   if (!secret) return { ok: false, error: "missing_secret" };
@@ -147,7 +149,7 @@ export async function send(env, { url, secret, payload, deliveryId, timeoutMs = 
       headers: {
         "content-type": "application/json",
         "user-agent": "DeFiScoring-Webhook/1.0 (+https://defiscoring.com)",
-        "x-defiscoring-event": "alert.fired",
+        "x-defiscoring-event": event,
         "x-defiscoring-delivery": deliveryId || "",
         "x-defiscoring-signature": signature,
       },
