@@ -606,6 +606,7 @@ const SUITES = [
   ["rank-history-replay", "twelve-day ranking histories against an outside calculation (#165)"],
   ["report-entitlement", "one entitlement rule across pricing, plans and routes (#1019)"],
   ["report-records-route", "stored reports through the /api/v1 dispatcher (#234)"],
+  ["report-ratings", "asset and comparison reports on published ratings: make, rebuild, later status (#234)"],
   ["research-live", "research pages on live read API answers (#217)"],
   ["stress-lab", "stress lab view model over the real handler (#231)"],
   ["e2e-portfolios", "portfolio rehearsal on synthetic accounts (#843)"],

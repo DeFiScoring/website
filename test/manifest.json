@@ -434,6 +434,7 @@
   {"id": "report-history", "file": "test/report-history.mjs", "lane": "runner", "prerequisites": [], "owner": "#234", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 240},
   {"id": "report-issue", "file": "test/report-issue.mjs", "lane": "runner", "prerequisites": [], "owner": "#541", "exit": {"code": 0, "total": "count"}, "budget_s": 30, "timeout_s": 120},
   {"id": "report-record", "file": "test/report-record.mjs", "lane": "runner", "prerequisites": [], "owner": "#335", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
+  {"id": "report-ratings", "file": "test/report-ratings.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#234", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
   {"id": "report-regenerate", "file": "test/report-regenerate.mjs", "lane": "runner", "prerequisites": [], "owner": "#234", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 30, "timeout_s": 120},
   {"id": "report-render", "file": "test/report-render.mjs", "lane": "runner", "prerequisites": [], "owner": "#234", "exit": {"code": 0, "total": "suite-result"}, "budget_s": 30, "timeout_s": 120},
   {"id": "reports-v2-route", "file": "test/reports-v2-route.mjs", "lane": "runner", "prerequisites": ["node-sqlite"], "owner": "#774", "exit": {"code": 0, "total": "count"}, "budget_s": 60, "timeout_s": 120},
