@@ -9,7 +9,6 @@ description: "Scope, consent, plan entitlements and the admin access boundary (P
 sitemap: false
 noindex: true
 ---
-{% if site.pro_shell %}
 <!-- Scope and consent (#816), entitlements (#817), admin boundary (#818/#819)
      and recovery states (#820). Behind the `pro_shell` flag; synthetic
      sample data, labelled, except #pc-live: the member's own consents
@@ -35,9 +34,3 @@ noindex: true
 </div>
 <noscript><p>This page is built in your browser and needs JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/workspace-app.js' | relative_url }}"></script>
-{% else %}
-<section aria-labelledby="pw-off">
-  <h2 id="pw-off">Workspace is not available yet</h2>
-  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
-</section>
-{% endif %}

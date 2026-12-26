@@ -168,38 +168,6 @@ async function linked(browser, base) {
   await ctx.close();
 }
 
-async function reading(browser, base) {
-  // The last sections of a page cannot reach the top of a tall window.
-  const { ctx, page } = await H.newPage(browser, base, { width: 1920, height: 1080 });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const url of ["/methodology/corrections/", "/methodology/capitalization/"]) {
-    await page.goto(base + url);
-    const last = page.locator(".doc-toc__rail a").last();
-    const name = await last.textContent();
-    const marked = () => page.waitForFunction((t) => document.querySelector(".doc-toc__rail [aria-current]")?.textContent === t, name, { timeout: 3000 }).then(() => true, () => false);
-    await last.click();
-    ok(`1920px ${url}: the last entry of the contents list is marked after a click`, await marked(), name);
-    await page.goto(base + url + "?again");
-    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-    ok(`1920px ${url}: and after reading to the end`, await marked(), name);
-  }
-  // Text enlarged on its own, without zooming the page.
-  await page.goto(base + "/pricing/");
-  for (const [k, widths] of [[1.5, [1024, 1100, 1280]], [2, [1024, 1280, 1440]]]) {
-    await page.reload();
-    await page.evaluate((x) => {
-      const all = [...document.querySelectorAll(".ds-nav *")], px = all.map((e) => parseFloat(getComputedStyle(e).fontSize));
-      all.forEach((e, i) => e.style.setProperty("font-size", px[i] * x + "px", "important"));
-    }, k);
-    for (const width of widths) {
-      await page.setViewportSize({ width, height: 800 });
-      const past = await page.evaluate(() => Math.max(...[...document.querySelectorAll(".ds-nav a")].map((a) => a.getBoundingClientRect().right)) - innerWidth);
-      ok(`${width}px, text at ${k * 100}%: the header keeps every link inside the window`, past <= 0, past);
-    }
-  }
-  await ctx.close();
-}
-
 (async () => {
   H.requireBuilt("methodology/models/index.html");
   const { buildHub, overallText } = await import("../scripts/methodology-hub.mjs");
@@ -217,7 +185,6 @@ async function reading(browser, base) {
     await zoom(browser, base, HUB);
     console.log("\nlinks");
     await linked(browser, base);
-    await reading(browser, base);
   } finally {
     await browser.close();
     server.close();

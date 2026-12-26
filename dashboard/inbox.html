@@ -9,7 +9,6 @@ description: "Risk inbox, alert cases and wallet coverage (Pro preview)."
 sitemap: false
 noindex: true
 ---
-{% if site.pro_shell %}
 <!-- Pro risk inbox (#810), alert cases (#811) and coverage ledger (#812).
      Behind the `pro_shell` flag: linked only from the Pro shell. It runs on
      synthetic sample data until the inbox service exists, and says so. -->
@@ -31,9 +30,3 @@ noindex: true
 </div>
 <noscript><p>The inbox is built in your browser and needs JavaScript.</p></noscript>
 <script type="module" src="{{ '/assets/js/pro/inbox-app.js' | relative_url }}"></script>
-{% else %}
-<section aria-labelledby="pi-off">
-  <h2 id="pi-off">Risk inbox is not available yet</h2>
-  <p><a href="{{ '/dashboard/' | relative_url }}">Return to Dashboard</a></p>
-</section>
-{% endif %}

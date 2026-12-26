@@ -1,42 +1,34 @@
 {%- comment -%}
   Responsive product shell bottom bar (#809). Rendered only when _config.yml
   sets pro_shell: true (off by default; with it off every legacy entry path
-  is unchanged). The destinations mirror assets/js/pro/shell.js PRIMARY, and
-  each label is the title of the page it opens; Reports also needs
-  pro_reports. Below 1024px it is a fixed bar and the column beside
-  the sidebar gets matching bottom padding, so it never covers content or
-  focus.
-
-  More is a button for the sidebar drawer (_layouts/dashboard.html), so it
-  shows only where that drawer exists, up to 720px, and replaces the menu
-  button in the header there. From 721px the sidebar is always on screen.
+  is unchanged). Five primary destinations mirror assets/js/pro/shell.js
+  PRIMARY; Reports also needs pro_reports. Below 1024px it is a fixed bar and
+  #defi-main gets matching bottom padding so it never covers content or focus.
 {%- endcomment -%}
 {%- if site.pro_shell -%}
 <nav class="pro-shell" aria-label="Primary">
   <ul>
     <li><a href="/dashboard/" {% if page.dashboard_section == 'home' %}aria-current="page"{% endif %}><i data-lucide="layout-dashboard" aria-hidden="true"></i><span>Overview</span></a></li>
-    <li><a href="/dashboard/portfolio/" {% if page.dashboard_section == 'portfolio' %}aria-current="page"{% endif %}><i data-lucide="grid-2x2" aria-hidden="true"></i><span>Portfolio Heatmap</span></a></li>
-    <li><a href="/dashboard/alerts/" {% if page.dashboard_section == 'alerts' %}aria-current="page"{% endif %}><i data-lucide="bell" aria-hidden="true"></i><span>Alerts</span></a></li>
+    <li><a href="/dashboard/portfolio/" {% if page.dashboard_section == 'portfolio' %}aria-current="page"{% endif %}><i data-lucide="grid-2x2" aria-hidden="true"></i><span>Positions</span></a></li>
+    <li><a href="/dashboard/inbox/" {% if page.dashboard_section == 'inbox' or page.dashboard_section == 'alerts' %}aria-current="page"{% endif %}><i data-lucide="bell" aria-hidden="true"></i><span>Alerts</span></a></li>
     {%- if site.pro_reports %}
     <li><a href="/dashboard/reports/" {% if page.dashboard_section == 'reports' %}aria-current="page"{% endif %}><i data-lucide="file-text" aria-hidden="true"></i><span>Reports</span></a></li>
     {%- endif %}
-    <li class="pro-shell__more"><button type="button" data-defi-sidebar-open aria-controls="defi-sidebar" aria-expanded="false"><i data-lucide="menu" aria-hidden="true"></i><span>More</span></button></li>
+    <li><a href="/dashboard/settings/" {% if page.dashboard_section == 'settings' or page.dashboard_section == 'workspace' %}aria-current="page"{% endif %}><i data-lucide="menu" aria-hidden="true"></i><span>More</span></a></li>
   </ul>
 </nav>
 <style>
   .pro-shell{display:none}
   @media (max-width:1023px){
-    .pro-shell{display:block;position:fixed;left:0;right:0;bottom:0;z-index:38;background:#07111c;border-top:1px solid rgba(0,245,255,.18);padding-bottom:env(safe-area-inset-bottom)}
+    .pro-shell{display:block;position:fixed;left:0;right:0;bottom:0;z-index:40;background:#07111c;border-top:1px solid rgba(0,245,255,.18);padding-bottom:env(safe-area-inset-bottom)}
     .pro-shell ul{display:flex;margin:0;padding:0;list-style:none}
     .pro-shell li{flex:1 1 0;min-width:0}
-    .pro-shell a,.pro-shell button{display:flex;width:100%;box-sizing:border-box;border:0;background:none;font:inherit;cursor:pointer;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:4px 2px;color:#cfe3f2;text-decoration:none;font-size:12px;line-height:1.2;text-align:center}
+    .pro-shell a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;padding:4px 2px;color:#cfe3f2;text-decoration:none;font-size:11px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
     .pro-shell a[aria-current="page"]{color:#00f5ff;font-weight:700}
-    .pro-shell :is(a,button):focus-visible{outline:3px solid #ffd166;outline-offset:-3px}
+    .pro-shell a:focus-visible{outline:3px solid #ffd166;outline-offset:-3px}
     .pro-shell i,.pro-shell svg{width:20px;height:20px}
-    .defi-column{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+    #defi-main{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
     html{scroll-padding-bottom:80px}
   }
-  @media (max-width:720px){.defi-hamburger{display:none}}
-  @media (min-width:721px){.pro-shell__more{display:none}}
 </style>
 {%- endif -%}
