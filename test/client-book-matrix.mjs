@@ -128,6 +128,22 @@ for (const [route, row] of Object.entries(ROWS)) {
   check(`${route} × ${who}, storage down: an error without detail`, r.status >= 500 && !/D1_ERROR|PRIVATE/.test(r.text) && w.digest() === w.first, r);
 }
 
+/* The daily cron calls the recurring run through the real Worker and records what happened. */
+{
+  const w = await world(), pending = [], log = console.log, warn = console.warn, error = console.error;
+  const cron = async (env) => {
+    pending.length = 0; console.log = console.warn = console.error = () => {};
+    try { await worker.scheduled({ cron: "17 3 * * *", scheduledTime: T }, env, { waitUntil: (p) => pending.push(p) }); await Promise.all(pending); } finally { Object.assign(console, { log, warn, error }); }
+    return w.db.db.prepare("SELECT outcome FROM job_runs WHERE job = 'report-drafts' ORDER BY rowid DESC LIMIT 1").get()?.outcome;
+  };
+  const drafts = () => w.db.db.prepare("SELECT COUNT(*) AS n FROM pro_schedule_periods WHERE draft_id IS NOT NULL").get().n, before = drafts();
+  const broken = { ...w.env, HEALTH_DB: new Proxy(w.db, { get(t, p) { if (p === "prepare") return (sql) => { if (/FROM pro_consent_receipts\b/.test(sql)) throw new Error("D1_ERROR"); return t.prepare(sql); }; const v = t[p]; return typeof v === "function" ? v.bind(t) : v; } }) };
+  const off = await cron({ ...w.env, PRO_REPORT_FLAGS: "{}" }), none = drafts() - before, bad = await cron(broken), still = w.db.db.prepare("SELECT state FROM pro_schedules").get().state;
+  const on = await cron(w.env), made = drafts() - before; await cron(w.env);
+  check("daily cron: skipped while the switch is off, failed when a permission cannot be read, one draft once it can, none for a repeat",
+    off === "skipped" && none === 0 && bad === "failed" && still === "active" && on === "ok" && made === 1 && drafts() - before === 1, { off, none, bad, still, on, made, end: drafts() - before });
+}
+
 /* The daily run and the issue queue, while one permission table cannot be read: unknown is not refused. */
 for (const [table, what] of [["pro_consent_receipts", "consents"], ["subscriptions", "plans"], ["pro_mandates", "roles"]]) {
   const w = await world(), real = w.db, T2 = iso(T + 1000);

@@ -117,7 +117,7 @@ export function portfolioQuotaResult(tool, quota) {
 
 // The transport checks authorization before metering and calls this again
 // after the counter returns. Only the authorized reply may save a next cursor.
-export function callPortfolioTool(grant, tool, args, { pstore, cursors, now }) {
+export function callPortfolioTool(grant, tool, args, { pstore, cursors, now, confirmed = false }) {
   const { name, _meta: { scope, data_budget: budget } } = tool;
   if (!grant.scopes.includes(scope)) return refuse('insufficient_scope');
   if (grant.purpose !== 'portfolio_review') return refuse('purpose_mismatch');
@@ -137,7 +137,7 @@ export function callPortfolioTool(grant, tool, args, { pstore, cursors, now }) {
   };
   const stale = (rev) => {
     const cutoff = Date.parse(cutoffFor(rev));
-    return !Number.isFinite(cutoff) || cutoff > now || now - cutoff > pstore.max_age_ms;
+    return !confirmed || !Number.isFinite(cutoff) || cutoff > now || now - cutoff > pstore.max_age_ms;
   };
   const binding = { grant: grant.grant_id, recipient: grant.recipient, tenant: grant.tenant, user: grant.user, name };
   const budgetExceeded = () => typed('result_exceeds_budget', tool);
@@ -170,7 +170,7 @@ export function callPortfolioTool(grant, tool, args, { pstore, cursors, now }) {
   const canShare = (id) => label(id) !== null && pstore.canShareSource({ tenant: grant.tenant, book: b.id,
     revision: rev.revision, recipient: grant.recipient, source: id }) === true;
   const metadata = { book: b.id, revision: rev.revision, cutoff: cutoffFor(rev) };
-  if (stale(rev)) return typed('stale_evidence', tool, { ...metadata, next_step: 'Refresh the book in DeFi Scoring. No run was started.' });
+  if (stale(rev)) return typed('stale_evidence', tool, { ...metadata, next_step: confirmed ? 'Refresh the book in DeFi Scoring. No run was started.' : 'The source could not be confirmed in the last 15 minutes. Try again later. No run was started.' });
   // An aggregate whose contributors are no longer shareable must be regenerated
   // by the producer. Removing a citation alone would still disclose its values.
   if (!Array.isArray(rev.provenance) || !rev.provenance.length) return unavailable();

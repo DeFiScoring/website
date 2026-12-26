@@ -48,6 +48,9 @@ export const STOPPED_DELAY_S = 3600;
  */
 export const CONSUMER_POLICY = Object.freeze({ max_attempts: 3, base_delay_s: 120, max_delay_s: 600 });
 
+/** Findings shown for one held batch; the total is always given. */
+export const MAX_FINDINGS = 200;
+
 const isoOf = (ms) => new Date(ms).toISOString();
 
 const PART = /^(.+)\.([1-9]\d{0,5})of([1-9]\d{0,5})$/;
@@ -165,7 +168,8 @@ function checkBinding(text, h) {
  *   staged   the whole artifact is in the evidence bucket with a staged ei_evidence row
  *   held     it stays in quarantine for a reviewer: a credential was found in it
  *            (restricted), ingest removed one, so the bytes are not the signed
- *            ones (altered), or no valid record can carry the redaction
+ *            ones (altered), or no valid record can carry the redaction. held_by
+ *            names the batch at fault, which may be another part of the artifact
  *   waiting  other batches of the same artifact have not arrived; the last one stages it.
  *            If one of them is held as altered, the others stay waiting
  * Anything that can never succeed throws PermanentError and becomes a dead letter.
@@ -196,7 +200,7 @@ export function createProcessor({ db, evidence, quarantine, manifest, intake, no
         if (!r.ok) throw new TransientError(`quarantine: ${r.reason}`);
         b = openBatch(r.bytes, provenance);
       }
-      if (b.held) return { result: { state: "held", reason: b.held } };
+      if (b.held) return { result: { state: "held", reason: b.held, held_by: provenance.digest } };
       if (b.series !== first.series || b.part !== part) refuse("artifact: a batch differs from its recorded part");
       if ((size += b.bytes) > MAX_ASSEMBLED_BYTES * 1.25) refuse("artifact: too large to join");
       all.changed ||= b.changed;
@@ -211,7 +215,7 @@ export function createProcessor({ db, evidence, quarantine, manifest, intake, no
     const art = await ctx.readArtifact();
     const prov = art.provenance.find((p) => p.provenance_id === ctx.provenance_id);
     const batch = openBatch(art.bytes, prov);
-    if (batch.held) return { state: "held", reason: batch.held };
+    if (batch.held) return { state: "held", reason: batch.held, held_by: ctx.digest };
     if (batch.part > batch.total) refuse("artifact: a part number is out of range");
     const a = await assemble(ctx, batch);
     if (a.result) return a.result;
@@ -278,6 +282,24 @@ export function processorRole({ INTEL_DB: db, INTEL_QUARANTINE: bucket, INTEL_EV
         sent++;
       }
       return sent;
+    },
+    /** What waits for a person in quarantine. Names and reasons only. */
+    listHeld: (limit) => manifest.listHeld(limit),
+    /**
+     * Why one batch is held: which rule matched, in which field of which record.
+     * Never the content: what a rule matched may be a live credential.
+     */
+    async explainHeld(digest) {
+      const r = await quarantine.read({ identity: DEFAULT_CONSUMER_IDENTITY, digest });
+      if (!r.ok) return { ok: false, reason: r.reason };
+      const v = validateBatch(r.bytes, { registry: REGISTRY });
+      if (!v.ok) return { ok: false, reason: "not_a_batch" };
+      const findings = [];
+      let total = 0;
+      for (const [i, rec] of v.records.entries()) {
+        for (const f of classifyRecord(rec, { allow: CI_ALLOW }).findings) if (++total <= MAX_FINDINGS) findings.push({ line: i + 2, record_type: rec.record_type, detector: f.detector, class: f.class, action: f.action, path: f.path });
+      }
+      return { ok: true, digest, records: v.records.length, total, findings };
     },
     repairDeadLetters: () => dlq.repair(),
     prune: () => prune(db, Math.floor(now() / 1000)),

@@ -69,7 +69,7 @@ Handler: `worker/handlers/client-books.js`. Tests: `test/client-books.mjs`, thro
 
 Paths are under `/api/v2/reports`. The limits (50 books, 20 members, 20 schedules, 90-day links) are engineering defaults in `LIMITS`, not plan allowances.
 
-`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. When one of these cannot be read, the schedule stays active and the next run asks again. It prepares an id for the period and nothing else: the member's device builds the report when they open it. No cron calls it yet; the line for `worker/index.js` is requested on #200.
+`runSchedules(env)` in `worker/handlers/reports-v2.js` is the daily recurring run. It checks plan, consent and book access for every schedule and pauses one that fails, with the reason. When one of these cannot be read, the schedule stays active and the next run asks again. It prepares an id for the period and nothing else: the member's device builds the report when they open it. The daily cron calls it as the job `report-drafts`, which is recorded as skipped while `report_sync` is off.
 
 ### Screens
 

@@ -78,6 +78,7 @@
                         "as_of": "2026-12-15T14:00:00.000Z",
                         "observed_at": "2026-12-15T11:00:00.000Z",
                         "published_at": "2026-12-14T12:00:00.000Z",
+                        "checked_at": "2026-12-15T14:00:00.000Z",
                         "block": 24000000,
                         "deployment": "dep_fixture_lend_eth"
                       },
@@ -101,7 +102,7 @@
                         "id": "ev_00000000000000a2",
                         "digest": "sha256:2d71fc48d2412218cdf5f38f943e6f2fb48409c7f9715d769fb7d596ce4bfb1e"
                       },
-                      "digest": "sha256:9a238e0784f6a2a23ae276e32f4cd51260c23e14158c3ec5ac4ca310bdcaccdc"
+                      "digest": "sha256:f0db21d59418d53a1ec0822bd28c930c488efb2471b3f62a8131d60331160d51"
                     }
                   },
                   "unavailable": {
@@ -129,6 +130,7 @@
                         "as_of": "2026-12-15T14:00:00.000Z",
                         "observed_at": "2026-12-15T11:00:00.000Z",
                         "published_at": "2026-12-15T02:00:00.000Z",
+                        "checked_at": "2026-12-15T14:00:00.000Z",
                         "block": 24000000,
                         "deployment": "dep_fixture_lend_eth"
                       },
@@ -152,7 +154,7 @@
                         "id": "ev_00000000000000b1",
                         "digest": "sha256:fff027dabf831f1e6d35c60d65ffe8ed6deca354e7f443e74af6fe2b15e03a5b"
                       },
-                      "digest": "sha256:d4ad31e2146f0e8b08a4eeb7d18bc6b73bf992c616ae61c130bd2ec807c3009d"
+                      "digest": "sha256:6e22a8fa8babf8f67316e24ab49ed4b64d28db44be9238f995a2eed2083f5830"
                     }
                   },
                   "historical_superseded": {
@@ -189,6 +191,7 @@
                         "as_of": "2026-12-14T06:00:00.000Z",
                         "observed_at": "2026-12-15T11:00:00.000Z",
                         "published_at": "2026-12-13T12:00:00.000Z",
+                        "checked_at": "2026-12-15T14:00:00.000Z",
                         "block": 24000000,
                         "deployment": "dep_fixture_lend_eth"
                       },
@@ -212,7 +215,7 @@
                         "id": "ev_00000000000000a1",
                         "digest": "sha256:ee5cd38105d8db8780b6151ed6e9418063d1f962e4609b25d659e5e7dc049d84"
                       },
-                      "digest": "sha256:bd66eec36696117691b1d8d024fe03172dd70417ed9c979556b025fc7af48bc1"
+                      "digest": "sha256:0fe6f7b481630c4bd61f26cde75a08e5505d12b464a179923c733d3c904eb63e"
                     }
                   }
                 }
@@ -322,7 +325,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable",
+            "description": "stale | quota_unavailable | rights_unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -510,7 +513,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable",
+            "description": "stale | quota_unavailable | rights_unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -717,7 +720,7 @@
             }
           },
           "503": {
-            "description": "stale | quota_unavailable | parity_failed",
+            "description": "stale | quota_unavailable | rights_unavailable | parity_failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -902,11 +905,13 @@
                   "unsupported_kind",
                   "invalid_subject",
                   "invalid_as_of",
+                  "invalid_query",
                   "invalid_body",
                   "shock_out_of_bounds",
                   "quota_exhausted",
                   "stale",
                   "quota_unavailable",
+                  "rights_unavailable",
                   "parity_failed"
                 ]
               },

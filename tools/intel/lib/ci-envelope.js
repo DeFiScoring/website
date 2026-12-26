@@ -115,4 +115,6 @@ export function registerCiRecords(registry, contract) {
 // pattern. Only the entropy guess is waived; known credential formats never are.
 export const CI_ALLOW = Object.freeze(["source_path", "suite", "path", "repository", "coverage_scope"].map((path) => Object.freeze({
   detector: "high_entropy", path, reason: "repository path or name, restricted by the INT-007 pattern",
+})).concat(Object.freeze({
+  detector: "ipv4_public", path: "v8_version", reason: "four-part V8 version (12.4.254.21-node.57) of the runner's own process, not an address",
 })));

@@ -350,6 +350,21 @@ function validState(s, channel) {
 
 // ---------------------------------------------------------------- client
 
+// Without a start time to compare (no /proc, or a lock of an older version), a lock this old is a leftover.
+const LOCK_MAX_MS = 86400_000;
+// A lock from another container: its process numbers mean nothing here, so only its age counts.
+const FOREIGN_LOCK_MAX_MS = 3600_000;
+/** The space in which process numbers are unique (Linux), else null. */
+function processSpace() { try { return fs.readlinkSync("/proc/self/ns/pid"); } catch { return null; } }
+/** Tells two processes with one number apart: the boot and the start time (Linux), else null. */
+function processStart(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const started = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]; // field 22; the name before it may hold spaces
+    return /^\d+$/.test(started) ? `${fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim()}:${started}` : null;
+  } catch { return null; }
+}
+
 /**
  * createSyncClient({ root, keyring, channel, transport, policy?, now?, faults?, revocation? })
  *   root       local directory owned by this client (created 0700)
@@ -480,7 +495,7 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
 
   function cleanupStaging() {
     try { for (const n of fs.readdirSync(dirs.staging)) fs.rmSync(path.join(dirs.staging, n), { recursive: true, force: true }); } catch { /* nothing to clean */ }
-    try { for (const n of fs.readdirSync(dirs.root)) if (/^state\.json\.tmp-/.test(n)) fs.rmSync(path.join(dirs.root, n), { force: true }); } catch { /* nothing */ }
+    try { for (const n of fs.readdirSync(dirs.root)) if (/^(?:state\.json|sync\.lock)\.tmp-/.test(n)) fs.rmSync(path.join(dirs.root, n), { force: true }); } catch { /* nothing */ }
   }
   function pruneGenerations(s) {
     const keep = new Set([s.active, ...s.retained].filter(Boolean).map((r) => genDirName(r.generation, r.manifest_sha256)));
@@ -488,28 +503,51 @@ export function createSyncClient({ root, keyring, channel, transport, policy, no
   }
 
   const lockFile = path.join(root, "sync.lock");
+  /** Creates the lock complete: a crash half way must not leave an empty one, which nobody could judge. */
+  function createLock(text) {
+    const tmp = path.join(root, `sync.lock.tmp-${randomBytes(6).toString("hex")}`);
+    try {
+      fs.writeFileSync(tmp, text, { flag: "wx", mode: 0o600 });
+      try { fs.linkSync(tmp, lockFile); } catch (e) {
+        if (!["EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS"].includes(e.code)) throw e;
+        fs.writeFileSync(lockFile, text, { flag: "wx", mode: 0o600 }); // a file system without hard links
+      }
+    } finally { fs.rmSync(tmp, { force: true }); }
+  }
   function acquireLock() {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const fd = fs.openSync(lockFile, "wx", 0o600);
-        try { fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() })); } finally { fs.closeSync(fd); }
+        createLock(JSON.stringify({ pid: process.pid, start: processStart(process.pid), space: processSpace(), at: Date.now() }));
         return true;
       } catch (e) {
         if (e.code !== "EEXIST") return false;
-        let holder = null;
-        try { holder = JSON.parse(fs.readFileSync(lockFile, "utf8")); } catch { /* torn or empty lock */ }
-        let alive = true;
-        if (holder && Number.isSafeInteger(holder.pid)) {
-          try { process.kill(holder.pid, 0); } catch (k) { alive = k.code === "EPERM"; }
-        } else {
-          // A lock with no readable owner: stale only once it is old.
-          try { alive = Date.now() - fs.statSync(lockFile).mtimeMs < 60000; } catch { alive = false; }
-        }
-        if (alive) return false;
-        try { fs.rmSync(lockFile, { force: true }); } catch { return false; }
+        let text = null;
+        try { text = fs.readFileSync(lockFile, "utf8"); } catch { continue; } // released meanwhile
+        if (lockHeld(text)) return false;
+        // Move it aside before removing it: another client may have taken it over since it was read.
+        const aside = path.join(root, `sync.lock.stale-${randomBytes(6).toString("hex")}`);
+        try { fs.renameSync(lockFile, aside); } catch { continue; }
+        try {
+          if (fs.readFileSync(aside, "utf8") !== text) { try { fs.linkSync(aside, lockFile); } catch { /* a third one holds it now */ } return false; }
+        } catch { return false; } finally { fs.rmSync(aside, { force: true }); }
       }
     }
     return false;
+  }
+  function lockHeld(text) {
+    let h = null;
+    try { h = JSON.parse(text); } catch { /* torn or empty lock */ }
+    if (!h || !Number.isSafeInteger(h.pid)) {
+      // A lock with no readable owner: stale only once it is old.
+      try { return Date.now() - fs.statSync(lockFile).mtimeMs < 60000; } catch { return false; }
+    }
+    const younger = (ms) => Number.isFinite(h.at) && Math.abs(Date.now() - h.at) < ms;
+    if ((h.space ?? null) !== null && h.space !== processSpace()) return younger(FOREIGN_LOCK_MAX_MS);
+    try { process.kill(h.pid, 0); } catch (k) { if (k.code !== "EPERM") return false; }
+    // The number is in use, but after a restart it may be another program's, or this client's own.
+    const start = processStart(h.pid);
+    if (h.start && start) return h.start === start;
+    return younger(LOCK_MAX_MS);
   }
   function releaseLock() { try { fs.rmSync(lockFile, { force: true }); } catch { /* already gone */ } }
 
