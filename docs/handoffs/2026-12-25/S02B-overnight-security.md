@@ -21,6 +21,8 @@ nothing into `main`, deployed nothing, changed no setting and closed no issue.
 | #1687 (new) | first push | Health shows a check it could not run as unknown; it used to show failing channels as idle. Staff routes tested under storage faults |
 | #1688 (new) | first push | A score history that could not be read is no longer shown as empty. Stripe webhook, sign-in and public routes tested under storage faults |
 
+The ten pull requests without a migration also merge cleanly with the 23 in Session 01's checkpoint 5 (on `d262f9ae`). One follow-up: #1597 adds `GET /api/v1/portfolios/{id}/lookthrough/runs`, so `member-route-matrix` (#1664) needs the row ``[`GET ${P}/lookthrough/runs`]: { p: pf },``. With it the suite passes 408/408. Whichever merges second carries the row.
+
 `main` gained #1542 and #1529. #1592 and #1600 are both inside #1480; #1600 has
 no commit of its own left and can be closed.
 
