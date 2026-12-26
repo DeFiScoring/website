@@ -27,9 +27,9 @@
       {%- assign url_head = page.url | slice: 0, 10 %}
       <a href="/research/"{% if url_head == '/research/' %} aria-current="page"{% endif %}>Research</a>
       {%- endif %}
-      <a href="/methodology/"{% if url_methodology == '/methodology/' %} aria-current="page"{% endif %}>Methodology</a>
+      <a href="/methodology/"{% if page.url == '/methodology/' %} aria-current="page"{% elsif url_methodology == '/methodology/' %} aria-current="true"{% endif %}>Methodology</a>
       <a href="/pricing/"{% if url_section == '/pricing/' %} aria-current="page"{% endif %}>Pricing</a>
-      <a href="/account/"{% if url_section == '/account/' %} aria-current="page"{% endif %}>Account / Sign in</a>
+      <a href="/account/"{% if page.url == '/account/' %} aria-current="page"{% elsif url_section == '/account/' %} aria-current="true"{% endif %}>Account / Sign in</a>
       <a class="ds-btn ds-btn--ghost-sm" href="/dashboard/">Open dashboard</a>
     </nav>
   </div>

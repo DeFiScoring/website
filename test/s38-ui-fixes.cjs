@@ -1252,15 +1252,80 @@ function contrastOf(sel) {
       const gap = async (id) => { for (let y = -1, i = 0; i < 30; i++) { const now = await page.evaluate(() => scrollY); if (now === y) break; y = now; await page.waitForTimeout(150); }
         return page.evaluate((h) => Math.round(document.getElementById(h).getBoundingClientRect().top - document.querySelector(".ds-nav").getBoundingClientRect().bottom), id); };
       const arrived = await gap("model-versioning");
-      await page.locator('main a[href="#protocol-safety-score-0100"]').first().click();
+      await page.locator('main a[href="#protocol-safety-score-0100"]:visible').first().click();
       const followed = await gap("protocol-safety-score-0100");
       ok(`methodology@${width}: a linked heading is just below the header`, [arrived, followed].every((g) => g >= 8 && g <= 40), { arrived, followed });
       await ctx.close();
     });
 
+    // The long documents: a list of sections that is always at hand. From
+    // 1100px it is a rail beside the text; below that a closed fold under the
+    // title, and a bar at the bottom edge that leads back to it.
+    const docState = () => {
+      const seen = (s) => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; };
+      const bar = document.querySelector(".doc-back__bar"), r = bar.getBoundingClientRect(), rail = document.querySelector(".doc-toc__box");
+      const text = [...document.querySelectorAll(".legal-page > p")].filter((p) => p.textContent.length > 300);
+      return { rail: seen(".doc-toc__box") && rail.getBoundingClientRect().top >= 60 && rail.getBoundingClientRect().bottom <= innerHeight, railSeen: seen(".doc-toc__box"),
+        fold: seen(".doc-toc__fold > summary"), open: document.querySelector(".doc-toc__fold").open, bar: seen(".doc-back__bar") && r.top < innerHeight, end: Math.round(innerHeight - r.bottom), solid: getComputedStyle(bar).backgroundColor, wide: r.width >= innerWidth - 1,
+        marked: [...document.querySelectorAll(".doc-toc a[aria-current]")].filter((a) => a.getClientRects().length || !document.querySelector(".doc-toc__fold").open).map((a) => a.textContent), here: document.querySelector("[data-doc-here]").textContent,
+        line: Math.max(...text.map((p) => p.textContent.length / (p.clientHeight / parseFloat(getComputedStyle(p).lineHeight)))), focus: document.activeElement === document.body, sideways: document.documentElement.scrollWidth - innerWidth };
+    };
+    for (const [route, width, height] of [["/methodology/", 1440, 900], ["/api/", 1100, 800], ["/api/", 390, 844], ["/methodology/", 820, 1000], ["/api/migration/", 320, 640]]) jobs.push(async () => {
+      const { ctx, page } = await open(route, { width, height });
+      const at = `${route}@${width}`, rail = width >= 1100;
+      const goTo = async (y) => { await page.evaluate((top) => scrollTo({ top, behavior: "instant" }), y); await page.waitForTimeout(150); return page.evaluate(docState); };
+      const top = await page.evaluate(docState);
+      ok(`${at}: ${rail ? "the rail stands beside the text" : "the list is a closed fold, and no bar covers the first screen"}`, top.railSeen === rail && top.fold === !rail && !top.open && !top.bar && top.sideways <= 0, top);
+      ok(`${at}: a line of text has no more than about 80 characters`, top.line <= 84, top.line);
+      const second = await page.evaluate(() => { const h = document.querySelectorAll(".legal-page h2")[1]; return { y: h.getBoundingClientRect().top + scrollY - 88, text: h.textContent }; });
+      const mid = await goTo(second.y);
+      ok(`${at}: the section being read is marked, and the focus did not move`, mid.marked.length > 0 && mid.marked.every((t) => t === second.text) && mid.here === second.text && mid.focus, mid);
+      const far = await goTo(height * 3);
+      if (rail) ok(`${at}: the rail stays in view while the text moves`, far.rail && !far.bar, far);
+      else {
+        ok(`${at}: after a screen the bar is a solid strip at the bottom edge`, far.bar && far.end === 0 && far.wide && !/, 0(\.\d+)?\)$/.test(far.solid), far);
+        await page.locator("[data-doc-contents]").click();
+        await page.waitForFunction(() => { const y = scrollY; return y < innerHeight && y === (window.__y ?? -1) || ((window.__y = y), false); }, null, { polling: 200 });
+        const back = await page.evaluate(() => ({ open: document.querySelector(".doc-toc__fold").open, on: document.activeElement.textContent, top: document.activeElement.getBoundingClientRect().top }));
+        ok(`${at}: Contents opens the list and puts the focus on it, below the header`, back.open && back.on === "On this page" && back.top >= 69 && back.top < 200, back);
+        const small = await page.evaluate(() => [...document.querySelectorAll(".doc-toc__fold a, .doc-toc__fold summary, .doc-back a, .rs-crumbs a")].filter((e) => e.getBoundingClientRect().height < 24).length);
+        ok(`${at}: every link of the list is at least 24px high`, small === 0, small);
+      }
+      await page.emulateMedia({ media: "print" });
+      const printed = await page.evaluate(() => [".ds-nav", ".doc-toc", ".doc-back", ".rs-crumbs"].filter((s) => document.querySelector(s).getClientRects().length));
+      ok(`${at}: a print has the text without the list, the bar and the header`, printed.length === 0, printed);
+      await ctx.close();
+    });
+
+    // API samples: readable, whole on a phone, and copied as they stand.
+    for (const [width, height] of [[1440, 900], [390, 844]]) jobs.push(async () => {
+      const { ctx, page } = await open("/api/", { width, height });
+      await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { if (window.__deny) throw new Error("denied"); window.__copied.push(t); } } }); });
+      const m = await page.evaluate(() => { const pre = [...document.querySelectorAll(".legal-page pre")];
+        return { size: [...new Set(pre.map((e) => getComputedStyle(e.querySelector("code")).fontSize))].join(), cut: pre.filter((e) => e.scrollWidth > e.clientWidth + 1).length, all: pre.length,
+          bare: pre.filter((e) => { const h = e.closest(".highlighter-rouge").querySelector(".doc-code"), b = h?.querySelector("button"); return !b || h.textContent === "Copy" || b.getBoundingClientRect().height < 24 || !b.getAttribute("aria-label").startsWith("Copy "); }).length }; });
+      ok(`/api/@${width}: every sample is set in 13px, has a label and a Copy button${width === 390 ? ", and fits the screen" : ""}`, m.all > 100 && m.size === "13px" && m.bare === 0 && (width !== 390 || m.cut === 0), m);
+      const sample = () => page.evaluate(() => { const b = document.activeElement; return { word: b.textContent, said: document.querySelector(".doc-code__said").textContent, copied: window.__copied, code: b.closest(".highlighter-rouge").querySelector("pre").textContent, picked: String(getSelection()) }; });
+      const button = page.locator('[id="submitting-a-correction"] ~ .language-json .doc-code__copy').first();
+      await button.focus(); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.activeElement.textContent !== "Copy");
+      const done = await sample();
+      ok(`/api/@${width}: Copy takes the plain sample, says so and keeps the focus`, done.word === "Copied" && /^Copied/.test(done.said) && done.copied.length === 1 && done.copied[0] === done.code.trimEnd() && JSON.parse(done.copied[0]).data.recorded === true, done);
+      await page.evaluate(() => { window.__deny = true; }); await page.keyboard.press("Enter"); await page.waitForFunction(() => document.activeElement.textContent === "Not copied");
+      const no = await sample();
+      ok(`/api/@${width}: without a clipboard it says that nothing was copied, and selects the sample`, /^Not copied/.test(no.said) && no.copied.length === 1 && no.picked.trim().startsWith("{"), no);
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      const { ctx, page } = await open("/api/migration/", { width: 390, height: 844 });
+      const narrow = await page.evaluate(() => [...document.querySelectorAll(".mh-prose td:nth-child(2)")].map((e) => e.clientWidth).filter((w) => w < 150));
+      const boxes = await page.evaluate(() => [...document.querySelectorAll(".mh-prose")].map((e) => [e.scrollWidth > e.clientWidth, e.getBoundingClientRect().right <= innerWidth]));
+      ok("/api/migration/@390: the wide tables scroll in their own box, with columns wide enough to read", boxes.length === 2 && boxes.flat().every(Boolean) && narrow.length === 0, { boxes, narrow });
+      await ctx.close();
+    });
+
     // Reading pages: a table or code block that is too wide is reached with Tab
     // and scrolled with the arrow keys, and one that fits is no Tab stop.
-    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, true], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
+    for (const [route, width, wide] of [["/api/", 1440, true], ["/api/", 390, false], ["/methodology/", 1440, false], ["/methodology/", 390, true], ["/api/migration/", 390, true]]) jobs.push(async () => {
       const { ctx, page } = await open(route, { width, height: 844 });
       const m = await page.evaluate(() => {
         const boxes = [...document.querySelectorAll(".legal-page .mh-scroll, .legal-page pre")].map((e) => ({ wide: e.scrollWidth > e.clientWidth + 1, stop: e.tabIndex === 0, name: e.getAttribute("aria-label"), role: e.getAttribute("role") }));

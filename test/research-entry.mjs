@@ -139,7 +139,7 @@ check("signed-out dashboard landing asks for a sign-in, with a button",
   /<div id="defi-home-empty"[^>]*>\s*\{% include dashboard\/signed-out\.html [^%]*title="See your score/.test(dash) &&
   /<a class="defi-btn defi-btn--primary[^"]*" data-gate-signin href="\/account\/\?next=\{\{ page\.url \}\}">Sign in<\/a>/.test(read("_includes/dashboard/signed-out.html")) && !/Connect a wallet/.test(dash), null);
 check("the shared header keeps 'Account / Sign in' and 'Open dashboard'",
-  /<a href="\/account\/"\{% if url_section == '\/account\/' %\} aria-current="page"\{% endif %\}>Account \/ Sign in<\/a>/.test(header) &&
+  /<a href="\/account\/"\{% if page\.url == '\/account\/' %\} aria-current="page"\{% elsif url_section == '\/account\/' %\} aria-current="true"\{% endif %\}>Account \/ Sign in<\/a>/.test(header) &&
   header.includes('href="/dashboard/">Open dashboard</a>'), null);
 // The link set is what every public page shows, in this order.
 const wanted = ["/#features Features", "/#how How it works", "/research/ Research", "/methodology/ Methodology", "/pricing/ Pricing", "/account/ Account / Sign in", "/dashboard/ Open dashboard"];

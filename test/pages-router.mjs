@@ -108,7 +108,7 @@ async function answer(res, method) {
 
   const cases = [];
   for (const p of [...staticPages, ...dynamic, ...files, ...odd]) cases.push(["GET", p]);
-  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/", "/api/auth/methods"])
+  for (const p of ["/", "/pricing/", "/badge/", "/health", `/badge/${W}.svg`, `/card/${W}.svg`, `/share/${W}`, "/api/", "/api/migration/", "/api/auth/methods"])
     cases.push(["HEAD", p]);
   for (const p of ["/", "/pricing/", "/api/wallet-score", "/health"]) cases.push(["OPTIONS", p]);
   for (const p of ["/", "/profile", "/api/auth/nonce", "/pricing/"]) cases.push(["POST", p]);
@@ -116,7 +116,6 @@ async function answer(res, method) {
   // Which differences are expected, keyed to DEVIATIONS.
   const expectedDeviation = (m, p) => {
     if (m === "GET" && p === "/badge/") return "GET /badge/";
-    if (m === "GET" && p === "/api/migration/") return "GET /api/migration/";
     if (m === "GET" && p === "/no-such-page/") return "GET <unknown path>";
     if (m === "HEAD" && (p.startsWith("/badge/0x") || p.startsWith("/card/")))
       return "HEAD on a read-only dynamic resource";
@@ -157,6 +156,13 @@ async function answer(res, method) {
     underApi.map((p) => [p, routeFor("GET", p)]));
   r = await pages(new Request(ORIGIN + "/api/migration/"));
   check("GET /api/migration/ is the migration notes page on Pages (200 HTML)", r.status === 200 && r.type === "text/html", [r.status, r.type]);
+  // The same holds in production, where the Worker decides.
+  const shadowed = [];
+  for (const p of underApi.filter((x) => x.startsWith("/api/"))) for (const m of ["GET", "HEAD"]) {
+    const a = await prod(new Request(ORIGIN + p, { method: m }));
+    if (a.status !== 200 || a.type !== "text/html") shadowed.push([m, p, a.status, a.type]);
+  }
+  check("the Worker serves every built page under /api/ as a page", shadowed.length === 0, shadowed);
 
   // ---- each deviation, in its documented direction
   r = await pages(new Request(ORIGIN + "/badge/"));

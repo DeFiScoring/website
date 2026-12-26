@@ -209,3 +209,17 @@ not carry it.
 - `/assets?q=` matches part of the ticker or display name, not legal names,
   former names or retired assets. A dedicated search index would cover this;
   #536 says to record the need, not to build it.
+
+## The long documents
+
+`/methodology/`, `/api/`, `/api/migration/` and the three policy pages under
+`/methodology/` have `toc: true` in their front matter. The build
+(`scripts/build-site.mjs`) then lists their `##` and `###` headings:
+
+- from 1100px in a rail beside the text;
+- below that in a closed "On this page" under the title, with a "Contents" bar
+  at the bottom edge once the reader is past the first screen.
+
+`assets/js/reading.js` marks the section being read. `crumb` names the page in
+the breadcrumb and `crumb_parent` the document above it. The header marks
+Methodology on `/methodology/` and on every page under it.

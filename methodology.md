@@ -3,6 +3,8 @@ layout: default
 title: Scoring Methodology
 permalink: /methodology/
 description: "How DeFi Scoring computes the 300–850 wallet score from five on-chain pillars, and the separate 0–100 protocol safety score."
+toc: true
+crumb: Methodology
 ---
 
 
@@ -20,6 +22,11 @@ DeFi Scoring publishes **two separate scores**. They answer different questions,
 | **Protocol Safety Score** | 0 – 100 | Higher = safer | A DeFi protocol | `GET /api/score/{slug}` |
 
 Most of this page documents the **wallet score**, which is what the dashboard, the trend chart, and the public badge all display. The protocol score is documented separately in [section 3](#protocol-safety-score-0100). Asset risk ratings, which run on a demo model and are not published, are described in [section 7](#asset-risk).
+
+**Related documents**
+
+- [Models](/methodology/models/): every scoring model, with its version, intended use and known limits.
+- [API reference](/api/): the same scores as JSON.
 
 ## What the numbers mean {#what-the-numbers-mean}
 

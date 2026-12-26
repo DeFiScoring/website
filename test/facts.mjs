@@ -661,10 +661,10 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
       check("generated: the build time appears only as the labelled render time", rendered.length === 0, rendered.slice(0, 5));
     }
 
-    // One header, and it marks the section that is open.
-    const currentOf = (f) => { const h = site.read(f); const nav = h.slice(h.indexOf('<header class="ds-nav">'), h.indexOf("</header>")); return [...nav.matchAll(/<a href="([^"]+)" aria-current="page">/g)].map((m) => m[1]).join(); };
-    const marks = { "index.html": "", "pricing/index.html": "/pricing/", "account/index.html": "/account/", "account/privacy/index.html": "/account/",
-      "methodology/index.html": "/methodology/", "methodology/corrections/index.html": "/methodology/", "api/index.html": "", "badge/index.html": "" };
+    // One header. It marks the page that is open, or the section above it.
+    const currentOf = (f) => { const h = site.read(f); const nav = h.slice(h.indexOf('<header class="ds-nav">'), h.indexOf("</header>")); return [...nav.matchAll(/<a href="([^"]+)" aria-current="(page|true)">/g)].map((m) => m[1] + (m[2] === "true" ? " above" : "")).join(); };
+    const marks = { "index.html": "", "pricing/index.html": "/pricing/", "account/index.html": "/account/", "account/privacy/index.html": "/account/ above",
+      "methodology/index.html": "/methodology/", "methodology/corrections/index.html": "/methodology/ above", "api/index.html": "", "badge/index.html": "" };
     const wrongMark = Object.entries(marks).filter(([f, want]) => currentOf(f) !== want).map(([f]) => [f, currentOf(f)]);
     check("generated: the public header marks the open section, and nothing elsewhere", wrongMark.length === 0, wrongMark);
     const noHelp = withFooter.filter((f) => !["/account/", "/dashboard/report-issue/", "/pricing/", "/badge/"].every((l) => footerOf(f).includes(`<a href="${l}">`)));

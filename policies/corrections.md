@@ -5,6 +5,9 @@ permalink: /methodology/corrections/
 description: How to report an error in the asset directory or capitalization data, what evidence is needed, how a report is handled and what is published.
 noindex: true
 sitemap: false
+toc: true
+crumb: Corrections policy
+crumb_parent: { title: Methodology, url: /methodology/ }
 ---
 {%- comment -%}
   Published copy of the corrections policy (#158). The API links here
@@ -19,6 +22,30 @@ sitemap: false
 **Version 1.0.0 (beta).** Part of the [methodology](/methodology/#corrections).
 
 Anyone can report an error in the asset directory or in capitalization data. No account is needed. A request names one subject by its canonical id (`ast_…`, `col_…`, `dep_…`, `ent_…`) and one field: `identity`, `ticker`, `display_name`, `legal_name`, `issuer`, `class`, `deployment`, `supply`, `inclusion` (see the [inclusion policy](/methodology/inclusion-policy/)), `relationship` or `other`. A retired, merged or redenominated id can still be corrected; the request attaches to its tombstone.
+
+## Sending a request
+
+A request goes to the API. There is no form on this site yet.
+
+1. Find the id of the subject. [Resolve](/api/#resolve) finds it from a ticker, a name or a contract address.
+2. Choose one field from the list above and write the value that you think is right.
+3. Add links to [primary sources](#evidence), 10 at most.
+4. Put them in this request and run it in a terminal:
+
+```bash Request
+curl https://defiscoring.com/api/v1/corrections \
+  -H "Content-Type: application/json" \
+  -d '{
+    "subject_id": "ast_…",
+    "field": "issuer",
+    "claimed_value": "The value that is right",
+    "evidence_links": ["https://…"],
+    "reporter_contact": "optional",
+    "note": "optional"
+  }'
+```
+
+The answer has `"recorded": true`, a `request_id` and the state. An answer with `"recorded": false` means that nothing was recorded: correct what the message names, or try again later. You can send 5 requests a minute. [Submitting a correction](/api/#submitting-a-correction) in the API reference shows a request with its answer.
 
 ## Evidence
 
