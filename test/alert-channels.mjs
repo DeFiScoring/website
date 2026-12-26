@@ -702,8 +702,8 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
     before.every((s) => s.last_fired_at > 0) && JSON.stringify([state(theirs), state(mine.chat)]) === JSON.stringify(before), [before, state(theirs), state(mine.chat)]);
   const sent = await run();
   check("a score that fell before the address was confirmed is reported after it, with the score from before",
-    sent.filter((m) => m.to === MAIL && /^Score change/.test(m.text) && m.text.includes("740") && m.text.includes("690")).length === 1, sent.map((m) => [m.to, m.text]));
-  check("a liquidation risk is reported at once too, not only when the cooldown has passed", sent.filter((m) => /^\S+ Liquidation risk/.test(m.text)).length === 1, sent.map((m) => m.text));
+    sent.filter((m) => m.to === MAIL && /^Score fell 50 points, from 740 to 690\n/.test(m.text)).length === 1, sent.map((m) => [m.to, m.text]));
+  check("a liquidation risk is reported at once too, not only when the cooldown has passed", sent.filter((m) => /^Liquidation risk: health factor was 1\.05, below 1\.1\n/.test(m.text)).length === 1, sent.map((m) => m.text));
   check("each is sent once, and nothing else is", sent.length === 2 && (await run()).length === 0, sent.length);
   sql("UPDATE alert_rules SET channels_json = '[\"email\",\"telegram\"]' WHERE id = ?", mine.risk);
   before = state(mine.risk);
