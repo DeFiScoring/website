@@ -110,8 +110,8 @@ Each cell shows the measured max, then the budget. Bytes are in KiB.
 ## Findings left above the layout-shift threshold
 
 1. **Dashboard home at 390px: 0.145** (complete and unavailable), unchanged from the 15 December baseline. Its budget is 0.18. The dashboard is outside the research pages this change touches; the source probe is the next step.
-2. **Asset detail, unavailable, at 390px: 0.111**, down from 0.200 and with a budget of 0.14. The remaining shift is the unavailable block replacing the loading block above the registry record panel.
-3. The residual 0.04–0.09 on the research pages with complete data is the demo and coverage banners inserted above the results. That content depends on the data, so it cannot be reserved before the answer. (Since 26 December the index is at 0.000 in both profiles: its notices are one line each, and the loading block stands where the first of them will be.)
+2. **Asset detail, unavailable, at 390px: 0.111**, down from 0.200 and with a budget of 0.14. The remaining shift is the unavailable block replacing the loading block above the registry record panel. (0.000 since 26 December, see below.)
+3. The residual 0.04–0.09 on the research pages with complete data is the demo and coverage banners inserted above the results. That content depends on the data, so it cannot be reserved before the answer. (Since 26 December the index and the asset page are at 0.000, see below.)
 
 ## Throttled mobile profile (390px-slow4g-cpu4x)
 
@@ -175,6 +175,23 @@ Each rise is also recorded in the `changes` list of `test/fixtures/perf-budgets.
 | 2026-12-18 | research-index: complete total at 1280px and 390px; script and totals at 390px-slow4g-cpu4x | total 313 → 338 KiB (complete); throttled cells brought level | #934 (S11, #222) added `research-export.js` (CSV and JSON download) to the index. It raised the index's script and unavailable-state budgets but not the complete-state total, which grows by the same script, and #1055 added the throttled cells at the same time with the old weight. `main` measured 329,044 total bytes against 320,512. Same rule: measured × 1.05. |
 | 2026-12-20 | asset-detail: script bytes, every profile and state; unavailable requests and total; 390px-slow4g-cpu4x complete LCP and ready | script 195 → 205 KiB; unavailable requests 23 → 27, total 297 → 315 KiB; LCP 4.9 → 4.1 s and ready 6.4 → 5.0 s (lowered) | The preload script (1.5 KB) and the reordered scripts above (finding 1). With unavailable data the three hints fail with the rest: 25 requests, 306,825 bytes. Same rules: requests max + 2, bytes × 1.05, throttled timings max × 1.25. |
 | 2026-12-22 | dashboard-home, 390px-slow4g-cpu4x, both states | LCP 5.7 → 3.9 s (lowered) | The onboarding dialog no longer waits for every script (finding 2 under the throttled profile). Same rule: max × 1.25. |
+
+**2026-12-26, no budget changed.** The index and the asset page were rearranged so that the ratings come first. Three changes keep them, and the pages that share their files, inside the budgets:
+
+- Their rules moved out of `research.css` into `research-index.css` and `research-asset.css`. The other research pages no longer carry them.
+- The asset page no longer loads `api-client.js` with the page. `registry-record.js` fetches it when the registry is live, which is its only use there.
+- The loading block of both pages stands where their first notice will be, above an empty body, and the index's pager leaves with the old list while the next one loads. What arrives only adds to the page below it, so nothing on screen moves.
+
+Measured against `main` @ `aa109725e`, both builds in one container, three runs each. Weight is in KiB, with complete / unavailable data; layout shift is the highest of all runs, profiles and states:
+
+| Route | Requests | Style | Script | Total | CLS |
+|---|---|---|---|---|---|
+| research-index | 25 → 26 | 82.0 → 83.0 | 166.1 → 174.3 | 324.6 → 334.1 / 274.8 → 284.3 | 0.089 → 0.000 |
+| asset-detail | 27 → 27 | 82.0 → 82.8 | 185.5 → 176.4 | 331.5 → 323.3 / 292.6 → 284.3 | 0.111 → 0.000 |
+| comparison | 26 → 26 | 82.0 → 77.4 | 154.9 → 159.7 | 312.4 → 312.6 / 261.7 → 261.9 | 0.060 → 0.060 |
+| watchlist | 16 → 16 | 82.0 → 77.4 | 78.0 → 79.9 | 184.4 → 181.8 / 184.4 → 181.8 | 0.000 → 0.000 |
+
+The comparison page itself did not change. Its layout shift was counted over 16 further runs at 390px: with either build, 3 reach 0.060 and the others 0.022.
 
 ## Updating a budget
 
