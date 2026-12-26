@@ -86,6 +86,9 @@ export const ACTIONS = Object.freeze({
   "universe.subject.set":    { criticality: "critical", resource: "universe", fields: ["decision", "reason_code", "override_expires_at", "version"] },
   "universe.source.enable":  { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
   "universe.source.disable": { criticality: "critical", resource: "universe", fields: ["enabled", "use", "licence_id", "version"] },
+  // Steward decisions on correction requests (#158, worker/handlers/admin/corrections.js).
+  // The published category, never the reporter's text or contact details.
+  "correction.decide":  { criticality: "critical", resource: "correction_request", fields: ["state", "category", "disputed", "op", "lifecycle_event_key", "restatement_ref"] },
   // Offline computation results (#529, worker/handlers/admin/compute-import.js):
   // outputs go to the evidence bucket, so an intent row precedes the import.
   "compute.run.import": { criticality: "critical", resource: "compute_run", fields: ["state", "model_family", "model_version", "envelope_hash", "result", "objects", "error"], external: true },

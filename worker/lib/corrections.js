@@ -6,7 +6,10 @@
 //   validateRequest / submitRequest     public intake (no account; the router
 //                                       rate-limits; see handlers/v1/corrections.js)
 //   stewardAction                       triage and decisions; an acceptance
-//                                       applies through #152 applyEvent only
+//                                       applies through a #152 lifecycle event
+//                                       only, in the same batch
+//   prepareStewardAction                the same, for a caller that adds its
+//                                       audit row to the batch
 //   currentState / subjectMarker        derived from the append-only action log
 //   publicLog / requestTrace / metrics  public reads; reporter contact and
 //                                       free text never leave this module
@@ -16,7 +19,7 @@
 // ----------------------------------------------------------------------------
 
 import { parseId, PARSE_STATUS } from './ids.js';
-import { applyEvent } from './registry-lifecycle.js';
+import { planEvent } from './registry-lifecycle.js';
 
 export const FIELDS = Object.freeze(['identity', 'ticker', 'display_name', 'legal_name', 'issuer', 'class',
   'deployment', 'supply', 'inclusion', 'relationship', 'other']);
@@ -148,42 +151,63 @@ export async function submitRequest(db, payload, { now = Date.now() } = {}) {
 }
 
 /**
- * A steward decision. `actor` must be a verified steward ('steward:<id>');
- * verifying it is the caller's job (#117). An acceptance must carry `apply`,
- * a #152 lifecycle event ({ eventKey, op, args, prov, reason }); it is applied
- * through applyEvent before the acceptance is recorded, so registry history is
- * only ever appended to. Returns { status: 'recorded' | 'rejected', ... }.
+ * Check a steward decision and prepare it, without writing. `actor` must be a
+ * verified steward ('steward:<id>'); verifying it is the caller's job (#117,
+ * worker/handlers/admin/corrections.js). An acceptance must carry `apply`, a
+ * #152 lifecycle event ({ eventKey?, op, args, prov, reason }) that names the
+ * request's subject. Returns
+ *   { status: 'ready', state, from, lifecycle_event_key, statements }
+ *   { status: 'rejected' | 'rejected-conflict', code, reason, … }
+ *
+ * `statements` belong in ONE batch. The first is a guard: the batch aborts
+ * with `cas_conflict` unless the request's latest action is still the one this
+ * was decided from, so of two concurrent decisions exactly one is recorded,
+ * and a registry change is never stored without the decision that made it.
  */
-export async function stewardAction(db, requestId, a, { now = Date.now() } = {}) {
-  if (!/^steward:.+/.test(a?.actor || '')) return { status: 'rejected', reason: 'actor must be a verified steward (steward:<id>)' };
-  if (!STATES.includes(a.state)) return { status: 'rejected', reason: 'unknown state' };
-  if (a.reason != null && !REASON_CATEGORIES.includes(a.reason)) return { status: 'rejected', reason: 'reason must be a published category' };
+export async function prepareStewardAction(db, requestId, a, { now = Date.now() } = {}) {
+  const no = (code, reason, extra = {}) => ({ status: 'rejected', code, reason, ...extra });
+  if (!/^steward:.+/.test(a?.actor || '')) return no('bad_actor', 'actor must be a verified steward (steward:<id>)');
+  if (!STATES.includes(a.state)) return no('unknown_state', 'unknown state');
+  if (a.reason != null && !REASON_CATEGORIES.includes(a.reason)) return no('unknown_category', 'reason must be a published category');
   const cur = await latestAction(db, requestId);
-  if (!cur) return { status: 'rejected', reason: 'no such request' };
-  if (!TRANSITIONS[cur.state].includes(a.state)) return { status: 'rejected', reason: `cannot go from ${cur.state} to ${a.state}` };
-  if (['rejected', 'needs-evidence', 'duplicate'].includes(a.state) && !a.reason) return { status: 'rejected', reason: `${a.state} needs a reason category` };
-  let eventKey = null;
+  if (!cur) return no('request_not_found', 'no such request');
+  if (a.base_action_id != null && a.base_action_id !== cur.action_id) {
+    return { status: 'rejected-conflict', code: 'stale_request', reason: 'the request changed since it was read; re-read and retry', state: cur.state, action_id: cur.action_id };
+  }
+  if (!TRANSITIONS[cur.state].includes(a.state)) return no('invalid_transition', `cannot go from ${cur.state} to ${a.state}`, { state: cur.state });
+  if (['rejected', 'needs-evidence', 'duplicate'].includes(a.state) && !a.reason) return no('category_required', `${a.state} needs a reason category`);
+  let eventKey = null, change = [];
   if (a.state === 'accepted') {
-    if (!a.apply || !a.apply.op) return { status: 'rejected', reason: 'an acceptance must apply one #152 lifecycle event' };
-    // The event key defaults to one per request, so two stewards accepting
-    // the same request at once replay one lifecycle event (the second is a
-    // no-op) rather than applying the correction twice.
+    if (!a.apply || !a.apply.op) return no('apply_required', 'an acceptance must apply one #152 lifecycle event');
+    // One event key per request, so an acceptance can never apply twice.
     const apply = { ...a.apply, eventKey: a.apply.eventKey || `corr:${requestId}` };
-    const r = await applyEvent(db, apply);
-    if (r.status === 'rejected-conflict') return { status: 'rejected-conflict', reason: 'a concurrent acceptance already applied this request\'s lifecycle event; re-read', lifecycle_event_key: apply.eventKey };
-    if (!['applied', 'no-op'].includes(r.status)) return { status: 'rejected', reason: `lifecycle event not applied: ${r.status}`, detail: r };
+    const r = await planEvent(db, apply);
+    if (r.status === 'rejected-conflict') return { status: 'rejected-conflict', code: 'registry_conflict', reason: r.error, lifecycle_event_key: apply.eventKey };
+    if (!['ready', 'no-op'].includes(r.status)) return no('evidence_required', `lifecycle event not applied: ${r.status}`, { detail: r });
+    if (r.status === 'ready') {
+      const { subject_id } = await db.prepare('SELECT subject_id FROM correction_requests WHERE request_id = ?').bind(requestId).first();
+      if (!r.touches.has(subject_id)) return no('unrelated_change', `the lifecycle event does not concern ${subject_id}`);
+      change = r.statements;
+    }
     eventKey = apply.eventKey;
   }
-  // Compare-and-set on the request's latest action: of two concurrent
-  // dispositions read from the same state, exactly one is recorded (#158).
-  const ins = await db.prepare(`INSERT INTO correction_actions (request_id, state, actor_kind, actor, reason, evidence, disputed,
-      lifecycle_event_key, restatement_ref, recorded_at)
-      SELECT ?, ?, 'steward', ?, ?, ?, ?, ?, ?, ?
-       WHERE (SELECT MAX(action_id) FROM correction_actions WHERE request_id = ?) = ?`)
+  const guard = db.prepare('INSERT INTO batch_guards (ok) SELECT (SELECT MAX(action_id) FROM correction_actions WHERE request_id = ?) = ?').bind(requestId, cur.action_id);
+  const action = db.prepare(`INSERT INTO correction_actions (request_id, state, actor_kind, actor, reason, evidence, disputed,
+      lifecycle_event_key, restatement_ref, recorded_at) VALUES (?, ?, 'steward', ?, ?, ?, ?, ?, ?, ?)`)
     .bind(requestId, a.state, a.actor, a.reason ?? null, a.evidence == null ? null : JSON.stringify(a.evidence),
-      a.disputed ? 1 : 0, eventKey, a.restatement_ref ?? null, now, requestId, cur.action_id).run();
-  if (!ins.meta?.changes) return { status: 'rejected-conflict', reason: 'the request changed while this action was decided; re-read and retry', lifecycle_event_key: eventKey };
-  return { status: 'recorded', state: a.state, lifecycle_event_key: eventKey };
+      a.disputed ? 1 : 0, eventKey, a.restatement_ref ?? null, now);
+  return { status: 'ready', state: a.state, from: cur, lifecycle_event_key: eventKey, statements: [guard, ...change, action] };
+}
+
+/** Prepare a steward decision and commit it. Returns { status: 'recorded' | 'rejected' | 'rejected-conflict', ... }. */
+export async function stewardAction(db, requestId, a, opts = {}) {
+  const p = await prepareStewardAction(db, requestId, a, opts);
+  if (p.status !== 'ready') return p;
+  try { await db.batch(p.statements); } catch (e) {
+    if (!/cas_conflict|UNIQUE|constraint/i.test(String(e?.message))) throw e;
+    return { status: 'rejected-conflict', code: 'stale_request', reason: 'the request or the registry changed while this action was decided; nothing was recorded; re-read and retry', lifecycle_event_key: p.lifecycle_event_key };
+  }
+  return { status: 'recorded', state: p.state, lifecycle_event_key: p.lifecycle_event_key };
 }
 
 /** The reporter withdraws (authenticated by the request id they were given). */
@@ -316,15 +340,17 @@ export async function metrics(db) {
  * (#117 authorization): it includes the claimed value, note and reporter
  * kind, and is never routed publicly. Reporter contact is still left out;
  * a steward who must reply reads it from the request row on purpose.
+ * `after` is the { received_at, request_id } of the last row already read.
  */
-export async function stewardQueue(db) {
+export async function stewardQueue(db, { limit = -1, after = null } = {}) {
   const { results } = await db.prepare(
     `SELECT q.request_id, q.subject_id, q.subject_type, q.field, q.claimed_value, q.note, q.evidence_links,
-            q.reporter_kind, q.received_at, a.state, a.disputed
+            q.reporter_kind, q.received_at, a.state, a.disputed, a.action_id
        FROM correction_requests q
        JOIN correction_actions a ON a.action_id = (SELECT MAX(action_id) FROM correction_actions WHERE request_id = q.request_id)
       WHERE a.state IN ('received', 'needs-evidence', 'under-review') AND q.duplicate_of IS NULL
-      ORDER BY q.received_at, q.request_id`,
-  ).all();
+        AND (q.received_at, q.request_id) > (?, ?)
+      ORDER BY q.received_at, q.request_id LIMIT ?`,
+  ).bind(after?.received_at ?? -1, after?.request_id ?? '', limit).all();
   return results.map((r) => ({ ...r, evidence_links: JSON.parse(r.evidence_links), disputed: !!r.disputed }));
 }
