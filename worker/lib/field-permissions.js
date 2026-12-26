@@ -269,6 +269,13 @@ export function renderArtifact(spec, ctx, request) {
     const part = visible.reduce((a, c) => a + Number(c.value), 0);
     subtotals[s.key] = { state: 'revised', value: part, text: fmt2(part), coverage: `${visible.length} of ${comps.length}`, excludes: hidden };
   }
+  // Labels and notes are free text. A withheld amount typed there as digits is taken out too.
+  const digits = [...new Set(forbidden.flatMap((v) => representations(v, 2)))].sort((a, b) => b.length - a.length)
+    .map((r) => new RegExp(`(?<![\\d.,])${r.replace(/[.]/g, '\\.')}(?!\\d|[.,]\\d)`, 'g'));
+  const scrub = (text) => digits.reduce((t, re) => t.replace(re, '[withheld]'), String(text));
+  spec = { ...spec, fields: spec.fields.map((f) => ({ ...f, label: scrub(f.label) })),
+    subtotals: (spec.subtotals || []).map((s) => ({ ...s, label: scrub(s.label) })),
+    notes: (spec.notes || []).map((n) => ({ ...n, text: scrub(n.text) })) };
   const line = (f) => {
     const d = decisions[f.key];
     if (shown[f.key]) return `${f.label}: ${shown[f.key].text}${d.attribution ? ` (${d.attribution})` : ''}`;
@@ -312,11 +319,11 @@ export function serialize(rendered, format) {
   return JSON.stringify({ fields: s.body, subtotals: s.subtotals, chart: s.chart_data, notes: s.notes, metadata: s.metadata, attributions: attr });
 }
 
-/** Every textual representation of a number that a leak check looks for. */
-export function representations(v) {
+/** Every textual representation of a number that a leak check looks for, with at least `min` digits. */
+export function representations(v, min = 4) {
   const n = Number(v);
   const set = new Set([String(v), String(n), n.toFixed(2), fmt2(n), fmt2(n).replace(/,/g, ''), Math.round(n).toLocaleString('en-US')]);
-  return [...set].filter((x) => x.replace(/[^0-9]/g, '').length >= 4);
+  return [...set].filter((x) => x.replace(/[^0-9]/g, '').length >= min);
 }
 
 /** Forbidden values found in a serialized output ([] when clean). */
@@ -329,9 +336,11 @@ export function findForbidden(text, forbidden) {
 // ── Distribution: enqueue, then re-check at render ──────────────────────────
 
 const enc = (s) => new TextEncoder().encode(s);
-async function sha256Hex(s) {
-  const b = await crypto.subtle.digest('SHA-256', enc(s));
-  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const hexOf = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+const sha256Hex = async (s) => hexOf(await crypto.subtle.digest('SHA-256', enc(s)));
+async function hmacHex(key, s) {
+  const k = await crypto.subtle.importKey('raw', enc(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hexOf(await crypto.subtle.sign('HMAC', k, enc(s)));
 }
 const canon = (v) => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object'
   ? `{${Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}` : JSON.stringify(v ?? null));
@@ -378,9 +387,12 @@ const weakest = (classes) => classes.reduce((w, c) => (REPLAY_ORDER.indexOf(c) >
  *   full_input — value kept (until retention ends); derivative_only — only
  *   the derived form; evidence_only — a digest and the policy reference;
  *   unavailable — nothing. Fields of other licences are untouched.
- * Returns { reconciliation, retained } where `retained` holds only what may stay.
+ * The digest is keyed: a price or an amount has few possible values, so a plain
+ * hash of it would give it away. `evidence_key` (random unless given) proves a
+ * value later. Keep it apart from `retained`, or drop it.
+ * Returns { reconciliation, retained, evidence_key } where `retained` holds only what may stay.
  */
-export async function reconcileSourceExit(artifacts, { policies, licence_id, exit_at }) {
+export async function reconcileSourceExit(artifacts, { policies, licence_id, exit_at, evidence_key = hexOf(crypto.getRandomValues(new Uint8Array(32))) }) {
   const reconciliation = [], retained = [];
   for (const a of artifacts) {
     const perField = [], keep = { artifact_id: a.artifact_id, fields: [] };
@@ -389,7 +401,7 @@ export async function reconcileSourceExit(artifacts, { policies, licence_id, exi
       const pol = recordsFor(policies, f.subject).find((r) => r.source_revision === f.source_revision) || null;
       let cls = replayOf(pol);
       if (cls === 'full_input' && pol && f.observed_at + pol.retention_days * 86_400_000 <= exit_at) cls = 'evidence_only';
-      const evidence = { key: f.key, input_digest: await sha256Hex(canon({ v: f.value, at: f.observed_at, rev: f.source_revision })), policy: pol ? `${pol.policy_id}@${pol.version}` : null };
+      const evidence = { key: f.key, input_digest: await hmacHex(evidence_key, canon({ v: f.value, at: f.observed_at, rev: f.source_revision })), policy: pol ? `${pol.policy_id}@${pol.version}` : null };
       if (cls === 'full_input') keep.fields.push({ ...f, retained: cls });
       else if (cls === 'derivative_only') keep.fields.push({ key: f.key, subject: f.subject, licence_id, derivative: f.derivative ?? null, retained: cls, ...evidence });
       else if (cls === 'evidence_only') keep.fields.push({ key: f.key, subject: f.subject, licence_id, retained: cls, ...evidence });
@@ -398,7 +410,7 @@ export async function reconcileSourceExit(artifacts, { policies, licence_id, exi
     reconciliation.push({ artifact_id: a.artifact_id, replay_class: weakest(perField.map((x) => x.replay_class)), fields: perField });
     retained.push(keep);
   }
-  return { reconciliation, retained };
+  return { reconciliation, retained, evidence_key };
 }
 
 /**

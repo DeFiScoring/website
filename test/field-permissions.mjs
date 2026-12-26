@@ -223,6 +223,19 @@ check(`decision table covers 2 specimens × ${CH.length} channels (${cells} fiel
   check("the stored download contains no forbidden raw value", F.findForbidden(store.get(ok.download.token).bytes, ok.rendered.forbidden).length === 0);
 }
 
+// ── a withheld amount typed into free text ──
+{
+  const spec = structuredClone(S2), req = { ...S2.request, channel: "pdf_shared", at: AT, mode: "fixture" };
+  const hidden = F.renderArtifact(spec, ctx, req).forbidden[0], shapes = F.representations(hidden);
+  spec.notes = [{ text: `Our quote was ${shapes.join(" or ")}. Reviewed in 2026 by 2 people.`, refs: [] }];
+  spec.fields[0].label = `Position (${shapes[0]})`;
+  const job = await F.enqueueDistribution(spec, ctx, req), texts = [];
+  for (const channel of CH) texts.push(F.serialize(F.renderArtifact(spec, ctx, { ...req, channel }), channel === "csv" ? "csv" : channel === "embed" ? "embed" : channel === "mcp" ? "mcp" : channel.startsWith("pdf") ? "pdf" : "json"));
+  const store = new Map(), done = await F.renderDistribution(job, spec, ctx, { recipient_id: req.recipient_id, at: AT, store });
+  const pdf = [...store.values()][0]?.bytes ?? "";
+  check("a withheld amount typed into a note or a label is taken out in every format; other numbers stay", done.disposition === "rendered" && F.findForbidden(pdf, [hidden]).length === 0 && texts.every((t) => !shapes.some((s) => t.includes(s))) && /\[withheld\]/.test(pdf) && /Reviewed in 2026 by 2 people/.test(pdf), { shapes, pdf });
+}
+
 // ── 6. Source exit: per-artifact reconciliation and no regeneration from newer values ──
 {
   const obs = Date.parse("2026-12-16T09:55:00Z");
@@ -239,6 +252,12 @@ check(`decision table covers 2 specimens × ${CH.length} channels (${cells} fiel
   const kept = JSON.stringify(retained);
   check("restricted content is discarded: no raw value of the exited source is retained", F.findForbidden(kept, [987654.32, 975310.55, 5551212.08]).length === 0);
   check("permitted evidence is kept (input digest and policy reference)", retained[2].fields.find((f) => f.key === "quote_median").input_digest?.length === 64 && retained[2].fields.find((f) => f.key === "quote_median").policy === "pol-quote-median@1");
+  // Someone who holds the retained record tries amounts until the digest matches.
+  const quote = S1.fields.find((f) => f.key === "quote_median"), plain = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`{"at":${obs},"rev":${JSON.stringify(quote.source_revision)},"v":${quote.value}}`));
+  const digestOf = (r) => r.retained[2].fields.find((f) => f.key === "quote_median").input_digest;
+  const run = (evidence_key) => F.reconcileSourceExit(arts, { policies: fx.policies, licence_id: "lic-syn-display", exit_at: exitAt, ...(evidence_key && { evidence_key }) });
+  const first = await run(), same = await run(first.evidence_key), other = await run();
+  check("the evidence digest cannot be guessed from the amount; with its key it still proves the amount", digestOf({ retained }) !== Buffer.from(plain).toString("hex") && digestOf(first) === digestOf(same) && digestOf(first) !== digestOf(other) && !JSON.stringify(first.retained).includes(first.evidence_key));
   check("the unaffected source keeps its full input", retained[0].fields[0].value === 412345.67);
   const newer = F.regenerateAfterExit(retained[3], [{ key: "venue_quote", licence_id: "lic-syn-display", observed_at: exitAt + 3_600_000, value: 1 }], { licence_id: "lic-syn-display", exit_at: exitAt });
   check("regeneration from a value observed after the exit is refused", !newer.ok && newer.reason === "source_exited_no_newer_values" && newer.fields.join() === "venue_quote", newer);
