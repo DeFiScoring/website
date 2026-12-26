@@ -77,7 +77,8 @@ check("no outside AI provider is called: no processor other than Cloudflare does
 
 function walk(dir, skip, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (skip.has(e.name)) continue;
+    // Another suite may be building into its own test-dist-* directory right now.
+    if (skip.has(e.name) || /^test-dist-/.test(e.name)) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, skip, out); else out.push(p);
   }
