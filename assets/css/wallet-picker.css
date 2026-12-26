@@ -201,3 +201,63 @@
 .defi-toast--ok { border-color: rgba(43, 212, 164, 0.5); color: var(--defi-good); }
 .defi-toast--warn { border-color: rgba(250, 204, 21, 0.5); color: var(--defi-warn); }
 .defi-toast--bad { border-color: rgba(255, 93, 108, 0.5); color: var(--defi-bad); }
+
+/* ---------- AI allowance in the top bar ---------- */
+.defi-quota-widget {
+  display: inline-block;
+  min-width: 130px;
+  max-width: 180px;
+  padding: 4px 10px;
+  background: var(--tok-surface-2);
+  border: 1px solid var(--tok-border);
+  border-radius: 8px;
+  font-size: 11px;
+  color: var(--tok-text);
+  vertical-align: middle;
+}
+.defi-quota-widget__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.defi-quota-widget__label {
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--tok-text-muted);
+  font-size: 10px;
+}
+.defi-quota-widget__nums {
+  font-variant-numeric: var(--tok-numeric);
+  color: var(--tok-text);
+  font-weight: 600;
+}
+.defi-quota-widget__bar {
+  height: 4px;
+  background: var(--tok-surface-2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.defi-quota-widget__fill {
+  height: 100%;
+  border-radius: 2px;
+  transition: width 0.3s ease, background-color 0.3s ease;
+}
+
+/* Inline rename pencil button next to each wallet in the picker */
+.defi-wallet-item__rename {
+  background: transparent;
+  border: 0;
+  color: var(--tok-text-muted);
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+  line-height: 1;
+}
+.defi-wallet-item__rename:hover {
+  color: var(--tok-accent);
+  background: var(--tok-surface-2);
+}

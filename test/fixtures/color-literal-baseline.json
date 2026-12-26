@@ -11,9 +11,9 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 109,
+    "colour": 107,
     "font": 4,
-    "numeric": 7
+    "numeric": 6
   },
   "assets/css/footer.css": {
     "colour": 24
@@ -33,7 +33,7 @@
     "numeric": 4
   },
   "assets/css/score-breakdown.css": {
-    "colour": 27
+    "colour": 19
   },
   "assets/css/states.css": {
     "font": 1,

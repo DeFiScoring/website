@@ -731,6 +731,10 @@ async function overviewCards(browser, base, vp) {
   ok(n("the trend is titled with the days it covers"), /^score trend \u00b7 last 30 days$/i.test(v.read["score-trend-title"]), v.read["score-trend-title"]);
   ok(n("points stand beside their maximum, and one line leads to the score"), /29\.75 \/ 35 pts/.test(v.read["score-contribs"]) && /25 \/ 25 pts/.test(v.read["score-contribs"]) && v.read["score-contribs"].includes("79.75 / 100 maps to 739 on the 300\u2013850 scale; +80 in bonuses = 819. See every step on My Score"), v.read["score-contribs"]);
   const { page } = v;
+  // Nothing of the top bar or the pillars may depend on the styles that come with a breakdown.
+  const styled = await page.evaluate(() => { const css = (sel, k) => getComputedStyle(document.querySelector(sel))[k];
+    return { late: [...document.styleSheets].some((x) => /score-breakdown/.test(x.href || "")), meter: css("#defi-quota-widget", "borderTopWidth"), pillar: css("#score-contribs [data-factor-name]", "cursor") }; });
+  ok(n("the allowance meter and the pillars are styled before a breakdown opens"), !styled.late && styled.meter === "1px" && styled.pillar === "pointer", styled);
   const cut = await page.evaluate(() => { const card = document.querySelector(".defi-cred"), svg = card.querySelector("svg").getBoundingClientRect(), ring = [...card.querySelectorAll("svg text")].map((t) => t.getBoundingClientRect());
     return { top: Math.round(Math.min(...ring.map((r) => r.top)) - svg.top), under: Math.round(svg.bottom - Math.max(...ring.map((r) => r.bottom))) }; });
   ok(n("every label of the gauge is inside it, with no empty space below"), cut.top >= 0 && cut.under >= 0 && cut.under < 12, cut);
