@@ -58,8 +58,7 @@ export const INJECTION_PATTERNS = Object.freeze([
  */
 export const CREDENTIAL_DETECTORS = Object.freeze(['private_key', 'github_token', 'aws_access_key_id', 'slack_token', 'stripe_key', 'google_api_key', 'npm_token', 'jwt']);
 const CREDENTIALS = DETECTORS.filter(({ id }) => CREDENTIAL_DETECTORS.includes(id))
-  // Without the leading word boundary, so a token joined to a name (NAME_ghp_...) is seen too.
-  .map(({ re }) => new RegExp(re.source.replace(/^\\b/, ''), re.flags.replace('g', '')));
+  .map(({ re }) => new RegExp(re.source, re.flags.replace('g', '')));
 export const hasCredential = (text) => CREDENTIALS.some((re) => re.test(text));
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
