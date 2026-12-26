@@ -22,10 +22,11 @@
 import { requireSession, newId } from "../lib/auth.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
 import { whatFired } from "../lib/alerts.js";
+import { DEFAULT_POLICY, REASON } from "../lib/alert-delivery.js";
 import { validateWebhookUrl } from "../lib/webhook.js";
 import { mailbox } from "../lib/one-time-code.js";
 import {
-  afterConfirming, channelUnavailable, codeOpenUntil, confirmChannel, findChannel, sendCode, takeCodeSlot,
+  afterConfirming, channelUnavailable, codeOpenUntil, confirmChannel, findChannel, rearmRules, sendCode, takeCodeSlot,
 } from "../lib/channel-code.js";
 import { CHAINS_BY_ID } from "../lib/chains.js";
 import { allWithOptionalColumns } from "../lib/schema-window.js";
@@ -213,6 +214,8 @@ export async function handleAlertRuleUpdate(request, env, id) {
   ).bind(...binds).run();
 
   if (!res.meta?.changes) return json({ success: false, error: "rule_not_found" }, 404);
+  // It may have fired while none of its channels could be used, and now name one that can.
+  if (body.channels) await rearmRules(env, auth.user.id, body.channels);
   return json({ success: true });
 }
 
@@ -453,6 +456,8 @@ export async function handleAlertDeliveriesList(request, env) {
     success: true,
     deliveries: (results || []).map(({ payload_json, ...r }) => {
       const payload = safeParseJson(payload_json);
+      // The result of a send that was never stored is not known any more.
+      if (r.status === "sending" && !r.reason && Date.now() - r.fired_at >= DEFAULT_POLICY.sending_lease_ms) r.reason = REASON.OUTCOME_UNKNOWN;
       return { ...r, payload, summary: whatFired(payload?.kind, payload?.snapshot) };
     }),
   });
