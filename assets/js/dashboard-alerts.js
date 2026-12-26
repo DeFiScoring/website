@@ -941,7 +941,9 @@
     var p = params || {};
     if (!snap || typeof snap !== "object") return null;
     if (kind === "health_factor" || kind === "liquidation_risk") {
-      return typeof snap.hf === "number" ? "HF " + healthText(snap.hf, p.threshold ?? p.lt ?? snap.threshold ?? (kind === "health_factor" ? 1.5 : 1.1)) : null;
+      if (typeof snap.hf !== "number") return null;
+      var limit = p.threshold ?? p.lt ?? (kind === "health_factor" ? 1.5 : 1.1);
+      return "HF " + (p.direction === "above" ? beside(limit, snap.hf, 2) : healthText(snap.hf, limit));
     }
     if (kind === "price") {
       return typeof snap.price === "number" ? "$" + beside(p.threshold, snap.price, snap.price % 1 ? 2 : 0) : null;

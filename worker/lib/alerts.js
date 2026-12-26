@@ -270,6 +270,8 @@ function decimals(value, limit) {
   while (digits < 12 && (Number(value.toFixed(digits)) - limit) * (value - limit) <= 0) digits++;
   return digits;
 }
+// Below 1 the loan can already be liquidated, so 0.9997 never reads 1 either.
+const health = (hf, limit) => number(hf, Math.max(decimals(hf, limit), decimals(hf, 1)));
 
 /**
  * What a rule fired on. Without the numbers only the kind of rule is named.
@@ -279,10 +281,10 @@ export function whatFired(kind, snapshot) {
   const s = snapshot || {};
   const side = s.direction === "above" ? "above" : "below";
   if (kind === "health_factor" && isNumber(s.hf) && isNumber(s.threshold)) {
-    return `Health factor was ${number(s.hf, decimals(s.hf, s.threshold))}, ${side} ${number(s.threshold)}`;
+    return `Health factor was ${health(s.hf, s.threshold)}, ${side} ${number(s.threshold)}`;
   }
   if (kind === "liquidation_risk" && isNumber(s.hf) && isNumber(s.threshold)) {
-    return `Liquidation risk: health factor was ${number(s.hf, decimals(s.hf, s.threshold))}, below ${number(s.threshold)}`;
+    return `Liquidation risk: health factor was ${health(s.hf, s.threshold)}, below ${number(s.threshold)}`;
   }
   if (kind === "price" && isNumber(s.price) && isNumber(s.threshold)) {
     return `Token price was ${dollars(s.price, decimals(s.price, s.threshold))}, ${side} ${dollars(s.threshold)}${s.token ? ` (token ${shortAddress(s.token)})` : ""}`;

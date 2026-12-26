@@ -89,6 +89,18 @@ function serve() {
   await p.goto(U('P00')); await p.getByRole('button', { name: '12:02:00' }).click(); let t = await txt();
   ok('P00: at 12:02:00 the current HF is suppressed', /Current result hidden/.test(t) && /Historical: 1\.25 at 12:00:00 UTC/.test(t), t.slice(0, 300));
   ok('P00: all six status variants present', ['Observed · provisional','Finalized','Stale','Unavailable','Corrected','Unsupported'].every(s => t.includes(s)), '');
+  ok('P00: the three score scales are listed apart, each with its direction', /Wallet score: 300 to 850\. Higher is better/.test(t) && /Protocol safety: 0 to 100\. Higher is safer/.test(t) && /Asset risk severity \(demo\): 0 to 100\. Higher is riskier/.test(t) && /never added, averaged or converted/.test(t), '');
+  for (const st of ['stale', 'retry']) {
+    await p.goto(U('P00', `?scenario=${st}`)); t = await txt();
+    ok(`P00: the ${st} state shows no current health factor or total`, /Current result hidden/.test(t) && /was 1\.25 at 12:00:00 UTC/.test(t) && /Totals as of 12:00:00 UTC\. They are not current/.test(t), t.slice(0, 400));
+  }
+  // P06: a changed factor leads to its evidence, and back
+  await p.goto(U('P06')); await p.getByRole('button', { name: 'Open EX-104' }).press('Enter'); t = await txt();
+  ok('P06: the changed factor opens EX-104 with block, contract, time, model, digest and correction', await p.evaluate(() => document.activeElement.id === 'ev-h')
+    && ['24,000,000', '0x0000…a11e', '12:00:00 UTC', 'hf-demo.1', 'sha256:', 'EX-103 retracted'].every((x) => t.includes(x)) && /does not show that the inputs are correct/.test(t), '');
+  await p.getByRole('button', { name: 'Back to the price change' }).press('Enter'); ok('P06: back returns focus to the changed factor', await p.evaluate(() => document.activeElement.id === 'why-ev'), '');
+  await p.getByRole('button', { name: 'Model change' }).click(); t = await txt(); ok('P06: a model change is not shown as a price change', /Comparison suppressed/.test(t) && !/−4\.58%/.test(t), '');
+  await p.getByRole('tab', { name: 'Lending market' }).click(); await p.getByRole('checkbox', { name: /governance evidence missing/ }).check(); t = await txt(); ok('P06: missing mandatory governance evidence hides the aggregate', /Insufficient coverage/.test(t) && !/71 \/ 100/.test(t), '');
   // P04 fixtures
   await p.goto(U('P04'));
   for (const [preset, hf, lab] of [['0%','1.25','Above threshold'],['−15%','1.0625','under the 1.10 review line'],['−20%','1.00','At threshold'],['−25%','0.9375','Below threshold in this scenario']]) {
@@ -127,6 +139,11 @@ function serve() {
   await p.getByRole('button', { name: /Synthetic asset 04/ }).first().click(); t = await txt(); ok('P13: record has a deep link', /\/research\/asset\/SA04\?cutoff=/.test(t), '');
   await p.getByRole('button', { name: '← Back to index' }).click(); ok('P13: back returns focus to the row', await p.evaluate(() => document.activeElement.id === 'r-SA04'), '');
   await p.selectOption('#cut', 'nov'); t = await txt(); ok('P13: SA19 is ranked at the November cutoff (history unchanged)', /#\d+ · Synthetic asset 19/.test(t), '');
+  await p.goto(U('P13')); await p.getByRole('button', { name: 'Public view' }).click(); await p.selectOption('#cls', 'Stablecoin'); await p.getByRole('button', { name: 'Save these filters' }).click(); t = await txt();
+  ok('P13: saved filters and the public link carry the filters and cutoff only', /Saved on this device: Stablecoin/.test(t) && /\/research\/discover\?cutoff=[^&\s]+&class=Stablecoin&chain=all&coverage=all/.test(t) && /No saved lists, account or book data/.test(t), '');
+  await p.goto(U('P13', '?scenario=flag')); t = await txt(); ok('P13: with the flag off no rank or asset is shown', /Discovery is off/.test(t) && !/Synthetic asset/.test(t), '');
+  await p.setViewportSize({ width: 1480, height: 1000 }); await p.goto(U('P13_1440')); await p.getByRole('button', { name: 'Market cap' }).press('Enter');
+  ok('P13: the desktop index sorts from the keyboard and says so', await p.locator('th[aria-sort="descending"]').innerText() === 'Market cap', '');
   await b.close();
   srv.close();
   console.log(`\n${passed} passed, ${failed} failed`);
