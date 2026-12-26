@@ -690,6 +690,8 @@
     $("#rule-form").style.display = show ? "" : "none";
     $("#rule-new-btn").textContent = show ? "Cancel" : "+ Add rule";
     sayField($("#rule-threshold"));
+    sayField($("#rule-token"));
+    updateRuleThresholdHint();
     if (show) refreshRuleFormOptions();
   }
 
@@ -713,7 +715,6 @@
     var r = await readList("channels", "/api/alerts/channels");
     if (r.success) useChannels(r);
     else box.innerHTML = '<span role="status" style="color:var(--defi-text-dim);font-size:12px">Your delivery channels could not be loaded. Nothing was changed.</span>';
-    updateRuleThresholdHint();
   }
 
   // The channels to choose from. A rule names kinds of channel, and goes to every
@@ -790,8 +791,14 @@
     var kind = $("#rule-kind").value;
     var field = $("#rule-threshold"), threshold = field.value.trim();
     var limit = kind === "score_change" && !/^\d+$/.test(threshold) ? null : typedNumber(threshold, kind === "price");
+    var tokenField = $("#rule-token"), token = tokenField.value.trim();
     sayField(field);
+    sayField(tokenField);
     window.DefiToast.hide();
+    if (kind === "price" && !/^0x[0-9a-fA-F]{40}$/.test(token)) {
+      sayField(tokenField, "Enter the token's contract address: 0x and then 40 letters and digits, such as 0x" + "12ab".repeat(10) + ".");
+      return;
+    }
     if (kind !== "approval_change" && kind !== "protocol_event" && !(limit > 0)) {
       sayField(field, kind === "price" ? "Enter a price above 0 without a thousands separator, such as 1800 or 0.95."
         : kind === "score_change" ? "Enter a whole number of points above 0, such as 30."
@@ -817,14 +824,7 @@
     else if (kind === "score_change") params = { delta: limit, direction: "down" };
     else if (kind === "liquidation_risk") params = { threshold: limit };
     else if (kind === "approval_change") params = {};
-    else if (kind === "price") {
-      var token = ($("#rule-token") && $("#rule-token").value.trim()) || "";
-      if (!/^0x[0-9a-fA-F]{40}$/.test(token)) {
-        toast("Price rules need the token's contract address (0x…).", "warn");
-        return;
-      }
-      params = { token: token, chain: "ethereum", threshold: limit, direction: "below" };
-    }
+    else if (kind === "price") params = { token: token, chain: "ethereum", threshold: limit, direction: "below" };
     else if (kind === "protocol_event") params = { protocol: threshold };
 
     var btn = $("#rule-form button[type=submit]");
@@ -1109,7 +1109,7 @@
       showRuleForm($("#rule-form").style.display === "none");
     });
     $("#rule-cancel").addEventListener("click", function () { showRuleForm(false); $("#rule-new-btn").focus(); });
-    $("#rule-kind").addEventListener("change", function () { sayField($("#rule-threshold")); updateRuleThresholdHint(); });
+    $("#rule-kind").addEventListener("change", function () { sayField($("#rule-threshold")); sayField($("#rule-token")); updateRuleThresholdHint(); });
     $("#rule-form").addEventListener("submit", submitRule);
 
     // Delegated row actions

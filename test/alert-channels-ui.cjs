@@ -468,9 +468,32 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.channel("c4", "telegram", CHAT, 0);
     w.channel("c5", "webhook", HOOK + "/" + "0123456789".repeat(14), 1);
     const x = await open(w, { width: 390, height: 844 }), { page } = x, made = () => w.all("SELECT kind, params_json, channels_json FROM alert_rules ORDER BY created_at").map((r) => Object.values(r).join(" "));
+    // The channels are read again when the form opens. The rest of it does not wait.
+    let go;
+    const held = new Promise((r) => { go = r; });
+    w.answer = async (u) => { if (u.pathname === "/api/alerts/channels") await held; return null; };
     await page.click("#rule-new-btn");
+    ok("rule form: the number to enter is named before the channels are read", await page.innerText("#rule-threshold-label") === "HF THRESHOLD (ALERT IF BELOW)", await page.innerText("#rule-threshold-label"));
+    go();
+    w.answer = null;
     const boxes = await until(async () => (await x.tree()).filter((n) => n.role === "checkbox").map((n) => [n.name, n.checked, !!n.disabled].join(" | ")), (l) => l.length === 3);
     ok("rule form: one box for each kind of channel, with every address it stands for", boxes.join() === "Email: reader@example.test, second@example.test, third@example.test (not confirmed) | true | false,Telegram: 4242424242 (not confirmed) | false | true,Webhook: https://hooks.example.com/defiscoring/01\u20260123456789 | false | false", boxes);
+    await page.click("#rule-cancel");
+    await page.click("#rule-new-btn");
+    const NOT_TOKEN = "Enter the token's contract address: 0x and then 40 letters and digits, such as 0x12ab12ab12ab12ab12ab12ab12ab12ab12ab12ab.";
+    await page.selectOption("#rule-kind", "price");
+    await page.fill("#rule-threshold", "1");
+    for (const typed of ["", "0x22", "USDC"]) {
+      await page.fill("#rule-token", typed);
+      await page.press("#rule-threshold", "Enter");
+      ok(`rule form: "${typed}" is no token address, and that is said at its field`, await x.says("alert", NOT_TOKEN) && await x.at("textbox", /^token contract$/i) && x.now.invalid === "true" && x.now.description === NOT_TOKEN && await x.clear("#rule-token-error") && made().length === 0, [x.heard, x.now]);
+      await page.keyboard.type("1");
+      ok("rule form: typing takes that away", await page.innerText("#rule-token-error") === "" && (await x.focus()).invalid === "false");
+    }
+    await page.press("#rule-threshold", "Enter");
+    await page.selectOption("#rule-kind", "health_factor");
+    ok("rule form: and so does another trigger", await page.innerText("#rule-token-error") === "");
+    await page.fill("#rule-threshold", "");
     await page.focus("#rule-cancel");
     await page.keyboard.press("Enter");
     ok("rule form: Cancel closes it and gives the focus back", await x.at("button", "+ Add rule") && await page.isHidden("#rule-form"), x.now);
