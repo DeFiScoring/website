@@ -27,6 +27,7 @@ import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ER
 import { classify, CLASSES } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
+import { POLICY_URL as INCLUSION_POLICY_URL } from '../../lib/inclusion.js';
 
 // #164: how wrapped, bridged and receipt tokens are kept from counting twice.
 const COUNTING_RULES_URL = '/methodology/#counting-once';
@@ -173,7 +174,7 @@ function snapshotMeta(h, prev) {
     coverage: h.coverage == null ? null : JSON.parse(h.coverage),
     supersedes: h.supersedes, superseded_by: h.superseded_by, restatement_note: h.restatement_note,
     previous_snapshot_id: prev?.snapshot_id ?? null,
-    corrections_policy_url: CORRECTIONS_POLICY_URL,
+    corrections_policy_url: CORRECTIONS_POLICY_URL, inclusion_policy_url: INCLUSION_POLICY_URL,
     counting_rules_url: COUNTING_RULES_URL,
   };
 }
