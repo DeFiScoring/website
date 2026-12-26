@@ -434,6 +434,8 @@
   // changelog({ type }) → { ok, entries (newest first), types, demo }
   // rating(id, snapshotId) → { ok, asset, snapshot, superseded_by, corrections,
   //   changelog (entries for its model version or naming the asset), demo }
+  //   or, with no such snapshot, { ok: false, asset, snapshots, demo }: the
+  //   published ones, newest first, each with the outcome it published.
   var CL_TYPES = ["model", "data-source", "coverage", "policy", "correction"];
   async function changelog(q) {
     q = q || {};
@@ -453,15 +455,20 @@
     var d;
     try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
     catch (e) {
-      return e.status === 404 ? { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." }
-        : { ok: false, reason: "unavailable", message: "The rating record could not be loaded (" + e.message + ")." };
+      if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
+      console.warn("[research] the rating record could not be loaded: " + e.message);
+      return { ok: false, reason: "unavailable", message: "The rating record could not be loaded." };
     }
     var dates = Object.keys(d.snapshots || {}).sort();
     var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];
-    if (!date) return { ok: false, reason: snapshotId ? "not-found" : "choose",
+    if (!date) return { ok: false, demo: d.demo !== false, reason: snapshotId || !dates.length ? "not-found" : "choose",
       message: snapshotId ? "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + "."
+        : !dates.length ? "There is no published rating of " + d.asset.name + "."
         : "A rating record is one published snapshot. Choose one of " + d.asset.name + "'s below.", asset: d.asset,
-      snapshots: dates.map(function (k) { return { snapshot_id: d.snapshots[k].snapshot_id, as_of: d.snapshots[k].as_of }; }) };
+      snapshots: dates.reverse().map(function (k) {
+        var s = d.snapshots[k], g = s.rating || {};
+        return { snapshot_id: s.snapshot_id, as_of: s.as_of, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason };
+      }) };
     var i = dates.indexOf(date), next = dates[i + 1] ? d.snapshots[dates[i + 1]] : null;
     var events = (d.timeline && d.timeline.events) || [];
     var corrections = events.filter(function (e) { return e.type === "correction" && e.snapshot_id === snapshotId; });

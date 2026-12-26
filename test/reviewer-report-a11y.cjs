@@ -5,11 +5,12 @@
 // 11's real handler outputs (test/fixtures/reviewer-api/payloads.golden.json).
 //
 // Report: no id, signed-out, not found (also not yours), integrity failure
-// (no content), service missing, current, corrected, not retained; download
-// is the stored record (fetched blob equals the stored object), regenerate
-// differs / identical / not retained. Verify: format errors focus the field,
+// (no content), deleted, expired, service missing and down, current, corrected,
+// not retained; download is the stored record (fetched blob equals the stored
+// object), regenerate differs / identical / not retained / refused / no answer. Verify: format errors focus the field,
 // known, not recognised, service missing; no account needed. Keyboard only;
-// no horizontal overflow; no browser storage.
+// no horizontal overflow, also with the two full hashes of a regeneration; no
+// browser storage. Values are on screen beside their names; notes meet 4.5:1.
 //
 // Not part of `npm test`. Locally: npm run build && node test/reviewer-report-a11y.cjs
 "use strict";
@@ -18,6 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { lowContrast, tableCells, touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/review/report/index.html");
 const T = H.counter();
@@ -59,14 +61,23 @@ async function open(browser, base, vp, st, u, sel) {
 const rurl = (id) => "/research/review/report/" + (id ? "?id=" + id : "");
 
 async function report(browser, base, vp) {
+  if (vp.width < 500) {
+    const t = await open(touch(browser), base, vp, stub(), rurl(RID), "rr-body"), v = await open(touch(browser), base, vp, stub(), "/research/review/verify/");
+    const small = [...await smallTargets(t.page, "#rr-body button, #rr-body a[download]"), ...await smallTargets(v.page, "#rv-form button, #rv-form input")];
+    ok(`${vp.name} touch screen: download, regenerate and the verify form are at least 44px high`, !small.length, small);
+    await t.ctx.close(); await v.ctx.close();
+  }
   let { ctx, page } = await open(browser, base, vp, stub(), rurl(""), "rr-body");
-  ok(`${vp.name} no id: empty state`, !!(await page.$('#rr-body [data-state="empty"]')));
+  ok(`${vp.name} no id: empty state, says how the page is opened, points to nothing that does not exist`, !!(await page.$('#rr-body [data-state="empty"]')) && /No report chosen\. This page opens from a link to one report\./.test(await page.textContent("#rr-body")) &&
+    !/queue|your reports/i.test(await page.textContent("#rr-body")) && JSON.stringify(await page.$$eval("#rr-body a", (l) => l.map((a) => a.getAttribute("href")))) === '["/research/"]', await page.textContent("#rr-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } } }), rurl(RID), "rr-body"));
   ok(`${vp.name} signed-out: sign-in refusal, no content`, !!(await page.$('[data-access-reason="sign_in_required"]')) && !(await page.$("table")));
+  ok(`${vp.name} signed-out: says whose account opens it, never that a free one is enough`, /only for the account that made it, or for a reviewer/.test(await page.textContent("#rr-body")) && !/free account/i.test(await page.textContent("#rr-body")), await page.textContent("#rr-body"));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: P.report_read_not_permitted }), rurl(RID), "rr-body"));
-  ok(`${vp.name} not found / not yours: one neutral message`, /Report not found/.test(await page.textContent("#rr-body")));
+  const wayOn = () => page.$$eval("#rr-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + a.pathname).join());
+  ok(`${vp.name} not found / not yours: one neutral message and a way on`, /Report not found/.test(await page.textContent("#rr-body")) && (await wayOn()) === "Back to the asset index /research/", await wayOn());
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, stub({ read: P.report_integrity_failure }), rurl(RID), "rr-body"));
   ok(`${vp.name} integrity failure: alert, no content at all`, !!(await page.$('[data-integrity="failed"][role="alert"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#rr-body")));
@@ -79,8 +90,20 @@ async function report(browser, base, vp) {
   ok(`${vp.name} 200 without a hash match: announced as failed, never as verified`, (await heard(page, "reviewer-report", /Verification failed/)) && !/Hash verified/.test(await page.textContent("#reviewer-report [data-defi-live]")));
   await ctx.close();
   ({ ctx, page } = await open(browser, base, vp, null, rurl(RID), "rr-body"));
-  ok(`${vp.name} service missing: unavailable`, !!(await page.$('#rr-body [data-state="unavailable"]')));
+  ok(`${vp.name} service missing: unavailable, and a way on instead of a retry that cannot help`, !!(await page.$('#rr-body [data-state="unavailable"]')) && /not available yet\. Nothing was changed/.test(await page.textContent("#rr-body")) &&
+    (await page.$$eval("#rr-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Back to the asset index /research/", await page.textContent("#rr-body"));
   await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 503, body: { error: "reports_unavailable" } } }), rurl(RID), "rr-body"));
+  ok(`${vp.name} service down: said in words, without its code`, /The report service did not answer\. Nothing was changed\./.test(await page.textContent("#rr-body")) && !/503|_/.test(await page.textContent("#rr-body")) &&
+    (await page.$$eval("#rr-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Try again this page", await page.textContent("#rr-body"));
+  await ctx.close();
+  // A report that is gone was answered for: it is neither "not found" nor an outage.
+  for (const [error, at, re] of [["deleted", "deleted_at", /Report deleted.*deleted on 2026-12-05 09:30 UTC\. Its content is no longer stored\./], ["expired", "expired_at", /Report expired.*kept until 2026-12-05 09:30 UTC and can no longer be opened\./]]) {
+    ({ ctx, page } = await open(browser, base, vp, stub({ read: { status: 410, body: { error, report_id: RID, [at]: "2026-12-05T09:30:00.000Z" } } }), rurl(RID), "rr-body"));
+    ok(`${vp.name} ${error}: said with its date, announced, and a way on`, re.test(await page.textContent("#rr-body")) && !(await page.$('[data-state="unavailable"]')) && (await heard(page, "reviewer-report", new RegExp("Report " + error))) &&
+      (await wayOn()) === "Back to the asset index /research/", await page.textContent("#rr-body"));
+    await ctx.close();
+  }
 
   const st = stub();
   const r = await open(browser, base, vp, st, rurl(RID), "rr-body");
@@ -90,6 +113,10 @@ async function report(browser, base, vp) {
   ok(`${vp.name} current: announced`, await heard(page, "reviewer-report", /Report opened\. Hash verified\./));
   ok(`${vp.name} one h1; sections in order`, (await page.$$("h1")).length === 1 && (await page.$$eval("#rr-body h2", (l) => l.map((h) => h.id))).join() === "rr-in-h,rr-snap-h,rr-ver-h");
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  const held = await tableCells(page, "#rr-body .pf-table");
+  ok(`${vp.name} holdings: every value and status on screen beside its asset`, held.tables === 1 && held.stacked === (vp.width <= 760 ? 1 : 0) && held.cells === 12 && !held.problems.length, held);
+  const pale = await lowContrast(page, ["#rr-body .ri-note", "#rr-body .pf-facts dt"]);
+  ok(`${vp.name} text contrast: notes at least 4.5:1`, !pale.length, pale);
   // The download is the stored record.
   const dl = await page.evaluate(async () => { const a = document.querySelector("[data-download]"); const t = await (await fetch(a.href)).text(); return { name: a.getAttribute("download"), t }; });
   ok(`${vp.name} download: named with the id and equal to the stored record`, dl.name === RID + ".json" && JSON.stringify(JSON.parse(dl.t)) === JSON.stringify(OWN.report));
@@ -98,6 +125,19 @@ async function report(browser, base, vp) {
   await page.keyboard.press("Enter");
   await page.waitForSelector('[data-regen-result="differs"]');
   ok(`${vp.name} regenerate: differences listed, announced`, /\/holdings\/total_usd/.test(await page.textContent("#rr-regen")) && (await heard(page, "reviewer-report", /1 difference/)));
+  const diff = await tableCells(page, "#rr-regen .pf-table");
+  ok(`${vp.name} regenerate: stored and regenerated values on screen, the hashes wrap`, diff.tables === 1 && diff.stacked === (vp.width <= 760 ? 1 : 0) && !diff.problems.length && (await H.horizontalOverflow(page)) <= 0, [diff, await H.horizontalOverflow(page)]);
+  if (vp.width < 500) {
+    const long = clone(OWN), drift = clone(P.regenerate_drift.body);
+    long.report.snapshot.holdings.rows[0].asset = "ethereum:0x" + "11".repeat(20);
+    drift.differences.push({ path: "/holdings/rows/0/priced_from_snapshot", stored: { price: "1.0002", source: "snap_a" }, regenerated: null });
+    const n = await open(browser, base, { width: 320, height: 700 }, stub({ body: long, regen: { status: 200, body: drift } }), rurl(RID), "rr-body");
+    await n.page.click("[data-regen]");
+    await n.page.waitForSelector('[data-regen-result="differs"]');
+    const narrow = await tableCells(n.page, "#rr-body .pf-table");
+    ok("320px report: a long asset name, the holdings and the differences all on screen, no sideways page scroll", narrow.tables === 2 && narrow.stacked === 2 && !narrow.problems.length && (await H.horizontalOverflow(n.page)) <= 0, narrow);
+    await n.ctx.close();
+  }
   ok(`${vp.name} read-only reads: one GET, one POST regenerate`, st.calls.filter((c) => c.startsWith("POST")).length === 1);
   ok(`${vp.name} no browser storage written`, (await page.evaluate(() => localStorage.length + sessionStorage.length)) === 0);
   await ctx.close();
@@ -109,6 +149,16 @@ async function report(browser, base, vp) {
   await page.waitForSelector('[data-regen-result="match"]');
   ok(`${vp.name} regenerate identical`, true);
   await ctx.close();
+  for (const [name, regen, says] of [["inputs gone since the page was opened", { status: 409, body: { error: "inputs_not_retained", reason: "inputs not retained: snap_a" } }, "Some of its inputs are no longer stored: snap_a."],
+    ["not a reviewer", { status: 404, body: { error: "not_found" } }, "Only a reviewer for this subject can regenerate it."], ["service down", { status: 503, body: { error: "source_unavailable" } }, "The report service did not answer."]]) {
+    ({ ctx, page } = await open(browser, base, vp, stub({ regen }), rurl(RID), "rr-body"));
+    await page.focus("[data-regen]");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[data-regen-result]");
+    ok(`${vp.name} regenerate, ${name}: reason in words, stored report unchanged, announced`, (await page.textContent("#rr-regen")) === `Not regenerated. ${says} The stored report is unchanged.` && (await heard(page, "reviewer-report", /Not regenerated\./)) &&
+      (await page.evaluate(() => document.activeElement.hasAttribute("data-regen"))), await page.textContent("#rr-regen"));
+    await ctx.close();
+  }
 
   const nr = clone(OWN); nr.status = { status: "inputs_not_retained", banner: null, can_regenerate: false, regenerate_disabled_reason: "inputs not retained: snap_a" };
   ({ ctx, page } = await open(browser, base, vp, stub({ body: nr }), rurl(RID), "rr-body"));
@@ -139,7 +189,7 @@ async function verify(browser, base, vp) {
   ok(`${vp.name} verify: link prefills id and hash`, (await page.inputValue("#rv-id")) === RID && (await page.inputValue("#rv-hash")) === HASH);
   await page.click('#rv-form button[type="submit"]');
   await page.waitForSelector('[data-verify="unavailable"]');
-  ok(`${vp.name} verify: service down says nothing about the report`, /says nothing about the report/.test(await page.textContent("#rv-out")));
+  ok(`${vp.name} verify: service down says nothing about the report`, /^Verification is not available right now\. This says nothing about the report\.$/.test(await page.textContent("#rv-out")), await page.textContent("#rv-out"));
   await ctx.close();
 }
 

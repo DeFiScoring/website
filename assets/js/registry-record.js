@@ -202,14 +202,14 @@
       return;
     }
     if (rec.status !== 200 || !rec.body || !rec.body.data) {
-      body.innerHTML = '<p data-registry="unavailable">The registry did not answer' + (rec.status ? " (" + rec.status + ")" : "") + ". This is not an empty record; the rating above is unaffected.</p>";
+      body.innerHTML = '<p data-registry="unavailable">The registry did not answer. This is not an empty record; the rating above is unaffected.</p>';
       return;
     }
     var h = '<div data-registry="' + esc(rec.body.status) + '">' + recordView(rec.body, asOf);
     var retired = rec.body.data.status === "tombstoned" || rec.body.data.status === "delisted";
     if (retired) { /* a retired id has no current capitalisation */ }
     else if (cap.status === 200 && cap.body) h += capView(cap.body);
-    else h += '<h3 class="rg-h3">Circulating market capitalisation</h3><p data-cap="unavailable">Capitalisation did not answer' + (cap.status ? " (" + cap.status + ")" : "") + "; no figure is shown.</p>";
+    else h += '<h3 class="rg-h3">Circulating market capitalisation</h3><p data-cap="unavailable">The capitalisation service did not answer, so no figure is shown.</p>';
     body.innerHTML = h + "</div>";
   })();
 })(typeof window !== "undefined" ? window : globalThis);

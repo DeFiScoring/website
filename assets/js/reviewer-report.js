@@ -37,8 +37,34 @@
     return (p[0][0] === "-" ? "−" : "") + "$" + t.slice(0, -2).replace(/\B(?=(\d{3})+(?!\d))/g, ",") + "." + t.slice(-2);
   }
   var HASH = /^sha256:[0-9a-f]{64}$/, RID = /^rpt_[0-9a-hjkmnp-tv-z]{26}$/;
-  var TYPE = { portfolio_exposure: "Portfolio exposure" };
-  var ROW_STATUS = { observed: "Priced", unpriced: "No price; left out of the total", stale: "Stale price", unavailable: "Read failed: no value, not zero" };
+  var TYPE = { asset: "Asset", comparison: "Comparison", portfolio_exposure: "Portfolio exposure", lookthrough: "Look-through", scenario_run: "Scenario", incident: "Incident" };
+  var SUBJECT = { asset: "asset", wallet: "wallet", portfolio: "portfolio" };
+  var STATUS = { current: "Current", superseded: "Superseded", corrected: "Corrected", inputs_not_retained: "Some inputs are no longer stored", unavailable: "Could not be checked" };
+  var CHANGED = { corrected: "A source of this report was corrected", superseded: "A newer snapshot supersedes a source of this report" };
+  var ROW_STATUS = { observed: "Priced", observed_zero: "Priced at zero", unpriced: "No price; left out of the total", stale: "Stale price", unavailable: "Read failed: no value, not zero" };
+  // Reasons that add something to the row's status; an empty one says no more than the status does.
+  var ROW_REASON = { no_price: "" };
+  // Why a report cannot be rebuilt (worker/lib/reviewer-api.js, worker/handlers/report-records.js).
+  var NOT_REBUILT = {
+    "the inputs could not be checked": "We could not check whether its inputs are still stored.",
+    inputs_incomplete: "The stored record does not name every input it was built from.",
+    regeneration_failed: "The report could not be rebuilt from its inputs.",
+    not_found: "Only a reviewer for this subject can regenerate it."
+  };
+  // The report service answers in codes and terse notes. Each one it can send
+  // has words above (test/reviewer-report.mjs reads them from the Worker
+  // modules); one without words is for the console, never for the reader.
+  var unnamed = {};
+  function words(map, code) {
+    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+    if (code && !unnamed[code] && root.console) { unnamed[code] = true; root.console.warn("[reviewer-report] no words for:", code); }
+    return null;
+  }
+  function whyNot(reason) {
+    var gone = /^inputs not retained: (.+)$/.exec(reason || "");
+    if (gone) return "Some of its inputs are no longer stored: " + gone[1] + ".";
+    return words(NOT_REBUILT, reason) || "The reason was not recognised.";
+  }
 
   // #220: the content's date and the methodology travel with the report. The
   // snapshot's own as_of when it has one, else the time it was generated
@@ -57,7 +83,7 @@
     var h = "";
     if (st.banner) {
       var k = st.banner.kind;
-      h += '<div class="rs-historical" data-banner="' + esc(k) + '"><strong>' + (k === "corrected" ? "A source of this report was corrected" : "A newer snapshot supersedes a source of this report") +
+      h += '<div class="rs-historical" data-banner="' + esc(k) + '"><strong>' + esc(words(CHANGED, k) || "A source of this report changed") +
         "</strong> on " + esc(when(st.banner.at)) + ". The report below is unchanged, as issued." +
         (st.banner.changelog_url ? ' <a href="' + esc(st.banner.changelog_url) + '">What changed</a>' : "") +
         // The challenged input version and, for a correction, its replacement, case and decision (#234, #752).
@@ -66,22 +92,26 @@
         (st.banner.case_id ? ' <span data-banner-link="decision">Case <code>' + esc(st.banner.case_id) + "</code>" +
           (st.banner.decision_ref ? ", decision <code>" + esc(st.banner.decision_ref) + "</code>" : "") + ".</span>" : "") + "</div>";
     }
-    if (!st.can_regenerate) h += '<div class="rs-historical" data-banner="not-retained"><strong>Cannot be regenerated</strong>: ' + esc(st.regenerate_disabled_reason || "inputs not retained") + ".</div>";
+    if (!st.can_regenerate) h += '<div class="rs-historical" data-banner="not-retained"><strong>Cannot be regenerated.</strong> ' + esc(whyNot(st.regenerate_disabled_reason)) + "</div>";
     return h;
   }
 
   function holdings(snap) {
     var hd = (snap && snap.holdings) || null;
     if (!hd) return "";
-    var t = '<div class="ri-scroll" role="region" tabindex="0" aria-label="Holdings in the report"><table class="pf-table"><caption>Holdings as issued' + (snap.status === "partial" ? " (partial)" : "") + "</caption>" +
+    // On a phone each row is a card and prints its column names from data-label.
+    var t = '<div class="pf-scroll" role="region" tabindex="0" aria-label="Holdings in the report"><table class="pf-table"><caption>Holdings as issued' + (snap.status === "partial" ? " (partial)" : "") + "</caption>" +
       '<thead><tr><th scope="col">Asset</th><th scope="col" class="pf-num">Value</th><th scope="col">Status</th></tr></thead><tbody>';
     (hd.rows || []).forEach(function (r) {
-      t += '<tr data-row-status="' + esc(r.status) + '"><th scope="row">' + esc(r.asset) + '</th><td class="pf-num">' +
-        (r.value_usd == null ? '<span class="pf-none">no value</span>' : esc(money(r.value_usd) || r.value_usd)) + "</td><td>" +
-        esc(ROW_STATUS[r.status] || "Unrecognised status “" + r.status + "”") + (r.reason ? " (" + esc(String(r.reason).replace(/_/g, " ")) + ")" : "") + "</td></tr>";
+      var more = r.reason && words(ROW_REASON, r.reason);
+      t += '<tr data-row-status="' + esc(r.status) + '"><th scope="row" data-label="Asset">' + esc(r.asset) + '</th><td class="pf-num" data-label="Value">' +
+        (r.value_usd == null ? '<span class="pf-none">no value</span>' : esc(money(r.value_usd) || r.value_usd)) + '</td><td data-label="Status">' +
+        esc(words(ROW_STATUS, r.status) || "Status not recognised") + (more ? " (" + esc(more) + ")" : "") + "</td></tr>";
     });
-    t += '</tbody><tfoot><tr><th scope="row">Priced total</th><td class="pf-num" data-total="' + esc(hd.total_usd) + '">' + esc(money(hd.total_usd) || hd.total_usd) + "</td><td>" +
-      (hd.unpriced_count ? esc(hd.unpriced_count) + " unpriced left out" : "every holding priced") + "</td></tr></tfoot></table></div>";
+    // A scan that failed has no total and no rows: that is not "every holding priced".
+    var none = hd.total_usd == null;
+    t += '</tbody><tfoot><tr><th scope="row" data-label="Asset">Priced total</th><td class="pf-num" data-label="Value" data-total="' + esc(hd.total_usd) + '">' + (none ? '<span class="pf-none">no value</span>' : esc(money(hd.total_usd) || hd.total_usd)) + '</td><td data-label="Status">' +
+      (none ? "No total could be worked out when the report was issued" : hd.unpriced_count ? esc(hd.unpriced_count) + " unpriced left out" : "every holding priced") + "</td></tr></tfoot></table></div>";
     return t;
   }
 
@@ -96,14 +126,14 @@
 
   function view(b) {
     if (!verified(b)) return UNVERIFIED;
-    var r = b.report || {}, i = r.inputs || {};
+    var r = b.report || {}, i = r.inputs || {}, about = r.subject || {}, st = (b.status && b.status.status) || "";
     var h = banner(b.status);
     h += '<dl class="pf-facts">' +
       "<div><dt>Report</dt><dd><code>" + esc(r.id) + "</code></dd></div>" +
-      "<div><dt>Type</dt><dd>" + esc(TYPE[r.type] || r.type) + "</dd></div>" +
-      "<div><dt>Subject</dt><dd>" + esc(r.subject && r.subject.type) + " <code>" + esc(r.subject && r.subject.id) + "</code></dd></div>" +
+      "<div><dt>Type</dt><dd>" + esc(words(TYPE, r.type) || "Not recognised") + "</dd></div>" +
+      "<div><dt>Subject</dt><dd>" + esc(words(SUBJECT, about.type) || "") + " <code>" + esc(about.id) + "</code></dd></div>" +
       "<div><dt>Issued</dt><dd>" + esc(when(r.created_at)) + "</dd></div>" +
-      "<div><dt>Status</dt><dd data-report-status=\"" + esc(b.status && b.status.status) + "\">" + esc(((b.status && b.status.status) || "unknown").replace(/_/g, " ")) + "</dd></div></dl>";
+      "<div><dt>Status</dt><dd data-report-status=\"" + esc(st) + "\">" + esc(st ? words(STATUS, st) || "Not recognised" : "Not known") + "</dd></div></dl>";
     h += '<section aria-labelledby="rr-in-h" data-section="inputs"><h2 id="rr-in-h">Inputs it was built from</h2><ul class="pf-unc">' +
       "<li>Snapshots: " + esc((i.snapshot_ids || []).join(", ") || "none listed") + "</li>" +
       "<li>As of: " + asOf(r.snapshot) + "</li>" +
@@ -123,9 +153,18 @@
     if (b.matches) return '<p data-regen-result="match">Regenerated from the same inputs: identical (hash ' + esc(b.regenerated_hash) + ").</p>";
     var d = b.differences || [];
     return '<p class="ri-error" data-regen-result="differs">Regenerated from the same inputs: <strong>' + esc(d.length) + (d.length === 1 ? " difference" : " differences") + "</strong>" + (b.truncated ? " (list truncated)" : "") + ".</p>" +
-      '<div class="ri-scroll" role="region" tabindex="0" aria-label="Differences"><table class="pf-table"><caption>Differences</caption><thead><tr><th scope="col">Field</th><th scope="col">Stored</th><th scope="col">Regenerated</th></tr></thead><tbody>' +
-      d.map(function (x) { return '<tr><th scope="row"><code>' + esc(x.path) + "</code></th><td>" + esc(JSON.stringify(x.stored)) + "</td><td>" + esc(JSON.stringify(x.regenerated)) + "</td></tr>"; }).join("") +
+      '<div class="pf-scroll" role="region" tabindex="0" aria-label="Differences"><table class="pf-table"><caption>Differences</caption><thead><tr><th scope="col">Field</th><th scope="col">Stored</th><th scope="col">Regenerated</th></tr></thead><tbody>' +
+      d.map(function (x) { return '<tr><th scope="row" data-label="Field"><code>' + esc(x.path) + '</code></th><td data-label="Stored">' + esc(JSON.stringify(x.stored)) + '</td><td data-label="Regenerated">' + esc(JSON.stringify(x.regenerated)) + "</td></tr>"; }).join("") +
       "</tbody></table></div><p class=\"ri-note\">Stored hash " + esc(b.stored_hash) + "; regenerated " + esc(b.regenerated_hash) + ".</p>";
+  }
+
+  // Why there is no comparison. None of these touches the stored report.
+  function notRebuilt(r) {
+    var b = r.body || {};
+    var why = !r.status || r.status >= 500 ? "The report service did not answer." : r.status === 401 ? "You are signed out." :
+      b.error === "inputs_not_retained" ? whyNot(b.reason) : r.status === 404 && b.error !== "not_found" ? "This is not available yet." :
+      words(NOT_REBUILT, b.error) || "The report service did not accept the request.";
+    return "<strong>Not regenerated.</strong> " + esc(why) + " The stored report is unchanged.";
   }
 
   function verifyText(b, created) {
@@ -153,7 +192,7 @@
     return null;
   }
 
-  root.DefiReviewerReport = { view: view, verified: verified, regenText: regenText, verifyText: verifyText, checkVerify: checkVerify, recordText: recordText, money: money };
+  root.DefiReviewerReport = { view: view, verified: verified, regenText: regenText, notRebuilt: notRebuilt, verifyText: verifyText, checkVerify: checkVerify, recordText: recordText, money: money };
 
   /* ---------------- pages ---------------- */
   var doc = root.document, S = root.DefiStatus, A = root.DefiAccess;
@@ -172,14 +211,32 @@
   if (rv && A) {
     var body = doc.getElementById("rr-body");
     var id = new URLSearchParams(root.location.search).get("id") || "";
-    var say = function (m) { S.announce(rv, m); };
+    var say = function (m) { S.announce(rv, m); }, onward = { label: "Back to the asset index", href: "/research/" };
     (async function () {
-      if (!RID.test(id)) { body.removeAttribute("aria-busy"); body.innerHTML = S.block("empty", { title: "Report", detail: "No report chosen. Open one from your reports or your review queue." }); say("No report chosen."); return; }
+      if (!RID.test(id)) { body.removeAttribute("aria-busy"); body.innerHTML = S.block("empty", { title: "Report", detail: "No report chosen. This page opens from a link to one report.", action: onward }); say("No report chosen."); return; }
       S.render(body, "loading", { title: "Report", view: rv });
       var r = await call("GET", "/api/v1/reports/" + encodeURIComponent(id));
       var done = function () { body.removeAttribute("aria-busy"); };
-      if (r.status === 401) { done(); body.innerHTML = A.html(r, { feature: "Reports" }); say("Sign in to open this report."); return; }
-      if (r.status === 404 && r.body.error === "not_found") { done(); body.innerHTML = S.block("empty", { title: "Report not found", detail: "There is no report with this link that you can open." }); say("Report not found."); return; }
+      if (r.status === 401 || r.status === 429) {
+        done();
+        body.innerHTML = A.html(r, { feature: "Reports" });
+        // The shared sign-in text says that any free account will do. This page needs the right one.
+        if (r.status === 401 && body.querySelector('[data-access-reason="sign_in_required"]')) {
+          body.querySelector(".defi-access__text").textContent = "A report opens only for the account that made it, or for a reviewer of its subject.";
+          body.querySelector(".defi-access__action a").textContent = "Sign in";
+        }
+        say(r.status === 401 ? "Sign in to open this report." : "Too many requests. Try again shortly.");
+        return;
+      }
+      if (r.status === 410) {
+        var expired = r.body.error === "expired";
+        done();
+        body.innerHTML = S.block("empty", { title: expired ? "Report expired" : "Report deleted", detail: expired ? "This report was kept until " + when(r.body.expired_at) + " and can no longer be opened." :
+          "This report was deleted" + (r.body.deleted_at ? " on " + when(r.body.deleted_at) : "") + ". Its content is no longer stored.", action: onward });
+        say(expired ? "Report expired." : "Report deleted.");
+        return;
+      }
+      if (r.status === 404 && r.body.error === "not_found") { done(); body.innerHTML = S.block("empty", { title: "Report not found", detail: "There is no report with this link that you can open.", action: onward }); say("Report not found."); return; }
       if (r.status === 500 && r.body.error === "integrity_check_failed") {
         done();
         body.innerHTML = '<div class="ri-error" role="alert" data-integrity="failed"><p><strong>This report failed its integrity check.</strong> Its stored copy no longer matches the hash it was issued with, so nothing from it is shown. The failure has been recorded.</p></div>';
@@ -188,7 +245,8 @@
       }
       if (!r.ok || !r.body.report) {
         done();
-        body.innerHTML = S.block("unavailable", { title: "Report", missing: r.status === 0 || r.status === 404 ? "The report service is not available yet." : "The report service did not answer (" + r.status + ").", rely: "Nothing was changed.", action: { label: "Try again", href: root.location.href } });
+        body.innerHTML = S.block("unavailable", { title: "Report", detail: (r.status === 404 ? "The report service is not available yet." : r.ok ? "The report service answered without the report." : "The report service did not answer.") + " Nothing was changed.",
+          action: r.status === 404 ? onward : { label: "Try again", href: root.location.href } });
         say("Report service unavailable.");
         return;
       }
@@ -205,13 +263,17 @@
         var g = await call("POST", "/api/v1/reports/" + encodeURIComponent(id) + "/regenerate");
         rb.removeAttribute("aria-busy");
         var out = doc.getElementById("rr-regen");
-        if (g.status === 409) { out.innerHTML = '<p data-regen-result="not-retained">Cannot regenerate: ' + esc(g.body.reason || "inputs not retained") + ".</p>"; say("Cannot regenerate."); return; }
-        if (!g.ok) { out.innerHTML = '<p data-regen-result="error">Regeneration did not run (' + esc(g.status || "no answer") + ").</p>"; say("Regeneration did not run."); return; }
+        if (!g.ok) {
+          out.innerHTML = '<p data-regen-result="' + (g.body.error === "inputs_not_retained" ? "not-retained" : "error") + '">' + notRebuilt(g) + "</p>";
+          say(out.textContent);
+          return;
+        }
+        var n = (g.body.differences || []).length;
         out.innerHTML = regenText(g.body);
-        say(g.body.matches ? "Regenerated: identical." : "Regenerated: " + (g.body.differences || []).length + " difference(s).");
+        say(g.body.matches ? "Regenerated: identical." : "Regenerated: " + n + (n === 1 ? " difference." : " differences."));
       });
       var st = r.body.status || {};
-      say("Report opened. Hash verified." + (st.banner ? " A source was " + st.banner.kind + " after issue." : ""));
+      say("Report opened. Hash verified." + (st.banner ? " " + (words(CHANGED, st.banner.kind) || "A source of this report changed") + "." : ""));
     })();
   }
 
@@ -234,7 +296,7 @@
       out.setAttribute("aria-busy", "true");
       var r = await call("GET", "/api/v1/reports/verify?id=" + encodeURIComponent(idv) + "&hash=" + encodeURIComponent(hv));
       out.removeAttribute("aria-busy");
-      out.innerHTML = r.ok ? verifyText(r.body) : '<p data-verify="unavailable">Verification is not available right now (' + esc(r.status || "no answer") + "). This says nothing about the report.</p>";
+      out.innerHTML = r.ok ? verifyText(r.body) : '<p data-verify="unavailable">Verification is not available right now. This says nothing about the report.</p>';
       S.announce(vv, r.ok ? (r.body.known ? "Recognised." : "Not recognised.") : "Verification not available.");
     });
   }

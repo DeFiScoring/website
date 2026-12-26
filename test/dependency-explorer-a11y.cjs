@@ -5,7 +5,8 @@
 // test/dependency-explorer.mjs from worker/lib/dependency-view.js).
 //
 // The two routes are PENDING in assets/js/api-client.js until S03 wires them,
-// so the real client answers "unserved" without a request (checked below). For
+// so with the real client the page says so, whatever the address asks, shows
+// no form and sends no request (checked below). For
 // every other state the test serves a copy of api-client.js with those two
 // routes moved from PENDING to ROUTES: the production file is not changed.
 //
@@ -25,6 +26,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/dependencies/index.html");
 const T = H.counter();
@@ -98,14 +100,31 @@ async function common(page, vp, name, errors) {
 
 async function run(browser, base, vp) {
   // the real client: routes PENDING → not available yet, no request
-  let st = stub(), r = await open(browser, base, vp, "?subject=ast_c1&depth=3", st, true, true);
-  ok(`${vp.name} not served yet (real api-client): unavailable "not available yet", no request made`,
-    !!(await r.page.$('#dx-body [data-state="unavailable"]')) && /not available yet/.test(await r.page.textContent("#dx-body")) && st.calls.length === 0 &&
-    /not available yet/.test(await live(r.page)), st.calls);
-  await common(r.page, vp, "not served yet", r.errors); await r.ctx.close();
+  let st, r;
+  for (const q of ["?subject=ast_c1&depth=3", "", "?subject=Aurelia&as_of=yesterday", "?subjects=ast_a1,ast_a2"]) {
+    const at = q || "no query";
+    st = stub(); r = await open(browser, base, vp, q, st, true, true);
+    ok(`${vp.name} not served yet (real api-client), ${at}: unavailable "not available yet", no request made`,
+      !!(await r.page.$('#dx-body [data-state="unavailable"]')) && /not available yet/.test(await r.page.textContent("#dx-body")) && st.calls.length === 0 &&
+      /not available yet/.test(await live(r.page)), st.calls);
+    ok(`${vp.name} not served yet, ${at}: the form is in the page and not shown; the one way on is the asset index`,
+      !!(await r.page.$("#dx-form")) && !(await r.page.isVisible("#dx-form")) && !(await r.page.isVisible("#dx-subject")) &&
+      (await r.page.$$eval("#dx-body a", (l) => l.map((a) => a.textContent + " " + a.getAttribute("href")).join())) === "Back to the asset index /research/");
+    ok(`${vp.name} not served yet, ${at}: says that nothing was looked up, not that nothing was found`,
+      /so no dependencies were looked up\./.test(await r.page.textContent("#dx-body")) && !/did not answer|went wrong|not a zero|Missing:/.test(await r.page.textContent("#dx-body")));
+    await common(r.page, vp, "not served yet, " + at, r.errors); await r.ctx.close();
+  }
+
+  if (vp.width < 500) {
+    r = await open(touch(browser), base, vp, "", stub(), true, true);
+    const small = await smallTargets(r.page, "#dx-body a");
+    ok(`${vp.name} not served yet, touch screen: the way back is at least 44px high`, !small.length, small);
+    await r.ctx.close();
+  }
 
   // no subject
   st = stub(); r = await open(browser, base, vp, "", st);
+  ok(`${vp.name} served: the form is shown`, await r.page.isVisible("#dx-form"));
   ok(`${vp.name} no subject: empty state, no sample graph, no API call`, !!(await r.page.$('#dx-body [data-state="empty"]')) && !(await r.page.$("#dx-body table")) && st.calls.length === 0);
   ok(`${vp.name} form: labelled controls`, await r.page.$$eval("#dx-form input, #dx-form select", (l) => l.every((x) => document.querySelector(`label[for="${x.id}"]`))));
   await common(r.page, vp, "no subject", r.errors); await r.ctx.close();
@@ -175,6 +194,8 @@ async function run(browser, base, vp) {
   for (const [o, name] of [[{ status: 503, body: { state: "unavailable" } }, "unavailable (503)"], [{ status: 404, body: { error: "stubbed" } }, "route not wired yet (404)"]]) {
     r = await open(browser, base, vp, "?subject=ast_c1&depth=3&as_of=2026-12-01", stub(o));
     ok(`${vp.name} ${name}: unavailable state, nothing drawn as empty`, !!(await r.page.$('#dx-body [data-state="unavailable"]')) && !(await r.page.$('[data-empty]')) && /unavailable/.test(await live(r.page)));
+    const said = await r.page.textContent("#dx-body");
+    ok(`${vp.name} ${name}: says that the service did not answer, without its status number`, /The dependency service did not answer, so no dependencies can be shown\./.test(said) && !/\b(503|404)\b|unserved/.test(said), said);
     await r.ctx.close();
   }
 }

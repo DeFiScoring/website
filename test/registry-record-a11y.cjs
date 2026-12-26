@@ -19,6 +19,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { lowContrast } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/asset/index.html");
 const T = H.counter();
@@ -109,6 +110,8 @@ async function run(browser, base, vp) {
   await page.keyboard.press("Enter");
   ok(`${vp.name} keyboard: provenance disclosure opens with Enter`, await page.$eval("#rg-body .rg-prov", (d) => d.open));
   ok(`${vp.name} no horizontal page overflow`, !(await H.horizontalOverflow(page)));
+  const pale = await lowContrast(page, ["#rg-body .rg-facts dt", "#rg-body .rg-null", "#rg-body .rg-note", "#rg-body .rg-meta"]);
+  ok(`${vp.name} text contrast: labels, missing values and notes at least 4.5:1`, !pale.length, pale);
   await ctx.close();
 
   // Licence withholding.

@@ -48,14 +48,19 @@ through the #221 evaluator as kind `metric`, oldest first. The answer is
 labelled `replay: true` with the text "Replay of past published data with this
 rule. No alert was or will be sent from it." It lists `events` (breach, clear,
 and coverage events unless `notify_coverage_loss` is false), `gaps`,
-`snapshots`, `changes`, `from`/`to`, and the final state. No history →
+`snapshots`, `changes` (how often the value moved, not how often the rule
+fired), `from`/`to`, and the final state. No history →
 `available: false, reason: no_history`, no events.
 
 ## Legacy wallet rules
 
 `/api/alerts/rules` and its kinds are unchanged. `legacyRuleView(row)` shows a
 0007 `alert_rules` row in the v1 list shape with `legacy: true`, `subject_type:
-wallet` and a read-only reason.
+wallet` and a read-only reason. `metric_label` is the stored kind, not a label:
+`/research/alerts/rule/` puts it in words (`walletRow` in
+`assets/js/threshold-rule.js`), links to `/dashboard/alerts/` and offers no
+Pause or Delete, because `update` and `remove` do not know these ids. The view
+has no state, so the page does not show one either.
 
 ## Service (`alertRulesService(deps)`) and repository
 

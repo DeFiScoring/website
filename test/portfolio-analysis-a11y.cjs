@@ -12,6 +12,9 @@
 // interaction, a rule with coverage lost reads "No data since" and is not
 // styled as breached, keyboard reach of scroll regions and route details, the
 // load announcement, no horizontal overflow, no browser storage written.
+// Contrast of the disclaimer, every position status and the grey notes; below
+// 760px every table row is a card, so each name and value is on screen with
+// its column name (also at 320px).
 // #230 look-through states on variants of the same payload: all held
 // directly, relationships unavailable (partial), stale relationships, cycle
 // shown and cut, depth limit, bridge unknown, issuer unknown, custodian and
@@ -26,6 +29,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { lowContrast, tableCells, touch, smallTargets, withPortfolios } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/portfolio/index.html");
 const T = H.counter();
@@ -87,13 +91,24 @@ async function open(browser, base, vp, u, st) {
 }
 
 async function states(browser, base, vp) {
-  let { ctx, page } = await open(browser, base, vp, url(""), stub());
-  ok(`${vp.name} no id: empty state, no figures`, !!(await page.$('#pf-body [data-state="empty"]')) && !/\$/.test(await page.textContent("#pf-body")));
-  await ctx.close();
-
-  ({ ctx, page } = await open(browser, base, vp, url("not a valid id"), stub()));
-  ok(`${vp.name} malformed id: treated as no id, no API call`, !!(await page.$('#pf-body [data-state="empty"]')));
-  await ctx.close();
+  if (vp.width < 500) {
+    const t = await open(touch(browser), base, vp, url(ID), stub()), small = await smallTargets(t.page, "#pf-import a, #pf-rules a");
+    ok(`${vp.name} touch screen: the links to import and to alerts are at least 44px high`, !small.length, small);
+    await t.ctx.close();
+  }
+  let ctx, page;
+  // Without a portfolio: a way on that exists. The list of portfolios is there only with portfolios_page on.
+  for (const [on, state, says, way] of [[false, "unavailable", "Portfolios are not available yet", ["Back to the asset index", "/research/"]], [true, "empty", "No portfolio chosen", ["Your portfolios", "/dashboard/portfolios/"]]]) {
+    for (const [what, u] of [["no id", url("")], ["malformed id", url("not a valid id")]]) {
+      const st = stub();
+      ({ ctx, page } = await open(withPortfolios(browser, on), base, vp, u, st));
+      const text = await page.textContent("#pf-body"), links = await page.$$eval("#pf-body a", (l) => l.map((a) => [a.textContent, a.getAttribute("href")]));
+      ok(`${vp.name} ${what}, list of portfolios ${on ? "on" : "off"}: says "${says}", one link that leads on, no figure, no analysis asked for`, !!(await page.$(`#pf-body [data-state="${state}"]`)) && text.includes(says) &&
+        text.includes("not available") === !on && JSON.stringify(links) === JSON.stringify([way]) && !/\$/.test(text) && !st.calls.some((c) => /\/portfolios\//.test(c.path)), { text, links, calls: st.calls });
+      ok(`${vp.name} ${what}, list of portfolios ${on ? "on" : "off"}: announced`, await H.heard(page, "portfolio-analysis", new RegExp("^" + says + "\\.$")), await live(page));
+      await ctx.close();
+    }
+  }
 
   const pinned = stub();
   ({ ctx, page } = await open(browser, base, vp, url(ID) + "&run=lkt_" + "a".repeat(32) + "&view=vw_fixture", pinned));
@@ -158,11 +173,18 @@ async function states(browser, base, vp) {
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 402, body: { success: false, error: "upgrade_required", current_tier: "free", required_tier: "pro", upgrade_url: "/pricing/" } })));
   ok(`${vp.name} plan refusal: existing 402 reads as a plan feature, no tables`, !!(await page.$('[data-access-reason="tier_required"]')) && !(await page.$("table")));
+  ok(`${vp.name} plan refusal: announced`, await H.heard(page, "portfolio-analysis", /^Portfolio analysis is not available on your plan\.$/));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 404, body: { error: "not_found" } })));
   ok(`${vp.name} not found: says so`, /Portfolio not found/.test(await page.textContent("#pf-body")));
   await ctx.close();
+  for (const [on, way] of [[false, "Back to the asset index /research/"], [true, "Your portfolios /dashboard/portfolios/"]]) {
+    ({ ctx, page } = await open(withPortfolios(browser, on), base, vp, url(ID), stub({ status: 404, body: { error: "not_found" } })));
+    const ways = await page.$$eval("#pf-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + a.pathname));
+    ok(`${vp.name} not found, list of portfolios ${on ? "on" : "off"}: one way on that exists`, ways.join() === way, ways);
+    await ctx.close();
+  }
 
   const miss = { ok: false, error: "insufficient_inputs", http: 422, missing: [{ evidence: "depth", asset_id: "ast_stab1" }, { evidence: "value", position_id: "pos_addrfail", status: "unavailable" }] };
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 422, body: miss })));
@@ -170,20 +192,40 @@ async function states(browser, base, vp) {
   ok(`${vp.name} insufficient inputs: names each missing input`, /exit depth for ast_stab1/.test(mt) && /a value for position pos_addrfail/.test(mt) && (await page.$$("[data-missing] li")).length === 2, mt);
   ok(`${vp.name} insufficient inputs: no figure at all`, !/\$|\d+\.\d+%/.test(mt) && !(await page.$("table")));
   ok(`${vp.name} insufficient inputs: announced with the count`, await H.heard(page, "portfolio-analysis", /2 inputs missing/));
+  ok(`${vp.name} insufficient inputs: the analysis is unavailable; nothing is said about a withheld rating`, (await page.textContent("#pf-body .defi-state__label")) === "Unavailable · Portfolio analysis" && /^There is not enough data for this analysis\./.test(await page.textContent("#pf-body .defi-state__sentence")) && !/rating/i.test(mt), mt);
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 403, body: { error: "forbidden" } })));
+  ok(`${vp.name} not permitted: neither shown nor announced as a plan limit`, !!(await page.$('[data-access-reason="not_permitted"]')) && !/your plan/.test(await page.textContent("#pf-body")) && (await H.heard(page, "portfolio-analysis", /^Portfolio analysis is not available right now\.$/)));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));
   ok(`${vp.name} service error: unavailable, nothing changed`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /Nothing was changed/.test(await page.textContent("#pf-body")));
+  ok(`${vp.name} service error: says that the service did not answer, never "not available yet", and prints no status number`, /The portfolio service did not answer\./.test(await page.textContent("#pf-body")) && !/not available yet|\b500\b/.test(await page.textContent("#pf-body")) &&
+    (await page.$$eval("#pf-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === "Try again this page", await page.textContent("#pf-body"));
   await ctx.close();
 
-  ({ ctx, page } = await open(browser, base, vp, url(ID), null));
-  ok(`${vp.name} no API yet: unavailable`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /not available yet/.test(await page.textContent("#pf-body")));
-  await ctx.close();
+  for (const [on, way] of [[false, "Back to the asset index /research/"], [true, "Your portfolios /dashboard/portfolios/"]]) {
+    ({ ctx, page } = await open(withPortfolios(browser, on), base, vp, url(ID), null));
+    ok(`${vp.name} no API yet, list of portfolios ${on ? "on" : "off"}: unavailable, and a way on instead of a retry that cannot help`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /not available yet/.test(await page.textContent("#pf-body")) &&
+      (await page.$$eval("#pf-body .defi-state__action a", (l) => l.map((a) => a.textContent + " " + (a.href === location.href ? "this page" : a.pathname)).join())) === way, await page.textContent("#pf-body"));
+    await ctx.close();
+  }
 
   const empty = clone(G); empty.inputs.position_count = 0; empty.lookthrough.legs = []; empty.totals.valued = "0";
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ payload: empty })));
   ok(`${vp.name} empty portfolio: no rows, no sample figure`, !!(await page.$('#pf-body [data-state="empty"]')) && !(await page.$("table")) && !/\$/.test(await page.textContent("#pf-body")));
   await ctx.close();
+
+  // An import is offered only for a portfolio the service has answered for.
+  const into = "/research/portfolio/import/?id=" + ID;
+  for (const [what, st, want] of [["signed out", stub({ status: 401, body: { error: "sign_in_required" } }), null], ["portfolio not found", stub({ status: 404, body: { error: "not_found" } }), null], ["no API yet", null, null],
+    ["inputs missing", stub({ status: 422, body: miss }), into], ["no positions", stub({ payload: empty }), into], ["loaded", stub(), into]]) {
+    ({ ctx, page } = await open(browser, base, vp, url(ID), st));
+    const link = await page.$eval("#pf-import", (p) => (p.getClientRects().length ? p.querySelector("a").getAttribute("href") : null));
+    ok(`${vp.name} ${what}: ${want ? "an import into this portfolio is offered" : "no import is offered"}`, link === want, link);
+    await ctx.close();
+  }
 }
 
 async function loaded(browser, base, vp) {
@@ -208,11 +250,28 @@ async function loaded(browser, base, vp) {
   });
   ok(`${vp.name} disclaimer: verbatim, visible, not collapsed, within the viewport width`, disc.text === G.scenario.disclaimer && !disc.inDetails && disc.h > 0 && disc.vis === "visible" && disc.disp !== "none" && disc.right <= disc.vw + 1, disc);
 
+  const pale = await lowContrast(page, ["[data-disclaimer]", ".pf-st", ".pf-note", ".pf-src", ".pf-once", ".pf-basis", ".pf-facts dt"]);
+  ok(`${vp.name} text contrast: disclaimer, statuses and notes at least 4.5:1`, !pale.length, pale);
+
+  const cells = await tableCells(page, "#pf-body .pf-table");
+  ok(`${vp.name} tables: every name and value on screen${vp.width <= 760 ? ", in cards that name each value's column" : " under a visible header row"}`,
+    cells.tables === 7 && cells.cells > 60 && cells.stacked === (vp.width <= 760 ? 7 : 0) && !cells.problems.length, cells);
+  if (vp.width === 390) {
+    await page.setViewportSize({ width: 320, height: 700 });
+    const small = await tableCells(page, "#pf-body .pf-table");
+    ok("320px tables: every name and value on screen, no sideways page scroll", small.stacked === 7 && !small.problems.length && (await H.horizontalOverflow(page)) <= 0, [small, await H.horizontalOverflow(page)]);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+  }
+
   // Rule chips: only this portfolio's; coverage lost reads No data, not breached.
   await page.waitForSelector("[data-rule-id]", { timeout: 5000 });
-  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim() })));
+  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim(), why: [...li.querySelectorAll("[data-why]")].map((w) => w.innerText).join() })));
   ok(`${vp.name} rules: only this portfolio's rules`, chips.map((c) => c.id).join() === "rule_pf_nodata,rule_pf_armed", chips);
-  ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC \(price_feed_stale\)/.test(chips[0].text) && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
+  ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC$/.test(chips[0].text) && chips[0].why === "The price feed is stale" && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
+  const levels = await page.$$eval("[data-rule-id] > span:first-child", (l) => l.map((s) => s.textContent));
+  ok(`${vp.name} rules: each level has its unit; an armed rule says so without a 0 in front`, levels.join(" | ") === "Largest underlying share above 60% | Scenario value change below -100 USD" && chips[1].text === "Armed", { levels, chips });
+  const all = await page.$eval("#pf-rules > p a:last-child", (a) => a.textContent + " " + a.getAttribute("href"));
+  ok(`${vp.name} rules: the link to all alerts opens their list, not an alert page with nothing on it`, all === `All your threshold alerts /research/alerts/rule/?subject_type=portfolio&subject_id=${ID}#tr-list-h`, all);
   ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
 
   ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));
@@ -241,10 +300,23 @@ async function partialFailures(browser, base, vp) {
   ok(`${vp.name} rules unavailable: said quietly, analysis still shown`, !!(await page.$('[data-section="positions"]')) && /could not be loaded/.test(await page.textContent("#pf-rules")));
   await ctx.close();
 
+  // Every status the vocabulary has, plus one it does not: all readable on the page's own background.
+  const every = clone(G), words = ["observed", "observed_zero", "stale", "unpriced", "unknown_asset", "unavailable", "opaque", "maybe_priced"];
+  every.lookthrough.legs = words.map((w, n) => ({ ...clone(G.lookthrough.legs[n % G.lookthrough.legs.length]), status: w }));
+  const all = await open(browser, base, vp, url(ID), stub({ payload: every }));
+  const tones = await all.page.$$eval("#pf-positions .pf-st", (l) => l.map((e) => e.dataset.status));
+  const dim = await lowContrast(all.page, ["#pf-positions .pf-st"]);
+  ok(`${vp.name} text contrast: every position status at least 4.5:1`, tones.join() === "observed,observed_zero,stale,insufficient,insufficient,unavailable,insufficient,error" && !dim.length, [tones, dim]);
+  await all.ctx.close();
+
   const odd = clone(G); odd.lookthrough.legs[0].status = "maybe_priced";
-  const r = await open(browser, base, vp, url(ID), stub({ payload: odd }));
+  const st = stub({ payload: odd }), said = [];
+  const { ctx: c2, page: p2 } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st.api });
+  p2.on("console", (m) => said.push(m.text()));
+  await p2.goto(base + url(ID)); await settled(p2);
+  const r = { ctx: c2, page: p2 };
   const cell = await r.page.$eval('[data-position="pos_5d95ea6f7304c8e7e15b58a4"] .pf-st', (e) => ({ t: e.textContent, tone: e.dataset.status, color: getComputedStyle(e).color }));
-  ok(`${vp.name} unknown status: error state naming it`, cell.tone === "error" && /Unrecognised status “maybe_priced”/.test(cell.t), cell);
+  ok(`${vp.name} unknown status: error state in words; only the console names the code`, cell.tone === "error" && cell.t === "Status not recognised" && !/maybe.priced/.test(await r.page.innerText("main")) && said.some((t) => /maybe_priced/.test(t)), [cell, said]);
   ok(`${vp.name} unknown status: announced as not shown`, await H.heard(r.page, "portfolio-analysis", /1 position status could not be shown/));
   await r.ctx.close();
 }

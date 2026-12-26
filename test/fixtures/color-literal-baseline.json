@@ -28,9 +28,9 @@
     "colour": 39
   },
   "assets/css/research.css": {
-    "colour": 31,
-    "font": 3,
-    "numeric": 7
+    "colour": 5,
+    "font": 1,
+    "numeric": 4
   },
   "assets/css/score-breakdown.css": {
     "colour": 27

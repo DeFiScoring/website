@@ -114,9 +114,10 @@ const serveBy = (rec, cap) => (u) => (/\/capitalization$/.test(u.pathname) ? cap
   const nf = await livePage("?id=ast_none", serveBy(R.record_not_found, R.cap_none_yet));
   ok("live: v1 not_found envelope says not in the registry", /data-registry="not-found"/.test(nf.html), nf.html);
   const bare = await livePage("?id=ast_x", () => ({ status: 404, body: "<html>nope</html>" }));
-  ok("live: a bare HTML 404 is 'did not answer (404)', never 'not found'", /data-registry="unavailable"/.test(bare.html) && /\(404\)/.test(bare.html), bare.html);
+  ok("live: a bare HTML 404 is 'did not answer', never 'not found', and its number is not printed",
+    /data-registry="unavailable"/.test(bare.html) && text(bare.html).trim() === "The registry did not answer. This is not an empty record; the rating above is unaffected.", bare.html);
   const down = await livePage("?id=ast_x", serveBy(R.record_populated, R.cap_unavailable));
-  ok("live: capitalisation 503 is said, record still shown", /data-cap="unavailable"/.test(down.html) && /\(503\)/.test(down.html) && /Ticker XYZ/.test(text(down.html)), down.html.slice(-300));
+  ok("live: capitalisation 503 is said, record still shown", /data-cap="unavailable"/.test(down.html) && /The capitalisation service did not answer, so no figure is shown\./.test(text(down.html)) && !/503/.test(text(down.html)) && /Ticker XYZ/.test(text(down.html)), down.html.slice(-300));
   const bad = await livePage("?id=ast_x", () => ({ status: 200, body: { nope: true } }));
   ok("live: a 200 that is not a v1 envelope is not rendered as a record", /data-registry="unavailable"/.test(bad.html), bad.html);
   for (const off of [null, false, "true", 1]) {

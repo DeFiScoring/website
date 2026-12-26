@@ -33,13 +33,27 @@
   "use strict";
 
   var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
+  // Every reason code of worker/lib/asset-bands.js, in words (test/rating-citation.mjs).
   var REASON = {
     override_withholding: "withheld by a reviewer",
+    subject_tombstoned: "merged, migrated or removed",
+    subject_excluded: "outside what the class model covers",
+    subject_model_mismatch: "the model does not cover this kind of asset",
+    class_model_not_ready: "no approved model for this class yet",
     below_onboarding_threshold: "below the evidence threshold",
     required_dimension_insufficient: "a required dimension lacks evidence",
+    sources_in_conflict: "sources disagree beyond tolerance",
     input_stale: "a required input is out of date",
     missing_circulating_supply: "circulating supply not published",
   };
+  // A code without words is for the console: a citation is read and copied.
+  var unnamed = {};
+  function reason(code) {
+    if (!code) return "no reason recorded";
+    if (Object.prototype.hasOwnProperty.call(REASON, code)) return REASON[code];
+    if (!unnamed[code] && root.console) { unnamed[code] = true; root.console.warn("[rating-citation] no words for reason:", code); }
+    return "the recorded reason has no description yet";
+  }
   function horizon(h) { var m = /^P(\d+)D$/.exec(h || ""); return m ? "; " + m[1] + "-day horizon" : ""; }
   // Methodology section per subject type (methodology.md anchors). Asset
   // ratings have no per-version anchor yet; section 7 describes the model.
@@ -57,7 +71,7 @@
   function outcome(r) {
     if (r.value != null) return r.value + "/100 severity, " + (BAND[r.band] || r.band);
     if (r.status === "partially_assessed") return "partially assessed, no overall rating";
-    return "not scored: " + (REASON[r.withheld_reason] || r.withheld_reason || "no reason recorded");
+    return "not scored: " + reason(r.withheld_reason);
   }
   function stale(r, opts) {
     if (!r.snapshot_as_of || !r.as_of) return false;

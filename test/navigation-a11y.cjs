@@ -3,6 +3,9 @@
 // Chromium at 1280px and 390px.
 //
 //   breadcrumb  the shared one on every research route
+//   section nav the shared one on every research route: the page it is on is
+//               marked, Compare is there only while assets are picked, and its
+//               links keep the reader's filters and date
 //   trail       date and index filters survive index → asset → rating or
 //               comparison → back
 //   drill-down  steps from a summary figure to its source, counted by clicking
@@ -20,6 +23,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/index.html");
 if (!H.researchEntryOn()) { console.error("This build has research_entry off. Build with the flag on (see the header of this file)."); process.exit(2); }
@@ -50,6 +54,87 @@ async function crumbs(browser, base, vp) {
   ok(`${vp.name}: an alert set from a portfolio leads back to that portfolio`, (await page.getAttribute('[data-crumb="parent"]', "href")) === "/research/portfolio/?id=prt_a1");
   ok(`${vp.name}: breadcrumb pages: no script error`, !errors.length, errors);
   await ctx.close();
+}
+
+// The section nav as a reader sees it: [text, path or null, marked as this page] per visible item.
+const NAV = 'nav[aria-label="Research pages"]';
+const section = (page) => page.$$eval(NAV + " > *", (l) => l.filter((e) => e.getClientRects().length).map((e) => [e.textContent.trim(), e.getAttribute("href"), e.getAttribute("aria-current") === "page"]));
+const names = (items) => items.map(([t]) => t).join();
+const pick = async (page, i, on = true) => page.locator("#rs-table input[data-compare]").nth(i).setChecked(on);
+async function sectionNav(browser, base, vp) {
+  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const HERE = { "/research/": "Asset index", "/research/changelog/": "Changelog", "/research/compare/": "Compare" };
+  const AT = "2026-11-24", LATER = "2026-12-01", TWO = "Asset index,Changelog";
+  for (const r of ROUTES) {
+    await page.goto(base + r);
+    const items = await section(page), current = items.filter(([, , cur]) => cur);
+    ok(`${vp.name}: ${r} has one section nav, ${HERE[r] ? "with this page marked and not a link" : "with nothing marked"}, and no comparison to open`,
+      (await page.$$(NAV)).length === 1 && names(items) === (HERE[r] === "Compare" ? TWO + ",Compare" : TWO) &&
+      (HERE[r] ? current.length === 1 && current[0][0] === HERE[r] && current[0][1] === null : !current.length) && items.every(([, href, cur]) => cur || href.startsWith("/research/")), items);
+  }
+
+  await page.goto(`${base}/research/?as_of=${AT}&class=native`);
+  await page.waitForSelector("#rs-table input[data-compare]");
+  const ids = await page.$$eval("#rs-table input[data-compare]", (l) => l.map((b) => b.dataset.compare));
+  const compareTo = (n, at) => `/research/compare/?ids=${ids.slice(0, n).join("%2C")}${at ? "&as_of=" + at : ""}`;
+  await pick(page, 0);
+  ok(`${vp.name}: one asset picked: nothing to compare yet`, names(await section(page)) === TWO, await section(page));
+  await pick(page, 1);
+  ok(`${vp.name}: two assets picked: Compare opens them at the date of the index, like the tray`, JSON.stringify((await section(page))[2]) === JSON.stringify(["Compare (2) assets", compareTo(2, AT), false]) &&
+    (await page.getAttribute(".rs-tray-go", "href")) === compareTo(2, AT), await section(page));
+  await pick(page, 1, false);
+  ok(`${vp.name}: a pick taken back: the link goes too`, names(await section(page)) === TWO, await section(page));
+  await pick(page, 1);
+  if (await page.isHidden("#rs-asof")) await page.click("#rs-fold"); // on a phone the index may keep its filters behind a button
+  await page.selectOption("#rs-asof", ""); // the most recent snapshot carries no date
+  await page.waitForFunction(() => !location.search.includes("as_of="));
+  const latest = (await section(page))[2];
+  await page.goBack();
+  await page.waitForFunction((d) => location.search.includes("as_of=" + d), AT);
+  const back = (await section(page))[2];
+  ok(`${vp.name}: Compare follows a changed date, and Back`, !!latest && !!back && latest[1] === compareTo(2) && back[1] === compareTo(2, AT), { latest, back });
+
+  await page.click(NAV + ' a[href="/research/changelog/"]');
+  await page.waitForSelector(".rl-list > li");
+  let items = await section(page);
+  ok(`${vp.name}: the changelog keeps the selection, and the way back is the breadcrumb's`, names(items) === TWO + ",Compare (2) assets" && items[2][1] === compareTo(2, AT) &&
+    /as_of=2026-11-24/.test(items[0][1]) && /class=native/.test(items[0][1]) && /compare=/.test(items[0][1]), items);
+  await page.focus(crumb);
+  ok(`${vp.name}: both links to the index open the same view`, (await page.getAttribute(crumb, "href")) === items[0][1], await page.getAttribute(crumb, "href"));
+  await page.goto(`${base}/research/asset/?id=${AUR.id}&as_of=${LATER}`);
+  await page.waitForSelector("#ra-body:not([aria-busy])");
+  items = await section(page);
+  ok(`${vp.name}: on a dated asset page, both links open at the date of that page`, items.length === 3 && items[2][1] === compareTo(2, LATER) && /as_of=2026-12-01/.test(items[0][1]) && /class=native/.test(items[0][1]), items);
+  await page.focus(NAV + " a");
+  await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#rc-table thead a");
+  items = await section(page);
+  ok(`${vp.name}: by keyboard, Compare opens the picked assets and becomes the marked page`, (await query(page)) === compareTo(2, LATER) && JSON.stringify(items[2]) === JSON.stringify(["Compare", null, true]), { q: await query(page), items });
+  await page.click(NAV + " a");
+  await page.waitForSelector("#rs-table input[data-compare]");
+  ok(`${vp.name}: Asset index brings back the filters and the picks`, (await params(page)).class === "native" && (await page.$$("#rs-table input[data-compare]:checked")).length === 2, await query(page));
+
+  await pick(page, 2); await pick(page, 3);
+  await page.setViewportSize({ width: 320, height: 700 });
+  const row = await page.$$eval(NAV + " > *", (l) => l.map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top), b.right <= innerWidth]; }));
+  ok(`${vp.name}: four assets picked: the row stays on one line at 320px`, names(await section(page)) === TWO + ",Compare (4) assets" && row.every(([top, fits]) => top === row[0][0] && fits) && (await H.horizontalOverflow(page)) <= 0, { row, items: await section(page) });
+  ok(`${vp.name}: section nav: no script error`, !errors.length, errors);
+  await ctx.close();
+
+  if (vp.width < 500) {
+    const t = await H.newPage(touch(browser), base, vp);
+    await t.page.goto(`${base}/research/changelog/`);
+    const small = await smallTargets(t.page, NAV + " a");
+    ok(`${vp.name} touch screen: section nav links are at least 44px high`, !small.length, small);
+    await t.ctx.close();
+  }
+  const plain = await browser.newContext({ viewport: vp, javaScriptEnabled: false }), still = await plain.newPage();
+  await plain.route("**/*", (r) => (new URL(r.request().url()).origin === base ? r.continue() : r.abort())); // as in H.newPage: nothing outside this server
+  await still.goto(`${base}/research/asset/`);
+  const links = await still.locator(NAV + " a:visible").evaluateAll((l) => l.map((a) => a.getAttribute("href")));
+  ok(`${vp.name}: without JavaScript the section nav still links to the index and the changelog`, links.join() === "/research/,/research/changelog/", links);
+  await plain.close();
 }
 
 async function trail(browser, base, vp) {
@@ -269,7 +354,7 @@ async function sidebar(browser, base, vp) {
   H.runIdentity(browser);
   try {
     await Promise.all(VPS.map(async (vp) => {
-      for (const part of [crumbs, trail, drill, search, sidebar]) {
+      for (const part of [crumbs, sectionNav, trail, drill, search, sidebar]) {
         try { await part(browser, base, vp); } catch (e) { ok(`${vp.name}: ${part.name} ran to the end`, false, String(e && e.message).slice(0, 400)); }
       }
     }));

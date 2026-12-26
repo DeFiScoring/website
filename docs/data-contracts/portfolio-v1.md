@@ -109,6 +109,7 @@ Account export (`portfolio_snapshots`) and deletion cover both tables.
   the portfolio changed meanwhile.
 - Files are imported on `/research/portfolio/import/?id=prt_…`, which the page
   links to. It previews, asks for every choice, and confirms the run it
-  previewed. Checking a corrected file replaces the earlier preview.
+  previewed. Checking a corrected file replaces the earlier preview. It states
+  the 200 rows and 128 KB one import takes, and refuses more before sending it.
 - Not on the page yet: control proof (#846).
 - Not tested: a real phone, a real wallet app, a screen reader.
