@@ -408,7 +408,7 @@
         88
       ],
       "disposition": "descriptive",
-      "reason": "Describes a failure state: the lookup failed on every chain.",
+      "reason": "Describes a failure state: not every chain answered the lookup.",
       "review_by": "2027-06-15"
     },
     {

@@ -85,7 +85,7 @@
         "How many chains answered the lookup",
       ],
       improve: "Nothing to do \u2014 this rises on its own while the wallet stays active. It reads the oldest first transaction across every scored chain, so an L2 origin keeps its age.",
-      improveEstimated: "Nothing on your side \u2014 the first-transaction lookup failed on every chain, so this is held at a neutral 50. A failed lookup is not an age of zero.",
+      improveEstimated: "Nothing on your side \u2014 no first transaction was found and not every chain answered the lookup, so this is held at a neutral 50. A failed lookup is not an age of zero.",
       improveAbsent: "Make your first transaction. This pillar then grows on its own, and counts the oldest one found on any scored chain.",
     },
   };
