@@ -284,6 +284,7 @@
     try {
       await window.DefiAuth.signOut();
       toast("Signed out.", "ok");
+      window.location.reload(); // the page still shows this person's data (#1043)
     } catch (e) {
       toast("Sign-out failed: " + ((e && e.message) || "unknown"), "bad");
     }

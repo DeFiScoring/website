@@ -42,3 +42,11 @@ fails to answer does not sign anyone out.
 On the Alerts page, "+ Add rule" and "+ Add channel" did nothing, because the
 page loaded its script twice and each click was handled twice. Both forms open
 again.
+
+A page brought back with the browser's Back button no longer shows the previous
+person's data. After signing out, or after someone else signed in, the
+watchlist, the admin console and other pages kept what they had drawn. They now
+load again. Signing out from the wallet menu also reloads the page.
+- Signing out, or signing in as someone else, in one tab now starts the other
+  open tabs again. Before, they kept showing the first person's data, and a
+  change made there was saved to the second person's account.
