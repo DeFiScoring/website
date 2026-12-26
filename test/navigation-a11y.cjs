@@ -85,6 +85,7 @@ async function sectionNav(browser, base, vp) {
   await pick(page, 1, false);
   ok(`${vp.name}: a pick taken back: the link goes too`, names(await section(page)) === TWO, await section(page));
   await pick(page, 1);
+  if (await page.isHidden("#rs-asof")) await page.click("#rs-fold"); // on a phone the index may keep its filters behind a button
   await page.selectOption("#rs-asof", ""); // the most recent snapshot carries no date
   await page.waitForFunction(() => !location.search.includes("as_of="));
   const latest = (await section(page))[2];
