@@ -4,3 +4,4 @@
 - The switch grants nothing: `AUTHZ_MODE` still decides who may act, the ceremony needs its nominee and a wallet confirmation, and recovery answers 503.
 - Fixed: someone without the permission could tell whether a role assignment id exists. They now get the same 403 either way.
 - Changing requests are limited to 30 a minute from one address.
+- A mistyped `AUTHZ_MODE` now refuses every admin action. It used to fall back to the admin flag. `node scripts/security-config.mjs` checks this and the other four owner security settings before they are used.

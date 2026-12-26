@@ -16,7 +16,7 @@ import { secp256k1 } from "@noble/curves/secp256k1";
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { D1, KV } from "./d1.mjs";
 import { eip191Digest } from "../worker/lib/auth.js";
-import { PERMISSIONS } from "../worker/lib/permissions.js";
+import { PERMISSIONS, authorize } from "../worker/lib/permissions.js";
 import { verifyAuditChain, buildAuditRow, commitAudited, AuditError } from "../worker/lib/audit.js";
 import {
   STEP_UP_POLICY, STEP_UP_CLASSES, CHALLENGE_TTL_MS, STEP_UP_FRESHNESS, STEP_UP_FAILURE_STATES, stepUpAvailability,
@@ -71,6 +71,8 @@ check("digest binds action, resource and payload",
 check("canonical JSON sorts nested keys", canonical({ b: { d: 1, c: [2, { f: 1, e: 0 }] }, a: null }) === '{"a":null,"b":{"c":[2,{"e":0,"f":1}],"d":1}}');
 
 check("enforcement off by default (rollout by configuration)", !isEnforced({}, "roles.grant"));
+check("a mistyped class or mode widens nothing: every class is enforced, no action is allowed (#239, #242)", isEnforced({ STEP_UP_ENFORCE: "role" }, "roles.grant") && isEnforced({ STEP_UP_ENFORCE: "role" }, "traffic.allocate")
+  && !authorize({ id: "a", is_admin: 1 }, "users.read", {}, { mode: "role" }).allow);
 check("STEP_UP_ENFORCE=roles enforces role actions only", isEnforced({ STEP_UP_ENFORCE: "roles" }, "roles.grant") &&
   isEnforced({ STEP_UP_ENFORCE: "roles" }, "users.admin_flag") && !isEnforced({ STEP_UP_ENFORCE: "roles" }, "traffic.allocate"));
 check("STEP_UP_ENFORCE=all enforces every required action, never a routine one",

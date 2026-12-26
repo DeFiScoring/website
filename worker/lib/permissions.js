@@ -226,7 +226,10 @@ export function needsIdentityLink(action) {
 }
 
 function decide(principal, action, resource = {}, { mode = "legacy", now } = {}) {
-  const m = AUTHZ_MODES.includes(mode) ? mode : "legacy";
+  // A mode nobody defined decides nothing. Reading it as "legacy" would hand
+  // every action back to the admin flag after a typing error (#239).
+  if (!AUTHZ_MODES.includes(mode)) return { allow: false, reason: "authz_mode_invalid", mode: "invalid" };
+  const m = mode;
   const byRole = authorizeRoles(principal, action, resource, { now });
   if (m === "roles") return { ...byRole, mode: m };
   const byFlag = authorizeLegacy(principal, action);
