@@ -16,6 +16,7 @@ import "../assets/js/subject-search-demo-data.js";
 import { build } from "../scripts/search-directory-fixture.mjs";
 import { suiteResult } from "./lib/suite-result.mjs";
 import "../assets/js/api-client.js";
+import "../assets/js/asset-bands.js";
 import "../assets/js/subject-search.js";
 import "../assets/js/subject-search-demo.js";
 import "../assets/js/threshold-rule.js";
@@ -149,6 +150,10 @@ const line = (it) => (/<span class="ss-rating">((<span>[^<]*<\/span>( · )?)+)<\
   check("one read of the ratings for each search", asked.length === 10 && asked.every((u) => /[?&]limit=500/.test(u) && !/as_of/.test(u)), asked);
   await one(list([row()]), { asOf: "2026-11-24" });
   check("on a dated page the rating is the one at that date", /as_of=2026-11-24T23(:|%3A)59(:|%3A)59\.999Z/.test(asked.at(-1)), asked.at(-1));
+  for (const [band, label] of Object.entries(globalThis.DefiAssetBands.LABELS)) {
+    r = await one(list([row({ band })]));
+    check(`the band ${band} has the asset page's name`, r.line === `29/100 risk severity · ${label} · as of 2026-12-01`, r);
+  }
   const real = await S.lookup(live, RED.S);
   check("the real route answers: this asset was never rated", real.items.length === 1 && line(real.items[0]) === "No rating published", real.items);
   const e = await S.lookup(live, ENT), w = await S.lookup(live, ADDR), gone = await S.lookup(live, RED.A);

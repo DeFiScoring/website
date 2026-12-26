@@ -714,6 +714,28 @@ async function cohortExport(browser, base, vp) {
   await ctx.close();
 }
 
+// Two quick choices, the first answered last; then a cohort that gets no answer.
+async function lateList(browser, base, vp) {
+  let o = await open(browser, base, vp, "/research/", { route: { fixture: async (route) => { if (/rankings-nft/.test(route.request().url())) await new Promise((r) => setTimeout(r, 700)); return route.continue(); } } });
+  await settled(o.page);
+  await unfold(o.page);
+  await o.page.selectOption("#rs-cohort", "nft");
+  await o.page.selectOption("#rs-cohort", "rwa");
+  await o.page.waitForTimeout(1200);
+  const now = await o.page.evaluate(() => [location.search, document.getElementById("rs-cohort").value, document.querySelector("#rs-table caption").textContent]);
+  ok(`${vp.name} two quick choices: the late answer to the first does not replace the second`, /cohort=rwa/.test(now[0]) && now[1] === "rwa" && !/NFT/.test(now[2]), now);
+  await o.ctx.close();
+  o = await open(browser, base, vp, "/research/", { route: { fixture: (route) => (/rankings-nft/.test(route.request().url()) ? route.abort("failed") : route.continue()) } });
+  await settled(o.page);
+  await unfold(o.page);
+  const dates = () => o.page.$$eval("#rs-asof option", (l) => l.map((x) => x.value || x.textContent));
+  const before = await dates();
+  await o.page.selectOption("#rs-cohort", "nft");
+  await o.page.waitForSelector('#rs-results [data-state="unavailable"]');
+  ok(`${vp.name} a cohort that gets no answer: the dates of the one before are not offered for it`, before.length > 1 && (await dates()).join() !== before.join(), [before, await dates()]);
+  await o.ctx.close();
+}
+
 (async () => {
   H.requireBuilt("research/index.html");
   const server = await H.serve();
@@ -726,6 +748,7 @@ async function cohortExport(browser, base, vp) {
       await subjectSearch(browser, base, vp);
       await chainFilter(browser, base, vp);
       await filters(browser, base, vp);
+      await lateList(browser, base, vp);
       await keyboardAndDeepLink(browser, base, vp);
       await touch(browser, base, vp);
       await steady(browser, base, vp);
