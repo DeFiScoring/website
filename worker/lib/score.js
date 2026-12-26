@@ -410,11 +410,16 @@ export function pillarLiquidityProvision(defiByChain) {
   let valuedPositions = 0;
   let unvaluedPositions = 0;
   const notChecked = [];     // chains whose Uniswap contracts the reader leaves out
+  const notRead = [];        // chains that gave no answer about the number of positions
+  let answered = false;
 
   for (const c of defiByChain) {
+    if (c.error) notRead.push(c.chainName || c.chain);
     for (const p of c.protocols || []) {
       if (p.protocol !== 'uniswap-v3-lp') continue;
       if (p.reason === 'chain_not_scanned') { notChecked.push(c.chainName || c.chain || p.chain); continue; }
+      if (p.error || p.lpCountFailed || p.lpCountUnread) notRead.push(c.chainName || c.chain || p.chain);
+      else if (p.deployed !== false) answered = true;
       const resolved = p.activeLpCount != null;
       if (resolved) verified = true;
       const n = resolved ? p.activeLpCount : (p.lpCount || 0);
@@ -439,13 +444,17 @@ export function pillarLiquidityProvision(defiByChain) {
 
   // "None found" must not be read as an answer about a chain nobody looked at.
   const limit = notChecked.length ? `${notChecked.join(' and ')} ${notChecked.length > 1 ? 'are' : 'is'} not checked yet` : '';
+  // Nor about a chain that gave no answer.
+  const unread = notRead.filter(Boolean).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
   if (totalLpCount === 0) {
     // Distinguish "holds NFTs but every one is closed" from "never provided
     // liquidity" — the first is an observation about a former LP.
     const rationale = verified && heldNfts > 0
-      ? `${heldNfts} Uniswap V3 position NFT(s) held, but none currently hold liquidity${limit && '; ' + limit} — neutral score.`
-      : `No Uniswap V3 LP positions found${limit && '; ' + limit} — neutral score.`;
+      ? `${heldNfts} Uniswap V3 position NFT(s) held, but none currently hold liquidity${unread && `; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`
+      : unread && !answered
+        ? `Uniswap V3 LP positions on ${unread} could not be read${limit && '; ' + limit} — neutral score.`
+        : `No Uniswap V3 LP positions found${unread && ` where they could be read; positions on ${unread} could not be read`}${limit && '; ' + limit} — neutral score.`;
     return { real: false, value: 50, lpCount: 0, activeLpCount: verified ? 0 : null,
              heldNftCount: heldNfts, chainsWithLp: 0, rationale };
   }
@@ -494,6 +503,7 @@ export function pillarLiquidityProvision(defiByChain) {
   if (truncated) {
     rationale += ` Only the first ${20} positions per chain are checked, so this is a floor.`;
   }
+  if (unread) rationale += ` Positions on ${unread} could not be read, so they are not counted.`;
   if (limit) rationale += ` ${limit}, so positions there are not counted.`;
 
   return { real: true, value, lpCount: totalLpCount,

@@ -170,7 +170,7 @@ If no portfolio value is detected at all, the pillar is `real: false` at a neutr
 
 Uniswap V3 does not burn the position NFT when a position is fully withdrawn, so counting NFTs over-counts: a wallet that closed ten positions still holds ten tokens. Where the infrastructure allows it, each position is read and only those with non-zero liquidity are counted. A wallet holding nothing but closed positions therefore scores as having no LP exposure, and the rationale says the NFTs were found but are empty rather than implying the wallet never provided liquidity.
 
-Two limits apply to that resolution. Up to 20 positions per chain are examined, and beyond that the count is reported as a floor rather than a total. Where the per-position read is unavailable, the raw NFT count stands — and the pillar says so explicitly instead of presenting the number as live positions.
+Two limits apply to that resolution. Up to 20 positions per chain are examined, and beyond that the count is reported as a floor rather than a total. Where the per-position read is unavailable, the raw NFT count stands — and the pillar says so explicitly instead of presenting the number as live positions. A chain where even the count could not be read is named in the rationale; it never reads as a chain without positions.
 
 Each position's token amounts are derived from its liquidity, its tick range and the pool's current price — the standard concentrated-liquidity formulas — then priced. A position is only valued when **both** of its tokens can be priced: valuing one leg and reporting it as the total would understate by roughly half while looking like a real number, so an unpriceable position is reported as unvalued instead.
 
