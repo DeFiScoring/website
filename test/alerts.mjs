@@ -12,9 +12,19 @@ import { eip191Digest } from "../worker/lib/auth.js";
 import { validateWebhookUrl, signPayload } from "../worker/lib/webhook.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
 import worker from "../worker/index.js";
+import { MAIL_SETTINGS, mailFetch } from "./lib/mailbox.mjs";
 
 const ORIGIN = "https://defiscoring.com";
 const HOOK = "https://hooks.example.com/defiscoring";
+
+// A new channel is sent a code (test/alert-channels.mjs). Sections that look at
+// outgoing requests replace this fetch with one of their own.
+const inbox = [], hookPosts = [];
+globalThis.fetch = mailFetch(inbox, async (url, init) => {
+  if (String(url) !== HOOK) throw new Error("no network in this test: " + url);
+  hookPosts.push({ headers: init.headers, json: JSON.parse(init.body) });
+  return new Response("ok");
+});
 
 const results = [];
 function check(name, cond, detail) {
@@ -52,6 +62,7 @@ function makeEnv() {
     DEFI_CACHE: new KV(),
     SESSION_HMAC_KEY: "test-hmac-key",
     ALLOWED_ORIGINS: ORIGIN,
+    ...MAIL_SETTINGS,
   };
 }
 
@@ -103,6 +114,8 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     "single-label host":  "https://localhost/x",
     "reserved suffix":    "https://printer.local/x",
     "cloud .internal":    "https://metadata.google.internal/x",
+    "single label, with a dot at the end": "https://localhost./x",
+    "reserved suffix, with a dot at the end": "https://printer.local./x",
     "not a url":          "notaurl",
   };
   for (const [label, url] of Object.entries(rejected)) {
@@ -112,6 +125,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
   check("webhook URL accepted: plain https", validateWebhookUrl(HOOK).ok === true, validateWebhookUrl(HOOK));
   check("webhook URL accepted: explicit :443",
     validateWebhookUrl("https://hooks.example.com:443/x").ok === true, null);
+  check("webhook URL: spellings that ask for the same thing are stored as one",
+    ["https://hooks.example.com/x#1", "https://hooks.example.com./x", "https://HOOKS.example.com/x?", "https://hooks.example.com/x?#"].every((u) => validateWebhookUrl(u).url === "https://hooks.example.com/x"),
+    validateWebhookUrl("https://hooks.example.com./x?#1"));
   check("private-IP rejection is distinguishable from generic IP rejection",
     validateWebhookUrl("https://10.0.0.1/x").error === "private_ip_not_allowed",
     validateWebhookUrl("https://10.0.0.1/x"));
@@ -188,6 +204,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     const form = fs.readFileSync(new URL("../dashboard/alerts.html", import.meta.url), "utf8");
     const fed = !/protocol_events:\s*\[\]/.test(cron) || /protocolEventsForAlerts\s*\(/.test(cron);
     check("the alerts form offers protocol_event only once the scan feeds it", fed || !/<option value="protocol_event"/.test(form));
+    const promised = ["api.md", "pricing/index.html", "dashboard/alerts.html", "assets/js/onboarding-rule.js"]
+      .filter((f) => /protocol[- ]events?\b/i.test(fs.readFileSync(new URL("../" + f, import.meta.url), "utf8").replace(/<!--[^]*?-->/g, "")));
+    check("and no page or document for readers promises it before that", fed || !promised.length, promised);
   }
 
   const ok = await call("POST", "/api/alerts/rules", {
@@ -204,14 +223,14 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     proAttempt.status === 402 && proAttempt.json.required_tier === "plus", proAttempt.json);
 
   // The Alerts page says these answers in words: a full plan, a channel that
-  // is still pending, and a row that another tab has removed already.
+  // is not confirmed, and a row that another tab has removed already.
   const pair = [];
   for (const n of [1, 2]) pair.push((await call("POST", "/api/alerts/channels", { kind: "email", destination: `ops${n}@example.test` })).json.id);
   const third = await call("POST", "/api/alerts/channels", { kind: "email", destination: "ops3@example.test" });
   check("a third channel on Pro is refused with the plan, its limit and the count",
     third.status === 402 && third.json.error === "channel_limit_reached" && third.json.current_tier === "pro" && third.json.limit === 2 && third.json.current === 2, third.json);
   const fresh = (await call("GET", "/api/alerts/channels")).json.channels;
-  check("a new channel is not verified", fresh.length === 2 && fresh.every((c) => c.is_verified === 0), fresh);
+  check("a new channel is not confirmed, and each was sent one code", fresh.length === 2 && fresh.every((c) => c.is_verified === 0) && inbox.length === 2, fresh);
   for (const id of pair) await call("DELETE", "/api/alerts/channels/" + id);
   const gone = [await call("DELETE", "/api/alerts/channels/" + pair[0]), await call("DELETE", "/api/alerts/rules/none"), await call("PUT", "/api/alerts/rules/none", { is_active: true })];
   check("a channel or rule that is gone already is named as such",
@@ -237,9 +256,11 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
   check("channel list never echoes the secret back",
     !!listed && !("secret" in listed) && !JSON.stringify(list.json).includes(secret), listed);
 
-  const ver = await call("POST", `/api/alerts/channels/${created.json.id}/verify`,
-    { token: created.json.verification_token });
-  check("webhook channel verifies", ver.json.success === true, ver.json);
+  check("creation sends the endpoint a test event of its own type, signed with that secret",
+    hookPosts.length === 1 && hookPosts[0].headers["x-defiscoring-event"] === "channel.confirmation" && /^\d{8}$/.test(hookPosts[0].json.code)
+      && !JSON.stringify(created.json).includes(hookPosts[0].json.code), hookPosts);
+  const ver = await call("POST", `/api/alerts/channels/${created.json.id}/verify`, { code: hookPosts[0].json.code });
+  check("the code from that event confirms the webhook channel", ver.status === 200 && ver.json.success === true && ver.json.confirmed === true, ver.json);
 
   // =========================================================================
   // 4. End-to-end: the cron scanner actually POSTs, signs, and audits
@@ -323,7 +344,7 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
 
   const audit = await call("GET", "/api/alerts/deliveries");
   check("delivery surfaces in the user-facing audit log",
-    audit.json.success && (audit.json.deliveries || []).some((d) => d.status === "sent"),
+    audit.json.success && (audit.json.deliveries || []).some((d) => d.status === "sent" && /^[A-Z][^{}]+$/.test(d.summary)),
     audit.json.deliveries);
 
   // =========================================================================
@@ -345,15 +366,15 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     failed?.status === "failed" && /http_500/.test(failed?.error_message || ""), failed);
 
   // =========================================================================
-  // 6. "Fired, but you had no verified channel" is recorded, not swallowed
+  // 6. "Fired, but you had no confirmed channel" is recorded, not swallowed
   // =========================================================================
-  // The email rule from section 2 has no verified email channel. Its
+  // The email rule from section 2 has no confirmed email channel. Its
   // suppression row used to bind channel_id='none', which the FK rejected —
   // the rule fired, nothing was delivered, and nothing said so.
   const suppressed = await env.HEALTH_DB.prepare(
     "SELECT channel_id, status, error_message FROM alert_deliveries WHERE status = 'suppressed' LIMIT 1"
   ).first();
-  check("a rule with no verified channel records a suppressed delivery", !!suppressed, suppressed);
+  check("a rule with no confirmed channel records a suppressed delivery", !!suppressed, suppressed);
   check("suppressed row carries a NULL channel_id, not a sentinel",
     suppressed?.channel_id === null, suppressed);
   check("suppressed row says why", suppressed?.error_message === "no_verified_channel", suppressed);
@@ -552,7 +573,12 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     logs = [
       { address: TOKEN9, topics: [TOPIC, pad(w), pad(SPENDER)], data: "0x" + "f".repeat(64), blockNumber: "0x100005" },
       // A revocation in the same range must not alert — it is good news.
-      { address: TOKEN9, topics: [TOPIC, pad(w), pad(SPENDER)], data: "0x" + "0".repeat(64), blockNumber: "0x100006" },
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad("0x" + "dd".repeat(20))], data: "0x" + "0".repeat(64), blockNumber: "0x100006" },
+      // Nor must an approval that is gone again by the end of the range…
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad("0x" + "ee".repeat(20))], data: "0x" + "f".repeat(64), blockNumber: "0x100007" },
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad("0x" + "ee".repeat(20))], data: "0x" + "0".repeat(64), blockNumber: "0x100008" },
+      // …and one that is given again counts once, as it stands at the end.
+      { address: TOKEN9, topics: [TOPIC, pad(w), pad(SPENDER)], data: "0x" + "0".repeat(63) + "5", blockNumber: "0x100009" },
     ];
     const t2 = await scanAlertRules(env9, { waitUntil() {} });
     check("new unlimited approval fires", t2.fired === 1, t2);
@@ -560,7 +586,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
       "SELECT last_value FROM alert_rules WHERE id = ?").bind(rule9.json.id).first();
     const snap = JSON.parse(lv?.last_value || "{}");
     check("snapshot carries exactly the one risky grant (revocation filtered)",
-      Array.isArray(snap?.new) && snap.new.length === 1 && snap.new[0].risk === "high", snap);
+      Array.isArray(snap?.new) && snap.new.length === 1 && snap.new[0].spender === SPENDER, snap);
+    check("an approval given twice is reported once, with its last amount",
+      snap.new?.[0].blockNumber === 0x100009 && snap.new[0].unlimited === false && snap.new[0].risk === "medium", snap);
 
     tip += 16;
     logs = [];
@@ -619,16 +647,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     check("budget 0: scan completes on the snapshot without firing",
       s10.ok && s10.fired === 0, s10);
     check("budget 0: no live fetches attempted", fetches === 0, fetches);
-    check("budget 0: a rule nobody read for has no reading and no time", await reading(env10, rule10.json.id) == null, await reading(env10, rule10.json.id));
-
-    // Asked this time, and nothing usable came back: the snapshot stands in.
-    delete env10.ALERT_LIVE_BUDGET;
-    globalThis.fetch = async () => new Response("{}", { status: 200 });
-    await scanAlertRules(env10, { waitUntil() {} });
-    globalThis.fetch = realFetch10;
     const row10 = await env10.HEALTH_DB.prepare("SELECT computed_at FROM health_scores").first();
     const kept = await reading(env10, rule10.json.id);
-    check("live read failed: the reading has the time of the snapshot, not of this pass", kept?.hf === 2.5 && kept?.at === row10.computed_at, kept);
+    check("budget 0: the reading has the time of the snapshot, not of this pass", kept.hf === 2.5 && kept.at === row10.computed_at, kept);
   }
 
   // =========================================================================

@@ -100,6 +100,13 @@
       "date": "2026-12-26",
       "reason": "two daily schedule lines, their comment and one import, no handler: recurring report drafts (#782) and removal of saved reports past their date (#234). The room above was used by the snapshot job (#165)",
       "ref": "#782 #234"
+    },
+    {
+      "lines": 1107,
+      "functions": 9,
+      "date": "2026-12-26",
+      "reason": "dispatch lines only, no handler: the route that sends another confirmation code to an alert channel, POST /api/alerts/channels/{id}/code",
+      "ref": "#1690"
     }
   ]
 }

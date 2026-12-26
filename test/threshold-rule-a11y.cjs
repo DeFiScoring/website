@@ -3,7 +3,7 @@
 // zoom, against a stubbed /api/v1/alerts contract (synthetic fixtures in
 // test/fixtures/threshold-rules/build.cjs). States: no subject, signed-out,
 // plan without alerts, unavailable, loaded with armed / breached / no data /
-// paused / not-evaluated rules, no rules, no verified channel, metric
+// paused / not-evaluated rules, no rules, no confirmed channel, metric
 // unavailable for the subject, subject not scored, quota reached, validation
 // errors (summary focused, fields marked), replay (labelled past data) and
 // replay unavailable, save, save failed (entries kept), duplicate, pause,
@@ -103,7 +103,16 @@ async function states(browser, base, vp) {
   const none = clone(F.rulesAnswer); none.rules = []; none.channels = [F.channels[1]]; none.quota.used = 0;
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: none })));
   ok(`${vp.name} no rules: empty state`, !!(await page.$('[data-section="rules"] [data-state="empty"]')));
-  ok(`${vp.name} no verified channel: banner, unverified channel shown but not selectable`, !!(await page.$('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled)));
+  ok(`${vp.name} no confirmed channel: banner, and the channel is shown as not confirmed and is not selectable`, /^No confirmed channel\. /.test(await page.innerText('[data-banner="no-channel"]')) && (await page.$eval('input[name="channels"][value="ch_tg"]', (i) => i.disabled && i.parentNode.textContent.trim().endsWith(" (not confirmed)"))));
+  await ctx.close();
+
+  // A label is optional, and the service never sends the destination.
+  const plain = clone(F.rulesAnswer);
+  plain.channels = [["a", "email", null, true], ["b", "email", null, true], ["c", "telegram", null, false], ["d", "email", "Work", true]].map(([id, kind, label, verified]) => ({ id, kind, label, verified }));
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
+  await page.check('input[name="channels"][value="b"]');
+  const names = await page.$$eval('input[name="channels"]', (l) => l.map((i) => i.parentNode.textContent.trim()));
+  ok(`${vp.name} channels without a label are named by their kind`, names.join() === "Email 1,Email 2,Telegram (not confirmed),Work", names);
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));

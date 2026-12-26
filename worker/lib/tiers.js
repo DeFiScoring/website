@@ -6,8 +6,8 @@
  *
  * Pricing (USD/month):
  *   free        — $0    — read-only, 1 wallet, 7-day history
- *   pro         — $15   — 3 wallets, 30-day history, alerts (email)
- *   plus        — $49   — 10 wallets, 1-year history, alerts (email + telegram), AI explainer, simulator
+ *   pro         — $15   — 3 wallets, 30-day history, alerts (email + telegram, 2 channels)
+ *   plus        — $49   — 10 wallets, 1-year history, alerts (also to webhooks, 10 channels), AI explainer, simulator
  *   enterprise  — custom — unlimited, bulk API, custody/POR widgets, SLA
  */
 
@@ -37,7 +37,7 @@ export const TIERS = {
       "wallets.linked":           3,
       "history.days":             30,
       "alerts.rules":             10,
-      "alerts.channels":          2,    // 1 email + 1 telegram
+      "alerts.channels":          2,
       "ai.explain.day":           20,
       "simulator.runs.day":       10,
       "bulk_api.requests.day":    0,
@@ -114,6 +114,17 @@ export async function getSubscription(env, userId) {
     return { tier: "free", status: row.status, lapsed_tier: row.tier, cancel_at_period_end: row.cancel_at_period_end, current_period_end: row.current_period_end };
   }
   return row;
+}
+
+/**
+ * The same rule in SQL, for a query over many accounts: true when `user`, a
+ * column of that query, has at least the plan `minTier` now. The two are
+ * compared in test/alert-claim-cron.mjs.
+ */
+export function onPlanSql(user, minTier, now = Date.now()) {
+  const tiers = Object.keys(TIER_RANK).filter((t) => TIER_RANK[t] >= TIER_RANK[minTier]).map((t) => `'${t}'`);
+  return `EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.user_id = ${user} AND tier IN (${tiers}) AND status <> 'canceled'
+    AND NOT ((status = 'past_due' OR cancel_at_period_end) AND COALESCE(NULLIF(current_period_end, 0), ${now + 1}) <= ${now}))`;
 }
 
 /**

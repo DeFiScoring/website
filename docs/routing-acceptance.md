@@ -46,7 +46,7 @@ Status words:
 | 28 | SIWE host binding rejects the wrong host | partial | `flow2` "off-allowlist domain rejected". Gap: the domain is checked against the allowlist, not against the requesting host. Open PR #918 fixes this. |
 | 29 | Preview bindings cannot reach production data | verified for Pages; gap for Worker previews | `pages-router` "unbound preview … → 503 api_not_bound"; `verify-pages`. Worker preview versions run with production bindings (`docs/release-publisher.md`). #918 and an owner decision (staging resources or `preview_urls: false`). |
 | 30 | Previews cannot run production crons | verified (Pages) | `pages-router` "the bundled router exports only fetch". |
-| 31 | Previews cannot send real alerts or payments | verified (Pages) | `pages-router` "unbound preview: POST /api/webhooks/stripe → 503". Alerts are cron-only (item 30). |
+| 31 | Previews cannot send real alerts or payments | verified for Pages; gap for Worker previews | `pages-router` "unbound preview: POST … → 503", for the Stripe webhook and for the two routes that send the code of an alert channel: `POST /api/alerts/channels` and `POST /api/alerts/channels/{id}/code`. Alerts themselves are sent by the cron job (item 30) and by an operator's replay. Gap: a Worker preview version runs with production bindings (item 29), so these routes send real messages there. |
 | 32 | Pages and Worker configuration stay distinct | verified | `pages-workflow` "upload runs outside the checkout (no wrangler.jsonc bindings)" and "only the Pages token is referenced" (78/78). |
 | 33 | workers.dev is not described as staging | verified | `routing-acceptance` docs lint over `docs/*.md`, `README.md` and `SECURITY.md`. `docs/smoke-checklist.md` is reworded in this change. |
 

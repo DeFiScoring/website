@@ -47,6 +47,16 @@
     return { ok: !Object.keys(e).length, errors: e };
   }
 
+  // A channel can have no label. The service never says where one leads, so it
+  // is then called by its kind, with a number when there are more of that kind.
+  function named(channels) {
+    var KIND = { email: "Email", telegram: "Telegram", webhook: "Webhook" };
+    return channels.map(function (c) {
+      var same = channels.filter(function (x) { return !x.label && x.kind === c.kind; }), name = KIND[c.kind] || "Channel";
+      return Object.assign({}, c, { label: c.label || (same.length > 1 ? name + " " + (same.indexOf(c) + 1) : name) });
+    });
+  }
+
   // The plain-language sentence shown before saving.
   function preview(r, m, subjectName, channels) {
     if (!m || !validate(r, m).ok) return "";
@@ -129,7 +139,7 @@
     var m = ctx.metrics.find(function (x) { return x.key === values.metric; }) || null;
     var verified = ctx.channels.filter(function (c) { return c.verified; });
     var h = '<section aria-labelledby="tr-form-h" data-section="form"><h2 id="tr-form-h">New rule on ' + esc(SUBJECT[subject.type]) + ": " + esc(ctx.subjectName) + "</h2>";
-    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No verified channel.</strong> You can save a rule, but nothing will be delivered until you verify an email or Telegram channel in <a href="/dashboard/alerts.html">alert settings</a>.</div>';
+    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No confirmed channel.</strong> You can save a rule, but nothing will be delivered until you confirm an email or Telegram channel in <a href="/dashboard/alerts.html">alert settings</a>.</div>';
     if (ctx.subjectRating && ctx.subjectRating.value == null) h += '<div class="rs-historical" data-banner="withheld"><strong>This asset is not scored in the latest snapshot.</strong> A rule can be saved; it shows “No data” until a rating is published.</div>';
     var errCount = Object.keys(errors).length;
     h += '<div id="tr-errsum" role="alert"' + (errCount ? "" : " hidden") + ">" + (errCount ? "<p><strong>" + errCount + " field" + (errCount === 1 ? " needs" : "s need") + " attention:</strong></p><ul>" +
@@ -148,7 +158,7 @@
       h += field("clear", "Clear level" + (m.unit ? " (" + esc(m.unit) + ")" : ""), num("clear", values.clear), errors.clear, "The value must come back past this before the rule can fire again.");
       h += field("dwell", "Consecutive checks before it fires (optional)", '<input id="tr-dwell" name="dwell" inputmode="numeric" value="' + esc(values.dwell || "") + '"' + (errors.dwell ? ' aria-invalid="true" aria-describedby="tr-dwell-err"' : "") + ">", errors.dwell, "0 or empty fires on the first check past the trigger.");
       h += '<fieldset class="tr-field"><legend>Deliver to</legend>' + (ctx.channels.length ? ctx.channels.map(function (c) {
-        return '<label><input type="checkbox" name="channels" value="' + esc(c.id) + '"' + ((values.channels || []).indexOf(c.id) >= 0 ? " checked" : "") + (c.verified ? "" : " disabled") + "> " + esc(c.label) + (c.verified ? "" : " (not verified)") + "</label>";
+        return '<label><input type="checkbox" name="channels" value="' + esc(c.id) + '"' + ((values.channels || []).indexOf(c.id) >= 0 ? " checked" : "") + (c.verified ? "" : " disabled") + "> " + esc(c.label) + (c.verified ? "" : " (not confirmed)") + "</label>";
       }).join("") : "<p>No channels set up.</p>") + "</fieldset>";
       h += '<div class="tr-field"><label><input type="checkbox" name="notify_coverage_loss" id="tr-coverage"' + (values.notify_coverage_loss !== false ? " checked" : "") + "> Tell me if data for this stops arriving</label></div>";
       var pv = preview(Object.assign({ notify_coverage_loss: values.notify_coverage_loss !== false }, values), m, ctx.subjectName, ctx.channels);
@@ -203,7 +213,7 @@
       return;
     }
     ctx.rules = rr.body.rules || [];
-    ctx.channels = rr.body.channels || [];
+    ctx.channels = named(rr.body.channels || []);
     ctx.quota = rr.body.quota || null;
     ctx.metrics = (mr.body.metrics || []).filter(function (x) { return x.live !== false; });
     if (subject.type === "asset" && SRC) {

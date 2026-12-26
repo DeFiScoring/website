@@ -1,7 +1,8 @@
 /* DeFiScoring – Webhook alert delivery
  *
  * POSTs an alert payload as JSON to a user-supplied URL, signed with the
- * per-channel secret so the receiver can prove the request came from us.
+ * per-channel secret so the receiver can prove the request came from us. The
+ * test event that confirms a new channel goes out the same way.
  *
  * Signature scheme (Stripe-style, timestamped to defeat replay):
  *
@@ -72,6 +73,11 @@ export function validateWebhookUrl(raw) {
   if (u.username || u.password) return { ok: false, error: "credentials_not_allowed" };
   if (u.port && u.port !== "443") return { ok: false, error: "port_not_allowed" };
 
+  // "name." is the same host as "name", and what follows a # is never sent. One
+  // spelling is checked, stored and counted.
+  if (u.hostname.endsWith(".")) u.hostname = u.hostname.replace(/\.+$/, "");
+  u.hash = "";
+  if (!u.search) u.search = "";
   const host = u.hostname.toLowerCase();
   if (!host) return { ok: false, error: "missing_host" };
 
@@ -121,11 +127,36 @@ export function isConfigured() {
   return true;
 }
 
+// How long an endpoint has to answer. The scheduled run sends everybody's
+// alerts, so it cannot wait long for one endpoint. The test event has the same
+// limit: an endpoint that could be confirmed is quick enough for alerts.
+export const TIMEOUT_MS = 5000;
+
+/**
+ * The first `length` characters of an answer, and nothing after them: the
+ * receiver decides how long its answer is, and it can be endless.
+ */
+async function startOf(res, length) {
+  if (!res.body) return "";
+  const reader = res.body.getReader(), decoder = new TextDecoder();
+  let text = "";
+  try {
+    while (text.length < length) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+  } catch { /* body unreadable */ }
+  reader.cancel().catch(() => {}); // lets go of the connection
+  return text.slice(0, length);
+}
+
 /**
  * Deliver one alert payload. Never throws; returns { ok, error?, status? } so
  * the cron dispatcher can record the outcome uniformly with email/telegram.
+ * `event` names another kind of message (lib/channel-code.js).
  */
-export async function send(env, { url, secret, payload, deliveryId, timeoutMs = 10000 }) {
+export async function send(env, { url, secret, payload, deliveryId, event = "alert.fired", timeoutMs = TIMEOUT_MS }) {
   const guard = validateWebhookUrl(url);
   if (!guard.ok) return { ok: false, error: `unsafe_url:${guard.error}` };
   if (!secret) return { ok: false, error: "missing_secret" };
@@ -147,23 +178,19 @@ export async function send(env, { url, secret, payload, deliveryId, timeoutMs = 
       headers: {
         "content-type": "application/json",
         "user-agent": "DeFiScoring-Webhook/1.0 (+https://defiscoring.com)",
-        "x-defiscoring-event": "alert.fired",
+        "x-defiscoring-event": event,
         "x-defiscoring-delivery": deliveryId || "",
         "x-defiscoring-signature": signature,
       },
       body,
     });
 
-    if (res.status >= 300 && res.status < 400) {
-      return { ok: false, status: res.status, error: "redirect_not_followed" };
-    }
-    if (!res.ok) {
-      // Surface a snippet of the receiver's response — it is usually the
-      // fastest way for a user to debug their own endpoint.
-      let detail = "";
-      try { detail = (await res.text()).slice(0, 200); } catch { /* body unreadable */ }
-      return { ok: false, status: res.status, error: `http_${res.status}${detail ? `:${detail}` : ""}` };
-    }
+    const redirect = res.status >= 300 && res.status < 400;
+    // Surface a snippet of the receiver's response — it is usually the
+    // fastest way for a user to debug their own endpoint.
+    const detail = await startOf(res, res.ok || redirect ? 0 : 200);
+    if (redirect) return { ok: false, status: res.status, error: "redirect_not_followed" };
+    if (!res.ok) return { ok: false, status: res.status, error: `http_${res.status}${detail ? `:${detail}` : ""}` };
     return { ok: true, status: res.status };
   } catch (e) {
     const reason = e?.name === "TimeoutError" ? "timeout" : (e?.message || String(e));

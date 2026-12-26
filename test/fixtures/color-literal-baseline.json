@@ -11,9 +11,9 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 109,
+    "colour": 107,
     "font": 4,
-    "numeric": 7
+    "numeric": 6
   },
   "assets/css/footer.css": {
     "colour": 24
@@ -40,7 +40,7 @@
     "numeric": 2
   },
   "assets/css/wallet-picker.css": {
-    "colour": 22
+    "colour": 19
   },
   "assets/js/admin.js": {
     "colour": 16
