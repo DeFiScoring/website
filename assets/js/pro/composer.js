@@ -321,7 +321,7 @@ function redactFlowAmounts(flows, redactions) {
 }
 
 /** Shown in every output when an explanation is refused for what it says. The other reasons are not about its text. */
-const COMMENTARY_REFUSAL = Object.freeze({ wallet_address: "The AI explanation was left out because it contains what looks like a wallet address. The figures are unchanged." });
+const COMMENTARY_REFUSAL = Object.freeze({ wallet_address: "The AI explanation was left out because its text or details contain what looks like a wallet address. The figures are unchanged." });
 
 function acceptedCommentary(c, revision, { audience, enabled, stale }) {
   const omit = (reason) => ({ commentary: null, reason });

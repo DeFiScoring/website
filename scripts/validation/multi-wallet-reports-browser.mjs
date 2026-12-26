@@ -244,13 +244,36 @@ try {
   const named = await open(1440, 900, { ai: true, note: { ...accepted, text: `Wallet ${address} is below its threshold.` } });
   const beforeRefusal = JSON.parse(await download(named.page, "JSON"));
   await named.page.getByRole("checkbox", { name: "Include prior AI commentary" }).check();
-  const refusal = "The AI explanation was left out because it contains what looks like a wallet address. The figures are unchanged.";
+  const refusal = "The AI explanation was left out because its text or details contain what looks like a wallet address. The figures are unchanged.";
   await currentDocument(named.page).getByText(refusal, { exact: true }).waitFor();
   await named.page.locator("#pro-live").getByText(refusal, { exact: true }).waitFor({ state: "attached" });
   const { commentary_omitted, ...refused } = JSON.parse(await download(named.page, "JSON"));
   check("An explanation that names a wallet address is refused with its reason on screen, and the figures stay the same",
     commentary_omitted === "wallet_address" && !JSON.stringify(refused).includes(address) && facts(refused) === facts(beforeRefusal));
   await named.context.close();
+
+  for (const [width, height] of [[320, 568], [390, 844], [1440, 900]]) {
+    const { page: q, context, commentaryAllowed } = await open(width, height, { ai: true, note: { ...accepted, text: `Wallet _${"4".repeat(44)}_ is low.` } });
+    const box = q.getByRole("checkbox", { name: "Include prior AI commentary" });
+    await box.focus();
+    await q.keyboard.press("Space");
+    const why = q.locator("#pr-wallet-summary").getByText(refusal, { exact: true });
+    await why.waitFor({ timeout: 5000 });
+    check(`At ${width}px the reason for a refused explanation is on screen beside its checkbox, without overflow`,
+      await buttonIsOnScreen(why) && await box.evaluate((el) => document.activeElement === el && document.getElementById(el.getAttribute("aria-describedby"))?.textContent) === refusal
+      && await q.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+    const status = q.locator("#pr-export-status");
+    const kept = JSON.parse(await download(q, "JSON"));
+    await status.getByText(/Download requested/).waitFor();
+    check(`At ${width}px the export status says that the explanation was left out, and focus stays on the button`,
+      kept.commentary_omitted === "wallet_address" && (await status.textContent()).includes(refusal) && await role(q, "JSON").evaluate((el) => document.activeElement === el));
+    commentaryAllowed(false);
+    const withdrawn = JSON.parse(await download(q, "JSON"));
+    await status.getByText(/Download requested/).waitFor();
+    check(`At ${width}px a refusal is not exported after the authorization is withdrawn`,
+      !("commentary_omitted" in withdrawn) && /authorization could not be confirmed/.test(await status.textContent()) && !await why.count() && !await box.isChecked());
+    await context.close();
+  }
 
   const denied = await open(1440, 900, { plan: "free" });
   check("Free plan denial leaves no preview or export of the handed-off data", !(await visibleScope(denied.page).count())

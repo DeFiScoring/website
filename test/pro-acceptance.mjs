@@ -471,15 +471,26 @@ check("AC3 the print, CSV and JSON all say the explanation is AI text, and the o
     claimed.commentary.origin === "ai_generated" && origin === "ai_generated" && JSON.parse(old.json).commentary.origin === "ai_generated" && old.csv === OUT.csv && old.pdf === OUT.pdf && verifyExport(old.json).ok, null);
 }
 {
-  const bad = ["0x" + "11".repeat(20), "0X" + "Ab".repeat(20), "4".repeat(44)].map((address) => {
+  // Synthetic: EVM with and without 0x, base58 alone, in Markdown emphasis and after a prefix, and bech32.
+  const bad = ["0x" + "11".repeat(20), "0X" + "Ab".repeat(20), "4".repeat(44), `_${"4".repeat(44)}_`, "sol_" + "4".repeat(44), "a0".repeat(20), "bc1q" + "0q".repeat(19), "addr_test1" + "0q".repeat(49)].map((address) => {
     const m = previewModel(REV, layout, { commentary: commentary(REV, { text: `Wallet ${address}, is below its threshold.` }) });
     return { address, m, out: outputs(m) };
   });
-  const said = "left out because it contains what looks like a wallet address";
+  const said = "left out because its text or details contain what looks like a wallet address";
   check("AC3 an explanation that contains a wallet address is refused, no file holds it, and every file says why",
     bad.every(({ address, m, out }) => m.status === "ready" && m.commentary === null && m.commentary_omitted === "wallet_address"
       && Object.values(out).every((t) => !t.includes(address)) && out.pdf.includes(said) && JSON.parse(out.json).commentary_omitted === "wallet_address"
       && parseCSV(out.csv).some((r) => r.id === "commentary_omitted" && r.reason === "wallet_address" && r.detail.includes(said))), bad.map((b) => b.m.commentary_omitted));
+  check("AC3 an address in the id, method or receipt is refused in the same way", ["id", "method", "accepted_receipt"].every((field) => {
+    const address = "0x" + "11".repeat(20), m = previewModel(REV, layout, { commentary: commentary(REV, { [field]: `ref ${address}` }) });
+    return m.commentary === null && m.commentary_omitted === "wallet_address" && Object.values(outputs(m)).every((t) => !t.includes(address)) && outputs(m).pdf.includes(said);
+  }));
+  check("AC3 a digest, a UUID or an opaque reference is not taken for an address", [REV.digest, "0a1b2c3d-1111-4222-8333-444455556666", "note_1a2b3c4d5e6f7a8b"].every((ref) =>
+    previewModel(REV, layout, { commentary: commentary(REV, { text: `See ${ref}.` }) }).commentary?.text.includes(ref)));
+  check("AC3 a wallet alias that holds an address in one of these forms is replaced", [`sol_${"4".repeat(44)}`, "a0".repeat(20), "bc1q" + "0q".repeat(19)].every((label) => {
+    const built = buildRevision({ ...input, wallet_scope: input.wallet_scope.map((w, i) => (i ? w : { ...w, label })) });
+    return built.ok && !JSON.stringify(built.revision.wallet_scope).includes(label);
+  }));
   check("AC3 refusing it changes no figure and no digest", bad.every(({ m }) => computedFacts(m) === computedFacts(owner) && m.revision_digest === owner.revision_digest));
   check("AC3 the reason is not given for an explanation that was only turned off", !Object.values(outputs(previewModel(REV, layout, { commentary: commentary(REV), include_commentary: false }))).some((t) => t.includes("left out because") || t.includes("commentary_omitted")));
 }

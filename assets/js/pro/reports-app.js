@@ -463,7 +463,8 @@ function renderWalletSummary() {
     <ul class="pr-wallets">${accounts.map((a) => `<li>${esc(a.alias)} · ${esc(a.state)}</li>`).join("")}</ul>
     ${m.coverage.excluded ? `<p class="pr-muted">${m.coverage.excluded} excluded ${m.coverage.excluded === 1 ? "position" : "positions"}</p>` : ""}
     ${breaches.map((row) => `<p class="pr-warn">${esc(row.account || row.market)} below threshold · health factor ${esc(row.health_factor_display)}</p>`).join("")}
-    ${prior ? `<label class="pr-check"><input type="checkbox" id="pr-prior-ai"${state.includeCommentary ? " checked" : ""}> Include prior AI commentary</label>` : ""}
+    ${prior ? `<label class="pr-check"><input type="checkbox" id="pr-prior-ai"${state.includeCommentary ? " checked" : ""}${m.commentary_refusal ? ' aria-describedby="pr-prior-ai-why"' : ""}> Include prior AI commentary</label>` : ""}
+    ${prior && m.commentary_refusal ? `<p class="pr-warn" id="pr-prior-ai-why">${esc(m.commentary_refusal)}</p>` : ""}
   </section>`;
   const toggle = $("#pr-prior-ai");
   if (toggle) toggle.onchange = async () => {
@@ -475,6 +476,7 @@ function renderWalletSummary() {
     state.includeCommentary = checked && !!state.accepted;
     projectPreview(false);
     ($("#pr-prior-ai") || $("#pr-preview-btn"))?.focus();
+    $("#pr-prior-ai-why")?.scrollIntoView({ block: "nearest" });
     say(checked ? (state.model?.commentary ? "Prior authorized commentary included." : state.model?.commentary_refusal || "Prior commentary is unavailable.") : "Prior commentary removed. Portfolio figures stay the same.");
   };
 }
@@ -500,9 +502,11 @@ async function doExport(fmt) {
     if (state.model.status === "choose_historical_or_refresh") { $("#pro-preview").focus(); return; }
   }
   let commentaryNotice = "";
-  if (state.model?.commentary) {
+  // A refusal is written to the file too, so it needs the same current authorization as the text.
+  if (state.model?.commentary || state.model?.commentary_refusal) {
     if (!await refreshCommentary(state.model)) return;
     projectPreview(false);
+    $(`[data-export="${fmt}"]`)?.focus(); // the preview was drawn again
     if (!state.model.commentary) commentaryNotice = " " + (state.model.commentary_refusal || "Prior commentary authorization could not be confirmed, so it was omitted.");
   }
   const m = withCurrentNewsRights(state.model);
