@@ -482,6 +482,109 @@ function contrastOf(sel) {
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 
+  // The wallet the RWA exposure page and the community votes speak about is the
+  // signed-in account's, from the first load on. These scripts come before the
+  // session scripts in the page, which is how they once missed it.
+  {
+    const NOBODY = { ...ME.member, user: { ...ME.member.user, primary_wallet: null } };
+    const HELD = { success: true, wallet: WALLET, fiat: "USD", updatedAt: "2026-12-01T00:00:00Z", chains: [{ chain: "ethereum", chainName: "Ethereum", tokens: [], sources: ["erc20"], errors: null }],
+      positions: [{ name: "USDY", symbol: "USDY", chain: "Ethereum", chainId: "ethereum", amount: 100, price_usd: 1.1, value_usd: 110, price_status: "priced", contract: "0x96f6ef951840721adbf46ac996b59e0235cb985c", source: "erc20" }] }; // identity-hygiene: public-contract
+    const counts = (mine) => ({ success: true, up: mine === 1 ? 10 : 9, down: 3, total: mine === 1 ? 13 : 12, score: 75, quorum: 25, verified: false, mine: mine ? { vote: mine } : null });
+    const see = async (route, { session, answer, width = 390 }) => {
+      const calls = [];
+      const { ctx, page } = await H.newPage(browser, base, { width, height: 844, api: (u, r) => {
+        const method = r.request().method();
+        calls.push(method + " " + u.pathname + u.search);
+        if (u.pathname === "/api/auth/me") return session === 503 ? json(r, 503, { success: false }) : session ? json(r, 200, session) : json(r, 401, { success: false });
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
+        return (answer && answer(u, r, method)) || json(r, 404, { success: false, error: "stubbed" });
+      } });
+      await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
+      await page.goto(base + route);
+      await page.waitForTimeout(1500);
+      return { ctx, page, calls, reads: (path) => calls.filter((c) => c.includes(path)) };
+    };
+    const EXPOSURE = "/dashboard/portfolio-rwa-exposure/", BOX = "#portfolio-rwa-exposure-container";
+    const holds = (body, status = 200) => (u, r) => (u.pathname === "/api/portfolio" ? (json(r, status, body), true) : null);
+    const jobs = [];
+    for (const [label, session, answer, want, never, reads] of [
+      ["signed in", ME.member, holds(HELD), /\$110[\s\S]*Your wallet · 0xa1a1…a1a1/, /sample|sign in/i, 1],
+      ["signed in, no tracked token", ME.member, holds({ ...HELD, positions: [] }), /None of the tracked RWA tokens is in this wallet/, /sample|sign in|\$0|risk score \d/i, 1],
+      ["signed in, scan failed", ME.member, holds({ success: false, error: "stubbed" }, 500), /did not answer\. That does not mean the wallet is empty\./, /sample|sign in|stubbed|None of the tracked/i, 1],
+      ["signed in, no linked wallet", NOBODY, null, /Link a wallet to your account/, /sample|sign in/i, 0],
+      ["session check failed", 503, null, /We could not check your account/, /sample|sign in|None of the tracked/i, 0],
+      ["signed out", null, null, /You are not signed in, so this page shows an example/, /Your wallet ·/, 0],
+    ]) jobs.push(async () => {
+      const { ctx, page, reads: of } = await see(EXPOSURE, { session, answer });
+      const t = await page.locator(BOX).innerText();
+      ok(`RWA exposure, ${label}: says so on the first load`, want.test(t) && !never.test(t), t.slice(0, 400));
+      const asked = of("/api/portfolio");
+      ok(`RWA exposure, ${label}: ${reads ? "one read, for the account's wallet" : "no wallet is read"}`, asked.length === reads && asked.every((c) => c.toLowerCase().includes("wallet=" + WALLET)), asked);
+      ok(`RWA exposure, ${label}: no horizontal overflow at 390`, (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
+      await ctx.close();
+    });
+    jobs.push(async () => {
+      // Try again: read again, focus kept, result spoken.
+      let up = false;
+      const { ctx, page, reads: of } = await see(EXPOSURE, { session: ME.member, answer: (u, r) => holds(up ? HELD : { success: false }, up ? 200 : 500)(u, r) });
+      up = true;
+      await page.locator(`${BOX} button`, { hasText: "Try again" }).focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(600);
+      const after = await page.evaluate((b) => ({ text: document.querySelector(b).innerText, focus: !!document.activeElement.closest(b), said: [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" ") }), BOX);
+      ok("RWA exposure, Try again: reads again and shows the wallet", of("/api/portfolio").length === 2 && /Your wallet · 0xa1a1/.test(after.text), after);
+      ok("RWA exposure, Try again: focus stays in the card and the result is announced", after.focus && /Page refreshed\. Tracked tokens found: 1/.test(after.said), after);
+      await ctx.close();
+    });
+
+    const VOTES = "/dashboard/risk-profiler/";
+    const tally = (mine = null) => (u, r, method) => (u.pathname.startsWith("/api/votes/") && method === "GET" ? (json(r, 200, counts(mine)), true) : null);
+    const widget = (page) => page.evaluate(() => { const w = [...document.querySelectorAll("[data-defi-votes]")];
+      return { widgets: w.length, open: document.querySelectorAll("[data-vote]:not(:disabled)").length, first: w[0].innerText, href: (w[0].querySelector("a") || { getAttribute() {} }).getAttribute("href") }; });
+    for (const [label, session, want, open] of [
+      ["signed in", ME.member, /Awaiting quorum \(12\/25\)/i, 2],
+      ["signed out", null, /Sign in to cast a vote\./, 0],
+      ["no linked wallet", NOBODY, /Link a wallet to cast a vote\./, 0],
+      ["session check failed", 503, /could not check your account, so you cannot vote right now/, 0],
+    ]) jobs.push(async () => {
+      const { ctx, page, reads: of } = await see(VOTES, { session, answer: tally() });
+      const w = await widget(page), asked = of("/api/votes/");
+      ok(`votes, ${label}: right on the first load`, want.test(w.first) && !/Connect a wallet/.test(w.first) && w.open === open * w.widgets, w);
+      ok(`votes, ${label}: each count is read once${open ? ", with this wallet's own vote" : ""}`, asked.length === w.widgets && asked.every((c) => c.toLowerCase().includes("wallet=" + WALLET) === !!open), asked.slice(0, 3));
+      if (label === "signed out") ok("votes, signed out: Sign in comes back to this page", w.href === "/account/?next=" + encodeURIComponent(VOTES), w.href);
+      if (label === "no linked wallet") {
+        await page.evaluate(() => { const g = document.querySelector("#defi-risk-grid"); if (g) g.style.display = ""; });
+        await page.locator("[data-link-wallet]").first().click();
+        ok("votes, no linked wallet: the link opens the wallet dialog", await page.locator(".defi-wm__title").waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false));
+      }
+      await ctx.close();
+    });
+    for (const [label, saved, want, never] of [
+      ["refused", false, /Your vote was not saved\. Try again\./, /DB write failed|recorded/],
+      ["answer lost, but saved", true, /vote recorded\./, /not saved|DB write failed/],
+    ]) jobs.push(async () => {
+      let mine = null;
+      const { ctx, page } = await see(VOTES, { session: ME.member, answer: (u, r, method) => {
+        if (!u.pathname.startsWith("/api/votes/")) return null;
+        if (method === "GET") return tally(mine)(u, r, method);
+        if (saved) mine = 1;
+        json(r, 500, { success: false, error: "DB write failed" });
+        return true;
+      } });
+      await page.evaluate(() => { const g = document.querySelector("#defi-risk-grid"); if (g) g.style.display = ""; });
+      const w = page.locator("[data-defi-votes]").first();
+      await w.locator('[data-vote="1"]').focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(500);
+      const t = await w.innerText();
+      ok(`votes, ${label}: says what happened to the vote`, want.test(t) && !never.test(t), t);
+      ok(`votes, ${label}: the pressed button keeps the focus and the result is announced`, await page.evaluate(() => document.activeElement.dataset.vote === "1") &&
+        want.test(await page.evaluate(() => [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" "))));
+      await ctx.close();
+    });
+    await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
+  }
+
   await browser.close();
   server.close();
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);
