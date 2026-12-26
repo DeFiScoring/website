@@ -421,7 +421,8 @@ check("#818 audit has no credential or raw input", !JSON.stringify(state.audit).
   const wanted = register.filter((e) => /^U(02[7-9]|03[0-3]|18[6-9]|19[0-4])$/.test(e.id)).sort((a, b) => a.id.localeCompare(b.id));
   check("#819 the 16 destinations have the register's ids and names", wanted.length === 16 && all.map((x) => `${x.id} ${x.label}`).join() === wanted.map((e) => `${e.id} ${e.surface}`).join(), all.map((x) => x.label));
   const adminTabs = [...fs.readFileSync(new URL("../admin/index.html", import.meta.url), "utf8").matchAll(/data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  check("#819 U027–U033 are the tabs of /admin/", all.filter((x) => x.area === "Administration").map((x) => x.slug).join() === adminTabs.join(), adminTabs);
+  // Identity (#238) is not a destination of the issue-713 inventory yet, which gives out the ids.
+  check("#819 U027–U033 are the tabs of /admin/ besides Identity", all.filter((x) => x.area === "Administration").map((x) => x.slug).join() === adminTabs.filter((t) => t !== "identity").join() && adminTabs.includes("identity"), adminTabs);
   const wider = all.flatMap((x) => Object.keys(x.access).filter((r) => x.permission && R.STAFF_ROLES[r].matrix && !MATRIX[R.STAFF_ROLES[r].matrix].includes(x.permission)).map((r) => `${x.id}:${r}`));
   check("#819 no role opens a view that worker/lib/permissions.js denies it", wider.length === 0, wider);
   check("#819 no role both sees billing in full and releases models", staff.every((r) => !(all.some((x) => x.access[r] === "act") && all.some((x) => x.access[r] === "full"))));

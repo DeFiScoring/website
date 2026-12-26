@@ -1,11 +1,11 @@
--- proposed-owner-recovery.sql — owner recovery requests (#243). PROPOSED, not a migration.
+-- 0080_owner_recovery.sql — owner recovery requests and notices (#243).
 -- ---------------------------------------------------------------------------
--- A migration slot is requested from S03 on #200. Until it lands, the worker
--- finds no table and every recovery step answers 503
--- recovery_store_unavailable. Tests apply this file on top of the real
--- migrations (test/owner-lifecycle.mjs, test/restore-guards.mjs).
+-- Additive, and enables nothing: recovery also needs a waiting period, which
+-- has no default. Until OWNER_RECOVERY_WAIT_MS is set, every step but cancel
+-- answers 503 recovery_waiting_period_unset.
 --
--- One open request per environment. A request moves requested → verified →
+-- One open request per person, and one verified request per environment: a
+-- request nobody verified must not keep out the real one. A request moves requested → verified →
 -- completed, or to cancelled from either open state. Completed and cancelled
 -- are terminal. The database refuses a completion that is not verified,
 -- comes before the waiting period ends, or is made by the beneficiary.
@@ -39,8 +39,10 @@ CREATE TABLE IF NOT EXISTS owner_recovery_requests (
   CHECK (completed_by IS NULL OR (completed_by <> beneficiary_id AND completed_by <> subject_owner_id))
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_recovery_open ON owner_recovery_requests(env)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_recovery_open ON owner_recovery_requests(env, beneficiary_id)
   WHERE status IN ('requested','verified');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_owner_recovery_verified ON owner_recovery_requests(env)
+  WHERE status = 'verified';
 
 CREATE TRIGGER IF NOT EXISTS trg_owner_recovery_terminal
 BEFORE UPDATE ON owner_recovery_requests

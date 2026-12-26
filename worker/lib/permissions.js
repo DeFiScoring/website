@@ -209,7 +209,23 @@ function authorizeLegacy(principal, action) {
  *   dual:   both must allow; a disagreement is denied and flagged.
  *   roles:  role assignments decide; the flag is not read.
  */
-export function authorize(principal, action, resource = {}, { mode = "legacy", now } = {}) {
+export function authorize(principal, action, resource = {}, opts = {}) {
+  const d = decide(principal, action, resource, opts);
+  // The verified identity link (#238): requirePrincipal() puts its state here
+  // when IDENTITY_LINK_MODE asks for it. It can only refuse, never allow.
+  const link = principal && principal.identity_link;
+  if (!d.allow || !link || link.ok === true || (link.reads && !needsIdentityLink(action))) return d;
+  return link.warn ? { ...d, identity_link_warning: link.code } : { ...d, allow: false, reason: link.code };
+}
+
+/** Actions that need an active identity link: those marked, else every one that changes something. Unknown actions do. */
+export function needsIdentityLink(action) {
+  const p = PERMISSIONS[action];
+  if (!p) return true;
+  return typeof p.requires_identity_link === "boolean" ? p.requires_identity_link : !!p.mutates;
+}
+
+function decide(principal, action, resource = {}, { mode = "legacy", now } = {}) {
   // A mode nobody defined decides nothing. Reading it as "legacy" would hand
   // every action back to the admin flag after a typing error (#239).
   if (!AUTHZ_MODES.includes(mode)) return { allow: false, reason: "authz_mode_invalid", mode: "invalid" };
@@ -259,12 +275,14 @@ export const CONSOLE_SECTIONS = Object.freeze({
   health:        { read: "health.read",        actions: [] },
   audit:         { read: "audit.read",         actions: [] },
   nodes:         { read: "registry.read",      actions: [] },
+  // Everyone with a role reaches their own identity and passkey (#238), so there is no read permission.
+  identity:      { read: null,                 actions: ["roles.grant", "roles.revoke"] },
 });
 
 /** The sections (and actions within them) a permission list may see. Unknown permissions are ignored. */
 export function consoleView(permissions = []) {
   const held = new Set(permissions);
   return Object.entries(CONSOLE_SECTIONS)
-    .filter(([, s]) => held.has(s.read))
+    .filter(([, s]) => (s.read === null ? held.size > 0 : held.has(s.read)))
     .map(([section, s]) => ({ section, actions: s.actions.filter((a) => held.has(a)) }));
 }

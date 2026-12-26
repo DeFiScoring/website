@@ -90,12 +90,21 @@ alerts for any Ethereum / EVM wallet.
     email message never completes it.
 - **Principal ↔ verified person** (#238,
   `docs/architecture/verified-identity.md`) — privileged access is to
-  require an active link to an independently verified person. The owner has
-  not chosen the method (passkey, second signer or external identity
-  provider). Until it is chosen, `worker/lib/identity-link.js` refuses to
-  create any link and `IDENTITY_LINK_MODE` stays `off`. Email, display name,
-  alert channels and leads are never an authorization source
-  (`test/authz-identity-fields.mjs`).
+  require an active link to an independently verified person. The owner chose
+  a passkey registered while the verifier is present (2026-12-24).
+  `authorize()` refuses with a stable reason when `IDENTITY_LINK_MODE` is
+  `enforce`; it is `off` by default, and no link can become active while the
+  link lifetime is unset.
+  - **What it adds:** a stolen wallet key is not enough. The session must also
+    have used the person's passkey, on this website, with the person verified
+    by the device.
+  - **What it trusts:** the verifier, who matches the passkey's fingerprint to
+    the person. Attestation is not checked. A passkey may be synced between
+    the person's devices; the record says so.
+  - **What it does not stop:** two owners acting together, or a session
+    stolen after the passkey was used.
+  - Email, display name, alert channels and leads are never an authorization
+    source (`test/authz-identity-fields.mjs`).
 - **Fresh proof for sensitive changes** (#242, `docs/step-up.md`) — role,
   credential, routing, model and override changes need a single-use step-up
   grant bound to the exact change, once `STEP_UP_ENFORCE` covers the class.
@@ -256,7 +265,7 @@ Telegram's API does not sign webhook payloads.
   update is not a grant path: it bypasses the audit log.
 - Owner-decided values that are unset fail closed: no default is ever
   assumed for them. They are the step-up freshness window, the recovery
-  waiting period, the identity-link option and the link lifetime.
+  waiting period, the identity-link option and lifetime, and the passkey host.
 - D1 access uses parameterised statements exclusively — there is no
   raw SQL execution path that takes user input.
 - Suspension (`users.suspended_at`) MUST stop every credential the account

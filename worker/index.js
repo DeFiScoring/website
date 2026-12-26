@@ -961,8 +961,8 @@ async function dispatch(request, env, peekedAddr) {
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/challenge") return handleAdminStepUpChallenge(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/verify") return handleAdminStepUpVerify(request, env);
     if (request.method === "POST" && url.pathname === "/api/admin/step-up/cancel") return handleAdminStepUpCancel(request, env);
-    // Staff roles, owner ceremony and recovery (#239, #240, #243): off by default.
-    if (url.pathname.startsWith("/api/admin/roles") || url.pathname.startsWith("/api/admin/owner/")) {
+    // Staff roles, owner ceremony and recovery, identity link (#238-#240, #243): off by default.
+    if (url.pathname.startsWith("/api/admin/roles") || url.pathname.startsWith("/api/admin/owner/") || url.pathname.startsWith("/api/admin/identity")) {
       const res = await handleAdminGovernance(request, env, url, { rateLimit: (r) => rateLimit(r, env, "/api/admin/governance", 30, 60) });
       if (res) return res;
     }

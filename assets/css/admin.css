@@ -408,6 +408,24 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-stepup__row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .ds-stepup__row .ds-admin__btn { min-height: 44px; }
 
+/* ---------- identity section (#238, assets/js/admin-identity.js) ---------- */
+#identity-status:empty { display: none; }
+#identity-status { padding: 10px 12px; border: 1px solid var(--ds-muted); border-radius: 6px; }
+#identity-body h3 { margin: 24px 0 10px; font-size: 16px; }
+#identity-body h4 { margin: 18px 0 8px; font-size: 14px; }
+.ds-identity__facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; }
+.ds-identity__facts dt { color: var(--ds-muted); }
+.ds-identity__facts dd { margin: 0; overflow-wrap: anywhere; }
+.ds-identity__keys { padding-left: 18px; }
+.ds-identity__keys code { font-size: 16px; }
+.ds-identity__row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ds-identity__row .ds-admin__btn { min-height: 44px; }
+.ds-identity__form { max-width: 520px; }
+.ds-identity__field { margin: 0 0 12px; }
+.ds-identity__field label { display: block; margin-bottom: 4px; }
+.ds-identity__field input, .ds-identity__field select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--ds-muted); border-radius: 6px; background: var(--ds-surface); color: var(--ds-text); }
+.ds-identity__field p { margin: 4px 0 0; color: var(--ds-muted); font-size: 12px; }
+
 /* Read-only console pages (#244, #241) */
 a.ds-admin__tab { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; text-decoration: none; }
 .ds-admin-read > section { margin: 0 0 24px; }

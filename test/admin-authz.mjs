@@ -516,7 +516,7 @@ const assign = (p, role, extra = {}) => db.prepare(
     const rows = async () => JSON.stringify((await db.prepare("SELECT id, status, expires_at, scope_json FROM role_assignments ORDER BY id").all()).results);
 
     check("governance · every route's action is a declared permission or a named fixed rule",
-      GOVERNANCE_ROUTES.every((r) => PERMISSIONS[r.action] || ["self", "nominee", "beneficiary"].includes(r.action)), GOVERNANCE_ROUTES.map((r) => r.action));
+      GOVERNANCE_ROUTES.every((r) => PERMISSIONS[r.action] || ["self", "staff", "nominee", "beneficiary"].includes(r.action)), GOVERNANCE_ROUTES.map((r) => r.action));
     for (const value of [undefined, "", "false", "1", "TRUE"]) {
       const e = { ...gEnv, ADMIN_ROLES_API_ENABLED: value }, got = [];
       for (const r of GOVERNANCE_ROUTES) got.push((await send(r, owner, held, e)).status);
@@ -529,7 +529,9 @@ const assign = (p, role, extra = {}) => db.prepare(
         const may = p.roles.some((role) => MATRIX[role].includes(r.action));
         if (may) continue;   // allowed cells below
         // Someone without a role reaches the two fixed rules: not the nominee; no waiting period, so no recovery.
-        const want = p.expect === "401" ? 401 : r.action === "self" ? 200 : r.action === "beneficiary" ? 503 : 403;
+        // A passkey step is for anyone with a role: it gets as far as its missing input or the unset passkey host.
+        const staff = p.roles.length > 0 || p.name === "legacy is_admin, no role";
+        const want = p.expect === "401" ? 401 : r.action === "staff" && staff ? (r.path.endsWith("/challenge") ? 400 : 503) : r.action === "self" ? 200 : r.action === "beneficiary" ? 503 : 403;
         for (const id of r.path.includes("{id}") ? [held, "no_such_id"] : ["-"]) {
           const res = await send(r, p, id);
           check(`governance · ${p.name} × ${r.method} ${r.path} (${id === held ? "real id" : id}) [${r.action}] → ${want}`, res.status === want
@@ -549,7 +551,7 @@ const assign = (p, role, extra = {}) => db.prepare(
     }
     for (const r of GOVERNANCE_ROUTES.filter((x) => MATRIX.owner.includes(x.action))) {
       const res = await send(r, owner, "no_such_id");
-      const want = r.action === "recovery.execute" ? 503 : r.path.includes("{id}") ? (r.path.endsWith("revoke-all") ? 409 : 404) : r.method === "GET" ? 200 : 409;
+      const want = r.action === "recovery.execute" ? (r.path.endsWith("/cancel") ? 404 : 503) : r.path.includes("{id}") ? (r.path.endsWith("revoke-all") ? 409 : 404) : r.method === "GET" ? 200 : 409;
       check(`governance · owner × ${r.method} ${r.path} (nothing to act on) → ${want}`, res.status === want, [res.status, res.text.slice(0, 160)]);
       gov.cells++;
     }
@@ -654,7 +656,7 @@ const assign = (p, role, extra = {}) => db.prepare(
     r = await send(first, "GET", "/api/admin/roles");
     check("life · … and is signed out", r.status === 401, r.status);
     r = await send(second, "POST", "/api/admin/owner/recovery", { kind: "lost_key", subject_owner_id: first.id, record_ref: "fixture-ref", reason: "life: recovery" });
-    check("life · recovery stays shut: no request table yet, and no waiting period decided", r.status === 503 && r.json.error === "recovery_store_unavailable", r);
+    check("life · recovery stays shut while its waiting period is undecided", r.status === 503 && r.json.error === "recovery_waiting_period_unset", r);
     const list = await send(second, "GET", "/api/admin/audit?limit=500&verify=1");
     const wrote = await count("SELECT COUNT(*) c FROM admin_audit_log WHERE outcome = 'succeeded' AND step_up_json IS NOT NULL");
     check("life · the six changes each have one succeeded row with its confirmation, and the audit chain verifies",
@@ -667,12 +669,12 @@ const assign = (p, role, extra = {}) => db.prepare(
     const tabs = [...fs.readFileSync("admin/index.html", "utf8").matchAll(/data-tab="([a-z_]+)"/g)].map((m) => m[1]).sort();
     check("console · every tab in admin/index.html has a CONSOLE_SECTIONS row (nodes is admin/nodes.html)",
       tabs.join() === Object.keys(CONSOLE_SECTIONS).filter((s) => s !== "nodes").sort().join() && fs.existsSync("admin/nodes.html"), tabs);
-    check("console · every section names declared permissions", Object.values(CONSOLE_SECTIONS).every((s) => PERMISSIONS[s.read] && s.actions.every((a) => PERMISSIONS[a])), null);
+    check("console · every section names declared permissions", Object.values(CONSOLE_SECTIONS).every((s) => (s.read === null || PERMISSIONS[s.read]) && s.actions.every((a) => PERMISSIONS[a])), null);
     lib.console += 2;
     for (const role of Object.keys(ROLES)) {
       const perms = MATRIX[role];
       const view = consoleView(perms);
-      const wantSections = Object.entries(CONSOLE_SECTIONS).filter(([, s]) => perms.includes(s.read)).map(([k]) => k);
+      const wantSections = Object.entries(CONSOLE_SECTIONS).filter(([, s]) => s.read === null || perms.includes(s.read)).map(([k]) => k);
       check(`console · ${role}: sees exactly the sections it may read, and only actions it holds`,
         view.map((v) => v.section).join() === wantSections.join() && view.every((v) => v.actions.every((a) => perms.includes(a))), view);
       check(`console · ${role}: the node console offers no action`, view.every((v) => v.section !== "nodes" || v.actions.length === 0), view);

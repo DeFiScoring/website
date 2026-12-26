@@ -304,7 +304,7 @@ function wellFormed(r, action, outcome) {
   const handlerSrc = fs.readdirSync("worker/handlers/admin").map((f) => [f, fs.readFileSync("worker/handlers/admin/" + f, "utf8")]);
   // Every exported admin handler is named in exactly one group, so a new one
   // fails here until someone says how it is audited.
-  const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "SubsList", "ProviderRegistry",
+  const READS = ["UsersList", "UserDetail", "IncidentsRead", "UniverseRead", "UniversePreview", "OwnerStatus", "RecoveryNotices", "SubsList", "ProviderRegistry",
     "Health", "NodesList", "NodeDetail", "Evidence", "CredentialInventory", "AuditList", "ModelsRead", "RolesList", "RolesMe", "ConsoleRead", "LeadsList", "AlertDeliveries", "CorrectionsQueue"];
   const DIRECT = ["UserPatch", "SubCancel", "SubRefund", "SubPatch", "UniverseChange", "ComputeImport", "RetentionRun", "Backfill", "LeadPatch", "LeadDelete", "AlertReplay", "AlertReconcile", "CorrectionDecision"];
   // Committed with commitAudited inside worker/lib (roles, owner, endpoint and credential modules).

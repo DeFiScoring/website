@@ -8,9 +8,8 @@
 //   S — support (can suspend users)      X — not nominated
 // Every key is generated here; nothing is enrolled outside this database.
 //
-// Recovery (lost key, compromised key, unavailable owner) runs on the proposed
-// request table (test/fixtures/owner/proposed-owner-recovery.sql) with a
-// fixture waiting period. The real period is an owner decision; unset,
+// Recovery (lost key, compromised key, unavailable owner) runs on the
+// request table (migration 0080) with a fixture waiting period. The real period is an owner decision; unset,
 // every recovery step is refused.
 import { readFileSync } from "node:fs";
 import { secp256k1 } from "@noble/curves/secp256k1";
@@ -26,7 +25,7 @@ import { checkStepUp } from "../worker/lib/step-up.js";
 import { expireDue } from "../worker/lib/roles.js";
 import worker from "../worker/index.js";
 import {
-  handleAdminOwnerBootstrap, handleAdminOwnerStatus, handleAdminRoleRevokeAll,
+  handleAdminOwnerBootstrap, handleAdminOwnerStatus, handleAdminRoleRevokeAll, handleAdminRecoveryNotices,
   handleAdminRecoveryRequest, handleAdminRecoveryVerify, handleAdminRecoveryCancel, handleAdminRecoveryComplete,
 } from "../worker/handlers/admin/owner.js";
 import { handleAdminRoleGrant, handleAdminRoleRevoke, handleAdminRoleChange } from "../worker/handlers/admin/roles.js";
@@ -257,9 +256,10 @@ const REF = "test-record-owner-0001", OTHER_REF = "test-record-owner-0002";
 const N = await signIn(0xd8);
 check("waiting period is a recorded unknown with no default", RECOVERY_WAITING_PERIOD.status === "unknown" && recoveryWaitMs({}) === null &&
   ["0", "-1", "x", "1.5", " "].every((v) => recoveryWaitMs({ OWNER_RECOVERY_WAIT_MS: v }) === null));
-check("no request table (proposed SQL not applied): recovery is unavailable",
+db.db.exec("DROP TABLE owner_recovery_notices; DROP TABLE owner_recovery_requests;");
+check("no request table (migration 0080 not applied): recovery is unavailable",
   (await ownerErr(() => requestRecovery(env, { user: N, kind: "lost_key", subjectOwnerId: survivor.id, recordRef: REF, reason: "lost key" }))) === "recovery_store_unavailable");
-db.db.exec(readFileSync("./test/fixtures/owner/proposed-owner-recovery.sql", "utf8"));
+db.db.exec(readFileSync("./migrations/0080_owner_recovery.sql", "utf8"));
 const V = await signIn(0xd7);
 r = await grant(survivorAuth, V, "owner");
 check("a second durable owner (verifier) is granted", r.status === 201, r.json);
@@ -282,6 +282,8 @@ check("request refused when the beneficiary is already an owner", (await ownerEr
 // R1: requested now; verified; completion before the waiting period ends is refused; the existing owner cancels.
 const privileged = (await db.prepare(`SELECT DISTINCT u.id FROM users u WHERE u.suspended_at IS NULL AND (u.is_admin = 1 OR EXISTS
   (SELECT 1 FROM role_assignments a WHERE a.principal_id = u.id AND a.status = 'active' AND (a.expires_at IS NULL OR a.expires_at > ?)))`).bind(Date.now()).all()).results.map((x) => x.id).sort();
+const clockNow = Date.now;
+Date.now = () => clockNow() - 4 * WAIT;   // the first request happened a while ago
 r = await direct(handleAdminRecoveryRequest, "/x", { cookie: N.cookie, method: "POST", body: { kind: "lost_key", subject_owner_id: survivor.id, record_ref: REF, reason: "fixture: owner key lost" } });
 check("recovery requested by the beneficiary (201)", r.status === 201 && r.json.status === "requested" && r.json.notified === privileged.length, r.json);
 const R1 = r.json.request_id;
@@ -294,7 +296,7 @@ check("notice text carries no credential, wallet, record reference or session",
     x.body.includes("Request: " + R1) && x.body.includes("cannot approve")), notices[0] && notices[0].body);
 const r1Row = await db.prepare("SELECT * FROM owner_recovery_requests WHERE id = ?").bind(R1).first();
 check("the request stores a digest of the record reference, never the reference", r1Row.record_ref_digest.startsWith("sha256:") && !JSON.stringify(r1Row).includes(REF));
-check("a second open request in the same environment is refused", (await ownerErr(() => requestRecovery(env, reqArgs))) === "recovery_already_open");
+check("the same person cannot open a second request", (await ownerErr(() => requestRecovery(env, reqArgs))) === "recovery_already_open");
 r = await direct(handleAdminRecoveryVerify, "/x", { cookie: V.cookie, method: "POST", body: { record_ref: REF, method: "private_record_check", reason: "checked against the private record" } }, R1);
 check("verification by a second owner against the private record", r.status === 200 && r.json.status === "verified", r.json);
 const early = await ownerErr(() => completeRecovery(env, { actor: Vu, requestId: R1, reason: "complete early" }));
@@ -303,6 +305,11 @@ check("… is audited", (await refusals("recovery_waiting")) === 1);
 check("cancel requires an active owner", (await ownerErr(() => cancelRecovery(env, { actor: Nu, requestId: R1, reason: "x" }))) === "forbidden");
 r = await direct(handleAdminRecoveryCancel, "/x", { cookie: survivorAuth.cookie, method: "POST", body: { reason: "fixture: I still hold my key" } }, R1);
 check("the existing owner cancels during the waiting period", r.status === 200 && r.json.status === "cancelled", r.json);
+{
+  const again = (now) => ownerErr(() => requestRecovery(env, { ...reqArgs, now })), t = Date.now();
+  check("after a cancellation the same person waits one waiting period", (await again(t + 1)) === "recovery_recently_cancelled" && (await again(t + WAIT - 5000)) === "recovery_recently_cancelled");
+}
+Date.now = clockNow;
 check("a cancelled request cannot be completed", (await ownerErr(() => completeRecovery(env, { actor: Vu, requestId: R1, reason: "x" }))) === "recovery_cancelled");
 check("database: a closed request cannot change", /recovery_closed/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET reason = 'edited' WHERE id = ?").bind(R1).run()) || ""));
 check("database: a request cannot be deleted", /recovery_closed/.test(await sqlErr(() => db.prepare("DELETE FROM owner_recovery_requests WHERE id = ?").bind(R1).run()) || ""));
@@ -323,7 +330,15 @@ check("the beneficiary cannot verify (and holds no recovery.execute)", (await ow
 check("the subject owner cannot verify", (await ownerErr(() => verifyRecovery(env, { actor: survivorU, requestId: R2, recordRef: REF, method: "private_record_check", reason: "me" }))) === "verifier_is_subject");
 check("a principal without recovery.execute cannot verify", (await ownerErr(() => verifyRecovery(env, { actor: Xu, requestId: R2, recordRef: REF, method: "private_record_check", reason: "x" }))) === "forbidden");
 check("database: the request binding is immutable", /recovery_binding_immutable/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET beneficiary_id = ? WHERE id = ?").bind(X.id, R2).run()) || ""));
-await verifyRecovery(env, { actor: Vu, requestId: R2, recordRef: REF, method: "private_record_check", reason: "checked against the private record" });
+{
+  // Someone else asks first or at the same time: neither request blocks the other until one is verified.
+  const other = await requestRecovery(env, { ...reqArgs, user: Xu, recordRef: OTHER_REF, now: T_REQ + 1 });
+  check("another person's request does not keep this one out", other.status === "requested");
+  await verifyRecovery(env, { actor: Vu, requestId: R2, recordRef: REF, method: "private_record_check", reason: "checked against the private record" });
+  check("only one request can be verified at a time", (await ownerErr(() => verifyRecovery(env, { actor: Vu, requestId: other.request_id, recordRef: OTHER_REF, method: "private_record_check", reason: "checked" }))) === "recovery_already_verified");
+  check("database: a second verified request is refused", /UNIQUE/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET status = 'verified', verified_by = ?, verified_at = 1, verification_method = 'private_record_check' WHERE id = ?").bind(V.id, other.request_id).run()) || ""));
+  await cancelRecovery(env, { actor: Vu, requestId: other.request_id, reason: "fixture: not expected" });
+}
 check("database: completion before the waiting period is refused even if the check is skipped",
   /recovery_not_ready/.test(await sqlErr(() => db.prepare("UPDATE owner_recovery_requests SET status = 'completed', completed_by = ?, completed_at = ?, assignment_id = 'x' WHERE id = ?").bind(V.id, T_REQ + 1, R2).run()) || ""));
 check("the subject owner cannot complete", (await ownerErr(() => completeRecovery(env, { actor: survivorU, requestId: R2, reason: "x" }))) === "completer_is_subject");
@@ -405,6 +420,25 @@ check("unavailable owner: the successor becomes owner and the subject keeps thei
     [cancelled.status, completed.status].filter((x) => x === 200).length === 1 && ((st4 === "completed") === yOwner) &&
     (st4 === "cancelled" ? completed.json.error === "recovery_cancelled" : cancelled.json.error === "recovery_completed"),
     { cancelled: [cancelled.status, cancelled.json], completed: [completed.status, completed.json], st4, yOwner });
+}
+
+// ---- notices, and accounts named in a request -----------------------------------------
+{
+  const mine = async (p) => direct(handleAdminRecoveryNotices, "/x", { cookie: p.cookie });
+  const vAuth = await signIn(0xd7), outsider = await signIn(0xdb), asked = await signIn(0xdc);
+  const saved = env.OWNER_RECOVERY_WAIT_MS;
+  const r5 = await requestRecovery(env, { user: await userRow(asked), kind: "unavailable_owner", subjectOwnerId: V.id, recordRef: "test-record-owner-0005", reason: "fixture: notices", now: Date.now() });
+  delete env.OWNER_RECOVERY_WAIT_MS;
+  const v = await mine(vAuth), out = await mine(outsider), none = await direct(handleAdminRecoveryNotices, "/x", {});
+  check("notices: an owner reads the notice addressed to them, also while the waiting period is unset",
+    v.status === 200 && v.json.notices.some((x) => x.request_id === r5.request_id && x.status === "requested" && /recovery requested/.test(x.body)), v);
+  check("notices: they carry no wallet, record reference or signature", !/0x[0-9a-f]{40}|test-record|record_ref/i.test(JSON.stringify(v.json)), v.json);
+  check("notices: someone who was sent none reads none; signed out → 401", out.status === 200 && out.json.notices.length === 0 && none.status === 401, [out, none.status]);
+  await cancelRecovery(env, { actor: await userRow(V), requestId: r5.request_id, reason: "fixture: stop" });
+  env.OWNER_RECOVERY_WAIT_MS = saved;
+  const del = await call("/api/account/delete", { cookie: asked.cookie, method: "POST", body: {} });
+  check("account deletion: someone named in a recovery request is refused before anything is erased",
+    del.status === 409 && del.json.error === "role_records_retained" && !!(await userRow(asked)), del);
 }
 
 // ---- audit integrity -------------------------------------------------------------

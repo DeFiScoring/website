@@ -5,9 +5,9 @@
 //
 // A privileged principal needs an *active link* between its SIWE principal id
 // and a person verified independently against the private record (#237). The
-// owner has not chosen how the person is verified: option A (passkey bound at
-// enrollment), B (second independent signer) or C (external identity
-// provider). This module is the part every option shares:
+// owner chose option A, a passkey bound at enrollment (2026-12-24, on #238);
+// B is a second independent signer and C an external identity provider. This
+// module is the part every option shares:
 //
 //   - the link lifecycle: none → pending → active → expired | suspended |
 //     revoked, with the allowed transitions as data;
@@ -27,17 +27,17 @@
 // refuses while it is unset.
 //
 // Storage is a small interface (get/put); `memoryLinkStore` is the reference
-// used by the tests. The D1 table and its migration slot wait for the option
-// (requested on #200). Nothing here is wired into a route or into
-// requirePermission yet; IDENTITY_LINK_MODE defaults to "off".
+// used by the tests. The D1 store, the passkey steps and the state that
+// authorize() reads are in identity-store.js. IDENTITY_LINK_MODE defaults to
+// "off".
 // ----------------------------------------------------------------------------
 
-import { PERMISSIONS } from "./permissions.js";
+import { needsIdentityLink } from "./permissions.js";
 
-/** The owner's choice of option is not recorded. No default. */
+/** The owner's choice. The code has no default: each environment names it. */
 export const IDENTITY_OPTION = Object.freeze({
-  status: "unknown", decided_by: "the designated owner", issue: "#238", config: "IDENTITY_LINK_OPTION",
-  note: "one of IDENTITY_OPTIONS once the owner records it; until then no link can be created",
+  status: "decided", value: "passkey", decided_on: "2026-12-24", decided_by: "the designated owner", issue: "#238", config: "IDENTITY_LINK_OPTION",
+  note: "until an environment sets it, no link can be created there",
 });
 /** The three options from the design, by id. Listing them decides nothing. */
 export const IDENTITY_OPTIONS = Object.freeze({
@@ -54,9 +54,9 @@ export const LINK_STATES = Object.freeze(["none", "pending", "active", "expired"
 /** Allowed transitions. Anything else is refused. `revoked` is terminal; an expired link is re-verified as a new pending link. */
 export const LINK_TRANSITIONS = Object.freeze({
   none:      ["pending"],
-  pending:   ["active", "revoked"],
-  active:    ["expired", "suspended", "revoked"],
-  suspended: ["active", "revoked"],
+  pending:   ["pending", "active", "revoked"],     // a second try replaces the first
+  active:    ["pending", "expired", "suspended", "revoked"],   // pending: verified again, for example after a lost device
+  suspended: ["pending", "active", "revoked"],
   expired:   ["pending", "revoked"],
   revoked:   [],
 });
@@ -121,12 +121,7 @@ export function linkDecision(link, now = Date.now()) {
 }
 
 /** Privileged = mutating, until permissions.js marks `requires_identity_link` per action (requested). */
-export function requiresLink(action) {
-  const p = PERMISSIONS[action];
-  if (!p) return true;   // unknown action: fail closed
-  if (typeof p.requires_identity_link === "boolean") return p.requires_identity_link;
-  return !!p.mutates;
-}
+export const requiresLink = needsIdentityLink;
 
 /**
  * The check for a privileged action, after the role decision allowed it.
@@ -145,6 +140,11 @@ export async function requireActiveLink(env, store, principalId, action, now = D
   return { required: true, ok: false, status: 403, body: { success: false, error: d.code, action } };
 }
 
+/** The store gets the audit record with the write, so both commit or neither does. */
+async function committed(store, link, cur, audit) {
+  await store.put(link, cur ? cur.version : null, audit);
+  return { link, audit };
+}
 function transition(link, to) {
   const from = link ? link.status : "none";
   if (!(LINK_TRANSITIONS[from] || []).includes(to)) throw new IdentityLinkError("invalid_transition", 409, { from, to });
@@ -186,8 +186,7 @@ export async function proposeLink(env, store, { principalId, verifierId, recordR
     verifier_id: String(verifierId), status: "pending", verified_at: null, expires_at: null,
     version: cur ? (cur.version || 0) + 1 : 1, updated_at: now,
   };
-  await store.put(link, cur ? cur.version : null);
-  return { link, audit: auditOf("identity.link_propose", link, verifierId, why, now) };
+  return committed(store, link, cur, auditOf("identity.link_propose", link, verifierId, why, now));
 }
 
 /**
@@ -195,7 +194,7 @@ export async function proposeLink(env, store, { principalId, verifierId, recordR
  * caller passes the result of checkStepUp for this change. Refuses while the
  * option or the link lifetime is unrecorded.
  */
-export async function activateLink(env, store, { principalId, actorId, stepUp, reason, now = Date.now() }) {
+export async function activateLink(env, store, { principalId, actorId, stepUp, version, reason, now = Date.now() }) {
   requireOption(env);
   const lifetime = linkLifetimeMs(env);
   if (lifetime == null) throw new IdentityLinkError("link_lifetime_unset", 503);
@@ -203,11 +202,15 @@ export async function activateLink(env, store, { principalId, actorId, stepUp, r
   if (!stepUp || stepUp.ok !== true) throw new IdentityLinkError("step_up_required", 403);
   const why = requireReasonText(reason);
   const cur = await store.get(String(principalId));
+  // The step-up names one version of the link. A later proposal, with another passkey, was not signed.
+  if (version != null && cur?.version !== version) throw new IdentityLinkError("version_conflict", 409);
   transition(cur, "active");
   if (cur.status === "pending" && String(cur.verifier_id) !== String(actorId)) throw new IdentityLinkError("activator_not_verifier", 403);
-  const link = { ...cur, status: "active", verified_at: cur.verified_at ?? now, expires_at: now + lifetime, version: cur.version + 1, updated_at: now };
-  await store.put(link, cur.version);
-  return { link, audit: auditOf("identity.link_activate", link, actorId, why, now, { step_up: stepUp.audit || null }) };
+  // Lifting a suspension verifies nobody, so it keeps the end date it had.
+  const expires_at = cur.status === "suspended" ? cur.expires_at : now + lifetime;
+  if (!(expires_at > now)) throw new IdentityLinkError("invalid_transition", 409, { from: "expired", to: "active" });
+  const link = { ...cur, status: "active", verified_at: cur.verified_at ?? now, expires_at, version: cur.version + 1, updated_at: now };
+  return committed(store, link, cur, auditOf("identity.link_activate", link, actorId, why, now, { step_up: stepUp.audit || null }));
 }
 
 /** Mark an active link expired once its time has passed (audited as system:expiry). */
@@ -215,21 +218,20 @@ export async function expireLink(env, store, { principalId, now = Date.now() }) 
   const cur = await store.get(String(principalId));
   if (!cur || effectiveState(cur, now) !== "expired" || cur.status !== "active") return null;
   const link = { ...cur, status: "expired", version: cur.version + 1, updated_at: now };
-  await store.put(link, cur.version);
-  return { link, audit: auditOf("identity.link_expire", link, "system:expiry", "link lifetime reached", now) };
+  return committed(store, link, cur, auditOf("identity.link_expire", link, "system:expiry", "link lifetime reached", now));
 }
 
 /** Suspend or revoke, by a principal other than the link holder, with a reason. Never needs an option to be recorded: removal always works. */
-export async function endLink(env, store, { principalId, actorId, to, reason, now = Date.now() }) {
+export async function endLink(env, store, { principalId, actorId, to, version, reason, now = Date.now() }) {
   if (!["suspended", "revoked"].includes(to)) throw new IdentityLinkError("invalid_transition", 409, { to });
   if (String(principalId) === String(actorId)) throw new IdentityLinkError("self_change", 403);
   const why = requireReasonText(reason);
   const cur = await store.get(String(principalId));
+  if (version != null && cur?.version !== version) throw new IdentityLinkError("version_conflict", 409);
   const from = cur ? effectiveState(cur, now) : "none";
   transition(from === "expired" ? { status: "expired" } : cur, to);
   const link = { ...cur, status: to, version: cur.version + 1, updated_at: now };
-  await store.put(link, cur.version);
-  return { link, audit: auditOf(to === "revoked" ? "identity.link_revoke" : "identity.link_suspend", link, actorId, why, now) };
+  return committed(store, link, cur, auditOf(to === "revoked" ? "identity.link_revoke" : "identity.link_suspend", link, actorId, why, now));
 }
 
 /**
