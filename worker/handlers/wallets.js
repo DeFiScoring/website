@@ -119,7 +119,7 @@ export async function handleWalletLink(request, env) {
     message, signature,
     expectedDomains, linkSessionId: auth.session.id,
   });
-  if (!result.ok) return json({ success: false, error: result.error }, 401);
+  if (!result.ok) return json({ success: false, error: result.error }, result.error === "nonce_lookup_failed" ? 503 : 401);
 
   const newWallet = result.address.toLowerCase();
 
@@ -159,6 +159,8 @@ export async function handleWalletLink(request, env) {
       current: state.count, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/" }, 402);
   }
 
+  // A wallet put back on the account may be in portfolios that paused it when it left.
+  await syncPlanMembership(env, auth.user.id);
   return json({ success: true, wallet: { wallet_address: newWallet, label: label || null } });
 }
 

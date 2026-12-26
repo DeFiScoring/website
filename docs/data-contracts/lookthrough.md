@@ -165,6 +165,8 @@ graph) and `portfolio_exposures` (one row per leg). The routes are in
 - `loadLookthroughRun` returns the stored legs in `lookThrough()` shape.
 - `latestLookthroughRun(…, {as_of})` returns the latest run at or before
   `as_of`, for historical reads.
+- `listLookthroughRuns(…, {limit, after})` lists the stored runs without figures,
+  newest `as_of` first.
 - A relationship dated after the run's `as_of` is not followed
   (`graphKnownBy`): its share is opaque, on save and on recompute.
 - `recomputeLookthroughRun` recomputes from the stored inputs and relationships
