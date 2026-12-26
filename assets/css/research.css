@@ -1,26 +1,18 @@
-/* DeFi Scoring – research.css
- *
- * Public research pages (/research/, #217–#219) on the default layout. Colours
- * come from assets/css/tokens.css (via landing.css): severity bands use
- * --tok-severity-*, data status uses --tok-status-*. Tables stay native <table>s
- * at every width; below 760px rows reflow into labelled blocks so the page
- * never scrolls sideways at 390px or 200% zoom.
+/* DeFi Scoring – research.css: the research pages (#217–#220) on the default layout.
+ * Colours come from tokens.css, through landing.css: --tok-severity-* for bands,
+ * --tok-status-* for data status. Tables stay native <table>s; up to 900px their
+ * rows become labelled cards, so the page never scrolls sideways.
  */
 .rs-page { color: var(--ds-text); font-size: 14px; line-height: 1.5; }
-/* Layout stability (#537): the page reserves at least one screen, so the footer
- * starts below the fold and is not pushed out of view when data arrives; and
- * [hidden] wins over the display rules below (the status strip set its own
- * display, so a hidden, empty strip still drew a bordered box while loading
- * and in the unavailable state). Measured in docs/validation/perf-baseline.md.
- * Colour stays on the token (no literal fallback): the token file declares
- * --ds-text and --ds-cyan, and the literal ratchet counts a fallback hex. */
+/* Layout stability (#537, docs/validation/perf-baseline.md): the page reserves a
+ * screen, so arriving data does not push the footer out of view, and [hidden]
+ * wins over the display rules below. */
 .rs-page { min-height: 100vh; }
 .rs-page [hidden] { display: none; }
-/* The asset body reserves a screen while busy: the registry record panel under
- * it starts below the fold instead of being pushed down when the body fills. */
+/* So does the asset body while busy, for the registry record under it. */
 #ra-body[aria-busy="true"] { min-height: 100vh; }
 .rs-page a { color: var(--ds-cyan); }
-.rs-page a:focus-visible, .rs-page button:focus-visible, .rs-page select:focus-visible, .rs-page input:focus-visible, .rs-page summary:focus-visible {
+.rs-page :is(a, button, select, input, summary):focus-visible {
   outline: 2px solid var(--ds-cyan); outline-offset: 2px;
 }
 .rs-head h1 { font-size: 28px; margin: 4px 0 8px; }
@@ -40,8 +32,8 @@
   background: var(--ds-surface);
 }
 .rs-strip div { min-width: 0; }
-.rs-strip dt { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim); }
-.rs-strip dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.rs-strip dt, .ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--ds-text-dim); }
+.rs-strip dd, .ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 
 .rs-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin-bottom: 12px; }
 .rs-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -88,7 +80,6 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rs-table tbody th { font-weight: 600; }
 .rs-sub { display: block; font-size: 11px; color: var(--ds-text-dim); font-weight: 400; overflow-wrap: anywhere; }
 .rs-id { font-family: "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
-.ra-lead .rs-id, .ra-rating__meta .rs-id, .ra-facts .rs-id, .rr-meta dd { overflow-wrap: anywhere; }
 .rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
 .rs-sev { font-variant-numeric: tabular-nums; font-weight: 700; }
 .rs-of { font-size: 11px; color: var(--ds-text-dim); }
@@ -131,7 +122,7 @@ html { scroll-padding-top: 88px; }
   .rs-table thead th:not([data-sort]) { display: none; }
   /* Nothing to sort: no empty "Sort by" bar. */
   .rs-table:not(:has(thead [data-sort])) thead { display: none; }
-  .rs-table thead .rs-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }
+  .rs-table thead .rs-sort, .ra-table thead .dt-sort { min-height: 24px; border: 1px solid var(--ds-border); border-radius: 6px; padding: 2px 8px; }
   .rs-table, .rs-table tbody, .rs-table tr, .rs-table caption { display: block; width: 100%; }
   .rs-table tr { border: 1px solid var(--ds-border); border-radius: 10px; margin-bottom: 10px; padding: 8px 10px; box-sizing: border-box; }
   .rs-table th, .rs-table td { display: block; border: 0; padding: 4px 0; text-align: left; white-space: normal; }
@@ -170,7 +161,7 @@ html { scroll-padding-top: 88px; }
 .ra-rating__value .rs-band { font-size: 16px; }
 .ra-rating__line { margin: 6px 0 12px; color: var(--ds-text-dim); font-size: 13px; }
 .ra-rating__value + .ra-rating__line { margin: 0 0 10px; }
-.ra-rating__line .rs-id { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.ra-rating__line .rs-id { display: inline-block; max-width: 100%; }
 .ra-about { margin-top: 12px; font-size: 13px; }
 .ra-about > summary { display: inline-block; padding: 4px 0; color: var(--ds-cyan); cursor: pointer; }
 .ra-actions { margin-top: 12px; }
@@ -178,8 +169,6 @@ html { scroll-padding-top: 88px; }
 .ra-actions .defi-watch > summary { padding: 11px 18px; border-color: var(--ds-border-hi); border-radius: 8px; }
 .ra-big { font-size: 32px; }
 .ra-rating__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px 16px; margin: 0; }
-.ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim); }
-.ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
 .ra-rating__sure { grid-template-columns: repeat(2, minmax(0, 270px)); }
 .ra-about dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .ra-lead { max-width: 75ch; }
@@ -205,7 +194,6 @@ html { scroll-padding-top: 88px; }
   .rs-table.ra-table tbody th { grid-column: 1 / -1; }
   .rs-table.ra-table tbody th::before { content: none; }
   .ra-table td::before { white-space: normal; }
-  .ra-table thead .dt-sort { padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: 6px; }
   .ra-table .defi-state-badge { white-space: normal; }
   /* The three figures of a dimension share one line. */
   .rs-table#ra-dims-table tbody tr { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) minmax(0, 8fr); }
@@ -242,7 +230,6 @@ html { scroll-padding-top: 88px; }
 .rs-pick { display: inline-flex; align-items: center; vertical-align: top; gap: 4px; margin: 4px 10px 0 0; font-size: 12px; font-weight: 500; color: var(--ds-text-dim); cursor: pointer; }
 .rs-pick input { width: 24px; height: 24px; margin: 0; }
 .rs-tray { position: sticky; bottom: 0; z-index: 3; margin-top: 12px; padding: 10px 12px; background: var(--ds-bg); border: 1px solid var(--ds-cyan); border-radius: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.rs-tray[hidden] { display: none; }
 .rs-tray-h { font-size: 14px; margin: 0; }
 .rs-tray ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .rs-tray li { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
@@ -250,7 +237,7 @@ html { scroll-padding-top: 88px; }
 .ds-page .rs-tray a.rs-tray-go, .ds-page .rs-tray a.rs-tray-go:hover { color: var(--tok-bg); text-decoration: none; }
 
 /* Rating citation (#220): compact summary, full text one activation away. */
-.defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
+.defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 12px; }
 .defi-cite__d { display: inline; }
 .defi-cite__d[open] { flex-basis: 100%; }
 .defi-cite__d > summary { cursor: pointer; color: var(--ds-text-dim); list-style: none; text-decoration: underline dotted; }
@@ -266,8 +253,6 @@ html { scroll-padding-top: 88px; }
 .defi-cite__d > summary { flex-wrap: wrap; column-gap: .3em; }
 a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .rs-more summary { line-height: 24px; }
-.defi-cite { row-gap: 0; }
-.rs-pick { min-height: 24px; }
 .ra-cite { margin-top: 8px; }
 .rr-meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; }
 .rr-meta dt { color: var(--ds-text-dim); }
@@ -289,7 +274,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 
 /* Watch disclosure and asset watchlists (#226). */
 .defi-watch { display: inline-block; vertical-align: top; margin: 4px 6px 0 0; font-size: 12px; }
-.defi-watch > summary { cursor: pointer; display: inline-block; padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: 4px; min-height: 24px; line-height: 20px; }
+.defi-watch > summary, .vw-menu > summary { cursor: pointer; display: inline-block; padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: 4px; min-height: 24px; line-height: 20px; }
 .defi-watch[open] > summary { border-color: var(--ds-cyan); }
 .defi-watch__body { margin-top: 6px; padding: 8px; border: 1px solid var(--ds-border); max-width: 280px; background: var(--ds-bg); }
 .defi-watch__body fieldset { border: 0; margin: 0; padding: 0; }
@@ -299,12 +284,9 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .aw-menu > summary { cursor: pointer; font-size: 12px; min-height: 24px; }
 .aw-menu__body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; }
 .aw-create { margin: 20px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.aw-create input, .aw-menu__body input { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); min-width: 0; max-width: 100%; }
+.aw-create input, .aw-menu__body input, .vw-menu__body input[name="name"] { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); min-width: 0; max-width: 100%; }
 .aw-err { color: var(--ds-red, #ff6b6b); }
 .aw-table [data-since] { display: block; }
-@media (max-width: 640px) {
-  .aw-table tr > [data-label="Asset"] { display: block; width: auto; }
-}
 
 /* Threshold rules (#227). */
 .tr-field { margin: 12px 0; border: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-width: 40ch; }
@@ -322,10 +304,8 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 
 /* Saved views (#233). */
 .vw-slot { margin: 8px 0; }
-.vw-menu > summary { cursor: pointer; display: inline-block; padding: 2px 10px; border: 1px solid var(--ds-border); border-radius: 4px; min-height: 24px; line-height: 20px; }
 .vw-menu__body { margin-top: 6px; padding: 10px; border: 1px solid var(--ds-border); max-width: 420px; }
 .vw-menu__body fieldset { border: 0; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
-.vw-menu__body input[name="name"] { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
 .vw-pin { display: flex; flex-direction: column; gap: 4px; }
 .vw-list { list-style: none; padding: 0; margin: 0 0 8px; }
 .vw-list li { padding: 4px 0; }
@@ -403,10 +383,8 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .rg-list li { overflow-wrap: anywhere; }
 .rg-list code, .rg-facts code { overflow-wrap: anywhere; word-break: break-all; }
 
-/* Preview review, 2026-12-14: a money figure never breaks mid-number (the
-   compare table scrolls inside its own frame instead), the changelog filter
-   meets the 24px minimum target, and on touch screens every research control
-   gets a 44px target. */
+/* A money figure never breaks mid-number: the comparison scrolls in its own frame
+   instead. On touch screens every research control gets a 44px target. */
 .rs-page .num { white-space: nowrap; }
 .rl-filter select { min-height: 24px; padding: 2px 6px; }
 @media (pointer: coarse) {
@@ -422,7 +400,6 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .dx-flag { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid var(--ds-border-hi); border-radius: 8px; white-space: nowrap; }
 .dx-paths { list-style: none; margin: 0; padding: 0; }
 .dx-paths li { margin: 0 0 4px; overflow-wrap: anywhere; }
-.dx-meta dd .rs-id, .dx-tree .rs-id { overflow-wrap: anywhere; }
 
 /* ---- Shared table (#535, assets/js/data-table.js) --------------------------
  * Wide tables scroll inside their own focusable region, never the page.
