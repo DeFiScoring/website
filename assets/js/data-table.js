@@ -257,4 +257,35 @@
     // For data-table-controls.js.
     parts: { esc: esc, isMissing: isMissing, rawValue: rawValue, density: density, defaultState: defaultState, canClientSort: canClientSort },
   };
+
+  // The markup makes every scrolling region a Tab stop, so that it can be
+  // scrolled by keyboard. Where nothing scrolls the stop does nothing, so it is
+  // taken away, and given back when a narrower window, larger text or new
+  // content makes the region scroll. Pages insert the HTML when they like: the
+  // regions are found here. A browser without the observers keeps every stop.
+  (function () {
+    var doc = root.document;
+    if (!doc || !root.MutationObserver || !root.ResizeObserver) return;
+    var known = new WeakSet();
+    function fit(r) {
+      var css = root.getComputedStyle(r), scrolls = function (how) { return how === "auto" || how === "scroll"; };
+      var can = (scrolls(css.overflowX) && r.scrollWidth > r.clientWidth) || (scrolls(css.overflowY) && r.scrollHeight > r.clientHeight);
+      if (can) r.setAttribute("tabindex", "0");
+      else if (r !== doc.activeElement) r.removeAttribute("tabindex"); // the focus is not taken from under the reader
+    }
+    var sizes = new root.ResizeObserver(function (list) {
+      list.forEach(function (e) { var r = e.target.nodeName === "TABLE" ? e.target.parentNode : e.target; if (r && known.has(r)) fit(r); });
+    });
+    function find() {
+      [].forEach.call(doc.querySelectorAll('[role="region"] > table'), function (table) {
+        var r = table.parentNode;
+        if (known.has(table) || !(known.has(r) || r.getAttribute("tabindex") === "0")) return;
+        if (!known.has(r)) { known.add(r); sizes.observe(r); }
+        known.add(table); sizes.observe(table);
+      });
+    }
+    new root.MutationObserver(find).observe(doc, { childList: true, subtree: true });
+    doc.addEventListener("focusout", function (e) { if (known.has(e.target)) root.setTimeout(fit, 0, e.target); });
+    find();
+  })();
 })(typeof window !== "undefined" ? window : globalThis);

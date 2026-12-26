@@ -107,8 +107,8 @@ async function behaviour(browser, vp) {
   // Layout
   const over = await page.evaluate(() => document.documentElement.scrollWidth);
   ok(`${vp.name}: no page-level horizontal scroll`, over <= vp.width, over);
-  const region = await page.$eval(".dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, name: r.getAttribute("aria-labelledby") }));
-  ok(`${vp.name}: table scroll region is focusable and named by the caption`, region.role === "region" && region.tab === 0 && region.name === "demo-cap");
+  const region = await page.$eval(".dt-scroll", (r) => ({ role: r.getAttribute("role"), tab: r.tabIndex, name: r.getAttribute("aria-labelledby"), scrolls: r.scrollWidth > r.clientWidth || r.scrollHeight > r.clientHeight }));
+  ok(`${vp.name}: table scroll region is named by the caption, and a Tab stop exactly while it scrolls`, region.role === "region" && region.tab === (region.scrolls ? 0 : -1) && region.name === "demo-cap", region);
   const sticky = await page.$eval('#demo thead th[data-col="cap_usd"]', (th) => getComputedStyle(th).position);
   const pin = await page.$eval("#demo tbody tr th", (th) => ({ pos: getComputedStyle(th).position, pin: th.classList.contains("dt-pin") }));
   ok(`${vp.name}: header sticky, identifying column pinned`, sticky === "sticky" && pin.pos === "sticky" && pin.pin, { sticky, pin });
@@ -174,6 +174,60 @@ async function behaviour(browser, vp) {
   await ctx.close();
 }
 
+// A region is a Tab stop only while there is something to scroll. The HTML is
+// put into the page as the screens do it, without a call of its own.
+async function tabStops(browser) {
+  const { ctx, page, errors } = await open(browser, { width: 900, height: 700 });
+  await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
+  await page.evaluate(() => {
+    window.small = (word, id) => DefiTable.html({ id: id || "small", caption: { title: "Small table" }, complete: true, rows: [{ a: word, b: "two" }], columns: [{ key: "a", label: "One" }, { key: "b", label: "Two" }] });
+    document.getElementById("host").innerHTML = '<a href="#before" id="before">Before</a><div id="slot"></div><a href="#after" id="after">After</a>';
+  });
+  const put = (word) => page.evaluate((w) => { document.getElementById("slot").innerHTML = small(w); }, word);
+  // Two frames: the observers answer before the second one is painted.
+  const at = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const e = document.querySelector("#slot .dt-scroll"); r({ scrolls: e.scrollWidth > e.clientWidth, stop: e.tabIndex === 0 });
+  }))));
+  const is = async (name, scrolls) => { const s = await at(); ok(`tab stop, ${name}`, s.scrolls === scrolls && s.stop === scrolls, s); };
+  const next = async () => { await page.focus("#before"); await page.keyboard.press("Tab"); return page.evaluate(() => document.activeElement.id || document.activeElement.className); };
+  const axe = async () => (await page.evaluate(() => axe.run("#slot", { runOnly: { type: "rule", values: ["scrollable-region-focusable"] } }))).violations.length;
+
+  await put("short");
+  await is("a table that fits: none", false);
+  ok("tab stop, a table that fits: Tab goes past it", await next() === "after");
+  ok("tab stop, a table that fits: still a named region", await page.getByRole("region", { name: "Small table" }).count() === 1);
+  await page.evaluate(() => { document.querySelector("#small td").textContent = "w".repeat(200); });
+  await is("a cell that became longer: there", true);
+  ok("tab stop, scrolling table: reached with Tab", await next() === "dt-scroll");
+  await page.keyboard.press("ArrowRight");
+  ok("tab stop, scrolling table: the arrow key scrolls it", await page.waitForFunction(() => document.querySelector("#slot .dt-scroll").scrollLeft > 0, null, { timeout: 3000 }).then(() => true, () => false));
+  ok("tab stop, scrolling table: axe finds it reachable", await axe() === 0);
+  // The stop is not taken from under the reader; it goes once the focus has left.
+  await page.evaluate(() => { document.querySelector("#small td").textContent = "short"; });
+  await at();
+  ok("tab stop, content became shorter while focused: the focus stays", await page.evaluate(() => document.activeElement.className) === "dt-scroll");
+  await page.focus("#after");
+  await page.waitForTimeout(50);
+  await is("content became shorter, focus elsewhere: gone", false);
+
+  await put("n".repeat(40));
+  await is("new HTML in the same place, wide window: none", false);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await is("narrower window: there", true);
+  await page.setViewportSize({ width: 900, height: 700 });
+  await is("wide window again: gone", false);
+  await page.addStyleTag({ content: "#small { font-size: 72px; }" });
+  await is("larger text: there", true);
+  await page.evaluate(() => { document.getElementById("slot").hidden = true; });
+  await at();
+  await page.evaluate(() => { document.getElementById("slot").hidden = false; });
+  await is("hidden and shown again: there", true);
+  await page.evaluate(() => { document.querySelector("#slot .dt-scroll").style.overflow = "visible"; document.querySelector("#small td").textContent += "n"; });
+  ok("tab stop, a region that is not a scroller: none", !(await at()).stop);
+  ok("tab stops: no page errors", errors.length === 0, errors);
+  await ctx.close();
+}
+
 async function timing(browser) {
   const SIZES = [100, 500, 1000, 2500, 5000];
   const RUNS = 5;
@@ -212,6 +266,7 @@ async function timing(browser) {
   const browser = await chromium.launch(H.chromiumLaunchOptions ? H.chromiumLaunchOptions() : {});
   try {
     for (const vp of VPS) await behaviour(browser, vp);
+    await tabStops(browser);
     const t = await timing(browser);
     const profile = { cpus: os.cpus().length, cpu: (os.cpus()[0] || {}).model, mem_gb: Math.round(os.totalmem() / 2 ** 30), chromium: browser.version(), node: process.version, runs: 5 };
     console.log("\n  timing (complete table, client sort; ms, median [min–max] of 5):");
