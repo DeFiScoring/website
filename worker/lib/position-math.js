@@ -17,9 +17,9 @@
 // or credit decision is inferred. Unknown or stale inputs, zero debt, zero
 // collateral, several reserves and duplicate inputs each have an explicit
 // outcome; nothing divides by zero and nothing falls back to a neutral value.
-import { add, cmp, div, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
+import { add, cmp, div, divBelowOne, isDecimal, isZero, mul, normalize, round, sub, sum } from "./decimal.js";
 
-export const METHODOLOGY_VERSION = "position-math/1.0.0";
+export const METHODOLOGY_VERSION = "position-math/1.1.0";
 export const BASES = Object.freeze(["observed", "hypothetical", "historical"]);
 export const OUTCOMES = Object.freeze(["computed", "unknown_price", "stale_input", "duplicate_input", "invalid_input", "no_position"]);
 const WAD = 10n ** 18n;
@@ -113,10 +113,10 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
   };
   out.weighted_threshold = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 8), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 4), "100"), 2) };
   out.ltv = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: fixed(mul(div(debt, eligible_collateral, 8), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: fixed(mul(div(debt, eligible_collateral, 4), "100"), 2) };
   if (isZero(debt)) {
     out.health_factor = { defined: false, reason: "no_debt" };
     out.relation = "no_debt";
@@ -134,7 +134,7 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
       defined: true, exact: fracString(hf),
       protocol_wad: wad === null ? null : wad.toString(), protocol_avg_lt_bps: Number(avgLt),
       ...(wad === null ? { protocol_reason: "debt_below_base_unit" } : {}),
-      display: fixed(div(weighted_collateral, debt, 8), 2),
+      display: fixed(divBelowOne(weighted_collateral, debt, 2), 2),
     };
     const c = cmp(weighted_collateral, debt);
     out.relation = c < 0 ? "below" : c === 0 ? "at" : "above";

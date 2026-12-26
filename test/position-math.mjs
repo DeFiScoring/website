@@ -54,12 +54,12 @@ for (const [pct, hf, exact, buffer] of [["-15", "1.06", "17/16", "500"], ["-20",
   check("a threshold change alone (80% → 64%) moves HF to 1.00 exactly and is independent of price", lt.health_factor.exact === "1/1" && lt.relation === "at" && lt.eligible_collateral === "12500", lt.health_factor);
 }
 
-// ---- below, at and above all display 1.00 ----
+// ---- at and above display 1.00; below never does (#850) ----
 {
   const at = positionMeasures({ legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000")] });
   const below = positionMeasures({ legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000.0001")] });
   const above = positionMeasures({ legs: [leg("c", "collateral", "10000"), leg("d", "debt", "7999.9999")] });
-  check("three positions all display 1.00", [at, below, above].every((r) => r.health_factor.display === "1.00"), [at, below, above].map((r) => r.health_factor.display));
+  check("a position just below the boundary displays 0.99, not 1.00; at and just above display 1.00", [at, below, above].map((r) => r.health_factor.display).join() === "1.00,0.99,1.00", [at, below, above].map((r) => r.health_factor.display));
   check("…and classify exactly as at, below and above", at.relation === "at" && below.relation === "below" && above.relation === "above");
   check("the protocol WAD value tells them apart too (1e18 at; below < 1e18 < above)",
     BigInt(at.health_factor.protocol_wad) === 10n ** 18n && BigInt(below.health_factor.protocol_wad) < 10n ** 18n && BigInt(above.health_factor.protocol_wad) > 10n ** 18n,
