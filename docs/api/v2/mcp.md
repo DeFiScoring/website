@@ -28,6 +28,7 @@ test checks that the state is unchanged afterwards.
 - **One resource per grant store.** A store is bound to the first MCP resource that uses it. A second server with another resource URL is refused at start-up, so a token issued for one can't be used at the other.
 - **Data rights** are the REST rules, plus any rule for the receiving host. See [Data rights on every channel](README.md#data-rights-on-every-channel).
 - **Strict tenants** cannot grant an external host. A tenant that turns strict blocks its existing external grants at once.
+- **A grant ends with the access of the person who gave it.** The caller supplies `mayRead({ tenant, user, book })`, asked on every request. Someone who left the account gets 401 `permission_lost`. Someone who left one book keeps public ratings and loses that book. A failing check, or any answer other than `true`, refuses, and the server does not start without one.
 - **The activity log** records the time, grant, host, tool, outcome, field count and an opaque reference only: no token, subject id or values. Attempts with a revoked, expired or strict-blocked grant are logged against that grant, so its owner can see them. The field count is the number of top-level fields the host received; every refusal logs 0. Entries are kept for 90 days, the longest grant, then deleted: every write and every read of the log removes older entries first.
 - **Masked refusals for external hosts.** `not_found`, `denied_book`, `cross_book_evidence` and `unsupported_kind` reach an external host as a single code, `not_available`. Another tenant's subject, book or report therefore answers exactly like one that doesn't exist (S12 criteria 23–24). The activity log keeps the real code for the operator.
 
@@ -73,6 +74,8 @@ The server offers these six tools only when it is built with a portfolio store (
 | `get_trade_flows` | `flows:read` | 1 | Classified flows by alias (paged) |
 | `compare_source_claims` | `claims:read` | 1 | Claim classes, with disagreements and both values (never averaged) |
 | `get_analysis_receipt` | `receipts:read` | 1 | Receipt lines and total, for the payer owner or finance role only, never the analysis text |
+
+**Outages.** When the source has not been confirmed for 15 minutes, the portfolio tools answer `stale_evidence` with no figure, as the rating tools do. Nothing is called current in that time.
 
 Each structured data result includes `status`, `coverage`, `cutoff`, `revision`, `provenance` and `data_budget`. Fields that do not apply are null or empty. Access refusals use the MCP tool error envelope. External hosts receive `not_available` for masked refusals.
 
