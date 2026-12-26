@@ -28,11 +28,11 @@ const read = (p) => fs.readFileSync(path.join(DIST, p), "utf8");
 const DASHBOARD = ["", "alerts", "approvals", "audit-toolkit", "audits", "custody-por", "issuer-due-diligence",
   "legal-compliance", "liquidity-redemption", "market-intel", "oracle-integrity", "portfolio",
   "portfolio-rwa-exposure", "portfolios", "report-issue", "reports", "risk-chatbot", "risk-profiler", "rwa-asset-score", "rwa-chatbot",
-  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage"];
+  "scanner", "score", "settings", "states-gallery", "watchlist", "workspace", "yield-risk-adjusted", "inbox", "dossiers", "flows", "stress-lab", "usage", "exports", "client-reports", "report-periods"];
 const PUBLIC = ["", "account", "account/privacy", "admin", "admin/incidents", "admin/models", "admin/nodes", "admin/universe", "api", "api/migration", "audits", "badge", "disclaimer",
   "methodology/capitalization", "methodology/corrections", "methodology/inclusion-policy",
-  "methodology", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
-  "pricing", "privacy", "terms", "trust",
+  "methodology", "methodology/history", "methodology/validation", "methodology/models", "methodology/models/derivative-positions", "methodology/models/native-crypto", "methodology/models/nft-collection", "methodology/models/protocol-safety", "methodology/models/protocol-token", "methodology/models/rwa", "methodology/models/stablecoin-algorithmic", "methodology/models/stablecoin-crypto", "methodology/models/stablecoin-fiat", "methodology/models/wallet-credit", "methodology/models/wallet-health-legacy",
+  "pricing", "privacy", "terms", "trust", "trust/shared-report",
   "research", "research/alerts/rule", "research/asset", "research/changelog", "research/compare", "research/dependencies",
   "research/portfolio", "research/portfolio/import", "research/rating", "research/review/incident",
   "research/review/report", "research/review/verify", "research/views", "research/watchlists"];
@@ -48,7 +48,7 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   await build({ out: OUT, time: "2026-12-08T00:00:00Z" });
 
   // ---- route manifest
-  check("32 dashboard pages are built", DASHBOARD.length === 32 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
+  check("35 dashboard pages are built", DASHBOARD.length === 35 && DASHBOARD.every((d) => exists(`dashboard/${d ? d + "/" : ""}index.html`)),
     DASHBOARD.filter((d) => !exists(`dashboard/${d ? d + "/" : ""}index.html`)));
   check("every public page is built", PUBLIC.every((p) => exists(`${p ? p + "/" : ""}index.html`)),
     PUBLIC.filter((p) => !exists(`${p ? p + "/" : ""}index.html`)));
@@ -68,8 +68,13 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
     "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "wrangler.analysis-workflow.jsonc", "_config.yml",
     "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts",
-    "_changelog"];  // per-PR changelog notes (#598)
+    "_changelog",  // per-PR changelog notes (#598)
+    "release"];    // the deploy gate's evidence (#550)
   check("no internal file or directory reaches the output", NEVER.every((p) => !exists(p)), NEVER.filter(exists));
+  // The file is committed only once production is migrated, so the check above
+  // proves nothing before then; without the exclusion the first commit that
+  // carries it fails the publish manifest, and no deploy can run.
+  check("release/ (d1-evidence.json, #550) is excluded from the site build", loadConfig().exclude.includes("release"), loadConfig().exclude);
   const stray = fs.readdirSync(DIST, { recursive: true }).filter((f) => /\.(md|py|sh|ya?ml|toml|lock|mjs)$/.test(f));
   check("no source-type file anywhere in the output", stray.length === 0, stray.slice(0, 10));
 
@@ -97,18 +102,20 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const noTitle = PAGES.filter((f) => { const m = html[f].match(/<title>([^<]*)<\/title>/g); return !m || m.length !== 1 || !/<title>\s*\S/.test(m[0]); });
   check("every built page has exactly one non-empty <title>", noTitle.length === 0, noTitle);
   const indexable = PAGES.filter((f) => !/<meta name="robots" content="noindex/.test(html[f]));
-  // Known gap, recorded rather than hidden: the audit reports use the
-  // dashboard layout, which writes no canonical link, yet they are indexable
-  // and in the sitemap. Fixing _layouts/dashboard.html empties this list,
-  // and the check below then fails until it is emptied here too.
-  const NO_CANONICAL_YET = ["audits/index.html", ...AUDITS.map((a) => `audits/${a}/index.html`)];
   const canonical = (f) => html[f].match(/<link rel="canonical" href="([^"]*)">/)?.[1];
-  const badCanonical = indexable.filter((f) => !NO_CANONICAL_YET.includes(f) && canonical(f) !== `https://defiscoring.com${urlOf(f)}`);
+  const badCanonical = indexable.filter((f) => canonical(f) !== `https://defiscoring.com${urlOf(f)}`);
   check("every indexable page has a canonical link to its own URL on the apex", badCanonical.length === 0,
     badCanonical.map((f) => [f, canonical(f)]));
-  check("the pages without a canonical are exactly the recorded gap (audit reports), all indexable",
-    JSON.stringify(indexable.filter((f) => !canonical(f)).sort()) === JSON.stringify([...NO_CANONICAL_YET].sort()),
-    indexable.filter((f) => !canonical(f)));
+  // The audit pages use the dashboard layout, not _includes/head.html.
+  const AUDIT_PAGES = ["audits/index.html", ...AUDITS.map((a) => `audits/${a}/index.html`)];
+  const meta = (f, k) => html[f].match(new RegExp(`<meta (?:property|name)="${k}" content="([^"]+)">`))?.[1];
+  const generic = "On-chain credit scoring and portfolio risk for DeFi.";
+  const badAudit = AUDIT_PAGES.filter((f) => !indexable.includes(f) || meta(f, "description") === generic || meta(f, "og:url") !== canonical(f) ||
+    ["og:title", "og:description", "og:image", "twitter:card", "twitter:title"].some((k) => !meta(f, k)));
+  check("the audit pages have sharing tags and a description of their own", badAudit.length === 0, badAudit);
+  check("…and no two of them share a description", new Set(AUDIT_PAGES.map((f) => meta(f, "description"))).size === AUDIT_PAGES.length);
+  const taggedPrivate = PAGES.filter((f) => f.startsWith("dashboard/") && (canonical(f) || meta(f, "og:url")));
+  check("noindex dashboard pages get no canonical link or sharing tags", taggedPrivate.length === 0, taggedPrivate);
   const wrongCanonical = PAGES.filter((f) => canonical(f) && canonical(f) !== `https://defiscoring.com${urlOf(f)}`);
   check("no page (noindex included) names another page as its canonical", wrongCanonical.length === 0, wrongCanonical.map((f) => [f, canonical(f)]));
   check("indexable pages include the home, pricing, methodology and API pages",

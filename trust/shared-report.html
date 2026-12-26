@@ -1,0 +1,20 @@
+---
+layout: default
+title: Shared report – DeFi Scoring
+permalink: /trust/shared-report/
+description: "Open a report that was shared with you and check that it is current and unchanged."
+sitemap: false
+noindex: true
+---
+<!-- Recipient view of an issued copy (#781). The link's token follows "#", so it
+     never reaches a server log. It is removed from the address on load. -->
+{% include dashboard/pro-styles.html %}
+<h1>Shared report</h1>
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="sr-root">
+  <section class="pr-card" id="sr-status" aria-label="Report status" tabindex="-1"><p class="pr-muted">Opening the report…</p></section>
+  <section class="pr-card" id="sr-check" aria-labelledby="sr-check-h" hidden></section>
+  <section class="pr-card" id="sr-history" aria-labelledby="sr-history-h" hidden></section>
+</div>
+<noscript><p>Opening a shared report needs JavaScript.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/shared-report-app.js' | relative_url }}"></script>

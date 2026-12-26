@@ -136,7 +136,7 @@ Module `worker/handlers/v1/ratings.js`, `handleV1Ratings(request, env, opts)`. I
 
 - **Which rating:** the one the asset's own evidence read gives for the same date (`worker/lib/ratings-in-force.js`). Without `as_of`, that is the current snapshot of each risk cohort.
 - **Order:** by asset identifier. It is not a ranking.
-- **Row:** `subject`, `status`, `value` (risk severity 0 to 100, higher is more risk), `band`, `withheld_reason`, `confidence`, `coverage`, `horizon`, `as_of`, `published_at`, `model_version`, `snapshot_id`, `critical_condition`, and `model_withdrawn` when it applies. `value`, `band` and `horizon` are null unless `status` is `rated`.
+- **Row:** `subject`, `status`, `value` (risk severity 0 to 100, higher is more risk), `band`, `withheld_reason`, `confidence`, `coverage`, `horizon`, `as_of`, `published_at`, `model_version`, `snapshot_id`, `critical_condition`, `model_withdrawn` when it applies, and `overridden: true` when an override applies. Which override, and why, is on the asset's own evidence read. `value`, `band` and `horizon` are null unless `status` is `rated`.
 - **No row** means the asset was never rated. With no rating at all, `status` is `none-yet`.
 - **`meta.coverage`:** `assets`, `rated` and `snapshots`, the snapshots the list was cut from. If `snapshots` changes between pages, start again.
 - **Failure:** a snapshot that cannot be read, or does not match its hash, answers 503. The list is never shortened.
