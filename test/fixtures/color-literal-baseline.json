@@ -57,9 +57,6 @@
     "colour": 1,
     "font": 3
   },
-  "assets/js/billing-return.js": {
-    "colour": 6
-  },
   "assets/js/charts-forms.js": {
     "colour": 1
   },

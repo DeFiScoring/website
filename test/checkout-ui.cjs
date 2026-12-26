@@ -44,6 +44,7 @@ const read = (page) => page.evaluate(() => {
     sideways: document.documentElement.scrollWidth - innerWidth,
   };
 });
+const where = (page) => page.evaluate(() => location.pathname + location.search);
 
 (async () => {
   H.requireBuilt("pricing/index.html");
@@ -55,7 +56,7 @@ const read = (page) => page.evaluate(() => {
 
   // answers: /api path → [status, body], "offline", or a function returning one.
   // chosen: the plan this page noted in the tab before it sent the person to sign in.
-  const visit = async (route, answers, { width = 1440, height = 900, stored = {}, chosen = null } = {}) => {
+  const visit = async (route, answers, { width = 1440, height = 900, stored = {}, chosen = null, clock = false } = {}) => {
     const sent = [];
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
@@ -69,6 +70,7 @@ const read = (page) => page.evaluate(() => {
       },
     });
     await ctx.addInitScript(([s, plan]) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); if (plan) sessionStorage.setItem("defi.pricing.checkout", plan); } }, [stored, chosen]);
+    if (clock) await page.clock.install();
     await page.goto(base + route);
     const count = (p) => sent.filter((s) => s.path === p).length;
     return { ctx, page, errors, sent, count, card: (tier) => page.locator(`.pr-tier[data-tier="${tier}"]`) };
@@ -468,6 +470,57 @@ const read = (page) => page.evaluate(() => {
         && /approvals scan sends us the network, how many approvals it found and how many of them are unlimited\. Each report also carries a code made from your wallet address \(a hash\), not the address itself\./.test(text)
         && (await question.getByRole("link", { name: "privacy preferences" }).getAttribute("href")) === "/account/privacy/", text);
     }
+    await ctx.close();
+  }
+
+  /* ---------- 7. back on the dashboard after paying ---------- */
+
+  const ME = "/api/auth/me";
+  const home = (query, me) => visit("/dashboard/" + query, { [ME]: me }, { clock: true, stored: { [CONSENT]: "off", defi_onboarding_state: '{"status":"skipped"}' } });
+  const message = (page, role) => page.locator(`.defi-toast.is-show [role=${role}]`);
+  const says = async (page, role, text) => { await message(page, role).filter({ hasText: text }).waitFor(); return true; };
+  const WAITING = "Checkout finished. Waiting for the payment to be confirmed…", LATER = "Your new plan starts by itself once it is. To see your plan, open the Pricing page in a few minutes.";
+  // Let the next questions be asked and answered.
+  const waitOut = async (page) => { for (let i = 0; i < 7; i++) { await page.clock.fastForward(15000); await page.waitForTimeout(60); } };
+  {
+    let me = signedIn("free");
+    const { ctx, page, count, errors } = await home("?billing=success&tier=pro&chain=base", () => me);
+    ok("back from Stripe: the page does not call the plan active before the account does", await says(page, "status", WAITING));
+    ok("back from Stripe: the address keeps only what is not about the checkout", (await where(page)) === "/dashboard/?chain=base");
+    const over = await page.evaluate(() => { const b = document.querySelector(".defi-toast").getBoundingClientRect(), h = document.querySelector(".defi-topbar, header").getBoundingClientRect(); return b.top < h.bottom; });
+    ok("back from Stripe: the message is not over the header", !over);
+    me = signedIn("pro");
+    await page.clock.fastForward(2500);
+    ok("back from Stripe: the plan is active once the account says so", await says(page, "status", "Your Pro plan is active."));
+    const asked = count(ME);
+    await waitOut(page);
+    ok("back from Stripe: then it stops asking", count(ME) === asked, [asked, count(ME)]);
+    ok("back from Stripe: no page errors", errors.length === 0, errors);
+    await ctx.close();
+  }
+  for (const [name, query, me, text] of [
+    ["never confirmed", "?billing=success&tier=pro", signedIn("free"), "Your payment is still being confirmed. " + LATER],
+    ["recorded, but not paid", "?billing=success&tier=pro", signedIn("pro", "incomplete"), "Your payment is still being confirmed. " + LATER],
+    ["another plan than the one bought", "?billing=success&tier=plus", signedIn("pro"), "Your payment is still being confirmed. " + LATER],
+    ["the account cannot be read", "?billing=success&tier=pro", failed(500, "internal_error"), "We could not check whether your payment is confirmed. " + LATER],
+    ["no connection", "?billing=success&tier=pro", "offline", "We could not check whether your payment is confirmed. " + LATER],
+    ["an address somebody made up", "?billing=success&tier=%3Cb%3Efree%20money", signedIn("free"), "Your payment is still being confirmed. " + LATER],
+    ["an address with a name from the language", "?billing=success&tier=constructor", signedIn("free"), "Your payment is still being confirmed. " + LATER],
+  ]) {
+    const { ctx, page } = await home(query, me);
+    await says(page, "status", WAITING);
+    await waitOut(page);
+    const seen = await page.locator(".defi-toast [role=alert]").textContent();
+    ok(`back from Stripe, ${name}: says so after a few tries, and names no plan`, seen === text, seen);
+    await ctx.close();
+  }
+  for (const [name, query, me, role, text] of [
+    ["signed out", "?billing=success&tier=pro", OUT, "alert", "Checkout finished. Sign in to see your plan."],
+    ["no plan in the address", "?billing=success", signedIn("plus"), "status", "Your Plus plan is active."],
+    ["cancelled", "?billing=cancelled", signedIn("free"), "status", "Checkout cancelled. You have not been charged."],
+  ]) {
+    const { ctx, page } = await home(query, me);
+    ok(`back from Stripe, ${name}: "${text}"`, await says(page, role, text));
     await ctx.close();
   }
 
