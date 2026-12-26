@@ -16,7 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
-import { dec, fixed } from "./canon.js";
+import { dec, fixed, fixedHealth } from "./canon.js";
 
 export const PREVIEW_SCHEMA = "report-preview/1";
 
@@ -232,7 +232,7 @@ export function previewModel(revision, layout, opts = {}) {
       ...(m.account_id ? { account: accountLabel.get(m.account_id) || m.account_id } : {}),
       market: m.market, status: m.status, reason: m.reason || null, coverage: m.coverage.label,
       ...(hideValues ? { status: "withheld", reason: "restricted" } : {}),
-      ltv: hideValues ? null : m.ltv, health_factor: hideValues ? null : m.health_factor, health_factor_display: hideValues ? "Withheld" : m.health_factor == null ? (m.status === "no_debt" ? "No debt" : "Withheld") : fixed(m.health_factor, 4),
+      ltv: hideValues ? null : m.ltv, health_factor: hideValues ? null : m.health_factor, health_factor_display: hideValues ? "Withheld" : m.health_factor == null ? (m.status === "no_debt" ? "No debt" : "Withheld") : fixedHealth(m.health_factor, 4),
       buffer: hideValues || m.buffer == null ? null : money(exact.get(marketKey(m)) ?? m.buffer, unit, ccy, cs.rate),
       breach: !hideValues && !!m.breach, at_threshold: !hideValues && !!m.at_threshold,
     })),
