@@ -14,20 +14,22 @@
 //   readResults   paged by cursor; re-checks the reader's current grants so
 //                 a row the reader may no longer see comes back "denied",
 //                 and current data rights so a field withdrawn after the
-//                 run is blanked, for the recipient the job ran for. During
+//                 run is blanked, for the recipient the job ran for. The purpose
+//                 is decided again too, so an ended authorization or a dispute
+//                 closes a stored row (#745). During
 //                 a source outage it answers "stale", as a single read does.
 //                 Each row says whether its revision is still current,
 //                 superseded or withdrawn
 //   expiry        after expires_at results are gone, not stale-served
 // ----------------------------------------------------------------------------
 
-import { authorityFresh, authorizeSubject, getRating, redactRating, revisionAt, withheldFields } from './ratings-v2.js';
+import { authorityFresh, authorizeSubject, getRating, purposeAllows, redactRating, revisionAt, withheldFields } from './ratings-v2.js';
 import { hashOf } from './pi-hash.js';
 
 export const MAX_ROWS = 100;
 export const DEFAULT_TTL_MS = 24 * 3600_000;
 export const OUTCOMES = Object.freeze(['good', 'partial', 'denied', 'unsupported', 'not_found', 'cancelled', 'error']);
-const DENIED = new Set(['denied_book', 'missing_scope', 'cross_book_evidence', 'wrong_environment']);
+const DENIED = new Set(['denied_book', 'missing_scope', 'cross_book_evidence', 'wrong_environment', 'purpose_denied']);
 const BILLABLE = new Set(['good', 'partial']);
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
@@ -176,6 +178,8 @@ export function readResults(bs, job_id, { auth, store, now, rights = null, curso
     if (r.outcome === 'good' || r.outcome === 'partial') {
       const access = authorizeSubject({ auth }, store, { scope: 'ratings:read', subjectId: r.subject, kind: r.kind });
       if (!access.ok) return { ...base, outcome: 'denied', code: access.code };
+      const purpose = purposeAllows({ auth, now, channel: 'batch', recipient: job.recipient }, store, { subject: r.subject, kind: r.kind, book: access.subj.book ?? null, op: 'rating' });
+      if (!purpose.ok) return { ...base, outcome: 'denied', code: purpose.code };
       const ev = r.evidence && store.evidence.get(r.evidence.id);
       if (r.evidence && (!ev || (ev.book ?? null) !== (access.subj.book ?? null))) return { ...base, outcome: 'denied', code: 'cross_book_evidence' };
       if (ev && ev.final !== true) return { ...base, outcome: 'error', code: 'not_final' };

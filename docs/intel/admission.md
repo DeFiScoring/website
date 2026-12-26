@@ -49,7 +49,8 @@ quarantine ──promote──▶ candidate ──open_review──▶ review �
   - any processor that acted on the item;
   - anyone in `reviewer_must_not_be` (`reviewer-not-independent`).
 
-  Ids compare case-insensitively.
+  Ids compare case-insensitively, and one party under
+  two names is one party: `agent@v2`, `agent:agent` and `agent` are the same (`identity.mjs`).
 - **Digest binding.** `approve` names the digest it approves. `revise` changes the digest and clears the review, so an approval of the old digest is refused with `digest-mismatch` (T07).
 - **Data class.** Only `ci-public`, `ci-internal` and `knowledge-candidate` may leave quarantine. `restricted` and `customer-data` never do.
 - **Gates, injected and default deny.** A missing gate refuses; a gate that throws or answers anything but the exact success value denies.
