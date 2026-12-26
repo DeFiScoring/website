@@ -193,6 +193,7 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} retry: the same DELETE succeeds and the row is gone`, writes(st).filter((c) => c.method === "DELETE" && c.path.endsWith("/items/" + F.ids.TWC)).length === 2);
 
   // A name that is taken: said about the name, with the focus on it, for a new list and a rename.
+  await page.waitForSelector(".aw-list h2");
   const taken = await page.evaluate(() => document.querySelector(".aw-list h2").firstChild.textContent.trim());
   for (const [what, field, msg, open] of [["create", "#aw-new", "[data-create-msg]"], ["rename", "#rn-awl_demo_watch", '[data-list-id="awl_demo_watch"] [data-list-msg]', '[data-list-id="awl_demo_watch"] .aw-list__tools summary']]) {
     if (open) await page.click(open);
@@ -203,6 +204,12 @@ async function pageStates(browser, base, vp) {
   }
 
   // Delete a list: two presses, no dialog.
+  await page.click('[data-list-id="awl_new_2"] .aw-list__tools summary');
+  await page.focus('[data-delete-list="awl_new_2"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  ok(`${vp.name} delete list: a held Enter key only asks`, /Press again/.test(await page.textContent('[data-delete-list="awl_new_2"]')) && !writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("awl_new_2")));
+  await page.reload();
   await page.click('[data-list-id="awl_new_2"] .aw-list__tools summary');
   await page.click('[data-delete-list="awl_new_2"]');
   ok(`${vp.name} delete list: first press asks, nothing deleted`, /Press again/.test(await page.textContent('[data-delete-list="awl_new_2"]')) && !writes(st).some((c) => c.method === "DELETE" && c.path.endsWith("awl_new_2")));
@@ -218,6 +225,14 @@ async function pageStates(browser, base, vp) {
   st.hold = null; done();
   await page.waitForFunction(() => !document.querySelector('[data-list-id="awl_new_2"]'));
   ok(`${vp.name} delete list: second press deletes, once`, dels() === 1, dels());
+  // Deleted on another screen in the meantime: gone is what was asked for.
+  await page.waitForSelector(".aw-list h2");
+  const other = await page.evaluate(() => document.querySelector("[data-list-id]").getAttribute("data-list-id"));
+  await page.click(`[data-list-id="${other}"] .aw-list__tools summary`);
+  st.data.lists = st.data.lists.filter((l) => l.list_id !== other);
+  for (let i = 0; i < 2; i++) await page.click(`[data-delete-list="${other}"]`);
+  await page.waitForFunction((id) => !document.querySelector(`[data-list-id="${id}"]`), other);
+  ok(`${vp.name} delete list, gone already: done, and no failure is shown`, !(await page.$("#aw-body [role=alert]")));
   await ctx.close();
 
   // No lists at all.
@@ -329,6 +344,14 @@ async function realWorld() {
 }
 
 async function watchAction(browser, base, vp) {
+  // A service that is not there yet, and one that does not answer now.
+  for (const [status, said] of [[404, "yet"], [503, "right now"]]) {
+    const { ctx, page } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, stub(F.full, { status, body: { error: "stubbed" } }));
+    await page.click(`.defi-watch[data-watch="${F.ids.AUR}"] > summary`);
+    await page.waitForSelector("[data-watch-state]");
+    ok(`${vp.name} Watch, ${status}: not available ${said}`, (await page.textContent("[data-watch-state]")) === `Asset watchlists are not available ${said}. Nothing was saved.`, await page.textContent("[data-watch-state]"));
+    await ctx.close();
+  }
   // Asset page: open Watch, see both lists, tick one, untick, and a failed write.
   const st = stub(F.full);
   let { ctx, page, errors } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, st);

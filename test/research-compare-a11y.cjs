@@ -181,6 +181,10 @@ async function edges(browser, base, vp) {
   await settled(o.page);
   ok(`${vp.name} unavailable: labelled, no table, no figure invented`, !!(await o.page.$('#rc-body [data-state="unavailable"]')) && !(await o.page.$("#rc-table")) && !/\$\d/.test(await text(o.page, "#rc-body")));
   await o.ctx.close();
+  o = await open(browser, base, vp, `/research/compare/?ids=${ids("AUR", "HLC")}`, { glob: "**/assets/fixtures/research/peer-groups.json", handler: (r) => r.fulfill({ status: 503, body: "" }) });
+  await settled(o.page);
+  ok(`${vp.name} not loaded: said in words, without the technical reason`, /The comparison could not be loaded\./.test(await text(o.page, "#rc-body")) && !/503|peer-groups/.test(await text(o.page, "#rc-body")), await text(o.page, "#rc-body"));
+  await o.ctx.close();
 
   // N39: network failure, then Try again once the source answers.
   {

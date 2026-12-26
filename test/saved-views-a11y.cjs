@@ -107,6 +107,14 @@ async function lostAnswers(browser, base, vp) {
 
 async function menu(browser, base, vp) {
   // Signed-out: sign-in to save, copy link still works.
+  // A service that is not there yet, and one that does not answer now.
+  for (const [status, said] of [[404, "yet"], [503, "right now"]]) {
+    const { ctx, page } = await open(browser, base, vp, "/research/", stub({ status, body: { error: "stubbed" } }));
+    await settledIndex(page);
+    await openMenu(page);
+    ok(`${vp.name} views menu, ${status}: not available ${said}`, (await page.textContent("[data-vw-state]")).startsWith(`Saved views are not available ${said}.`), await page.textContent("[data-vw-state]"));
+    await ctx.close();
+  }
   let st = stub({ status: 401 });
   let { ctx, page, errors } = await open(browser, base, vp, "/research/?band=low", st);
   await settledIndex(page);
@@ -280,6 +288,12 @@ async function listPage(browser, base, vp) {
   const dup = writes(st).find((c) => c.method === "POST");
   ok(`${vp.name} duplicate: same kind, params and pin, new name`, dup.body.name === "Moderate, 24 Nov (copy)" && dup.body.pin_mode === "pinned" && dup.body.as_of === "2026-11-24");
   await page.click('[data-view-id="vw_old"] summary');
+  await page.focus('[data-delete-view="vw_old"]');
+  for (let i = 0; i < 4; i++) await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  ok(`${vp.name} delete: a held Enter key only asks`, /Press again/.test(await page.textContent('[data-delete-view="vw_old"]')) && !writes(st).some((c) => c.method === "DELETE"));
+  await page.reload();
+  await page.click('[data-view-id="vw_old"] summary');
   await page.click('[data-delete-view="vw_old"]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-delete-view="vw_old"]')) && !writes(st).some((c) => c.method === "DELETE"));
   const del = page.locator('[data-delete-view="vw_old"]'), dels = () => writes(st).filter((c) => c.method === "DELETE").length;
@@ -298,6 +312,14 @@ async function listPage(browser, base, vp) {
   st.hold = null; done();
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
   ok(`${vp.name} delete: second press deletes, once`, dels() === 2, dels());
+  // Deleted on another screen in the meantime: gone is what was asked for.
+  await page.click('[data-view-id="vw_cmp"] summary');
+  st.fail["DELETE /api/v1/views/vw_cmp"] = { status: 404 };
+  st.data.views = st.data.views.filter((v) => v.id !== "vw_cmp");
+  const gone = page.locator('[data-delete-view="vw_cmp"]');
+  await gone.click(); await gone.click();
+  await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_cmp"]'));
+  ok(`${vp.name} delete, gone already: done, and no failure is shown`, !(await page.$("#sv-body [role=alert]")));
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   ok(`${vp.name} list: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   await ctx.close();

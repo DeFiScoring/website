@@ -38,7 +38,7 @@
     var r = await W.api("GET", "");
     if (r.status === 401) { box.innerHTML = A.html(r, { feature: "Watching an asset" }); return; }
     if (!r.ok || !r.body || !Array.isArray(r.body.lists)) {
-      box.innerHTML = '<p class="rs-sub" data-watch-state="unavailable">Asset watchlists are not available right now. Nothing was saved.</p>';
+      box.innerHTML = '<p class="rs-sub" data-watch-state="unavailable">Asset watchlists are not available ' + (r.status === 404 ? "yet" : "right now") + ". Nothing was saved.</p>";
       return;
     }
     var lists = r.body.lists;

@@ -531,8 +531,12 @@
     } else if (t.hasAttribute("data-pause") || t.hasAttribute("data-delete-rule")) {
       var del = t.hasAttribute("data-delete-rule"), id = t.getAttribute(del ? "data-delete-rule" : "data-pause"), li = t.closest("li"), path = "/rules/" + encodeURIComponent(id);
       var to = t.getAttribute("data-paused") === "1" ? "active" : "paused", word = del ? "deleted" : to === "paused" ? "paused" : "resumed";
+      // The second click of a double-click is not an answer to the question.
+      if (t.getAttribute("aria-disabled") === "true" || (del && e.detail > 1 && t.getAttribute("data-confirm") === "1")) return;
       if (del && t.getAttribute("data-confirm") !== "1") { t.setAttribute("data-confirm", "1"); t.textContent = "Press again to delete"; say("Press again to delete the rule."); return; }
+      t.setAttribute("aria-disabled", "true");
       var rr = del ? await api("DELETE", path) : await api("PUT", path, { status: to });
+      t.removeAttribute("aria-disabled");
       var done = rr.ok, unsure = false, gone = false, silent = rr.status === 0 || rr.status >= 500;
       if (silent || rr.status === 404) {
         // No answer is not a no, and the rule may be gone already: the list tells.
@@ -561,6 +565,9 @@
       say(unsure ? "We cannot tell whether the rule was " + word + "." : "Rule not " + word + ".");
     }
   });
+
+  // A held Enter key must not run through both steps.
+  view.addEventListener("keydown", function (e) { if (e.repeat && e.key !== "Tab" && e.target.closest("[data-delete-rule]")) e.preventDefault(); });
 
   // "All your threshold alerts" on a portfolio leads to the list, which is not in the page yet when it opens.
   load().then(function () {
