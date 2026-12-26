@@ -250,6 +250,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 [aria-invalid="true"] { border-color: var(--ds-red, #ff6b6b) !important; }
 #tr-errsum { border-left: 3px solid var(--ds-red, #ff6b6b); padding: 6px 10px; margin: 10px 0; }
 .tr-preview { border-left: 2px solid var(--ds-cyan); padding: 6px 10px; max-width: 70ch; }
+.tr-delivery { margin: 12px 0; max-width: 70ch; }
 .tr-rules { list-style: none; padding: 0; }
 .tr-rules > li { border-top: 1px solid var(--ds-border); padding: 10px 0; overflow-wrap: anywhere; }
 

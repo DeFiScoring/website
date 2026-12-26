@@ -100,6 +100,8 @@ checked; "frames only" means no page renders it yet. Browser suites
 | Import | the service refuses the file or the confirm, or does not answer: the reason in words, beside the button that was pressed | built | `portfolio-import.mjs`; `portfolio-import-a11y.cjs` |
 | Import | import in progress | frames only | — |
 | Alert rule | loading, empty, insufficient, unavailable; armed, breached; coverage lost ("No data since …" with the reason in words beside it, never the breached style) | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
+| Alert rule | delivery: every verified channel starts chosen (at most 3, the service's limit); with none chosen a warning beside the buttons, and a second press ("Save without delivery") before it is saved | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
+| Alert rule | save refused, or no answer: the list of rules is read again, so "not saved" is only said when the rule is not there | built | `threshold-rule-a11y.cjs` |
 | Alert rule | quota used and limit | built (quota line) | `threshold-rule.js` `quotaLine` (#462) |
 
 ## API contract table (proposed paths)

@@ -57,8 +57,17 @@ check("no metric → metric error", errs({}, null).metric, null);
 const p = R.preview({ comparator: "above", trigger: "60", clear: "55", dwell: "2", channels: ["ch_email"], notify_coverage_loss: true }, sev, "Aurelia", F.channels);
 check("preview: subject, metric, comparator, levels with unit, dwell, coverage, channel", p === "Alert me when overall risk severity of Aurelia goes above 60 /100 for 2 consecutive checks, and again only after it is back at or below 55 /100. Also tell me if data for it stops arriving. Send to Email (verified).", p);
 const p2 = R.preview({ comparator: "below", trigger: "80", clear: "85", channels: [], notify_coverage_loss: false }, cov, "Aurelia", F.channels);
-check("preview: no channel says nothing will be delivered; % unit", /below 80%, .* at or above 85%\. No channel chosen: the rule will be recorded but nothing will be delivered\./.test(p2), p2);
+check("preview: without a channel it names none and claims no delivery; % unit", / goes below 80%, .* at or above 85%\.$/.test(p2) && !/send|deliver/i.test(p2), p2);
+const three = [{ id: "a", kind: "email", label: "Work", verified: true }, { id: "b", kind: "telegram", label: null, verified: true }, { id: "c", kind: "webhook", label: "", verified: true }, { id: "d", kind: "pager", label: null, verified: true }];
+const p3 = R.preview({ comparator: "above", trigger: "60", clear: "55", channels: ["a", "b", "c"] }, sev, "Aurelia", three);
+check("preview: several channels read as a list, one without a label goes by its kind", / Send to Work, Telegram and Webhook\.$/.test(p3) && R.channelName(three[3]) === "Unnamed channel", p3);
 check("preview: empty while invalid", R.preview({ comparator: "above", trigger: "60", clear: "65" }, sev, "A", F.channels) === "", null);
+
+// ── Channels ────────────────────────────────────────────────────────────
+const rulesLib = await import(pathToFileURL(path.join(root, "worker/lib/alert-rules-v1.js")).href);
+const many = { comparator: "above", trigger: "60", clear: "55", channels: ["a", "b", "c", "d"] };
+check("channels: the most one rule takes is the service's own limit, and one more is refused before sending", R.MAX_CHANNELS === rulesLib.MAX_CHANNELS && R.validate(many, sev).errors.channels === "Choose at most 3 channels." &&
+  R.validate({ ...many, channels: ["a", "b", "c"] }, sev).ok, [R.MAX_CHANNELS, rulesLib.MAX_CHANNELS]);
 
 // ── Rule chips ───────────────────────────────────────────────────────────
 const chip = (id) => R.chip(F.rules.find((r) => r.id === id));

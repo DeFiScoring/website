@@ -6,8 +6,10 @@
 // paused / not-evaluated rules, no rules, no verified channel, metric
 // unavailable for the subject, subject not scored, quota reached, validation
 // errors (summary focused, fields marked), replay (labelled past data) and
-// replay unavailable, save, save failed (entries kept), duplicate, pause,
-// delete in two presses. The metric options must equal the catalogue.
+// replay unavailable, save, save failed (entries kept), save with a lost
+// answer, duplicate, pause, delete in two presses, and delivery: every verified
+// channel starts chosen, and a rule that reaches nobody takes a second press.
+// The metric options must equal the catalogue.
 //
 // Not part of `npm test` (needs a built site and a browser). CI runs it in the
 // tests.yml site build job. Locally: npm run build && node test/threshold-rule-a11y.cjs
@@ -38,14 +40,21 @@ function stub(o) {
     if (!u.pathname.startsWith("/api/v1/alerts")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body);
     const key = method + " " + u.pathname;
-    if (st.fail[key]) { const f = st.fail[key]; delete st.fail[key]; return json(f.status, f.body || { error: "server_error" }); }
+    if (st.fail[key]) {
+      const f = st.fail[key];
+      if (!f.always) delete st.fail[key];
+      if (f.stored) st.rules.rules.unshift(Object.assign({ id: "rule_stored", subject_name: "Aurelia", metric_label: body.metric, unit: "/100", state: "armed", coverage: "ok", status: "active", last_tick_at: null }, body));
+      return f.status ? json(f.status, f.body || { error: "server_error" }) : route.abort("connectionreset");
+    }
     if (u.pathname === "/api/v1/alerts/metrics") return json(200, { metrics: F.metrics[u.searchParams.get("subject_type")] || [] });
     if (u.pathname === "/api/v1/alerts/rules" && method === "GET") return json(200, st.rules);
     if (u.pathname === "/api/v1/alerts/rules/dry-run") return json(200, o.dry || F.dryRun);
     if (u.pathname === "/api/v1/alerts/rules" && method === "POST") {
-      st.rules.rules.push(Object.assign({ id: "rule_" + st.rules.rules.length, subject_name: "Aurelia", metric_label: body.metric, unit: "/100", state: "armed", coverage: "ok", status: "active", last_tick_at: null }, body));
+      const made = Object.assign({ id: "rule_" + st.rules.rules.length, subject_name: "Aurelia", metric_label: body.metric, unit: "/100", state: "armed", coverage: "ok", status: "active", last_tick_at: null }, body);
+      // The service lists its own rules first and the wallet rules after them.
+      if (o.wallet) st.rules.rules.unshift(made); else st.rules.rules.push(made);
       st.rules.quota.used++;
-      return json(201, {});
+      return json(201, { rule: made });
     }
     const id = u.pathname.split("/").pop(), r = st.rules.rules.find((x) => x.id === id);
     if (!r) return json(404, { error: "not_found" });
@@ -121,10 +130,17 @@ async function formFlow(browser, base, vp) {
   ok(`${vp.name} rules: armed, breached, no data, paused, not evaluated`, JSON.stringify(chips.map((c) => c[1].replace(/^\S+\s/, ""))) === JSON.stringify(["Armed", "Breached", "No data since 2026-12-01 00:00 UTC", "Paused", "Not evaluated yet"]), chips);
   ok(`${vp.name} rules: the reason for no data is a visible sentence, only on that rule; no code on the page`, JSON.stringify(chips.map((c) => c[3])) === JSON.stringify([[], [], ["Withheld by a reviewer"], [], []]) &&
     !/override_withholding|_/.test(await page.$eval('[data-section="rules"]', (s) => s.innerText)), chips);
+  const last = await page.$$eval("[data-rule-id]", (l) => l.map((li) => li.querySelector(".rs-sub").textContent));
+  ok(`${vp.name} rules: the last value with its date, or that there is none yet`, last.length === 5 && /^Last value 18 \/100 at 2026-12-01 00:00 UTC; armed since/.test(last[0]) && last[4] === "No value yet", last);
   ok(`${vp.name} rules: every chip's tooltip speaks of the rule or its reason, never of a rating under review or a zero`, chips.every((c) => /rule|Withheld by a reviewer/.test(c[2]) && !/this rating|zero|Sources disagree/.test(c[2])), chips.map((c) => c[2]));
   ok(`${vp.name} form: defaults from the catalogue, units shown, preview sentence`, (await page.inputValue("#tr-trigger")) === "60" && (await page.inputValue("#tr-clear")) === "55" &&
     /\(\/100\)/.test(await page.textContent('label[for="tr-trigger"]')) && /goes above 60 \/100/.test(await page.textContent("[data-preview]")));
   ok(`${vp.name} form: coverage-loss notice on by default`, await page.isChecked("#tr-coverage"));
+  ok(`${vp.name} form: the verified channel starts chosen and is named in the sentence, the other cannot be; no delivery warning`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await page.isChecked('[name="channels"][value="ch_tg"]')) &&
+    / Send to Email \(verified\)\.$/.test(await page.textContent("[data-preview]")) && !(await page.isVisible("#tr-delivery")) && !(await page.$("[data-silent]")));
+  ok(`${vp.name} breadcrumb: names the asset, same link`, (await page.textContent('[data-crumb="parent"]')) === "Aurelia" && (await page.getAttribute('[data-crumb="parent"]', "href")) === "/research/asset/?id=" + F.ids.AUR);
+  const filled = await page.$$eval("#tr-body button", (l) => l.filter((b) => getComputedStyle(b).backgroundColor !== "rgba(0, 0, 0, 0)").map((b) => b.textContent.trim()));
+  ok(`${vp.name} form: saving is the one filled button`, JSON.stringify(filled) === JSON.stringify(["Save rule"]), filled);
 
   // Changing metric with the keyboard resets to its defaults and keeps focus.
   await page.focus("#tr-metric");
@@ -158,7 +174,7 @@ async function formFlow(browser, base, vp) {
   await page.waitForFunction(() => document.querySelectorAll("[data-rule-id]").length === 6);
   const post = writes(st).filter((c) => c.method === "POST" && c.path === "/api/v1/alerts/rules").pop();
   ok(`${vp.name} save: payload is subject-typed with numbers, channels and coverage flag`, post.body.subject_type === "asset" && post.body.subject_id === F.ids.AUR && post.body.metric === "coverage" &&
-    post.body.comparator === "below" && post.body.trigger === 80 && post.body.clear === 85 && post.body.notify_coverage_loss === true, post.body);
+    post.body.comparator === "below" && post.body.trigger === 80 && post.body.clear === 85 && post.body.notify_coverage_loss === true && JSON.stringify(post.body.channels) === '["ch_email"]', post.body);
   ok(`${vp.name} save: new rule focused and announced`, (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_5" && (await announced(page, /Rule saved/)));
 
   // Duplicate.
@@ -180,6 +196,9 @@ async function formFlow(browser, base, vp) {
   ok(`${vp.name} no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   await ctx.close();
 
+  await delivery(browser, base, vp);
+  await answers(browser, base, vp);
+
   // Replay unavailable.
   const s2 = stub({ dry: { replay: true, available: false, reason: "insufficient_history" } });
   const o = await open(browser, base, vp, url("asset", F.ids.AUR), s2);
@@ -187,6 +206,105 @@ async function formFlow(browser, base, vp) {
   await o.page.waitForSelector('#tr-dry [data-state="insufficient"]');
   ok(`${vp.name} replay unavailable: not enough history, can still save`, /Not enough published history/.test(await o.page.textContent("#tr-dry")) && /still save/.test(await o.page.textContent("#tr-dry")));
   await o.ctx.close();
+}
+
+const saveBtn = '#tr-form button[type="submit"]';
+const posts = (st) => writes(st).filter((c) => c.method === "POST" && c.path === "/api/v1/alerts/rules");
+const box = (page) => page.$eval("#tr-delivery", (e) => (e.hidden ? "" : e.innerText));
+
+// Who gets told: the choice, its warning, and the second press a silent rule takes.
+async function delivery(browser, base, vp) {
+  const st = stub();
+  let { ctx, page, errors } = await open(browser, base, vp, url("asset", F.ids.AUR), st);
+  await page.selectOption("#tr-metric", "coverage");
+  await page.waitForFunction(() => (document.getElementById("tr-trigger") || {}).value === "80");
+  await page.selectOption("#tr-metric", "");
+  await page.waitForFunction(() => !document.getElementById("tr-trigger"));
+  await page.selectOption("#tr-metric", "coverage");
+  await page.waitForFunction(() => (document.getElementById("tr-trigger") || {}).value === "80");
+  ok(`${vp.name} delivery: the choices survive a change of metric, and one that shows no form`, (await page.isChecked('[name="channels"][value="ch_email"]')) && (await page.isChecked("#tr-coverage")));
+
+  await page.uncheck('[name="channels"][value="ch_email"]');
+  const at = await page.evaluate(() => { const w = document.getElementById("tr-delivery"), s = document.querySelector('#tr-form [type="submit"]'); return { above: w.getBoundingClientRect().bottom <= s.getBoundingClientRect().top, cls: w.className, by: s.getAttribute("aria-describedby") }; });
+  ok(`${vp.name} no channel: a warning above the buttons, tied to Save`, (await box(page)) === "No channel chosen. The rule will be recorded, but no alert will be sent to you." && at.above && /rs-historical/.test(at.cls) && at.by === "tr-delivery", [await box(page), at]);
+  ok(`${vp.name} no channel: the sentence no longer names one`, !/send to|email/i.test(await page.textContent("[data-preview]")));
+  await page.focus(saveBtn);
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} no channel: the first press saves nothing, says so, and names the second`, !posts(st).length && (await page.textContent(saveBtn)) === "Save without delivery" &&
+    /^Not saved yet: no channel chosen\. No alert will be sent to you\. Choose a channel above, or press “Save without delivery”/.test(await box(page)) && (await announced(page, /^Not saved yet: no channel chosen/)), await box(page));
+  ok(`${vp.name} no channel: focus stays on the button`, await page.evaluate((s) => document.activeElement === document.querySelector(s), saveBtn));
+  await page.check('[name="channels"][value="ch_email"]');
+  ok(`${vp.name} no channel: choosing one takes the question back`, (await page.textContent(saveBtn)) === "Save rule" && !(await box(page)));
+  await page.uncheck('[name="channels"][value="ch_email"]');
+  await page.dblclick(saveBtn);
+  ok(`${vp.name} no channel: a double-click is one press`, !posts(st).length && (await page.textContent(saveBtn)) === "Save without delivery");
+  await page.fill("#tr-trigger", "75");
+  ok(`${vp.name} no channel: the question stays while other fields change`, (await page.textContent(saveBtn)) === "Save without delivery" && /Not saved yet/.test(await box(page)));
+  await page.click(saveBtn, { delay: 20 });
+  await page.waitForFunction(() => document.querySelectorAll("[data-rule-id]").length === 6);
+  ok(`${vp.name} no channel: the second press saves it without one, and the list and the announcement say that nothing is sent`, posts(st).length === 1 && JSON.stringify(posts(st)[0].body.channels) === "[]" &&
+    (await page.textContent('[data-rule-id="rule_5"] [data-silent]')) === "No channel chosen, so no alert is sent." && (await page.$$("[data-silent]")).length === 1 &&
+    (await announced(page, /^Rule saved\. No alert will be sent, because it has no channel\.$/)), posts(st));
+  ok(`${vp.name} no channel: the next rule starts with the verified channel again`, (await page.isChecked('[name="channels"][value="ch_email"]')) && !(await box(page)));
+  ok(`${vp.name} delivery: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
+  await ctx.close();
+
+  // Nothing to choose: the same second press, and no advice to choose a channel.
+  const none = clone(F.rulesAnswer); none.channels = [];
+  const s2 = stub({ rules: none });
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), s2));
+  ok(`${vp.name} no verified channel: says to verify one first, and that this rule gets none later`, /verify an email or Telegram channel in alert settings before you save it\. A channel you verify later is not added/.test(await page.textContent('[data-banner="no-channel"]')));
+  await page.click(saveBtn);
+  ok(`${vp.name} no verified channel: the first press asks, without telling to choose one`, !posts(s2).length && /^Not saved yet: no channel chosen\. No alert will be sent to you\. Press “Save without delivery”/.test(await box(page)), await box(page));
+  await ctx.close();
+
+  // Four verified channels, some without a label: the service takes three.
+  const four = clone(F.rulesAnswer);
+  four.channels = [{ id: "c0", kind: "email", label: null, verified: false }, { id: "c1", kind: "email", label: "Desk", verified: true }, { id: "c2", kind: "telegram", label: null, verified: true }, { id: "c3", kind: "webhook", label: null, verified: true }, { id: "c4", kind: "email", label: "Night", verified: true }];
+  const s4 = stub({ rules: four });
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), s4));
+  const boxes = await page.$$eval('[name="channels"]', (l) => l.map((i) => [i.parentNode.innerText.trim(), i.checked, i.disabled]));
+  ok(`${vp.name} four channels: the first three verified ones start chosen, each has a name`, JSON.stringify(boxes) === JSON.stringify([["Email (not verified)", false, true], ["Desk", true, false], ["Telegram", true, false], ["Webhook", true, false], ["Night", false, false]]) &&
+    / Send to Desk, Telegram and Webhook\.$/.test(await page.textContent("[data-preview]")), boxes);
+  await page.check('[name="channels"][value="c4"]');
+  await page.click(saveBtn);
+  await page.waitForSelector("#tr-errsum:not([hidden])");
+  await page.click("#tr-errsum a");
+  ok(`${vp.name} four channels: a fourth is refused before sending, with a link to the field`, !posts(s4).length && (await page.textContent("#tr-channels-err")) === "Choose at most 3 channels." &&
+    (await page.evaluate(() => document.activeElement.value)) === "c1" && (await page.$$('[name="channels"]:checked')).length === 4);
+  await ctx.close();
+}
+
+// What a refusal, a crash and a lost answer say. The list tells whether the rule is there.
+async function answers(browser, base, vp) {
+  const st = stub({ wallet: true });
+  const { ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), st);
+  const msg = () => page.textContent("[data-form-msg]"), key = "POST /api/v1/alerts/rules";
+  st.fail[key] = { status: 422, body: { ok: false, error: "invalid_rule", fields: { channels: "unknown_channel" } } };
+  await page.click(saveBtn);
+  await page.waitForSelector("[data-form-msg] [role=alert]");
+  ok(`${vp.name} refused entries: says so and what to check, no code`, /^The rule was not saved: the service did not accept one of your entries\./.test(await msg()) && !/_|invalid|422/.test(await msg()), await msg());
+
+  st.fail[key] = {}; st.fail["GET /api/v1/alerts/rules"] = { status: 503 };
+  await page.click(saveBtn);
+  await page.waitForFunction(() => /cannot tell/.test(document.querySelector("[data-form-msg]").textContent));
+  ok(`${vp.name} lost answer, list not readable: cannot tell, never "not saved"; entries kept`, !/not saved/i.test(await msg()) && (await page.inputValue("#tr-trigger")) === "60" && (await announced(page, /cannot tell whether the rule was saved/)), await msg());
+
+  st.fail[key] = {};
+  await page.click(saveBtn);
+  await page.waitForFunction(() => /was not saved/.test(document.querySelector("[data-form-msg]").textContent));
+  ok(`${vp.name} lost answer, rule not in the list: not saved, entries kept`, (await msg()) === "The rule was not saved. Your entries are kept; try again.");
+
+  st.fail[key] = { stored: true };
+  await page.click(saveBtn);
+  await page.waitForSelector('[data-rule-id="rule_stored"]');
+  ok(`${vp.name} lost answer, rule in the list: saved, that rule focused, sent once per press`, (await announced(page, /^Rule saved\.$/)) && (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_stored" && posts(st).length === 4);
+
+  await page.click(saveBtn);
+  await page.waitForSelector('[data-rule-id="rule_6"]');
+  await page.waitForFunction(() => document.activeElement.hasAttribute("data-rule-id"));
+  ok(`${vp.name} save: the new rule gets the focus, also when others are listed after it`, (await page.evaluate(() => document.activeElement.dataset.ruleId)) === "rule_6");
+  await ctx.close();
 }
 
 (async () => {

@@ -65,6 +65,10 @@
     cleared: "The alert condition ended, so this rule can fire again."
   };
   var unnamed = {};
+  // Channel kinds, for a channel without a label of its own, and the most
+  // channels one rule takes (worker/lib/alert-rules-v1.js).
+  var CHANNEL = { email: "Email", telegram: "Telegram", webhook: "Webhook" };
+  var MAX_CHANNELS = 3;
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "not yet"; }
@@ -85,20 +89,24 @@
       else if (!isNaN(t) && r.comparator === "below" && c < t) e.clear = "For a “below” rule the clear level must be at or above the trigger (" + fmt(t, m) + "), or the rule could never clear.";
       else if (!isNaN(t) && r.comparator === "above" && c > t) e.clear = "For an “above” rule the clear level must be at or below the trigger (" + fmt(t, m) + "), or the rule could never clear.";
       if (r.dwell != null && r.dwell !== "" && (!/^\d+$/.test(String(r.dwell)) || Number(r.dwell) > 288)) e.dwell = "Enter a whole number of checks from 0 to 288.";
+      if ((r.channels || []).length > MAX_CHANNELS) e.channels = "Choose at most " + MAX_CHANNELS + " channels.";
     }
     return { ok: !Object.keys(e).length, errors: e };
   }
 
-  // The plain-language sentence shown before saving.
+  function channelName(c) { return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] : "Unnamed channel"); }
+
+  // The plain-language sentence shown before saving. A rule without a channel
+  // gets a warning of its own beside the buttons (delivery()).
   function preview(r, m, subjectName, channels) {
     if (!m || !validate(r, m).ok) return "";
     var dw = Number(r.dwell || 0);
-    var ch = (channels || []).filter(function (c) { return (r.channels || []).indexOf(c.id) >= 0; });
+    var ch = (channels || []).filter(function (c) { return (r.channels || []).indexOf(c.id) >= 0; }).map(channelName);
     return "Alert me when " + m.label.toLowerCase() + " of " + subjectName + " goes " + r.comparator + " " + fmt(r.trigger, m) +
       (dw ? " for " + dw + " consecutive check" + (dw === 1 ? "" : "s") : "") + ", and again only after it is back " +
-      (r.comparator === "below" ? "at or above " : "at or below ") + fmt(r.clear, m) + ". " +
-      (r.notify_coverage_loss ? "Also tell me if data for it stops arriving. " : "") +
-      (ch.length ? "Send to " + ch.map(function (c) { return c.label; }).join(" and ") + "." : "No channel chosen: the rule will be recorded but nothing will be delivered.");
+      (r.comparator === "below" ? "at or above " : "at or below ") + fmt(r.clear, m) + "." +
+      (r.notify_coverage_loss ? " Also tell me if data for it stops arriving." : "") +
+      (ch.length ? " Send to " + (ch.length > 1 ? ch.slice(0, -1).join(", ") + " and " : "") + ch[ch.length - 1] + "." : "");
   }
 
   // The sentence for a reason code. A code without words still means the check
@@ -141,7 +149,7 @@
     return null;
   }
 
-  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, chip: chip, chipHtml: chipHtml, api: api, SUBJECT: SUBJECT };
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, chip: chip, chipHtml: chipHtml, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -154,6 +162,10 @@
   var up = parentCrumb(subject.type, subject.id), upLink = doc.querySelector('[data-crumb="parent"]');
   if (up && upLink) { upLink.textContent = up.text; upLink.href = up.href; }
   var ctx = { metrics: [], rules: [], channels: [], quota: null, subjectName: subject.id, subjectRating: null };
+  // The two choices that outlive a form without a metric, which does not show them.
+  var picked = { channels: [], notify_coverage_loss: true };
+  // asked: the reader has been told that this rule reaches nobody. saving: a request is on its way.
+  var asked = false, saving = false;
 
   function say(m) { S.announce(view, m); }
 
@@ -164,8 +176,9 @@
     return h + '<ul class="tr-rules">' + ctx.rules.map(function (r) {
       return '<li data-rule-id="' + esc(r.id) + '"><strong>' + esc(r.subject_name || r.subject_id) + "</strong> · " + esc(r.metric_label || r.metric) + " " + esc(r.comparator) + " " + esc(fmt(r.trigger, { unit: r.unit })) +
         ", clears at " + esc(fmt(r.clear, { unit: r.unit })) + " " + chipHtml(r) +
-        '<span class="rs-sub">Last value ' + esc(fmt(r.last_value, { unit: r.unit })) + " at " + esc(day(r.last_observed_at)) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + esc(day(r.state_since)) : "") + "</span>" +
-        ' <button type="button" class="rs-btn rs-btn--small" data-pause="' + esc(r.id) + '" data-paused="' + (r.status === "paused" ? "1" : "0") + '">' + (r.status === "paused" ? "Resume" : "Pause") +
+        '<span class="rs-sub">' + (r.last_value == null ? "No value yet" : "Last value " + esc(fmt(r.last_value, { unit: r.unit })) + " at " + esc(day(r.last_observed_at))) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + esc(day(r.state_since)) : "") + "</span>" +
+        (Array.isArray(r.channels) && !r.channels.length ? '<span class="rs-sub" data-silent>No channel chosen, so no alert is sent.</span>' : "") +
+        ' <button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-pause="' + esc(r.id) + '" data-paused="' + (r.status === "paused" ? "1" : "0") + '">' + (r.status === "paused" ? "Resume" : "Pause") +
         '<span class="defi-sr-only"> rule on ' + esc(r.subject_name || r.subject_id) + "</span></button>" +
         ' <button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-delete-rule="' + esc(r.id) + '">Delete<span class="defi-sr-only"> rule on ' + esc(r.subject_name || r.subject_id) + "</span></button><div data-rule-msg></div></li>";
     }).join("") + "</ul></section>";
@@ -184,7 +197,7 @@
     var m = ctx.metrics.find(function (x) { return x.key === values.metric; }) || null;
     var verified = ctx.channels.filter(function (c) { return c.verified; });
     var h = '<section aria-labelledby="tr-form-h" data-section="form"><h2 id="tr-form-h">New rule on ' + esc(SUBJECT[subject.type]) + ": " + esc(ctx.subjectName) + "</h2>";
-    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No verified channel.</strong> You can save a rule, but nothing will be delivered until you verify an email or Telegram channel in <a href="/dashboard/alerts.html">alert settings</a>.</div>';
+    if (!verified.length) h += '<div class="rs-historical" data-banner="no-channel"><strong>No verified channel.</strong> To be told when this rule fires, verify an email or Telegram channel in <a href="/dashboard/alerts.html">alert settings</a> before you save it. A channel you verify later is not added to the rule.</div>';
     if (ctx.subjectRating && ctx.subjectRating.value == null) h += '<div class="rs-historical" data-banner="withheld"><strong>This asset is not scored in the latest snapshot.</strong> A rule can be saved; it shows “No data” until a rating is published.</div>';
     var errCount = Object.keys(errors).length;
     h += '<div id="tr-errsum" role="alert"' + (errCount ? "" : " hidden") + ">" + (errCount ? "<p><strong>" + errCount + " field" + (errCount === 1 ? " needs" : "s need") + " attention:</strong></p><ul>" +
@@ -202,13 +215,14 @@
       h += field("trigger", "Trigger level" + (m.unit ? " (" + esc(m.unit) + ")" : ""), num("trigger", values.trigger), errors.trigger, m.default_trigger != null ? "Suggested: " + esc(fmt(m.default_trigger, m)) : "");
       h += field("clear", "Clear level" + (m.unit ? " (" + esc(m.unit) + ")" : ""), num("clear", values.clear), errors.clear, "The value must come back past this before the rule can fire again.");
       h += field("dwell", "Consecutive checks before it fires (optional)", '<input id="tr-dwell" name="dwell" inputmode="numeric" value="' + esc(values.dwell || "") + '"' + (errors.dwell ? ' aria-invalid="true" aria-describedby="tr-dwell-err"' : "") + ">", errors.dwell, "0 or empty fires on the first check past the trigger.");
-      h += '<fieldset class="tr-field"><legend>Deliver to</legend>' + (ctx.channels.length ? ctx.channels.map(function (c) {
-        return '<label><input type="checkbox" name="channels" value="' + esc(c.id) + '"' + ((values.channels || []).indexOf(c.id) >= 0 ? " checked" : "") + (c.verified ? "" : " disabled") + "> " + esc(c.label) + (c.verified ? "" : " (not verified)") + "</label>";
-      }).join("") : "<p>No channels set up.</p>") + "</fieldset>";
+      h += '<fieldset class="tr-field" data-field="channels"><legend>Deliver to</legend>' + (verified.length > MAX_CHANNELS ? '<span class="rs-sub">Up to ' + MAX_CHANNELS + " channels.</span>" : "") + (ctx.channels.length ? ctx.channels.map(function (c) {
+        return '<label><input type="checkbox" name="channels" value="' + esc(c.id) + '"' + (c === verified[0] ? ' id="tr-channels"' : "") + ((values.channels || []).indexOf(c.id) >= 0 ? " checked" : "") + (c.verified ? "" : " disabled") + "> " + esc(channelName(c)) + (c.verified ? "" : " (not verified)") + "</label>";
+      }).join("") : "<p>No channels set up.</p>") + '<p class="tr-err" id="tr-channels-err"' + (errors.channels ? "" : " hidden") + ">" + esc(errors.channels || "") + "</p></fieldset>";
       h += '<div class="tr-field"><label><input type="checkbox" name="notify_coverage_loss" id="tr-coverage"' + (values.notify_coverage_loss !== false ? " checked" : "") + "> Tell me if data for this stops arriving</label></div>";
       var pv = preview(Object.assign({ notify_coverage_loss: values.notify_coverage_loss !== false }, values), m, ctx.subjectName, ctx.channels);
       h += '<p class="tr-preview" data-preview' + (pv ? "" : " hidden") + ">" + esc(pv) + "</p>";
-      h += '<p><button type="button" class="rs-btn rs-btn--ghost" data-dry-run>Replay on past data</button> <button type="submit" class="rs-btn">Save rule</button></p><div data-form-msg></div><div id="tr-dry"></div>';
+      h += '<div class="rs-historical tr-delivery" id="tr-delivery" hidden></div>' +
+        '<p><button type="button" class="rs-btn rs-btn--ghost" data-dry-run>Replay on past data</button> <button type="submit" class="rs-btn" aria-describedby="tr-delivery">Save rule</button></p><div data-form-msg></div><div id="tr-dry"></div>';
     }
     return h + "</form></section>";
   }
@@ -219,15 +233,30 @@
     p.textContent = preview(v, ctx.metrics.find(function (x) { return x.key === v.metric; }), ctx.subjectName, ctx.channels);
     p.hidden = !p.textContent;
   }
+  // A rule without a channel is recorded and reaches nobody. That is said
+  // beside the buttons, and saving it takes a second press that says so too.
+  function delivery(v) {
+    var box = doc.getElementById("tr-delivery"), save = view.querySelector('#tr-form [type="submit"]'), none = !(v.channels || []).length;
+    if (!box) return;
+    asked = asked && none;
+    box.hidden = !none;
+    box.innerHTML = !none ? "" : asked
+      ? "<strong>Not saved yet: no channel chosen.</strong> No alert will be sent to you. " + (ctx.channels.some(function (c) { return c.verified; }) ? "Choose a channel above, or press" : "Press") + " “Save without delivery” to record the rule anyway."
+      : "<strong>No channel chosen.</strong> The rule will be recorded, but no alert will be sent to you.";
+    save.textContent = asked ? "Save without delivery" : "Save rule";
+  }
   function readForm() {
     var f = doc.getElementById("tr-form");
     if (!f) return {};
     var fd = new FormData(f);
+    if (doc.getElementById("tr-coverage")) picked = { channels: fd.getAll("channels"), notify_coverage_loss: !!fd.get("notify_coverage_loss") };
     return { metric: fd.get("metric") || "", comparator: fd.get("comparator") || "", trigger: fd.get("trigger"), clear: fd.get("clear"), dwell: fd.get("dwell"),
-      channels: fd.getAll("channels"), notify_coverage_loss: !!fd.get("notify_coverage_loss") };
+      channels: picked.channels, notify_coverage_loss: picked.notify_coverage_loss };
   }
   function draw(values, errors, focusId) {
     body.innerHTML = form(values, errors) + ruleList();
+    asked = false;
+    delivery(values);
     if (focusId) { var el = doc.getElementById(focusId); if (el) el.focus(); }
   }
   function payload(v) {
@@ -263,7 +292,10 @@
     ctx.metrics = (mr.body.metrics || []).filter(function (x) { return x.live !== false; });
     if (subject.type === "asset" && SRC) {
       var a = await SRC.asset(subject.id);
-      if (a && a.ok) { ctx.subjectName = a.asset.name; ctx.subjectRating = a.snapshot ? a.snapshot.rating : null; }
+      if (a && a.ok) {
+        ctx.subjectName = a.asset.name; ctx.subjectRating = a.snapshot ? a.snapshot.rating : null;
+        if (up && upLink) upLink.textContent = a.asset.name;
+      }
     }
     banners.innerHTML = "";
     if (!ctx.metrics.length) {
@@ -277,8 +309,10 @@
       say(A.quota(ctx.quota).state === "exhausted" ? "Rule limit reached." : "Threshold alerts are not included on your plan.");
       return;
     }
+    // An alert is for being told: every verified channel starts chosen, up to the most one rule takes.
+    picked = { channels: ctx.channels.filter(function (c) { return c.verified; }).slice(0, MAX_CHANNELS).map(function (c) { return c.id; }), notify_coverage_loss: true };
     var first = ctx.metrics[0];
-    draw({ metric: first.key, comparator: first.comparators[0], trigger: first.default_trigger, clear: first.default_clear, notify_coverage_loss: true });
+    draw(Object.assign({ metric: first.key, comparator: first.comparators[0], trigger: first.default_trigger, clear: first.default_clear }, picked));
     say(ctx.rules.length + " rule" + (ctx.rules.length === 1 ? "" : "s") + " loaded; form ready.");
   }
 
@@ -292,6 +326,7 @@
       return;
     }
     setPreview(v);
+    delivery(v);
   });
   view.addEventListener("input", function (e) {
     if (!e.target.closest("#tr-form") || e.target.type === "checkbox") return;
@@ -300,15 +335,45 @@
 
   view.addEventListener("submit", async function (e) {
     e.preventDefault();
+    if (saving) return;
     var v = readForm(), m = ctx.metrics.find(function (x) { return x.key === v.metric; }), res = validate(v, m);
     if (!res.ok) { draw(v, res.errors, "tr-errsum"); doc.getElementById("tr-errsum").tabIndex = -1; doc.getElementById("tr-errsum").focus(); say("Rule not saved: " + Object.keys(res.errors).length + " field(s) need attention."); return; }
-    var r = await api("POST", "/rules", payload(v));
+    if (!v.channels.length && !asked) {
+      asked = true;
+      delivery(v);
+      view.querySelector('#tr-form [type="submit"]').focus();
+      say(doc.getElementById("tr-delivery").textContent);
+      return;
+    }
+    saving = true;
+    var r = await api("POST", "/rules", payload(v)), unsure = false;
+    if (!r.ok && (r.status === 0 || r.status >= 500)) {
+      // No answer is not a no: the rule may be there, and saving again would add it twice.
+      var list = await api("GET", "/rules"), known = ctx.rules.map(function (x) { return x.id; });
+      var added = list.ok && (list.body.rules || []).filter(function (x) { return known.indexOf(x.id) < 0 && x.metric === v.metric && Number(x.trigger) === Number(v.trigger); })[0];
+      if (added) r = { ok: true, body: { rule: added } };
+      unsure = !list.ok;
+    }
+    saving = false;
+    if (r.ok) {
+      await load();
+      var id = r.body.rule && r.body.rule.id, rows = view.querySelectorAll("[data-rule-id]");
+      var li = [].filter.call(rows, function (x) { return x.getAttribute("data-rule-id") === id; })[0] || rows[rows.length - 1];
+      say(v.channels.length ? "Rule saved." : "Rule saved. No alert will be sent, because it has no channel.");
+      if (li) { li.tabIndex = -1; li.focus(); }
+      return;
+    }
     var msg = view.querySelector("[data-form-msg]");
-    if (r.ok) { await load(); var li = view.querySelector("[data-section=rules] li:last-child"); say("Rule saved."); if (li) { li.tabIndex = -1; li.focus(); } return; }
+    if (unsure) {
+      msg.innerHTML = '<p class="tr-err" role="alert">The service did not answer, so we cannot tell whether the rule was saved. Your entries are kept. Open this page in another tab and look for the rule in your list before you try again.</p>';
+      say("We cannot tell whether the rule was saved.");
+      return;
+    }
     if (r.status === 400 && r.body.error === "unsupported_metric") msg.innerHTML = '<p class="tr-err" role="alert">That metric is no longer offered for this subject. Choose another.</p>';
     else if (r.status === 403) msg.innerHTML = '<p class="tr-err" role="alert">You cannot create a rule on this subject.</p>';
     else if (r.status === 409) msg.innerHTML = '<p class="tr-err" role="alert">You already have the same rule on this subject.</p>';
     else if (r.status === 401 || r.status === 402 || r.status === 429) msg.innerHTML = A.html(r, { feature: "Threshold alerts" });
+    else if (r.status === 422) msg.innerHTML = '<p class="tr-err" role="alert">The rule was not saved: the service did not accept one of your entries. Check the levels, the number of checks and the channels.</p>';
     else msg.innerHTML = '<p class="tr-err" role="alert">The rule was not saved. Your entries are kept; try again.</p>';
     say("Rule not saved.");
   });
@@ -316,6 +381,8 @@
   view.addEventListener("click", async function (e) {
     var t = e.target.closest("button");
     if (!t) return;
+    // The second click of a double-click is not a second decision.
+    if (t.type === "submit" && e.detail > 1) { e.preventDefault(); return; }
     if (t.hasAttribute("data-dry-run")) {
       var v = readForm(), m = ctx.metrics.find(function (x) { return x.key === v.metric; }), res = validate(v, m), box = doc.getElementById("tr-dry");
       if (!res.ok) { draw(v, res.errors, "tr-errsum"); return; }
