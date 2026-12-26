@@ -357,6 +357,7 @@ const SUITES = [
   ["validation-evidence", "validation evidence: full SHA, lockfile digest, runtime, totals; stale or mismatched evidence refused by the Worker and Pages builds (#571)"],
   ["branch-policy", "proposed main protection as data: required check names against the workflows, offline API comparison (#549)"],
   ["pr-readiness", "revision-aware merge readiness: conflicts vs stale results, no run vs failure, pair conflicts without writing objects (#596)"],
+  ["label-audit", "every open issue has exactly one label that says who must act; a partial read is never reported as clean (#1728)"],
   ["changelog", "per-PR changelog notes (trial): duplicate, malformed, conflicting and lost notes; deterministic assembly; not published (#598)"],
   ["browser-scorers", "#523 browser scorer inventory: unlisted scorers, severity labels and wallet band classes fail; RWA copies equal the registered table"],
   ["model-monitoring", "tiers, review-by, activation rule after cutover, exact-fraction indicators, one review item per breach, unset limits stay unknown (#526)"],
