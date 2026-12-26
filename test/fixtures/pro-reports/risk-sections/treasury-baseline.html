@@ -5,28 +5,51 @@ body{font:10.5pt/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif
 header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
 h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
-thead{display:table-header-group}tr{break-inside:avoid}
+thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{break-before:avoid}
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{table-layout:fixed;font-size:9pt}
-.scoped-loans td.num{white-space:normal}
-@media screen and (max-width:550px){
-  .scoped-loans,.scoped-loans tbody{display:block}
-  .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans colgroup{display:none}
-  .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
-  .scoped-loans td{display:block;text-align:left}
-  .scoped-loans td::before{display:block;font-weight:600}
-  .scoped-loans td:nth-child(1)::before{content:"Scenario"}.scoped-loans td:nth-child(2)::before{content:"Shock"}
-  .scoped-loans td:nth-child(3)::before{content:"Account"}.scoped-loans td:nth-child(4)::before{content:"Market"}
-  .scoped-loans td:nth-child(5)::before{content:"LTV"}.scoped-loans td:nth-child(6)::before{content:"Health factor"}
-  .scoped-loans td:nth-child(7)::before{content:"Buffer"}.scoped-loans td:nth-child(8)::before{content:"State"}
-  .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
-  .scoped-loans td[colspan]::before{content:none}
+.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
+/* Alternate digits and hyphens reach a PDF as private codes that some readers cannot turn back into figures. */
+@media print{body{font-variant-ligatures:none}td.num{font-variant-numeric:normal}}
+@media screen and (max-width:700px){
+  .wide,.wide tbody,.wide caption{display:block}
+  .wide thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+  .wide colgroup{display:none}
+  .wide tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
+  .wide td,.wide td.num{display:block;text-align:left;white-space:normal}
+  .wide td::before{display:block;font:600 9pt system-ui,sans-serif}
+  .positions td:nth-child(1)::before{content:"ID"}
+  .positions td:nth-child(2)::before{content:"Kind"}
+  .positions td:nth-child(3)::before{content:"Chain"}
+  .positions td:nth-child(4)::before{content:"Asset"}
+  .positions td:nth-child(5)::before{content:"Status"}
+  .positions td:nth-child(6)::before{content:"Value"}
+  .positions td:nth-child(7)::before{content:"Observed"}
+  .subtotals td:nth-child(1)::before{content:"Section"}
+  .subtotals td:nth-child(2)::before{content:"Kind"}
+  .subtotals td:nth-child(3)::before{content:"Assessed value"}
+  .subtotals td:nth-child(4)::before{content:"Coverage"}
+  .loans td:nth-child(1)::before{content:"Scenario"}
+  .loans td:nth-child(2)::before{content:"Shock"}
+  .loans td:nth-child(3)::before{content:"Market"}
+  .loans td:nth-child(4)::before{content:"LTV"}
+  .loans td:nth-child(5)::before{content:"Health factor"}
+  .loans td:nth-child(6)::before{content:"Buffer"}
+  .loans td:nth-child(7)::before{content:"State"}
+  .loans td:nth-child(8)::before{content:"Coverage"}
+  .annex td:nth-child(1)::before{content:"Item"}
+  .annex td:nth-child(2)::before{content:"Value"}
+  .annex td:nth-child(3)::before{content:"State"}
+  .annex td:nth-child(4)::before{content:"Time"}
+  .annex td:nth-child(5)::before{content:"Evidence"}
+  .annex td:nth-child(6)::before{content:"Reason"}
+  .wide td[colspan],.dense td.num{grid-column:1/-1}.wide td[colspan]::before{content:none}
 }
 .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
-caption{text-align:left;font-weight:600;padding:2px 0}
+th,.w,.scoped-loans .num,.dense .num{overflow-wrap:normal}
+.dense td.num{white-space:normal}.flows td.num{white-space:normal;overflow-wrap:anywhere}.dense,.dense .id{font-size:8pt}.n{white-space:nowrap}
+caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}
@@ -39,10 +62,10 @@ footer.disc{border-top:1px solid #999;margin-top:14px;padding-top:6px;font-size:
 <p>Period 2026-11 · Cutoff 2026-12-10T13:00:00Z · Observed 2026-12-10T13:00:00Z · Currency USD · Mode current</p>
 
 <p class="id">Revision rev_188e53315c34ee5d0869cde7 · sha256:188e53315c34ee5d0869cde748098c1b0fbca96876769ff579fba3286076f82e</p></header>
-<main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 0 of 0 assessed.</p></section><section><h2>Exposure</h2><table><caption>Positions (0 of 0 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody></tbody></table>
-<table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody></tbody></table><div class="attached"><h3>Treasury cash coverage schedule</h3>
+<main><section><h2>Summary</h2><p><strong>Exceptions-only report — not a complete book</strong>. Coverage: 0 of 0 assessed.</p></section><section><h2>Exposure</h2><table class="wide positions"><caption>Positions (0 of 0 assessed)</caption><thead><tr><th>ID</th><th>Kind</th><th>Chain</th><th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody></tbody></table>
+<table class="wide subtotals"><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody></tbody></table><div class="attached"><h3>Treasury cash coverage schedule</h3>
 <p class="tag">Attached section, as of 2026-12-10T12:00:00Z · from /prototype/risk-pro/treasury.html · frozen in this revision</p>
-<table><caption>Treasury cash coverage schedule</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody><tr><td>Recorded schedule (baseline)</td><td>—</td><td>baseline</td><td>2026-12-10T12:00:00Z</td><td class="id"></td><td>policy prio_sample_1; allocator cash-allocator/3; currency USD</td></tr><tr><td>payroll · amount due (USD)</td><td class="num">80000</td><td>covered, settled funds</td><td></td><td class="id"></td><td>due 2026-12-01 17:00 America/New_York (UTC 2026-12-01T22:00:00.000Z); settlement time zone America/New_York; scenario baseline</td></tr><tr><td>payroll · covered (USD)</td><td class="num">80000</td><td>settled</td><td></td><td class="id"></td><td>sources cash_payroll:50000;cash_free:30000</td></tr><tr><td>payroll · shortfall (USD)</td><td class="num">0</td><td>covered, settled funds</td><td></td><td class="id"></td><td></td></tr><tr><td>debt · amount due (USD)</td><td class="num">60000</td><td>short</td><td></td><td class="id"></td><td>due 2026-12-03 17:00 America/New_York (UTC 2026-12-03T22:00:00.000Z); settlement time zone America/New_York; scenario baseline</td></tr><tr><td>debt · covered (USD)</td><td class="num">30000</td><td>short</td><td></td><td class="id"></td><td>sources cash_free:30000</td></tr><tr><td>debt · shortfall (USD)</td><td class="num">30000</td><td>short</td><td></td><td class="id"></td><td></td></tr><tr><td>Evidence cited</td><td>—</td><td>cited</td><td></td><td class="id">ev_sample_bank_1</td><td></td></tr><tr><td>Evidence cited</td><td>—</td><td>cited</td><td></td><td class="id">ev_sample_ledger_1</td><td></td></tr><tr><td>Excluded: rcpt_day4_moved</td><td>—</td><td>excluded</td><td></td><td class="id"></td><td>scenario_inactive</td></tr><tr><td>Frozen section hash</td><td>—</td><td>original</td><td></td><td class="id"></td><td>sha256:b85922123e35af12b5daa6701e50047e7e22485f515c0c76e2bd57fb197ffff1</td></tr></tbody></table>
+<table class="wide annex"><caption>Treasury cash coverage schedule</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody><tr><td class="w">Recorded schedule (baseline)</td><td>—</td><td class="w">baseline</td><td class="w">2026-12-10T12:00:00Z</td><td class="id"></td><td class="w">policy prio_sample_1; allocator cash-allocator/3; currency USD</td></tr><tr><td class="w">payroll · amount due (USD)</td><td class="num">80000</td><td class="w">covered, settled funds</td><td class="w"></td><td class="id"></td><td class="w">due 2026-12-01 17:00 America/New_York (UTC 2026-12-01T22:00:00.000Z); settlement time zone America/New_York; scenario baseline</td></tr><tr><td class="w">payroll · covered (USD)</td><td class="num">80000</td><td class="w">settled</td><td class="w"></td><td class="id"></td><td>sources cash_payroll:50000;cash_free:30000</td></tr><tr><td class="w">payroll · shortfall (USD)</td><td class="num">0</td><td class="w">covered, settled funds</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">debt · amount due (USD)</td><td class="num">60000</td><td class="w">short</td><td class="w"></td><td class="id"></td><td class="w">due 2026-12-03 17:00 America/New_York (UTC 2026-12-03T22:00:00.000Z); settlement time zone America/New_York; scenario baseline</td></tr><tr><td class="w">debt · covered (USD)</td><td class="num">30000</td><td class="w">short</td><td class="w"></td><td class="id"></td><td class="w">sources cash_free:30000</td></tr><tr><td class="w">debt · shortfall (USD)</td><td class="num">30000</td><td class="w">short</td><td class="w"></td><td class="id"></td><td class="w"></td></tr><tr><td class="w">Evidence cited</td><td>—</td><td class="w">cited</td><td class="w"></td><td class="id">ev_sample_bank_1</td><td class="w"></td></tr><tr><td class="w">Evidence cited</td><td>—</td><td class="w">cited</td><td class="w"></td><td class="id">ev_sample_ledger_1</td><td class="w"></td></tr><tr><td class="w">Excluded: rcpt_day4_moved</td><td>—</td><td class="w">excluded</td><td class="w"></td><td class="id"></td><td class="w">scenario_inactive</td></tr><tr><td class="w">Frozen section hash</td><td>—</td><td class="w">original</td><td class="w"></td><td class="id"></td><td>sha256:b85922123e35af12b5daa6701e50047e7e22485f515c0c76e2bd57fb197ffff1</td></tr></tbody></table>
 <ul><li>Read-only schedule. No payment, withdrawal or transfer is initiated from this report.</li><li>A receipt that is not settled to an eligible beneficiary is never shown as settled.</li></ul></div></section><section><h2>Coverage exceptions</h2><table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody><tr><td colspan="3">None</td></tr></tbody></table>
 <ul><li>empty_book</li></ul></section><section><h2>Methodology</h2><p>Model attached-sections 1.0.0; methods none listed. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p></section><section><h2>Appendix</h2><p class="id">Revision rev_188e53315c34ee5d0869cde7<br>Digest sha256:188e53315c34ee5d0869cde748098c1b0fbca96876769ff579fba3286076f82e</p></section></main>
 <footer class="disc"><h2>Disclosures</h2><ul><li>Informational risk review. Not investment, legal or tax advice, and not a recommendation to transact.</li><li>Figures are as of the stated cutoff and evidence times; they are not live values.</li><li>Only assessed positions are counted in totals. Missing, excluded and unsupported positions are listed, never valued at zero.</li><li>Personal report generated by the account owner. It carries no reviewer approval or issuer signature.</li></ul></footer>
