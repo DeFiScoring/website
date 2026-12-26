@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { plan, masteryFrom, describe, REFUSAL_CODES } from "../tools/intel/eval/curriculum.mjs";
@@ -249,6 +250,31 @@ check("plan: selection = 4 docs + 4 queries at level 1, capped at k = 10", P.pla
   check("cli: a custom Wilson lower-bound target applies to prerequisite blocking", high.status === 0
     && highResult.plan.options.mastery === 0.95 && row(highResult, "queries").blocked_by[0]?.reason === "prerequisite_failed");
   fs.rmSync(dir, { recursive: true, force: true });
+}
+
+{
+  // 20 of 30 parsing tasks errored; the 10 that ran all passed.
+  const errs = reportFor([], { cand: { outcome: (t) => (t.startsWith("pa-") ? (Number(t.slice(3)) <= 20 ? "error" : "pass") : t.startsWith("ca-") && t === "ca-001" ? "skipped" : "pass") } });
+  const m = masteryFrom(errs, LEARNER).mastery;
+  check("mastery: tasks that errored count against the skill", m?.parsing.status === "failed" && m.parsing.k === 10 && m.parsing.n === 30, m?.parsing);
+  check("mastery: one skipped task of 30 is counted, not hidden", m?.caching.n === 30 && m.caching.k === 29, m?.caching);
+  // Sealed again after the edit, so that the content is what is judged and not the digest.
+  const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((n) => [n, x[n]])) : x));
+  const edited = (edit) => { const { digest, ...x } = clone(errs); edit(x); return { ...x, digest: createHash("sha256").update(canon(x)).digest("hex") }; };
+  check("control: a report sealed again without an edit is accepted", masteryFrom(edited(() => {}), LEARNER).ok, masteryFrom(edited(() => {}), LEARNER));
+  const older = edited((x) => { delete x.heldout_totals; });
+  check("mastery: a report from before the totals is outdated, not rejected as broken", masteryFrom(older, LEARNER).code === "report_outdated", masteryFrom(older, LEARNER));
+  const forged = edited((x) => { delete x.heldout_totals.candidate.parsing.scored; });
+  check("mastery: a report that does not say how many were left out is refused", masteryFrom(forged, LEARNER).code === "report_rejected", masteryFrom(forged, LEARNER));
+}
+
+/* ---------- tasks the baseline did not have, and tasks that did not run ---------- */
+{
+  const more = cohort("cur", 2, [...C1.tasks, ...tasks("np", 80, { skill: "parsing" })]);
+  const b = run("cur-v1", C1, { version: "v1", outcome: () => "fail", started_at: "2026-12-10T00:00:00Z" });
+  const with80 = (how) => masteryFrom(compare(b, run("cur-v2", more, { version: "v2", outcome: (t) => (t.startsWith("np") ? how : passing(PASS)(t)), started_at: "2026-12-17T00:00:00Z" }), { cohorts: new Map([...COH, [more.digest, more]]) }).report, LEARNER).mastery.parsing;
+  for (const how of ["fail", "error", "skipped"]) check(`mastery: 80 new tasks that ${how === "fail" ? "fail" : how === "error" ? "error" : "are skipped"} end mastery`, with80(how).status !== "mastered" && with80(how).n === 110, with80(how));
+  check("mastery: 80 new tasks that pass keep it", with80("pass").status === "mastered" && with80("pass").k === 109);
 }
 
 suiteResult(passed, failed);

@@ -34,22 +34,22 @@ for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFA
 for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
 await recordGateEvent(db, "stablecoin", "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
 
-async function ingest(day, opts = {}) {
+async function ingest(day, opts = {}, into = db) {
   const as_of = T(day, 12);
   for (let i = 0; i < SUBJECTS.length; i++) {
     const S = SUBJECTS[i];
     const inp = inputsFor(i, { day, ...opts });
     for (const [src, val] of inp.price) {
-      await recordObservation(db, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
+      await recordObservation(into, { ...S, metric_key: "price_usd", unit: "USD", source_id: src, source_class: "market_feed", evidence: syntheticEvidence("market_feed"),
         value_text: val, status: val == null ? "unavailable" : "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
     }
-    await recordObservation(db, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
+    await recordObservation(into, { ...S, metric_key: "top10_share", unit: "ratio", source_id: "indexer_a", source_class: "indexer", evidence: syntheticEvidence("indexer"),
       value_text: inp.share, status: "observed", observed_at: T(day, 11), ingested_at: T(day, 11) });
     for (const [metric, feature_key, sources, min_sources] of [["price_usd", "price_consensus", ["feed_a", "feed_b"], 2], ["top10_share", "top10_share", ["indexer_a"], 1]]) {
-      const obs = (await observationsAsOf(db, { ...S, metric_key: metric }, as_of)).filter((o) => o.observed_at === T(day, 11));
+      const obs = (await observationsAsOf(into, { ...S, metric_key: metric }, as_of)).filter((o) => o.observed_at === T(day, 11));
       const { feature, input_observation_ids } = buildCrossSourceFeature({ ...S, feature_key, definition_version: "1", unit: metric === "price_usd" ? "USD" : "ratio",
         window_start: T(day, 11), window_end: T(day, 11), computed_at: T(day, 11) + "", required_sources: sources, min_sources, tolerance: 0.01 }, obs);
-      await recordFeature(db, feature, input_observation_ids);
+      await recordFeature(into, feature, input_observation_ids);
     }
   }
   return as_of;
@@ -577,6 +577,79 @@ check(`no response returns a rating without snapshot id and as-of (${gets.length
 const meth = fs.readFileSync(path.join(root, "methodology.md"), "utf8");
 check("methodology.md describes request-time (wallet) and snapshot (asset) publication separately",
   /computed at request time/i.test(meth) && /published snapshot/i.test(meth) && /revision/i.test(meth));
+
+// ── (k) contradicting evidence withholds; a rating names its inputs (#184, #179) ─
+{
+  const { recordEvidenceItem, reviewEvidenceItem, contradictionsAsOf } = await import("../worker/lib/evidence.js");
+  const { ratingOf } = await import("../worker/lib/ratings-in-force.js");
+  // Its own database: the shared one has a suspended gate and other exclusions by now.
+  const db = new D1(path.join(root, "migrations"));
+  await registerFamily(db, { family_id: "stablecoin-risk", quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
+  const v = await registerVersion(db, { family_id: "stablecoin-risk", version: "1.0.0", class_label: "stablecoin", subject_types: ["asset"],
+    params: PARAMS, author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, T(0));
+  for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(0) });
+  for (const s of ["shadow", "canary", "active"]) await transition(db, v.version_id, s, { actor_role: "model_owner", reason: "fixture", at: T(0), gate: gateFor(db) });
+  await recordGateEvent(db, "stablecoin", "passed", { version_id: v.version_id, actor_role: "model_reviewer", reason: "fixture", at: T(0) });
+  const put = (day) => ingest(day, {}, db);
+  const job = (as_of, extra = {}) => runPublicationJob(db, { cohort_id: COHORT, family_id: "stablecoin-risk", class_label: "stablecoin",
+    subjects: SUBJECTS, as_of, published_at: as_of, evaluators: EVAL, contextFor, ...extra });
+  let n = 0;
+  const contradict = async (subject, { dimension = "peg", material = true, at }) => {
+    const h = (0xa0 + n++).toString(16).repeat(32);
+    db.db.prepare(`INSERT INTO evidence_objects (ref, key, cls, size, request_identity, evidence_type, source_id, licence_class, observed_at, ingested_at)
+      VALUES (?, ?, 'evidence', 10, NULL, 'issuer_disclosure', 'synthetic_source', 'synthetic', ?, ?)`).run(`sha256:${h}`, `evidence/sha256/${h.slice(0, 2)}/${h}`, at, at);
+    return (await recordEvidenceItem(db, { ...subject, dimension, evidence_type: "issuer_disclosure", document_kind: "incident_report", source_id: "synthetic_source", stance: "contradicts", material,
+      published_at: "2026-11-30", retrieved_at: "2026-11-30", content_hash: h, storage_ref: `sha256:${h}`, reviewer_role: "evidence_reviewer", summary: "Synthetic contradiction." }, { at })).item_id;
+  };
+  const say = (item_id, decision, reviewer_role, at) => reviewEvidenceItem(db, { item_id, decision, reviewer_role, reason: "synthetic review", at });
+  const publicOf = async (r, s) => (await getItem(db, r.snapshot_id, "asset", s.subject_id)).item;
+  const [hit, minor, later, other] = SUBJECTS;
+  const day = await put(40);
+  const clean = await job(day, { cohort_id: "contradiction-before" });
+  check("(k) setup: all four are rated", (await Promise.all([hit, minor, later, other].map((s) => publicOf(clean, s)))).every((i) => i.state === "rated" && !("counterevidence" in i)));
+
+  const id = await contradict(hit, { at: T(41, 1) }), small = await contradict(minor, { material: false, at: T(41, 1) }), late = await contradict(later, { at: T(41, 1) });
+  for (const x of [id, small]) await say(x, "accepted", "model_reviewer", T(41, 2));
+  await say(late, "accepted", "model_reviewer", T(41, 13));
+  check("(k) a submitted item, or one accepted after the as-of, is not counted at that as-of", (await contradictionsAsOf(db, later, T(41, 12))).length === 0 && (await contradictionsAsOf(db, later, T(41, 13))).length === 1);
+
+  const as1 = await put(41), r1 = await job(as1, { cohort_id: "contradiction" });
+  const h1 = await publicOf(r1, hit);
+  check("(k) an accepted, unresolved, material contradiction of a required dimension withholds the rating and names the item",
+    h1.state === "partially_assessed" && h1.overall === null && h1.reasons.join() === "sources_in_conflict" && h1.dimensions.find((d) => d.key === "peg").state === "conflicting" &&
+    h1.dimensions.find((d) => d.key === "peg").severity === null && JSON.stringify(h1.counterevidence) === JSON.stringify([{ dimension: "peg", item_ids: [id], reason_code: "sources_in_conflict" }]), h1);
+  check("(k) one that is not material, not accepted by then, or about another asset withholds nothing",
+    (await Promise.all([minor, later, other].map((s) => publicOf(r1, s)))).every((i) => i.state === "rated" && !("counterevidence" in i)));
+  const rc = await reconstruct(db, r1.snapshot_id, "asset", hit.subject_id, EVAL);
+  check("(k) the withheld item reconstructs, by value and by hash", rc.equal === true && rc.hash_equal === true, rc);
+  const ex = await evidenceExport(db, r1.snapshot_id, "asset", hit.subject_id);
+  check("(k) and recomputes from the reviewer export alone", recomputeFromExport(ex, evaluator).equal === true && recomputeFromExport({ ...ex, counterevidence: undefined }, evaluator).equal === false);
+  check("(k) the stored evaluation keeps what the model gave, so a re-run is the same snapshot", (await job(as1, { cohort_id: "contradiction" })).created === false &&
+    JSON.parse(db.db.prepare("SELECT e.output_json j FROM model_evaluations e JOIN risk_snapshot_items i ON i.evaluation_id = e.evaluation_id WHERE i.snapshot_id = ? AND i.subject_id = ?").get(r1.snapshot_id, hit.subject_id).j).status === "complete");
+
+  await say(id, "resolved", "model_reviewer", T(42, 1));
+  const r2 = await job(await put(42), { cohort_id: "contradiction" });
+  check("(k) one role's resolution is not enough", (await publicOf(r2, hit)).state === "partially_assessed");
+  await say(id, "resolved", "second_reviewer", T(43, 1));
+  const r3 = await job(await put(43), { cohort_id: "contradiction" });
+  check("(k) resolved by two roles, the asset is rated again", (await publicOf(r3, hit)).state === "rated" && (await publicOf(r3, later)).state === "partially_assessed");
+
+  check("(k) evidence and reviews with no readable time are refused when they are stored",
+    await refusedCode(() => contradict(minor, { at: "soon" }), "evidence_time_unreadable") && await refusedCode(() => say(small, "accepted", "model_reviewer", undefined), "evidence_time_unreadable"));
+  db.db.prepare("INSERT INTO evidence_item_reviews (item_id, decision, reviewer_role, reason, at) VALUES (?, 'accepted', 'model_reviewer', 'synthetic review', 'soon')").run(small);
+  check("(k) one that is stored anyway stops the publication instead of being left out", await refusedCode(() => job(T(43, 14), { cohort_id: "unreadable", subjects: [minor] }), "evidence_time_unreadable"));
+
+  const p4 = { cohort_id: "contradiction", subjects: [other] };
+  check("(k) a publication dated before its as-of, or with an unreadable as-of, is refused",
+    await refusedCode(() => job(T(43, 12), { ...p4, published_at: T(43, 11) }), "published_before_as_of") && await refusedCode(() => job(T(43, 12), { ...p4, published_at: "soon" }), "published_before_as_of") &&
+    await refusedCode(() => job("zzz", p4), "as_of_invalid"));
+  const ghost = { subject_type: "asset", subject_id: "asset:synthetic/no-inputs" };
+  const made = () => [{ key: "peg", state: "assessed", severity: 5, as_of: T(43, 11) }, { key: "concentration", state: "assessed", severity: 5, as_of: T(43, 11) }];
+  const g = await job(T(43, 12), { cohort_id: "no-inputs", subjects: [ghost], evaluators: { "stablecoin-risk": made } });
+  check("(k) a rating whose evaluation names no stored input fails the run", g.state === "failed" && g.problems.join() === `rating_without_inputs:asset|${ghost.subject_id}`, g);
+  const row = await publicOf(r3, other);
+  check("(k) a list row says that an override applies, and nothing when none does", ratingOf({ ...row, overrides: [{ override_id: "ovr_x" }] }).overridden === true && !("overridden" in ratingOf(row)));
+}
 
 // ── #175/#176/#178 integrity: missingness, evaluation status, tampered parameters ──
 {

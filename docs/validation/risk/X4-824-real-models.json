@@ -1771,7 +1771,7 @@
       },
       "above": {
        "value": "1600.01",
-       "score": 1,
+       "score": 0.9999,
        "review_action": "breached",
        "abstain": false,
        "rank": 1
@@ -1784,13 +1784,13 @@
        "abstention": false
       },
       "at_to_above": {
-       "score": 0,
+       "score": -0.00009999999999998899,
        "review_action": true,
        "abstention": false
       }
      },
      "changes": {
-      "score": 0,
+      "score": -0.00009999999999998899,
       "rank": 0,
       "review_action": true,
       "abstention": false

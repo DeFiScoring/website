@@ -84,7 +84,7 @@ export function treasurySection(alloc, ctx, { revises = null } = {}) {
 
 /**
  * Freeze a performance attribution section from performance-ledger results.
- * parts: { window, reporting_ccy, benchmark_version, returns, lp?: { owed, collected }, fx_version, rankings_suspended: [] }
+ * parts: { window, reporting_ccy, benchmark_version, returns, lp?: { owed, collected }, fx_version, rankings_suspended: [], as_of?, evidence_ids? }
  */
 const EXTERNAL_FLOW_KINDS = new Set(["contribution", "deposit", "withdrawal", "transfer_in", "transfer_out", "external_flow"]);
 
@@ -117,6 +117,7 @@ export function performanceSection(parts, { revises = null } = {}) {
   ];
   if (parts.lp) rows.push({ line: "lp_outstanding", amount: Q.of(parts.lp.owed).sub(parts.lp.collected).toString(), owed: parts.lp.owed, collected: parts.lp.collected });
   return freeze("performance_attribution", {
+    ...(parts.as_of && { as_of: parts.as_of }), ...(parts.evidence_ids && { evidence_ids: [...parts.evidence_ids].sort() }),
     window: parts.window, reporting_ccy: parts.reporting_ccy, benchmark_version: parts.benchmark_version, fx_version: parts.fx_version,
     withheld: [...(r.withheld ?? []), ...reasons], reconciles, rankings_suspended: parts.rankings_suspended ?? [], exclusions: parts.exclusions ?? [],
     disclaimer: "Past results; no return is guaranteed and no investment action is taken.", rows,

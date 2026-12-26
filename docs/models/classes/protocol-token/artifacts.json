@@ -5,37 +5,44 @@
       {
         "id": "identity_not_verified",
         "description": "Token contract identity not verified in the registry (#110), including ticker lookalikes.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "identity_not_verified" }
       },
       {
         "id": "routed_to_derivative_model",
         "description": "Wrapped or bridged representations of a token; assessed by look-through under #191.",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "routed_to_derivative_model" }
       },
       {
         "id": "routed_to_stablecoin_model",
         "description": "Stablecoins; assessed by the stablecoin class (#189).",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "routed_to_stablecoin_model" }
       },
       {
         "id": "design_outside_model",
         "description": "Rebasing or reflexive designs whose supply or value mechanics this model does not cover.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "design_outside_model" }
       },
       {
         "id": "issuer_protocol_unresolved",
         "description": "Tokens without a resolvable issuer protocol subject.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "issuer_protocol_unresolved" }
       },
       {
         "id": "subject_ids_not_distinct",
         "description": "Token and protocol given the same subject id; they must resolve to different ids.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "subject_ids_not_distinct" }
       },
       {
         "id": "supply_unverifiable",
         "description": "Tokens whose supply cannot be verified on-chain or from a sourced record.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "supply_unverifiable" }
       }
     ]
   },

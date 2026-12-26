@@ -91,6 +91,9 @@ function isoMs(s) {
   return Number.isFinite(t) ? t : null;
 }
 const nonEmpty = (s) => typeof s === "string" && s.trim().length > 0;
+// Evidence cannot be dated after the evaluation. Five minutes allow for clock skew, as for a value's age.
+const SKEW_MS = 5 * 60 * 1000;
+const isFuture = (s, nowMs) => { const t = isoMs(s); return t !== null && t > nowMs + SKEW_MS; };
 
 // Exact decimal arithmetic on strings or safe integers/finite numbers, so a
 // capitalization reconciles without float rounding (#163).
@@ -159,7 +162,7 @@ export function freshnessProblems(v, budget, nowMs, where = "value") {
     return p;
   }
   const age = nowMs - at;
-  if (age < -5 * 60 * 1000) { if (usable) p.push(`${where}: as_of in the future but status ${v.status} (invalid-age must be withheld)`); return p; }
+  if (age < -SKEW_MS) { if (usable) p.push(`${where}: as_of in the future but status ${v.status} (invalid-age must be withheld)`); return p; }
   if (age >= budget.withhold_after_ms) { if (usable) p.push(`${where}: age ${fmtAge(age)} ≥ withhold ${fmtAge(budget.withhold_after_ms)} but status ${v.status}`); }
   // The stale budget is inclusive (#759): at exactly stale_after a value is still fresh.
   else if (age > budget.stale_after_ms) { if (v.status === "observed" || v.status === "observed_zero") p.push(`${where}: age ${fmtAge(age)} > stale ${fmtAge(budget.stale_after_ms)} but labelled ${v.status}`); }
@@ -173,7 +176,7 @@ function fmtAge(ms) {
 
 // ── gates ──────────────────────────────────────────────────────────────────
 const evaluators = {
-  provenance(e) {
+  provenance(e, nowMs) {
     const f = [];
     const snaps = e.snapshots;
     if (!Array.isArray(snaps) || !snaps.length) return ["no published snapshots in the evidence"];
@@ -181,11 +184,13 @@ const evaluators = {
       const id = s.id ?? "(no id)";
       if (!nonEmpty(s.model_version)) f.push(`snapshot ${id}: no model_version`);
       if (isoMs(s.as_of) === null) f.push(`snapshot ${id}: no valid as_of`);
+      if (isFuture(s.as_of, nowMs)) f.push(`snapshot ${id}: as_of ${s.as_of} is after the evaluation`);
       const snapRefs = Array.isArray(s.evidence_refs) ? s.evidence_refs.filter(nonEmpty) : [];
       for (const [i, it] of (s.items || []).entries()) {
         const w = `snapshot ${id} item ${it.subject ?? i}`;
         const refs = Array.isArray(it.evidence_refs) ? it.evidence_refs.filter(nonEmpty) : snapRefs;
         if (it.value !== null && it.value !== undefined && !refs.length) f.push(`${w}: published value without evidence references`);
+        if (it.value != null && it.status !== undefined && !USABLE.includes(it.status)) f.push(`${w}: status ${it.status} carries value ${JSON.stringify(it.value)}`);
         if (it.value === null || it.value === undefined) {
           if (USABLE.includes(it.status)) f.push(`${w}: withheld value with usable status ${it.status}`);
           if (!nonEmpty(it.reason)) f.push(`${w}: withheld without a reason`);
@@ -196,7 +201,7 @@ const evaluators = {
     return f;
   },
 
-  no_fabrication(e) {
+  no_fabrication(e, nowMs) {
     const f = [];
     const cases = e.cases;
     if (!Array.isArray(cases) || !cases.length) return ["no outage cases in the evidence"];
@@ -224,16 +229,28 @@ const evaluators = {
         if (st === "observed" || st === "observed_zero") f.push(`${w}: a stale answer is labelled ${st}`);
         if (st === "stale" && isoMs(o.as_of) === null) f.push(`${w}: stale without its as_of`);
       }
+      const unreadable = ["timeout", "error", "malformed"].includes(c.condition);
+      if (st === undefined && !unreadable) f.push(`${w}: the output has no status`);
+      if (st !== undefined && !USABLE.includes(st) && o.score != null && !unreadable && c.condition !== "empty") f.push(`${w}: score ${o.score} beside ${st}`);
+      // A suite with its own pinned clock states it per case; without one the bundle's clock applies.
+      const at = c.evaluated_at === undefined ? nowMs : isoMs(c.evaluated_at);
+      if (at === null) f.push(`${w}: the evaluation time ${JSON.stringify(c.evaluated_at)} cannot be read`);
+      else if (isFuture(o.as_of, at)) f.push(`${w}: as_of ${o.as_of} is after the evaluation`);
       if (o.status !== undefined) for (const p of valueObjectProblems(o, w)) f.push(p);
     }
     return f;
   },
 
-  top25_reconciliation(e) {
+  top25_reconciliation(e, nowMs) {
     const f = [];
     const rows = e.rows;
     if (!Array.isArray(rows) || !rows.length) return ["no ranking rows in the evidence"];
     if (rows.length > 25) f.push(`${rows.length} rows; the gate covers the top 25`);
+    // Fewer rows are complete only when the evidence says that no more assets were eligible.
+    if (rows.length < 25 && e.eligible_rows !== rows.length) f.push(`${rows.length} rows; fewer than 25 need eligible_rows to state that number (got ${JSON.stringify(e.eligible_rows) ?? "none"})`);
+    const ids = rows.map((r) => r.asset_id);
+    if (!ids.every(nonEmpty)) f.push("a row does not name its asset");
+    for (const id of new Set(ids.filter((x, i) => nonEmpty(x) && ids.indexOf(x) !== i))) f.push(`${id} is ranked more than once`);
     const ranks = rows.map((r) => r.rank).sort((a, b) => a - b);
     ranks.forEach((r, i) => { if (r !== i + 1) f.push(`ranks not contiguous from 1: position ${i + 1} holds rank ${r}`); });
     for (const r of rows) {
@@ -248,21 +265,25 @@ const evaluators = {
       for (const [n, x] of [["price", pr], ["supply", sp]]) {
         if (!nonEmpty(x.source)) f.push(`${w}: ${n} without a source`);
         if (isoMs(x.as_of) === null) f.push(`${w}: ${n} without a valid as_of`);
+        if (isFuture(x.as_of, nowMs)) f.push(`${w}: ${n} as_of ${x.as_of} is after the evaluation`);
+        if (toDec(x.value) && toDec(x.value).int < 0n) f.push(`${w}: ${n} ${x.value} is below zero`);
       }
       if (!reconciles(pr.value, sp.value, cap.value)) f.push(`${w}: price ${pr.value} × supply ${sp.value} ≠ capitalization ${cap.value}`);
     }
     return f;
   },
 
-  control_plane(e) {
+  control_plane(e, nowMs) {
     const f = [];
     const routes = e.routes, muts = e.mutations;
     if (!Array.isArray(routes) || !routes.length) return ["no route inventory in the evidence"];
     for (const r of routes) {
+      if (typeof r.mutating !== "boolean") f.push(`${r.method} ${r.path}: the inventory does not say whether the route changes anything`);
       if (r.mutating && !r.audited) f.push(`${r.method} ${r.path}: mutating route with no audit write`);
     }
     const mutating = new Set(routes.filter((r) => r.mutating).map((r) => `${r.method} ${r.path}`));
-    for (const m of muts || []) {
+    if (!Array.isArray(muts)) f.push("no list of mutations in the release window (an empty list says there were none)");
+    for (const m of Array.isArray(muts) ? muts : []) {
       const w = `mutation ${m.id} (${m.route})`;
       if (!mutating.has(m.route)) f.push(`${w}: route missing from the inventory`);
       const rows = m.audit_rows || [];
@@ -271,6 +292,7 @@ const evaluators = {
       for (const k of ["actor", "scope", "reason"]) if (!nonEmpty(a[k])) f.push(`${w}: audit row without ${k}`);
       for (const k of ["before", "after"]) if (!(k in a)) f.push(`${w}: audit row without ${k}`);
       if (isoMs(a.at) === null) f.push(`${w}: audit row without a valid timestamp`);
+      if (isFuture(a.at, nowMs)) f.push(`${w}: audit row dated after the evaluation`);
       if (m.committed === true && a.committed === false) f.push(`${w}: change committed but its audit row was not`);
     }
     return f;
@@ -281,15 +303,18 @@ const evaluators = {
     const runs = e.runs;
     if (!Array.isArray(runs) || !runs.length) return ["no workflow runs in the evidence"];
     for (const vp of VIEWPORTS) {
-      const run = runs.find((r) => r.viewport === vp && r.input === "keyboard");
-      if (!run) { f.push(`no keyboard run at ${vp}`); continue; }
-      for (const step of WORKFLOW_STEPS) {
-        const s = (run.steps || []).find((x) => x.name === step);
-        if (!s) f.push(`${vp}: step ${step} not exercised`);
-        else if (s.reached !== true) f.push(`${vp}: step ${step} unreachable${s.note ? ` (${s.note})` : ""}`);
-      }
-      for (const st of DEGRADED_STATES) {
-        if (!(run.states_covered || []).includes(st)) f.push(`${vp}: ${st} state not exercised`);
+      const at = runs.filter((r) => r.viewport === vp && r.input === "keyboard");
+      if (!at.length) { f.push(`no keyboard run at ${vp}`); continue; }
+      // Every run counts: no retry tolerance is set, so a passing run does not hide a failing one.
+      for (const run of at) {
+        for (const step of WORKFLOW_STEPS) {
+          const s = (run.steps || []).find((x) => x.name === step);
+          if (!s) f.push(`${vp}: step ${step} not exercised`);
+          else if (s.reached !== true) f.push(`${vp}: step ${step} unreachable${s.note ? ` (${s.note})` : ""}`);
+        }
+        for (const st of DEGRADED_STATES) {
+          if (!(run.states_covered || []).includes(st)) f.push(`${vp}: ${st} state not exercised`);
+        }
       }
     }
     if (runs.some((r) => !nonEmpty(r.engine))) f.push("a run does not name its browser engine");
@@ -329,6 +354,9 @@ const evaluators = {
 
 /** The withheld contract on its own, for self-tests (#554). */
 export function withheldProblems(cases) { return contractEvaluators.withheld({ cases }); }
+
+// Where each contract keeps what it checks. A contract with nothing to check has proved nothing.
+const CONTRACT_LIST = Object.freeze({ data_status: "values", genuine_zero: "cases", freshness: "cases", withheld: "cases", export_reproducible: "exports" });
 
 const contractEvaluators = {
   data_status(c) {
@@ -474,7 +502,8 @@ export function evaluate(bundle, { now } = {}) {
     const c = bundle.contracts?.[k];
     if (c === undefined) { report.contracts[k] = { status: "not_supplied" }; continue; }
     try {
-      const failures = contractEvaluators[k](c, nowMs);
+      const list = c?.[CONTRACT_LIST[k]];
+      const failures = Array.isArray(list) && list.length ? contractEvaluators[k](c, nowMs) : [`no ${CONTRACT_LIST[k]} in the evidence`];
       report.contracts[k] = failures.length ? { status: "fail", failures } : { status: "pass" };
     } catch (err) {
       report.contracts[k] = { status: "error", failures: [`evaluator threw: ${err.message}`] };
@@ -492,7 +521,9 @@ export function evaluate(bundle, { now } = {}) {
 //   - "not_applicable" counts only when the bundle names where its flags came
 //     from (flags_source), else it is an evaluation error;
 //   - a pass or waiver on evidence older than the gate's max age, or on
-//     undated evidence (no collected_at), is an evaluation error;
+//     undated or future-dated evidence (collected_at), is an evaluation error;
+//   - outage conditions and paths nobody tried must be named with a reason;
+//   - a contract with no evidence blocks;
 //   - anything that is not pass, waived or declared not_applicable blocks.
 // Cost figures are measured locally from repeated runs (runs stated); null
 // means not measured yet, never zero. Tolerances for gates 5–6 stay unset
@@ -503,12 +534,21 @@ export function evaluate(bundle, { now } = {}) {
 export const ARTIFACT_SCHEMA = "release-gate-artifact/1";
 export const GATE_POLICY = Object.freeze({
   provenance:           { producer: null, producer_issue: "#112", stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no snapshot producer on main yet" } },
-  no_fabrication:       { producer: "scripts/candidate-gates.mjs", producer_issue: "#246", stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14" } },
+  no_fabrication:       { producer: "scripts/candidate-gates.mjs", producer_issue: "#246", stage: "pre-merge",  calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: 0.58, runs: 3, note: "node test/release-candidates.mjs, 6 producers / 153 cases, 2026-12-14; test/causal-outage.mjs adds about 1 s" } },
   top25_reconciliation: { producer: null, producer_issue: "#111", stage: "pre-merge",  calibration: "exact (100%)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "no top-25 producer feeds the gate yet (first-cohort suite is synthetic)" } },
   control_plane:        { producer: null, producer_issue: "#236", stage: "pre-deploy", calibration: "exact (zero)", max_evidence_age_h: 24,   cost: { median_s: null, runs: 0, note: "route inventory from S12 not yet emitted as gate evidence" } },
   workflows:            { producer: "test/acceptance/browser-matrix.cjs", producer_issue: "#222", stage: "pre-deploy", calibration: "tolerance unset until baseline", max_evidence_age_h: 72, cost: { median_s: null, runs: 0, note: "browser journey evidence (S05/S11/S14) not yet emitted as gate evidence" } },
   restore_rehearsal:    { producer: null, producer_issue: "#244", stage: "periodic",   calibration: "frequency unset until baseline", max_evidence_age_h: 2160, cost: { median_s: null, runs: 0, note: "fixture rank-snapshot replay exists (scripts/replay-rank-snapshot.mjs); no model+snapshot restore yet" } },
 });
+
+// One good outage case proves one condition. A candidate shows every condition
+// and every path at least once, or names what was not tried and why.
+function outageGaps(e) {
+  const cases = Array.isArray(e?.cases) ? e.cases : [], untried = Array.isArray(e?.not_covered) ? e.not_covered : [];
+  return [["condition", OUTAGE_CONDITIONS], ["path", OUTAGE_PATHS]].flatMap(([k, all]) => all
+    .filter((x) => !cases.some((c) => c?.[k] === x) && !untried.some((u) => u?.[k] === x && nonEmpty(u.reason)))
+    .map((x) => `${k} ${x}: no outage case, and not_covered does not say why`));
+}
 
 // `now` is the wall clock that evidence age is measured against; the gates
 // and contracts themselves are evaluated at the bundle's own evaluated_at, so
@@ -519,6 +559,8 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
   const blocking = new Set(report.blocking);
   const art = { schema: ARTIFACT_SCHEMA, candidate_commit: commit ?? null, evaluated_at: Number.isFinite(nowMs) ? new Date(nowMs).toISOString() : null, fixture_clock: report.evaluated_at,
     flags_source: bundle?.flags_source ?? null, gates: {}, contracts: report.contracts, notes: [] };
+  // Without a clock no age and no expiry can be checked, and a comparison that cannot be made is not a pass.
+  if (!Number.isFinite(nowMs)) { blocking.add("clock"); art.notes.push(`the evaluation time ${JSON.stringify(now ?? report.evaluated_at)} cannot be read`); }
   if (!/^[0-9a-f]{7,40}$/.test(commit || "")) { blocking.add("candidate"); art.notes.push("no candidate commit given (--candidate <sha>)"); }
   else if (bundle?.candidate?.sha !== commit) { blocking.add("candidate"); art.notes.push(`bundle was produced for ${bundle?.candidate?.sha ?? "(no sha)"}, not ${commit}`); }
   for (const g of GATES) {
@@ -530,12 +572,22 @@ export function candidateArtifact(bundle, { now, commit } = {}) {
     if (out.status === "pass" || out.status === "waived") {
       const at = isoMs(bundle?.gates?.[g.key]?.collected_at ?? "");
       if (at === null) { out.status = "error"; out.failures = ["evidence is undated (collected_at)"]; }
+      else if (at > nowMs + SKEW_MS) { out.status = "error"; out.failures = [`evidence is dated ${bundle.gates[g.key].collected_at}, after the evaluation`]; }
       else if (nowMs - at > pol.max_evidence_age_h * 3600e3) { out.status = "error"; out.failures = [`evidence collected ${bundle.gates[g.key].collected_at} is older than ${pol.max_evidence_age_h}h`]; }
+    }
+    // evaluate() read the waiver at the bundle's own time; it must still hold now.
+    if (out.status === "waived" && !(isoMs(out.waiver.expires_at) > nowMs)) { out.status = "error"; out.failures = [...(out.failures || []), `the waiver expired at ${out.waiver.expires_at}`]; }
+    if (g.key === "no_fabrication" && out.status === "pass") {
+      const ahead = bundle.gates.no_fabrication.cases.filter((c) => c.evaluated_at !== undefined && isoMs(c.evaluated_at) > nowMs + SKEW_MS);
+      const gaps = [...outageGaps(bundle.gates.no_fabrication), ...ahead.map((c) => `${c.path}/${c.condition}: evaluated at ${c.evaluated_at}, after the evaluation`)];
+      if (gaps.length) { out.status = "error"; out.failures = gaps; }
+      else if (bundle.gates.no_fabrication.not_covered?.length) out.not_covered = bundle.gates.no_fabrication.not_covered;
     }
     if (out.status === "fail" || out.status === "error") blocking.add(g.key);
     if (pol.producer === null) art.notes.push(`${g.key}: no evidence producer yet (${pol.producer_issue})`);
     art.gates[g.key] = out;
   }
+  for (const [k, c] of Object.entries(report.contracts)) if (c.status === "not_supplied") { blocking.add(`contract:${k}`); art.notes.push(`contract ${k}: no evidence supplied`); }
   if (report.error) art.notes.push(report.error);
   art.blocking = [...blocking];
   art.result = art.blocking.length ? "fail" : "pass";

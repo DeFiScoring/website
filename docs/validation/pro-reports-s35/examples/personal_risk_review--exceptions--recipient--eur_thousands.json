@@ -11,7 +11,8 @@
     "rate": "0.92",
     "as_of": "2026-12-01T00:00:00Z"
   },
-  "unit": "1000",
+  "unit": "1",
+  "display_unit": "1000",
   "cutoff": "2026-12-01T00:00:00Z",
   "observed_at": "2026-12-01T00:00:00Z",
   "mode": "current",
@@ -243,7 +244,8 @@
     {
       "id": "n2",
       "text": "Recipient note: figures as of the cutoff.",
-      "visibility": "recipient"
+      "visibility": "recipient",
+      "kind": "commentary"
     }
   ],
   "redactions": [
@@ -267,6 +269,6 @@
   ],
   "integrity": {
     "schema": "export-integrity/1",
-    "content_digest": "sha256:28ce239f0f1fe7812511b6c4384f0e933d175aaf712fc9429272d2e7515d4522"
+    "content_digest": "sha256:e2b70a70f8be00b343deb0736d8d35d7a332bad2dd723cac03e30ec2b43123fe"
   }
 }

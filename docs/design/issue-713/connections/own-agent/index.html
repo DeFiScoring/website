@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Connect my own agent · DeFi Scoring</title>
+  <link rel="stylesheet" href="../connections.css">
+  <script type="module" src="agent.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to desktop agent setup</a>
+  <header class="mast"><span>DeFi Scoring</span><span>Research prototype · simulated data</span></header>
+  <main id="main">
+    <a class="back" href="/connections/">← Connections</a>
+    <header class="intro">
+      <div><h1>Connect my own agent</h1><p>Give a desktop application read-only access to one portfolio revision.</p></div>
+      <label for="scenario">Simulate a state
+        <select id="scenario">
+          <option value="owner">Pro owner</option>
+          <option value="strict">Strict organization</option>
+          <option value="strict_no_export">Strict · exports denied</option>
+          <option value="stale">Stale evidence</option>
+          <option value="evidence_missing">Unavailable evidence</option>
+          <option value="unsupported">Unsupported protocol</option>
+        </select>
+      </label>
+    </header>
+    <div class="workspace">
+      <div>
+        <section aria-labelledby="setup-title">
+          <h2 id="setup-title">Desktop connection</h2>
+          <div class="panel">
+            <p class="qualification">Reference fixture verified · LM Studio unverified</p>
+            <p>Outbound HTTPS to the DeFi Scoring Worker. A model you run locally stays on your device. Claude's desktop interface uses a remote host.</p>
+            <p class="muted">DeFi Scoring cannot attest to how an external app stores or uses its reads.</p>
+            <p class="feedback" id="feedback" role="status"></p>
+            <div id="setup"></div>
+          </div>
+        </section>
+        <section aria-labelledby="results-title">
+          <h2 id="results-title">Compatibility result</h2>
+          <div class="panel" id="results"><p>Run the read check to verify portfolio access.</p></div>
+        </section>
+      </div>
+      <aside>
+        <section aria-labelledby="offline-title">
+          <h2 id="offline-title">Use a file offline</h2>
+          <div class="panel">
+            <p>Download a dated copy for personal analysis when your organization permits export. This path does not grant an assistant access.</p>
+            <p class="feedback" id="file-feedback" role="status"></p>
+            <div id="offline"></div>
+            <p><a href="offline-export/">Review packet fields or verify a file</a></p>
+          </div>
+        </section>
+        <section aria-labelledby="history-title">
+          <h2 id="history-title">Read history</h2>
+          <div class="panel" id="history"><p>Read attempts appear here.</p></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>

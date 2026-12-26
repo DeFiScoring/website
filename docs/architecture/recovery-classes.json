@@ -23,7 +23,7 @@
     "publication": {
       "classes": [3, 5, 6, 9],
       "why": "A snapshot is publishable only if the registry admitted the asset, the model version it names exists, and every evidence reference resolves to an R2 object with the same hash. Mixing restore points lets a snapshot cite evidence or a model version the restored manifest does not hold.",
-      "after_restore": "Revalidate every manifest entry against R2 (worker/lib/reliability/restore-fencing.js) and re-append registry lifecycle events; publication stays closed until both pass."
+      "after_restore": "Revalidate every manifest entry against R2 (worker/lib/recovery-fence.js) and re-append registry lifecycle events; publication stays closed until both pass."
     },
     "ingestion": {
       "classes": [4, 8],

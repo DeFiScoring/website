@@ -92,6 +92,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             <sc-if value="{{ rerunDone }}" hint-placeholder-val="{{ false }}"><p id="rerun-ok" role="status" tabindex="-1" style="margin: 0">Re-run finished (simulated). Both readings now use hf-demo.1 (specimen). The hf-demo.2 result is kept, dated 12:00:00 UTC, and is not compared.</p></sc-if>
             <sc-if value="{{ diffOn }}" hint-placeholder-val="{{ true }}">
               <p style="margin: 0">P-01 health factor 1.31 at 11:55:00 → 1.25 at 12:00:00 UTC.</p>
+              <button id="why-ev" type="button" onClick="{{ openEv }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">Open EX-104</button>
               <div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 14px; min-width: 280px">
                 <caption style="text-align: left; margin: 0; font-size: 14px; color: #A3A3B2; padding-bottom: 4px">P-01 change attribution, 11:55:00 to 12:00:00 UTC</caption>
                 <thead><tr><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Driver</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">11:55:00</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">12:00:00</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Effect</th></tr></thead>
@@ -112,7 +113,8 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
           </section>
 
           <section aria-labelledby="ev-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
-            <h2 id="ev-h" style="margin: 0; font-size: 18px; font-weight: 700">Evidence EX-104</h2>
+            <h2 id="ev-h" tabindex="-1" style="margin: 0; font-size: 18px; font-weight: 700">Evidence EX-104</h2>
+            <sc-if value="{{ fromWhy }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ backWhy }}" style="min-height: 44px; padding: 0 14px; font: inherit; font-size: 16px; color: #E8E8F0; background: #14141C; border: 1px solid #3A3A46; border-radius: 6px; cursor: pointer; align-self: flex-start">← Back to the price change</button></sc-if>
             <div style="overflow-x: auto"><table id="ev-table" style="width: 100%; border-collapse: collapse; font-size: 14px">
               <caption style="text-align: left; margin: 0; font-size: 14px; color: #A3A3B2; padding-bottom: 4px">Synthetic evidence record</caption>
               <tbody><sc-for list="{{ ev }}" as="e" hint-placeholder-count="10"><tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left; font-weight: 500; color: #A3A3B2; white-space: nowrap">{{ e.k }}</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; word-break: break-all">{{ e.v }}</td></tr></sc-for></tbody>
@@ -225,6 +227,9 @@ class Component extends DCLogic {
       ev: E.map(([k, v]) => ({ k, v })), fullOn: full ? 'true' : 'false', fullLabel: full ? 'Show short values' : 'Show full values',
       toggleFull: () => this.setState({ full: !full }),
       copy: () => { const txt = E.map((r) => r[0] + '\t' + r[1]).join('\n'); const done = () => this.setState({ copyMsg: 'Copied ' + E.length + ' rows as tab-separated text.' }); try { navigator.clipboard.writeText(txt).then(done, () => this.setState({ copyMsg: 'Copy was blocked by the browser. Select the table to copy it.' })); } catch (e) { this.setState({ copyMsg: 'Copy is not available here. Select the table to copy it.' }); } },
+      fromWhy: !!s.fromWhy,
+      openEv: () => this.setState({ fromWhy: true }, () => this.focusId('ev-h')),
+      backWhy: () => this.setState({ fromWhy: false }, () => this.focusId('why-ev')),
       copyMsg: s.copyMsg
     });
   }

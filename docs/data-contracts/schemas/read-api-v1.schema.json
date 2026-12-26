@@ -77,7 +77,7 @@
     "excludedEntry": {
       "description": "One subject in GET /api/v1/excluded (#157): why it is not ranked, under which policy, and since when.",
       "type": "object", "additionalProperties": false,
-      "required": ["subject", "status", "reasons", "policy_version", "decided_at", "class", "chains"],
+      "required": ["subject", "status", "reasons", "policy_version", "decided_at", "class", "chains", "under_review", "as_of", "provenance"],
       "properties": {
         "subject": { "$ref": "#/$defs/subject" },
         "status": { "type": "string", "enum": ["excluded", "unranked"] },
@@ -85,13 +85,16 @@
         "policy_version": { "type": "string" },
         "decided_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$" },
         "class": { "type": ["string", "null"] },
-        "chains": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$" } }
+        "chains": { "type": "array", "items": { "type": "string", "pattern": "^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$" } },
+        "under_review": { "type": "boolean" },
+        "as_of": { "$ref": "#/$defs/iso" },
+        "provenance": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/provenance" } }
       }
     },
     "registryChange": {
       "description": "One lifecycle event in GET /api/v1/registry/changes (#156, #157), in sequence order. `subject_id` repeats `subject.subject_id`.",
       "type": "object", "additionalProperties": false,
-      "required": ["seq", "op", "subject", "subject_id", "reason", "effective_at", "recorded_at", "evidence_locator"],
+      "required": ["seq", "op", "subject", "subject_id", "reason", "effective_at", "recorded_at", "evidence_locator", "as_of", "provenance"],
       "properties": {
         "seq": { "type": "integer" },
         "op": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
@@ -100,11 +103,13 @@
         "reason": { "type": "string" },
         "effective_at": { "$ref": "#/$defs/iso" },
         "recorded_at": { "$ref": "#/$defs/iso" },
-        "evidence_locator": { "type": "string" }
+        "evidence_locator": { "type": "string" },
+        "as_of": { "$ref": "#/$defs/iso" },
+        "provenance": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/provenance" } }
       }
     },
     "tombstone": {
-      "type": "object", "required": ["subject", "id", "status", "tombstone", "null_reasons"],
+      "type": "object", "required": ["subject", "id", "status", "tombstone", "corrections_policy_url", "null_reasons"],
       "properties": {
         "status": { "type": "string", "enum": ["tombstoned"] },
         "tombstone": {
@@ -145,11 +150,38 @@
         "label": { "type": "string", "enum": ["Indicative (floor × eligible supply), not market cap"] }
       }
     },
+    "rwaNavValue": {
+      "description": "Real-world asset supply × issuer NAV per token (#171). Not a capitalization. cap_status is absent on history points.",
+      "type": "object", "required": ["value", "unit", "reason", "measure", "label"], "additionalProperties": false,
+      "properties": {
+        "value": { "type": ["string", "null"], "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$" },
+        "unit": { "type": "string", "enum": ["USD"] },
+        "reason": { "type": ["string", "null"] },
+        "cap_status": { "type": ["string", "null"], "enum": ["computed", "observed-zero", "rejected-input", "unit-mismatch", "missing-fx", null] },
+        "measure": { "type": "string", "enum": ["supply-at-nav"] },
+        "label": { "type": "string", "enum": ["Supply × issuer NAV per token, not market cap"] }
+      }
+    },
+    "rwaValuation": {
+      "description": "Who placed the asset in its cohort, and the date, series and age of the NAV at the snapshot (#171). Stewards are named by role only.",
+      "type": ["object", "null"], "additionalProperties": false,
+      "required": ["tokenization_type", "type_review", "nav_valuation_date", "nav_age_s", "nav_series", "nav_source_id", "nav_review", "supply_source_id", "supply_observed_at", "supply_review"],
+      "properties": {
+        "tokenization_type": { "type": ["string", "null"], "enum": ["distributed", "represented", null] },
+        "type_review": { "type": ["object", "null"], "additionalProperties": false, "required": ["steward_role", "document_ref", "reviewed_at"], "properties": { "steward_role": { "type": "string" }, "document_ref": { "type": "string" }, "reviewed_at": { "$ref": "#/$defs/iso" } } },
+        "nav_valuation_date": { "$ref": "#/$defs/iso" }, "nav_age_s": { "type": ["integer", "null"] },
+        "nav_series": { "type": ["string", "null"] }, "nav_source_id": { "type": ["string", "null"] },
+        "nav_review": { "type": ["object", "null"], "additionalProperties": false, "required": ["steward_role", "document_ref", "reviewed_at"], "properties": { "steward_role": { "type": "string" }, "document_ref": { "type": "string" }, "reviewed_at": { "$ref": "#/$defs/iso" } } },
+        "supply_source_id": { "type": ["string", "null"] }, "supply_observed_at": { "$ref": "#/$defs/iso" },
+        "supply_review": { "type": ["object", "null"], "additionalProperties": false, "required": ["steward_role", "document_ref", "reviewed_at"], "properties": { "steward_role": { "type": "string" }, "document_ref": { "type": "string" }, "reviewed_at": { "$ref": "#/$defs/iso" } } }
+      }
+    },
     "capOrIndicative": {
-      "description": "Exactly one measure key (#172): circulating_market_cap, or indicative_value for the nft cohort.",
+      "description": "Exactly one measure key: circulating_market_cap, indicative_value for the nft cohort (#172), or rwa_nav_value for the two real-world asset cohorts (#171).",
       "oneOf": [
-        { "required": ["circulating_market_cap"], "not": { "required": ["indicative_value"] } },
-        { "required": ["indicative_value"], "not": { "required": ["circulating_market_cap"] } }
+        { "required": ["circulating_market_cap"] },
+        { "required": ["indicative_value"] },
+        { "required": ["rwa_nav_value"] }
       ]
     },
     "executedSales": {
@@ -183,7 +215,7 @@
     },
     "rankStatus": { "type": "string", "enum": ["ranked", "withheld", "excluded", "tombstoned", "pending", "not-catalogued"] },
     "rankingRow": {
-      "description": "One row of GET /api/v1/rankings (#165, #166). A ranked row has an integer rank; any other status has rank null and a reason. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "description": "One row of GET /api/v1/rankings (#165, #166). A ranked row has an integer rank; any other status has rank null and a reason. The nft cohort carries indicative_value instead of circulating_market_cap (#172), and the real-world asset cohorts carry rwa_nav_value (#171).",
       "allOf": [
         { "$ref": "#/$defs/capOrIndicative" },
         {
@@ -203,7 +235,7 @@
             "previous_rank": { "type": ["integer", "null"] },
             "reason": { "type": ["string", "null"] },
             "circulating_market_cap": { "$ref": "#/$defs/capValue" },
-            "indicative_value": { "$ref": "#/$defs/indicativeValue" }, "executed_sales": { "$ref": "#/$defs/executedSales" }, "bid_depth": { "$ref": "#/$defs/bidDepth" },
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" }, "rwa_nav_value": { "$ref": "#/$defs/rwaNavValue" }, "executed_sales": { "$ref": "#/$defs/executedSales" }, "bid_depth": { "$ref": "#/$defs/bidDepth" }, "valuation": { "$ref": "#/$defs/rwaValuation" }, "valuation_reason": { "type": ["string", "null"] },
             "inputs": {
           "type": "object", "additionalProperties": false, "required": ["price_obs_id", "supply_obs_id", "fx_obs_id", "price_source_id", "price_observed_at", "supply_source_id", "supply_observed_at", "fx_source_id", "fx_observed_at"],
           "properties": {
@@ -229,7 +261,7 @@
       }
     },
     "capitalizationDetail": {
-      "description": "data of GET /api/v1/assets/{id}/capitalization (#166). FDV and protocol TVL are separate measures, never under circulating_market_cap. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "description": "data of GET /api/v1/assets/{id}/capitalization (#166). FDV and protocol TVL are separate measures, never under circulating_market_cap. The nft cohort carries indicative_value instead of circulating_market_cap (#172), and the real-world asset cohorts carry rwa_nav_value (#171).",
       "allOf": [
         { "$ref": "#/$defs/capOrIndicative" },
         {
@@ -247,7 +279,7 @@
         "rank_status": { "$ref": "#/$defs/rankStatus" },
         "reason": { "type": ["string", "null"] },
         "circulating_market_cap": { "$ref": "#/$defs/capValue" },
-        "indicative_value": { "$ref": "#/$defs/indicativeValue" }, "executed_sales": { "$ref": "#/$defs/executedSales" }, "bid_depth": { "$ref": "#/$defs/bidDepth" },
+        "indicative_value": { "$ref": "#/$defs/indicativeValue" }, "rwa_nav_value": { "$ref": "#/$defs/rwaNavValue" }, "executed_sales": { "$ref": "#/$defs/executedSales" }, "bid_depth": { "$ref": "#/$defs/bidDepth" }, "valuation": { "$ref": "#/$defs/rwaValuation" }, "valuation_reason": { "type": ["string", "null"] },
         "price": { "$ref": "#/$defs/observationSummary" },
         "supply": { "$ref": "#/$defs/observationSummary" },
         "fx": { "$ref": "#/$defs/observationSummary" },
@@ -259,6 +291,7 @@
         "source_policy_version": { "type": ["string", "null"] },
         "divergent_definitions": { "type": ["object", "null"] },
         "representations_netted": { "type": "array" },
+        "represents": { "type": ["object", "null"], "required": ["kind", "of"], "properties": { "kind": { "type": ["string", "null"] }, "of": { "type": "string" } } },
         "netting_status": { "type": ["string", "null"] },
         "netting_reason": { "type": ["string", "null"] },
         "netting_policy_version": { "type": ["string", "null"] },
@@ -273,7 +306,7 @@
       ]
     },
     "historyPoint": {
-      "description": "One point of GET /api/v1/assets/{id}/capitalization/history (#166): the asset in one published snapshot revision. The nft cohort carries indicative_value instead of circulating_market_cap (#172).",
+      "description": "One point of GET /api/v1/assets/{id}/capitalization/history (#166): the asset in one published snapshot revision. The nft cohort carries indicative_value instead of circulating_market_cap (#172), and the real-world asset cohorts carry rwa_nav_value (#171).",
       "allOf": [
         { "$ref": "#/$defs/capOrIndicative" },
         {
@@ -286,7 +319,8 @@
             "rank": { "type": ["integer", "null"] },
             "rank_status": { "$ref": "#/$defs/rankStatus" },
             "circulating_market_cap": { "$ref": "#/$defs/capValue" },
-            "indicative_value": { "$ref": "#/$defs/indicativeValue" }
+            "indicative_value": { "$ref": "#/$defs/indicativeValue" },
+            "rwa_nav_value": { "$ref": "#/$defs/rwaNavValue" }
           }
         }
       ]

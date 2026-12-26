@@ -49,9 +49,11 @@ INT-067, INT-064, INT-066 and INT-040 each have their own report shape. `tools/i
 - `comparisonEvidence` recomputes the INT-067 comparison from its input.
 - `qualificationEvidence` runs INT-064's own `assess()` for the requested level and every level below it.
 - `negativeEvidence` checks the report's digest. A mandatory test that is missing, or that the report calls optional, counts as `not_run`.
-- `fixtureEvidence` needs exactly one replay result for every fixture in the library.
+- `fixtureEvidence` needs exactly one replay result for every fixture in the installed library.
+- A comparison in which too many held-out tasks were excluded (`too_many_exclusions`) is refused: errors are left out of the verdict, so they can hide a regression.
+- Qualification evidence carries the digest of the contract it was assessed with. It counts only if that is the installed, accepted contract. Which level a promotion needs is not decided: that belongs to INT-064 (#1132).
 
-Each part keeps the producer's `source_digest`, which the decision and the log entry carry as `evidence_sources`. The report's subject must be the candidate's digest.
+Each part keeps the producer's `source_digest` and the `input_digests` behind it (runs, cohorts, gate evidence), which the decision and the log entry carry as `evidence_sources`. The report's subject must be the candidate's digest.
 
 ### Blockers
 
@@ -75,7 +77,8 @@ Each part keeps the producer's `source_digest`, which the decision and the log e
 | `approval_missing` | No approval |
 | `approval_for_other_decision` | The approval names another decision digest, or the role is not `owner` |
 | `approval_expired` | Outside `approved_at` … `expires_at`, or dated after now |
-| `approver_not_independent` | The approver is empty, or is the builder, the evaluator or the requester (case and surrounding spaces ignored), or one of those three is unknown and so could be the approver |
+| `approval_before_evidence` | Approved before the newest piece of evidence was produced |
+| `approver_not_independent` | The approver is the builder, the evaluator or the requester (case ignored), or one of the four is missing or not a plain ASCII name, and so could be the same person under another spelling |
 | `notice_invalid` | The revocation notice is malformed (for example `revoked` not a list) or has expired. It fails closed: nothing is promoted under a notice that cannot be read or that a newer one should have replaced |
 | `contract_provisional` | The installed INT-064 contract is not `accepted`, or the evidence does not declare `qualified`. A passing decision is eligible for rehearsal only |
 
@@ -108,7 +111,9 @@ itself**, so a hand-made decision object cannot be recorded. It refuses:
 | Refusal | Meaning |
 |---|---|
 | `log_invalid` | The log fails `verifyLog` (against the anchor, when given) |
-| `at_invalid` | The time is missing or not ISO UTC |
+| `at_invalid` | The time is missing or not a real UTC instant to the second |
+| `decided_at_another_time` | `now`, which ages and expiry are judged at, is not the time of the entry |
+| `approval_reused` | This decision was promoted before, and its approval was given before the log's last entry. Promoting it again after a rollback needs a new approval |
 | `decision_blocked` | The decision is `blocked` |
 | `decision_not_effective` | An effective log was given a rehearsal (provisional) decision |
 | `baseline_not_current` | The decision's baseline is not the entry currently in force |

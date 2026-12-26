@@ -40,7 +40,8 @@ The id (`ls1:`) covers the kind, claim and scope. The digest covers everything e
    later notice does not restore it. Once the parent records a positive sequence, the child
    requires a notice.
 5. **Conflicts.** These apply when two lessons have the same subject and overlapping scope, in both
-   paths and time:
+   paths and time. Paths are compared part by part: `*`, `**`, `?`, `[…]` and `{…}` are patterns, `./` is
+   ignored, and two patterns that may share a file count as overlapping:
    - **Opposite polarity is a contradiction.** Both lessons are kept, both are marked `contested`,
      and the pair is listed. Neither wins and they are never merged. `serve()` returns a contested
      lesson only as a contradiction with both sides and their sources, never as guidance or avoid.

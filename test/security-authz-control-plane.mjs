@@ -27,7 +27,7 @@ import { loadRegistry, updateEndpoint, CREDENTIAL_COLUMN_PATTERN, REGISTRY_TABLE
 import {
   propose, approve, reject, apply, loadActive, resolveEffective, getRevision, contentHash, RoutingError, DEFAULT_MAX_REVOCATION_AGE_MS,
 } from "../worker/lib/chain/routing-policy.js";
-import { makeFence, admitWrite, reopen, PUBLICATION } from "../worker/lib/reliability/restore-fencing.js";
+import { createControlRecord, reopen, publicationOpen } from "../worker/lib/recovery-fence.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAIN_ROOT = path.resolve(here, "..");
@@ -347,7 +347,7 @@ const eff1 = await eff();
   const rrev = (await loadActive(restored, S)).revision;
   const re = resolveEffective({ revision: rrev, registry: rreg, revocation: { asOf: T }, now: T });
   const cBack = [...re.primaries, ...re.standbys].some((a) => a.endpoint_id === "C");
-  if (cBack) gap(47, "a point-in-time restore of the registry (main) brings endpoint C, retired after the backup, back as eligible in resolveEffective; main has no registry restore guard (restore-fencing.js fences writers/evidence only, rehearseRestore is manifest-level). #359's restore-guard.js is checked below");
+  if (cBack) gap(47, "a point-in-time restore of the registry (main) brings endpoint C, retired after the backup, back as eligible in resolveEffective; main has no registry restore guard (recovery-fence.js fences writers/evidence only, rehearseRestore is manifest-level). #359's restore-guard.js is checked below");
   else check(47, "a restored registry does not re-enable an endpoint retired after the backup", true);
 
   const r = rehearseRestore(staging, { into: "staging", revokedSince: ["cred:STAGING_CONNECTOR_A"], restoredAt: T });
@@ -358,10 +358,10 @@ const eff1 = await eff();
   const raise = rehearseRestore({ ...clone(staging), credential_refs: [{ ref: "cred:STAGING_CONNECTOR_A", state: "revoked" }] }, { into: "staging", restoredAt: T });
   check(47, "restore rehearsal: a backup saying revoked is never raised", raise.restored.credential_refs[0].state === "revoked");
   check(47, "restore rehearsal into production refused", rehearseRestore(staging, { into: "production" }).refused === "restore_into_production");
-  const fence = makeFence(7);
-  check(47, "restore fencing: a pre-restore writer (older generation) is refused", !admitWrite(fence, { generation: 6 }).admitted && admitWrite(fence, { generation: 7 }).admitted);
+  const fence = createControlRecord({ generation: 7, leases: { w: { generation: 7, at: "t" } } }), begin = (generation) => fence.begin({ lease: { writer: "w", generation }, ref: "r", kind: "write" });
+  check(47, "restore fencing: a pre-restore writer (older generation) is refused", (await begin(6)).error === "stale_generation" && (await begin(7)).ok);
   check(47, "restore fencing: publication stays closed without new generation, reconciliation and approval",
-    reopen({ authority_lost: true, new_generation: 8 }).publication === PUBLICATION.CLOSED);
+    (await reopen(fence, { generation: 8 })).ok === false && !(await publicationOpen(null)));
 
   // 42 (main): the registry writer has no state machine.
   const g = await caught(() => updateEndpoint(mainDb, { id: "C", baseVersion: ver("C"), patch: { enrollment_state: "serving", traffic_bps: 10000 }, actor: { id: "op:alice" }, reason: "direct edit", now: tick() }));

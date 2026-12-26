@@ -14,6 +14,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
 import { buildLiveWorld, answer, NOW, AS_OF } from "./lib/research-live-world.mjs";
+import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
 import { assertLabel } from "../worker/lib/classification.js";
 import { peerGroupOf, comparability, handleV1Compare, MAX_SPREAD_HOURS } from "../worker/handlers/v1/compare.js";
 import { handleV1 } from "../worker/handlers/v1/index.js";
@@ -75,12 +76,26 @@ await label(w.unrated, "stablecoin", "fiat_backed");
 {
   // The asset's own ranking is used: here the one published ranking is served under the real-world name.
   const other = { ...w.db, batch: (b) => w.db.batch(b), prepare: (sql) => {
-    const st = w.db.prepare(sql), out = (r) => (r && r.cohort_id === "fungible" ? { ...r, cohort_id: "rwa" } : r);
-    const wrap = (x) => ({ bind: (...a) => wrap(x.bind(...a.map((v) => (v === "rwa" ? "fungible" : v)))), first: async (...a) => out(await x.first(...a)), all: async () => { const r = await x.all(); return { ...r, results: r.results.map(out) }; } });
+    const st = w.db.prepare(sql), out = (r) => (r && r.cohort_id === "fungible" ? { ...r, cohort_id: "rwa-distributed" } : r);
+    const wrap = (x) => ({ bind: (...a) => wrap(x.bind(...a.map((v) => (v === "rwa-distributed" ? "fungible" : v)))), first: async (...a) => out(await x.first(...a)), all: async () => { const r = await x.all(); return { ...r, results: r.results.map(out) }; } });
     return /rank_snapshot/.test(sql) ? wrap(st) : st;
   } };
   const r = await (await handleV1(new Request(`https://x.test/api/v1/assets/${w.rated}/peers`), { HEALTH_DB: other }, { now: () => NOW })).json();
-  check("peers: come from the ranking the asset is in", r.data.ranking_cohort === "rwa" && r.data.peers.map((x) => x.asset_id).join() === w.stale && (await get(`/api/v1/assets/${w.rated}/peers`)).data.ranking_cohort === "fungible", r.data);
+  check("peers: come from the ranking the asset is in", r.data.ranking_cohort === "rwa-distributed" && r.data.peers.map((x) => x.asset_id).join() === w.stale && (await get(`/api/v1/assets/${w.rated}/peers`)).data.ranking_cohort === "fungible", r.data);
+}
+
+{
+  // A real-world asset is ranked in its own cohort (#171) and listed in the general one as excluded.
+  // Its peers are in the ranking that ranks it, although the general one is read first and lists it too.
+  const v = await buildLiveWorld(), at = Date.parse(NOW instanceof Date ? NOW.toISOString() : new Date(NOW).toISOString()) - 3600e3, iso = (ms) => new Date(ms).toISOString();
+  for (const id of [v.rated, v.stale]) await assertLabel(v.db, { subjectId: id, label: "protocol_token", subLabel: "governance", primary: true, effectiveAt: LABELLED },
+    { sourceRef: "steward", observedAt: LABELLED, recordedAt: LABELLED + 1000, recordedBy: "steward:fixture", evidenceLocator: "fixture:compare-rwa", evidenceHash: null }, { reason: "compare fixture" });
+  const S = (id) => ({ subject_type: "asset", subject_id: id });
+  const publish = async (cohort_id, members) => persistSnapshot(v.db, await buildSnapshot({ cohort_id, snapshot_at: iso(at), max_observation_age_s: 86400, policies: { inclusion: "fixture-1", source: "fixture-1", netting: "fixture-1" }, crawl: { complete: true }, members }), { now: iso(at + 60e3), reconcile: false });
+  const stored = [await publish("fungible", [v.rated, v.stale].map((id) => ({ ...S(id), decision: "excluded", reason: "separate-rwa-cohort" }))),
+    await publish("rwa-distributed", [v.rated, v.stale].map((id, i) => ({ ...S(id), decision: "eligible", price: { amount: "1", currency: "USD", observed_at: iso(at - 3600e3) }, supply: { base: String(200 - i), decimals: 0, observed_at: iso(at - 3600e3) } })))];
+  const d = (await (await answer(v, `/api/v1/assets/${v.rated}/peers`)).json()).data;
+  check("peers: an asset excluded from the general ranking has its peers in the cohort that ranks it", stored.every((x) => x.status === "published") && d.ranking_cohort === "rwa-distributed" && d.peers.map((x) => x.asset_id).join() === v.stale && d.peers[0].rank === 2 && d.members_not_ranked === 0, { stored, d });
 }
 
 {

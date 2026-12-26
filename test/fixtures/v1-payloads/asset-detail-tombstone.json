@@ -8,7 +8,7 @@
   "headers": {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "public, max-age=60, must-revalidate",
-    "etag": "\"759c77de990ef70edfa197ead5274e72\""
+    "etag": "\"2b01385f6a86e220ebeec42de67c4f11\""
   },
   "body": {
     "data": {
@@ -32,6 +32,7 @@
         ],
         "evidence": "fixture:03-redenomination#3"
       },
+      "corrections_policy_url": "/methodology/corrections/",
       "null_reasons": {},
       "provenance": []
     },
@@ -55,6 +56,7 @@
     "data": {
       "as_of": "string",
       "canonical_path": "string",
+      "corrections_policy_url": "string",
       "id": "string",
       "null_reasons": {},
       "provenance": [

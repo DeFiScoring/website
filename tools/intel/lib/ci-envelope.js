@@ -42,12 +42,15 @@ export function toEnvelope(record) {
 }
 
 function restoreNulls(fields, o) {
-  const out = { ...o };
+  // In the contract's field order, so equal records give equal bytes (and one
+  // digest) however the sender ordered its keys.
+  const out = {};
   for (const [k, f] of Object.entries(fields)) {
-    if (!Object.hasOwn(out, k)) { if (f.nullable) out[k] = null; continue; }
-    if (f.type === "object" && isObject(out[k])) out[k] = restoreNulls(f.fields, out[k]);
+    if (!Object.hasOwn(o, k)) { if (f.nullable) out[k] = null; continue; }
+    out[k] = f.type === "object" && isObject(o[k]) ? restoreNulls(f.fields, o[k]) : o[k];
   }
-  return out;
+  const others = Object.keys(o).filter((k) => !Object.hasOwn(fields, k)).sort();
+  return { ...Object.fromEntries(others.map((k) => [k, o[k]])), ...out };
 }
 
 /** The INT-007 record an envelope came from. Omitted nullable fields are null again. */
@@ -112,4 +115,6 @@ export function registerCiRecords(registry, contract) {
 // pattern. Only the entropy guess is waived; known credential formats never are.
 export const CI_ALLOW = Object.freeze(["source_path", "suite", "path", "repository", "coverage_scope"].map((path) => Object.freeze({
   detector: "high_entropy", path, reason: "repository path or name, restricted by the INT-007 pattern",
+})).concat(Object.freeze({
+  detector: "ipv4_public", path: "v8_version", reason: "four-part V8 version (12.4.254.21-node.57) of the runner's own process, not an address",
 })));

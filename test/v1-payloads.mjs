@@ -34,6 +34,9 @@ import { submitRequest, stewardAction, STATES, REPORTER_KINDS, REASON_CATEGORIES
 import { ROW_STATUS } from "../worker/lib/rank-snapshot.js";
 import { CAP_STATUS } from "../worker/lib/cap-math.js";
 import { makeValidator } from "./lib/schema-lite.mjs";
+import { licenceForTest } from "./lib/test-licences.mjs";
+
+licenceForTest("src:fixture");
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = path.join(root, "test/fixtures/v1-payloads");

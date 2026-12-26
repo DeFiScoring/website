@@ -72,7 +72,7 @@ Everything here runs offline, on synthetic fixtures. It grants no production acc
 - **Watermarks.** These are per partition: received, decoded, reconciled and finalized contiguous heights.
   - `advanceRelease` moves only to the finalized watermark.
   - A missing manifest or a gap stops it. An expired writer (`expired_writer`) or an older generation (`stale_generation`) is refused.
-- **Queue.** Batches hold 10 messages, with 5 retries, then the dead-letter route.
+- **Queue.** Batches hold 10 messages, with 5 retries, then the dead-letter route. Cloudflare counts retries after the first delivery, so that is 6 deliveries ([pricing](https://developers.cloudflare.com/queues/platform/pricing/), read 2026-12-25).
   - A dead-letter replay needs an actor and a reason, and leaves a receipt.
   - Metrics: bytes, attempts, oldest age, and a simulated CPU counter.
 - **Isolation.** A simulated store refuses `published/` keys and any binding name found in `wrangler.jsonc`.

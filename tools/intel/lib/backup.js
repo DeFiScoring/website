@@ -25,7 +25,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const MANIFEST_SCHEMA = "intel-backup-manifest/1";
+export const MANIFEST_SCHEMA = "intel-backup-manifest/2";
 export const REPORT_SCHEMA = "intel-backup-verification/1";
 export const ISOLATION_MARKERS = Object.freeze(["intel", "rehearsal", "local"]);
 export const PRODUCTION_TOKENS = Object.freeze(["prod", "production", "live"]);
@@ -113,7 +113,7 @@ function cmpValue(a, b) {
 
 /**
  * A table spec: { name, primary_key: [col, ...], references?: [ref, ...] }.
- * A ref is { column, kind: "r2_key" | "r2_digest", bucket_column?, digest_column?, size_column? }:
+ * A ref is { column, kind: "r2_key" | "r2_digest", bucket_column?, digest_column?, size_column?, removed_in? }:
  *   r2_key     the column holds an object key; with bucket_column the object
  *              must be in the bucket that column names, with digest_column its
  *              bytes must hash to that column's digest, with size_column its
@@ -121,6 +121,8 @@ function cmpValue(a, b) {
  *   r2_digest  the column holds a SHA-256 (optionally prefixed sha256: or
  *              sha256/); some object (in bucket_column's bucket, if given)
  *              must have that digest.
+ * removed_in names a table of digests whose objects retention removed on
+ * purpose (column digest, as in the referring table): those may be absent.
  * Names are SQL identifiers; they are quoted, never interpolated raw.
  */
 export function normaliseTables(tables) {
@@ -142,6 +144,10 @@ export function normaliseTables(tables) {
         if (!IDENT.test(String(r[k]))) throw new BackupError("identifier_invalid", `${k} of ${name}.${r.column}`);
         if (k !== "bucket_column" && r.kind !== "r2_key") throw new BackupError("tables_invalid", `${k} applies to r2_key references only (${name}.${r.column})`);
         out[k] = r[k];
+      }
+      if (r.removed_in != null) {
+        if (!IDENT.test(String(r.removed_in))) throw new BackupError("identifier_invalid", `removed_in of ${name}.${r.column}`);
+        out.removed_in = r.removed_in;
       }
       return out;
     }).sort((a, b) => cmpStr(a.column + "\u0000" + a.kind, b.column + "\u0000" + b.kind));
@@ -206,8 +212,20 @@ export async function exportTable(db, spec) {
 /* ---------- R2-shaped store ---------- */
 
 /**
- * In-memory R2 double: list({ prefix, cursor, limit }), get(key), put(key, bytes, { sha256 }), head(key), delete(key).
- * get() returns { key, size, checksums: { sha256 }, arrayBuffer() } or null, like an R2 binding.
+ * An object's metadata as stored in the manifest: R2's customMetadata, and the
+ * httpMetadata fields that are set (cacheExpiry as an ISO string). Quarantine
+ * reads verify customMetadata.digest, so an object restored without it is lost.
+ */
+const metadataOf = (o) => ({
+  custom: { ...(o.customMetadata || {}) },
+  http: Object.fromEntries(Object.entries(o.httpMetadata || {}).filter(([, v]) => v != null).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])),
+});
+const httpMetadataFrom = (http) => (http.cacheExpiry ? { ...http, cacheExpiry: new Date(http.cacheExpiry) } : { ...http });
+const isStringMap = (m) => m !== null && typeof m === "object" && !Array.isArray(m) && Object.values(m).every((v) => typeof v === "string");
+
+/**
+ * In-memory R2 double: list({ prefix, cursor, limit }), get(key), put(key, bytes, { sha256, customMetadata, httpMetadata }), head(key), delete(key).
+ * get() returns { key, size, checksums: { sha256 }, customMetadata, httpMetadata, arrayBuffer() } or null, like an R2 binding.
  */
 export class MemoryR2 {
   constructor(name = "memory") { this.name = name; this.map = new Map(); }
@@ -215,7 +233,7 @@ export class MemoryR2 {
     const b = new Uint8Array(toBytes(bytes));
     const digest = sha256(b);
     if (opts.sha256 && String(opts.sha256).toLowerCase() !== digest) throw new BackupError("object_digest_mismatch", `put ${key}: checksum does not match the bytes`);
-    this.map.set(key, { bytes: b, sha256: opts.sha256 ? digest : null });
+    this.map.set(key, { bytes: b, sha256: opts.sha256 ? digest : null, customMetadata: { ...(opts.customMetadata || {}) }, httpMetadata: { ...(opts.httpMetadata || {}) } });
     return { key, size: b.length };
   }
   async head(key) { const o = this.map.get(key); return o ? { key, size: o.bytes.length, checksums: o.sha256 ? { sha256: o.sha256 } : {} } : null; }
@@ -223,7 +241,7 @@ export class MemoryR2 {
     const o = this.map.get(key);
     if (!o) return null;
     const copy = new Uint8Array(o.bytes);
-    return { key, size: copy.length, checksums: o.sha256 ? { sha256: o.sha256 } : {}, arrayBuffer: async () => copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength) };
+    return { key, size: copy.length, checksums: o.sha256 ? { sha256: o.sha256 } : {}, customMetadata: { ...o.customMetadata }, httpMetadata: { ...o.httpMetadata }, arrayBuffer: async () => copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength) };
   }
   async delete(key) { this.map.delete(key); }
   async list({ prefix = "", cursor, limit = 1000 } = {}) {
@@ -268,7 +286,7 @@ export function bucketsOf(r2) {
 }
 const objSubject = (bucket, key) => `r2:${bucket}/${key}`;
 
-/** Snapshot every object of one bucket: { objects: [{ bucket, key, size, sha256 }], blobs: Map<sha256, bytes>, findings }. */
+/** Snapshot every object of one bucket: { objects: [{ bucket, key, size, sha256, metadata }], blobs: Map<sha256, bytes>, findings }. */
 export async function snapshotR2(store, bucket = "default") {
   const objects = [], blobs = new Map(), findings = [];
   for (const key of await listAll(store)) {
@@ -279,7 +297,7 @@ export async function snapshotR2(store, bucket = "default") {
     const stored = checksumHex(o.checksums && o.checksums.sha256);
     if (stored && stored !== digest) findings.push(finding("object_checksum_mismatch", "error", objSubject(bucket, key), { stored, recomputed: digest }));
     if (typeof o.size === "number" && o.size !== bytes.length) findings.push(finding("object_size_mismatch", "error", objSubject(bucket, key), { listed: o.size, read: bytes.length }));
-    objects.push({ bucket, key, size: bytes.length, sha256: digest });
+    objects.push({ bucket, key, size: bytes.length, sha256: digest, metadata: metadataOf(o) });
     blobs.set(digest, bytes);
   }
   return { objects, blobs, findings };
@@ -385,8 +403,9 @@ function manifestFindings(manifest, { expectedManifestSha256 } = {}) {
     const buckets = manifest.r2.buckets;
     if (!Array.isArray(buckets) || !buckets.every((b) => BUCKET.test(String(b)))) out.push(finding("manifest_malformed", "error", "manifest", { reason: "r2.buckets must list valid bucket names" }));
     for (const o of objects) {
-      if (typeof (o && o.key) !== "string" || !HEX64.test(String(o.sha256)) || !Number.isInteger(o.size) || !(Array.isArray(buckets) && buckets.includes(o.bucket))) {
-        out.push(finding("manifest_malformed", "error", objSubject(o && o.bucket, o && o.key), { reason: "object entry needs a listed bucket, key, integer size and sha256" }));
+      if (typeof (o && o.key) !== "string" || !HEX64.test(String(o.sha256)) || !Number.isInteger(o.size) || !(Array.isArray(buckets) && buckets.includes(o.bucket))
+        || !o.metadata || !isStringMap(o.metadata.custom) || !isStringMap(o.metadata.http)) {
+        out.push(finding("manifest_malformed", "error", objSubject(o && o.bucket, o && o.key), { reason: "object entry needs a listed bucket, key, integer size, sha256 and metadata" }));
       }
     }
   }
@@ -573,7 +592,9 @@ export async function restoreBackup({ manifest, files }, { db, r2, target, wrang
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
-  for (const o of manifest.r2.objects) await stores.get(o.bucket).put(o.key, files.get(`r2/objects/${o.sha256}`), { sha256: o.sha256 });
+  for (const o of manifest.r2.objects) await stores.get(o.bucket).put(o.key, files.get(`r2/objects/${o.sha256}`), {
+    sha256: o.sha256, customMetadata: { ...o.metadata.custom }, httpMetadata: httpMetadataFrom(o.metadata.http),
+  });
   const rep = await verifyRestore(manifest, { db, r2, expectedManifestSha256 });
   const { errors, warnings, ...counted } = rep.summary;
   const unpinned = expectedManifestSha256 ? [] : [finding("manifest_not_pinned", "warning", "manifest", { reason: "no out-of-band manifest_sha256 was given, so the bundle was checked only against itself" })];
@@ -590,7 +611,8 @@ async function referenceFindings(db, tables, objects, orphans, phase) {
   for (const t of tables) {
     for (const ref of t.references || []) {
       const subject = `d1:${t.name}.${ref.column}`;
-      const extra = ["bucket_column", "digest_column", "size_column"].filter((k) => ref[k]).map((k) => `, ${q(ref[k])} AS ${k}`).join("");
+      const extra = ["bucket_column", "digest_column", "size_column"].filter((k) => ref[k]).map((k) => `, ${q(ref[k])} AS ${k}`).join("")
+        + (ref.removed_in ? `, EXISTS (SELECT 1 FROM ${q(ref.removed_in)} WHERE ${q(ref.removed_in)}."digest" = ${q(t.name)}."digest") AS removed` : "");
       let rows;
       try { rows = await selectAll(db, `SELECT ${q(ref.column)} AS v${extra} FROM ${q(t.name)} WHERE ${q(ref.column)} IS NOT NULL`); }
       catch (e) { out.push(finding("reference_column_unknown", "error", subject, { reason: e.message, phase })); continue; }
@@ -602,7 +624,7 @@ async function referenceFindings(db, tables, objects, orphans, phase) {
         const where = { value: v, kind: ref.kind, ...(bucket !== undefined ? { bucket } : {}), phase };
         if (ref.kind === "r2_key") {
           const hits = objects.filter((o) => o.key === v && inBucket(o));
-          if (!hits.length) { out.push(finding("reference_unresolved", "error", subject, where)); continue; }
+          if (!hits.length) { if (!r.removed) out.push(finding("reference_unresolved", "error", subject, where)); continue; }
           hits.forEach(mark);
           if (ref.digest_column) {
             const want = String(r.digest_column ?? "").toLowerCase().replace(/^sha256[:/]/, "");
@@ -614,7 +636,7 @@ async function referenceFindings(db, tables, objects, orphans, phase) {
         } else {
           const d = v.toLowerCase().replace(/^sha256[:/]/, "");
           const hits = HEX64.test(d) ? objects.filter((o) => o.sha256 === d && inBucket(o)) : [];
-          if (!hits.length) out.push(finding("reference_unresolved", "error", subject, where));
+          if (!hits.length && !r.removed) out.push(finding("reference_unresolved", "error", subject, where));
           hits.forEach(mark);
         }
       }
@@ -675,6 +697,7 @@ export async function verifyRestore(manifest, { db, r2, expectedManifestSha256 }
       const digest = sha256(bytes);
       if (digest !== w.sha256) findings.push(finding("object_digest_mismatch", "error", objSubject(bucket, key), { expected: w.sha256, actual: digest }));
       if (bytes.length !== w.size) findings.push(finding("object_size_mismatch", "error", objSubject(bucket, key), { expected: w.size, actual: bytes.length }));
+      if (canonicalJson(metadataOf(o)) !== canonicalJson(w.metadata)) findings.push(finding("object_metadata_mismatch", "error", objSubject(bucket, key), { phase: "restored" }));
       seen.push({ bucket, key, sha256: digest, size: bytes.length });
     }
   }

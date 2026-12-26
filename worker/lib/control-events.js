@@ -56,6 +56,14 @@ export function createMemoryControlEventStore() {
     async getCursor(id) { const c = cursors.get(id); return c ? JSON.parse(JSON.stringify(c)) : null; },
     async setCursor(id, c) { cursors.set(id, JSON.parse(JSON.stringify(c))); },
     async hasEvent(key) { return events.has(key); },
+    async restoreEvent(key) {
+      const e = events.get(key);
+      if (!e || e.state !== "superseded_by_reorg") return false;
+      const { superseded_at, ...rest } = e;
+      events.delete(key); events.set(key, { ...rest, state: "observed" }); // last in order, as if just recorded
+      for (const seen of taken.values()) seen.delete(key);
+      return true;
+    },
     async putEvent(rec) { if (events.has(rec.key)) return false; events.set(rec.key, rec); return true; },
     async supersedeAbove(deploymentId, number, at) {
       let n = 0;
@@ -88,10 +96,15 @@ export function createMemoryControlEventStore() {
  */
 export async function collectControlEvents({ deployments, adapter, store, now = Date.now(), source_id = "node:unnamed", licence_id = "unregistered",
   confirmations = 0, finality = "latest", maxRange = 1000, maxRangesPerRun = 10, reorgWindow = 64 }) {
-  const run = { version: CONTROL_EVENTS_VERSION, at: new Date(now).toISOString(), deployments: 0, new_events: 0, duplicates: 0, superseded: 0, unclassified_logs: 0, delays_ms: [], coverage: {} };
+  const run = { version: CONTROL_EVENTS_VERSION, at: new Date(now).toISOString(), deployments: 0, new_events: 0, duplicates: 0, superseded: 0, restored: 0, unclassified_logs: 0, delays_ms: [], coverage: {} };
+  const listed = new Map();
   for (const d of deployments) {
     run.deployments++;
-    const cov = await collectOne(d, typeof adapter?.getLogs === "function" ? adapter : adapter?.[d.chain_id], store,
+    // A log is stored once, under one deployment. A second entry for the same contract would read as monitored with no events.
+    const contract = `${d.chain_id}:${String(d.address).toLowerCase()}`, first = listed.get(contract);
+    if (first === undefined && d.monitored !== false) listed.set(contract, d.id);
+    const cov = await collectOne(first !== undefined && d.monitored !== false ? { ...d, monitored: false, reason: `contract_listed_as:${first}` } : d,
+      answering(typeof adapter?.getLogs === "function" ? adapter : adapter?.[d.chain_id]), store,
       { now, source_id, licence_id, confirmations, finality, maxRange, maxRangesPerRun, reorgWindow }, run);
     await store.putCoverage(d.id, cov);
     run.coverage[d.id] = cov.state;
@@ -104,6 +117,13 @@ export async function collectControlEvents({ deployments, adapter, store, now = 
   delete summary.delays_ms;
   await store.putRun(summary);
   return summary;
+}
+
+/** The adapter's three reads, with a thrown error returned as a failed read: one bad source must not stop the run or leave old coverage standing. */
+function answering(adapter) {
+  if (!adapter) return adapter;
+  const read = (op) => async (q) => { try { return (await adapter[op](q)) || { ok: false, error: { code: "no_answer" } }; } catch { return { ok: false, error: { code: "threw" } }; } };
+  return { getHead: read("getHead"), getBlock: read("getBlock"), getLogs: read("getLogs") };
 }
 
 async function collectOne(d, adapter, store, o, run) {
@@ -160,7 +180,12 @@ async function collectOne(d, adapter, store, o, run) {
       if (!t) { run.unclassified_logs++; continue; }
       if (l.address && d.address && String(l.address).toLowerCase() !== String(d.address).toLowerCase()) { run.unclassified_logs++; continue; }
       const key = `${d.chain_id}:${l.blockHash}:${l.logIndex}`;
-      if (fresh.some((f) => f.key === key) || (await store.hasEvent(key))) { run.duplicates++; continue; }
+      if (fresh.some((f) => f.key === key)) { run.duplicates++; continue; }
+      if (await store.hasEvent(key)) {
+        // A block that a reorganisation removed can come back. Its event is on the chain again.
+        if (await store.restoreEvent(key)) run.restored++; else run.duplicates++;
+        continue;
+      }
       const blk = times.get(l.blockNumber);
       const observedAt = new Date(blk.timestamp * 1000).toISOString();
       fresh.push({
@@ -200,13 +225,21 @@ export async function protocolEventsForAlerts(store, consumer = "alert-scan") {
   }));
 }
 
-/** Coverage for rule creation (#227): a protocol is monitored only if one of its deployments is. */
-export async function protocolCoverage(store, protocol, deployments) {
+/**
+ * Coverage for rule creation (#227): a protocol is monitored only if one of its deployments is.
+ * A stored state is what the last run saw. `checked_at` says when; with `now` and `max_age_ms`,
+ * a monitored or lagging state older than that reads source_unavailable (`coverage_stale`).
+ */
+export async function protocolCoverage(store, protocol, deployments, { now = Date.now(), max_age_ms = null } = {}) {
+  if (max_age_ms !== null && !(Number.isFinite(max_age_ms) && max_age_ms > 0)) throw new TypeError("max_age_ms must be a positive number, or null when no limit is set");
   const rows = [];
   for (const d of deployments.filter((x) => x.protocol === protocol)) rows.push((await store.getCoverage(d.id)) || { deployment_id: d.id, state: d.monitored === false ? "not_monitored" : "unknown", reason: d.monitored === false ? (d.reason || "not_in_collector_catalog") : "never_collected" });
   if (!rows.length) return { protocol, state: "not_monitored", reason: "no_deployment_in_catalog", deployments: [] };
+  if (max_age_ms !== null) {
+    for (const r of rows) if ((r.state === "monitored" || r.state === "lagging") && !(now - Date.parse(r.checked_at) <= max_age_ms)) Object.assign(r, { state: "source_unavailable", reason: "coverage_stale" });
+  }
   const monitored = rows.filter((r) => r.state === "monitored" || r.state === "lagging");
-  if (monitored.length) return { protocol, state: monitored.every((r) => r.state === "monitored") ? "monitored" : "lagging", deployments: rows };
+  if (monitored.length) return { protocol, state: monitored.every((r) => r.state === "monitored") ? "monitored" : "lagging", checked_at: monitored.map((r) => r.checked_at).sort()[0], deployments: rows };
   const unavailable = rows.find((r) => r.state === "source_unavailable");
   return { protocol, state: unavailable ? "source_unavailable" : "not_monitored", reason: (unavailable || rows[0]).reason, deployments: rows };
 }

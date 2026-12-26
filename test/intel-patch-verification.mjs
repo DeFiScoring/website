@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createAudit, patchDigest, sealVerification, submitPullRequest } from '../tools/intel/github/submit.mjs';
 import { SUITE_SCHEMA, VERIFICATION_SCHEMA, suiteDigest, verifyPatch } from '../tools/intel/lib/patch-verification.mjs';
@@ -111,6 +111,28 @@ try {
     assert(seen.every(({ workspace }) => !existsSync(workspace)));
     assert.equal(readFileSync(join(repo, filename), 'utf8'), contents(9));
     assert.equal(git('rev-parse', 'HEAD').trim(), unrelatedHead);
+  });
+  await check('a folder or file whose name starts with an underscore can be verified', async () => {
+    const note = { path: '_changelog/1.md', content: 'note' };
+    const wide = { ...suite, patch_paths: [filename, note.path] };
+    const result = await verifyPatch(request([{ path: filename, content: contents(3) }, note]), options({ suite: wide, approved_suite_sha256: suiteDigest(wide) }));
+    assert.equal(result.status, 'passed', result.reason);
+  });
+  await check('the host can lend a toolchain folder read-only; the receipt names it and a bad one is refused', async () => {
+    const seen = [];
+    const launch = async (sandboxPolicy, argv, how) => { seen.push(sandboxPolicy.filesystem.extra_readonly); return fixtureLaunch()(sandboxPolicy, argv, how); };
+    const result = await verifyPatch(request(), options({ launch, toolchain: ['/opt/tools'] }));
+    assert.equal(result.status, 'passed');
+    assert.deepEqual(result.toolchain, ['/opt/tools']);
+    assert(seen.length === 4 && seen.every((folders) => folders.join() === '/opt/tools'));
+    for (const bad of ['/opt/tools', [1], Array(5).fill('/opt/a')]) assert.equal((await verifyPatch(request(), options({ toolchain: bad }))).reason, 'invalid_toolchain');
+    assert.equal((await verifyPatch(request([{ path: filename, content: contents(3) }], { toolchain: ['/etc'] }), options())).toolchain, undefined);
+  });
+  await check('a program that is not there is not reported as a missing sandbox, and nothing launched means no engine', async () => {
+    const launch = async () => ({ schema: RESULT_SCHEMA, backend: 'linux-namespaces', status: 'setup-failed', code: 'command-not-started' });
+    assert.equal((await verifyPatch(request(), options({ launch }))).reason, 'command_not_started');
+    const refused = await verifyPatch(request(), options({ authorize: null }));
+    assert.deepEqual([refused.engine, refused.verified], ['none', false]);
   });
   await check('restricted host umask keeps the checkout private and sandbox files readable and executable', async () => {
     const expandedSuite = { ...suite, source_paths: [filename, executable] };
@@ -232,6 +254,20 @@ try {
       const submit = (verification) => submitPullRequest(sent, { policy: policy65, approvers: {}, submitter: sent.submitter, now: '2026-12-19T12:00:00Z', audit: createAudit(), used: new Set(), verification, approval: null, client: {} }).reason;
       assert.equal(submit(result), 'approval_missing');
       assert.equal(submit(report), 'not_verified');
+    }
+  });
+  await check('Node itself verifies the patch in the real sandbox, from wherever it is installed, or the refusal says why', async () => {
+    const bin = realpathSync(process.execPath), home = dirname(dirname(bin));
+    const live = { ...suite, cases: suite.cases.map((c) => ({ ...c, argv: [bin, ...c.argv.slice(1)] })) };
+    const result = await verifyPatch(request(), options({ launch: undefined, suite: live, approved_suite_sha256: suiteDigest(live), toolchain: home.startsWith('/opt/') ? [home] : [] }));
+    if (result.reason === 'sandbox_unavailable' || result.reason === 'command_not_started') {
+      assert.equal(result.verified, false);
+      console.log(`    Live Node run unavailable: ${result.reason}`);
+    } else {
+      assert.deepEqual([result.status, result.verified, result.engine, result.checks.length], ['passed', true, 'linux-namespaces', 4], JSON.stringify(result));
+      const wrong = await verifyPatch(request([{ path: filename, content: contents(4) }]), options({ launch: undefined, suite: live, approved_suite_sha256: suiteDigest(live), toolchain: home.startsWith('/opt/') ? [home] : [] }));
+      assert.deepEqual([wrong.status, wrong.reason, wrong.verified], ['rejected', 'candidate_mismatch', false]);
+      console.log('    Live Node run: verified');
     }
   });
   await check('an expected output with truncation or stderr cannot pass', async () => {

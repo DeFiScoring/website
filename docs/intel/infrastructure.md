@@ -22,10 +22,10 @@ or a second `.sql` directory under `tools/intel/`.
 
 | File | What it is |
 |---|---|
-| `tools/intel/infra/wrangler.jsonc` | The Worker `intel-engine` (INT-002). Bindings: D1 `INTEL_DB` → `intel-metadata-db` (the owner-provisioned id), R2 `INTEL_QUARANTINE` → `intel-quarantine`, `INTEL_EVIDENCE` → `intel-artifact-store`, `INTEL_RELEASES` → `intel-release-channel` (**not provisioned**), queue `INTEL_PROCESSING` → `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`. `INTEL_INGEST_ENABLED` = `"0"` and `INTEL_INGEST_STATE` = `"stopped"`. No route, cron, workers.dev or preview URL. `account_id` is a placeholder. An `intel-staging` block names staging resources, all unprovisioned. |
+| `tools/intel/infra/wrangler.jsonc` | The Worker `intel-engine` (INT-002). Bindings: D1 `INTEL_DB` → `intel-metadata-db` (the owner-provisioned id), R2 `INTEL_QUARANTINE` → `intel-quarantine`, `INTEL_EVIDENCE` → `intel-artifact-store`, queue `INTEL_PROCESSING` → `intel-work-queue` with dead-letter queue `intel-work-queue-dlq`. `INTEL_INGEST_ENABLED` = `"0"` and `INTEL_INGEST_STATE` = `"stopped"`. No route, cron, workers.dev or preview URL. No `account_id`: the account is shared (owner decision 2026-12-22) and the deploy environment supplies it. An `intel-staging` block names staging resources, all unprovisioned. |
 | `tools/intel/contracts/bindings.v1.json` | The INT-002 binding inventory the config must match exactly (INT-003). |
 | `tools/intel/infra/migrations/` | The one D1 schema: the `ei_` tables, indexes and abort-only triggers of INT-019/INT-021 (`tools/intel/contracts/d1-schema.v1.json`). |
-| `tools/intel/worker/index.js` | The inert INT-002 Worker: `/ingest` answers 503, other work messages are retried into the dead-letter queue. |
+| `tools/intel/worker/index.js` | The Worker, shipped with ingestion off: `/ingest` answers 503 and work messages are put back ([pipeline.md](pipeline.md)). |
 | `tools/intel/infra/deploy.v1.json` | The deploy contract: Worker, config, inventory, migrations directory, environment, allowed event and ref, the credential and variable names, the five provisioned resources, what is not provisioned, the owner actions, and `deployment_hold`. No credential value or account id. |
 | `tools/intel/isolation.mjs` | INT-003: config validation against the inventory and the production config, the preflight, and the deploy command-line allowlist. |
 | `tools/intel/lib/infra.mjs` | INT-005: the provisioned-resource allowlist, the migration rules, the deploy-contract check and the deploy decision. Pure functions. |
@@ -48,7 +48,7 @@ imports from `worker/`.
   - No production name or id appears anywhere (look-alikes too).
   - It has no route, cron, workers.dev or preview URL, no unexpected key, and no secret-looking var.
   - `main` and `migrations_dir` stay inside `tools/intel/`.
-  - The account mode is `separate`.
+  - The account mode is a recorded owner decision: `shared` (shipped, dated 2026-12-22), under which the config and inventory name no account id; or `separate`.
 - **The deploy command line (INT-003 `deployArgsProblems`).** The workflow runs exactly `wrangler deploy --config tools/intel/infra/wrangler.jsonc`. No `--message`, `--route`, `--var` or any other flag can override the checked file.
 - **The deploy contract.**
   - It names an intel environment, never a production one.
@@ -56,12 +56,14 @@ imports from `worker/`.
   - `config`, `inventory`, `migrations_dir`, `workflow`, `deploy_job` and `worker` are exactly what `tools/intel/lib/infra.mjs` pins (`config-not-pinned` and so on).
   - `provisioned_resources` equals the five-resource list pinned in code (`provisioned-resources-not-pinned`). No provisioned resource is also listed as unprovisioned.
   - `deployment_hold` is an explicit boolean.
+  - `account_mode` is `separate` or `shared` (`account-mode`).
 - **One path.**
   - The D1 `migrations_dir` of every environment resolves to the contract's directory, and the schema contract names the same one.
   - There is no second Wrangler config or `.sql` directory under `tools/intel/`.
   - There is no symlink under `tools/intel/` (`symlink-in-intel`).
   - There is no `.env` or `.dev.vars` beside the config (`env-file-beside-config`).
-  - Every `cloudflare-worker-secret` verifier in the identity contract is scoped to `intel-engine`.
+  - Every `cloudflare-worker-secret` verifier in the identity contract is scoped to a Worker the inventory names or plans.
+  - Every other config the inventory names passes INT-003 against its own entry. No deploy path accepts one.
 - **The migrations.** They are read as SQL tokens, so a comment marker inside a string, a keyword inside a quoted name or a quoted name with a space cannot hide a statement. Only `*.sql` files count; the directory's README is not a migration.
   - Files are named `NNNN_name.sql` and numbered from 0001 without a gap.
   - Every statement is one of these: `CREATE TABLE`, `CREATE [UNIQUE] INDEX … ON`, `ALTER TABLE … ADD/DROP`, `DROP TABLE/INDEX`, `INSERT/REPLACE INTO`, `UPDATE`, `DELETE FROM`, or an integrity trigger.
@@ -74,8 +76,8 @@ imports from `worker/`.
 
 The check does not fail on what is still unprovisioned. It reports it, and
 the deploy gate refuses it:
-- the INT-003 preflight's placeholders (today: `account_id`);
-- any binding outside the provisioned allowlist (today: `intel-release-channel`).
+- the INT-003 preflight's placeholders (today: none at the deployed top level; the staging block's ids);
+- any binding outside the provisioned allowlist (today: none; the release bucket was dropped on 2026-12-22).
 
 ## The provisioned allowlist
 
@@ -91,16 +93,16 @@ The owner provisioned exactly five resources (`INTEL_PROVISIONED` in
 | Queue (DLQ) | `intel-work-queue-dlq` | — |
 
 Not provisioned, and not to be created under this contract:
-- `intel-release-channel`;
-- every `-staging` resource;
-- a separate intel account.
+- `intel-release-channel`, which the owner dropped from INT-002 on 2026-12-22 until releases are built (INT-027);
+- every `-staging` resource.
 
 The gate refuses a deploy unless the deployed top level binds exactly these
 five, with the D1 id above (`resources-not-provisioned`). An alias, an extra
 resource, a staging or production resource, a preview database or bucket, a
 KV, service, Durable Object or asset binding, a route, cron or public URL all
-fail it. Because the INT-002 config binds the unprovisioned release bucket,
-the shipped tree fails this condition by itself.
+fail it. The shipped config meets this condition since the release bucket was
+dropped. Binding that bucket again needs provisioning, a reviewed allowlist
+change and an owner decision.
 
 ## The deploy path and why every deploy is denied today
 
@@ -127,17 +129,32 @@ reason in brackets:
    ```
 
 6. The config and the migrations pass the check (`config-invalid`, `migrations-invalid`).
-7. No placeholder is left (`placeholders-present`). Today the account id is still one.
-8. Exactly the five provisioned resources are bound (`resources-not-provisioned`). Today the release bucket is still bound.
+7. No placeholder is left (`placeholders-present`). In shared-account mode the config names no account, so today none is left at the deployed top level.
+8. Exactly the five provisioned resources are bound (`resources-not-provisioned`). The shipped config meets this.
 9. Both ingestion switches are off (`ingestion-not-stopped`). Enabling ingestion is a separate change.
 10. The workflow's deploy command line passes INT-003's allowlist (`deploy-args-invalid`).
 11. The `INTEL_CLOUDFLARE_DEPLOY_TOKEN` secret and the `INTEL_CLOUDFLARE_ACCOUNT_ID` variable are set (`credential-missing`, `account-missing`). The gate reads only whether they are set.
 12. **The deployment hold is cleared** (`deployment-held`). `deployment_hold` is `true` in the contract; a missing or non-boolean value also refuses.
-13. **The target account is not the production account** (`account-isolation-unverified`). The account id must be well-formed and differ from production's `account_id`. The owner's Default account is the production account, so it is refused.
+13. **The target account matches the recorded account mode** (`account-isolation-unverified`). The mode is `account_mode` in the contract.
+    - `shared` (the owner's decision of 2026-12-22, shipped): `INTEL_CLOUDFLARE_ACCOUNT_ID` must be a well-formed 32-hex id equal, in any letter case, to the `account_id` in the production `./wrangler.jsonc`, so a typo or any other account is refused; and the intel config must set no `account_id`, so Wrangler deploys to exactly the account the gate checked. Isolation inside the account is the exact binding allowlist (INT-003), the production deny-list and the provisioned-resource allowlist (rule 8).
+    - `separate` (kept for a later decision): the id must be well formed and differ from production's.
+    - Anything else refuses.
+14. **The contract and the inventory record the same account mode** (`account-mode-mismatch`). `account_mode` in `deploy.v1.json` must equal `account.mode` in `tools/intel/contracts/bindings.v1.json`, so changing the mode takes a reviewed edit to both. INT-003 accepts `shared` only with a dated owner decision naming it, and then refuses an `account_id` in the config or the inventory.
 
-Conditions 12 and 13 are independent: each alone denies. Neither is relaxed by
-this change. Lifting either needs a separately reviewed change and owner
-approval.
+Conditions 12 and 13 are independent: each alone denies. The hold is not
+relaxed by this change; clearing it needs a separately reviewed change and
+owner approval.
+
+After the gate, still before any Wrangler command, INT-003's isolation
+preflight runs on the exact arguments the deploy step gives wrangler:
+`node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"`.
+It refuses any flag or Wrangler variable (`CLOUDFLARE_ENV`,
+`WRANGLER_CI_OVERRIDE_NAME`, `WRANGLER_BUILD_CONDITIONS`,
+`WRANGLER_BUILD_PLATFORM`) that could override the checked config, and a
+deploy account (the `INTEL_CLOUDFLARE_ACCOUNT_ID` variable, never a secret)
+that is malformed or does not match the account mode (in shared mode, any
+account other than production's). It holds no secret and prints
+no id. Details are in `docs/intel/isolation.md`.
 
 The gate runs before any Wrangler command, and no step before it sees a
 secret. It prints reasons, never a credential or account value, and makes no
@@ -153,11 +170,14 @@ account-level user token:
 - on the Default account, which is also the production account;
 - no zone; all client IPs; expiry 2027-03-20.
 
-It is stored in `intel-production`. **It is not authorized for deployment.**
-An account-level token can reach every Worker, database, bucket and queue in
-the account, so it is no evidence of resource isolation. Nothing in this
-repository reads, uses, rotates or revokes it. On 2026-12-22 the owner
-decided to keep it and leave it unused (#1073).
+It is stored in `intel-production`. **It is not authorized for deployment**:
+on 2026-12-22 the owner decided to keep it and leave it unused (#1073). The
+shared-account decision of the same day accepts its risk; it does not
+authorize a deploy with it. An account-level token can reach every Worker,
+database, bucket and queue in the account, including production's, and the
+gate governs only this workflow, not other uses of the token. It is no
+evidence of resource isolation. Nothing in this repository reads, uses,
+rotates or revokes it; revocation is an owner decision.
 
 What current Cloudflare documentation says about narrower credentials. The
 first reading (2026-12-20) came through Cloudflare's documentation search,
@@ -185,7 +205,7 @@ Two remaining defects need code beyond this change:
 - Cloudflare Organizations, which could hold several accounts under one
   administrator, are Enterprise-only.
 
-### Options for the owner (proposed, not done)
+### Options for the owner (option B decided 2026-12-22)
 
 **A. Separate Cloudflare account (recommended).** The account boundary is
 what Cloudflare documents as the isolation unit. Migration plan; every step is
@@ -206,7 +226,7 @@ the owner's and none is authorized here:
    separately about revocation.
 7. Lift the hold only by a separately approved change.
 
-**B. Shared account, explicitly accepted residual risk.**
+**B. Shared account, explicitly accepted residual risk. Decided by the owner on 2026-12-22.**
 - Use an account-owned token with Specified Workers → `intel-engine` Editor.
   Creating the Worker the first time needs Workers Admin, so the owner would
   bootstrap it by hand.
@@ -215,11 +235,15 @@ the owner's and none is authorized here:
   queue permission, which defeats the purpose.
 - Optionally add an R2 S3-API token limited to the two buckets.
 - The owner administers D1 and the queues by hand, as an accepted risk.
-- The account-boundary denial would then need a reviewed replacement: for
-  example, an allowlist of the account plus proof of the token's scope.
+- The account-boundary denial is replaced by the shared-account rule (gate
+  rules 13 and 14): exactly the production account, no account id in the
+  repository, and the provisioned-resource allowlist. Proof of the token's
+  scope is not something the gate can read; it is an owner action.
 
-Option B is a weaker boundary than A, and it is not implemented. The audit
-also found an account-wide budget alert named "StudioOS" on the Default
+Option B is a weaker boundary than A. The gate side is implemented; the
+narrower token, the manual D1 and queue administration and clearing the hold
+remain owner actions, and the hold still refuses every deploy. The audit also
+found an account-wide budget alert named "StudioOS" on the Default
 account. The name suggests that the account serves more than DeFiScoring,
 which the owner has not confirmed. If so, that strengthens option A.
 
@@ -261,10 +285,10 @@ CLOUDFLARE_API_TOKEN="" WRANGLER_SEND_METRICS=false npx --no-install wrangler de
 `test/intel-infra.mjs` also applies the schema with Wrangler's local D1
 emulation (`--local --persist-to` a temporary directory):
 - to an empty database;
-- and on top of the prior schema (0001–0002, then 0003).
+- and on top of the prior schema (0001–0003, then 0004).
 
 It then checks:
-- that both runs reach the same 14 `ei_` tables and 31 `trg_ei_` triggers;
+- that both runs reach the same 27 `ei_` tables and 54 `trg_ei_` triggers;
 - that an artifact row is immutable;
 - uniqueness, CHECK constraints and foreign keys.
 
@@ -283,7 +307,7 @@ Nothing is applied to a remote database.
 
 ## Limitations
 
-- The ingestion endpoint is not implemented. The Worker refuses `/ingest`.
+- The pipeline has only run locally. What must happen before it runs is in [owner-readiness.md](owner-readiness.md).
 - The environment's protection rules are GitHub settings that this repository
   cannot test. The owner verified them in the browser on 2026-12-20 and again
   on 2026-12-22.

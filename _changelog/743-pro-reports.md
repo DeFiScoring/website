@@ -39,3 +39,6 @@ unset. Turning either on is the owner's decision.
   taxonomy change and reclassification names who made it and why (#507).
   Residual validation for #748, #772 and #801–#808, #824 is recorded in
   `docs/validation/residual/2026-12-16.md`, with patches for the owners.
+
+The open owner decisions for reports, client books and AI commentary are now in
+one document, each with its options and a recommendation where there is one.

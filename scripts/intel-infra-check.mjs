@@ -3,7 +3,8 @@
 //
 //   node scripts/intel-infra-check.mjs [--root DIR] [--json] [--confirm-phrase [--commit SHA]]
 //
-// Validates the one intelligence config, tools/intel/infra/wrangler.jsonc, with
+// Validates the deployable intelligence config, tools/intel/infra/wrangler.jsonc,
+// and every other config the inventory names (which no deploy path accepts) with
 // INT-003 (tools/intel/isolation.mjs) against the INT-002 binding inventory and
 // the production wrangler.jsonc (intel-only names, bindings and ids, no
 // production name or id, no route, cron or public URL); the canonical schema
@@ -22,7 +23,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseJsonc, checkMigrations, createdObjects, validateDeployContract, confirmPhrase, checkProvisioned, INTEL_DEPLOY_ARGV, INTEL_TABLE_PREFIX } from "../tools/intel/lib/infra.mjs";
-import { validate, deployArgsProblems } from "../tools/intel/isolation.mjs";
+import { validate, deployArgsProblems, inventoryWorkers } from "../tools/intel/isolation.mjs";
 
 const args = process.argv.slice(2);
 let root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -60,8 +61,22 @@ export function runCheck(rootDir, opts = {}) {
   const contract = validateDeployContract(deploy, identities);
   const extra = [];
   if (cfg.name !== deploy.worker) extra.push({ rule: "worker-name-differs-from-contract", detail: `${cfg.name} != ${deploy.worker}` });
-  const scopes = new Set(Object.values(identities.identities).flatMap((i) => (i.credentials || []).map((c) => c.verifier).filter((v) => v?.store === "cloudflare-worker-secret").map((v) => v.scope)));
-  for (const s of scopes) if (s !== cfg.name) extra.push({ rule: "verifier-scope-not-this-worker", detail: s });
+  // Which Worker holds which verifier. Moving one changes who can check, and so who can be fooled.
+  const HOLDS = { collector: ["intel-ingest", "intel-engine"], reviewer: ["intel-engine"], sync: ["intel-release"] };
+  for (const [role, i] of Object.entries(identities.identities)) for (const c of i.credentials || []) {
+    if (c.verifier?.store !== "cloudflare-worker-secret") continue;
+    const at = [c.verifier.scope, c.verifier.also].filter(Boolean);
+    if (at.join() !== (HOLDS[role] || []).join()) extra.push({ rule: "verifier-on-wrong-worker", detail: `${role} ${c.verifier.name}: ${at.join(", ")}` });
+  }
+  const scopes = new Set(Object.values(identities.identities).flatMap((i) => (i.credentials || []).map((c) => c.verifier).filter((v) => v?.store === "cloudflare-worker-secret").flatMap((v) => [v.scope, v.also].filter(Boolean))));
+  const workers = inventoryWorkers(inventory);
+  const known = [...workers.map((w) => w.name), ...Object.keys(inventory.planned_workers || {})];
+  for (const s of scopes) if (!known.includes(s)) extra.push({ rule: "verifier-scope-not-a-worker", detail: s });
+  for (const w of workers.filter((x) => x.config !== deploy.config)) {
+    const other = parseJsonc(read(w.config));
+    if (other.name !== w.name) extra.push({ rule: "worker-name-differs-from-inventory", detail: `${w.config}: ${other.name}` });
+    for (const p of validate(other, { inventory, production: productionCfg, mode: "preflight", configDir: path.posix.dirname(w.config) })) extra.push({ rule: p.code, detail: `${w.config}: ${p.path}: ${p.detail}` });
+  }
   // Path checks are lexical, so a symlink could point a checked path outside
   // tools/intel (at production code or migrations): none is allowed there.
   const walk = (rel) => fs.readdirSync(path.join(rootDir, rel), { withFileTypes: true }).flatMap((e) => {
@@ -75,9 +90,9 @@ export function runCheck(rootDir, opts = {}) {
   const d1s = [cfg, ...Object.values(cfg.env || {})].flatMap((c) => c?.d1_databases || []);
   for (const d of d1s) if (path.posix.normalize(path.posix.join(configDir, String(d.migrations_dir))) !== deploy.migrations_dir) extra.push({ rule: "migrations-dir-differs-from-contract", detail: d.migrations_dir });
   if (d1schema.migrations_dir !== deploy.migrations_dir) extra.push({ rule: "migrations-dir-differs-from-schema-contract", detail: d1schema.migrations_dir });
-  // Exactly one intelligence wrangler config and one migrations directory.
+  // Only the inventory's wrangler configs, and one migrations directory.
   const configs = walkFiles(rootDir, "tools/intel").filter((f) => /(^|\/)wrangler[^/]*\.(jsonc?|toml)$/.test(f));
-  for (const f of configs) if (f !== deploy.config) extra.push({ rule: "second-intel-config", detail: f });
+  for (const f of configs) if (!workers.some((w) => w.config === f)) extra.push({ rule: "second-intel-config", detail: f });
   const sqlDirs = [...new Set(walkFiles(rootDir, "tools/intel").filter((f) => f.endsWith(".sql")).map((f) => path.posix.dirname(f)))];
   for (const d of sqlDirs) if (d !== deploy.migrations_dir && !d.startsWith("tools/intel/fixtures/")) extra.push({ rule: "second-migrations-dir", detail: d });
   const configErrors = [...config, ...preflightOther, ...contract.errors, ...deployArgs, ...extra];

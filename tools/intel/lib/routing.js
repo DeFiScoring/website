@@ -204,6 +204,9 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
     // The slot and the model's memory are held until the runtime actually settles, even after a
     // timeout or cancellation has already been reported: a runtime that ignores its signal keeps
     // its resources counted (reported as `stuck`), so limits are never exceeded by abandoned work.
+    const launched = performance.now();
+    // A runtime that blocks this thread settles before the timer can fire.
+    const late = () => { if (performance.now() - launched > timeoutMs) stop(job, 'timeout'); };
     let released = false;
     const release = () => {
       if (released) return;
@@ -219,6 +222,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       p = Promise.resolve(runtime.generate({ model_id: job.route.model_id, model_digest: job.route.model_digest, prompt: job.prompt, max_tokens: job.task.max_output_tokens, signal: ctl.signal }));
     } catch (e) { p = Promise.reject(e); }
     p.then((out) => {
+      late();
       if (job.done) return release();
       if (!out || typeof out.text !== 'string' || !isInt(out.tokens_in) || !isInt(out.tokens_out)) { finish(job, { outcome: 'runtime_error', code: 'malformed_runtime_output' }); }
       // The token count is the adapter's own claim; the size of the text is not.
@@ -226,13 +230,15 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       else finish(job, { outcome: 'completed', text: out.text, tokens_in: out.tokens_in, tokens_out: out.tokens_out, human_review: job.route.human_review, evidence_ref: job.route.evidence_ref });
       release();
     }, (err) => {
+      late();
       if (job.done) return release();
       finish(job, { outcome: 'runtime_error', code: 'runtime_error', detail: String(err?.message ?? err).slice(0, 200) });
       release();
     });
   };
 
-  function submit(input, { prompt = '', signal } = {}) {
+  function submit(input, options) {
+    const { prompt = '', signal } = options ?? {};
     stats.submitted++;
     // A copy: a caller that edits its task later must not raise its limits or
     // change the id its slot is held under.
@@ -244,6 +250,7 @@ export function createScheduler({ registry, hardware, runtime, limits = {}, poli
       const job = { task, prompt, signal, resolve, enqueued: now(), done: false };
       if (halted) return finish(job, { outcome: 'halted', code: 'halted' });
       if (typeof prompt !== 'string' || new TextEncoder().encode(prompt).length > L.max_prompt_bytes) return finish(job, { outcome: 'refused', code: 'prompt_too_large' });
+      if (signal != null && typeof signal.addEventListener !== 'function') return finish(job, { outcome: 'refused', code: 'invalid_signal' });
       if (signal?.aborted) return finish(job, { outcome: 'cancelled', code: 'cancelled_before_start' });
       if (isInt(task?.context_tokens) && new TextEncoder().encode(prompt).length > task.context_tokens * MAX_BYTES_PER_TOKEN) return finish(job, { outcome: 'refused', code: 'prompt_exceeds_context_tokens' });
       const r = route(task, { registry, hardware, policy });

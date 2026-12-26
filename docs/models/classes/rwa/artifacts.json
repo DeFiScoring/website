@@ -5,27 +5,32 @@
       {
         "id": "no_offering_documents",
         "description": "Instruments whose offering documents are not accessible to the reviewer.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "no_offering_documents" }
       },
       {
         "id": "structure_not_researched",
         "description": "Tokenized equity and tokenized real estate, until researched and added to the card.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "structure_not_researched" }
       },
       {
         "id": "structure_unknown",
         "description": "A structure label outside fund share, note, direct claim or beneficial interest.",
-        "reason_code": "subject_excluded"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "structure_unknown" }
       },
       {
         "id": "routed_to_stablecoin_model",
         "description": "Stablecoins filed under RWA; assessed by the stablecoin class (#189).",
-        "reason_code": "subject_model_mismatch"
+        "reason_code": "subject_model_mismatch",
+        "match": { "field": "exclusion", "equals": "routed_to_stablecoin_model" }
       },
       {
         "id": "issuer_unidentified",
         "description": "No issuer entity id (#110); a name alone never identifies the issuer, so the subject stays unassigned.",
-        "reason_code": "required_dimension_insufficient"
+        "reason_code": "subject_excluded",
+        "match": { "field": "exclusion", "equals": "issuer_unidentified" }
       }
     ]
   },

@@ -1,6 +1,6 @@
 {
   "captured_from": "main before /api/v1",
-  "note": "Keys and types only. Re-capturing is a contract change (#180): review the diff. health_score_post was captured on 2026-12-24 without the additive v1 keys, which are not legacy.",
+  "note": "Keys and types only. Re-capturing is a contract change (#180): review the diff. health_score_post was captured on 2026-12-24 without the additive v1 keys, which are not legacy. Error answers, the withheld protocol answer and the badge at each wallet band floor were added on 2026-12-25 from the behaviour on main.",
   "cases": {
     "wallet_scored": {
       "status": 200,
@@ -447,6 +447,251 @@
         "timestamp": "string",
         "wallet": "string"
       }
+    },
+    "protocol_upstream_down": {
+      "status": 502,
+      "shape": {
+        "error": "string",
+        "model": {
+          "family_id": "string",
+          "superseded_by": "null",
+          "version": "string"
+        },
+        "reason": "string",
+        "scale": {
+          "bands_ref": "string",
+          "direction": "string",
+          "max": "number",
+          "min": "number"
+        },
+        "score": "null",
+        "status": "string",
+        "status_version": "string",
+        "success": "boolean"
+      }
+    },
+    "protocol_withheld": {
+      "status": 200,
+      "shape": {
+        "as_of": "string",
+        "band": "null",
+        "cached": "boolean",
+        "coverage": "number",
+        "disclaimer": "string",
+        "inputs": {
+          "audit_count": {
+            "as_of": "null",
+            "reason": "string",
+            "source": "string",
+            "status": "string",
+            "value": "null"
+          },
+          "contract_age_days": {
+            "as_of": "null",
+            "reason": "string",
+            "source": "string",
+            "status": "string",
+            "value": "null"
+          },
+          "contract_source": {
+            "as_of": "null",
+            "reason": "string",
+            "source": "string",
+            "status": "string",
+            "value": "null"
+          },
+          "mcap_usd": {
+            "as_of": "null",
+            "reason": "string",
+            "source": "string",
+            "status": "string",
+            "value": "null"
+          },
+          "tvl_change_7d_pct": {
+            "as_of": "null",
+            "reason": "string",
+            "source": "string",
+            "status": "string",
+            "value": "null"
+          },
+          "tvl_usd": {
+            "as_of": "null",
+            "reason": "string",
+            "source": "string",
+            "status": "string",
+            "value": "null"
+          }
+        },
+        "methodology": "string",
+        "min_coverage": "number",
+        "model": {
+          "family_id": "string",
+          "superseded_by": "null",
+          "version": "string"
+        },
+        "pillars": {
+          "liveness": {
+            "components": {
+              "tvl_ratio": {
+                "max": "number",
+                "points": "null",
+                "reason": "string",
+                "status": "string",
+                "weight": "number"
+              },
+              "tvl_stability": {
+                "max": "number",
+                "points": "null",
+                "reason": "string",
+                "status": "string",
+                "weight": "number"
+              }
+            },
+            "mcap_usd": "null",
+            "ratio_component": "null",
+            "stability_component": "null",
+            "status": "string",
+            "tvl_change_7d_pct": "null",
+            "tvl_mcap_ratio": "null",
+            "tvl_usd": "null",
+            "value": "null",
+            "weight": "number"
+          },
+          "security": {
+            "components": {
+              "non_proxy": {
+                "max": "number",
+                "points": "null",
+                "reason": "string",
+                "status": "string",
+                "weight": "number"
+              },
+              "source_verified": {
+                "max": "number",
+                "points": "null",
+                "reason": "string",
+                "status": "string",
+                "weight": "number"
+              }
+            },
+            "detail": "string",
+            "real": "boolean",
+            "status": "string",
+            "value": "null",
+            "weight": "number"
+          },
+          "trust": {
+            "age_component": "null",
+            "age_days": "null",
+            "audit_component": "null",
+            "audit_count": "null",
+            "components": {
+              "age": {
+                "max": "number",
+                "points": "null",
+                "reason": "string",
+                "status": "string",
+                "weight": "number"
+              },
+              "audits": {
+                "max": "number",
+                "points": "null",
+                "reason": "string",
+                "status": "string",
+                "weight": "number"
+              }
+            },
+            "status": "string",
+            "value": "null",
+            "weight": "number"
+          }
+        },
+        "protocol": {
+          "category": "null",
+          "contract": "null",
+          "logo": "null",
+          "name": "string",
+          "slug": "string",
+          "url": "null"
+        },
+        "reason": "string",
+        "scale": {
+          "bands_ref": "string",
+          "direction": "string",
+          "max": "number",
+          "min": "number"
+        },
+        "score": "null",
+        "source": "string",
+        "sources": [
+          "string"
+        ],
+        "status": "string",
+        "status_version": "string",
+        "success": "boolean",
+        "timestamp": "string"
+      }
+    },
+    "health_history_invalid": {
+      "status": 400,
+      "shape": {
+        "error": "string",
+        "success": "boolean"
+      }
+    },
+    "health_score_post_invalid": {
+      "status": 400,
+      "shape": {
+        "error": "string",
+        "success": "boolean"
+      }
+    },
+    "health_score_post_empty": {
+      "status": 400,
+      "shape": {
+        "error": "string",
+        "success": "boolean"
+      }
+    },
+    "badge_at_300": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "df234d5c1c65e53a84a8e819f9ba0476de2c6d57bea8e93e53fbb5608d3e4ca5"
+    },
+    "badge_at_579": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "ed3d87802225eecbf51a7e15568b9e4500a2e5c71578ba3aded6610df860717f"
+    },
+    "badge_at_580": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "ad4903e30529c1f0736f9fce01c085fc9f71e837624ea22ed10d9db5978c43f3"
+    },
+    "badge_at_659": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "ebac2b4fa4b696caf3f24138ae9ebb0bf324963198ecca88d97ff75679e4dd9b"
+    },
+    "badge_at_660": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "77dc098ea2674f79d1f4424389999a8538546e7e727695f004b4dfd2f78fd236"
+    },
+    "badge_at_719": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "52f0f74c9d0b5f9e656d5959d9834c8534bd38c9987e3cdd2d2ae414788928a6"
+    },
+    "badge_at_720": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "dff656476b4bfcff7e9ab492efc21a9ebba273db87833e020f17e92cb11a09ce"
+    },
+    "badge_at_850": {
+      "status": 200,
+      "content_type": "image/svg+xml; charset=utf-8",
+      "sha256": "b18835c602c593d1a216ad91aa2ae46179ef6cb7a11827e427c58bcd5d5823ec"
     }
   }
 }

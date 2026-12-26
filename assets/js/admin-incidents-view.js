@@ -75,7 +75,8 @@ export function renderIncidents(body, { httpStatus = 200 } = {}) {
   if (httpStatus >= 400 || !body || body.success !== true) return renderReadGate(httpStatus >= 400 ? httpStatus : 503, { what: "The incident history" });
   const p = redact(body);
   const missing = (p.sources?.missing || []).length ? `<p data-sources="missing">Not joined, because there is no store yet: ${e(p.sources.missing.join(", "))}.</p>` : "";
-  return `<div class="ds-admin-read ds-incidents" data-screen="incidents"><p class="ds-admin-read__note" role="note">Read-only. Rebuilt from stored rows only.</p>${missing}`
+  const cut = p.sources?.audit_rows_from ? `<p data-sources="truncated">Audit entries before ${e(when(p.sources.audit_rows_from))} are not included. They are in the Audit Log.</p>` : "";
+  return `<div class="ds-admin-read ds-incidents" data-screen="incidents"><p class="ds-admin-read__note" role="note">Read-only. Rebuilt from stored rows only.</p>${missing}${cut}`
     + `<section data-section="incidents"><h2>Incidents</h2>${renderIncidentList(p.incidents || [])}</section>`
     + `<section data-section="timeline"><h2>History</h2>${renderTimeline(p.timeline || [])}</section></div>`;
 }

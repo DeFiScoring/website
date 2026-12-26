@@ -2,6 +2,7 @@
 // Synthetic; mock hosted model; no live host. `--write` records the evidence JSON under docs/rehearsals/.
 import { rehearse, CHANNELS, FACTS } from "./fixtures/portfolio/rehearsal.mjs";
 import { writeFileSync } from "node:fs";
+import { sharedChannelCases } from "./fixtures/portfolio/shared-channel-cases.mjs";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d, (_, v) => (typeof v === "bigint" ? String(v) : v))}`); };
@@ -27,7 +28,9 @@ check("exactly one debit: the confirmed hosted run", r.captures === 1 && r.actio
 for (const a of ["open", "copy", "host_read", "retry", "rest_read", "offline_calculation", "rejected_draft"]) {
   check(`${a}: no charge`, r.actions.filter((x) => x.action === a).every((x) => !x.debit) && r.actions.some((x) => x.action === a), r.actions.filter((x) => x.action === a));
 }
-check("rejected draft (pooled 1.16 claim) released its hold in full", r.rejected.status === "fallback" && r.rejected.charge.charged_nano === 0n && r.rejected.charge.reason === "no accepted output", r.rejected.charge);
+check("rejected draft (pooled 1.16 claim) released its hold in full", r.rejected.status === "fallback"
+  && r.rejected.charge.charged_nano === 0n && r.rejected.charge.released_nano === 22_950_000n
+  && r.rejected.verification.critical.some((c) => c.critical === "pooled_loans"), r.rejected.charge);
 check("billing trace is content-free (kind, job, amount only)", r.billing_trace.every((e) => Object.keys(e).sort().join() === "job,kind,nano,seq"), r.billing_trace[0]);
 
 console.log("mid-session withdrawal and correction");
@@ -43,6 +46,15 @@ check("restore without the revocation journal is refused", r.restore.without_jou
 
 console.log("sign-off");
 check("one reviewer sign-off slot per channel, all pending; mock host coverage labelled", CHANNELS.every((c) => r.signoff[c].status === "pending") && r.signoff.host_claude.note.includes("not live host compatibility"), r.signoff);
+
+console.log("\nshared #871 portfolio specimen");
+const shared = await sharedChannelCases(check);
+
+if (process.argv.includes("--write-shared") && !fail) {
+  const target = new URL("../docs/rehearsals/2026-12-22-shared-cross-channel.json", import.meta.url);
+  writeFileSync(target, JSON.stringify(shared, null, 2) + "\n");
+  console.log("wrote docs/rehearsals/2026-12-22-shared-cross-channel.json");
+}
 
 if (process.argv.includes("--write")) {
   const out = { rehearsal: "#872", date: "2026-12-16", synthetic: true, manifest: r.manifest, channels: CHANNELS, facts: FACTS, digests: r.digests, cases: r.cases,

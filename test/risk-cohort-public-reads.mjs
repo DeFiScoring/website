@@ -41,7 +41,7 @@ const classOf = Object.fromEntries(MEMBERS.map((m) => [m.subject_id, m.class]));
 const EVAL = { "protocol-token-risk": protocolTokenFeatureEvaluator };
 const COHORT = "first-25-synthetic";
 const pub = await runPublicationJob(db, { cohort_id: COHORT, familyFor: (c) => FAMILY[c], subjects: MEMBERS.map((m) => ({ subject_type: "asset", subject_id: m.subject_id })), as_of: AS_OF, published_at: AS_OF,
-  evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days: SYNTHETIC_RUN.history_days }) });
+  evaluators: EVAL, contextFor: async (s) => coverageContext(cov[s.subject_id] || null, { class_label: classOf[s.subject_id], history_days: SYNTHETIC_RUN.history_days, evaluation: { subject_state: "assessable" } }) });
 check("a snapshot is published over collected evidence", pub.state === "published", pub);
 const obsBefore = (await db.prepare("SELECT COUNT(*) AS n FROM observations").first()).n;
 const attemptsBefore = (await db.prepare("SELECT COUNT(*) AS n FROM observation_attempts").first()).n;

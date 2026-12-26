@@ -75,9 +75,9 @@ check("unknown kind throws (no silent default screen)", threw, null);
   const { TEMPLATES } = await import("../worker/lib/scenarios.js");
   const { DIMENSIONS } = await import("../worker/lib/lookthrough.js");
   const S = V.SCHEMAS, P = V.PROPOSED_SCHEMAS;
-  check("kinds: index, compare, portfolio_exposure and watchlist open screens; concentration and incident_queue are proposed",
-    JSON.stringify(Object.keys(S)) === JSON.stringify(["index", "compare", "portfolio_exposure", "watchlist", "portfolio", "review_queue"]) &&
-    JSON.stringify(Object.keys(P)) === JSON.stringify(["concentration", "incident_queue"]) &&
+  check("kinds: index, compare, portfolio_exposure and watchlist open screens; concentration, incident_queue and review_queue are proposed",
+    JSON.stringify(Object.keys(S)) === JSON.stringify(["index", "compare", "portfolio_exposure", "watchlist", "portfolio"]) &&
+    JSON.stringify(Object.keys(P)) === JSON.stringify(["concentration", "incident_queue", "review_queue"]) &&
     Object.values(P).every((s) => s.path === null && /not built/.test(s.screen)));
   const listKinds = [...js("views-list.js").matchAll(/(\w+): "[^"]+"/g)].map((m) => m[1]);
   check("every kind the views list names has a schema", ["index", "compare", "watchlist", "portfolio_exposure", "concentration", "incident_queue"]
@@ -138,15 +138,16 @@ const SAMPLES = {
   review_queue: { type: "override_expiring,evidence_review_due", state: "resolved,open", subject_id: "ast_q1", holder: "me", overdue: "true", sort: "due" },
 };
 for (const [kind, sample] of Object.entries(SAMPLES)) {
-  check(`${kind}: schema is registered with a path`, !!V.SCHEMAS[kind] && /^\/research\//.test(V.SCHEMAS[kind].path), kind);
+  const built = V.SCHEMAS[kind];
+  check(`${kind}: schema is registered, with a path once its page is built`, built ? /^\/research\//.test(built.path) : V.PROPOSED_SCHEMAS[kind]?.path === null, kind);
   const ks = Object.keys(sample), seen = new Set();
   for (const p of perms(ks)) {
     // Reverse each set value too: equal filters in another order.
     seen.add(V.canonical(kind, Object.fromEntries(p.map((k) => [k, /,/.test(sample[k]) ? sample[k].split(",").reverse().join(",") : sample[k]]))).string);
   }
   check(`${kind}: all ${perms(ks).length} key orderings (and reversed set values) give one canonical string`, seen.size === 1, [...seen].slice(0, 2));
-  const h = V.href(kind, sample), back = V.fromSearch(kind, h.split("?")[1]);
-  check(`${kind}: href → URL → params is the same view`, V.equal(kind, sample, back) && h.startsWith(V.SCHEMAS[kind].path), h);
+  const h = V.href(kind, sample), back = V.fromSearch(kind, built ? h.split("?")[1] : V.canonical(kind, sample).string);
+  check(`${kind}: ${built ? "href → URL" : "no link is handed out; string"} → params is the same view`, V.equal(kind, sample, back) && (built ? h.startsWith(built.path) : h === null), h);
   const d = V.canonical(kind, { ...sample, chain: "ethereum", view: "vw_1" });
   check(`${kind}: an unknown key is dropped and listed; a transient key vanishes silently`,
     d.dropped.length === 1 && d.dropped[0].key === "chain" && !/view=/.test(d.string), d.dropped);
@@ -158,7 +159,7 @@ for (const [kind, sample] of Object.entries(SAMPLES)) {
   check("review queue: the default state set (open, claimed) is removed in any order",
     V.canonical("review_queue", { state: "claimed,open" }).string === "" && V.canonical("review_queue", { state: "open" }).string === "state=open");
   // The queue schemas say exactly what the list handlers accept.
-  for (const [kind, parse, sch] of [["incident_queue", parseIncidentQuery, V.PROPOSED_SCHEMAS.incident_queue], ["review_queue", parseItemQuery, V.SCHEMAS.review_queue]]) {
+  for (const [kind, parse, sch] of [["incident_queue", parseIncidentQuery, V.PROPOSED_SCHEMAS.incident_queue], ["review_queue", parseItemQuery, V.PROPOSED_SCHEMAS.review_queue]]) {
     const str = V.canonical(kind, SAMPLES[kind]).string;
     const r = parse(new URLSearchParams(str));
     check(`${kind}: the canonical view string is accepted by the list handler's parser`, r.ok, { str, r });

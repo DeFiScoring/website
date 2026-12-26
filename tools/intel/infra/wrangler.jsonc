@@ -1,17 +1,20 @@
-// Wrangler configuration of the internal intelligence Worker (INT-002, #1070).
+// Wrangler configuration of the intelligence processor Worker (INT-002, #1070).
 //
-// SEPARATE from the production ./wrangler.jsonc: no shared name, account,
-// route, binding or resource. The binding set is fixed by
+// SEPARATE from the production ./wrangler.jsonc: no shared name, route,
+// binding or resource. The ACCOUNT is shared (owner decision 2026-12-22,
+// bindings.v1.json): this file names no account_id, so Wrangler takes the
+// deploy environment's CLOUDFLARE_ACCOUNT_ID, which the INT-003 preflight
+// and the INT-005 gate require to be the production site's account. The binding set is fixed by
 // tools/intel/contracts/bindings.v1.json and checked by INT-003
 // (scripts/intel-isolation-check.mjs).
 //
-// This is the ONLY intelligence Wrangler config and the only deploy path
-// (INT-005, scripts/intel-deploy-gate.mjs; the earlier wrangler.intel.jsonc
-// is retired). The owner provisioned intel-metadata-db, intel-quarantine,
+// The ingest Worker has its own config beside this one, with fewer bindings
+// (wrangler.ingest.jsonc, T17). This file is the only deploy path (INT-005,
+// scripts/intel-deploy-gate.mjs). The owner provisioned intel-metadata-db, intel-quarantine,
 // intel-artifact-store, intel-work-queue and intel-work-queue-dlq on
 // 2026-12-20 (docs/intel/provisioning-2026-12-20.md); only the D1 id is
-// recorded here. The account, the release bucket and every staging resource
-// are still UNPROVISIONED-: the preflight refuses placeholders and the deploy
+// recorded here. The release bucket and every staging resource are still
+// unprovisioned (staging ids are UNPROVISIONED-): the preflight refuses placeholders and the deploy
 // gate refuses any resource outside those five, so this file cannot be
 // deployed as it stands. Provisioning is not deploy authorization: the
 // deploy contract's deployment_hold stays true (tools/intel/infra/deploy.v1.json).
@@ -27,14 +30,16 @@
   "name": "intel-engine",
   "main": "../worker/index.js",
   "compatibility_date": "2025-04-01",
-  "account_id": "UNPROVISIONED-intel-account",
+  // node:crypto and Buffer for INT-007's record validator. Bindings are not
+  // copied into process.env.
+  "compatibility_flags": ["nodejs_compat", "nodejs_compat_do_not_populate_process_env"],
   "workers_dev": false,
   "preview_urls": false,
   "routes": [],
   "triggers": { "crons": [] },
   "vars": {
     "INTEL_ENVIRONMENT": "intel-production",
-    // Inert until INT-013 implements authenticated ingest.
+    // Off: the owner turns ingest on (docs/intel/owner-readiness.md).
     "INTEL_INGEST_ENABLED": "0",
     // INT-006 kill switch (limits.v1.json): ships stopped.
     "INTEL_INGEST_STATE": "stopped"
@@ -49,8 +54,7 @@
   ],
   "r2_buckets": [
     { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine" },
-    { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store" },
-    { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel" }
+    { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store" }
   ],
   "queues": {
     "producers": [
@@ -73,7 +77,7 @@
       "routes": [],
       "vars": {
         "INTEL_ENVIRONMENT": "intel-staging",
-        // Inert until INT-013 implements authenticated ingest.
+        // Off: the owner turns ingest on (docs/intel/owner-readiness.md).
         "INTEL_INGEST_ENABLED": "0",
         // INT-006 kill switch (limits.v1.json): ships stopped.
         "INTEL_INGEST_STATE": "stopped"
@@ -88,8 +92,7 @@
       ],
       "r2_buckets": [
         { "binding": "INTEL_QUARANTINE", "bucket_name": "intel-quarantine-staging" },
-        { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store-staging" },
-        { "binding": "INTEL_RELEASES", "bucket_name": "intel-release-channel-staging" }
+        { "binding": "INTEL_EVIDENCE", "bucket_name": "intel-artifact-store-staging" }
       ],
       "queues": {
         "producers": [

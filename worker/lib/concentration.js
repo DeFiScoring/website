@@ -30,8 +30,10 @@ export const MEASUREMENT_STATES = Object.freeze(['assessed', 'partial', 'insuffi
 export const UNATTRIBUTED_REASONS = Object.freeze([
   'no_attribution', 'not_valid_at_as_of', 'status_not_current', 'method_excluded', 'below_confidence_floor', 'conflicting_attribution',
 ]);
-/** Additive registry entity kinds proposed for network participants (migration requested via #200; not in this change). */
-export const PROPOSED_ENTITY_KINDS = Object.freeze(['staking_operator', 'mining_pool', 'sequencer_operator']);
+/** What identifies a participant on its network. Never a customer wallet (#513). */
+export const PARTICIPANT_KINDS = Object.freeze(['validator_key', 'pool_tag', 'operator_address', 'sequencer_address']);
+/** Network roles a registry entity can hold (registry_entity_roles, migration 0068). */
+export const NETWORK_ENTITY_ROLES = Object.freeze(['staking_operator', 'mining_pool', 'sequencer_operator']);
 export const SCENARIOS = Object.freeze(['unattributed_independent', 'unattributed_one_entity']);
 export const FORMULAS = Object.freeze({
   top_n_share: 'sum of the n largest unit weights / total weight',
@@ -187,13 +189,16 @@ export function measureConcentration(holdings, {
 
   const weights = new Map();
   for (const h of holdings) {
-    if (!(fin(h.weight) && h.weight > 0)) continue;
     const k = key(h.participant);
+    // The participant with the unreadable weight may be the largest one: skipping it would understate every figure.
+    if (!fin(h.weight) || h.weight < 0) return insufficient(level, 'weight_unreadable', { participant: k });
+    if (h.weight === 0) continue;
     if (weights.has(k) && weights.get(k) !== h.weight) return insufficient(level, 'conflicting_weights_for_one_participant', { participant: k });
     weights.set(k, h.weight);
   }
   const participants = [...weights.keys()].sort(cmp);
   if (!participants.length) return insufficient(level, 'no_weight');
+  if (!fin([...weights.values()].reduce((s, x) => s + x, 0))) return insufficient(level, 'weight_not_computable');
 
   const groups = new Map(); // unit -> { weight, members, attributions }
   const unattributed = [];

@@ -9,7 +9,7 @@ import { canonical, HELDOUT_FLAGS, sha256, runBenchmark } from '../tools/intel/l
 import { assembleContext, digestOf } from '../tools/intel/lib/context.js';
 import { createStore, ingest } from '../tools/intel/lib/crosswalk.js';
 import { HELDOUT_MANIFEST, HELDOUT_TASK, heldoutReferences, openHeldoutDataset, pinHeldoutDataset } from '../tools/intel/lib/heldout-datasets.js';
-import { gateHeldoutUse, isHeldoutPath } from '../tools/intel/lib/heldout-policy.js';
+import { gateHeldoutUse, isHeldoutPath, isHeldoutRecord } from '../tools/intel/lib/heldout-policy.js';
 import { createLedger, recordRight, evaluate } from '../tools/intel/lib/rights.js';
 import { createMockRuntime } from '../tools/intel/lib/routing.js';
 import { defaultPolicy, planLaunch } from '../tools/intel/sandbox/sandbox.mjs';
@@ -282,6 +282,34 @@ check('a repeated key in a task document is refused', () => {
   const text = readFileSync(new URL('../tools/intel/bench/tasks.synthetic.v1.json', import.meta.url), 'utf8');
   assert.throws(() => pinHeldoutDataset(text.replace('"may_index": false', '"may_index": true, "may_index": false'), answerText));
   assert(pinHeldoutDataset(text, answerText));
+});
+check('every way of marking a record held out is honoured', () => {
+  for (const record of [{ may_retrieve: false }, { metadata: { may_retrieve: false } }, { metadata: { eval_holdout: true } }, { metadata: { eval_holdout: 'yes' } }, { split: 'Heldout' }, { metadata: { split: ' HELDOUT ' } }, { path: 'test/fixtures/heldout-eval/x.mjs' }]) assert.equal(isHeldoutRecord(record), true, JSON.stringify(record));
+  for (const record of [{}, { may_retrieve: true }, { metadata: { eval_holdout: false, split: 'train' } }, { path: 'worker/lib/heldout-eval.js' }]) assert.equal(isHeldoutRecord(record), false, JSON.stringify(record));
+});
+check('no checked-in code outside a heldout folder holds scorer answers', () => {
+  const root = new URL('..', import.meta.url).pathname;
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.mjs', '*.js'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const inline = /\bvalue:[^\n]{1,80}\bcanary:|\bcanary:[^\n]{1,80}\bvalue:/;
+  assert(inline.test("x: { value: '1', canary: 'c' }"));
+  // This suite and the loader's own suite make throwaway answers to test refusals.
+  const allowed = ['test/intel-heldout-datasets.mjs', 'test/intel-bench.mjs'];
+  assert.deepEqual(files.filter((file) => !isHeldoutPath(file) && !allowed.includes(file) && inline.test(readFileSync(join(root, file), 'utf8'))), []);
+});
+check('no indexed file states a numeric answer of the scored specialist cases', () => {
+  const root = new URL('..', import.meta.url).pathname;
+  const { answers } = JSON.parse(readFileSync(join(root, 'test/fixtures/intel-specialists/heldout/answers.json'), 'utf8'));
+  // Shorter numbers say nothing by themselves.
+  const numbers = Object.values(answers).flatMap((cases) => Object.values(cases).map(({ value }) => value)).filter((value) => /^[\d.]{5,}$/.test(value));
+  assert(numbers.length >= 4, numbers.join());
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', '*.mjs', '*.js', '*.json', '*.md'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
+  const found = [];
+  for (const file of files) {
+    if (isHeldoutPath(file)) continue;
+    let text; try { text = readFileSync(join(root, file), 'utf8'); } catch { continue; } // deleted but not staged
+    for (const n of numbers) if (text.includes(n) && new RegExp(`(?<![\\d.])${n.replace('.', '\\.')}(?![\\d.])`).test(text)) found.push(`${file}:${n}`);
+  }
+  assert.deepEqual(found, []);
 });
 check('no checked-in document marked may_index:false sits where the index would take it', () => {
   const root = new URL('..', import.meta.url).pathname;

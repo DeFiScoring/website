@@ -42,6 +42,7 @@ globalThis.fetch = async (input) => {
     }
     if (action === "eth_call") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
     if (action === "eth_getTransactionCount") return J({ jsonrpc: "2.0", id: 1, result: mode === "empty" ? "0x0" : "0x10" });
+    if (action === "getLogs") return J({ status: "0", message: "No records found", result: [] });   // Morpho discovery answers: no borrow
     return J({ status: "0", message: "NOTOK", result: "unsupported" });
   }
   if (u.host === "coins.llama.fi") {

@@ -17,6 +17,8 @@
 
 import { dependencies } from "./index.mjs";
 
+const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+
 export const SCHEMA = "intel.test-map.v1";
 
 /** Confidence by basis. Fixed numbers so a consumer can threshold them. */
@@ -66,7 +68,7 @@ export function symbolTokens(name) {
 }
 
 function byKind(records) {
-  const k = {};
+  const k = Object.create(null);
   for (const r of records) (k[r.schema?.split("/")[1]] ||= []).push(r);
   return k;
 }
@@ -93,7 +95,7 @@ export function mapTests({ index, records, suites = {}, requirements = { ids: nu
   const suiteCache = new Map();
   const suiteLinks = (t) => {
     if (suiteCache.has(t.id)) return suiteCache.get(t.id);
-    const file = index.files[t.source_path];
+    const file = own(index.files, t.source_path);
     const direct = new Map();
     if (file) for (const i of file.imports) if (i.resolved && !direct.has(i.resolved)) direct.set(i.resolved, i);
     const closure = file ? dependencies(index, t.source_path) : [];
@@ -104,15 +106,15 @@ export function mapTests({ index, records, suites = {}, requirements = { ids: nu
         ? { path: p, basis: "static_import", confidence: CONFIDENCE.static_import, evidence: { import_line: d.line, specifier: d.specifier } }
         : { path: p, basis: "transitive_import", confidence: CONFIDENCE.transitive_import, evidence: { via: viaPath(index, t.source_path, p) } });
     }
-    const cov = suiteCoverage?.[t.suite] || null;
-    if (cov) for (const f of files) if (cov[f.path]?.length) Object.assign(f, { basis: "coverage_file", confidence: CONFIDENCE.coverage_file, evidence: { ...f.evidence, covered_lines: cov[f.path].length } });
+    const cov = own(suiteCoverage, t.suite) || null;
+    if (cov) for (const f of files) if (own(cov, f.path)?.length) Object.assign(f, { basis: "coverage_file", confidence: CONFIDENCE.coverage_file, evidence: { ...f.evidence, covered_lines: cov[f.path].length } });
     const res = { files, inClosure: new Set(closure), direct, cov, indexed: !!file };
     suiteCache.set(t.id, res);
     return res;
   };
 
   const resolveReq = (id) => {
-    const issue = id.startsWith("INT-") ? requirements.aliases?.[id] : id;
+    const issue = id.startsWith("INT-") ? own(requirements.aliases, id) : id;
     if (!issue) return { ok: false, reason: "unknown_requirement" };
     if (requirements.ids && !requirements.ids.has(issue)) return { ok: false, reason: "unknown_requirement" };
     return { ok: true, issue };
@@ -134,7 +136,7 @@ export function mapTests({ index, records, suites = {}, requirements = { ids: nu
       if (inScope.length === 1) {
         const s = inScope[0];
         const direct = S.direct.has(s.path);
-        const lines = S.cov?.[s.path] || [];
+        const lines = own(S.cov, s.path) || [];
         const hit = lines.some((n) => n >= s.line && n <= s.end_line);
         symbols.push({
           ...s,
@@ -151,7 +153,7 @@ export function mapTests({ index, records, suites = {}, requirements = { ids: nu
 
     // Requirements: from the assertion name, the suite description, the manifest owner.
     const reqs = new Map();
-    const meta = suites[t.suite] || {};
+    const meta = own(suites, t.suite) || {};
     const sources = [["explicit_name", a.name], ["suite_description", meta.description], ["manifest_owner", meta.owner]];
     for (const [basis, text] of sources) for (const id of requirementRefs(text)) {
       const r = resolveReq(id);
@@ -204,19 +206,39 @@ function summarise(list) {
   return s;
 }
 
+/** Files the requirement links come from (suiteMetaFromRepo, requirementsFromInterfaces). */
+export const METADATA_PATHS = Object.freeze(["test/run.mjs", "test/manifest.json", "tools/intel/contracts/interfaces.v1.json"]);
+
 /**
- * Which mapped assertions must be recomputed after an INT-035 update:
- * those whose suite file, or any linked file or symbol file, is in
- * delta.affected. Returns assertion keys, sorted.
+ * Which mapped assertions must be recomputed after an INT-035 update to
+ * `index`. Returns assertion keys, sorted, without repeats:
+ *   - the suite file, a linked file or a linked symbol's file is in
+ *     delta.affected;
+ *   - the file of an unresolved candidate was itself changed or deleted;
+ *   - an added or changed file of `index` defines a symbol the name mentions,
+ *     which can add a link or make one ambiguous;
+ *   - a METADATA_PATHS file was added, changed or deleted: every assertion,
+ *     because a requirement link can appear on any of them.
+ * `changedPaths` adds paths the index scope does not cover, for example the
+ * metadata files of an index limited to src/.
  */
-export function invalidated(map, delta) {
-  const hit = new Set(delta.affected);
-  return map.assertions.filter((a) => hit.has(a.source_path) || a.files.some((f) => hit.has(f.path)) || a.symbols.some((s) => hit.has(s.path))).map((a) => a.key).sort();
+export function invalidated(map, delta, { index, changedPaths = [] } = {}) {
+  if (!index?.files) throw new Error("index_required");
+  const direct = new Set([...delta.added, ...delta.changed, ...delta.deleted, ...changedPaths]);
+  const all = METADATA_PATHS.some((p) => direct.has(p));
+  const hit = new Set([...delta.affected, ...changedPaths]);
+  const defined = new Set();
+  for (const p of direct) for (const s of own(index.files, p)?.symbols ?? []) if (s.kind !== "heading") defined.add(s.name);
+  const stale = (a) => all || hit.has(a.source_path)
+    || a.files.some((f) => hit.has(f.path)) || a.symbols.some((s) => hit.has(s.path))
+    || a.unresolved.some((u) => u.candidates?.some((c) => direct.has(c.path)))
+    || symbolTokens(a.name).some((t) => defined.has(t));
+  return [...new Set(map.assertions.filter(stale).map((a) => a.key))].sort();
 }
 
 /** Suite descriptions and owners from this repository's runner and manifest. */
 export function suiteMetaFromRepo({ runText, manifest }) {
-  const out = {};
+  const out = Object.create(null);
   for (const m of runText.matchAll(/^\s*\["([\w.-]+)",\s*"((?:[^"\\]|\\.)*)"/gm)) out[m[1]] = { description: JSON.parse('"' + m[2] + '"'), owner: null };
   for (const e of manifest.entries || []) (out[e.id] ||= { description: null, owner: null }).owner = e.owner || null;
   return out;

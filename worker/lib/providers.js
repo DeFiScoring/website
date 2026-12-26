@@ -69,9 +69,17 @@ async function alchemyRpc(chain, env, method, params) {
 // rest of the wallet's chains silently unscanned.
 // Exported so protocol readers can amortise per-item reads (e.g. one
 // eth_call per Uniswap V3 position) into a single HTTP subrequest.
-export async function alchemyRpcBatch(chain, env, calls) {
+// With a `reader`, a batch of eth_calls may be answered by it (see ethCall).
+export async function alchemyRpcBatch(chain, env, calls, { reader } = {}) {
   if (!chain.alchemy || !env.ALCHEMY_KEY) throw new Error('alchemy unavailable');
   if (!calls.length) return [];
+  if (reader && calls.every((c) => c.method === 'eth_call')) {
+    return reader.callMany(chain.id, calls.map((c) => c.params[0]), async (served) => {
+      const out = await alchemyRpcBatch(chain, env, calls);
+      served('legacy_alchemy');
+      return out;
+    });
+  }
   const url = `https://${chain.alchemy}.g.alchemy.com/v2/${env.ALCHEMY_KEY}`;
   const body = calls.map((c, i) => ({ jsonrpc: '2.0', id: i, method: c.method, params: c.params }));
   const r = await scoringFetch(url, {
@@ -171,16 +179,25 @@ export async function etherscanCall(chain, env, params) {
 // for ABI-decoding via hexWord() below. Returns null on any failure so the
 // caller can degrade gracefully (a chain with no Aave deployment, or an RPC
 // that times out, must never bubble up as a 500).
-export async function ethCall(chain, env, to, data) {
+//
+// `reader` is the request's chain reader (lib/chain/reader.js). It decides
+// whether these tiers are asked first, only compared with, or kept as the
+// fallback; without one, nothing changes. `served` is told which tier answered.
+export async function ethCall(chain, env, to, data, { reader, served = () => {} } = {}) {
+  if (reader) return reader.call(chain.id, to, data, (note) => ethCall(chain, env, to, data, { served: note }));
   if (chain.alchemy && env.ALCHEMY_KEY) {
     try {
-      return await alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest']);
+      const r = await alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest']);
+      served('legacy_alchemy');
+      return r;
     } catch { /* fall through */ }
   }
   try {
-    return await etherscanCall(chain, env, {
+    const r = await etherscanCall(chain, env, {
       module: 'proxy', action: 'eth_call', to, data, tag: 'latest',
     });
+    served('legacy_etherscan');
+    return r;
   } catch { /* fall through */ }
   // Last resort: a plain public RPC. This tier exists so the EIP-1271 check
   // in lib/auth.js (smart-contract wallet sign-in) still works on a
@@ -197,7 +214,7 @@ export async function ethCall(chain, env, to, data) {
       });
       if (r.ok) {
         const j = await r.json();
-        if (!j.error && typeof j.result === 'string') return j.result;
+        if (!j.error && typeof j.result === 'string') { served('legacy_public'); return j.result; }
       }
     } catch { /* fall through */ }
   }

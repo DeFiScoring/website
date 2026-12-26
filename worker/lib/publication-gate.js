@@ -16,8 +16,9 @@ import { withheldRate } from './cohort-expansion.js';
 import { computeCoverage, persistCoverage, ALL_CHAINS } from './coverage.js';
 import { derivedDecision, registerProblems } from './licence-register.js';
 import { parseDecimal } from './cap-math.js';
+import { fencedPublication } from './recovery-fence.js';
 
-export const PUBLICATION_GATE_VERSION = '1.1.0';
+export const PUBLICATION_GATE_VERSION = '1.2.0';
 
 /** Where a published rank is served; a cited source must be cleared on each. */
 export const PUBLICATION_CHANNELS = Object.freeze(['page', 'api']);
@@ -172,26 +173,54 @@ export async function loadPublicationObservations(db, rows) {
   return { ...cited, supply: new Map([...minted, ...cited.supply]), escrow };
 }
 
+/** A snapshot's place, which its corrections share, and its exact content: what the recovery journal records. */
+export const publicationKey = (h) => `${h.cohort_id}@${h.snapshot_at}`;
+export const publicationRef = (h) => `snapshot:${publicationKey(h)}#${h.content_hash}`;
+
+/** The public snapshots in D1, as publicationGaps() compares them with the journal. */
+export async function publishedRefs(db) {
+  const { results } = await db.prepare(`SELECT cohort_id, snapshot_at, content_hash FROM rank_snapshots
+    WHERE status IN ('published', 'restated', 'superseded') ORDER BY cohort_id, snapshot_at, revision`).all();
+  return (results || []).map((h) => ({ ref: publicationRef(h), key: publicationKey(h) }));
+}
+
 /**
  * Publish, or restate with { restates, note }. The cited observations and the
  * previous snapshot are read here, not taken from the caller. A refusal
  * writes nothing.
  *
+ * `control` is the recovery control record (recovery-fence.js, #755). Without
+ * it, or while a restore is being checked, the gate refuses: a snapshot is
+ * public only once it passed the fence and is on record outside D1.
+ *
  * The snapshot's coverage rows (#167) are stored with it. If that write fails
  * after the snapshot was stored, the error is thrown, and running the same
  * publication again stores the missing rows and nothing else.
+ *
+ * `archive(built)` writes the immutable copy (snapshot-archive.js). It runs
+ * once the gate allows and before anything becomes public; unless it answers
+ * { ok: true }, the result is 'not-archived' and nothing is published.
  */
-export async function publishSnapshot(db, built, records, { now, restates = null, note = null } = {}) {
+export async function publishSnapshot(db, built, records, { now, restates = null, note = null, control = null, archive = null } = {}) {
   const gate = await evaluatePublication({
     ...records, built, now,
     observations: await loadPublicationObservations(db, built.rows),
     previous: await publishedBefore(db, built.header),
   });
   if (gate.decision !== 'allowed') return { result: 'refused-by-gate', gate };
-  const write = restates ? await restateSnapshot(db, restates, built, { note, now }) : await persistSnapshot(db, built, { now });
-  if (write.result !== 'applied' && write.result !== 'no-op') return { ...write, gate };
-  const { chains, legs, references } = records.coverage ?? {};
-  const metrics = computeCoverage({ header: built.header, rows: built.rows, chains, legs, references });
-  const stored = await persistCoverage(db, { ...built.header, snapshot_id: write.snapshot_id }, metrics, { now });
-  return { ...write, gate, coverage: stored.result };
+  const { header, rows } = built;
+  const done = await fencedPublication(control, { ref: publicationRef(header), key: publicationKey(header), now }, async () => {
+    const copy = archive ? await archive(built) : null;
+    if (archive && copy?.ok !== true) return { public: false, value: { result: 'not-archived', gate, archive: copy } };
+    const write = restates ? await restateSnapshot(db, restates, built, { note, now }) : await persistSnapshot(db, built, { now });
+    if (write.result !== 'applied' && write.result !== 'no-op') return { public: false, value: { ...write, gate } };
+    const { chains, legs, references } = records.coverage ?? {};
+    const metrics = computeCoverage({ header, rows, chains, legs, references });
+    const stored = await persistCoverage(db, { ...header, snapshot_id: write.snapshot_id }, metrics, { now });
+    return { public: true, value: { ...write, gate, coverage: stored.result, ...(copy ? { archive: copy } : {}) } };
+  });
+  if (!done.ok) {
+    return { result: 'refused-by-gate', gate: { ...gate, decision: 'refused', failing: [{ gate: 'restoration-fence', reason: done.error }] } };
+  }
+  return { ...done.value, fence: { generation: done.generation, current: done.current } };
 }

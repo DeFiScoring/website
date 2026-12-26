@@ -20,6 +20,7 @@
   var emailAvailable = false;
   var available = {};
   var signedIn = false;
+  var ended = false; // the session ended while this page was open (#1043)
   var REMOVABLE = ["google", "email"];
 
   // Accept only app pages. In particular an auth redirect may never land on
@@ -45,17 +46,21 @@
   }
 
   async function showSession(session) {
-    signedIn = session.isSignedIn;
+    ended = Boolean(session.isSignedIn && session.sessionExpired);
+    signedIn = session.isSignedIn && !ended;
     byId("account-title").textContent = signedIn ? "Your account" : "Sign in to your account";
     byId("account-session").hidden = !signedIn;
     // Do not offer an already-linked method until its state is known.
     methods.hidden = true;
-    status.textContent = signedIn ? "You are signed in." : "Choose a sign-in method. Use the same method each time, or link another from your account.";
+    status.textContent = signedIn ? "You are signed in."
+      : ended ? "Your session has ended. Nothing you saved was deleted. Sign in again to carry on."
+      : "Choose a sign-in method. Use the same method each time, or link another from your account.";
     var linked = {};
     var summary = byId("account-linked");
     REMOVABLE.forEach(function (p) { byId("account-remove-" + p).hidden = true; });
     if (signedIn) {
       linked = await auth.identityMethods().catch(function () { return {}; });
+      if (linked.__status === 401) return showEnded();
       if (!linked.success) {
         summary.textContent = "Sign-in methods could not be loaded. Reload to try again.";
         return;
@@ -77,6 +82,12 @@
     var missing = [!linked.google && google.disabled && "Google", !linked.email && available.email !== true && "email"].filter(Boolean);
     byId("account-availability").textContent = missing.length ? missing.join(" and ") + " sign-in is currently unavailable." : "";
     methods.hidden = Boolean(signedIn && linked.google && linked.email && linked.wallet);
+  }
+
+  // `acted`: the control the person just used is gone, so focus moves on.
+  async function showEnded(acted) {
+    await showSession(Object.assign(auth.snapshot(), { isSignedIn: true, sessionExpired: true }));
+    if (acted) wallet.focus();
   }
 
   async function completeSignIn() {
@@ -229,6 +240,7 @@
       attempt(button, async function () {
         var result = await auth.api("/api/auth/identities/" + provider, { method: "DELETE" });
         if (!result.success) {
+          if (result.__status === 401) return showEnded(true);
           if (result.error === "recent_signin_required") error.textContent = "Sign out and sign in again, then remove " + name + " within 10 minutes.";
           else if (result.error === "last_signin_method") error.textContent = "This is your only sign-in method. Link another one before removing it.";
           else throw new Error("remove_failed");
@@ -248,6 +260,7 @@
     error.textContent = "";
     try {
       var response = await fetch(auth.accountExportUrl, { credentials: "include" });
+      if (response.status === 401) return showEnded(true);
       if (!response.ok) throw new Error("export_unavailable");
       var url = URL.createObjectURL(await response.blob());
       var download = document.createElement("a");
@@ -264,7 +277,7 @@
     var responses = await Promise.all([auth.init(), auth.loginMethods().catch(function () { return {}; })]);
     var session = responses[0];
     available = responses[1];
-    if (session.isSignedIn && destination && !query.has("auth_error")) {
+    if (session.isSignedIn && !session.sessionExpired && destination && !query.has("auth_error")) {
       location.replace(destination);
       return;
     }
@@ -279,6 +292,11 @@
       error.textContent = "The returned session could not be confirmed. Allow cookies for this site and try again.";
     }
   }
+
+  // Signed in again from another tab: auth.js asks when this page is looked at.
+  auth.subscribe(function (session) {
+    if (ended && session.isSignedIn && !session.sessionExpired && methods.getAttribute("aria-busy") !== "true") showSession(session);
+  });
 
   load().catch(function () {
     status.textContent = "Unable to load account access. Reload the page to try again.";

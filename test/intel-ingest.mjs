@@ -71,11 +71,11 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "intel-ingest-"));
 const out = path.join(dir, "entry.js");
 await build({ entryPoints: [path.join(root, "test/fixtures/intel/ingest/entry.js")], bundle: true, format: "esm", outfile: out, platform: "neutral", logLevel: "silent" });
 const outbound = [];
-const baseEnv = { INTEL_ENVIRONMENT: "intel", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
+const baseEnv = { INTEL_ENVIRONMENT: "intel-local", INTEL_INGEST_ENABLED: "1", INTEL_INGEST_STATE: "enabled", INTEL_COLLECTOR_VERIFY_KEYS: keyringJson };
 const mfFor = (bindings = {}, extra = {}) => new Miniflare(convertV4MiniflareOptions({
   modules: true, modulesRoot: dir, scriptPath: out, compatibilityDate: "2026-01-01",
   cf: false, // no cf.json download: the run stays offline
-  r2Buckets: ["INTEL_QUARANTINE"], bindings: { ...baseEnv, ...bindings },
+  r2Buckets: ["INTEL_QUARANTINE"], queueProducers: { INTEL_PROCESSING: "test-work" }, bindings: { ...baseEnv, ...bindings },
   // The Worker has no business on the network: any outbound fetch is recorded and refused.
   outboundService: (req) => { outbound.push(req.url); return new Response("blocked", { status: 503 }); },
   ...extra,
@@ -176,7 +176,7 @@ try {
   check("redact first: the stored records are still restricted, so never released", now.slice(1, -1).map((l) => classifyRecord(JSON.parse(l)).disposition).join() === "accept,quarantine,quarantine,accept_redacted");
   check("redact first: the response says the stored bytes are not the signed ones", r.body.exact === false, r.body);
   const prov = await ctl(mf, "/provenance?digest=" + encodeURIComponent(r.body.digest));
-  check("accept: provenance row binds repository, commit, run, workflow, artifact and the verified key", prov.length === 1 && prov[0].collector === "collector-1" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
+  check("accept: provenance row binds repository, commit, run, workflow and artifact; the sender of redacted bytes is not recorded as verified", prov.length === 1 && prov[0].collector === "unverified" && prov[0].repository === "example-org/example-repo" && prov[0].run_id === "4242" && prov[0].workflow === "CI" && prov[0].artifact === "test-results", prov);
   check("redact first: the signed digest is not kept when the bytes changed", prov[0].declared_digest === null, prov);
   check("accept: response carries no canary", leaked(JSON.stringify(r.body)).length === 0);
 
@@ -238,7 +238,7 @@ fs.rmSync(dir, { recursive: true, force: true });
 {
   const registry = createRegistry().freeze();
   const objects = memoryObjects(), manifest = memoryManifest();
-  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} } };
+  const env = { ...baseEnv, INTEL_QUARANTINE: { put() {}, get() {} }, INTEL_PROCESSING: { send() {} } };
   const keyring = loadKeyring(JSON.parse(keyringJson));
   const mk = (o = {}) => createIngestHandler({ registry, keyring, nonces: memoryNonceStore(), limits: { maxBatchBytes: 1024 }, sink: () => {},
     quarantine: () => createQuarantine({ objects, manifest, authorize: defaultQuarantinePolicy }), ...o });

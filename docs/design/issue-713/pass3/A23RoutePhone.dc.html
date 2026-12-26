@@ -115,12 +115,13 @@ a:focus-visible,button:focus-visible{outline:2px solid #00F5FF;outline-offset:2p
     <sc-if value="{{ isDown }}" hint-placeholder-val="{{ false }}">
       <section aria-labelledby="dn" style="display: flex; flex-direction: column; gap: 10px">
         <h2 id="dn" style="margin: 0; font-size: 18px">{{ movedTitle }}</h2>
-        <div role="status" style="background: #1C1A0C; border: 1px solid #6B5A0A; border-radius: 6px; padding: 10px 12px; color: #FDE68A; display: flex; gap: 8px; align-items: flex-start">
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FACC15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path></svg>
+        <div id="dnl" tabindex="-1" role="status" style="background: {{ dnBg }}; border: 1px solid {{ dnBd }}; border-radius: 6px; padding: 10px 12px; color: {{ dnFg }}; display: flex; gap: 8px; align-items: flex-start">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="{{ dnIcon }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 1px"><path d="{{ dnPath }}"></path></svg>
           <span>{{ downLine }}</span>
         </div>
         <p style="margin: 0; color: #C4C4C4">No old questionnaire, score or recommendation is shown in its place.</p>
-        <button type="button" onClick="{{ retry }}" style="min-height: 48px; font: inherit; border-radius: 6px; cursor: pointer; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">Check again</button>
+        <sc-if value="{{ downStill }}" hint-placeholder-val="{{ true }}"><button type="button" onClick="{{ retry }}" style="min-height: 48px; font: inherit; border-radius: 6px; cursor: pointer; background: transparent; color: #F5F5F5; border: 1px solid #3A3A3A">Check again</button></sc-if>
+        <sc-if value="{{ downBack }}" hint-placeholder-val="{{ false }}"><a href="A23Phone.dc.html" style="min-height: 52px; display: flex; align-items: center; justify-content: center; padding: 4px 12px; box-sizing: border-box; text-align: center; border-radius: 6px; text-decoration: none; font-weight: 600; background: #00F5FF; color: #0A0A0A">Open the research assistant</a></sc-if>
         <a href="T26Methods.dc.html" style="min-height: 48px; display: flex; align-items: center; justify-content: center; padding: 4px 12px; box-sizing: border-box; text-align: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Read the methodology</a>
         <a href="T26Status.dc.html" style="min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 4px 12px; box-sizing: border-box; text-align: center; border: 1px solid #3A3A3A; border-radius: 6px; text-decoration: none">Service status</a>
       </section>
@@ -172,12 +173,16 @@ class Component extends DCLogic {
     const order = st.route === 'profiler' ? [prof, adv, kept] : [adv, prof, kept];
     const groups = order.map(g => ({ title: g.title, rows: g.rows, fg: g.key === st.route ? '#F5F5F5' : '#C4C4C4' }));
     const t = st.checks * 30 + 5, at = '12:' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+    // The third check finds the assistant again; its time is the time of that check
+    const back = st.checks >= 2;
     const downLine = st.checks === 0
       ? 'The research assistant is unavailable right now (checked 12:00:05 UTC). This page still works.'
+      : back ? 'The research assistant is available again, checked at ' + at + ' UTC. It was unavailable at 12:00:05 and 12:00:35 UTC.'
       : 'Still unavailable at ' + at + ' UTC. Checked ' + (st.checks + 1) + ' times. This page still works.';
+    const dn = back ? ['#1A1A1A', '#3A3A3A', '#F5F5F5', '#E5E5E5', 'M20 6 9 17l-5-5'] : ['#1C1A0C', '#6B5A0A', '#FDE68A', '#FACC15', 'M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'];
     return {
       w: st.narrow ? '320px' : '390px',
-      clock: '12:00:00', routeName: cur.name, path: cur.path,
+      clock: st.view === 'down' ? at : '12:00:00', routeName: cur.name, path: cur.path,
       routes, states, widths, jsOpts,
       isArrive: st.view === 'arrive', isRedirect: st.view === 'redirect', isRetired: st.view === 'retired', isDown: st.view === 'down',
       movedTitle: cur.name + ' has moved into the research assistant',
@@ -187,7 +192,8 @@ class Component extends DCLogic {
       rdSub: st.js ? 'Moves on its own at 12:00:01 UTC. If nothing happens, use the link.' : 'Scripts are off, so this page does not move on its own.',
       rdLink: st.js ? 'Go now' : 'Continue to the research assistant',
       groups,
-      downLine, retry: () => this.setState({ checks: st.checks + 1 })
+      downLine, downStill: !back, downBack: back, dnBg: dn[0], dnBd: dn[1], dnFg: dn[2], dnIcon: dn[3], dnPath: dn[4],
+      retry: () => this.setState({ checks: st.checks + 1 }, () => { const h = document.getElementById('dnl'); if (h) h.focus(); })
     };
   }
 }

@@ -225,6 +225,22 @@ const list = await get(db, "/api/v1/assets");
   const total = db.db.prepare("SELECT COUNT(*) n FROM registry_events").get().n;
   check("change feed pages over every event exactly once", seen.length === total && new Set(seen).size === total && pages > 1, { seen: seen.length, total });
   const since = await get(db, `/api/v1/registry/changes?since=${T0 + 2 * DAY}`);
+  // Each list item dates and sources itself; the lists link the policy (#153, #157).
+  check("excluded items carry as_of, provenance and the under-review mark, with no person's id", x.body.data.every((r) => r.as_of === x.body.meta.as_of && r.under_review === false
+    && r.provenance.length === 1 && r.provenance[0].source_ref === `inclusion-policy/${r.policy_version}` && r.provenance[0].recorded_at === r.decided_at) && !x.text.includes("job:fixture"), x.body.data);
+  check("the queue and the directory link the inclusion policy", c.inclusion_policy_url === "/methodology/inclusion-policy/" && (await get(db, "/api/v1/assets")).body.meta.coverage.inclusion_policy_url === c.inclusion_policy_url);
+  const before = await get(db, `/api/v1/excluded?as_of=${T0 + DAY - 1}`), then = await get(db, `/api/v1/excluded?as_of=${T0 + DAY}`), unknown = await get(db, `/api/v1/excluded?as_of=${T0 + 2 * DAY}&known_at=${T0 + DAY - 1}`);
+  check("?as_of= before any decision: an empty queue, every subject of that time pending", before.status === 200 && before.body.data.length === 0 && before.body.meta.coverage.pending === before.body.meta.coverage.catalogued && before.body.meta.coverage.catalogued > 0, before.body);
+  check("…from the decision on, the queue lists it, and the counts reconcile", then.body.data.some((r) => r.subject.subject_id === A2) && (({ included, unranked, excluded, pending, catalogued }) => included + unranked + excluded + pending === catalogued)(then.body.meta.coverage), then.body.meta.coverage);
+  check("…and a decision not yet known is not listed", unknown.body.data.length === 0, unknown.body.data);
+  const feed = await get(db, "/api/v1/registry/changes?limit=3");
+  check("change items carry as_of and provenance; the feed counts the events and subjects of all pages", feed.body.data.length === 3 && feed.body.data.every((e) => e.as_of === feed.body.meta.as_of && e.provenance[0].source_ref && e.provenance[0].evidence_locator === e.evidence_locator)
+    && feed.body.meta.coverage.matched_events === total && feed.body.meta.coverage.matched_subjects === db.db.prepare("SELECT COUNT(DISTINCT subject_id) n FROM registry_events").get().n, feed.body.meta.coverage);
+  const eff = async (at) => (await get(db, `/api/v1/registry/changes?limit=200${at == null ? "" : `&as_of=${at}`}`)).body.data;
+  const every = await eff(), cut = T0 + DAY, early = await eff(cut);
+  check("?as_of= keeps exactly the changes in effect by then", early.length > 0 && early.length < every.length && early.map((e) => e.seq).join() === every.filter((e) => Date.parse(e.effective_at) <= cut).map((e) => e.seq).join(), [early.length, every.length]);
+  const fb = (await get(db, "/api/v1/registry/changes?as_of=never")).status;
+  check("a date that is not one is refused", fb === 400, fb);
   check("?since= returns only later events", since.body.data.every((e) => Date.parse(e.recorded_at) > T0 + 2 * DAY) && since.body.data.length > 0);
 }
 

@@ -11,7 +11,7 @@
 // the same snapshot: digest(update(prev, s)) === digest(build(s)).
 
 import crypto from "node:crypto";
-import { referenceExtractor } from "./extract.mjs";
+import { referenceExtractor, byCodeUnit } from "./extract.mjs";
 import { isHeldoutPath } from "../lib/heldout-policy.js";
 
 export const SCHEMA = "intel.code-index.v1";
@@ -28,6 +28,11 @@ export function canonical(v) {
 }
 export const digest = (index) => sha256(canonical({ ...index, delta: undefined, parent: undefined }));
 
+// A repository may hold files named "constructor" or "__proto__", so path maps
+// have no prototype, and maps read back from JSON are read through own().
+const pathMap = () => Object.create(null);
+const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+
 // ---------- import resolution (depends on the set of paths only) ----------
 
 const EXTS = ["", ".js", ".mjs", ".cjs", "/index.js", "/index.mjs"];
@@ -35,10 +40,12 @@ const norm = (parts) => { const out = []; for (const p of parts) { if (p === "" 
 
 /** Candidate target paths of a specifier, most specific first; [] for a package. */
 export function candidates(fromPath, specifier) {
+  if (specifier === "." || specifier === "..") specifier += "/";
   if (!specifier.startsWith("./") && !specifier.startsWith("../") && !specifier.startsWith("/")) return [];
   const clean = specifier.split(/[?#]/)[0];
   const base = clean.startsWith("/") ? clean.slice(1) : norm([...fromPath.split("/").slice(0, -1), ...clean.split("/")]);
-  if (base === null || base === "") return [];
+  if (base === null) return [];
+  if (base === "") return EXTS.filter((e) => e.startsWith("/")).map((e) => e.slice(1));
   return EXTS.map((e) => base + e);
 }
 const resolveOne = (fromPath, specifier, has) => candidates(fromPath, specifier).find(has) ?? null;
@@ -73,7 +80,7 @@ function chunksFor(path, text, extracted) {
 
 function extractFile(snapshot, path, extractor) {
   const text = snapshot.read(path);
-  const x = extractor.extract(path, text);
+  const x = extractor.extract(path, text.replace(/^\uFEFF/, "")); // a byte order mark is content for the digest, not for the parser
   return {
     blob: snapshot.blob(path),
     language: x.language,
@@ -85,13 +92,14 @@ function extractFile(snapshot, path, extractor) {
 
 const extractorId = (e) => ({ name: e.name, version: e.version });
 
-function finish(commit, extractor, files) {
+function finish(snapshot, extractor, files) {
   const edges = [];
   for (const p of Object.keys(files).sort()) for (const i of files[p].imports) if (i.resolved) edges.push([p, i.resolved]);
-  const uniq = [...new Map(edges.map((e) => [e.join("\0"), e])).values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-  const sorted = {};
+  const uniq = [...new Map(edges.map((e) => [e.join("\0"), e])).values()].sort((a, b) => byCodeUnit(a[0], b[0]) || byCodeUnit(a[1], b[1]));
+  const sorted = pathMap();
   for (const p of Object.keys(files).sort()) sorted[p] = files[p];
-  return { schema: SCHEMA, commit, extractor: extractorId(extractor), files: sorted, edges: uniq };
+  // The exclusion policy the paths were chosen under; null for a snapshot without one.
+  return { schema: SCHEMA, commit: snapshot.commit, policy_sha256: snapshot.policy_sha256 ?? null, extractor: extractorId(extractor), files: sorted, edges: uniq };
 }
 
 function resolveAll(files, paths) {
@@ -101,10 +109,10 @@ function resolveAll(files, paths) {
 
 /** Clean build of one snapshot. */
 export function build(snapshot, { extractor = referenceExtractor } = {}) {
-  const files = {};
+  const files = pathMap();
   for (const p of snapshot.paths()) if (!isHeldoutPath(p)) files[p] = extractFile(snapshot, p, extractor);
   resolveAll(files, Object.keys(files));
-  return finish(snapshot.commit, extractor, files);
+  return finish(snapshot, extractor, files);
 }
 
 const clone = (f) => ({ ...f, imports: f.imports.map((i) => ({ ...i })) });
@@ -128,16 +136,16 @@ export function update(prev, snapshot, { extractor = referenceExtractor, base = 
     const idx = build(snapshot, { extractor });
     const all = Object.keys(idx.files);
     const gone = Object.keys(prev.files).filter((p) => !idx.files[p]);
-    return { ...idx, parent: prev.commit, delta: { added: all.filter((p) => !prev.files[p]), changed: all.filter((p) => prev.files[p]), deleted: gone, reresolved: all, affected: [...new Set([...all, ...gone])].sort(), full_rebuild: true } };
+    return { ...idx, parent: prev.commit, delta: { added: all.filter((p) => !own(prev.files, p)), changed: all.filter((p) => own(prev.files, p)), deleted: gone, reresolved: all, affected: [...new Set([...all, ...gone])].sort(), full_rebuild: true } };
   }
   const now = snapshot.paths().filter((p) => !isHeldoutPath(p));
   const nowSet = new Set(now);
   const added = [], changed = [], unchanged = [];
-  for (const p of now) { const old = prev.files[p]; if (!old) added.push(p); else if (old.blob !== snapshot.blob(p)) changed.push(p); else unchanged.push(p); }
+  for (const p of now) { const old = own(prev.files, p); if (!old) added.push(p); else if (old.blob !== snapshot.blob(p)) changed.push(p); else unchanged.push(p); }
   const deleted = Object.keys(prev.files).filter((p) => !nowSet.has(p)).sort();
 
-  const files = {};
-  for (const p of unchanged) files[p] = clone(prev.files[p]);
+  const files = pathMap();
+  for (const p of unchanged) files[p] = clone(own(prev.files, p));
   for (const p of [...added, ...changed]) files[p] = extractFile(snapshot, p, extractor);
 
   // A file keeps its resolution unless one of its candidate targets appeared or vanished.
@@ -146,7 +154,7 @@ export function update(prev, snapshot, { extractor = referenceExtractor, base = 
   if (flipped.size) for (const p of unchanged) if (files[p].imports.some((i) => candidates(p, i.specifier).some((c) => flipped.has(c)))) reresolve.add(p);
   resolveAll(files, [...reresolve]);
 
-  const idx = finish(snapshot.commit, extractor, files);
+  const idx = finish(snapshot, extractor, files);
   const seeds = [...added, ...changed, ...deleted];
   const affected = dependents([...prev.edges, ...idx.edges], seeds);
   return { ...idx, parent: prev.commit, delta: { added, changed, deleted, reresolved: [...reresolve].sort(), affected, full_rebuild: false } };
@@ -190,12 +198,14 @@ export function validateIndex(x) {
   const errs = [];
   if (!x || x.schema !== SCHEMA) errs.push("schema");
   if (typeof x?.commit !== "string" || !x.commit) errs.push("commit");
+  if (x?.policy_sha256 !== null && !/^[0-9a-f]{64}$/.test(x?.policy_sha256 ?? "")) errs.push("policy");
   if (!x?.extractor?.name || !x?.extractor?.version) errs.push("extractor");
   if (!x?.files || typeof x.files !== "object") errs.push("files");
   else for (const [p, f] of Object.entries(x.files)) {
     if (!/^[0-9a-f]{40}$/.test(f.blob)) errs.push("blob:" + p);
+    if (isHeldoutPath(p)) errs.push("heldout:" + p); // also in an index stored before the path was reserved
     for (const c of f.chunks || []) if (sha256(c.text) !== c.digest || c.start_line < 1 || c.end_line < c.start_line) errs.push("chunk:" + p);
-    for (const i of f.imports || []) if (i.resolved !== null && !x.files[i.resolved]) errs.push("dangling:" + p);
+    for (const i of f.imports || []) if (i.resolved !== null && !own(x.files, i.resolved)) errs.push("dangling:" + p);
   }
   if (!Array.isArray(x?.edges)) errs.push("edges");
   return errs;

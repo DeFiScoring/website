@@ -6,7 +6,10 @@
 // Deny by default:
 //   - only the top-level keys in ALLOWED_KEYS may appear;
 //   - the bindings must be exactly the inventory's (bindings.v1.json);
-//   - the account must be the inventory's, and never the production account;
+//   - account mode "separate": the config's account must be the inventory's,
+//     and the deploy account never the production one; mode "shared" (a dated
+//     owner decision): the config names no account, and the deploy account
+//     must be exactly the production site's;
 //   - no string anywhere in the config may equal a production identifier
 //     (compared case-insensitively and with dashes removed, to catch
 //     look-alikes), read from the production wrangler.jsonc at check time;
@@ -30,7 +33,10 @@ export const ALLOWED_KEYS = new Set([
 const ENV_KEYS = new Set([...ALLOWED_KEYS].filter((k) => !["$schema", "env", "account_id", "main", "compatibility_date", "name"].includes(k)));
 const SECRETISH = /(SECRET|TOKEN|PASSWORD|PRIVATE|_KEY$|^KEY_|PEPPER|CREDENTIAL)/i;
 
+// A shared-account inventory must carry the owner's dated decision naming it.
+export const SHARED_DECISION = /^decided \d{4}-\d{2}-\d{2}\b.*\bshared\b/i;
 const norm = (s) => String(s).toLowerCase().replace(/-/g, "");
+const ACCOUNT_ID = /^[0-9a-f]{32}$/i;
 
 // Every identifier in the production config that the intelligence config must
 // never contain, with where it came from.
@@ -119,6 +125,34 @@ export function inventoryFor(inventory, envName = null) {
   };
 }
 
+// What a Worker may never bind, whatever the inventory says (T17). The exposed
+// ingest Worker gets no database, no evidence and no queue to consume. Keyed by
+// the code that runs, so another name changes nothing, and by resource name, so
+// neither does another label.
+export const ONLY_BINDS = Object.freeze({
+  "ingest.js": Object.freeze(["r2:intel-quarantine", "queue-producer:intel-work-queue"]),
+});
+
+// Every Worker the inventory names, the processor first, with its config file.
+export const MAIN_CONFIG = "tools/intel/infra/wrangler.jsonc";
+export const inventoryWorkers = (inventory) => [{ name: inventory.worker.name, config: MAIN_CONFIG }, ...(inventory.other_workers || []).map(({ name, config }) => ({ name, config }))];
+
+// The inventory as it applies to one Worker: its own name and entry point and
+// only the bindings it lists. An unknown name gets the processor's inventory,
+// whose name check then refuses the config.
+export function inventoryForWorker(inventory, name) {
+  const w = (inventory.other_workers || []).find((x) => x.name === name);
+  if (!w) return inventory;
+  const unknown = w.bindings.filter((n) => n === null || !inventory.bindings.some((b) => b.binding === n));
+  const bindings = inventory.bindings.filter((b) => b.binding !== null && w.bindings.includes(b.binding));
+  const used = new Set(bindings.map((b) => b.resource));
+  const pick = (o = {}) => Object.fromEntries(Object.entries(o).filter(([k]) => used.has(k)));
+  return {
+    ...inventory, worker: { ...inventory.worker, name: w.name, main: w.main }, bindings, unknown_bindings: unknown,
+    environment_resources: Object.fromEntries(Object.entries(inventory.environment_resources || {}).map(([e, o]) => [e, typeof o === "string" ? o : { ...o, resources: pick(o.resources), ids: pick(o.ids) }])),
+  };
+}
+
 // The inventory's own consistency: every non-top-level environment renames
 // every resource (and DLQ) to a distinct name, and no two environments share
 // a resource name.
@@ -135,6 +169,13 @@ export function inventoryProblems(inventory) {
     }
     for (const b of inv.bindings) if (b.type === "d1" && (b.id == null || b.id === "")) out.push({ code: "inventory", path: `environment_resources.${env}.ids`, detail: `no id for ${b.resource}` });
   }
+  const only = ONLY_BINDS[String(inventory.worker.main).split("/").at(-1)];
+  for (const b of only ? inventory.bindings : []) {
+    if (!only.includes(`${b.type}:${b.resource}`)) out.push({ code: "separation", path: `bindings.${b.binding ?? b.resource}`, detail: `${inventory.worker.main} may never bind ${b.resource} (${b.type})` });
+  }
+  if (typeof inventory.worker.main !== "string" || !inventory.worker.main) out.push({ code: "inventory", path: "worker.main", detail: `${inventory.worker.name} has no entry point` });
+  for (const n of inventory.unknown_bindings || []) out.push({ code: "inventory", path: `bindings.${n}`, detail: `${inventory.worker.name} lists a binding the inventory does not have` });
+  if (inventory.account?.mode === "shared" && inventory.account.account_id !== undefined) out.push({ code: "inventory", path: "account.account_id", detail: "a shared-account inventory records no account id (it would be the production account's)" });
   return out;
 }
 
@@ -152,10 +193,41 @@ function checkOne(cfg, ctx, at, problems) {
   if (!isEnv && cfg.name !== wantName) add("wrong-name", "name", `expected ${wantName}`);
   if (!isEnv) {
     const acct = cfg.account_id;
-    if (inventory.account.mode !== "separate") add("account-mode-undecided", "account_id", `account mode ${inventory.account.mode} needs a recorded owner decision; only "separate" is accepted`);
-    if (typeof acct !== "string" || !acct) add("wrong-account", "account_id", "no account_id");
-    else if (acct !== inventory.account.account_id) add("wrong-account", "account_id", "account_id is not the inventory's intelligence account");
+    const accountMode = inventory.account?.mode;
+    const d = ctx.deployAccount;
+    if (accountMode === "separate") {
+      if (typeof acct !== "string" || !acct) add("wrong-account", "account_id", "no account_id");
+      else if (acct !== inventory.account.account_id) add("wrong-account", "account_id", "account_id is not the inventory's intelligence account");
+      // The account a deploy will use, from the deploy environment, when the
+      // owner keeps the account id out of this public repository (#1073): the
+      // config and inventory then both hold the placeholder. Never echo it.
+      if (d !== undefined) {
+        const isPlaceholder = (v) => typeof v === "string" && v.startsWith(inventory.placeholder_prefix);
+        if (typeof d !== "string" || !ACCOUNT_ID.test(d)) add("deploy-account", "account_id", "the deploy environment's account id is missing or not a 32-character hex id");
+        else if (deny.some((x) => norm(d) === norm(x.value))) add("deploy-account", "account_id", "the deploy environment's account is the production account");
+        else if (!isPlaceholder(acct) && norm(acct) !== norm(d)) add("deploy-account", "account_id", "the deploy environment's account differs from the config's account_id");
+      }
+    } else if (accountMode === "shared" && SHARED_DECISION.test(String(inventory.account.decision || ""))) {
+      // Shared account (owner decision 2026-12-22, #1073): the intel resources
+      // are dedicated intel-* resources in the production site's account. The
+      // config names no account (an id here would publish it, and is a
+      // production identifier), so Wrangler takes the deploy environment's
+      // CLOUDFLARE_ACCOUNT_ID, which must be exactly the production account.
+      // Isolation inside the account is the exact binding allowlist and the
+      // production deny-list. Never echo either id.
+      if ("account_id" in cfg) add("wrong-account", "account_id", "in shared-account mode the config names no account_id; the deploy environment supplies it");
+      if (d !== undefined) {
+        const prodAccount = deny.find((x) => x.from === "account_id")?.value;
+        if (typeof d !== "string" || !ACCOUNT_ID.test(d)) add("deploy-account", "account_id", "the deploy environment's account id is missing or not a 32-character hex id");
+        else if (typeof prodAccount !== "string" || !ACCOUNT_ID.test(prodAccount)) add("deploy-account", "account_id", "the production account id cannot be read, so the shared account cannot be verified");
+        else if (d.toLowerCase() !== prodAccount.toLowerCase()) add("deploy-account", "account_id", "in shared-account mode the deploy environment's account must be the production site's account");
+      }
+    } else {
+      add("account-mode-undecided", "account_id", `account mode ${accountMode} needs a recorded owner decision ("separate", or "shared" with a dated decision naming it)`);
+    }
     if (!isEnv && !insideIntel(configDir, cfg.main || "")) add("main-outside-intel", "main", `main ${cfg.main} resolves outside tools/intel`);
+    // One Worker's bindings with another's code would undo the separation.
+    if (!isEnv && inventory.worker.main && cfg.main !== inventory.worker.main) add("main-not-inventory", "main", `main must be ${inventory.worker.main} for ${inventory.worker.name}`);
   }
   if ("workers_dev" in cfg ? cfg.workers_dev !== false : !isEnv) add("workers-dev", "workers_dev", "workers_dev must be false");
   if ("preview_urls" in cfg ? cfg.preview_urls !== false : !isEnv) add("preview-urls", "preview_urls", "preview_urls must be false");
@@ -230,22 +302,30 @@ function checkOne(cfg, ctx, at, problems) {
 // block for another environment. Staging can then be provisioned and
 // deployed before production.
 const ENV_SCOPED = ["vars", "d1_databases", "r2_buckets", "queues"];
-function placeholderProblems(cfg, inventory, env) {
+function placeholderProblems(cfg, inventory, env, { accountFromDeploy = false } = {}) {
   const out = [];
   const scan = (obj, at) => { for (const [p, s] of strings(obj)) if (s.startsWith(inventory.placeholder_prefix)) out.push({ code: "placeholder", path: at ? `${at}.${p}` : p, detail: "unprovisioned placeholder; provisioning needs owner approval" }); };
   const block = env != null && env !== inventory.environments[0];
   const shared = Object.fromEntries(Object.entries(cfg).filter(([k]) => k !== "env" && !(block && ENV_SCOPED.includes(k))));
+  // A placeholder account_id is resolved from the deploy environment, which
+  // checkOne has verified, when the preflight is given one.
+  if (accountFromDeploy) delete shared.account_id;
   scan(shared, "");
   if (block && cfg.env?.[env]) scan(cfg.env[env], `env.${env}`);
   return out;
 }
 
 // validate(cfg, { inventory, production, mode: "config" | "preflight", env, configDir })
-export function validate(cfg, { inventory, production, mode = "config", env = null, configDir = "tools/intel/infra" } = {}) {
+// deployAccount (preflight only): the account id the deploy will use, read
+// from the deploy environment; it must be a real id, not production's, and
+// equal the config's account_id unless that is still a placeholder.
+export function validate(cfg, { inventory, production, mode = "config", env = null, configDir = "tools/intel/infra", deployAccount } = {}) {
   if (!inventory || !production) throw new Error("validate needs inventory and production");
+  inventory = inventoryForWorker(inventory, cfg.name);
   const problems = [];
   const deny = productionDenyList(production);
-  const ctx = { inventory, deny, mode, configDir };
+  if (deployAccount !== undefined && mode !== "preflight") throw new Error("deployAccount is for the preflight only");
+  const ctx = { inventory, deny, mode, configDir, deployAccount };
 
   // The inventory itself must not name production.
   for (const [p, s] of strings(inventory)) {
@@ -260,9 +340,9 @@ export function validate(cfg, { inventory, production, mode = "config", env = nu
   for (const [name, block] of Object.entries(cfg.env || {})) {
     if (name === top) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `${top} is the top level of the config, never an env block` });
     else if (!blocks.includes(name)) problems.push({ code: "unknown-environment", path: `env.${name}`, detail: `environment ${name} is not allowlisted (${blocks.join(", ")})` });
-    checkOne(block || {}, { ...ctx, inventory: inventoryFor(inventory, name) || inventory }, `env.${name}`, problems);
+    checkOne(block || {}, { ...ctx, deployAccount: undefined, inventory: inventoryFor(inventory, name) || inventory }, `env.${name}`, problems);
   }
-  if (mode === "preflight") problems.push(...placeholderProblems(cfg, inventory, env));
+  if (mode === "preflight") problems.push(...placeholderProblems(cfg, inventory, env, { accountFromDeploy: deployAccount !== undefined }));
   if (env === top) problems.push({ code: "unknown-environment", path: "--env", detail: `${top} is the top level; check and deploy it without --env` });
   else if (env != null && !blocks.includes(env)) problems.push({ code: "unknown-environment", path: "--env", detail: `environment ${env} is not allowlisted` });
   else if (env != null && !(cfg.env && env in cfg.env)) problems.push({ code: "unknown-environment", path: "--env", detail: `the config has no env.${env}` });
@@ -324,4 +404,14 @@ export function deployArgsProblems(args, { inventory, configPath = "tools/intel/
   }
   if (!a.some((x) => x === "--config" || x === "-c" || x.startsWith("--config="))) out.push({ code: "deploy-flag", path: "--config", detail: `--config ${configPath} is required` });
   return out;
+}
+
+// Environment variables that change what Wrangler deploys without a flag:
+// the Worker name, the env block, and the bundle's build conditions and
+// platform. The preflight of a deploy refuses them when set (independent
+// review of INT-005, low finding).
+export const DEPLOY_ENV_OVERRIDES = Object.freeze(["WRANGLER_CI_OVERRIDE_NAME", "CLOUDFLARE_ENV", "WRANGLER_BUILD_CONDITIONS", "WRANGLER_BUILD_PLATFORM"]);
+export function deployEnvProblems(env = {}) {
+  return DEPLOY_ENV_OVERRIDES.filter((k) => env[k] !== undefined && env[k] !== "")
+    .map((k) => ({ code: "deploy-env", path: k, detail: `${k} is set: it overrides the checked config; unset it for the deploy` }));
 }

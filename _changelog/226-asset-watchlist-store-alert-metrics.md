@@ -45,3 +45,5 @@ Also from #897 (S10R):
   sends one uncapped digest. The dashboard's "Recent triggers"
   list shows `sent` as success with readable reasons. A standalone
   `test/alert-store-workerd.mjs` runs the `json_each` claim path on workerd's D1.
+- Fixed: when the database could not be read, the alert metric list answered that no snapshot was published, and
+  saving a rule was refused as an unsupported metric. Both now answer with an error, so the member can try again.

@@ -88,19 +88,10 @@ Not covered: Pages routing (the site is static, and no Pages function serves the
 
 ## E3 · Restore fencing (#755)
 
-`worker/lib/reliability/restore-fencing.js`; suite
-`test/reliability-restore.mjs`.
-
-A restored D1 timeline is fenced at a new generation. Any write carrying an
-older generation — a stale lease, queued work, a delayed callback or a KV
-entry — is refused (`fenced_stale_generation`). Duplicate evidence is
-revalidated against the object store before publishing: matching bytes may be
-reused; missing and divergent evidence withhold the result with distinct
-reasons; a deliberately expired object is never silently recreated. Diagnosis
-never overwrites conflicting data and never destroys unreferenced objects.
-Publication stays closed on a lost authority, a partial inventory or a
-contradictory release manifest; verified reopening requires a new generation,
-a reconciliation record and approval evidence.
+`worker/lib/recovery-fence.js`, described in [recovery-fence.md](recovery-fence.md);
+suite `test/reliability-restore.mjs`. The separate model that was here is
+removed, so there is one fence. Publication passes it too: the gate refuses
+without a known, open control record.
 
 ## E4 · Mixed-version compatibility (#756)
 

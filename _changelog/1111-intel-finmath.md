@@ -12,3 +12,7 @@
 - Regression tests compare the library with `worker/lib/decimal.js`, `worker/lib/cap-math.js` and `scripts/validation/tail-risk.mjs`, and document where conventions differ. The site and the production Worker are unchanged.
 
 Added `ecl12mReceipt`, a decimal 12-month ECL receipt with units, single named rounding, formula version and provenance. It reproduces the architecture proposal's example (PD 0.02, LGD 0.45, EAD 100000 USD → 900.00 USD) exactly. On the same inputs, the binary64 `ecl12m` returns 900.0000000000001.
+
+Corrections: overflowing results are refused instead of returned as `Infinity` or `NaN`; `normCdf` is 0 or 1 far in the tails instead of `NaN`; historical ES can no longer fall one rounding step below VaR; holes in arrays are refused; and a caller can no longer mark a pending method as qualified.
+- Variance is exact to rounding for values that differ by only a few steps, and historical ES works for any alpha.
+- `stddev` of extremely small values no longer comes out as zero.

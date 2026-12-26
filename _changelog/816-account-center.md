@@ -23,3 +23,7 @@ Behind `pro_shell`, off. Synthetic data only. Nothing is sent, deleted or switch
   Each is separate. Giving one for a client book needs the owner role on that
   book, and withdrawing never does. Server permission for sync and archiving
   follows the member's own receipts on the next request.
+- The workspace page shows a member's own permissions and lets them give or
+  withdraw each one, with its receipt. The page reports what the server
+  recorded. If that cannot be read, it says so instead of showing "off". The
+  section stays hidden while `consent_center` is off.

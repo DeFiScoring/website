@@ -17,7 +17,7 @@ Everything is denied by default. The config passes only if every rule below hold
 |---|---|
 | Only allowlisted top-level keys (`name`, `main`, `account_id`, `vars`, `d1_databases`, `r2_buckets`, `queues`, `routes`, `triggers`, …). Any other key, such as `kv_namespaces`, `ai`, `services`, `assets` or `tail_consumers`, is refused. | `unexpected-key` |
 | The bindings are **exactly** the inventory's: same type, name, resource and D1 id, and the same DLQ, retries and batch size. | `unexpected-binding`, `missing-binding`, `binding-mismatch`, `forbidden-type` |
-| The account is the inventory's intelligence account. Account mode must be `separate` until an owner decision records otherwise. | `wrong-account`, `account-mode-undecided` |
+| The account matches the inventory's recorded mode. `shared` (owner decision 2026-12-22, shipped; accepted only with a dated decision naming it): the config and the inventory name no account id. `separate`: the config's account is the inventory's intelligence account. Any other mode is refused. | `wrong-account`, `account-mode-undecided`, `inventory` |
 | No string anywhere in the config (value or key, env blocks included) equals a production identifier. The comparison is case-insensitive and ignores dashes, so look-alikes are caught. The deny-list is **read from the production `wrangler.jsonc` at check time**: account, Worker name, KV ids, D1 ids and names, R2, queues, services, routes and zones, including its env blocks. | `production-id` |
 | The Worker name is the inventory's. | `wrong-name` |
 | `workers_dev: false` and `preview_urls: false`, set explicitly (Wrangler infers `true` when they are left out). There are no routes, no custom domain and no crons. | `workers-dev`, `preview-urls`, `routes`, `crons` |
@@ -53,29 +53,27 @@ The exit codes are:
 
 The output names where the matching production value came from (for example `the production d1 HEALTH_DB id`), never the value itself.
 
-### For INT-005 (deploy gate)
+### In INT-005's deploy workflow
 
-The isolated deploy workflow should run, **before** any `wrangler` command that talks to Cloudflare, the exact command it is about to run:
-
-```bash
-node scripts/intel-isolation-check.mjs --preflight --env intel-staging -- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging
-```
+`.github/workflows/intel-infrastructure.yml` runs this check and its tests in `validate`. In `deploy`, after INT-005's gate and before any `wrangler` command that talks to Cloudflare, it runs the preflight on the exact arguments the deploy step then gives wrangler (`INTEL_DEPLOY_ARGV`):
 
 ```bash
-node scripts/intel-isolation-check.mjs --preflight -- deploy --config tools/intel/infra/wrangler.jsonc
+node scripts/intel-isolation-check.mjs --preflight --account-from-env -- deploy --config "$INTEL_DEPLOY_CONFIG"
 ```
 
-The first is staging; the second is production, with no `--env` on either side.
+A non-zero exit stops the job. `test/intel-infra.mjs` keeps the preflight's arguments equal to the deploy step's. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
 
-It should then run that command verbatim, and stop on a non-zero exit. A file-only preflight cannot see flags that override the file, which is why the command line itself is checked (independent review, finding 2).
+In `-- deploy` mode the preflight also refuses the Wrangler variables that change what is deployed without a flag: `WRANGLER_CI_OVERRIDE_NAME`, `CLOUDFLARE_ENV`, `WRANGLER_BUILD_CONDITIONS` and `WRANGLER_BUILD_PLATFORM` (`deploy-env`).
 
-The gate should also pin the Wrangler version. Wrangler 4.173 prefers the config's `account_id` over `CLOUDFLARE_ACCOUNT_ID`, but that behaviour belongs to the version. Its API token should be scoped to the intelligence account only.
+`--account-from-env` takes the deploy account from `CLOUDFLARE_ACCOUNT_ID`, which the workflow sets from the `intel-production` environment variable `INTEL_CLOUDFLARE_ACCOUNT_ID` (never a secret). The account id then stays out of this public repository (#1073): a placeholder `account_id` in the config and the inventory is resolved from it instead of being refused. The deploy account must be a 32-character hex id (`deploy-account`), and then, by account mode: in `shared` mode (shipped) it must equal the production account in any letter case, and the config names no `account_id`; in `separate` mode it must not be the production account, and must equal the config's `account_id` once a real one is recorded. The id is never printed.
 
-This PR does not add or change any workflow or required check.
+The workflow deploys the top level (`intel-production`) only. A staging deploy would be `--preflight --env intel-staging -- deploy --config tools/intel/infra/wrangler.jsonc --env intel-staging`; no workflow runs it.
+
+Wrangler is pinned by the lockfile and run with `npx --no-install`. Wrangler 4.173 prefers the config's `account_id` over `CLOUDFLARE_ACCOUNT_ID`, but that behaviour belongs to the version, so a Wrangler upgrade should re-check it. In shared-account mode the config names no `account_id`, so Wrangler uses `CLOUDFLARE_ACCOUNT_ID`, the account both checks verified. The API token reaches the production account's resources; that risk is accepted with the shared-account decision (docs/intel/infrastructure.md, Credential scope).
 
 ## Provisioning changes the allowlist, not the rules
 
-When the designated owner approves provisioning, the real account id and D1 id are recorded in **both** `bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`. The preflight then passes only if the two agree exactly, and if neither one matches anything in the production config.
+When the designated owner approves provisioning, resource ids are recorded in **both** `bindings.v1.json` and `tools/intel/infra/wrangler.jsonc`. The preflight then passes only if the two agree exactly, and if neither one matches anything in the production config. The account id may instead stay in the deploy environment (`--account-from-env`, above).
 
 ## Limitations
 

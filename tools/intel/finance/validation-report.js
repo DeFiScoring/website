@@ -18,7 +18,13 @@
  *     Proxy or getter cannot show the gate different data on a second read.
  *   - The leakage and drift scans are bound to the methodology's declared
  *     validation_inputs (datasets by name, role, content hash and window;
- *     answer-key and corpus hashes; embargo; drift indicators; min_samples).
+ *     answer-key and corpus hashes; embargo; drift indicators; min_samples),
+ *     and a drift status is recomputed from its value and limit.
+ *   - Executed evidence names the methodology it measured (subject = the
+ *     methodology id). Evidence for another version does not count.
+ *   - Nothing may be dated after generated_at, evidence may not be executed
+ *     before the methodology existed, and a signature may not predate the
+ *     report. Times are self-declared; this catches contradictions only.
  *   - The policy, trusted keys and revocations are caller-supplied. They are
  *     snapshotted once. The gate result carries policy_hash (SHA-256 of the
  *     policy without policy_id); a policy_id listed in PINNED_POLICY_HASHES
@@ -50,8 +56,8 @@ import {
   canonicalJson, digest, plainSnapshot, trySnapshot, verifyMethodology, versionLabel, isIsoTime, unknownFields,
   HASH, ROLE, SLUG, SOURCE_ROLES, NONE, MODEL_VALIDATION_CONTRACT_VERSION,
 } from "./methodology.js";
-import { verifyLeakage, foldText, LEAKAGE_SCHEMA, DEFAULT_MIN_ANSWER_CHARS } from "./leakage.js";
-import { verifyDrift, DRIFT_SCHEMA } from "./drift.js";
+import { verifyLeakage, foldText, stripAccents, LEAKAGE_SCHEMA, DEFAULT_MIN_ANSWER_CHARS } from "./leakage.js";
+import { verifyDrift, driftRecordProblems, DRIFT_SCHEMA, DEFAULT_EPSILON } from "./drift.js";
 
 export const REPORT_SCHEMA = "intel.validation-report/2";
 export const GATE_SCHEMA = "intel.qualification-gate/2";
@@ -111,7 +117,7 @@ export const ADMISSION_DECISIONS = Object.freeze(["admitted", "pending", "refuse
 export const SIGNATURE_ALGORITHMS = Object.freeze(["ed25519"]);
 
 export const RECORD_FIELDS = Object.freeze({
-  evidence: Object.freeze(["kind", "ref", "status", "statement", "artifact_hash", "measured", "executed_at", "executor_role", "review"]),
+  evidence: Object.freeze(["kind", "ref", "status", "statement", "subject", "artifact_hash", "measured", "executed_at", "executor_role", "review"]),
   measured: Object.freeze(["total", "passed", "failed", "skipped", "metrics"]),
   review: Object.freeze(["reviewer_role", "independence", "outcome", "at", "ref", "notes"]),
   admission: Object.freeze(["decision", "reviewer_role", "independence", "at", "ref", "covers", "notes"]),
@@ -150,7 +156,7 @@ export const BLOCKERS = Object.freeze([
   "independence_insufficient", "reviewer_not_independent",
   "claim_invalid", "claim_refused", "claim_without_measured_evidence",
   "admission_missing", "admission_invalid", "admission_not_admitted", "admission_reviewer_is_author", "admission_independence_insufficient", "admission_incomplete",
-  "signature_missing", "signature_invalid", "signature_key_untrusted", "signer_role_mismatch", "signature_key_revoked", "signature_revoked", "report_revoked",
+  "signature_missing", "signature_invalid", "signature_predates_report", "signature_key_untrusted", "signer_role_mismatch", "signature_key_revoked", "signature_revoked", "report_revoked",
   "revocations_invalid", "signer_is_author", "signer_not_independent",
 ]);
 
@@ -197,14 +203,16 @@ const WORD_RES = [...REFUSED_WORDS, ...INTEL_REFUSED_WORDS, ...NON_ENGLISH_REFUS
  * Refused wording in one text. The text is folded first: format characters
  * (\p{Cf}) removed, NFKC, lower case, Cyrillic/Greek confusables folded
  * (leakage.js CONFUSABLES), and i/l/1 and 0/o read alike; spaced-out letters
- * are joined. negation_allowed (limitations only): a hit preceded by a
+ * are joined, and accented letters are also read without the accent.
+ * negation_allowed (limitations only): a hit preceded by a
  * negation cue in the same clause is not reported.
  * Returns [{ text, rule }].
  */
 export function lintText(t, { negation_allowed = false } = {}) {
   if (typeof t !== "string") return [];
   const folded = foldText(t);
-  const variants = [...new Set([folded, collapseSpaced(folded)])];
+  const plain = stripAccents(folded);
+  const variants = [...new Set([folded, collapseSpaced(folded), plain, collapseSpaced(plain)])];
   const hits = [];
   const add = (rule, v, index) => { if (!(negation_allowed && negated(v, index))) hits.push({ text: t, rule }); };
   for (const v of variants) {
@@ -261,6 +269,7 @@ export function evidenceProblems(e) {
   if (typeof e.statement !== "string" || !e.statement.trim()) p.push("statement_missing");
   if (e.status === "executed") {
     if (!HASH.test(e.artifact_hash ?? "")) p.push("executed_without_artifact_hash");
+    if (!HASH.test(e.subject ?? "")) p.push("executed_without_subject");
     const m = e.measured;
     if (!isObj(m)) p.push("executed_without_measurement");
     else {
@@ -319,6 +328,37 @@ function claimShapeProblems(c) {
 
 /* ---------- report ---------- */
 
+const after = (a, b) => isIsoTime(a) && isIsoTime(b) && Date.parse(a) > Date.parse(b);
+
+const listOfDatasets = (m) => (Array.isArray(m?.datasets) ? m.datasets : []);
+
+/* Problems of one evidence item in the context of this report: what it measured, and when. */
+function evidenceContextProblems(e, m, now) {
+  if (!isObj(e)) return [];
+  const p = [];
+  if (e.subject != null && e.subject !== m?.id) p.push("subject_mismatch");
+  if (after(e.executed_at, now)) p.push("executed_in_future");
+  if (after(m?.created_at, e.executed_at)) p.push("executed_before_methodology");
+  if (listOfDatasets(m).some((d) => after(d?.provenance?.collected_at, e.executed_at))) p.push("executed_before_data");
+  if (after(e.review?.at, now)) p.push("review_in_future");
+  return p;
+}
+
+/* Times in the methodology that lie after the report was generated. */
+function methodologyTimeProblems(m, now) {
+  const p = [];
+  if (after(m.created_at, now)) p.push("created_in_future");
+  if (after(m.calibration?.executed_at, now)) p.push("calibration_in_future");
+  // Calibration is held to the end of its window, not to collected_at: a dataset may be collected again later.
+  if (listOfDatasets(m).some((d) => d?.role === "calibration" && after(d.as_of?.end, m.calibration?.executed_at))) p.push("calibration_before_data");
+  listOfDatasets(m).forEach((d, i) => {
+    if (after(d?.as_of?.end, d?.provenance?.collected_at)) p.push(`datasets[${i}]_collected_before_window_end`);
+    if (after(d?.as_of?.end, now)) p.push(`datasets[${i}]_as_of_in_future`);
+    if (after(d?.provenance?.collected_at, now)) p.push(`datasets[${i}]_collected_in_future`);
+  });
+  return p;
+}
+
 const byCanon = (keyFn) => (a, b) => cmp(keyFn(a), keyFn(b)) || cmp(canonicalJson(a), canonicalJson(b));
 
 /**
@@ -348,7 +388,7 @@ export function buildValidationReport(params = {}) {
   const refCount = new Map();
   for (const e of evIn) if (isObj(e) && typeof e.ref === "string") refCount.set(e.ref, (refCount.get(e.ref) || 0) + 1);
   const evidenceOut = evIn.map((e) => {
-    const problems = evidenceProblems(e);
+    const problems = [...evidenceProblems(e), ...evidenceContextProblems(e, m, now)];
     if (isObj(e) && refCount.get(e.ref) > 1) problems.push("ref_duplicated");
     return {
       kind: isObj(e) && typeof e.kind === "string" ? e.kind : null, ref: isObj(e) && typeof e.ref === "string" ? e.ref : null, status: isObj(e) && typeof e.status === "string" ? e.status : null,
@@ -375,9 +415,9 @@ export function buildValidationReport(params = {}) {
       datasets: (Array.isArray(m.datasets) ? m.datasets : []).map((d) => ({ name: d?.name ?? null, role: d?.role ?? null, content_hash: d?.content_hash ?? null, rights: d?.rights?.status ?? null })),
       calibration_status: m.calibration?.status ?? null,
     } : null,
-    methodology_problems: m ? verifyMethodology(m) : ["methodology_missing"],
+    methodology_problems: m ? [...verifyMethodology(m), ...methodologyTimeProblems(m, now)] : ["methodology_missing"],
     evidence: evidenceOut,
-    admission_problems: admission == null ? [] : admissionProblems(admission),
+    admission_problems: admission == null ? [] : [...admissionProblems(admission), ...(after(admission.at, now) ? ["at_in_future"] : []), ...(listOfDatasets(m).some((d) => Array.isArray(admission.covers) && admission.covers.includes(d?.content_hash) && after(d?.provenance?.collected_at, admission.at)) ? ["at_before_data"] : [])],
     claims: claimsOut,
     lint: lintAll(inputs),
     limitations: [...REPORT_LIMITATIONS, ...(synthetic === true ? ["Synthetic fixture: no real model, dataset or measurement is described."] : [])],
@@ -465,6 +505,7 @@ function signatureBlockers(r, sig, trusted, rv, independentOf) {
   const bytes = decodeSignature(sig.signature);
   if (!bytes) return ["signature_invalid"];
   const out = [...revocationProblems(rv)];
+  if (after(r.generated_at, sig.signed_at)) out.push("signature_predates_report");
   const revoked = out.length ? { key_ids: [], key_fingerprints: [], signatures: [], report_hashes: [] } : rv;
   if (!isObj(trusted)) return [...out, "signature_key_untrusted"];
   const own = (k) => Object.prototype.hasOwnProperty.call(trusted, k) ? trusted[k] : null;
@@ -523,7 +564,10 @@ function itemBlockers(e, kind, policy, authorRole) {
 function leakageBlockers(lk, m, vi, policy) {
   if (!lk) return ["leakage_not_assessed"];
   if (!verifyLeakage(lk)) return ["leakage_record_tampered"];
-  const b = (lk.findings || []).map((f) => `leakage_detected:${f.code}`);
+  const listOf = (x) => Array.isArray(x) && x.every(isObj);
+  if (!listOf(lk.findings) || (lk.inputs != null && !(isObj(lk.inputs) && listOf(lk.inputs.datasets)))) return ["leakage_scan_unbound:malformed"];
+  const b = lk.findings.map((f) => `leakage_detected:${f.code}`);
+  if (lk.clean !== (lk.findings.length === 0)) b.push("leakage_scan_unbound:clean_contradicts_findings");
   if (lk.schema !== LEAKAGE_SCHEMA || !isObj(lk.inputs)) return [...b, "leakage_scan_unbound:no_inputs"];
   if (!vi) return [...b, "leakage_scan_unbound:undeclared"];
   const scanned = new Map((lk.inputs.datasets || []).map((d) => [d.name, d]));
@@ -531,6 +575,8 @@ function leakageBlockers(lk, m, vi, policy) {
     const s = scanned.get(d.name);
     if (!s || s.role !== d.role || s.content_hash !== d.content_hash || canonicalJson(s.as_of) !== canonicalJson({ start: d.as_of?.start, end: d.as_of?.end })) b.push(`leakage_scan_unbound:dataset:${d.name}`);
     else if (policy.require_record_scan && !(s.records > 0)) b.push(`leakage_scan_unbound:records:${d.name}`);
+    // A record without a time cannot be tested for look-ahead.
+    else if (policy.require_record_scan && s.records_untimed !== 0) b.push(`leakage_scan_unbound:records_untimed:${d.name}`);
   }
   if (!(lk.embargo_seconds >= vi.embargo_seconds)) b.push("leakage_scan_unbound:embargo");
   if (!(lk.inputs.min_answer_chars <= DEFAULT_MIN_ANSWER_CHARS)) b.push("leakage_scan_unbound:min_answer_chars");
@@ -545,13 +591,17 @@ function driftBlockers(dr, vi, policy) {
   if (!dr) return policy.require_drift ? ["drift_not_assessed"] : [];
   if (!verifyDrift(dr)) return ["drift_record_tampered"];
   if (dr.valid !== true) return ["drift_invalid"];
+  const bad = driftRecordProblems(dr);
+  if (bad.length) return bad.map((x) => `drift_invalid:${x}`);
   const b = [];
   if (dr.schema !== DRIFT_SCHEMA) b.push("drift_scan_unbound:schema");
+  // A large epsilon lifts every bin share to the same value, so PSI is near 0 whatever the drift.
+  if (!(dr.method.epsilon <= DEFAULT_EPSILON)) b.push("drift_scan_unbound:epsilon");
   if (!vi) b.push("drift_scan_unbound:undeclared");
   else {
     if (policy.require_drift && !vi.drift_indicators.length) b.push("drift_scan_unbound:no_indicators_declared");
     for (const i of vi.drift_indicators) if (!dr.indicators.some((x) => x.indicator === i)) b.push(`drift_scan_unbound:indicator:${i}`);
-    if (!(dr.method?.min_samples >= vi.drift_min_samples)) b.push("drift_scan_unbound:min_samples");
+    if (!(dr.method.min_samples >= vi.drift_min_samples)) b.push("drift_scan_unbound:min_samples");
   }
   for (const ind of dr.indicators) for (const st of ["psi", "ks"]) {
     const s = ind[st]?.status;
@@ -562,17 +612,24 @@ function driftBlockers(dr, vi, policy) {
   return b;
 }
 
+/* The three gate options, each read once. One that cannot be read becomes a value every check refuses. */
+function readOptions(opts) {
+  const read = (k) => { try { return opts?.[k]; } catch { return false; } };
+  return { policy: read("policy"), trusted_keys: read("trusted_keys"), revocations: read("revocations") };
+}
+
 /**
  * qualificationGate(report, { policy, trusted_keys, revocations })
  *   policy: PROVISIONAL_GATE_POLICY or an owner's decision (required; unset → refused)
  *   trusted_keys: { <key_id>: { public_key: base64 raw Ed25519 key | SPKI PEM, role } }
- *   revocations: { key_ids, key_fingerprints, signatures, report_hashes } (arrays; strict encodings)
+ *   revocations: { key_ids, key_fingerprints, signatures, report_hashes } (arrays; strict encodings).
+ *     Required: a missing feed is revocations_invalid. {} states that nothing is revoked.
  * Every argument is snapshotted once. Returns { schema, qualified, blockers
  * (sorted, unique), report_hash, policy_id, policy_hash }. Never throws;
  * fails closed: anything missing or unrecognised is a blocker.
  */
 export function qualificationGate(report, opts = {}) {
-  const o = isObj(opts) ? opts : {};
+  const o = readOptions(opts);
   const b = [];
   let pol = null, policy_hash = null;
   const ps = o.policy == null ? null : trySnapshot(o.policy);
@@ -648,7 +705,7 @@ export function qualificationGate(report, opts = {}) {
   for (const { e, problems } of ev) if (!problems.length) { if (e.executor_role) independentOf.add(e.executor_role); if (e.review?.reviewer_role) independentOf.add(e.review.reviewer_role); }
   if (isObj(a) && typeof a.reviewer_role === "string") independentOf.add(a.reviewer_role);
   const ts = trySnapshot(o.trusted_keys ?? {});
-  const rv = o.revocations == null ? { ok: true, value: {} } : trySnapshot(o.revocations);
+  const rv = trySnapshot(o.revocations ?? null);
   b.push(...signatureBlockers(r, rr.snap.release_signature, ts.ok ? ts.value : null, rv.ok ? rv.value : null, independentOf));
   return result(b);
 }
@@ -656,6 +713,8 @@ export function qualificationGate(report, opts = {}) {
 /* ---------- promotion recommendation ---------- */
 
 export const PROMOTION_BLOCKERS = Object.freeze(["model_invalid", "model_state_unknown", "state_not_promotable", "model_report_mismatch", "synthetic_report_for_real_model"]);
+/* Mirror of the worker/lib/model-validation.js version id shape: <slug>@<version>. */
+export const VERSION_ID = /^[a-z0-9][a-z0-9-]*@[0-9A-Za-z][0-9A-Za-z.-]*$/;
 const FORWARD = Object.freeze({ draft: "shadow", shadow: "canary", canary: "active" });
 
 /**
@@ -673,7 +732,7 @@ export function promote(model, report, gateOptions = {}) {
   const b = [...gate.blockers];
   const s = trySnapshot(model);
   const mdl = s.ok && isObj(s.value) ? s.value : {};
-  if (!s.ok || !isObj(s.value)) b.push("model_invalid");
+  if (!s.ok || !isObj(s.value) || typeof mdl.version_id !== "string" || !VERSION_ID.test(mdl.version_id)) b.push("model_invalid");
   if (!LIFECYCLE.includes(mdl.state)) b.push("model_state_unknown");
   const to = FORWARD[mdl.state] ?? null;
   const edge = to ? `${mdl.state}>${to}` : null;

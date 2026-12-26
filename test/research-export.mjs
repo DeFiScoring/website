@@ -256,6 +256,17 @@ console.log(failed ? `\n${failed} check(s) failed` : "\nall research export chec
     all.every((r, i) => json.rows[i].rank === (r.rank == null ? "" : String(r.rank)) && json.rows[i].cap_usd === (r.cap_usd ?? "") &&
       json.rows[i].rating_value === (r.rating.value == null ? "" : String(r.rating.value)) && json.rows[i].model_version === r.rating.model_version));
   const min = json.rows.find((r) => r.symbol === "MIN"), flx = json.rows.find((r) => r.symbol === "FLX"), tbl = json.rows.find((r) => r.symbol === "TBL26");
+  {
+    const cc = { state: "active", codes: ["confirmed_exploit", "broken_backing"], text: "critical condition recorded: confirmed_exploit, broken_backing" };
+    const withCc = a.rows.map((r, i) => (i === 0 ? { ...r, critical_condition: cc } : i === 1 ? { ...r, rating: { ...r.rating, critical_condition: cc } } : r));
+    const c = parseCSV(X.cohortCSV(a, withCc)).slice(1), j = JSON.parse(X.cohortJSON(a, withCc)).rows;
+    check("#525 cohort export: a recorded condition is on the row in both formats, wherever the row carries it",
+      [0, 1].every((i) => c[i][col("critical_condition_state")] === "active" && c[i][col("critical_condition_codes")] === "confirmed_exploit broken_backing" &&
+        j[i].critical_condition_codes === "confirmed_exploit broken_backing" && j[i].critical_condition_text === cc.text), [c[0], j[1]]);
+    const bare = JSON.parse(X.cohortJSON(a, a.rows.map((r) => ({ ...r, critical_condition: undefined })))).rows;
+    check("#525 cohort export: a row without the field says not_reported, never that nothing is recorded",
+      bare.every((r) => r.critical_condition_state === "not_reported" && r.critical_condition_codes === ""), bare[0]);
+  }
   check("cohort export: an unranked row exports its rank status and reason, no rank and no capitalization number",
     min.rank === "" && min.rank_status === "unranked" && min.rank_reason === "missing_circulating_supply" && min.cap_usd === "" && min.cap_unit === "" && min.cap_status === "unavailable", min);
   check("cohort export: withheld and partial ratings export status and reason, no value, no band",

@@ -135,6 +135,11 @@
       "dimension": "consensus_security",
       "question": "How does the network agree on the next block?",
       "unit": "enum: pow | pos | settles_elsewhere",
+      "values": [
+        "pow",
+        "pos",
+        "settles_elsewhere"
+      ],
       "required": 1,
       "sources": [
         {
@@ -174,6 +179,11 @@
       "dimension": "consensus_security",
       "question": "Which proof makes the parent network reject an invalid state: fraud proofs, validity proofs, or none?",
       "unit": "enum: fraud | validity | none",
+      "values": [
+        "fraud",
+        "validity",
+        "none"
+      ],
       "required": 1,
       "sources": [
         {
@@ -196,6 +206,11 @@
       "dimension": "consensus_security",
       "question": "Is the proof system live, and can anyone submit a proof or challenge?",
       "unit": "enum: not_live | permissioned | permissionless",
+      "values": [
+        "not_live",
+        "permissioned",
+        "permissionless"
+      ],
       "required": 1,
       "sources": [
         {
@@ -354,6 +369,11 @@
       "dimension": "settlement_finality",
       "question": "Where is transaction data published?",
       "unit": "enum: parent_chain | external_committee | none",
+      "values": [
+        "parent_chain",
+        "external_committee",
+        "none"
+      ],
       "required": 1,
       "sources": [
         {

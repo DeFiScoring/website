@@ -11,7 +11,8 @@
 //     success, address, fiat: "USD", requested_fiat, fx,
 //     totalCollateralUsd, totalDebtUsd, totalNetUsd, healthSummary,
 //     chains: [
-//       { chain, chainName, chainId, protocols: [...], collateralUsd, debtUsd, netUsd }
+//       { chain, chainName, chainId, protocols: [...], collateralUsd, debtUsd, netUsd,
+//         source?, unverified_source? }
 //     ],
 //     updatedAt
 //   }
@@ -21,17 +22,26 @@
 // the caller asked for is echoed as `requested_fiat`, and `fx` says the
 // conversion did not happen (status `unavailable`, reason `usd_only`) in the
 // same shape /api/portfolio uses. A malformed `?fiat=` is not reflected.
+//
+// `source` and `unverified_source` appear only on a chain whose contract reads
+// go through the chain reader (lib/chain/reader.js, off by default):
+// source.effective names the endpoint or the legacy tier that answered, and
+// unverified_source: true marks a chain with an answer from the public RPC,
+// which has no credential and no network identity check.
 // ----------------------------------------------------------------------------
 
 import { CHAINS } from '../lib/chains.js';
 import { getAllDeFiPositions } from '../lib/defi.js';
+import { chainReader } from '../lib/chain/reader.js';
 import { FIAT_RE } from '../lib/fx.js';
 import { STATUS } from '../lib/data-status.js';
+import { failedInputs } from '../lib/score-inputs.js';
 
 const ADDR_RE = /^0x[a-fA-F0-9]{40}$/;
 const isAddress = (a) => ADDR_RE.test(a || '');
 
-export async function handleDeFi(request, env, baseHeaders = {}) {
+// `readerOptions` is for tests; the route passes none.
+export async function handleDeFi(request, env, baseHeaders = {}, readerOptions = {}) {
   const url = new URL(request.url);
   const address = (url.searchParams.get('address') || url.searchParams.get('wallet') || '').toLowerCase();
   const rawFiat = (url.searchParams.get('fiat') || 'USD').toUpperCase();
@@ -51,7 +61,12 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
     chainsToScan = CHAINS.filter((c) => c.tier === 1);
   }
 
-  const perChain = await getAllDeFiPositions(env, address, chainsToScan);
+  // One reader per request. Off, the scan gets none and nothing below differs.
+  const made = await chainReader(env, { ...readerOptions, family: 'lending' });
+  const reader = made.mode === 'off' ? null : made;
+  const scanned = await getAllDeFiPositions(env, address, chainsToScan, reader ? { reader } : {});
+  if (reader) await reader.settle();
+  const perChain = reader ? scanned.map((c) => ({ ...c, ...reader.sourceOf(c.chain) })) : scanned;
 
   const totalCollateralUsd = perChain.reduce((s, c) => s + (c.collateralUsd || 0), 0);
   const totalDebtUsd       = perChain.reduce((s, c) => s + (c.debtUsd || 0), 0);
@@ -68,6 +83,13 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
     }
   }
 
+  // "No debt" needs lending reads that answered. After a failed one, or a debt without a health factor, it is a guess.
+  const unread = failedInputs({ defiByChain: perChain }).filter((f) => !f.source.startsWith('uniswap'));
+  const borrows = perChain.some((c) => (c.protocols || []).some((p) => p.debtUsd > 0 || p.borrowAmount > 0));
+
+  // More Morpho markets than the reader takes: the ones left out may be worse.
+  const truncated = perChain.some((c) => (c.protocols || []).some((p) => p.truncated));
+
   return jsonRes({
     success: true,
     address,
@@ -80,11 +102,14 @@ export async function handleDeFi(request, env, baseHeaders = {}) {
     healthSummary: {
       lowestHealthFactor: lowestHealth,
       // Aave convention: <1 = liquidatable, 1-1.5 = risky, 1.5-2 = caution, >2 = safe
-      band: lowestHealth == null ? 'no-debt'
+      // `unknown`: a lending read failed, so a debt may be missing here.
+      band: lowestHealth == null ? (unread.length || borrows ? 'unknown' : 'no-debt')
           : lowestHealth < 1   ? 'liquidatable'
           : lowestHealth < 1.5 ? 'risky'
           : lowestHealth < 2   ? 'caution'
                                 : 'safe',
+      // False when a lending read failed or was cut short: a lower health factor may exist.
+      complete: unread.length === 0 && !truncated,
     },
     chains: perChain,
     updatedAt: new Date().toISOString(),

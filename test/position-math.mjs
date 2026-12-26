@@ -54,12 +54,12 @@ for (const [pct, hf, exact, buffer] of [["-15", "1.06", "17/16", "500"], ["-20",
   check("a threshold change alone (80% → 64%) moves HF to 1.00 exactly and is independent of price", lt.health_factor.exact === "1/1" && lt.relation === "at" && lt.eligible_collateral === "12500", lt.health_factor);
 }
 
-// ---- below, at and above all display 1.00 ----
+// ---- at and above display 1.00; below never does (#850) ----
 {
   const at = positionMeasures({ legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000")] });
   const below = positionMeasures({ legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000.0001")] });
   const above = positionMeasures({ legs: [leg("c", "collateral", "10000"), leg("d", "debt", "7999.9999")] });
-  check("three positions all display 1.00", [at, below, above].every((r) => r.health_factor.display === "1.00"), [at, below, above].map((r) => r.health_factor.display));
+  check("a position just below the boundary displays 0.99, not 1.00; at and just above display 1.00", [at, below, above].map((r) => r.health_factor.display).join() === "1.00,0.99,1.00", [at, below, above].map((r) => r.health_factor.display));
   check("…and classify exactly as at, below and above", at.relation === "at" && below.relation === "below" && above.relation === "above");
   check("the protocol WAD value tells them apart too (1e18 at; below < 1e18 < above)",
     BigInt(at.health_factor.protocol_wad) === 10n ** 18n && BigInt(below.health_factor.protocol_wad) < 10n ** 18n && BigInt(above.health_factor.protocol_wad) > 10n ** 18n,
@@ -137,6 +137,16 @@ for (const [pct, hf, exact, buffer] of [["-15", "1.06", "17/16", "500"], ["-20",
     dust.outcome === "computed" && dust.health_factor.exact === "80000000000/1" && dust.health_factor.protocol_wad === null && dust.health_factor.protocol_reason === "debt_below_base_unit" && dust.relation === "above", dust);
   const unit = positionMeasures({ legs: [leg("c", "collateral", "100"), leg("d", "debt", "0.00000001")] });
   check("one base unit of debt has a protocol-rounded HF and no reason", unit.health_factor.protocol_wad === "8000000000000000000000000000" && !("protocol_reason" in unit.health_factor), unit.health_factor);
+}
+
+// ---- display: one rounding, from the exact ratio ----
+{
+  const shown = (collateral, debt, lt_bps = 10000) => positionMeasures({ legs: [leg("c", "collateral", collateral, "1", { lt_bps }), leg("d", "debt", debt)] });
+  const hf = (c) => shown(c, "100").health_factor.display;
+  check("a health factor just under a midpoint is not rounded up: 1.01499999999 → 1.01, 0.99499999999 → 0.99", hf("101.499999999") === "1.01" && hf("99.499999999") === "0.99", [hf("101.499999999"), hf("99.499999999")]);
+  check("exact midpoints still go to the even digit: 1.015 → 1.02, 1.005 → 1.00", hf("101.5") === "1.02" && hf("100.5") === "1.00", [hf("101.5"), hf("100.5")]);
+  const p = shown("100000000000", "64124999999.9", 8000);
+  check("LTV and threshold percentages are rounded once too: 64.1249999999% → 64.12", p.ltv.display_pct === "64.12" && shown("100000000000", "64125000000.1", 8000).ltv.display_pct === "64.13" && p.weighted_threshold.display_pct === "80.00", p.ltv);
 }
 
 const failed = results.filter((x) => !x).length;

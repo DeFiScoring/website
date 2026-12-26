@@ -15,6 +15,7 @@
 // refused, is appended to a hash-chained audit log.
 
 import crypto from "node:crypto";
+import { sameActor as same, sameName } from "../lib/identity.mjs";
 import { utcMs } from "../lib/utc-time.mjs";
 
 export const AUDIT_SCHEMA = "intel.pr-audit.v1";
@@ -49,8 +50,6 @@ export const sealVerification = (v) => ({ ...v, digest: sha256(canonical({ ...v,
 
 /** The digest of the title (also the commit message) and body an approver has read. */
 export const textDigest = ({ title, body }) => sha256(canonical({ title, body }));
-// The one form of an identity, as in qualify/gates.mjs: case and outer spaces do not make another person.
-const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
 
 /** The exact bytes an approver signs. */
 export const approvalPayload = (a) => canonical({ schema: APPROVAL_SCHEMA, approval_id: a.approval_id, approver: a.approver, repository: a.repository, base: a.base, base_sha: a.base_sha, head: a.head, patch_digest: a.patch_digest, text_digest: a.text_digest, approved_at: a.approved_at, expires_at: a.expires_at });
@@ -91,7 +90,7 @@ export function verifyAudit(entries) {
  */
 export function restrictedClient(transport, token, policy) {
   const bases = new Set(policy.base_branches);
-  const guard = (ref) => { if (bases.has(ref) || !ref.startsWith(policy.head_prefix)) throw Object.assign(new Error("operation_not_allowed"), { code: "operation_not_allowed" }); };
+  const guard = (ref) => { if (typeof ref !== "string" || bases.has(ref) || !ref.startsWith(policy.head_prefix) || !new RegExp(policy.head_pattern).test(ref)) throw Object.assign(new Error("operation_not_allowed"), { code: "operation_not_allowed" }); };
   const api = {
     getRef: (a) => transport.getRef(token, a),
     createRef: (a) => { guard(a.ref); return transport.createRef(token, a); },
@@ -114,7 +113,7 @@ export function checkTokenScope(permissions, policy) {
 
 // ---------- policy ----------
 
-const MENTION = /@(?!example(?![A-Za-z0-9-]))[A-Za-z0-9-]+/;
+const MENTION = /@(?!example(?![A-Za-z0-9/-]))[A-Za-z0-9-]+/;
 // The title becomes the commit message, where these markers switch checks off.
 const SKIP_CI = /\[\s*(?:skip[\s-]+(?:ci|actions)|(?:ci|actions)[\s-]+skip|no[\s-]+ci)\s*\]|skip-checks\s*:/i;
 const SAFE_PATH = /^[A-Za-z0-9_.@+\-][A-Za-z0-9_.@+\-\/]*$/;
@@ -179,7 +178,10 @@ const TRANSPORT_CODES = new Set([
  * used: a Set of approval ids already consumed (persisted by the caller).
  * Returns { ok, reason, pull?, commit?, head_created?, failed_step? }.
  */
-export function submitPullRequest(req, ctx) {
+export function submitPullRequest(request, ctx) {
+  // A copy: what is checked is what is sent, also when a field is a getter.
+  let req;
+  try { req = structuredClone(request) ?? {}; } catch { req = {}; }
   const { policy, approval, verification, submitter, client, now, audit, used } = ctx;
   const time = parseClock(now);
   const at = Number.isFinite(time) ? (typeof now === "string" ? now : new Date(time).toISOString()) : null;
@@ -190,9 +192,9 @@ export function submitPullRequest(req, ctx) {
   if (patchDigest(req) !== req.patch_digest) return record("refused", "patch_digest_mismatch");
   if (!verification || verification.verified !== true || verification.patch_digest !== req.patch_digest
     || verification.schema !== VERIFICATION_SCHEMA || verification.status !== "passed" || verification.engine !== "linux-namespaces"
-    || verification.base_sha !== req.base_sha || !same(verification.submitter, submitter)) return record("refused", "not_verified");
+    || verification.base_sha !== req.base_sha || !sameName(verification.submitter, submitter)) return record("refused", "not_verified");
   if (verification.digest !== sha256(canonical({ ...verification, digest: undefined }))) return record("refused", "verification_digest_mismatch");
-  if (!verification.verifier || same(verification.verifier, submitter)) return record("refused", "verifier_not_independent");
+  if (same(verification.verifier, submitter) || same(verification.suite_author, submitter)) return record("refused", "verifier_not_independent");
   const a = checkApproval(req, approval, { ...ctx, time });
   if (a) return record("refused", a);
   // The approval is consumed before any write, so a failure below cannot be replayed.
