@@ -72,6 +72,9 @@ account. The list does not rely on `ON DELETE CASCADE`:
 - quotas, watched wallets, API key usage and API keys;
 - portfolio positions, import runs and sources, then portfolios;
 - staff notes about the account (removed by cascade on D1 today as well);
+- the email address given to an advisor for product updates, when it is the
+  address the account signs in with. Another address is not known to belong to
+  the account, so it stays until its owner asks;
 - the subscription, sign-in identities, sessions and linked wallets;
 - per proven wallet: health scores, watchlists, community votes and, when
   `INTEL_SALT` is set, intel events;
