@@ -98,8 +98,8 @@ checked; "frames only" means no page renders it yet. Browser suites
 | Issue | Route | Status |
 |---|---|---|
 | #229 | `POST /api/v1/portfolios`, `POST /api/v1/portfolios/{id}/imports/preview`, `…/imports/confirm`, `POST /api/v1/portfolios/{id}/sources` | handlers pure; routes S03 |
-| #230 | `GET /api/v1/portfolios/{id}/analysis[?scenario=&asset_id=&discount=&run=]` | adapter pure (`analyzePortfolio`); `run` (a stored look-through run, for pinned views, #233) needs the look-through table; S03 |
-| #231 | `GET /api/v1/scenarios/templates`, `POST /api/v1/scenarios/run`, `GET /api/v1/scenarios/runs/{id}` | engine pure; handler, tables and `simulator.runs.day` quota S03 |
+| #230 | `GET /api/v1/portfolios/{id}/analysis[?scenario=&asset_id=&discount=&as_of=&depth=]`, `…/lookthrough`, `…/lookthrough/runs`, `…/concentration` | served from stored runs ([contract](data-contracts/portfolio-risk-v1.md)), off by default. A pinned view reads `…/concentration?run=` (#233). No collector writes runs yet |
+| #231 | `GET /api/v1/scenarios/templates`, `POST /api/v1/scenarios/run`, `GET /api/v1/scenarios/runs/{id}` | served with the `simulator.runs.day` quota, off by default; the Stress lab page uses them |
 | #227 | `GET/POST /api/v1/rules`, dry run | engine and client on main; server metric catalogue S03 |
 | #234 | `POST /api/v1/reports`, `GET /api/v1/reports/{id}/download?format=` | record and renderers pure; routes and table S03 |
 
