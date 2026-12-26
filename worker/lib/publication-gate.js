@@ -17,6 +17,7 @@ import { computeCoverage, persistCoverage, ALL_CHAINS } from './coverage.js';
 import { derivedDecision, registerProblems } from './licence-register.js';
 import { parseDecimal } from './cap-math.js';
 import { fencedPublication } from './recovery-fence.js';
+import { permitStatement, readWriteFence, refusedByWriteFence } from './publication-fence.js';
 
 export const PUBLICATION_GATE_VERSION = '1.2.0';
 
@@ -177,11 +178,24 @@ export async function loadPublicationObservations(db, rows) {
 export const publicationKey = (h) => `${h.cohort_id}@${h.snapshot_at}`;
 export const publicationRef = (h) => `snapshot:${publicationKey(h)}#${h.content_hash}`;
 
+const fenceRefusal = (gate, reason) => ({ ...gate, decision: 'refused', failing: [{ gate: 'restoration-fence', reason }] });
+
 /** The public snapshots in D1, as publicationGaps() compares them with the journal. */
 export async function publishedRefs(db) {
   const { results } = await db.prepare(`SELECT cohort_id, snapshot_at, content_hash FROM rank_snapshots
     WHERE status IN ('published', 'restated', 'superseded') ORDER BY cohort_id, snapshot_at, revision`).all();
   return (results || []).map((h) => ({ ref: publicationRef(h), key: publicationKey(h) }));
+}
+
+/**
+ * After a restore: what is public in D1, and the copy of the generation that
+ * was in force before the rows were read. No writer of an older generation can
+ * add a row after that, so publicationGaps() misses none. Run syncWriteFence()
+ * first; reconcile() refuses otherwise.
+ */
+export async function publishedSnapshots(db) {
+  const write_fence = await readWriteFence(db);
+  return { write_fence, rows: await publishedRefs(db) };
 }
 
 /**
@@ -191,7 +205,8 @@ export async function publishedRefs(db) {
  *
  * `control` is the recovery control record (recovery-fence.js, #755). Without
  * it, or while a restore is being checked, the gate refuses: a snapshot is
- * public only once it passed the fence and is on record outside D1.
+ * public only once it passed the fence and is on record outside D1. The write
+ * tests the generation again, in its own batch (publication-fence.js).
  *
  * The snapshot's coverage rows (#167) are stored with it. If that write fails
  * after the snapshot was stored, the error is thrown, and running the same
@@ -209,18 +224,25 @@ export async function publishSnapshot(db, built, records, { now, restates = null
   });
   if (gate.decision !== 'allowed') return { result: 'refused-by-gate', gate };
   const { header, rows } = built;
-  const done = await fencedPublication(control, { ref: publicationRef(header), key: publicationKey(header), now }, async () => {
+  const done = await fencedPublication(control, { ref: publicationRef(header), key: publicationKey(header), now }, async (generation) => {
+    const guard = (id) => [permitStatement(db, id, { generation, now })];
     const copy = archive ? await archive(built) : null;
     if (archive && copy?.ok !== true) return { public: false, value: { result: 'not-archived', gate, archive: copy } };
-    const write = restates ? await restateSnapshot(db, restates, built, { note, now }) : await persistSnapshot(db, built, { now });
+    let write;
+    try {
+      write = restates ? await restateSnapshot(db, restates, built, { note, now, guard }) : await persistSnapshot(db, built, { now, guard });
+    } catch (e) {
+      if (!refusedByWriteFence(e)) throw e;
+      return { public: false, value: { result: 'refused-by-gate', gate: fenceRefusal(gate, 'stale_generation_at_write') } };
+    }
     if (write.result !== 'applied' && write.result !== 'no-op') return { public: false, value: { ...write, gate } };
     const { chains, legs, references } = records.coverage ?? {};
     const metrics = computeCoverage({ header, rows, chains, legs, references });
-    const stored = await persistCoverage(db, { ...header, snapshot_id: write.snapshot_id }, metrics, { now });
+    const stored = await persistCoverage(db, { ...header, snapshot_id: write.snapshot_id }, metrics, { now, guard });
     return { public: true, value: { ...write, gate, coverage: stored.result, ...(copy ? { archive: copy } : {}) } };
   });
   if (!done.ok) {
-    return { result: 'refused-by-gate', gate: { ...gate, decision: 'refused', failing: [{ gate: 'restoration-fence', reason: done.error }] } };
+    return { result: 'refused-by-gate', gate: fenceRefusal(gate, done.error) };
   }
   return { ...done.value, fence: { generation: done.generation, current: done.current } };
 }

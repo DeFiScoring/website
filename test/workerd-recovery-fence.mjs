@@ -23,6 +23,10 @@ import {
   FENCE_STATE, createControlRecord, acquireLease, releaseLease, quiesce, drain, rotate, reconcile, reopen, close,
   admits, publicationOpen, servable, fencedManifest, withGenerations, restoreGaps, fencedPublication, publicationGaps, EFFECT,
 } from "../worker/lib/recovery-fence.js";
+import { permitStatement, readWriteFence, refusedByWriteFence, syncWriteFence } from "../worker/lib/publication-fence.js";
+import { buildSnapshot, persistSnapshot, restateSnapshot } from "../worker/lib/rank-snapshot.js";
+import { assembleCohort, readUniverse } from "../worker/lib/cohort-assembly.js";
+import { cohortWorld, PUB, T } from "./lib/cohort-world.mjs";
 import { durableControlRecord } from "../worker/do/recovery-control-do.js";
 
 const RECORD = path.join(H.ROOT, "docs/rehearsals/2026-12-23-recovery-fence-workerd.json");
@@ -150,7 +154,7 @@ async function drill(run) {
     const inventory = async () => { const l = await rt.r2.list(); return { complete: !l.truncated }; };
     const reconcileNow = async (over = {}) => reconcile({
       rows: await withGenerations(control, await rowsOf(rt.db)), restoredRefs, currentGeneration: 2, inventory: await inventory(),
-      release: { generation: 1, refs: restoredRefs }, publications: await publicationGaps(control, { rows: [], restoredRefs: [] }), verify: async (ref) => (await readObject(a, ref)).state, at: AT, ...over,
+      release: { generation: 1, refs: restoredRefs }, publications: await publicationGaps(control, { rows: [], restoredRefs: [], write_fence: { generation: 2, state: "closed" } }), verify: async (ref) => (await readObject(a, ref)).state, at: AT, ...over,
     });
     const gaps = await restoreGaps(control, await rowsOf(rt.db));
     out.gaps = gaps;
@@ -275,10 +279,49 @@ check("both runs give the same reconciliation digest", runs[0].record.digest ===
   check("drain: finds the paused publication", stuck.unresolved.length === 1 && stuck.unresolved[0].writer.startsWith("publish:"), stuck);
   await rotate(control, { restoreId: "r", at: AT });
   release();
-  const late = await paused, gaps = await publicationGaps(control, { rows: await rows(), restoredRefs });
+  const late = await paused, gaps = await publicationGaps(control, { rows: await rows(), restoredRefs, write_fence: { generation: 2, state: "closed" } });
   check("late publication: reported as not current, and named as stale", late.ok && late.current === false && gaps.stale.map((s) => `${s.ref}:${s.generation}`).join() === "snapshot:2:1" && !gaps.unexplained.length, { late, gaps });
   const rec = await reconcile({ rows: [], restoredRefs: [], currentGeneration: 2, inventory: { complete: true }, release: { generation: 1, refs: [] }, publications: gaps, verify: async () => "ok", at: AT });
   check("late publication: reconciliation does not pass while it is in D1", !rec.ok && rec.problems.map((p) => p.kind).join() === "stale_publication", rec);
+  await rt.mf.dispose();
+}
+
+/* ---------- the real tables: a write that outlives a whole recovery (migration 0090) ---------- */
+{
+  const rt = await boot(path.join(TMP, "write-fence")), control = rt.control("publication"), { db } = rt;
+  await H.applyMigrations(db, H.migrationFiles());
+  const world = await cohortWorld(), universe = await readUniverse(world.db, { at: T, knownAt: PUB });
+  const build = async (size) => buildSnapshot(assembleCohort(universe, { ...world.options, size }).input);
+  const first = await build(25), corrected = await build(24);
+  let resume, arrived; const open = new Promise((r) => { resume = r; }), reached = new Promise((r) => { arrived = r; });
+  const stalled = { prepare: (sql) => db.prepare(sql), batch: async (x) => { arrived(); await open; return db.batch(x); } };
+  // The observations were never copied here, so the reconciliation of cited rows is off.
+  const write = (d, b, generation, restates) => {
+    const o = { now: AT, reconcile: false, guard: (id) => [permitStatement(d, id, { generation, now: AT })] };
+    return (restates ? restateSnapshot(d, restates, b, { ...o, now: b2, note: "test correction" }) : persistSnapshot(d, b, o)).then((v) => v, (e) => ({ refused: refusedByWriteFence(e), message: e.message }));
+  };
+  const b2 = "2026-12-23T01:00:00Z", states = async () => (await db.prepare("SELECT status FROM rank_snapshots ORDER BY revision").all()).results.map((r) => r.status).join();
+  const n = async (t) => (await db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).first()).n;
+  check("D1: no copy of the record yet, so a permitted write is refused", (await write(db, first, 1)).refused === true && await n("rank_snapshots") === 0);
+  await control.initialise({ by: "o", at: AT });
+  const one = await syncWriteFence(db, control, { now: AT });
+  const p1 = await write(db, first, 1);
+  check("D1: generation 1 is copied and publishes", one.ok && p1.result === "applied" && await states() === "published", { one, p1 });
+  const late = write(stalled, corrected, 1, p1.snapshot_id);
+  await reached;
+  await quiesce(control, { by: "o", at: AT }); await drain(control, { decide: async () => "cancel", at: AT }); await rotate(control, { restoreId: "r", at: AT });
+  const closed = await syncWriteFence(db, control, { now: AT });
+  const shut = await write(db, corrected, 2, p1.snapshot_id);
+  check("D1: while the restore is checked, the new generation cannot write either", closed.state === "closed" && shut.refused === true, shut);
+  const g = { lost: [], stale: [], unexplained: [], write_fence: await readWriteFence(db) };
+  const rec = await reconcile({ rows: [], restoredRefs: [], currentGeneration: 2, inventory: { complete: true }, release: { generation: 1, refs: [] }, publications: g, verify: async () => "ok", at: AT });
+  const re = await reopen(control, { generation: 2, reconciliation: rec, approval: { approver: "test-owner", digest: rec.digest }, at: AT });
+  await syncWriteFence(db, control, { now: AT });
+  resume();
+  const l = await late;
+  check("D1: a correction paused through the whole recovery is refused, and the batch rolls back", re.ok && l.refused === true && await states() === "published" && await n("publication_permits") === 1, { l, s: await states() });
+  const redo = await write(db, corrected, 2, p1.snapshot_id);
+  check("D1: the same correction is written by the new generation", redo.result === "applied" && await states() === "restated,published", redo);
   await rt.mf.dispose();
 }
 

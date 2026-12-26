@@ -166,7 +166,8 @@ export function computeCoverage({ header, rows, chains = new Map(), legs = new M
 
 // ---- D1 helpers -------------------------------------------------------------
 
-export async function persistCoverage(db, header, result, { now = new Date().toISOString() } = {}) {
+/** `guard(snapshotId)`: statements that run first in the same batch (publication-fence.js). */
+export async function persistCoverage(db, header, result, { now = new Date().toISOString(), guard = () => [] } = {}) {
   const existing = await db.prepare('SELECT COUNT(*) AS n FROM coverage_metrics WHERE snapshot_id = ?').bind(header.snapshot_id).first();
   if (existing?.n) return { result: 'no-op', snapshot_id: header.snapshot_id };
   const stmts = result.metrics.map((m) => db.prepare(
@@ -176,7 +177,7 @@ export async function persistCoverage(db, header, result, { now = new Date().toI
   ).bind(header.snapshot_id, header.cohort_id, header.snapshot_at, m.chain, m.metric, m.status, m.numerator, m.denominator, m.ratio,
     m.reason, m.reference_source ?? null, m.reference_as_of ?? null, m.reference_licence ?? null,
     m.remainder == null ? null : JSON.stringify(m.remainder), result.rules_version, now));
-  await db.batch(stmts);
+  await db.batch([...guard(header.snapshot_id), ...stmts]);
   return { result: 'applied', snapshot_id: header.snapshot_id, rows: stmts.length };
 }
 
