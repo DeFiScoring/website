@@ -91,6 +91,9 @@ export function cardProblems(c) {
   return p;
 }
 
+/** The reason codes a matched exclusion may carry (#186). */
+export const EXCLUSION_REASON_CODES = Object.freeze(['subject_tombstoned', 'subject_excluded', 'subject_model_mismatch']);
+
 export function exclusionsProblems(x) {
   const p = [];
   if (!Array.isArray(x?.items) || !x.items.length) return ['exclusions_empty'];
@@ -101,6 +104,9 @@ export function exclusionsProblems(x) {
     if (!e.description || e.description.length < 10) p.push(`exclusion_description_missing:${e.id}`);
     if (!REASON_CODES.includes(e.reason_code)) p.push(`exclusion_reason_code_unknown:${e.id}`);
     if (e.match !== undefined && matchProblems(e.match).length) p.push(`exclusion_match_invalid:${e.id}`);
+    // decide() publishes an exclusion under one of these codes. An item that names another would be published
+    // as subject_excluded, so its card would state a reason nobody is ever shown.
+    if (e.match !== undefined && !EXCLUSION_REASON_CODES.includes(e.reason_code)) p.push(`exclusion_reason_code_not_publishable:${e.id}`);
   }
   return p;
 }
@@ -115,6 +121,26 @@ export function exclusionsProblems(x) {
 // Facts are a flat object supplied by the class module / registry metadata
 // (S09, S07). An item without `match` is descriptive only: it cannot be
 // matched automatically and still needs the caller's `excluded_by`.
+
+//
+// The class artifacts match on one fact, `exclusion`: the id of the exclusion
+// the class module found, or 'none'. The module holds the rule and the
+// artifact holds the published reason, so neither repeats the other.
+
+// The class modules' names for a finding whose card id is worded differently.
+const FINDING_ID = Object.freeze({ hybrid_without_published_rule: 'hybrid_without_rule' });
+const EXCLUDING_STATES = Object.freeze(['excluded', 'unassigned', 'group_unassigned']);
+
+/**
+ * The `exclusion` fact from a class module's evaluation, for the publication
+ * context: contextFor returns { facts: exclusionFacts(evaluateX(dossier, …)) }.
+ * No evaluation gives no fact, which excludes (fails closed).
+ */
+export function exclusionFacts(evaluation) {
+  if (!evaluation || typeof evaluation.subject_state !== 'string') return {};
+  if (!EXCLUDING_STATES.includes(evaluation.subject_state)) return { exclusion: 'none' };
+  return { exclusion: FINDING_ID[evaluation.reason] ?? evaluation.reason ?? null };
+}
 
 export function matchProblems(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return ['match_not_object'];
@@ -156,6 +182,10 @@ export function matchExclusion(facts, exclusions) {
     if (r === 'match') return { excluded_by: e.id, exclusion_reason: e.reason_code, undetermined: false, missing_facts: [] };
     if (r === 'undetermined' && !pending) pending = { excluded_by: e.id, exclusion_reason: e.reason_code, undetermined: true, missing_facts: neededFacts(e.match).filter((f) => facts?.[f] == null) };
   }
+  // The class module excluded the subject for a reason the artifact does not list: still excluded, never rated.
+  if (!pending && facts?.exclusion != null && facts.exclusion !== 'none' && (exclusions?.items || []).some((e) => e.match && neededFacts(e.match).includes('exclusion'))) {
+    return { excluded_by: String(facts.exclusion), exclusion_reason: 'subject_excluded', undetermined: true, missing_facts: [] };
+  }
   return pending;
 }
 
@@ -175,6 +205,13 @@ export async function exclusionFor(db, version_id, facts) {
   return matchExclusion(facts, JSON.parse(r.content_json));
 }
 
+/** The publication context for one version: its own stored exclusions applied, unless the caller already named one. */
+export async function contextWithExclusion(db, version_id, ctx) {
+  if (ctx.excluded_by) return ctx;
+  const e = await exclusionFor(db, version_id, ctx.facts || {});
+  return e ? { ...ctx, excluded_by: e.excluded_by, exclusion_reason: e.exclusion_reason } : ctx;
+}
+
 export function hierarchyProblems(h) {
   const p = [];
   if (!Array.isArray(h?.features) || !h.features.length) return ['hierarchy_empty'];
@@ -185,6 +222,7 @@ export function hierarchyProblems(h) {
     if (!Number.isInteger(f.corroboration_min) || f.corroboration_min < 1) p.push(`hierarchy_corroboration_missing:${k}`);
     if (!f.tie_break) p.push(`hierarchy_tie_break_missing:${k}`);
     if (!('max_age_days' in f)) p.push(`hierarchy_max_age_missing:${k}`);
+    else if (f.max_age_days !== null && !(Number.isFinite(f.max_age_days) && f.max_age_days > 0)) p.push(`hierarchy_max_age_invalid:${k}`); // null = not set yet
     if (!DISAGREEMENT_RULES.includes(f.on_disagreement)) p.push(`hierarchy_disagreement_rule_missing:${k}`);
   }
   return p;
@@ -247,7 +285,7 @@ async function latestArtifacts(db, version_id) {
  * Empty list = the version passes the gate. Messages name the artifact first.
  */
 export async function gateMissing(db, version_id) {
-  const v = await db.prepare('SELECT card_ref FROM model_versions WHERE version_id = ?').bind(version_id).first();
+  const v = await db.prepare('SELECT card_ref, author_role FROM model_versions WHERE version_id = ?').bind(version_id).first();
   const latest = await latestArtifacts(db, version_id);
   const out = [];
   if (!v?.card_ref) out.push('model_card (no card reference on the version)');
@@ -258,6 +296,8 @@ export async function gateMissing(db, version_id) {
     const problems = CHECKS[a](JSON.parse(r.content_json));
     if (problems.length) out.push(`${a} (${problems.join(', ')})`);
     else if (!r.reviewer_role) out.push(`${a} (no reviewer sign-off)`);
+    else if (r.reviewer_role === v?.author_role) out.push(`${a} (signed off by the version's own author role)`);
+    else if (!(Date.parse(r.signed_off_at) <= Date.parse(r.recorded_at))) out.push(`${a} (sign-off dated after it was recorded)`);
   }
   return out;
 }
