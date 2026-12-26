@@ -117,6 +117,7 @@ const INVOKE = {
   getNativeBalance: (c, env) => providers.getNativeBalance(c, env, ADDR),
   getErc20Balances: (c, env) => providers.getErc20Balances(c, env, ADDR),
   getFirstTxTimestamp: (c, env) => providers.getFirstTxTimestamp(c, env, ADDR),
+  getFirstTxTimestamps: (c, env) => providers.getFirstTxTimestamps([c], env, ADDR).then((r) => r[0]),
   getLatestBlockNumber: (c, env) => providers.getLatestBlockNumber(c, env),
   getTransactionCount: (c, env) => providers.getTransactionCount(c, env, ADDR),
   priceTokens: (c, env) => prices.priceTokens(c, env, [TOKEN], "USD"),

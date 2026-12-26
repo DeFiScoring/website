@@ -101,6 +101,8 @@ function rpcResult(method, params, empty) {
     case "alchemy_getTokenBalances":
       return { address: params[0], tokenBalances: empty ? [] : [{ contractAddress: SYNTH.token, tokenBalance: SYNTH.tokenRaw }] };
     case "alchemy_getTokenMetadata": return { symbol: "SYN", name: "Synthetic Token", decimals: 18, logo: null };
+    case "alchemy_getAssetTransfers":
+      return { transfers: empty ? [] : [{ metadata: { blockTimestamp: new Date(SYNTH.firstTxSec * 1000).toISOString() } }] };
     default: throw new Error("synthetic RPC has no answer for " + method);
   }
 }

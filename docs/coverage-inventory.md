@@ -16,6 +16,7 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 | `providers.js` | `getNativeBalance` | alchemy → moralis → etherscan | no | `throws` — unavailable |
 | `providers.js` | `getErc20Balances` (discovery needs indexer features; explorer tier reads at most 8 tokens via per-token eth_call) | alchemy → moralis → etherscan | no | `throws` — unavailable |
 | `providers.js` | `getFirstTxTimestamp` | etherscan | no | `ok-false` — unavailable |
+| `providers.js` | `getFirstTxTimestamps` (several chains in one call; an explorer that refused because of too many calls in one second is asked up to twice more) | etherscan → alchemy | no | `ok-false` — unavailable |
 | `providers.js` | `getLatestBlockNumber` | etherscan | no | `null` — unavailable |
 | `providers.js` | `getTransactionCount` | alchemy → etherscan | no | `zero` — observed-zero (silent; defect recorded for #119, not fixed here) |
 | `prices.js` | `priceTokens` | coingecko | no | `empty-object` — observed-empty (silent) |
@@ -25,7 +26,7 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 | `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | alchemy → moralis → reservoir | no | `status-unavailable` — unavailable |
 | `nft.js` | `getAllNftCollections` (per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)) | alchemy → moralis → reservoir | no | `null` — unavailable |
 
-Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
+Pure helpers with no outbound read: `explorerRefusal`, `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
 
 ### Legacy RPC reads
 
@@ -60,7 +61,7 @@ Pure helpers with no outbound read: `abiPadAddr`, `abiHexWord`, `abiEncodeSingle
 
 Default environment: secrets `ETHERSCAN_API_KEY`; vars `ETH_RPC_URL` from `wrangler.jsonc`.
 
-| Chain | Tier | `ethCall` | `getNativeBalance` | `getErc20Balances` | `getFirstTxTimestamp` | `getLatestBlockNumber` | `getTransactionCount` | `priceTokensWithFallback` | `getNftCollections` |
+| Chain | Tier | `ethCall` | `getNativeBalance` | `getErc20Balances` | `getFirstTxTimestamps` | `getLatestBlockNumber` | `getTransactionCount` | `priceTokensWithFallback` | `getNftCollections` |
 |---|---|---|---|---|---|---|---|---|---|
 | ethereum (1) | 1 | etherscan → override | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
 | optimism (10) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |

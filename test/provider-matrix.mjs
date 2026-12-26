@@ -10,7 +10,9 @@
  *     records one;
  *   - a failure is distinguishable from a verified-empty answer, or the read
  *     is one the inventory already classes as silent (#119);
- *   - a failing read makes no more outbound calls than its tier count allows.
+ *   - a failing read makes no more outbound calls than its tier count allows,
+ *     and one that asks a busy provider again (`busy_retry` in the inventory)
+ *     makes exactly the documented number.
  *
  * Reads that currently turn an injected outage into something that looks
  * like data are registered in test/known-failures.json (#568) with the issue
@@ -41,6 +43,9 @@ function check(name, cond, detail) {
 const inv = loadInventory();
 const outbound = inv.operations.filter((o) => o.outbound);
 const SILENT = new Set(["zero", "empty-object", "empty-array"]);
+// The fault kinds with which the explorer says "too many calls this second". No other is asked again.
+const BUSY = new Set(["http429", "http429-retry-after", "error-envelope"]);
+providers.FIRST_TX_RETRY.wait = async () => {};
 
 const A = SYNTH.wallet, T = SYNTH.token;
 const INVOKE = {
@@ -50,6 +55,7 @@ const INVOKE = {
   getNativeBalance: (c, env) => providers.getNativeBalance(c, env, A),
   getErc20Balances: (c, env) => providers.getErc20Balances(c, env, A),
   getFirstTxTimestamp: (c, env) => providers.getFirstTxTimestamp(c, env, A),
+  getFirstTxTimestamps: (c, env) => providers.getFirstTxTimestamps([c], env, A).then((r) => r[0]),
   getLatestBlockNumber: (c, env) => providers.getLatestBlockNumber(c, env),
   getTransactionCount: (c, env) => providers.getTransactionCount(c, env, A),
   priceTokens: (c, env) => prices.priceTokens(c, env, [T], "USD"),
@@ -136,6 +142,8 @@ for (const op of outbound) {
     const empty = await run(op.fn, chain, { mode: "empty" });
 
     for (const kind of FAULT_KINDS) {
+      const again = op.busy_retry && BUSY.has(kind) ? op.busy_retry : null;
+      const wantSeq = again && tiers.at(-1) !== again.provider ? [...tiers, again.provider] : tiers;
       const got = await run(op.fn, chain, { fault: () => kind });
       const key = `${op.fn}:${kind}`;
       const entry = KF.has(key) ? KF.entry(key) : null;
@@ -156,12 +164,14 @@ for (const op of outbound) {
         if (!defectSeen.has(key)) defectSeen.set(key, { matched: 0, unmatched: [] });
         const s = defectSeen.get(key);
         if (matches) s.matched++; else s.unmatched.push({ chain: chain.id, got: got.kind, tierShape, allowance: al.status });
-      } else if (got.kind !== op.on_total_failure || JSON.stringify(got.seq) !== JSON.stringify(tiers)) {
-        problems.fault.push({ fn: op.fn, chain: chain.id, kind, want: { result: op.on_total_failure, tiers }, got: { result: got.kind, seq: got.seq } });
+      } else if (got.kind !== op.on_total_failure || JSON.stringify(got.seq) !== JSON.stringify(wantSeq)) {
+        problems.fault.push({ fn: op.fn, chain: chain.id, kind, want: { result: op.on_total_failure, tiers: wantSeq }, got: { result: got.kind, seq: got.seq } });
       }
       // A failing read may try each tier; the price fallback also runs a
       // symbol search on its first tier. Anything beyond that is a storm.
-      if (got.calls > tiers.length * 2) problems.budget.push({ fn: op.fn, chain: chain.id, kind, calls: got.calls, tiers: tiers.length });
+      if (op.busy_retry ? got.calls !== tiers.length + (again ? again.times : 0) : got.calls > tiers.length * 2) {
+        problems.budget.push({ fn: op.fn, chain: chain.id, kind, calls: got.calls, tiers: tiers.length });
+      }
 
       if (kind === "http5xx" && !defect) {
         const sameAsEmpty = got.kind === empty.kind && JSON.stringify(got.v) === JSON.stringify(empty.v);
@@ -192,7 +202,7 @@ check("first tier down: every multi-tier read falls back to the next tier and re
   problems.fallback.length === 0, problems.fallback.slice(0, 5));
 check("a failure is distinguishable from a verified-empty answer unless the inventory already classes the read as silent (#119)",
   problems.distinguish.length === 0, problems.distinguish.slice(0, 5));
-check("no failing read makes more than two calls per available tier",
+check("no failing read makes more than two calls per available tier, and one that asks a busy provider again makes exactly the documented number",
   problems.budget.length === 0, problems.budget.slice(0, 5));
 
 for (const e of load().entries.filter((x) => x.suite === "provider-matrix")) {

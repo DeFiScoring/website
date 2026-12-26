@@ -106,7 +106,7 @@ export function render(inv, chains) {
     + `vars ${inv.default_env.vars_from_wrangler.map((e) => `\`${e}\``).join(", ")} from \`wrangler.jsonc\`.`);
   L.push("");
   const env = defaultEnvNames(inv);
-  const cols = outbound.filter((o) => o.per_chain && ["ethCall", "getNativeBalance", "getErc20Balances", "getFirstTxTimestamp", "getLatestBlockNumber", "getTransactionCount", "priceTokensWithFallback", "getNftCollections"].includes(o.fn));
+  const cols = outbound.filter((o) => o.per_chain && ["ethCall", "getNativeBalance", "getErc20Balances", "getFirstTxTimestamps", "getLatestBlockNumber", "getTransactionCount", "priceTokensWithFallback", "getNftCollections"].includes(o.fn));
   L.push(`| Chain | Tier | ${cols.map((o) => `\`${o.fn}\``).join(" | ")} |`);
   L.push(`|---|---|${cols.map(() => "---").join("|")}|`);
   for (const c of chains) {
