@@ -360,6 +360,8 @@ export function evidenceProblems(evidence, manifest, read = (p) => readFileSync(
     const absent = [...r.code.filter((f) => !exists(f)), ...r.suites.map((s) => s.id).filter((s) => !suites.has(s))];
     if (absent.length && !r.pending_pr) p(r.id, 'link_broken', absent);
     for (const f of r.code) if (/^(prototype|docs\/design|docs\/validation|test|scripts)\//.test(f)) p(r.id, 'not_product_code', f);
+    // The files of an open pull request may be absent, or here in an earlier version from another one.
+    if (r.pending_pr) continue;
     for (const s of r.suites) {
       const file = suites.get(s.id)?.file;
       if (!file) continue;
