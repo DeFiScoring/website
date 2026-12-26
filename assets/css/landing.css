@@ -17,7 +17,8 @@
 }
 
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+/* Section links and focused controls land clear of the sticky nav (69px, #139). */
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
 
 .ds-body {
   margin: 0;
@@ -143,11 +144,6 @@ code {
   border: 1px solid var(--ds-border);
   border-radius: var(--ds-radius-sm);
   overflow: hidden;
-}
-/* #139: at 390px and 200% text a wide table scrolls inside its own box
-   instead of widening the document. */
-@media (max-width: 760px) {
-  .legal-page table { display: block; max-width: 100%; overflow-x: auto; }
 }
 .legal-page th,
 .legal-page td {
@@ -907,6 +903,8 @@ code {
 .ds-section {
   padding: 96px 0;
   position: relative;
+  /* Its own top padding may go under the nav, so the heading lands near it. */
+  scroll-margin-top: -56px;
 }
 .ds-section--alt {
   background:

@@ -170,9 +170,10 @@ function counter() {
   return c;
 }
 
-// The page scrolls sideways? (390px / 200% zoom reflow check.)
+// The page is wider than the screen? (390px / 200% zoom reflow check.) <body>
+// clips on a phone, so what is lost shows in its own width and not in <html>'s.
 const horizontalOverflow = (page) => page.evaluate(() =>
-  document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - document.documentElement.clientWidth);
 
 // The announcement a view makes. state.js clears the view's live region and writes it on the next
 // animation frame, so it can arrive just after the content: wait for it. False if it never comes.

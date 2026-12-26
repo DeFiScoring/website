@@ -360,6 +360,24 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   check("kramdown {#id} becomes the heading id and is not visible text",
     renderMarkdown("## 7. Asset risk ratings (demo model) {#asset-risk}\n").includes('<h2 id="asset-risk">7. Asset risk ratings (demo model)</h2>'));
 
+  // ---- markdown: a wide table or code block scrolls in a named box
+  const boxed = renderMarkdown('## 2. "Limits" & `GET /a`\n\n| Plan | Requests |  |\n|---|---|---|\n| Free | `real: true` | 1 |\n\n```json\n{}\n```\n\n### Next\n\n```\nx\n```\n\n```\ny\n```\n');
+  check("a table sits in a focusable box named after its heading and columns, with quotes and markup escaped",
+    boxed.includes('<div class="mh-scroll" role="region" tabindex="0" aria-label="2. “Limits” &amp; GET /a table: Plan, Requests">\n<table>') && boxed.includes("</table>\n</div>\n"), boxed.slice(0, 400));
+  check("a code block is focusable, named after its heading and numbered under it",
+    ["2. “Limits” &amp; GET /a, code example 1", "Next, code example 1", "Next, code example 2"].every((n) => boxed.includes(`<pre class="highlight" role="group" tabindex="0" aria-label="${n}">`)), boxed);
+  check("without a heading the names still say what the box is",
+    /aria-label="Table: A, B"/.test(renderMarkdown("| A | B |\n|---|---|\n| 1 | 2 |\n")) && /aria-label="Code example 1"/.test(renderMarkdown("```\nx\n```\n")));
+  const rows = (...codes) => renderMarkdown(`| Code | Meaning |\n|---|---|\n${codes.map((c) => `| ${c} | text |\n`).join("")}`);
+  check("codes too long to stand beside their meaning are marked, two in a cell included; short codes and words are not",
+    / mh-codes"/.test(rows("`GET /a`, `GET /api/v1/assets/{id}`")) && ![rows("`needs-evidence`"), rows("`GET /api/v1/assets/{id}`", "Free"), rows("the asset risk methodology")].some((h) => h.includes("mh-codes")));
+  check("a short code in a table is marked to stay on one line; a long one and one outside a table are not",
+    boxed.includes('highlighter-rouge mh-short">real: true</code>') && !rows("`GET /api/v1/assets/{id}`").includes("mh-short") && !renderMarkdown("`real: true`\n").includes("mh-short"));
+  for (const f of ["api/index.html", "api/migration/index.html", "methodology/index.html", "methodology/capitalization/index.html", "methodology/corrections/index.html", "methodology/inclusion-policy/index.html"]) {
+    const html = read(f), names = [...html.matchAll(/<div class="mh-scroll[^"]*" role="region" tabindex="0" aria-label="([^"]+)">\n<table>/g)].map((m) => m[1]);
+    check(`${f}: every table is in a box, and no two boxes share a name`, names.length > 0 && names.length === (html.match(/<table/g) || []).length && new Set(names).size === names.length, names);
+  }
+
   // ---- markdown: kramdown-compatible anchors that in-page links rely on
   const apiPage = read("api/index.html");
   for (const id of ["api-documentation", "general-information", "authentication", "a-protocol-safety-score", "b-wallet-credit-score", "webhooks-plus-and-enterprise"])

@@ -19,6 +19,10 @@
 
 * { box-sizing: border-box; }
 
+/* Keeps what the browser scrolls to (a focused control, a section link) clear of
+   the sticky bar. _layouts/dashboard.html measures it; 124px until it has. */
+html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
+
 .defi-body {
   margin: 0;
   background: var(--defi-bg);
@@ -197,6 +201,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-main { flex: 1; display: flex; flex-direction: column; min-width: 0; padding-bottom: var(--defi-market-strip-h); transition: padding-bottom .25s ease; }
 .defi-topbar {
   display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px;
   padding: 22px 32px; border-bottom: 1px solid var(--defi-border);
   background: rgba(10, 10, 10, 0.6); backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
@@ -204,13 +209,16 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 .defi-topbar__title h1 { margin: 0; font-size: 20px; font-weight: 600; }
 .defi-topbar__title p { margin: 4px 0 0; color: var(--defi-text-dim); font-size: 13px; }
-.defi-topbar__title { min-width: 0; flex: 1 1 auto; }
+/* With less room than this for the title, the account controls move under it.
+   Squeezed beside them it became a column of words and the sticky bar covered
+   most of a small laptop screen. */
+.defi-topbar__title { min-width: 0; flex: 1 1 270px; }
 .defi-breadcrumb { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; line-height: 1; color: var(--defi-text-dim); }
 .defi-breadcrumb__section { color: #00f5ff; }
 .defi-breadcrumb__sep { opacity: .5; }
 .defi-breadcrumb__page { color: var(--defi-text-dim); }
 @media (max-width: 700px) { .defi-breadcrumb { font-size: 10px; } }
-.defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: nowrap; }
+.defi-topbar__actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; flex-wrap: wrap; max-width: 100%; }
 .defi-topbar__buttons { display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; }
 .defi-wallet-status {
   font-size: 12px; padding: 6px 12px; border-radius: 999px;
@@ -259,7 +267,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
 .defi-grid { display: grid; gap: 18px; }
 .defi-grid--stats { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); }
+.defi-grid--two { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
 .defi-card {
   background: var(--defi-card);
   border: 1px solid var(--defi-border);
@@ -587,14 +595,18 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 
 /* ---- Responsive ---------------------------------------------------------- */
 
-/* Tablet: shrink rails, allow topbar to wrap. */
+/* Tablet: shrink rails. */
 @media (max-width: 900px) {
   .defi-sidebar { width: 200px; }
   .defi-content { padding: 22px 20px; }
-  .defi-topbar { padding: 16px 20px; flex-wrap: wrap; gap: 12px; }
-  .defi-topbar__actions { max-width: 100%; flex-wrap: wrap; }
-  .defi-topbar__actions { flex-wrap: wrap; max-width: 100%; }
+  .defi-topbar { padding: 16px 20px; }
+  .defi-topbar__title { flex-basis: auto; }
 }
+
+/* On a phone held sideways a bar that stays would cover half the window. */
+@media (max-height: 560px) { .defi-topbar { position: static; } }
+/* Nothing sticks here, nor on a phone held upright (the 720px block below). */
+@media (max-width: 720px), (max-height: 560px) { html { scroll-padding-top: 12px; } }
 
 /* Phone: hamburger drawer + clean stacked topbar. */
 @media (max-width: 720px) {
@@ -663,7 +675,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     opacity: 1;
   }
 
-  /* Topbar: title on its own row, actions wrap cleanly below. */
+  /* Topbar: title on its own row, then the account controls in as few rows as
+     they need. */
   .defi-topbar {
     padding: 14px 16px;
     gap: 12px;
@@ -671,15 +684,16 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     align-items: stretch;
     position: static;
   }
+  .defi-topbar__title { flex: 0 0 auto; }
   .defi-topbar__title h1 { font-size: 18px; }
   .defi-topbar__title p  { font-size: 12px; }
-  .defi-topbar__actions {
-    width: 100%;
-    gap: 10px;
-    flex-direction: column;
-    align-items: stretch;
-    flex-wrap: nowrap;
-  }
+  .defi-topbar__actions { width: 100%; gap: 8px; }
+  .defi-topbar__actions .defi-tier-pill { margin-right: 0; }
+  .defi-topbar__actions .defi-fiat-pref__select { min-height: 32px; }
+  /* Takes the rest of its row, so that its menu, which hangs from the right
+     edge, stays on the screen. */
+  .defi-topbar__actions .defi-wallet-picker { flex: 1 1 auto; margin-right: 0; }
+  .defi-topbar__actions .defi-wallet-picker__toggle { flex: 1 1 auto; justify-content: center; }
   .defi-topbar__gas {
     width: 100%;
     overflow-x: auto;
@@ -687,10 +701,6 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
     scrollbar-width: none;
   }
   .defi-topbar__gas::-webkit-scrollbar { display: none; }
-  .defi-wallet-status {
-    align-self: flex-start;
-    flex: 0 0 auto;
-  }
   .defi-topbar__buttons {
     display: flex;
     gap: 8px;
@@ -699,6 +709,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-topbar__buttons .defi-btn {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 44px;
     padding: 11px 12px;
     font-size: 13px;
     white-space: nowrap;
@@ -1012,7 +1023,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 }
 
 .defi-provenance__meta {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   color: var(--ds-muted, #9ca3af);
