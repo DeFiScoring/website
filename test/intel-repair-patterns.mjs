@@ -239,10 +239,12 @@ for (const [name, over, code] of reviewCases) {
 
 {
   // Labelled by somebody who had not seen the rules. The author has seen it since: a floor, not a measurement.
-  const { heldout, measured } = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/intel-path-classes/heldout/cohort-2026-12-25.json"), "utf8"));
   const kind = (p) => (isTestPath(p) ? "test" : isProsePath(p) ? "prose" : "code");
-  const right = Object.fromEntries(Object.entries(heldout).map(([k, list]) => [k, list.filter((p) => kind(p) === k).length]));
-  check("the independently labelled paths are read no worse than when they were measured", Object.keys(right).length === 3 && Object.entries(right).every(([k, n]) => n >= measured.heldout_passes[k][1]), right);
+  for (const day of ["2026-12-25", "2026-12-26"]) {
+    const { heldout, measured } = JSON.parse(fs.readFileSync(path.join(root, `test/fixtures/intel-path-classes/heldout/cohort-${day}.json`), "utf8"));
+    const right = Object.fromEntries(Object.entries(heldout).map(([k, list]) => [k, list.filter((p) => kind(p) === k).length]));
+    check(`the paths labelled independently on ${day} are read no worse than when they were measured`, Object.keys(right).length === 3 && Object.entries(right).every(([k, n]) => n >= measured.heldout_passes[k][1]), right);
+  }
 }
 
 /* ---------- the change itself ---------- */
