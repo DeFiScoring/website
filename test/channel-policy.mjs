@@ -73,6 +73,7 @@ console.log("data rights are the same on every channel");
 }
 {
   const { S, EX104, store } = buildStore({ environment: "production" });
+  store.purpose = () => ({ allowed: true });   // rights are under test here; purpose-gate.mjs covers a missing purpose policy
   const prod = { ...AUTH_A, env: "production" }, live = (o = {}) => ({ ...ctx(), auth: prod, ...o });
   const reads = (o) => [V.getRating(live(o), store, { kind: "asset", subject: S.asset }), V.getEvidence(live(o), store, { id: EX104 }), V.postStress(live(o), store, { position: S.position, shock_pct: "-15" })];
   check("a production store with no rights policy serves nothing", reads().every((r) => r.code === "rights_unavailable" && r.body === undefined), reads().map((r) => r.code ?? "served"));
