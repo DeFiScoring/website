@@ -391,14 +391,16 @@
     }).join("") + "</select></div>";
   }
 
-  async function symbolList(sym) {
+  async function symbolList(sym, my) {
     setTitle("Ticker " + sym);
     var body = $("ra-body"), list;
     try { list = await SRC.bySymbol(sym); } catch (e) {
+      if (my !== seq) return false;
       S.render($("ra-banners"));
       S.render(body, "unavailable", { title: "Ticker " + sym, missing: "The ticker could not be looked up.", rely: "This does not mean no asset carries it.", view: view, action: { label: "Try again", href: location.href } });
       return;
     }
+    if (my !== seq) return false; // a newer load owns the page
     S.render($("ra-banners"));
     body.removeAttribute("aria-busy");
     if (!list.length) {
@@ -420,8 +422,9 @@
   }
 
   var tlFilter = null, last = null, dimsSpec = null;
-  var peersSeq = 0;
+  var seq = 0; // the newest load; an answer for an older address is dropped
   async function load() {
+    var my = ++seq;
     // An identifier copied from a sentence brings a space or its last mark along.
     var p = qs(), id = (p.get("id") || "").trim().replace(/[.,;]+$/, ""), asOf = p.get("as_of"), named = p.get("snapshot"), sym = p.get("symbol");
     var body = $("ra-body");
@@ -430,8 +433,9 @@
     body.innerHTML = "";
     body.setAttribute("aria-busy", "true");
     S.render($("ra-banners"), "loading", { title: "Asset", view: view });
-    if (!id && sym) return symbolList(sym);
+    if (!id && sym) return symbolList(sym, my);
     var ans = await SRC.asset(id, asOf, named);
+    if (my !== seq) return false; // a newer load owns the page
     S.render($("ra-banners"));
     view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research-asset.css)
     if (!ans.ok) {
@@ -487,14 +491,13 @@
     body.removeAttribute("aria-busy");
     body.innerHTML = html.join("");
     if (snap) {
-      var mine = ++peersSeq;
       peersSection(a, asOf).then(function (out) {
         var host = $("ra-peers");
-        if (mine !== peersSeq || !host) return; // a newer load owns the page
+        if (my !== seq || !host) return; // a newer load owns the page
         host.outerHTML = out;
       }).catch(function (e) {
         var host = $("ra-peers");
-        if (mine !== peersSeq || !host) return;
+        if (my !== seq || !host) return;
         host.removeAttribute("aria-busy");
         console.warn("[research] peers: " + e.message);
         host.innerHTML = '<h2 id="ra-peers-h">Peers</h2>' + S.block("unavailable", { title: "Peers", missing: "Peers could not be shown.", rely: "The rest of this page does not depend on it." });
@@ -523,7 +526,7 @@
   view.addEventListener("change", function (e) {
     if (e.target && e.target.id === "ra-asof") {
       history.pushState(null, "", selfHref({ as_of: e.target.value }));
-      load().then(function () { var s = $("ra-asof"); if (s) s.focus(); });
+      load().then(function (r) { var s = r !== false && $("ra-asof"); if (s) s.focus(); });
     } else if (e.target && e.target.name === "tl-type") {
       tlFilter = [].map.call(view.querySelectorAll('input[name="tl-type"]:checked'), function (i) { return i.value; });
       var sec = $("ra-tl-h").parentNode;
@@ -539,6 +542,6 @@
     if (b) SRC.saveFile(view, b, function (X) { return X.run(b.getAttribute("data-export")); });
   });
   if (window.DefiWatch) window.DefiWatch.wire(view);
-  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  window.addEventListener("popstate", function () { load().then(function (r) { if (r !== false) SRC.focusHeading(true); }); });
   load().then(function () { SRC.focusHeading(); });
 })();

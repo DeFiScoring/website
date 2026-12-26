@@ -63,6 +63,8 @@ const fetchReal = async (url) => {
   const ask = [new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => NOW }];
   return (await handleV1Ratings(...ask)) || handleV1Directory(...ask);
 };
+const envl = (data, status) => ({ data, status, meta: { schema_version: "1.0.0", as_of: null, generated_at: "x" }, links: { self: "/" } });
+const stub = (fn) => DefiApi.create({ mode: "live", fetch: async (u) => { const [s, b, h] = fn(u); return new Response(JSON.stringify(b), { status: s, headers: h }); } });
 const live = DefiApi.create({ mode: "live", fetch: fetchReal });
 // Both assets hold ABC only between day 1 and day 3 of the fixture.
 const shared = DefiApi.create({ mode: "live", fetch: async (url) => handleV1Directory(new Request("https://defiscoring.test" + url), { HEALTH_DB: db }, { now: () => T0 + 1.5 * 86400000 }) });
@@ -88,26 +90,59 @@ const shared = DefiApi.create({ mode: "live", fetch: async (url) => handleV1Dire
   check("a contract resolves to its asset", ids(r)[0] === M.A && !r.items[0].note, r);
   const gone = await S.lookup(live, chain + "/erc20:" + M.C1);
   check("a retired contract finds its asset and says the contract is retired", ids(gone)[0] === M.A && /was retired on \d{4}-\d\d-\d\d/.test(gone.items[0].note), gone);
-  const w = await S.lookup(live, addr, { chains: [[chain, "Fixture chain"]] });
-  check("a bare address lists the asset and the wallet reading", ids(w)[0] === M.A && w.items[1].type === "wallet" && w.items[1].href.endsWith(addr.toLowerCase()), w);
+  const w = await S.lookup(live, addr);
+  check("a bare address lists the asset, the chain it is on, and the wallet reading", ids(w)[0] === M.A && w.items[0].note === `Uses this address on ${chain}.` && w.items[1].type === "wallet" && w.items[1].href.endsWith(addr.toLowerCase()), w);
+  const old = await S.lookup(live, M.C1);
+  check("a bare retired address says the contract is retired", ids(old)[0] === M.A && /was retired on \d{4}-\d\d-\d\d/.test(old.items[0].note), old);
+}
+{
+  // Exact names: issuers and protocols, which /assets?q= never lists.
+  const PRT = await mintRegistryId(db, "protocol");
+  await addName(db, { subjectId: PRT, nameKind: "display_name", value: "Fixture Protocol", validFrom: T0 }, prov("p2"), { reason: "name", eventKey: "ss:p2" });
+  const e = await S.lookup(live, "fixture issuer");
+  check("an issuer is found by its name, in any case, with its assets", e.state === "found" && ids(e).join() === [ENT, A].join() && e.message === "2 matches.", e);
+  const p = await S.lookup(live, "Fixture Protocol");
+  check("a protocol is found by its name, and says it has no page", p.state === "found" && ids(p).join() === PRT && p.items[0].type === "protocol" && /no page of their own/.test(S.itemHtml(p.items[0])) && !/<a /.test(S.itemHtml(p.items[0])), p);
+  check("part of an issuer's name is not claimed as a match", (await S.lookup(live, "Fixture Iss")).state === "none");
+}
+{
+  const M = F["02-contract-migration"].ids, chains = [101, 102].map((n) => `eip155:${n}`), asked = [];
+  const both = stub((u) => { asked.push(u); const q = new URL(u, "https://x.test");
+    if (q.pathname !== "/api/v1/resolve") return [200, envl({ subject: { subject_type: "asset", subject_id: M.A }, id: M.A, status: "active", display_name: "Two", ticker: "TWO" }, "populated")];
+    return [200, envl({ by: "address", resolution: q.searchParams.get("standard") === "erc20" ? "resolved" : "not-found", tombstone: null,
+      candidates: q.searchParams.get("standard") === "erc20" ? [{ id: M.A, matches: [...chains.map((chain) => ({ chain, resolution: "resolved" })), { chain: "eip155:1", resolution: "tombstoned" }] }] : [] }, "populated")]; });
+  const r = await S.lookup(both, ADDR);
+  check("an address on two chains is one result naming both, without the chain it was retired on", r.items.length === 2 && r.items[0].note === `Uses this address on ${chains.join(", ")}.`, r);
+  check("…asked once per token standard, not once per chain", asked.filter((u) => u.includes("/resolve")).length === 3 && asked.every((u) => !u.includes("chain=")), asked);
 }
 {
   const r = await S.lookup(live, ADDR);
-  check("an unknown address says which chains were tried, and is offered as a wallet", r.items.length === 1 && r.items[0].type === "wallet" && S.CHAINS.every((c) => r.message.includes(c[1])), r);
+  check("an unknown address says no chain has it, and is offered as a wallet", r.items.length === 1 && r.items[0].type === "wallet" && /^No asset in the directory uses this contract address, on any EVM chain\./.test(r.message), r);
   for (const t of ["zzz-none", "coingecko:none", AST]) { const n = await S.lookup(live, t); check(`${t}: not found is "none", and claims no more than the directory`, n.state === "none" && !n.items.length && /not every asset that exists/.test(n.message), n); }
   const d = await S.lookup(live, RED.S, { asOf: "2026-12-01" });
   check("a result opens at the date of the page it was found from", d.items[0].href === "/research/asset/?id=" + RED.S + "&as_of=2026-12-01", d.items);
 }
 
+{
+  // Twelve assets match, ten are sent, and an issuer has exactly this name: 11 shown of 13.
+  const asset = (i) => ({ subject: { subject_type: "asset", subject_id: "ast_" + String(i).padStart(26, "0") }, id: "ast_" + String(i).padStart(26, "0"), status: "active", display_name: "Mercury " + i, ticker: "M" + i });
+  const long = stub((u) => {
+    const q = new URL(u, "https://x.test");
+    if (q.pathname === "/api/v1/assets") { const b = envl(Array.from({ length: 10 }, (_, i) => asset(i)), "populated"); b.meta.coverage = { matched: 12 }; return [200, b]; }
+    if (q.pathname.startsWith("/api/v1/entities/")) return [200, envl({ id: ENT, display_name: "Mercury", legal_name: null, assets: [] }, "populated")];
+    return [200, envl({ by: "x", resolution: "not-found", tombstone: null, candidates: q.searchParams.has("name") ? [{ id: ENT }] : [] }, "populated")];
+  });
+  const r = await S.lookup(long, "Mercury");
+  check("a cut list counts the issuer it added, and the exact name comes first", r.items[0].id === ENT && /^Showing 11 of 13 matches/.test(r.message), r.message);
+}
+
 /* ---------- failures are not "not found" ---------- */
-const envl = (data, status) => ({ data, status, meta: { schema_version: "1.0.0", as_of: null, generated_at: "x" }, links: { self: "/" } });
-const stub = (fn) => DefiApi.create({ mode: "live", fetch: async (u) => { const [s, b, h] = fn(u); return new Response(JSON.stringify(b), { status: s, headers: h }); } });
 const down = [503, envl({ error: { code: "registry_unavailable", message: "x" } }, "unavailable")];
 {
   const all = stub(() => down);
   for (const t of ["KEL", AST, ENT, "coingecko:aave", "eip155:1/erc20:" + ADDR]) { const r = await S.lookup(all, t); check(`${t.slice(0, 20)}: API down is unavailable, never "none"`, r.state === "unavailable" && /does not mean the subject is missing/.test(r.message), r); }
   const a = await S.lookup(all, ADDR);
-  check("address with the API down: does not say no asset uses it", !/No asset uses/.test(a.message) && a.items[0].type === "wallet", a);
+  check("address with the API down: does not say no asset uses it", !/No asset in the directory/.test(a.message) && a.items[0].type === "wallet", a);
   const half = stub((u) => (u.includes("/resolve") ? down : [200, envl([{ subject: { subject_type: "asset", subject_id: AST }, id: AST, display_name: "Half", ticker: "HLF", status: "active" }], "populated")]));
   const h = await S.lookup(half, "HLF");
   check("half the search down: results shown and called incomplete", h.items.length === 1 && /may be incomplete/.test(h.message), h);
@@ -164,7 +199,7 @@ const line = (it) => (/<span class="ss-rating">((<span>[^<]*<\/span>( · )?)+)<\
 {
   const text = fs.readFileSync(path.join(root, "assets/js/subject-search-demo-data.js"), "utf8");
   check("the demo directory matches the research fixtures (node scripts/search-directory-fixture.mjs)", text === build());
-  const dir = globalThis.DefiSearchDirectory, demo = DefiApi.create({ mode: "fixture", fixtures: Demo.fixtures(async () => dir) }), o = { chains: S.DEMO_CHAINS };
+  const dir = globalThis.DefiSearchDirectory, demo = DefiApi.create({ mode: "fixture", fixtures: Demo.fixtures(async () => dir) }), o = {};
   const kel = await S.lookup(demo, "kel", o);
   check("demo: KEL has two live holders, both listed", kel.demo && /^2 assets use the ticker KEL/.test(kel.message) && kel.items.slice(0, 2).every((i) => i.ticker === "KEL" && !i.retired), kel);
   const old = dir.subjects.find((s) => s.tombstone);
@@ -174,6 +209,8 @@ const line = (it) => (/<span class="ss-rating">((<span>[^<]*<\/span>( · )?)+)<\
   check("demo: one match is still only listed", one.state === "found" && one.message === "1 match.", one);
   const issuer = await S.lookup(demo, dir.issuers[0].id, o);
   check("demo: issuer and its asset", issuer.items.map((i) => i.type).join() === "entity,asset", issuer);
+  const byName = await S.lookup(demo, dir.issuers[0].name, o);
+  check("demo: issuer by name", ids(byName)[0] === dir.issuers[0].id && byName.items[1].type === "asset", byName);
   const live2 = dir.subjects.find((s) => s.contracts.length), key = live2.contracts[0];
   check("demo: contract lookup", ids(await S.lookup(demo, key, o))[0] === live2.id && ids(await S.lookup(demo, key.split(":").pop(), o))[0] === live2.id);
   check("demo: an unresolvable identifier is none", (await S.lookup(demo, AST, o)).state === "none");
