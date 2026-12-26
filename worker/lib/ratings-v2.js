@@ -11,10 +11,11 @@
 //   2 kind              → 422 unsupported_kind
 //   3 subject           → 404 (also for subjects of another tenant: no oracle)
 //   4 grant             → 403 denied_book / missing_scope
-//   5 publication authority freshness → 503 stale with Retry-After
-//   6 quota             → 429 with Retry-After, 503 when the counter is lost
-//   7 revision at as_of (current or historical, with supersession)
-//   8 evidence pointer (same book, final) and data rights (null + "licence")
+//   5 purpose           → 403 purpose_denied, 503 when it cannot be decided (#745)
+//   6 publication authority freshness → 503 stale with Retry-After
+//   7 quota             → 429 with Retry-After, 503 when the counter is lost
+//   8 revision at as_of (current or historical, with supersession)
+//   9 evidence pointer (same book, final) and data rights (null + "licence")
 //
 // Data rights are resolved here, for every channel: `store.rights` holds for
 // all of them and `ctx.rights` can only withhold more. A policy that fails or
@@ -52,12 +53,12 @@ export const INPUT_SCHEMA = Object.freeze({
 });
 
 export const ERRORS = Object.freeze({
-  unauthenticated: 401, missing_scope: 403, denied_book: 403, cross_book_evidence: 403, wrong_environment: 403,
+  unauthenticated: 401, missing_scope: 403, denied_book: 403, cross_book_evidence: 403, wrong_environment: 403, purpose_denied: 403,
   not_found: 404, no_revision_at_as_of: 404,
   not_final: 409,
   unsupported_kind: 422, invalid_subject: 422, invalid_as_of: 422, invalid_query: 422, invalid_body: 422, shock_out_of_bounds: 422,
   quota_exhausted: 429,
-  stale: 503, quota_unavailable: 503, rights_unavailable: 503, parity_failed: 503,
+  stale: 503, quota_unavailable: 503, rights_unavailable: 503, purpose_unavailable: 503, parity_failed: 503,
 });
 
 const fail = (code, extra = {}) => ({ ok: false, http: ERRORS[code], code, ...extra });
@@ -78,7 +79,7 @@ export function parseAsOf(v, now) {
   return { ok: true, at };
 }
 
-// ---------------------------------------------------------------- steps 1–6
+// ---------------------------------------------------------------- steps 1–7
 
 function authorize(ctx, { scope, book }) {
   const a = ctx.auth;
@@ -136,9 +137,32 @@ export function authorizeSubject(ctx, store, { scope, subjectId, kind, requiredK
   return { ok: true, subj };
 }
 
+/**
+ * Whether the recorded authorizations cover this use (#745). `store.purpose`
+ * is shared by all channels, as `store.rights` is; purpose-gate.js builds it.
+ * It runs only for a caller who already holds the book, so a denial tells
+ * nobody that a subject exists. Anything but a clear yes refuses the read, and
+ * so does a production store without a policy when customer data is asked for.
+ */
+export function purposeAllows(ctx, store, { subject, kind, book = null, op }) {
+  if (store.purpose == null) {
+    const isPublic = RATING_KINDS.includes(kind) && !BOOK_KINDS.includes(kind);
+    return isPublic || (store.environment || 'sandbox') === 'sandbox' ? { ok: true } : fail('purpose_unavailable', { retry_after_s: 60 });
+  }
+  let d;
+  try {
+    d = store.purpose({ subject, kind, book, op, tenant: ctx.auth.tenant, channel: ctx.channel ?? 'rest', recipient: ctx.recipient ?? null, at: new Date(ctx.now).toISOString() });
+  } catch { d = null; }
+  if (d?.allowed === true) return { ok: true };
+  if (d?.allowed === false && typeof d.code === 'string') return fail('purpose_denied', { reason: d.code });
+  return fail('purpose_unavailable', { retry_after_s: 60 });
+}
+
 function gate(ctx, store, { scope, subjectId, kind, requiredKind, op }) {
   const access = authorizeSubject(ctx, store, { scope, subjectId, kind, requiredKind });
   if (!access.ok) return access;
+  const purpose = purposeAllows(ctx, store, { subject: subjectId, kind: access.subj.kind, book: access.subj.book ?? null, op });
+  if (!purpose.ok) return purpose;
   const fresh = authorityFresh(ctx, store);
   if (!fresh.ok) return fresh;
   const q = chargeQuota(ctx, op);
@@ -427,6 +451,8 @@ const ERROR_MESSAGES = Object.freeze({
   stale: 'Publication authority could not be confirmed recently; retry later.',
   quota_unavailable: 'Usage could not be counted; the request was not served.',
   rights_unavailable: 'Data rights could not be resolved; the request was not served.',
+  purpose_denied: 'No recorded authorization covers this use.',
+  purpose_unavailable: 'The authorization for this use could not be checked; the request was not served.',
   parity_failed: 'The computed value disagrees with the published report; not served.',
 });
 
@@ -440,7 +466,7 @@ export function toResponse(r) {
   };
   if (r.retry_after_s) headers['retry-after'] = String(r.retry_after_s);
   if (Number.isInteger(r.quota_remaining)) headers['x-quota-remaining'] = String(r.quota_remaining);
-  const body = r.ok ? r.body : { api_version: API_VERSION, error: { code: r.code, message: ERROR_MESSAGES[r.code] } };
+  const body = r.ok ? r.body : { api_version: API_VERSION, error: { code: r.code, message: ERROR_MESSAGES[r.code], ...(r.code === 'purpose_denied' && { reason: r.reason }) } };
   return new Response(JSON.stringify(body), { status: r.http, headers });
 }
 

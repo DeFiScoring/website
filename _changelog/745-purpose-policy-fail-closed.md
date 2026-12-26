@@ -9,4 +9,9 @@
   of the name.
 - The permitted-fields and retention table is frozen at every level, so a
   caller cannot add a field or lengthen retention at run time.
-- Fixtures only. The policy is still not wired into any handler (#239, #156).
+- The policy now decides every customer read on the `/v2` channels: REST key, AI
+  tool, batch run and stored batch result. Without a recorded authorization the
+  answer is 403 `purpose_denied`; when it cannot be decided, 503
+  `purpose_unavailable`. Neither is charged.
+- These channels are not deployed. Still open: a production store of
+  authorizations, the site's own member pages, and the retention figures.

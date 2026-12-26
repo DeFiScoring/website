@@ -15,7 +15,7 @@
 // can change a grant, a publication or a customer permission.
 // ----------------------------------------------------------------------------
 
-import { getRating, getEvidence, postStress, authorityFresh, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
+import { getRating, getEvidence, postStress, purposeAllows, authorityFresh, chargeQuota, INPUT_SCHEMA } from '../lib/ratings-v2.js';
 import { grantFor, bindResource, MCP_SCOPES, TOOL_SCOPE, recordActivity } from '../lib/mcp-grants.js';
 import { PORTFOLIO_TOOLS, PORTFOLIO_TOOL_NAMES, callPortfolioTool, portfolioQuotaResult, portfolioText } from './portfolio-tools.js';
 import { opaqueRef } from '../lib/pi-hash.js';
@@ -96,12 +96,22 @@ export function createMcpServer(deps) {
   // Entries older than 90 days are deleted on every write (S06-4; recordActivity).
   const log = (e) => recordActivity(deps.grants, e, deps.now());
 
+  // The same purpose policy as REST, for reads that name a book instead of a subject (#745).
+  const ctxOf = (grant) => ({
+    auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
+      scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
+    quota: deps.quota, now: deps.now(), rights: deps.rights, channel: 'mcp', recipient: grant.recipient,
+  });
+  const bookPurpose = (grant, book, op) => purposeAllows(ctxOf(grant), deps.store, { subject: book, kind: 'book', book, op });
+
   function reportStatus(grant, ctx, report_id) {
     for (const r of deps.store.reports.values()) {
       if (r.report_id !== report_id) continue;
       const book = deps.store.books.get(r.book);
       if (!book || book.tenant !== grant.tenant) return { ok: false, code: 'not_found' };
       if (!grant.books.includes(r.book)) return { ok: false, code: 'denied_book' };
+      const purpose = bookPurpose(grant, r.book, 'report_status');
+      if (!purpose.ok) return purpose;
       const quota = chargeQuota(ctx, 'report_status');
       if (!quota.ok) return quota;
       return { ok: true, body: { report_id: r.report_id, status: r.status, version: r.version } };
@@ -110,11 +120,7 @@ export function createMcpServer(deps) {
   }
 
   function callTool(grant, name, args) {
-    const ctx = {
-      auth: { tenant: grant.tenant, key_id: grant.grant_id, env: deps.store.environment,
-        scopes: grant.scopes.map((s) => MCP_SCOPES[s]), books: [...grant.books] },
-      quota: deps.quota, now: deps.now(), rights: deps.rights, channel: 'mcp', recipient: grant.recipient,
-    };
+    const ctx = ctxOf(grant);
     if (name === 'get_rating') return getRating(ctx, deps.store, args);
     if (name === 'get_evidence') return getEvidence(ctx, deps.store, args);
     if (name === 'stress_position') return postStress(ctx, deps.store, args);
@@ -215,7 +221,8 @@ export function createMcpServer(deps) {
       }
       let r;
       if (PORTFOLIO_TOOL_NAMES.includes(tool.name)) {
-        const read = (active) => callPortfolioTool(active, tool, args, { pstore: deps.portfolio.pstore, cursors, now: deps.now(), confirmed: authorityFresh({ now: deps.now() }, deps.store).ok });
+        const read = (active) => callPortfolioTool(active, tool, args, { pstore: deps.portfolio.pstore, cursors, now: deps.now(), confirmed: authorityFresh({ now: deps.now() }, deps.store).ok,
+          mayUse: (book) => bookPurpose(active, book, 'portfolio') });
         r = read(grant);
         if (r.ok && r.body.status === 'ok') {
           let quota;
