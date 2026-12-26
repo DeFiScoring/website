@@ -18,6 +18,11 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
+import { loadLog, saveLog, MAX_SAVE, STREAMS } from "../tools/intel/lib/event-log.mjs";
+import * as X from "../tools/intel/lib/crosswalk.js";
+import * as R from "../tools/intel/lib/rights.js";
+import * as A from "../tools/intel/lib/admission.mjs";
+import * as Z from "../tools/intel/lib/reviewer-authz.mjs";
 import { buildContract, serialize, describeTables, CONTRACT_PATH } from "../tools/intel/lib/d1-schema.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -255,8 +260,8 @@ function seedCore(db, tag = "x") {
     readFileSync(CONTRACT_PATH, "utf8") === serialize(buildContract()));
   check("describeTables agrees with the contract (independent PRAGMA reads above)",
     JSON.stringify(describeTables(db)) === JSON.stringify(CONTRACT.tables));
-  check("every ei_* table except the version table and links has an UPDATE- or transition-guard trigger",
-    live.filter((t) => t !== "ei_schema_versions").every((t) => (CONTRACT.tables[t].triggers || []).length > 0));
+  check("every ei_* table except the version table and links has an UPDATE- or transition-guard trigger (quota windows may be pruned; the upkeep row is a cursor)",
+    live.filter((t) => !["ei_schema_versions", "ei_quota_counters", "ei_upkeep"].includes(t)).every((t) => (CONTRACT.tables[t].triggers || []).length > 0));
   // Boundary: a separate database. Production migrations/ already has
   // market-intel tables named intel_* (0004_market_intel.sql); this schema
   // uses the ei_ prefix so the two can never be confused or collide.
@@ -268,6 +273,83 @@ function seedCore(db, tag = "x") {
     ![...prodTables].some((t) => t.startsWith("ei_") || live.includes(t)), [...prodTables].filter((t) => t.startsWith("ei_")));
   check("every table in this schema is ei_-prefixed",
     db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().every((r) => r.name.startsWith("ei_")));
+}
+
+// ---------- 0005: the knowledge event logs ----------
+{
+  const d1 = new D1(DIR), dg = (s) => `sha256:${hex(s)}`, at = (d) => `2026-12-${String(d).padStart(2, "0")}T00:00:00Z`;
+  const load = async (stream) => loadLog(d1, stream);
+  // Crosswalk and rights: built, saved, loaded and replayed by the libraries themselves.
+  const xw = X.createStore();
+  const add = (uri, content, d) => X.ingest(xw, { kind: "resource", agent_id: "collector-a", agent_ref: uri, source: { system: "synthetic", uri }, source_revision: "r1", content_digest: dg(content), observed_at: at(d) });
+  add("doc://synthetic/\u00e9\u4e2d\ud83d\ude00", "same", 1); add("doc://synthetic/b", "same", 2);
+  let head = await saveLog(d1, "crosswalk", (await load("crosswalk")).head, xw.log);
+  const [cand] = X.pending(xw);
+  const merged = X.decide(xw, { candidate_id: cand.candidate_id, decision: "merge", survivor: cand.a, reviewer: "reviewer-1", reason: "synthetic duplicate", at: at(3) }, { authorize: (w) => w === "reviewer-1" });
+  head = await saveLog(d1, "crosswalk", head, xw.log);
+  const back = await load("crosswalk");
+  check("event log: a crosswalk with a reviewed merge, saved in two steps, replays to the same store", merged.ok === true && head.seq === xw.log.length && X.snapshot(X.replay(back.log)) === X.snapshot(xw) && back.head.hash === head.hash, merged);
+  const ledger = R.createLedger(), id = X.resolve(xw, { kind: "resource", system: "synthetic", uri: "doc://synthetic/b" }).canonical_id, steward = { authorize: (w) => w === "steward" };
+  const g = R.recordRight(ledger, xw, { subject: id, use: "storage", state: "granted", source: "licence", licence_ref: "LIC-SYN-1", grantor: "synthetic-owner", valid_from: at(1), recorded_by: "steward", recorded_at: at(4) }, steward);
+  R.revoke(ledger, xw, { subject: id, uses: ["storage"], reason: "synthetic withdrawal", revoked_by: "steward", at: at(6) }, steward);
+  await saveLog(d1, "rights", { seq: 0, hash: "0".repeat(64) }, ledger.log);
+  const led = { ...R.createLedger(), log: (await load("rights")).log };
+  const view = (l, d) => JSON.stringify(R.evaluate(l, X.replay(back.log), id, "storage", at(d)));
+  check("event log: rights loaded again answer the same before and after a revocation", g.ok && R.evaluate(led, xw, id, "storage", at(5)).permitted && !R.evaluate(led, xw, id, "storage", at(7)).permitted && view(led, 5) === view(ledger, 5) && view(led, 7) === view(ledger, 7));
+  const adm = A.createAdmission(), deps = { resolveIdentity: () => ({ status: "resolved" }), rightsPermit: () => ({ permitted: true }) };
+  const s = A.apply(adm, { command: "submit", at: at(1), actor: { role: "processor", id: "intel-processor" }, submission: { contract: "intel.admission-state.v1", subject: { kind: "repair-pattern", id: "rp-1", digest: dg("v1"), data_class: "knowledge-candidate" }, initial_state: "quarantine", submitter: { role: "collector", id: "gha-collector-1" }, evidence: [], reviewer_must_not_be: [] } }, deps);
+  A.apply(adm, { command: "approve", at: at(2), actor: { role: "reviewer", id: "reviewer-a" }, item_id: s.entry.item_id }, deps);
+  await saveLog(d1, "admission", { seq: 0, hash: "0".repeat(64) }, adm.log);
+  const audit = Z.createAuthzAudit(); Z.recordDecision(audit, { at: at(1), command: "approve" }, { allow: false, reason: "malformed-request" });
+  await saveLog(d1, "reviewer-authz", { seq: 0, hash: "0".repeat(64) }, audit.log);
+  check("event log: admission and authorization audits, a refusal included, still pass their own verification", s.ok && adm.log.length === 2 && A.verifyAudit((await load("admission")).log).ok && A.snapshot(A.replay((await load("admission")).log)) === A.snapshot(adm) && Z.verifyAuthzAudit((await load("reviewer-authz")).log).ok);
+
+  // Two reviewers decide on the same view: one is saved, the other is told to look again.
+  const a = X.replay(back.log), b = X.replay(back.log), obs = (st, n) => X.ingest(st, { kind: "resource", agent_id: "collector-a", agent_ref: n, source: { system: "synthetic", uri: `doc://synthetic/${n}` }, source_revision: "r1", content_digest: dg(n), observed_at: at(8) });
+  obs(a, "x"); obs(b, "y");
+  const both = await Promise.all([saveLog(d1, "crosswalk", back.head, a.log), saveLog(d1, "crosswalk", back.head, b.log)]);
+  check("event log: of two saves on one view exactly one wins, and the loser changes nothing", both.filter(Boolean).length === 1 && (await load("crosswalk")).log.length === (both[0] ? a : b).log.length, both);
+  const won = both.find(Boolean), logOf = (both[0] ? a : b).log;
+  check("event log: the same save sent again is recognised, not appended", (await saveLog(d1, "crosswalk", back.head, logOf)).hash === won.hash && (await load("crosswalk")).head.seq === won.seq);
+  const batch = d1.batch.bind(d1);
+  d1.batch = async () => { throw new Error("d1 unavailable"); };
+  check("event log: a store failure is an error, never reported as saved or as a conflict", await saveLog(d1, "crosswalk", won, [...logOf, { type: "x" }]).then(() => false, (e) => /unavailable/.test(e.message)));
+  d1.batch = batch;
+  check("event log: a save is all or nothing", await saveLog(d1, "crosswalk", won, [...logOf, { type: "x" }, { type: "y".repeat(300000) }]).then(() => false, () => true) && (await load("crosswalk")).head.seq === won.seq);
+  check("event log: too many events, a shortened log and an unknown stream are refused", (await Promise.all([saveLog(d1, "rights", { seq: 0, hash: "0".repeat(64) }, Array(MAX_SAVE + 1).fill({})), saveLog(d1, "rights", { seq: 5, hash: "0".repeat(64) }, []), saveLog(d1, "other", { seq: 0, hash: "" }, []), loadLog(d1, "other")].map((p) => p.then(() => false, () => true)))).every(Boolean));
+  const many = new D1(DIR); let h = { seq: 0, hash: "0".repeat(64) }; const big = Array.from({ length: 1200 }, (_, i) => ({ i }));
+  for (let n = 400; n <= 1200; n += 400) h = await saveLog(many, "rights", h, big.slice(0, n));
+  const all = await loadLog(many, "rights", { expect: h });
+  check("event log: a log longer than one page loads whole and in order", all.log.length === 1200 && all.log.every((e, i) => e.i === i));
+
+  const ins = (seq, prev) => `INSERT OR REPLACE INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at) VALUES ('rights', ${seq}, '{}', '${prev}', '${"a".repeat(64)}', 1)`;
+  refuses("event log: INSERT OR REPLACE cannot rewrite an event", () => many.db.exec(ins(3, h.hash)), /not the next event/);
+  refuses("event log: a gap is refused", () => many.db.exec(ins(1202, h.hash)), /not the next event/);
+  refuses("event log: an event on another history is refused", () => many.db.exec(ins(1201, "b".repeat(64))), /not the next event/);
+  refuses("event log: no update", () => many.db.exec("UPDATE ei_event_log SET event_json = '{}'"), /append-only/);
+  refuses("event log: no delete", () => many.db.exec("DELETE FROM ei_event_log"), /append-only/);
+  // Someone with full database access removes the guards.
+  const throws = (d, o) => loadLog(d, "rights", o).then(() => false, () => true);
+  many.db.exec("DROP TRIGGER trg_ei_event_log_no_update; DROP TRIGGER trg_ei_event_log_no_delete");
+  many.db.exec("DELETE FROM ei_event_log WHERE seq > 1100");
+  check("event log: a truncated log is found when a head was recorded elsewhere", !(await throws(many)) && await throws(many, { expect: h }));
+  {
+    // An event with a valid hash of its own, but written on top of another history.
+    const [r] = many.db.prepare("SELECT * FROM ei_event_log WHERE seq = 1100").all(), prev = "c".repeat(64);
+    many.db.prepare("UPDATE ei_event_log SET prev_hash = ?, hash = ? WHERE seq = 1100").run(prev, hex(`rights\n1100\n${prev}\n${r.event_json}`));
+    check("event log: an event from another history is found", await throws(many));
+    many.db.prepare("UPDATE ei_event_log SET prev_hash = ?, hash = ? WHERE seq = 1100").run(r.prev_hash, r.hash);
+    check("event log: and the restored one verifies", !(await throws(many)));
+  }
+  many.db.exec("UPDATE ei_event_log SET event_json = '{\"i\":-1}' WHERE seq = 700");
+  check("event log: a changed event is found", await throws(many));
+  check("event log: the streams are the table's", STREAMS.every((x) => readFileSync(path.join(DIR, "0005_intel_event_log.sql"), "utf8").includes(`'${x}'`)) && STREAMS.length === 4);
+}
+// Append-only triggers do not run for REPLACE, so no intel code may use it.
+{
+  const files = readdirSync(path.join(root, "tools/intel"), { recursive: true }).map(String).filter((f) => /\.(m?js|sql)$/.test(f) && !f.endsWith("lib/infra.mjs"));
+  const hits = files.filter((f) => /\bREPLACE\s+INTO\b|\bOR\s+REPLACE\b/.test(readFileSync(path.join(root, "tools/intel", f), "utf8").replace(/^\s*(--|\/\/).*$/gm, "")));
+  check("no intel code or migration uses INSERT OR REPLACE, which skips the append-only triggers", files.length > 50 && hits.length === 0, hits);
 }
 
 const nfail = results.filter((x) => !x.ok).length;

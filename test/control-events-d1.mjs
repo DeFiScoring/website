@@ -87,11 +87,24 @@ async function scenario(store) {
   // Replay from scratch over the same chain: no new rows, all duplicates.
   await store.setCursor("dep:aave-pool", { block: 0, hash: null, recent: [] });
   out.replay = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 110) * 1000, ...OPTS });
+  const first = c.blocks.map((b) => b);
   // Reorg from block 2: AdminChanged and RoleGranted are replaced by a pause.
   c.reorg(2, [[], [ev("Paused(address)")], []]);
   out.run2 = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 200) * 1000, ...OPTS });
   out.fed2 = await protocolEventsForAlerts(store);
   out.other = await protocolEventsForAlerts(store, "other-consumer");
+  // The first branch returns, one block longer: its events are on the chain again.
+  const forked = c.blocks.splice(0);
+  c.blocks.push(...first);
+  c.empty(1);
+  out.back = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 210) * 1000, ...OPTS });
+  out.backEvents = (await store.listEvents()).map((e) => [e.family, e.state, e.superseded_at ?? null]);
+  out.fedBack = await protocolEventsForAlerts(store);
+  out.fedBackAgain = await protocolEventsForAlerts(store);
+  // The fork wins again, so the rest of the scenario is unchanged.
+  c.blocks.splice(0, c.blocks.length, ...forked);
+  c.empty(3);
+  out.forward = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 220) * 1000, ...OPTS });
   // A head fault: coverage records it, cursor unchanged.
   c.faults.head = true;
   out.run3 = await collectControlEvents({ deployments: DEPLOY, adapter: c.adapter, store, now: (T0 + 300) * 1000, ...OPTS });
@@ -120,6 +133,10 @@ check("D1: a replay over the same blocks writes nothing and counts every log as 
 check("D1: a reorg supersedes the two removed events, keeps their rows, and hands over only the new pause",
   d1.run2.superseded === 2 && d1.events.filter((e) => e.state === "superseded_by_reorg").length === 2 &&
   d1.fed2.length === 1 && d1.fed2[0].kind === "pause", { run2: d1.run2, fed2: d1.fed2 });
+check("D1: when a removed block returns, its events are observed again and every consumer gets them once more",
+  d1.back.restored === 2 && d1.back.new_events === 0 && d1.backEvents.filter(([, s]) => s === "observed").length === 3 && d1.backEvents.every(([, s, at]) => (s === "observed") === (at === null))
+  && d1.fedBack.map((e) => e.kind).sort().join() === "admin_change,role_change" && d1.fedBackAgain.length === 0, { back: d1.back, events: d1.backEvents, fed: d1.fedBack });
+check("D1: and superseded again when the fork wins", d1.forward.superseded === 2 && d1.forward.restored === 1 && d1.events.filter((e) => e.state === "superseded_by_reorg").length === 2, d1.forward);
 check("D1: a consumer that never read sees only events still observed",
   d1.other.length === 2 && d1.other.every((e) => e.kind !== "role_change"), d1.other);
 check("D1: a head fault is source_unavailable and leaves the cursor where it was",

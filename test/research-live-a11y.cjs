@@ -58,8 +58,10 @@ async function journey(browser, base, vp) {
   const o = await open(browser, base, vp, "/research/"), page = o.page;
   await sound(o, vp, "index");
   const t = await text(page);
-  ok(`${vp.name} index: says ratings are not in this list, and prints no 0% coverage`, /does not carry risk ratings/.test(t) && !/(^|\s)0%/.test(t));
-  ok(`${vp.name} index: severity filters are off and severity has no sort button`, await page.isDisabled("#rs-band") && await page.isDisabled("#rs-status") && !(await page.$('#rs-table th[data-key="severity"] button')));
+  const row = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (e) => e.innerText);
+  ok(`${vp.name} index: a rated row shows its figure, direction, band and date; an unrated one says "Not scored"`, /\/100, higher = more risk/.test(row) && /(Low|Moderate|Elevated|High|Severe) risk/.test(row) && row.includes(world.riskDay) && /Not scored/.test(t) && !/(^|\s)0%/.test(t), row);
+  ok(`${vp.name} index: the summary names the model behind the ratings`, /protocol-token-risk@/.test(await page.innerText("#rs-strip")) && !/not part of this list/.test(t));
+  ok(`${vp.name} index: severity can be filtered and sorted`, !(await page.isDisabled("#rs-band")) && !(await page.isDisabled("#rs-status")) && !!(await page.$('#rs-table th[data-key="severity"] button')));
   const overlap = await page.evaluate(() => [...document.querySelectorAll("#rs-table tbody tr")].filter((tr) => {
     const b = tr.querySelector('[data-label="Rank"] .defi-state-badge'), a = tr.querySelector("th a");
     if (!b || !a) return false;
@@ -114,21 +116,32 @@ async function states(browser, base, vp) {
     await sound(o, vp, "index " + name);
     await o.ctx.close();
   }
-  let o = await open(browser, base, vp, "/research/?cohort=rwa");
-  ok(`${vp.name} index with no published ranking: says so, not an outage`, /No ranking has been published for Real-world assets/.test(await text(o.page)) && !(await V(o.page, '#rs-results [data-state="unavailable"]')));
+  let o = await open(browser, base, vp, "/research/?cohort=nft");
+  ok(`${vp.name} index with no published ranking: says so, not an outage`, /No ranking has been published for NFT collections \(indicative value\)/.test(await text(o.page)) && !(await V(o.page, '#rs-results [data-state="unavailable"]')));
   await sound(o, vp, "index, empty");
   await o.ctx.close();
 
   // The empty cohort is not a dead end: another one can be picked.
-  o = await open(browser, base, vp, "/research/?cohort=rwa");
-  ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa","nft"]' && await o.page.inputValue("#rs-cohort") === "rwa");
+  o = await open(browser, base, vp, "/research/?cohort=nft");
+  ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa-distributed","rwa-represented","nft"]' && await o.page.inputValue("#rs-cohort") === "nft");
   await o.page.selectOption("#rs-cohort", "fungible"); await o.page.waitForSelector("#rs-table");
   ok(`${vp.name} index: picking another cohort loads it`, /ranked/.test(await text(o.page)));
   await o.ctx.close();
 
-  o = await open(browser, base, vp, "/research/?band=high&status=rated&sort=-severity");
+  o = await open(browser, base, vp, "/research/?status=rated&sort=-severity");
+  const shown = await o.page.$$eval("#rs-table tbody tr", (x) => x.map((e) => e.dataset.asset));
+  ok(`${vp.name} index, status filter and severity sort: applied, and shown as set`, shown.includes(world.rated) && !shown.includes(world.unrated) && await o.page.inputValue("#rs-status") === "rated" &&
+    await o.page.getAttribute('#rs-table th[data-key="severity"]', "aria-sort") === "descending", shown);
+  await sound(o, vp, "index, filtered by status");
+  await o.ctx.close();
+
+  // Ratings down: the ranks stay, and no asset is called unrated.
+  o = await open(browser, base, vp, "/research/?band=high&status=rated&sort=-severity", { over: (u) => u.pathname === "/api/v1/ratings" ? { status: 503 } : null });
+  const down = await text(o.page);
+  ok(`${vp.name} index, ratings down: ranks stay, and the page says why no rating is shown`, (await o.page.$$("#rs-table tbody tr")).length > 1 && /The rating service did not answer/.test(down) && /Not in this list/.test(down) && !(await o.page.$$eval("#rs-table tbody", (x) => /Not scored/.test(x[0].innerText))));
+  ok(`${vp.name} index, ratings down: severity filters and sort are off`, await o.page.isDisabled("#rs-band") && await o.page.isDisabled("#rs-status") && !(await o.page.$('#rs-table th[data-key="severity"] button')));
   ok(`${vp.name} index, link with filters that cannot be applied: said, and not shown as set`, /That filter was not applied/.test(await text(o.page)) && /That order was not applied/.test(await text(o.page)) && await o.page.inputValue("#rs-band") === "");
-  await sound(o, vp, "index, filters not applied");
+  await sound(o, vp, "index, ratings down");
   await o.ctx.close();
 
   // Altered answers: the real body with one thing changed.
@@ -245,7 +258,8 @@ async function changes(browser, base, vp) {
   ok(`${vp.name} changelog: lists the recorded model changes, newest first, with the change note`, (await page.$$("[data-entry]")).length === 3 && /withdrawn/.test(await page.innerText("[data-entry]")) && /Redemption becomes required/.test(await text(page)) && /No change note was recorded/.test(await text(page)));
   await page.focus("#rl-type");
   await page.selectOption("#rl-type", "policy");
-  await page.waitForFunction(() => !document.querySelector("[data-entry]"), null, { timeout: 8000 }).catch(() => {});
+  // The list empties while the answer loads, so wait for the message itself.
+  await page.waitForFunction(() => !document.querySelector("[data-entry]") && /No policy change has been recorded/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
   ok(`${vp.name} changelog: a type with no record says so and offers all changes`, /No policy change has been recorded/.test(await text(page)) && /type=policy/.test(page.url()) && Boolean(await page.$('#rl-body a[href="/research/changelog/"]')));
   await o.ctx.close();
   o = await open(browser, base, vp, `/research/rating/?id=${past.ids.model}&snapshot=${past.snapshots[7]}`, { over: over() });

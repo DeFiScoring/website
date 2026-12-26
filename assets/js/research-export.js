@@ -115,7 +115,7 @@
     };
     // #525: the condition travels with every rating state; a snapshot that does not carry the field says so.
     var cc = s.critical_condition;
-    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
+    rating.critical_condition = cc ? { state: cc.state, codes: cc.codes || [], text: cc.text } : NOT_REPORTED;
     // #184: so does every override the published item carries, with its reason code and expiry. A cap changes a
     // severity, so a file that left it out would show a reviewer's floor as the model's own figure.
     rating.overrides = !Array.isArray(s.overrides) ? { state: "not_reported", items: [] }
@@ -134,9 +134,9 @@
         aggregation: s.aggregation, superseded_by: ans.superseded_by || null, model_withdrawn: s.model_withdrawn === true },
       capitalization: {
         value: measure(s.cap_usd, "USD", { status: s.cap_status, reason: s.cap_status === "observed" ? undefined : (s.rank_reason || "budget_exceeded"),
-          observed_at: s.cap_as_of || null, source: "computed: price x circulating supply" }),
+          observed_at: s.cap_as_of || null, source: s.measure ? "computed: " + s.measure.note : "computed: price x circulating supply" }),
         formula: ci.formula || null, price: input(ci.price), circulating_supply: input(ci.circulating_supply),
-        rank: measure(s.rank, "rank in cohort by circulating capitalization", { status: s.rank_status, reason: s.rank_reason || undefined, observed_at: s.as_of, source: "computed: cohort ranking" }),
+        rank: measure(s.rank, "rank in cohort by " + (s.measure ? s.measure.noun : "circulating capitalization"), { status: s.rank_status, reason: s.rank_reason || undefined, observed_at: s.as_of, source: "computed: cohort ranking" }),
       },
       rating: rating,
       dimensions: dims,
@@ -237,14 +237,17 @@
   // The rows the index shows for one snapshot, in the order the source returned
   // them (the index never re-orders), each carrying the snapshot identifier and
   // as-of. A rating with no value exports its status and reason, never a number.
+  var NOT_REPORTED = { state: "not_reported", codes: [], text: "critical conditions not reported by this snapshot" };
   var COHORT_COLUMNS = ["snapshot_id", "cohort", "as_of", "rank", "rank_status", "rank_reason", "asset_id", "name", "symbol", "classes",
     "cap_usd", "cap_unit", "cap_status", "cap_as_of", "rating_status", "rating_lifecycle", "rating_value", "rating_unit", "band",
-    "reason", "confidence", "coverage", "rating_as_of", "model_version", "demo"];
+    "reason", "confidence", "coverage", "rating_as_of", "model_version",
+    "critical_condition_state", "critical_condition_codes", "critical_condition_text", "demo"];
   function str(v) { return v == null ? "" : String(v); }
   function cohortRows(ans, rows) {
     var s = ans.snapshot;
     return (rows || ans.rows || []).map(function (r) {
       var g = r.rating || {}, rated = g.value != null;
+      var cc = r.critical_condition || g.critical_condition || NOT_REPORTED;
       return {
         snapshot_id: str(s.id || s.snapshot_id), cohort: str(s.cohort), as_of: str(s.as_of),
         rank: str(r.rank), rank_status: str(r.rank_status), rank_reason: str(r.rank_reason),
@@ -254,12 +257,15 @@
         rating_value: rated ? String(g.value) : "", rating_unit: rated ? SEV : "", band: rated ? str(g.band) : "",
         reason: str(g.withheld_reason || (g.status === "pending_review" ? "pending_review" : "")),
         confidence: str(g.confidence), coverage: str(g.coverage), rating_as_of: str(g.as_of), model_version: str(g.model_version || s.model_version),
+        // #525: a rating never leaves the page without the condition recorded beside it.
+        critical_condition_state: str(cc.state), critical_condition_codes: (cc.codes || []).join(" "), critical_condition_text: str(cc.text),
         // On every row: a filtered or re-saved sheet must still say the figures are invented.
         demo: String(!!ans.demo),
       };
     });
   }
-  // An NFT cohort holds an indicative value (#172). Its columns are named for
+  // An NFT cohort holds an indicative value (#172) and a real-world asset cohort
+  // a value at the issuer's NAV (#171). Its columns are named for
   // it, so the file never carries one under a capitalization heading.
   function column(ans, c) { return ans.measure ? c.replace(/^cap_usd$/, ans.measure.key + "_usd").replace(/^cap_/, ans.measure.key + "_") : c; }
   function cohortCSV(ans, rows) {
@@ -271,7 +277,7 @@
     var s = ans.snapshot;
     return JSON.stringify({ export_version: EXPORT_VERSION, kind: "cohort_ranking", demo: !!ans.demo,
       notice: ans.demo ? "Demo data: invented assets and figures from the research fixture, not market data." : null,
-      snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null,
+      snapshot: { snapshot_id: s.id || s.snapshot_id, cohort: s.cohort, as_of: s.as_of, model_version: s.model_version || null, tie_policy: s.tie_policy || null, measure: ans.measure ? ans.measure.key : "circulating_market_cap",
         universe_count: s.universe_count == null ? null : s.universe_count, coverage: s.coverage || null },
       filters: filters || {}, rows: cohortRows(ans, rows).map(function (r) {
         var o = {}; Object.keys(r).forEach(function (k) { o[column(ans, k)] = r[k]; }); return o; }) }, null, 2) + "\n";
@@ -281,23 +287,7 @@
     return ["ranking", s.cohort, s.id || s.snapshot_id].join("_").replace(/[^A-Za-z0-9_.-]/g, "-") + "." + ext;
   }
 
-  // ---- Page (asset detail) ----------------------------------------------------
-  function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
-  function section(ans) {
-    var s = ans.snapshot;
-    return '<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
-      '<p class="ra-lead">The evidence behind snapshot <span class="rs-id">' + esc(s.snapshot_id) + "</span> (" + esc(String(s.as_of).slice(0, 10)) + ", model " + esc(s.model_version) + ")" +
-      " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
-      (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
-      (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
-      // Live: the API's own file, built by this module on the server with the licence register applied.
-      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
-        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
-      }).join(" ") + "</p></section>" :
-      '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
-      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
-  }
-
+  // ---- Page (asset detail): the section itself is in research-asset.js ---------
   function download(name, type, text) {
     var blob = new Blob([text], { type: type });
     var url = URL.createObjectURL(blob);
@@ -321,14 +311,8 @@
     else download(fileName(x, "json"), "application/json", toJSON(x));
     S.announce(view, "Exported " + x.subject.symbol + " snapshot " + x.snapshot.as_of.slice(0, 10) + " as " + fmt.toUpperCase() + ", " + rows(x).length + " values.");
   }
-  function wire(view) {
-    view.addEventListener("click", function (e) {
-      var b = e.target.closest && e.target.closest("[data-export]");
-      if (b) run(view, b.getAttribute("data-export"));
-    });
-  }
 
   root.DefiResearchExport = { EXPORT_VERSION: EXPORT_VERSION, COLUMNS: COLUMNS, RATING_STATUS: RATING_STATUS, build: build, rows: rows, toCSV: toCSV, toJSON: toJSON,
-    csvCell: csvCell, fileName: fileName, section: section, wire: wire, download: download,
+    csvCell: csvCell, fileName: fileName, run: run, download: download,
     COHORT_COLUMNS: COHORT_COLUMNS, cohortRows: cohortRows, cohortCSV: cohortCSV, cohortJSON: cohortJSON, cohortFileName: cohortFileName };
 })(typeof window !== "undefined" ? window : globalThis);

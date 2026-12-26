@@ -39,9 +39,10 @@
     index: {
       path: "/research/", version: 2,
       keys: {
-        cohort: { values: ["fungible", "nft"], default: "fungible" },
+        cohort: { values: ["fungible", "nft", "rwa", "rwa-distributed", "rwa-represented"], default: "fungible" },
         as_of: { pattern: DATE, pin: true },
-        class: { pattern: /^[a-z_]{2,32}$/ },
+        class: { pattern: /^[a-z_-]{2,32}$/ },
+        chain: { pattern: /^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$/ },
         band: { values: ["low", "moderate", "elevated", "high", "severe", "none"] },
         status: { values: ["rated", "partially_assessed", "withheld", "pending_review"] },
         q: { max: 80 },
@@ -113,7 +114,7 @@
       path: "/research/review/queue/", version: 1, pin: null,
       keys: {
         type: { set: true, values: ["evidence_review_due", "override_expiring", "correction_request",
-          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due"] },
+          "reconciliation_finding", "withheld_missing_fact", "model_card_review_due", "model_monitoring_breach"] },
         state: { set: true, values: ["open", "claimed", "resolved", "dismissed"], default: ["claimed", "open"] },
         subject_id: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },
         holder: { pattern: /^[A-Za-z0-9_.:-]{1,80}$/ },

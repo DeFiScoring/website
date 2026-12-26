@@ -93,6 +93,7 @@ const modelI = previewModel(revI, defaultLayout(revI.sections), { audience: "rec
 const bucket = new Map();
 const r2 = {
   async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); },
+  async delete(k) { bucket.delete(k); },
   async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; },
   async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; },
 };
@@ -151,7 +152,7 @@ check("#780 without the issuance service's key → unavailable, nothing signed",
 let seq = 0;
 const rnd = () => `tok_${(++seq).toString(36)}_${"x".repeat(20)}`;
 const g = await createGrant(db3, { artifact_id: art.artifact_id, book_id: "bk_i", recipient_ref: "rcp_1", expires_at: "2026-12-20T00:00:00Z", now: NOW, random: rnd });
-check("#781 public link carries no identifying information", /^\/r\/tok_[a-z0-9]+_x+$/.test(g.link_path) && !g.link_path.includes("bk_i"));
+check("#781 public link carries no identifying information", /^\/trust\/shared-report\/#tok_[a-z0-9]+_x+$/.test(g.link_path) && !g.link_path.includes("bk_i"));
 const got = await retrieve(db3, r2, { token: g.token, format: "csv", now: NOW });
 check("#781 retrieve: 200, no-store, through the Worker", got.status === 200 && got.headers["cache-control"].includes("no-store") && got.body.length > 0);
 const cond = await retrieve(db3, r2, { token: g.token, format: "csv", if_none_match: got.headers.etag, now: NOW });
@@ -354,7 +355,7 @@ const setSub = (status, end, cancel = 0) => dbG.prepare("INSERT OR REPLACE INTO 
 const QUOTA = { "issued.reports": { remaining: 5 }, "archive.bytes": { remaining: 1e6 } };
 const callG = async (method, p, { body, flags, extra = {}, quota = QUOTA } = {}) => {
   const e = { HEALTH_DB: dbG, PRO_REPORT_FLAGS: JSON.stringify({ pro_reports: true, ...flags }), ...extra };
-  const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota });
+  const res = await handleReportsV2(new Request(`https://x.test/api/v2/reports${p}`, { method, body: body ? JSON.stringify(body) : undefined }), e, { session: async () => ({ user: { id: "solo" } }), now: () => NOW, quota, queue: { async send() {} } });
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 await setSub("past_due", NOWMS + 86400e3);
@@ -367,6 +368,28 @@ const capEnd = await callG("GET", "/capabilities");
 await setSub("active", NOWMS - 1000, 1);
 check("handler: cancel-at-period-end is lapsed once the period has passed", capEnd.body.allowed.includes("create") && !(await callG("GET", "/capabilities")).body.allowed.includes("create"));
 await setSub("active", NOWMS + 86400e3);
+{
+  const digest = "sha256:" + "e".repeat(64);
+  let queries = 0, authorized = true;
+  const acceptedReportCommentary = async ({ user_id, revision_digest }) => {
+    queries++;
+    return { id: "note_fixture", revision_digest, authorized: authorized && user_id === "solo" && revision_digest === digest,
+      text: "Accepted fixture evidence.", method: "fixture-method", evidence_ids: ["ev_fixture"], accepted_receipt: "accepted_fixture",
+      grant_id: "fixture_grant", ai_spend_usd: "0.50" };
+  };
+  const caps = async (suffix, user = "solo") => (await (await handleReportsV2(new Request(`https://x.test/api/v2/reports/capabilities${suffix}`),
+    { HEALTH_DB: dbG, PRO_REPORT_FLAGS: '{"pro_reports":true}' }, { session: async () => ({ user: { id: user } }), now: () => NOW, acceptedReportCommentary })).json());
+  const unspecific = await caps("");
+  const invalid = await caps("?revision=not-a-digest");
+  check("commentary availability does not fetch a prior report without a specific valid revision", unspecific.commentary_available
+    && !unspecific.accepted_commentary && !invalid.accepted_commentary && queries === 0);
+  const filtered = await caps(`?revision=${digest}`);
+  check("the optional provider returns only an accepted receipt and evidence for the entitled account's exact revision", filtered.account_ref
+    && filtered.accepted_commentary?.revision_digest === digest && queries === 1 && !JSON.stringify(filtered).includes("fixture_grant") && !JSON.stringify(filtered).includes("ai_spend_usd"));
+  authorized = false;
+  check("a revoked acceptance is withheld and a Free account never calls the provider", !(await caps(`?revision=${digest}`)).accepted_commentary
+    && !(await caps(`?revision=${digest}`, "other_account")).commentary_available && queries === 2);
+}
 await B.createBook(dbG, { book_id: "bk_g", org_id: "solo", owner_user_id: "solo", kind: "client", purpose: "client_review", now: NOW });
 await B.grantMandate(dbG, { mandate_id: "md_g", book_id: "bk_g", user_id: "rvg", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
 const revG = buildRevision({ ...clone(EX), book_id: "bk_g", audience: "client" }).revision;

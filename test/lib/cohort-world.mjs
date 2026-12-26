@@ -12,7 +12,7 @@ import { applyEvent, mintRegistryId } from "../../worker/lib/registry-lifecycle.
 import { addRelationship } from "../../worker/lib/registry.js";
 import { assertLabel } from "../../worker/lib/classification.js";
 import { recordDecision, evaluate } from "../../worker/lib/inclusion.js";
-import { appendPrice, appendSupply } from "../../worker/lib/observations.js";
+import { appendEscrow, appendPrice, appendSupply } from "../../worker/lib/observations.js";
 import { SOURCE_POLICY_V1 } from "../../worker/lib/source-policy.js";
 
 export const MIN = 60000, H = 60 * MIN, DAY = 24 * H;
@@ -33,6 +33,8 @@ export const SOURCES = [
 ];
 
 export const prov = (t, k) => ({ sourceRef: "steward", observedAt: t, recordedAt: t, recordedBy: "steward:fixture", evidenceLocator: `fixture:cohort-world#${k}`, evidenceHash: null });
+/** A CAIP-10 account on chain 1, made of one repeated byte. */
+export const account = (n) => `eip155:1:0x${String(n).padStart(2, "0").repeat(20)}`;
 export const S = (id) => ({ subject_type: "asset", subject_id: id });
 const ok = (r, what) => { if (!["applied", "recorded"].includes(r.status ?? r.result)) throw new Error(`${what}: ${JSON.stringify(r)}`); return r; };
 
@@ -131,8 +133,11 @@ export async function cohortWorld({ ordinary = 125 } = {}) {
   await asset("leg-missing", { chains: ["1", "10"] }); await price("leg-missing", "900"); await supply("leg-missing", BIG); await supply("leg-missing", BIG, { chain: "1" }); is("leg-missing", "withheld", "unreconciled-representation");
   await asset("two-native", { chains: ["1", "10"] }); await price("two-native", "260"); await supply("two-native", whole(20_000_000)); await supply("two-native", whole(12_000_000), { chain: "1" }); await supply("two-native", whole(8_000_000), { chain: "10" }); ranks("two-native", "260", whole(20_000_000));
 
-  const escrow = (key, amount) => ({ deployment_id: deps[key], amount_base: whole(amount), decimals: 18, observed_at: T - H });
-  const escrows = [escrow("bridged@10", 5_000_000), escrow("escrow-short@10", 999_999_999)];
-  return { db, ids, deps, truth, price, supply, asset, edge, whole, escrows,
-    options: { cohort_id: "fungible", size: 25, max_observation_age_s: MAX_AGE_S, sources: SOURCES, sourcePolicy: FIXTURE_POLICY, escrows, crawl: { complete: true } } };
+  // Locked balances. `bridged` is held in two accounts; `escrow-short` is one token short.
+  const escrow = (key, base, o = {}) => appendEscrow(db, { bridged_deployment_id: deps[`${key}@10`], escrow_deployment_id: deps[`${key}@1`], escrow_account: account(1),
+    source_id: "src:chain", evidence_locator: `fixture:e${++n}`, observed_at: T - H, ingested_at: T - H + MIN, status: "observed", amount_base: base, decimals: 18, block_ref: "1", ...o });
+  await escrow("bridged", whole(3_000_000)); await escrow("bridged", whole(2_000_000), { escrow_account: account(2) });
+  await escrow("escrow-short", whole(999_999_999), { escrow_account: account(3) });
+  return { db, ids, deps, truth, price, supply, asset, edge, whole, escrow,
+    options: { cohort_id: "fungible", size: 25, max_observation_age_s: MAX_AGE_S, sources: SOURCES, sourcePolicy: FIXTURE_POLICY, crawl: { complete: true } } };
 }

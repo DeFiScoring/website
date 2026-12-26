@@ -621,7 +621,7 @@ async function c14() {
   const page = readFileSync("assets/js/account-login.js", "utf8");
   const autoNav = [...page.matchAll(/location\.(replace|assign)\(([^)]*)\)/g)].map((m) => m[0]);
   check(14, "account page: the only automatic navigations are to a validated same-origin destination after sign-in, or to Google on an explicit click",
-    /if \(session\.isSignedIn && destination && !query\.has\("auth_error"\)\)/.test(page) && autoNav.length === 3 &&
+    /if \(session\.isSignedIn && !session\.sessionExpired && destination && !query\.has\("auth_error"\)\)/.test(page) && autoNav.length === 3 &&
     autoNav.filter((s) => s.includes("destination")).length === 2, autoNav);
   const vDown = await call("POST", "/api/auth/verify", { body: { message: live.msg, signature: live.sig }, e: down });
   check(14, `SIWE verify with D1 down → ${vDown.status} JSON, no cookie, no redirect`, !isRedirect(vDown.status) && !sessionSetCookie(vDown), vDown.status);

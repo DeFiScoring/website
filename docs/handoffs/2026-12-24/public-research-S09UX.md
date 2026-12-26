@@ -14,24 +14,26 @@ covers its own pull requests; this one covers what was left after them.
 | #1566 | #219 | Peer and comparison routes | #1387 |
 | #1572 | #218 | Asset timeline route | #1566 |
 | #1573 | #220 | Methodology changes route | #1572 |
+| #1574 | #217 | Ratings route; the live asset index shows, filters and sorts by them | #1573 and #1512 |
 
 None needs a migration. No setting is turned on.
 
 ## Requests for the integrator (#200)
 
-- Runner lines after merge: `v1-compare`, `v1-timeline`, `v1-methodology-changes`
+- Runner lines after merge: `v1-compare`, `v1-timeline`, `v1-methodology-changes`,
+  `v1-ratings`
   (Node only, a few seconds each). They are in `test/manifest.json` as `deferred`.
 - #1387 is over the page-weight limit for the research index in a local build:
   scripts 187,402 bytes against 187,392. `main` is within it. Check
   `perf-baseline` in that pull request's CI run.
+- #1479 adds a 28th request to the demo asset page. `perf-baseline` allows 27.
 - #1400 moves handlers out of `worker/index.js`, which #1560 also changes.
 
 ## Tests
 
-- Full `npm test` on the #1573 branch, which contains #1566 and #1572: 544 of 546 suites.
-  The other two failed because of the session's working copies and pass when
-  run properly (`risk-pro-prototype` needs a real `node_modules` folder).
-- `research-live-a11y` 640/640 in headless Chromium at 320, 390, 768 and
+- Full `npm test` on the #1574 branch, which contains the other three routes: 546 of
+  546 suites, 35,832 checks.
+- `research-live-a11y` 675/675 in headless Chromium at 320, 390, 768 and
   1280 px and at 200% zoom, with the API down, partial and cut off.
 - Session 04's open branches, checked together: 36 of 36 browser suites, and
   about 675 page loads with the API missing, denied, down, empty, malformed and
@@ -51,7 +53,7 @@ None needs a migration. No setting is turned on.
 | #139 | Built | #1412, #1562 |
 | #140 | Partly on `main` | #1420, then a recorded pass on real devices and with a screen reader |
 | #216 | Built | #1499, then the owner's review of the journey |
-| #217 | Built | #1387, #1412, #1479, #1512; ratings in ranking rows |
+| #217 | Built | #1387, #1412, #1479, #1512, #1574, then `research_entry` turned on by the owner |
 | #218 | Routes built | #1387, #1572; contributions are not published |
 | #219 | Routes built | #1387, #1566; recorded classes and sub-classes (#110) |
 | #220 | Partly built | #1497, #1573; a public `/changelog/` whose text the owner approves |
@@ -75,5 +77,5 @@ None needs a migration. No setting is turned on.
 
 ## Next action
 
-Merge #1387 (after its page weight is checked), then #1566, #1572 and #1573 in
-that order. Then ask Session 03 for the three runner lines.
+Merge #1387 (after its page weight is checked), then #1566, #1572, #1573, #1512
+and #1574 in that order. Then ask Session 03 for the four runner lines.

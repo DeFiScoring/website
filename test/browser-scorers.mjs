@@ -24,6 +24,7 @@
 // lines and pinned, so they can only go down together with the inventory.
 import fs from "node:fs";
 import vm from "node:vm";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanSource, scanTree, inventoryProblems, functionSource } from "../scripts/browser-scorers.mjs";
@@ -222,6 +223,22 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   check("a multi-line block comment hides only its own text", multi.sites.length === 1 && JSON.stringify(multi.sites[0].cutoffs) === "[750]", multi.sites);
   const url = scanSource("assets/js/x.js", "const u = 'https://example.test'; if (score >= 640) go();\n");
   check("a // inside a string does not hide the rest of the line", url.sites.length === 1 && url.sites[0].cutoffs[0] === 640, url.sites);
+  // Forms the scan used to miss (#523).
+  const cut = (src) => scanSource("assets/js/x.js", src);
+  const sites = { "a grade function with another argument name": "function gradeFor(n) {\n  if (n >= 750) return 'A';\n  return 'D';\n}\n", "the literal first": "function pick(score) {\n  return 750 <= score ? 'A' : 'B';\n}\n",
+    "both at once": "const riskTier = (v) => 750 < v ? 'x' : 'y';\n" };
+  for (const [name, src] of Object.entries(sites)) check(`the scan finds ${name}`, cut(src).sites.length === 1 && cut(src).sites[0].cutoffs[0] === 750, cut(src).sites);
+  const tables = { "pairs of a cut-off and a band": "const T = [[750, 'Low'], [650, 'Moderate risk']];\n", "pairs on separate lines": "const T = [\n  [750, 'A+'],\n  [650, 'BBB'],\n];\n", "rows with min and grade": "const T = [{ min: 750, grade: 'A' }, { min: 650, grade: 'B' }];\n" };
+  for (const [name, src] of Object.entries(tables)) check(`the scan finds a table of ${name}`, JSON.stringify(cut(src).tables[0]?.floors) === "[750,650]", cut(src).tables);
+  check("a list of chain ids, a single pair and a length check are not scorers", cut("const C = [[1, 'Ethereum'], [10, 'Optimism']];\nconst one = [5, 'high'];\nfunction tierOf(rows) {\n  return rows.length > 1;\n}\n").tables.length === 0
+    && cut("function tierOf(rows) {\n  return rows.length > 1;\n}\n").sites.length === 0);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "scorers-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "assets/js/pro/deep"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "assets/js/pro/deep/new.js"), "function gradeFor(n) {\n  return n >= 750;\n}\n");
+    check("files in folders under assets/js are scanned", scanTree(tmp).sites.map((s) => s.site).join() === "assets/js/pro/deep/new.js#gradeFor", scanTree(tmp).sites);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  check("the quantity contract links the inventory", read("docs/data-contracts/quantities.md").includes("](browser-scorers.json)"));
   const arrow = scanSource("assets/js/x.js", "const tier = (score) =>\n  score >= 750 ? 'x' : 'y';\n");
   check("an arrow-function scorer is keyed by its name", arrow.sites.length === 1 && arrow.sites[0].function === "tier", arrow.sites);
 }
