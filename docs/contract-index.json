@@ -5319,6 +5319,14 @@
   },
   {
    "file": "test/run.mjs",
+   "entry": "browser-scope",
+   "test": "test/browser-scope.mjs",
+   "pr": 1729,
+   "status": "main",
+   "note": "runner line added by the integrator with the suite itself (#1729, 2026-12-26)"
+  },
+  {
+   "file": "test/run.mjs",
    "entry": "worker-entry-ratchet",
    "test": "test/worker-entry-ratchet.mjs",
    "pr": 687,

@@ -2,7 +2,7 @@
 // One CI verdict (#572). It reads the result of every prerequisite job and
 // fails unless each one that applies to this event succeeded. On a merge-queue
 // commit it also requires that every pull request in the group has a
-// successful Dependency review on its head commit. It also enforces the
+// successful "Dependency review and source quality" on its head commit. It also enforces the
 // migration hold (scripts/migration-hold.mjs).
 //
 // The rules are in .github/ci-verdict.json. A skipped prerequisite passes only

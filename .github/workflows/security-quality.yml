@@ -1,20 +1,19 @@
 name: Security and quality
 
-# Owner: Session 06 (#469). The job names "Dependency review" and
-# "Source quality" are stable: branch protection and any merge queue key on
-# them. CodeQL runs as GitHub's managed default setup (javascript-typescript,
-# python, actions; ruby left with Jekyll, #79, and default setup stops
-# scanning it once no Ruby source remains); do not add a second CodeQL
-# workflow here.
+# One job, "Dependency review and source quality". The ruleset requires only
+# "CI verdict", which finds this job by name (.github/ci-verdict.json); change
+# both together. CodeQL runs as GitHub's managed default setup
+# (javascript-typescript, python, actions; ruby left with Jekyll, #79, and
+# default setup stops scanning it once no Ruby source remains); do not add a
+# second CodeQL workflow here.
 # What these checks cover, and each exclusion with its reason:
 # docs/security-quality.md.
 #
 # Pull requests and merge-queue commits reach this workflow through ci.yml
-# (#572), whose "CI verdict" reads its result; the check names there are
-# "Security and quality / Dependency review" and "Security and quality /
-# Source quality". On a queue commit the verdict also requires a successful
-# Dependency review on the head of every pull request in the group, so the
-# skip below is backed by evidence instead of counting as satisfied.
+# (#572), whose "CI verdict" reads its result; the check name there is
+# "Security and quality / Dependency review and source quality". On a queue
+# commit the verdict also requires this job's success on the head of every pull
+# request in the group, so the review step's skip below is backed by evidence.
 
 on:
   # pull_request (any base branch) and merge_group, through ci.yml.
@@ -26,46 +25,47 @@ permissions:
 # Each job has its own group; ci.yml says why (#571).
 
 jobs:
-  dependency-review:
-    name: Dependency review
-    # The review compares a PR with its base. A queue commit holds PRs that
-    # were each reviewed already; ci.yml's verdict checks that evidence.
-    if: github.event_name == 'pull_request'
+  quality:
+    # One job for both: each used to wait for a runner of its own, for 5 and
+    # 25 seconds of work (#1729). .github/ci-verdict.json finds it by this name.
+    name: Dependency review and source quality
     concurrency:
-      group: dependency-review-${{ github.ref }}
+      group: quality-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+      # The review compares a PR with its base. A queue commit holds PRs that
+      # were each reviewed already; ci.yml's verdict checks that evidence. It
+      # needs no checkout. The steps after it run even when it fails, so one
+      # run reports both.
+      - name: Dependency review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           retry-on-snapshot-warnings: true
-
-  source-quality:
-    name: Source quality
-    concurrency:
-      group: source-quality-${{ github.ref }}
-      cancel-in-progress: true
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
         with:
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
         with:
           node-version-file: .node-version
       - name: Check whitespace in the PR diff
+        if: ${{ !cancelled() }}
         run: git diff --check HEAD^1 HEAD
       - name: Check first-party JavaScript syntax
+        if: ${{ !cancelled() }}
         # Every tracked script, CommonJS tests included; the vendored slider
         # (assets/revolution, 5.4.8) is third-party and stays out of scope.
         run: |
           git ls-files -z -- '*.js' '*.mjs' '*.cjs' ':(exclude)assets/revolution/**' |
             xargs -0 -r -n 1 -P "$(nproc)" node --check
       - name: Check new action references are pinned
+        if: ${{ !cancelled() }}
         # Only `uses:` lines this change adds: each must name a full commit
         # SHA (or a local ./ action). Existing references are their owners'.
         run: |
@@ -78,18 +78,22 @@ jobs:
             exit 1
           fi
       - name: Check every action reference is pinned
+        if: ${{ !cancelled() }}
         # The whole tree, not the diff: full SHA, exact # vX.Y.Z comment, one
         # SHA per version (#574). Offline; node built-ins only.
         run: node scripts/action-pins.mjs
       - name: Check action releases and major updates
+        if: ${{ !cancelled() }}
         # Each pinned release fits its inputs, runs on Node 24 (or is a listed
         # pending major), artifact pairs match, and this change updates the
         # major of one unit at most (docs/action-updates.md, #574).
         run: node scripts/action-compat.mjs --base HEAD^1
       - name: Check the Dependabot config against the repository
+        if: ${{ !cancelled() }}
         # Ecosystems, groups, cooldowns, and no Bundler left behind (#578, #79).
         run: node test/dependabot-config.mjs
       - name: Lint workflow files
+        if: ${{ !cancelled() }}
         # actionlint 1.7.12 from its release tarball, checked against the
         # published sha256. It also runs the runner's shellcheck on run:
         # scripts; findings below warning level are not failures.
