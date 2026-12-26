@@ -10,4 +10,4 @@
 - Longitudinal windows must be distinct measured runs that do not overlap. Promotion is bound to the contract, the subject and the time of the assessment. A listed operator cannot approve an attestation.
 - An evidence window that is not an object is refused instead of throwing.
 - The subject is recognised as its own reviewer under other spellings of its name. A report or window that ends after the measurement is refused.
-- One party under two names no longer counts as two: `agent@v2` cannot review `agent@v1`, nor `github:jane` or `jane@example.com` the work of `jane`. The same rule holds for promotion, repair review, experiments and pull requests.
+- One party under two names no longer counts as two: `agent@v2` cannot review `agent@v1`, nor `github:jane` the work of `jane`. The same rule holds for promotion, repair review, experiments and pull requests.

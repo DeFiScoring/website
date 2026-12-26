@@ -16,8 +16,8 @@ const KIND = /^(?:(?:model|specialist|agent|bot|app|user|human|person|github|gh|
 const bare = (x) => x.toLowerCase().replace(KIND, "").replace(/(?:\+[^@]*)?@.*$/, "").replace(/\[bot\]$/, "");
 /**
  * True when both may be the same party, and also when either is not a name at
- * all. `agent@v1` and `agent@v2`, or `jane`, `github:jane` and
- * `jane@example.com`, are one party. This is for refusing: two people who share
+ * all. `agent@v1` and `agent@v2`, `jane` and `github:jane`, or `jane` and a mail
+ * address that starts with `jane@` are one party. This is for refusing: two people who share
  * the part before the @ are refused too, and need names that differ there. To
  * check that two records name one identity, use sameName().
  */

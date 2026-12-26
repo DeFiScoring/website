@@ -13,7 +13,7 @@ import {
   FIXTURE_SCHEMA, REPRODUCIBILITY, PENDING_REASONS, EXPECTED_SOURCES, VERDICTS,
   validateFixture, fixtureId, verdictFor, canonicalJson, sha256Hex,
 } from "../tools/intel/regression/fixture.mjs";
-import { replayFixture, loadFixtures, materialise, runProbe, resolveCommit } from "../tools/intel/regression/replay.mjs";
+import { replayFixture, loadFixtures, materialise, runProbe, resolveCommit, sameProgram } from "../tools/intel/regression/replay.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -142,6 +142,12 @@ const run1 = fixtures.map(({ fixture }) => replayFixture(fixture, { scratch }));
     x.expected.output = { ok: true }; return reid(x); };
   const loose = replayFixture(made(testOnly), { repo, scratch });
   check("a fixing commit that only changes a test is not a fix", loose.verdict === VERDICTS.INVALID && loose.reason === "fix_changes_no_subject_code", loose);
+  for (const [what, text] of [["a comment", "// now right\nexport const f = () => 1; /* 2 */\n"], ["the layout", "export const f =\n  () => 1;\n"]]) {
+    g("reset", "-q", "--hard", failing); put("test/a.mjs", "export const expected = 1;\n"); put("worker/a.js", text); g("commit", "-qam", "loosened test");
+    const r = replayFixture(made(g("rev-parse", "HEAD")), { repo, scratch });
+    check(`a loosened test beside a change to ${what} of the subject is not a fix`, r.verdict === VERDICTS.INVALID && r.reason === "fix_changes_no_subject_code", r);
+  }
+  check("text in a string, and a line break after return, are part of the program", !sameProgram('f("// a");', 'f("// b");') && !sameProgram("() => { return 1; }", "() => { return\n1; }") && !sameProgram("x\n++y", "x++\ny") && !sameProgram("f(1) `", "f(1) ` // x"));
   g("reset", "-q", "--hard", failing); put("worker/a.js", "export const f = () => 2;\n"); g("commit", "-qam", "real fix");
   const real = replayFixture(made(g("rev-parse", "HEAD")), { repo, scratch });
   check("control: the same fixture with a change to the subject is reproduced", real.verdict === VERDICTS.REPRODUCED, real);

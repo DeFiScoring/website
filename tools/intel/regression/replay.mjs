@@ -24,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateFixture, verdictFor, VERDICTS, sha256Hex } from "./fixture.mjs";
 import { GIT_ENV } from "../code/snapshot.mjs";
+import { tokenize } from "../code/js-parse.mjs";
 import { isProsePath, isTestPath } from "../lib/repair-patterns.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -49,11 +50,28 @@ export function revisionOrder(failing, fixing, repo = REPO_ROOT) {
   return r.status === 1 && git(["rev-parse", "--is-shallow-repository"], { repo }).stdout.trim() === "false" ? "not_after" : null;
 }
 
-/** True when the fixing revision itself changes a file the probe loads that is not a test; null when git cannot tell. */
+// A line break after these words, or before ++ and --, changes what the program does.
+const LINE_ENDS_IT = new Set(["return", "throw", "break", "continue", "yield", "async"]);
+/** True when two versions of a JavaScript file differ in nothing but comments and layout. Unreadable text counts as different. */
+export function sameProgram(before, after) {
+  const read = (text) => {
+    const { tokens, errors } = tokenize(text);
+    return errors.length ? null : JSON.stringify(tokens.map((t, i) => [t.t, text.slice(t.s, t.e), (LINE_ENDS_IT.has(tokens[i - 1]?.v) || t.v === "++" || t.v === "--") && !!t.nl]));
+  };
+  const a = read(before);
+  return a !== null && a === read(after);
+}
+
+/** True when the fixing revision itself changes what a file the probe loads does, tests aside; null when git cannot tell. */
 export function changesSubject(fixture, repo = REPO_ROOT) {
   const { fixing } = fixture.revisions;
+  const commentsOnly = (p) => {
+    if (!/\.[cm]?js$/.test(p)) return false;
+    const [a, b] = [fixing + "^1", fixing].map((rev) => git(["show", `${rev}:${p}`], { repo }));
+    return a.status === 0 && b.status === 0 && sameProgram(a.stdout, b.stdout);
+  };
   const r = git(["diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", fixing + "^1", fixing, "--", ...fixture.subject.paths, ...fixture.subject.tree_paths], { repo });
-  return r.status === 0 ? r.stdout.split("\0").some((p) => p && !isTestPath(p) && !isProsePath(p)) : null;
+  return r.status === 0 ? r.stdout.split("\0").some((p) => p && !isTestPath(p) && !isProsePath(p) && !commentsOnly(p)) : null;
 }
 
 /** Materialise a revision's tree paths into a fresh directory. */
