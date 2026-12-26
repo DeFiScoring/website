@@ -16,6 +16,7 @@ sitemap: false
   GET /api/wallet-score takes any address with no session and no key, which is
   what "0 accounts to scan" on the home page rests on.
 {%- endcomment -%}
+<link rel="stylesheet" href="{{ '/assets/css/score-lookup.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <div id="score-empty" class="defi-empty defi-own-score">
   Sign in with your wallet to see your own score here, or link a wallet to your
   account. Either way it is one signed message — not a transaction, no gas, no email.

@@ -55,12 +55,10 @@
   // does not make the wallet's band estimated.
   var ESTIMATED_GLYPH = "◔";
 
-  // Where a pillar's data came from. The engine gives two different cases the
-  // same neutral 50, and they must not share a word: `inactive` was read and
-  // the wallet does nothing there, `estimated` could not be read, so nobody
-  // knows. `absent` is a pillar with no value at all, which is not a zero.
-  // `note` is the sentence the card, the home page and the breakdown dialog all
-  // print, so the three cannot describe one pillar differently.
+  // Where a pillar's data came from. The engine gives two cases the same neutral
+  // 50, and they must not share a word: `inactive` was read and the wallet does
+  // nothing there, `estimated` could not be read. `absent` has no value at all,
+  // which is not a zero. `note` is what every page prints for the pillar.
   var SOURCES = {
     observed:  { key: "observed",  label: "observed",     glyph: "●", color: "#2bd4a4", note: "" },
     inactive:  { key: "inactive",  label: "no activity found", glyph: "∅", color: UNKNOWN.color,
@@ -152,11 +150,8 @@
       return label ? "defi-band--" + label : "";
     },
 
-    /**
-     * Where a pillar's number came from. "No activity found" is a claim about
-     * the wallet, so it needs an explicit `failed === false`: a caller that
-     * does not know whether the read worked gets the estimated state.
-     */
+    /** Where a pillar's number came from. "No activity found" is a claim about
+        the wallet, so it takes an explicit `failed === false`. */
     sourceFor: function (real, hasValue, failed) {
       if (hasValue === false) return SOURCES.absent;
       if (real) return SOURCES.observed;

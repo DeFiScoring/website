@@ -98,8 +98,7 @@
   /**
    * Coverage as a weighted meter: one segment per pillar, sized by its weight,
    * filled only when the pillar rests on live data. "72% live data" never told
-   * anyone WHICH part of their score was not a reading; this does, and says
-   * underneath whether the wallet does nothing there or a source did not answer.
+   * anyone WHICH part of their score was not a reading, or why; this does.
    */
   // No pillars means no answer (a refusal or an outage), not "0 of 0 read" or
   // "0 / 100" (#1043, #138): both blocks stay empty and the headline says why.
@@ -151,11 +150,8 @@
     return (f.weight || 0) * f.value / 100;
   }
 
-  /**
-   * Why there is no number, in one line. "Nothing found" is a statement about
-   * the wallet and "did not answer" one about our sources, so the engine's
-   * reason decides which; a reason this does not know claims neither.
-   */
+  // Why there is no number, in one line. "Nothing found" is about the wallet and
+  // "did not answer" about our sources; a reason this does not know claims neither.
   function unscoredHeadline(data) {
     if (data.reason === "data_unavailable") return "Score unavailable \u2014 our sources did not answer. This is not a zero.";
     if (data.reason !== "no_onchain_history") return "No score yet for this wallet. This is not a zero.";
@@ -163,7 +159,7 @@
       ((data.factors || []).some(function (f) { return f.failed; }) ? "in the sources that answered." : "for this wallet.");
   }
 
-  /** What was found for a pillar: its state when it is not a reading, then the engine's own sentence. */
+  /** A pillar's state when it is not a reading, then the engine's own sentence. */
   function foundHtml(cls, src, detail) {
     if (!src.note && !detail) return "";
     return '<div class="' + cls + '">' +

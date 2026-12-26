@@ -127,12 +127,10 @@
     return window.DefiBands.labelFor(score);
   }
 
-  // Which pillars a read belongs to. A pillar's `real: false` does not say why
-  // it is neutral: the engine scores a failed read and an empty one the same
-  // way. The answer names the reads nobody answered ({input, chain, source}) in
-  // `inputs_failed` and `inputs_unread`. An entry this table does not know
-  // counts against every pillar, because "no activity found" is only true when
-  // nothing stood in the way of looking.
+  // Which pillars a read belongs to. `real: false` does not say whether a read
+  // failed or found nothing; `inputs_failed` and `inputs_unread` name the reads
+  // that got no answer. An entry this table does not know counts against every
+  // pillar: "no activity found" is only true when nothing stood in the way.
   function pillarsOf(row) {
     const input = row && row.input;
     const source = String((row && row.source) || "");
@@ -159,13 +157,11 @@
     const mk = (key, name, short) => {
       const pl = p[key];
       const real = pl ? pl.real !== false : false;
-      // Zero votes and a wallet with no transactions are readings (`real` stays
-      // true), so for governance and account age a neutral value always means
-      // the read failed, also when no entry names it.
+      // For governance and account age nothing found is a reading too (`real`
+      // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
-      // The engine words an unread pillar like an empty one ("No ... positions
-      // found"), so its sentence is only passed on when it is a finding. Its
-      // "neutral score" ending repeats the note every reader prints before it.
+      // The engine words an unread pillar like an empty one, so its sentence is
+      // only passed on as a finding. Its "neutral score" ending repeats our note.
       let detail = failed || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
       return {
@@ -218,9 +214,8 @@
       }).join("; "));
     }
     if (data.scored === false && data.explanation) notes.push(data.explanation);
-    // Name what is neutral rather than only showing a percentage — "72% live
-    // data" doesn't tell anyone which part of their score is not a reading, or
-    // whether that is about the wallet or about a source that did not answer.
+    // Name what is neutral and why: "72% live data" doesn't tell anyone which
+    // part of their score is not a reading.
     if (data.scored !== false && inactive.length) {
       notes.push("No activity found: " + window.DefiBands.nameList(inactive) + ". Held at a neutral 50 and not counted as live data.");
     }
@@ -269,6 +264,7 @@
   }
 
   window.DefiAPI = {
+    requestScore, mapWalletScore, pausedText, // for score-lookup.js
     apiBase: API_BASE,
     isMock: false,
 
@@ -320,40 +316,6 @@
         factors: [],
         history: [],
         notice: explanation,
-      };
-    },
-
-    // The public score of any address, for a reader who may have no session
-    // (assets/js/score-lookup.js). The same route as getScore(), but every way
-    // of not getting a score keeps its own state, because each one needs its
-    // own next step. Only what that view may show is returned: the engine's
-    // sentences are left out, they quote balances, positions and health
-    // factors. `fresh` skips the copy the browser may keep for two minutes, so
-    // asking again really asks again.
-    async getPublicScore(address, { fresh = false, signal } = {}) {
-      let res, data = null;
-      try {
-        res = await requestScore(address, { cache: fresh ? "reload" : "default", signal });
-        if (res.ok) data = await res.json();
-      } catch (e) {
-        if (signal && signal.aborted) return { state: "aborted" };
-        console.warn("wallet-score call failed:", e.message);
-        return { state: "unavailable" };
-      }
-      if (!data || !data.success) {
-        console.warn("wallet-score HTTP " + res.status);
-        return { state: { 403: "refused", 429: "rate_limited" }[res.status] || "unavailable" };
-      }
-      if (data.current_score_hold) return { state: "paused", explanation: pausedText(data.current_score_hold) };
-      const score = mapWalletScore(address, data);
-      return {
-        state: score.scored && Number.isFinite(score.score) ? "scored" : "unscored",
-        score: score.score,
-        coverage: score.coverage,
-        reason: score.reason,
-        model: score.model,
-        updated_at: data.timestamp || null, // never the time of this visit
-        factors: score.factors.map(({ name, short, value, weight, real, failed }) => ({ name, short, value, weight, real, failed })),
       };
     },
 

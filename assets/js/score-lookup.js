@@ -38,6 +38,55 @@
     return { kind: "invalid", text: t, message: /\.eth$/i.test(t) ? "ENS names are not supported. Paste the 0x address instead." : NOT_ADDRESS };
   }
 
+  /* ---------- the public score ---------- */
+
+  // The route DefiAPI.getScore() reads, but every way of not getting a score
+  // keeps its own state, because each one needs its own next step. Only what
+  // this page may show comes back: the engine's sentences are left out, they
+  // quote balances, positions and health factors. `fresh` skips the copy the
+  // browser may keep for two minutes, so asking again really asks again.
+  async function publicScore(address, fresh, signal) {
+    var api = window.DefiAPI, res, data = null;
+    try {
+      res = await api.requestScore(address, { cache: fresh ? "reload" : "default", signal: signal });
+      if (res.ok) data = await res.json();
+    } catch (e) {
+      if (signal && signal.aborted) return { state: "aborted" };
+      console.warn("public score:", e.message);
+      return { state: "unavailable" };
+    }
+    if (!data || !data.success) {
+      console.warn("public score: HTTP " + res.status);
+      return { state: { 403: "refused", 429: "rate_limited" }[res.status] || "unavailable" };
+    }
+    if (data.current_score_hold) return { state: "paused", explanation: api.pausedText(data.current_score_hold) };
+    var score = api.mapWalletScore(address, data);
+    return {
+      state: score.scored && Number.isFinite(score.score) ? "scored" : "unscored",
+      score: score.score,
+      coverage: score.coverage,
+      reason: score.reason,
+      model: score.model,
+      updated_at: data.timestamp || null, // never the time of this visit
+      factors: score.factors.map(function (f) {
+        return { name: f.name, short: f.short, value: f.value, weight: f.weight, real: f.real, failed: f.failed };
+      }),
+    };
+  }
+
+  var view = "own";      // own | empty | invalid | public
+  var shown = null;      // the address the public view is about
+  var request = null;    // the read in progress; a newer one replaces it
+
+  window.DefiScoreLookup = {
+    parse: parse,
+    publicScore: publicScore,
+    /** True while the page is about an address in the URL, not the reader's own wallet. */
+    active: function () { return view !== "own"; },
+  };
+
+  /* ---------- the page ---------- */
+
   var B = window.DefiBands, C = window.DefiCredential, S = window.DefiStatus;
 
   function el(id) { return document.getElementById(id); }
@@ -48,10 +97,6 @@
   var heading = document.querySelector(".defi-topbar__title h1");
   var crumb = document.querySelector(".defi-breadcrumb__page");
   var served = { title: document.title, heading: heading && heading.textContent, crumb: crumb && crumb.textContent };
-
-  var view = "own";      // own | empty | invalid | public
-  var shown = null;      // the address the public view is about
-  var request = null;    // the read in progress; a newer one replaces it
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -163,7 +208,7 @@
     body.innerHTML = S.block("loading", { title: "Public score", detail: "Reading this address on every scored chain. This can take a few seconds." });
     S.announce(section, "Reading the public score for " + short(address) + ".");
     try {
-      answer = await window.DefiAPI.getPublicScore(address, { fresh: fresh, signal: mine.signal });
+      answer = await publicScore(address, fresh, mine.signal);
     } catch (e) {
       console.warn("public score:", e.message);
       answer = { state: "unavailable" };
@@ -267,12 +312,6 @@
   }
 
   /* ---------- orchestration ---------- */
-
-  window.DefiScoreLookup = {
-    parse: parse,
-    /** True while the page is about an address in the URL, not the reader's own wallet. */
-    active: function () { return view !== "own"; },
-  };
 
   window.addEventListener("popstate", sync);
   // After the event, so that a wallet chosen in the menu is known as a choice

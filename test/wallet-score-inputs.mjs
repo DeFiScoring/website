@@ -190,7 +190,7 @@ function scripts(fetch) {
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, addEventListener() {}, dispatchEvent() {}, CustomEvent: class {},
     document: { addEventListener() {}, dispatchEvent() {}, getElementById: () => null, querySelectorAll: () => [], readyState: "loading" }, fetch };
   box.window = box;
-  for (const f of ["score-bands.js", "score-credential.js", "score-breakdown.js", "defi-onchain.js", "dashboard.js"]) vm.runInNewContext(js(f), box);
+  for (const f of ["score-bands.js", "score-credential.js", "score-breakdown.js", "defi-onchain.js", "dashboard.js", "score-lookup.js"]) vm.runInNewContext(js(f), box);
   return box;
 }
 async function page(answer) {
@@ -265,12 +265,12 @@ check("unscored because nothing answered: every pillar is unread and the headlin
   /our sources did not answer/.test(outage.headline) && /0 of 5 pillars read/.test(outage.legend) && !/to measure/.test(outage.legend), outage);
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
-// The same route through DefiAPI.getPublicScore(): what the public view gets to show, and every
+// The same route through score-lookup.js: what the public view gets to show, and every
 // way of not getting a score kept apart, because each needs its own next step.
-const publicScore = async (respond, options) => {
+const publicScore = async (respond, { fresh = false, signal } = {}) => {
   const asked = [];
   const box = scripts(async (url, init) => { asked.push({ url, ...init }); return respond(); });
-  return { ...await box.DefiAPI.getPublicScore(W, options), asked };
+  return { ...await box.DefiScoreLookup.publicScore(W, fresh, signal), asked };
 };
 const says = (body, status = 200) => () => ({ ok: status === 200, status, json: async () => structuredClone(body) });
 const partial = { ...s3, pillars: govDown, adjustments: [{ name: "aave_safe_lender", delta: 50, reason: "HF > 2.0 (2.41)" }], inputs_failed: [{ input: "governance", chain: null, source: "snapshot" }] };

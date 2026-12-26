@@ -553,9 +553,8 @@
     return n;
   }
 
-  // /dashboard/score/?wallet=… is the public score of any address, for a reader
-  // who may have no wallet at all (assets/js/score-lookup.js). Badges and shared
-  // cards link there, so nothing here may stand in front of it.
+  // /dashboard/score/?wallet=… is where badges and shared cards lead, for a
+  // reader who may have no wallet: nothing may stand in front of it.
   function isAddressLookup() {
     return /^\/dashboard\/score\/?$/.test(location.pathname) && new URLSearchParams(location.search).has("wallet");
   }
