@@ -486,9 +486,9 @@ function overviewApi(fixture) {
       return json({ success: true, snapshots: [{ chain: "ethereum", chainName: "Ethereum", txCount: 240 }, { chain: "arbitrum", chainName: "Arbitrum", txCount: 35 }],
         positions: [{ name: "ETH", chain: "Ethereum", chainId: "ethereum", amount: "1.2", symbol: "ETH", price_usd: 1250, value_usd: 1500 }] });
     }
-    if (p === "/api/alerts") {
+    if (p === "/api/alerts/deliveries") {
       if (fixture === "unavailable") return json({ success: false }, 503);
-      return json({ wallet: OV_WALLET, items: [] });
+      return json({ success: true, deliveries: [] });
     }
     return json({ success: false, error: "stubbed" }, 404);
   };
@@ -554,6 +554,222 @@ async function overviewWallets(browser, base) {
   ok("overview, the score itself could not be read: the card says so and what to do", v.score === "\u2014" && /The score could not be loaded\. Press Refresh to try again\./.test(v.all) && !/Loading/.test(v.all), v);
   ok("overview, two wallets: no page errors", errors.length === 0, errors);
   await ctx.close();
+}
+
+// The dashboard before it knows who is there, and for somebody signed out. The
+// answer of the session check is held back, refused, or fails.
+const GATED = [["/dashboard/", "#defi-home-empty"], ["/dashboard/score/", "#score-empty"], ["/dashboard/portfolio/", "#port-empty"], ["/dashboard/watchlist/", "#wl-signin-required"], ["/dashboard/alerts/", "#alerts-signin-required"]];
+async function signedOutPages(browser, base, vp) {
+  const NOBODY = [401, { success: false, error: "unauthenticated" }];
+  const member = (wallet) => [200, { success: true, user: { id: 1, email: "member@example.test", primary_wallet: wallet }, subscription: { tier: "free" } }];
+  const visit = async (path, session, { stored = null } = {}) => {
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, route) => {
+      const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
+      const [status, body] = await session.me;
+      const linked = status === 200 && body.user.primary_wallet;
+      if (u.pathname === "/api/auth/me") return json(status, body);
+      if (u.pathname === "/api/wallets") return json(200, { success: true, wallets: linked ? [{ wallet_address: linked, is_primary: 1 }] : [] });
+      if (u.pathname === "/api/watched-wallets") return status === 200 ? json(200, { success: true, count: 0, entries: [] }) : json(status, body);
+      return json(status === 200 ? 404 : status, { success: false, error: "stubbed" });
+    } });
+    await ctx.addInitScript((wallet) => {
+      localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}');
+      if (wallet) localStorage.setItem("defi.wallet", wallet);
+      // Whether anything asked for a sign-in, at any time.
+      window.__asked = false;
+      const look = () => { if ([...document.querySelectorAll("[data-gate-signin]")].some((e) => e.getClientRects().length)) window.__asked = true; requestAnimationFrame(look); };
+      look();
+    }, stored);
+    await page.goto(base + path, { waitUntil: "domcontentloaded" });
+    return { ctx, page, errors };
+  };
+  const look = (page, block) => page.evaluate((sel) => {
+    const on = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
+    const b = document.querySelector(sel), link = b.querySelector("[data-gate-signin]"), box = link.getBoundingClientRect();
+    return { shown: on(b), text: on(b) ? b.innerText.replace(/\s+/g, " ").trim() : "", skeleton: on(b.querySelector(".defi-gate__skeleton")), href: on(link) ? link.getAttribute("href") : null, tall: box.height,
+      status: document.querySelector("#defi-wallet-status").textContent, button: on(document.querySelector("#defi-connect-btn")) ? document.querySelector("#defi-connect-btn").textContent : null,
+      scan: on(document.querySelector("#defi-scan-btn")), watchlist: on(document.querySelector("#defi-watchlist")), wallet: window.DefiState.wallet, asked: window.__asked,
+      wide: document.documentElement.scrollWidth > innerWidth, main: document.querySelector("#defi-main").innerText };
+  }, block);
+  const until = (page, status) => page.waitForFunction((s) => document.querySelector("#defi-wallet-status").textContent === s, status, { timeout: 5000 }).catch(() => {});
+  const n = (path, what) => `${vp.name} ${path}, ${what}`;
+
+  for (const [path, block] of GATED) {
+    // Nothing is known until the check answers; then nobody is signed in.
+    let answer;
+    const session = { me: new Promise((r) => { answer = r; }) };
+    let { ctx, page, errors } = await visit(path, session);
+    await page.waitForTimeout(400);
+    let v = await look(page, block);
+    ok(n(path, "session not known yet: a skeleton, no request to sign in"), v.shown && v.skeleton && !v.href && !v.button && !v.scan && /^Checking session/.test(v.status), v);
+    answer(NOBODY);
+    await until(page, "Not signed in");
+    v = await look(page, block);
+    ok(n(path, "signed out: what the page shows, and Sign in with the way back"), v.shown && !v.skeleton && v.href === "/account/?next=" + encodeURIComponent(path) && v.tall >= 44 && v.text.length > 80 && v.button === "Sign in", v);
+    ok(n(path, "signed out: no Scan, no Watchlist card, and nothing says Connect"), !v.scan && !v.watchlist && !/connect/i.test(v.main) && !v.wide, v);
+    if (path === "/dashboard/") ok(n(path, "signed out: the score on show is marked as a sample"), /742.*Sample\. Not the score of a real wallet\./.test(v.text) && /Check the score of any address/.test(v.text), v.text);
+    ok(n(path, "signed out: no page errors"), errors.length === 0, errors);
+    await ctx.close();
+
+    // A failed check is not "signed out": the wallet stays, and Try again works.
+    const failing = { me: [503, { success: false, error: "unavailable" }] };
+    ({ ctx, page, errors } = await visit(path, failing, { stored: OV_WALLET }));
+    await until(page, "Sign-in not checked");
+    v = await look(page, block);
+    ok(n(path, "check failed: says so, offers it again and keeps the wallet"), v.status === "Sign-in not checked" && v.button === "Try again" && v.wallet === OV_WALLET && !v.asked && !v.scan, v);
+    if (path === "/dashboard/alerts/") ok(n(path, "check failed: the page says so too"), /could not be checked/.test(v.text) && /Try again/.test(v.text) && !v.href, v);
+    failing.me = member(OV_WALLET);
+    await page.click(path === "/dashboard/alerts/" ? "[data-gate-retry]" : "#defi-connect-btn");
+    await page.waitForFunction(() => document.querySelector("#defi-connect-btn").textContent === "Switch", null, { timeout: 5000 }).catch(() => {});
+    v = await look(page, block);
+    ok(n(path, "check failed: Try again brings the session back"), v.button === "Switch" && v.wallet === OV_WALLET && !v.shown && !v.asked, v);
+    await ctx.close();
+
+    // Signed in: never a request to sign in, not even for a moment.
+    ({ ctx, page, errors } = await visit(path, { me: member(null) }));
+    await until(page, "Signed in \u00b7 no linked wallet");
+    v = await look(page, block);
+    const needsWallet = !/watchlist|alerts/.test(path);
+    ok(n(path, "signed in without a wallet: Link a wallet, never Sign in"), !v.asked && v.button === "Link a wallet" && v.shown === needsWallet && (!needsWallet || (/You are signed in, but no wallet is linked/.test(v.text) && await page.locator(block + " [data-link-wallet]").isVisible())), v);
+    await ctx.close();
+  }
+}
+
+// The Watchlist card of the Overview takes a pasted contract address and answers in place.
+async function overviewWatchlist(browser, base) {
+  const T = "0x" + "11".repeat(20), saved = [];
+  let list = 200;
+  const { ctx, page, errors } = await H.newPage(browser, base, { width: 390, height: 844, api: (u, route) => {
+    const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    if (u.pathname === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier: "free" } });
+    if (u.pathname === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
+    if (u.pathname.startsWith("/api/watchlist/")) {
+      if (route.request().method() === "PUT") saved.push(route.request().postDataJSON().items);
+      return list === 200 ? json({ success: true, items: saved[saved.length - 1] || [] }) : json({ success: false, error: "internal_error" }, list);
+    }
+    return json({ success: false, error: "stubbed" }, 404);
+  } });
+  await ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));
+  await page.goto(base + "/dashboard/");
+  await page.waitForSelector("#defi-wl-token");
+  const read = () => page.evaluate(() => ({ error: document.querySelector("#defi-wl-error").textContent, focus: document.activeElement.id, invalid: document.querySelector("#defi-wl-token").getAttribute("aria-invalid"), text: document.querySelector("#defi-watchlist").innerText.replace(/\s+/g, " ") }));
+  await page.fill("#defi-wl-token", "0x1234");
+  await page.click("#defi-watchlist button[type=submit]");
+  let v = await read();
+  ok("overview watchlist: a wrong address is refused beside the field, and nothing is saved", /not a contract address, so nothing was added/.test(v.error) && v.invalid === "true" && v.focus === "defi-wl-token" && !saved.length, v);
+  await page.fill("#defi-wl-token", T);
+  await page.press("#defi-wl-token", "Enter");
+  await page.waitForTimeout(200);
+  v = await read();
+  ok("overview watchlist: a pasted address is a token on Ethereum", saved.length === 1 && saved[0][0].item === "ethereum:" + T && v.focus === "defi-wl-token" && /Saved to your account \u00b7 1 item\b/.test(v.text) && !v.error, { v, saved });
+  await page.fill("#defi-wl-token", "ethereum:" + T);
+  await page.press("#defi-wl-token", "Enter");
+  v = await read();
+  ok("overview watchlist: the same token is not added twice, and that is said", saved.length === 1 && /already on your list/.test(v.error), v);
+  await page.click("[data-remove]");
+  await page.waitForTimeout(200);
+  v = await read();
+  ok("overview watchlist: after Remove the focus stays in the card", saved.length === 2 && !saved[1].length && v.focus === "defi-wl-protocol", v);
+  list = 503;
+  await page.reload();
+  await page.waitForSelector("#defi-wl-token");
+  v = await read();
+  ok("overview watchlist: without the account the list is said to be in this browser", /saved in this browser only/.test(v.text) && !/backend|DeFiLlama|slug/i.test(v.text), v.text);
+  ok("overview watchlist: no page errors", errors.length === 0, errors);
+
+  // The market figures come from other services: here none of them answers, then all do.
+  const cards = () => page.locator("#data-aggregation-container").innerText().then((t) => t.replace(/\s+/g, " "));
+  await page.waitForSelector("[data-dataagg-retry]");
+  const failed = await cards();
+  ok("overview market figures: no answer is said in words, with Try again on each card", (failed.match(/did not answer, so these figures could not be loaded/g) || []).length === 3 && !/failed to fetch|HTTP|TypeError/i.test(failed) && await page.locator("[data-dataagg-retry]").count() === 3, failed);
+  const cors = { "access-control-allow-origin": "*" };
+  await page.route("https://api.llama.fi/**", (route) => route.fulfill({ headers: cors, json: /protocols$/.test(route.request().url()) ? [{ name: "Example Lend", tvl: 5e9, category: "Lending" }] : { currentChainTvls: { Ethereum: 1e9 } } }));
+  await page.route("https://api.coingecko.com/**", (route) => route.fulfill({ headers: cors, json: { bitcoin: { usd: 100 }, ethereum: { usd: 10 }, "usd-coin": { usd: 1 } } }));
+  await page.locator("[data-dataagg-retry]").first().press("Enter");
+  await page.waitForFunction(() => /Example Lend/.test(document.querySelector("#data-aggregation-container").innerText), null, { timeout: 5000 }).catch(() => {});
+  ok("overview market figures: Try again reads them, and the focus stays there", /Example Lend/.test(await cards()) && await page.evaluate(() => document.activeElement.id === "data-aggregation-container"), await cards());
+  await ctx.close();
+}
+
+// What the cards of the Overview count, and what the pillars do when pressed.
+async function overviewCards(browser, base, vp) {
+  const DAY = 86400000, now = Date.now(), T = "0x" + "11".repeat(20);
+  const chain = (name, tokens, total, error) => ({ chain: name.toLowerCase(), chainName: name, tokens: Array(tokens).fill({}), totalFiat: total, errors: error ? [{ source: "erc20", message: "alchemy HTTP 429" }] : null });
+  const token = (name, value) => ({ name, symbol: name, chain: "Ethereum", chainId: "ethereum", amount: 2, contract: T, price_usd: value && value / 2, value_usd: value });
+  const PILLARS = { loan_reliability: [0.35, 85], portfolio_health: [0.25, 100], liquidity_provision: [0.15, 50], governance: [0.1, 55], account_age: [0.15, 80] };
+  const score = { success: true, wallet: OV_WALLET, scored: true, score: 819, raw_h_s: 79.75, coverage: 1, model: "2026.11", timestamp: "2026-12-20T10:00:00.000Z", adjustments: [{ name: "aave_safe_lender", delta: 50, reason: "a" }, { name: "multichain_user", delta: 30, reason: "b" }],
+    pillars: Object.fromEntries(Object.entries(PILLARS).map(([k, [weight, value]]) => [k, { weight, value, real: true, rationale: k }])) };
+  const at = (days, rule, ms = 0) => ({ id: rule + days + ms, rule_id: rule, status: "sent", fired_at: now - days * DAY + ms });
+  const full = { chains: [chain("Ethereum", 2, 90), chain("Base", 1, 10)], positions: [token("AAA", 90), token("BBB", null), token("CCC", 10)], portfolioFiat: 100, unpricedCount: 1 };
+  const visit = async ({ tier = "pro", portfolio = full, deliveries = [], days = 30, history = true, scored = score, scoreStatus = 200 }) => {
+    const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: (u, route) => {
+      const json = (body, status = 200, headers = {}) => route.fulfill({ status, headers, contentType: "application/json", body: JSON.stringify(body) }), p = u.pathname;
+      if (p === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier } });
+      if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
+      if (p === "/api/wallet-score") return json(scoreStatus === 200 ? scored : { success: false, error: "Rate limit exceeded. Try again shortly." }, scoreStatus, { "Retry-After": "120" });
+      if (p === "/api/portfolio") return json({ success: true, fiat: "USD", ...portfolio });
+      if (p === "/api/alerts/deliveries") return deliveries ? json({ success: true, deliveries }) : json({ success: false, error: "internal_error" }, 500);
+      if (p.endsWith("/history")) return history ? json({ success: true, tier, days_applied: days, tier_cap_days: days, history: [1, 2].map((d) => ({ score: 700 + d, computed_at: now - d * DAY })) }) : json({ success: false }, 503);
+      return json({ success: false, error: "stubbed" }, 404);
+    } });
+    await ctx.addInitScript(() => localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'));
+    await page.goto(base + "/dashboard/");
+    await page.waitForFunction(() => document.getElementById("stat-value-meta") && document.getElementById("stat-value-meta").textContent && !document.getElementById("home-stats").hasAttribute("aria-busy"), null, { timeout: 10000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    const read = await page.evaluate(() => {
+      const t = (id) => (document.getElementById(id).innerText || "").replace(/\s+/g, " ").trim();
+      return Object.fromEntries(["stat-value", "stat-value-meta", "stat-positions", "stat-positions-meta", "stat-alerts", "stat-alerts-meta", "score-trend-title", "score-trend-note", "score-headline", "score-mini-meta", "score-contribs", "home-status", "defi-portfolio-status"].map((id) => [id, t(id)]));
+    });
+    return { ctx, page, errors, read };
+  };
+  const n = (s) => `${vp.name} overview cards, ${s}`;
+
+  // Two channels of one alert are one alert; the one of last month does not count.
+  let v = await visit({ deliveries: [at(1, "a"), at(1, "a", 900), at(2, "a"), at(3, "b"), at(30, "b")] });
+  ok(n("Pro: alerts that fired in the last 7 days"), v.read["stat-alerts"] === "3" && v.read["stat-alerts-meta"] === "in the last 7 days", v.read);
+  ok(n("tokens held, with what is not in the value"), v.read["stat-positions"] === "3" && /counted on each chain/.test(v.read["stat-positions-meta"]) && /^\$100/.test(v.read["stat-value"]) && v.read["stat-value-meta"] === "across 2 chains \u00b7 1 token without a price not counted", v.read);
+  ok(n("the trend is titled with the days it covers"), /^score trend \u00b7 last 30 days$/i.test(v.read["score-trend-title"]), v.read["score-trend-title"]);
+  ok(n("points stand beside their maximum, and one line leads to the score"), /29\.75 \/ 35 pts/.test(v.read["score-contribs"]) && /25 \/ 25 pts/.test(v.read["score-contribs"]) && v.read["score-contribs"].includes("79.75 / 100 maps to 739 on the 300\u2013850 scale; +80 in bonuses = 819. See every step on My Score"), v.read["score-contribs"]);
+  const { page } = v;
+  // Nothing of the top bar or the pillars may depend on the styles that come with a breakdown.
+  const styled = await page.evaluate(() => { const css = (sel, k) => getComputedStyle(document.querySelector(sel))[k];
+    return { late: [...document.styleSheets].some((x) => /score-breakdown/.test(x.href || "")), meter: css("#defi-quota-widget", "borderTopWidth"), pillar: css("#score-contribs [data-factor-name]", "cursor") }; });
+  ok(n("the allowance meter and the pillars are styled before a breakdown opens"), !styled.late && styled.meter === "1px" && styled.pillar === "pointer", styled);
+  const cut = await page.evaluate(() => { const card = document.querySelector(".defi-cred"), svg = card.querySelector("svg").getBoundingClientRect(), ring = [...card.querySelectorAll("svg text")].map((t) => t.getBoundingClientRect());
+    return { top: Math.round(Math.min(...ring.map((r) => r.top)) - svg.top), under: Math.round(svg.bottom - Math.max(...ring.map((r) => r.bottom))) }; });
+  ok(n("every label of the gauge is inside it, with no empty space below"), cut.top >= 0 && cut.under >= 0 && cut.under < 12, cut);
+  // A pillar opens once per press: mouse, Enter and Space, also with the key held.
+  const isOpen = () => page.evaluate(() => { const m = document.getElementById("defi-breakdown-modal"); return !!m && m.classList.contains("is-open"); });
+  const row = page.locator("#score-contribs [data-factor-name]").nth(1);
+  for (const [how, press] of [["a click", () => row.click()], ["Enter", async () => { await row.focus(); await page.keyboard.press("Enter"); }], ["Space", async () => { await row.focus(); await page.keyboard.press(" "); }],
+    ["a held Enter", async () => { await row.focus(); for (let i = 0; i < 4; i++) await page.keyboard.down("Enter"); await page.keyboard.up("Enter"); }]]) {
+    await press();
+    await page.waitForFunction(() => document.querySelector("#defi-breakdown-modal.is-open"), null, { timeout: 5000 }).catch(() => {});
+    const m = await page.evaluate(() => { const d = document.getElementById("defi-breakdown-modal"); return { text: d ? d.innerText : "", inside: !!d && d.contains(document.activeElement), label: d && document.getElementById(d.getAttribute("aria-labelledby")).textContent }; });
+    ok(n(`a pillar opens its breakdown with ${how}`), await isOpen() && m.inside && /^Portfolio health/.test(m.label) && /Score as of 2026-12-20/.test(m.text) && /model 2026\.11/.test(m.text), m);
+    await page.keyboard.press("Tab"); await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+    ok(n(`${how}: Tab stays in it, and Escape gives the focus back`), await page.evaluate(() => document.getElementById("defi-breakdown-modal").contains(document.activeElement)) &&
+      (await page.keyboard.press("Escape"), !(await isOpen())) && await row.evaluate((e) => e === document.activeElement));
+  }
+  ok(n("no page errors"), v.errors.length === 0, v.errors);
+  await v.ctx.close();
+
+  v = await visit({ tier: "free", days: 7 });
+  const link = await v.page.locator("#stat-alerts a").getAttribute("href");
+  ok(n("Free: alerts are part of Pro, with the way there"), v.read["stat-alerts"] === "Alerts are part of Pro" && link === "/dashboard/alerts/" && !/could not/.test(v.read["stat-alerts-meta"]), v.read);
+  ok(n("Free: the trend says 7 days"), /last 7 days$/i.test(v.read["score-trend-title"]), v.read["score-trend-title"]);
+  await v.ctx.close();
+
+  v = await visit({ deliveries: null, history: false, portfolio: { chains: [chain("Ethereum", 2, 0), chain("Base", 0, 0)], positions: [token("AAA", null), token("BBB", null)], portfolioFiat: 0, unpricedCount: 2 } });
+  ok(n("tokens without any price: no $0, and why"), !/\$/.test(v.read["stat-value"]) && v.read["stat-value-meta"] === "We found 2 tokens but no price, so there is no value to show" && v.read["stat-positions"] === "2", v.read);
+  ok(n("alerts and history that were not read say so"), /Unavailable/.test(v.read["stat-alerts"]) && v.read["stat-alerts-meta"] === "Your alerts could not be read" && /could not be read just now/.test(v.read["score-trend-note"]) && !/No score history/.test(v.read["score-trend-note"]), v.read);
+  await v.ctx.close();
+
+  v = await visit({ portfolio: { chains: [chain("Ethereum", 0, 0, true), chain("Base", 0, 0)], positions: [], portfolioFiat: 0 }, scoreStatus: 429 });
+  ok(n("nothing found while a chain is missing: neither $0 nor 0 tokens"), !/\$|\b0\b/.test(v.read["stat-value"] + v.read["stat-positions"]) && /not known/.test(v.read["stat-value-meta"]), v.read);
+  ok(n("the scan card names the chain and no provider"), /Ethereum Could not be read/.test(v.read["defi-portfolio-status"]) && /1 chain could not be read in full/.test(v.read["defi-portfolio-status"]) && !/alchemy|HTTP|429|chain\(s\)/i.test(await v.page.locator("#defi-portfolio-status").innerHTML()), v.read["defi-portfolio-status"]);
+  ok(n("too many requests: says so and how long to wait"), /^Too many requests for now/.test(v.read["score-headline"]) && /Wait 2 minutes, then try again/.test(v.read["score-mini-meta"]), v.read);
+  await v.ctx.close();
 }
 
 async function overview(browser, base, vp) {
@@ -652,11 +868,14 @@ async function overview(browser, base, vp) {
       await invalidWatch(browser, base, vp);
       await watchlistChanges(browser, base, vp);
       await overview(browser, base, vp);
+      await overviewCards(browser, base, vp);
+      await signedOutPages(browser, base, vp);
     }
     console.log("\nwatched wallets, signing in and out");
     await watchlistAccount(browser, base);
     console.log("\nother wallets");
     await overviewWallets(browser, base);
+    await overviewWatchlist(browser, base);
   } finally {
     await browser.close();
     server.close();

@@ -396,7 +396,7 @@
       close(addr);
     } catch (e) {
       console.warn("[wallet-modal] connect failed:", e);
-      errSlot.textContent = "Connect failed: " + (e && e.message ? e.message : String(e));
+      errSlot.textContent = "The wallet did not connect. Open it to see if a request is waiting there, then try again.";
       buttons.forEach((b) => { b.disabled = false; });
     }
   }
@@ -421,7 +421,7 @@
       close(addr);
     } catch (e) {
       console.warn("[wallet-modal] connect failed:", e);
-      errSlot.textContent = "Connect failed: " + (e && e.message ? e.message : String(e));
+      errSlot.textContent = "The wallet did not connect. Open it to see if a request is waiting there, then try again.";
       buttons.forEach((b) => { b.disabled = false; });
     }
   }

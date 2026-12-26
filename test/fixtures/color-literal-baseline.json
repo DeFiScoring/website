@@ -33,7 +33,7 @@
     "numeric": 4
   },
   "assets/css/score-breakdown.css": {
-    "colour": 27
+    "colour": 19
   },
   "assets/css/states.css": {
     "font": 1,
@@ -69,7 +69,7 @@
     "colour": 18
   },
   "assets/js/dashboard-home.js": {
-    "colour": 6,
+    "colour": 2,
     "numeric": 3
   },
   "assets/js/dashboard-portfolio.js": {

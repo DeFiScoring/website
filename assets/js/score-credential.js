@@ -84,7 +84,9 @@
         end.x.toFixed(1) + " " + end.y.toFixed(1) + '" fill="none" stroke="' + meta.color +
         '" stroke-width="' + SW + '" stroke-linecap="round"></path>'
       : "";
-    return '<svg viewBox="0 0 220 234" width="240" height="255" role="img" aria-label="' +
+    // The box holds the tick labels too: the top one is above the ring, and
+    // nothing is drawn below the ends of the arc.
+    return '<svg viewBox="0 -10 220 184" width="240" height="201" role="img" aria-label="' +
         esc(scored ? "Score " + score + " out of 850, " + meta.label : "Not scored") + '">' +
         bandRing(!scored) + value + tickMarks() +
       '</svg>' +
@@ -153,6 +155,7 @@
   // Why there is no number, in one line. "Nothing found" is about the wallet and
   // "did not answer" about our sources; a reason this does not know claims neither.
   function unscoredHeadline(data) {
+    if (data.reason === "rate_limited") return "Too many requests for now, so there is no score to show. This is not a zero.";
     if (data.reason === "data_unavailable") return "Score unavailable \u2014 our sources did not answer. This is not a zero.";
     if (data.reason !== "no_onchain_history") return "No score yet for this wallet. This is not a zero.";
     return "No score yet \u2014 no on-chain activity was found " +
@@ -166,10 +169,13 @@
       (src.note ? '<span class="defi-pillar-note">' + esc(src.note) + '</span> ' : "") + esc(detail || "") + '</div>';
   }
 
-  function contributionHtml(factors) {
+  // `data`: the score these pillars belong to, when there is one.
+  function contributionHtml(factors, data) {
     if (!factors.length) return "";
+    data = data || {};
     var max = factors.reduce(function (m, f) { return Math.max(m, f.weight || 0); }, 1);
-    var total = factors.reduce(function (s, f) { return s + contribution(f); }, 0);
+    // The engine's own total when it sent one, because the pillars are rounded here.
+    var total = typeof data.raw_h_s === "number" ? data.raw_h_s : factors.reduce(function (s, f) { return s + contribution(f); }, 0);
     var rows = factors.map(function (f) {
       var src = B.sourceFor(f.real, f.value != null, f.failed);
       var pts = contribution(f);
@@ -183,6 +189,8 @@
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
         ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
+        ' data-factor-as-of="'  + esc(data.updated_at || "") + '"' +
+        ' data-factor-model="'  + esc(data.model || "") + '"' +
         ' role="button" tabindex="0" title="Click for breakdown">' +
         '<div class="defi-contrib__row">' +
           '<span class="defi-contrib__name">' +
@@ -190,7 +198,7 @@
             esc((f.name || "").split(" (")[0]) +
             '<span class="defi-contrib__weight">' + esc(f.weight) + '%</span>' +
           '</span>' +
-          '<span class="defi-contrib__pts"><b>' + (Math.round(pts * 100) / 100) + '</b> pts</span>' +
+          '<span class="defi-contrib__pts"><b>' + (Math.round(pts * 100) / 100) + '</b> / ' + esc(f.weight || 0) + ' pts</span>' +
         '</div>' +
         '<div class="defi-contrib__track" style="width:' + ((f.weight || 0) / max * 100).toFixed(1) + '%">' +
           '<div class="defi-contrib__fill" style="width:' + (f.value == null ? 0 : f.value) + '%"></div>' +
@@ -205,11 +213,30 @@
       '</div>';
   }
 
+  // From the points above to the score, in one line, with the way to every step.
+  // Nothing without a score. A sum that does not end at the score is not shown.
+  function stepsHtml(data) {
+    if (!data || data.scored === false || data.score == null || typeof data.raw_h_s !== "number") return "";
+    var changes = (data.adjustments || []).map(function (a) { return a.delta; });
+    var base = Math.round(B.MIN + data.raw_h_s / 100 * (B.MAX - B.MIN)), text = "";
+    if (changes.every(function (d) { return typeof d === "number"; })) {
+      var sum = function (sign) { return changes.reduce(function (s, d) { return d * sign > 0 ? s + d * sign : s; }, 0); };
+      var up = sum(1), down = sum(-1), total = base + up - down;
+      var parts = [up ? "+" + up + " in bonuses" : "", down ? "\u2212" + down + " in penalties" : ""].filter(Boolean).join(" and ");
+      var limit = total > B.MAX ? ", and the scale ends at " + B.MAX : total < B.MIN ? ", and the scale starts at " + B.MIN : "";
+      if (Math.max(B.MIN, Math.min(B.MAX, total)) === data.score) {
+        text = Math.round(data.raw_h_s * 100) / 100 + " / 100 maps to " + base + " on the " + B.MIN + "\u2013" + B.MAX + " scale" +
+          (parts ? "; " + parts + " = " + total : "") + limit + ". ";
+      }
+    }
+    return '<p class="defi-contrib__steps">' + esc(text) + '<a href="/dashboard/score/">See every step on My Score</a></p>';
+  }
+
   var g = typeof globalThis !== "undefined" ? globalThis : this;
   g.DefiCredential = {
     CX: CX, CY: CY, R: R, SW: SW, START: START, SWEEP: SWEEP,
     polar: polar, gaugeHtml: gaugeHtml, coverageHtml: coverageHtml,
-    contribution: contribution, contributionHtml: contributionHtml, foundHtml: foundHtml,
+    contribution: contribution, contributionHtml: contributionHtml, stepsHtml: stepsHtml, foundHtml: foundHtml,
     unscoredHeadline: unscoredHeadline,
   };
 })();

@@ -8,9 +8,8 @@ dashboard_subtitle: Configure rules, deliver to email or Telegram, review recent
 sitemap: false
 ---
 
-<div id="alerts-signin-required" class="defi-empty" style="display:none">
-  <h3 style="margin:0 0 8px">Sign in to manage alerts</h3>
-  <p style="margin:0;color:var(--defi-text-dim)">Click <strong>Sign in</strong> in the top bar to set up alerts.</p>
+<div id="alerts-signin-required" class="defi-empty">
+  {% include dashboard/signed-out.html title="Sign in to set up alerts" text="Choose what to watch, such as your health factor, your score or your token approvals, and where we tell you. Alerts are part of Pro and Plus." note="Any way of signing in works, and signing in is free." %}
 </div>
 
 <div id="alerts-paywall" class="defi-card" style="display:none;border-color:rgba(0,245,255,0.4);background:linear-gradient(135deg, rgba(0,245,255,0.06), rgba(168,85,247,0.06));margin-bottom:18px">

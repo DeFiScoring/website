@@ -147,6 +147,8 @@
       ' · <a href="' + METHODOLOGY_URL + '" data-methodology>Methodology</a></p>';
   }
 
+  var opener = null; // has the focus back afterwards
+
   function buildModal() {
     var existing = document.getElementById("defi-breakdown-modal");
     if (existing) return existing;
@@ -156,6 +158,7 @@
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", "true");
     el.setAttribute("aria-hidden", "true");
+    el.setAttribute("aria-labelledby", "defi-breakdown-title");
     el.innerHTML = '' +
       '<div class="defi-breakdown-modal__backdrop" data-close></div>' +
       '<div class="defi-breakdown-modal__panel" role="document">' +
@@ -190,7 +193,7 @@
 
     document.getElementById("defi-breakdown-body").innerHTML = '' +
       '<div class="defi-breakdown-modal__head">' +
-        '<div class="defi-breakdown-modal__title">' + escapeHtml(factor.name) + '</div>' +
+        '<div class="defi-breakdown-modal__title" id="defi-breakdown-title">' + escapeHtml(factor.name) + '</div>' +
         '<div class="defi-breakdown-modal__meta">' +
           '<span class="defi-breakdown-modal__weight">Weight ' + weight + '</span>' +
           '<span class="defi-breakdown-modal__badge" style="background:' + badge.color + '">' +
@@ -224,20 +227,48 @@
         : "") +
       citeHtml(factor);
 
+    opener = document.activeElement;
     modal.classList.add("is-open");
     modal.setAttribute("aria-hidden", "false");
     document.documentElement.style.overflow = "hidden";
+    modal.querySelector(".defi-breakdown-modal__close").focus();
   }
 
   function close() {
     var modal = document.getElementById("defi-breakdown-modal");
-    if (!modal) return;
+    if (!modal || !modal.classList.contains("is-open")) return;
     modal.classList.remove("is-open");
     modal.setAttribute("aria-hidden", "true");
     document.documentElement.style.overflow = "";
+    // The rows are drawn anew with each scan: then the focus goes to the same pillar.
+    if (opener && !opener.isConnected) {
+      var name = opener.dataset.factorName;
+      opener = Array.prototype.filter.call(document.querySelectorAll("[data-factor-name]"), function (r) { return r.dataset.factorName === name; })[0];
+    }
+    if (opener) opener.focus({ preventScroll: true });
   }
 
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+  // The rows are drawn anew all the time, so their keys are handled here too: a row is
+  // a button, and Enter or Space opens it once, however long the key is held.
+  document.addEventListener("keydown", function (e) {
+    var modal = document.getElementById("defi-breakdown-modal");
+    var isOpen = modal && modal.classList.contains("is-open"), press = e.key === "Enter" || e.key === " ";
+    if (isOpen) {
+      if (e.key === "Escape") close();
+      else if (press && e.repeat) e.preventDefault();
+      else if (e.key === "Tab") {
+        var items = modal.querySelectorAll("button, a[href]"), first = items[0], last = items[items.length - 1];
+        if (!modal.contains(document.activeElement) || document.activeElement === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      }
+      return;
+    }
+    if (!press || !e.target.matches || !e.target.matches("[data-factor-name]")) return;
+    e.preventDefault();
+    if (!e.repeat) e.target.click();
+  });
 
   // Delegate clicks on any factor row
   document.addEventListener("click", function (ev) {

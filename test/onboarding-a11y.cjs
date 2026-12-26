@@ -96,8 +96,8 @@ function apiStub(signedIn, score = PARTIAL_SCORE) {
   };
 }
 
-async function newPage(browser, base, vp, { obState, signedIn = false, score }) {
-  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+async function newPage(browser, base, vp, { obState, signedIn = false, score, reducedMotion }) {
+  const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion });
   await ctx.addInitScript((st) => {
     // Only on the first load of this context: a reload must see what the
     // page itself wrote (e.g. "skipped" after Escape), not the seed again.
@@ -110,7 +110,7 @@ async function newPage(browser, base, vp, { obState, signedIn = false, score }) 
   await ctx.route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (u.origin !== base) return route.abort();
-    if (u.pathname.startsWith("/api/")) return apiStub(signedIn, score)(route);
+    if (u.pathname.startsWith("/api/") && route.request().resourceType() !== "document") return apiStub(signedIn, score)(route);
     return route.continue();
   });
   const page = await ctx.newPage();
@@ -276,7 +276,8 @@ async function caseOpenerRestore(browser, base, vp) {
 // Each step replaces the dialog body, destroying the focused button. Focus
 // must land in the new step, and aria-labelledby must still resolve.
 async function caseStepChange(browser, base, vp) {
-  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 }, signedIn: true });
+  // Signed in, a tour that is under way opens. One that never started is offered (caseOffered).
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 1 }, signedIn: true });
   await page.goto(base + "/dashboard/");
   await waitOpen(page);
   await page.waitForSelector("#ob-signin");
@@ -324,7 +325,7 @@ async function caseSlowScripts(browser, base, vp) {
     `before=${before} activeElement=${after.tag}`);
   await h.ctx.close();
 
-  let t = await held({ status: "new", step: 1 }, true);
+  let t = await held({ status: "in_progress", step: 1 }, true);
   await waitOpen(t.page).catch(() => {});
   check(`${vp.name}: step 1 opens while later scripts are still loading`,
     (await isOpen(t.page)) && !(await t.page.evaluate(() => !!window.DefiBands)));
@@ -337,7 +338,7 @@ async function caseSlowScripts(browser, base, vp) {
   check(`${vp.name}: Continue reaches step 2 once they have run`, !!(await t.page.$("#ob-next2:not([disabled])")) && !t.errors.length, t.errors.join("; "));
   await t.ctx.close();
 
-  t = await held({ status: "new", step: 1 }, true);
+  t = await held({ status: "in_progress", step: 1 }, true);
   await waitOpen(t.page);
   await t.page.click("#ob-signin");
   await t.page.keyboard.press("Escape");
@@ -374,6 +375,104 @@ async function caseNoNumber(browser, base, vp) {
     check(`${vp.name}: step 2, ${name}: says so, with no number and no confetti`, shown.trim() === want + " You can still continue." && cheers === 0, `${shown} (${cheers})`);
     await ctx.close();
   }
+}
+
+// The tour opens by itself only on the dashboard and for someone signed out.
+// Everywhere else, and for a member who never took it, one line offers it.
+async function caseOffered(browser, base, vp) {
+  const line = "#defi-tour-line", state = (page) => page.evaluate(() => JSON.parse(localStorage.getItem("defi_onboarding_state")).status);
+  for (const [who, signedIn, route] of [["signed out", false, "/dashboard/scanner/"], ["signed in", true, "/dashboard/"]]) {
+    const name = `${vp.name}: ${who} on ${route}`;
+    const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 }, signedIn });
+    await page.goto(base + route);
+    await page.waitForSelector(line);
+    await page.waitForTimeout(400);
+    check(`${name}: the tour is offered in one line and does not open`, !(await isOpen(page)) && (await page.locator(line).innerText()).replace(/\s+/g, " ").includes("New here? Take the 1-minute tour"));
+    const box = await page.$$eval(line + " button", (bs) => bs.map((b) => b.getBoundingClientRect().height));
+    check(`${name}: both of its buttons are 44px high`, box.length === 2 && box.every((h) => h >= 44), box.join());
+    await page.focus(line + " .defi-nudge__open");
+    await page.keyboard.press("Enter");
+    await waitOpen(page);
+    check(`${name}: it opens the tour, with the focus in it, and goes`, (await focusInfo(page)).inside && !(await page.$(line)));
+    await page.keyboard.press("Escape");
+    check(`${name}: closing the tour leaves the focus on the page's main part`, (await focusInfo(page)).tag === "MAIN#defi-main", (await focusInfo(page)).tag);
+    await page.reload();
+    await page.waitForTimeout(500);
+    check(`${name}: neither comes back`, !(await isOpen(page)) && !(await page.$(line)) && await state(page) === "skipped");
+    await ctx.close();
+  }
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  await page.goto(base + "/dashboard/scanner/");
+  await page.waitForSelector(line);
+  await page.click(line + " .defi-nudge__close");
+  check(`${vp.name}: dismissing the line keeps the focus on the page and is remembered`, !(await page.$(line)) && (await focusInfo(page)).tag === "MAIN#defi-main" && await state(page) === "skipped");
+  await page.goto(base + "/dashboard/settings/");
+  await page.focus("#ds-tour-btn");
+  await page.keyboard.press("Enter");
+  await waitOpen(page);
+  check(`${vp.name}: Settings starts the tour again`, (await page.locator("#defi-ob-title").innerText()) === "Welcome to DeFi Scoring");
+  await page.keyboard.press("Escape");
+  check(`${vp.name}: and has the focus back afterwards`, (await focusInfo(page)).tag === "BUTTON#ds-tour-btn");
+  await ctx.close();
+}
+
+// Someone on Free can walk every step, and the dialog's own parts do not collide.
+async function caseFreeWalk(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 3 }, signedIn: true });
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  await page.waitForTimeout(300); // the dialog has stopped moving
+  const look = await page.evaluate(() => {
+    const x = document.getElementById("defi-ob-close").getBoundingClientRect(), bar = document.getElementById("defi-ob-progress").getBoundingClientRect(), h = getComputedStyle(document.getElementById("defi-ob-title"));
+    return { clear: bar.right <= x.left, close: Math.min(x.width, x.height), ring: h.outlineStyle, focused: document.activeElement.id };
+  });
+  check(`${vp.name}: the close button is clear of the progress bar and 44px, and the heading has the focus without a box`, look.clear && look.close >= 44 && look.ring === "none" && look.focused === "defi-ob-title", JSON.stringify(look));
+  const buttons = await page.$$eval("#defi-ob-body .defi-ob__actions .defi-btn", (bs) => bs.map((b) => [b.textContent, b.classList.contains("defi-btn--primary")]));
+  check(`${vp.name}: step 3 on Free: Next is the main button and See plans the second`, JSON.stringify(buttons) === '[["See plans",false],["Next →",true]]', JSON.stringify(buttons));
+  await page.focus("#ob-next3");
+  await page.keyboard.press("Enter");
+  check(`${vp.name}: step 4 is reached on Free`, (await page.locator("#defi-ob-body").innerText()).toLowerCase().includes("step 4 of 4") && (await focusInfo(page)).inside);
+  await ctx.close();
+}
+
+// A high score is celebrated, except for someone who asked for less motion.
+async function caseConfetti(browser, base, vp) {
+  for (const reducedMotion of ["no-preference", "reduce"]) {
+    const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, reducedMotion, score: { success: true, scored: true, status: "observed", score: 819 } });
+    await page.goto(base + "/dashboard/");
+    await waitOpen(page);
+    await page.waitForSelector("#ob-next2:not([disabled])");
+    const canvases = await page.locator(".defi-ob-confetti").count();
+    check(`${vp.name}: confetti with motion "${reducedMotion}"`, canvases === (reducedMotion === "reduce" ? 0 : 1), canvases);
+    await ctx.close();
+  }
+}
+
+// A sign-in that fails is said in the dialog, never in a browser box or in code.
+async function caseSignInFails(browser, base, vp) {
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "new", step: 1 } });
+  const boxes = [];
+  page.on("dialog", (d) => { boxes.push(d.message()); d.dismiss(); });
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  await page.waitForLoadState("load");
+  for (const [how, thrown, want] of [
+    ["declined", 'Object.assign(new Error("User denied message signature."), { code: 4001 })', /^Your wallet did not sign the request, so you are not signed in\./],
+    ["refused by us", 'new Error("verify_failed:nonce_expired")', /^The signature was not accepted, so you are not signed in\./],
+    ["no answer", 'new TypeError("Failed to fetch")', /^No answer from DeFi Scoring, so you are not signed in\./],
+    ["anything else", 'new Error("nonce_failed:internal_error")', /^The sign-in did not finish, so you are not signed in\./],
+  ]) {
+    await page.evaluate(([w, code]) => {
+      window.DefiWallet.connect = async () => w;
+      window.DefiAuth.signIn = async () => { throw (0, eval)("(" + code + ")"); };
+    }, [WALLET, thrown]);
+    await page.focus("#ob-signin");
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.getElementById("ob-signin-error").textContent);
+    const said = await page.locator("#ob-signin-error").innerText();
+    check(`${vp.name}: sign-in ${how}: said in the tour, and the button works again`, want.test(said) && !/_|fetch/.test(said) && !boxes.length && (await focusInfo(page)).tag === "BUTTON#ob-signin", said + boxes);
+  }
+  await ctx.close();
 }
 
 // The phone-width sidebar is an off-canvas drawer opened by the hamburger.
@@ -465,9 +564,13 @@ async function caseDrawer(browser, base, vp) {
       await caseOpenerRestore(browser, base, vp);
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);
+      await caseOffered(browser, base, vp);
+      await caseFreeWalk(browser, base, vp);
+      await caseSignInFails(browser, base, vp);
     }
     await require("./account-login-ui.cjs")(browser, base);
     await caseNoNumber(browser, base, VIEWPORTS[1]);
+    await caseConfetti(browser, base, VIEWPORTS[1]);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {
       console.log(`\nmobile drawer @${vp.name}`);
       await caseDrawer(browser, base, vp);

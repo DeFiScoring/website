@@ -139,7 +139,7 @@ async function trend(browser, base, vp) {
     missing.state === "unavailable" && !/\b0\b/.test(missing.text), missing);
   ok(`${vp.name} trend: canvas is role=img with a name and the summary as description`,
     t.canvasRole === "img" && t.canvasLabel === "Score trend" && t.canvasDescribedBy === "score-trend-summary", t);
-  ok(`${vp.name} trend: summary states range and gaps`, /5 snapshots/.test(t.summary) && /lowest 640, highest 701/.test(t.summary) && /1 snapshot\(s\) have no value/.test(t.summary), t.summary);
+  ok(`${vp.name} trend: summary states range and gaps`, /5 snapshots/.test(t.summary) && /lowest 640, highest 701/.test(t.summary) && /1 snapshot has no value/.test(t.summary), t.summary);
   ok(`${vp.name} trend: disclosure starts closed when the chart is drawn`, t.expanded === "false" && t.panelHidden === true, t);
 
   // Keyboard: reach the toggle by Tab, operate it with Enter, focus is visible.
@@ -198,7 +198,7 @@ async function timeGap(browser, base, vp) {
   const cellValues = t.rows.map((r) => (r[1].value == null ? null : Number(r[1].value)));
   ok(`${vp.name} time gap: table values equal the plotted dataset`, JSON.stringify(cellValues) === JSON.stringify(plotted), { cellValues, plotted });
   ok(`${vp.name} time gap: the summary counts 5 snapshots and names the 10-day interval`,
-    /^5 snapshots/.test(t.summary) && /1 interval\(s\) with no snapshot, the longest 10 days/.test(t.summary), t.summary);
+    /^5 snapshots/.test(t.summary) && /1 stretch with no snapshot, the longest 10 days/.test(t.summary), t.summary);
   ok(`${vp.name} time gap: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }

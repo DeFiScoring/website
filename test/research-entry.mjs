@@ -135,8 +135,9 @@ check("home hero lists Open dashboard, See how it works, then the research previ
   inOrder(hero, "Open dashboard", "See how it works", "Preview the asset index (sample data)"), hero.length);
 check("home hero: Open dashboard is the only primary link",
   (hero.match(/<a class="[^"]*ds-btn--primary[^"]*"[^>]*>/g) || []).join() === '<a class="ds-btn ds-btn--primary ds-btn--lg" href="/dashboard/">', hero.length);
-check("dashboard landing keeps the connect prompt",
-  dash.includes("Connect a wallet to load your overview."), null);
+check("signed-out dashboard landing asks for a sign-in, with a button",
+  /<div id="defi-home-empty"[^>]*>\s*\{% include dashboard\/signed-out\.html [^%]*title="See your score/.test(dash) &&
+  /<a class="defi-btn defi-btn--primary[^"]*" data-gate-signin href="\/account\/\?next=\{\{ page\.url \}\}">Sign in<\/a>/.test(read("_includes/dashboard/signed-out.html")) && !/Connect a wallet/.test(dash), null);
 check("the shared header keeps 'Account / Sign in' and 'Open dashboard'",
   /<a href="\/account\/"\{% if url_section == '\/account\/' %\} aria-current="page"\{% endif %\}>Account \/ Sign in<\/a>/.test(header) &&
   header.includes('href="/dashboard/">Open dashboard</a>'), null);

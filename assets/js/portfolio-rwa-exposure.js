@@ -445,8 +445,7 @@ ${p.rated ? "" : `
       period: "one wallet scan", source: sample ? "sample data" : "wallet scan",
       title: "Diversification map",
       summary: (sample ? "Sample data, not your wallet. " : "") +
-        holdings.length + " priced holding(s); " + portfolio.unpricedCount +
-        " unpriced holding(s) excluded. " +
+        holdingCount(holdings.length, "priced") + "; " + holdingCount(portfolio.unpricedCount, "unpriced") + " excluded. " +
         (totalValue > 0 ? "Shares are of the priced USD total." : "No positive priced total; shares unavailable."),
       unit: "USD and % of priced total",
       asOf: sample ? null : portfolio.as_of,
@@ -491,6 +490,8 @@ ${p.rated ? "" : `
     }, canDraw: totalValue > 0 });
   }
 
+  function holdingCount(n, kind) { return n + " " + (kind ? kind + " " : "") + (n === 1 ? "holding" : "holdings"); }
+
   function renderCorrelationChart(portfolio) {
     const canvas = document.getElementById("portfolio-correlation-chart");
     if (!canvas || !window.DefiCharts) return;
@@ -504,8 +505,8 @@ ${p.rated ? "" : `
       period: sample ? "none, invented for the sample" : "90-day estimates", source: sample ? "sample figures" : "curated issuer profiles",
       title: "Cross-asset correlation to BTC",
       summary: (sample ? "Sample data, not your wallet. " : "") +
-        enriched.length + (sample ? " holding(s) with sample issuer figures; " : " holding(s) with a curated issuer profile; ") + portfolio.unassignedCount +
-        " unassigned holding(s) excluded. " + (sample ? "The correlations are sample figures, not measurements."
+        holdingCount(enriched.length) + (sample ? " with sample issuer figures; " : " with a curated issuer profile; ") +
+        holdingCount(portfolio.unassignedCount, "unassigned") + " excluded. " + (sample ? "The correlations are sample figures, not measurements."
           : "These are curated 90-day correlation estimates, not live measurements."),
       unit: "Correlation coefficient (unitless)",
       universe: sample ? "Sample figures, not measured · date unavailable" : "Curated issuer profiles · measurement date unavailable",

@@ -593,6 +593,8 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await r.ctx.close();
     }
     const s = await open("/dashboard/", 320, 568);
+    // No action is offered until the session is known.
+    await s.page.waitForSelector('[data-gate-when="checking"]', { state: "hidden" });
     const first = await s.page.evaluate(() => {
       const el = [...document.querySelectorAll("#defi-main a, #defi-main button")].find((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== "hidden"; });
       if (!el) return null; const b = el.getBoundingClientRect(); return { y: b.y, height: b.height, text: el.textContent.trim().slice(0, 40) };

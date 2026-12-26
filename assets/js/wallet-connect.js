@@ -174,12 +174,29 @@
     }
   }
 
+  // The dialog that lists the wallets is needed only when somebody connects one.
+  // A page that names it on this script's tag gets it then; others bring their own.
+  const modalSrc = document.currentScript && document.currentScript.dataset.modal;
+  let modalLoad = null;
+  function loadModal() {
+    if (window.DefiWalletModal || !modalSrc) return Promise.resolve();
+    if (!modalLoad) modalLoad = new Promise((done) => {
+      const script = document.createElement("script");
+      script.src = modalSrc;
+      script.onload = done;
+      script.onerror = () => { modalLoad = null; script.remove(); console.warn("[wallet-connect] the wallet dialog did not load"); done(); };
+      document.head.appendChild(script);
+    });
+    return modalLoad;
+  }
+
   async function connect(opener) {
     // Allow late-arriving wallets a moment to announce themselves on first call.
     if (!state.providers.length) {
       window.dispatchEvent(new Event("eip6963:requestProvider"));
       await new Promise((r) => setTimeout(r, 80));
     }
+    await loadModal();
     // Prefer the modal if it's loaded — gives the user the auto-detect button
     // plus the curated wallet picker rather than a silent or prompt-based
     // selection. Falls through to direct connect if the modal isn't on the

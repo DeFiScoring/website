@@ -791,7 +791,7 @@
       score_change:     { label: "Drop in points", placeholder: "30" },
       liquidation_risk: { label: "HF liquidation threshold", placeholder: "1.1" },
       price:            { label: "Token price USD (alert if below)", placeholder: "1800" },
-      protocol_event:   { label: "Protocol slug", placeholder: "aave-v3" },
+      protocol_event:   { label: "Protocol, written like aave-v3", placeholder: "aave-v3" },
     }[kind];
     // approval_change has no threshold — any new risky approval alerts.
     var thGroup = $("#rule-threshold-group");

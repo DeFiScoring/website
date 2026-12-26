@@ -106,10 +106,10 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("public view: the result is announced", await H.heard(page, "score-public", /Public score for 0x1111…1111: 694 out of 850, Good\./));
     ok("public view: search engines are kept out, as on the rest of the dashboard", /noindex/.test(await page.getAttribute('meta[name="robots"]', "content")) && (await page.locator('link[rel="canonical"]').count()) === 0);
     await page.waitForTimeout(1200);
-    ok("public view: no welcome dialog and no upgrade banner in front of it", (await page.locator("#defi-ob-backdrop.is-open, #defi-nudge").count()) === 0);
+    ok("public view: no welcome dialog and no upgrade banner in front of it", (await page.locator("#defi-ob-backdrop.is-open, #defi-nudge, #defi-tour-line").count()) === 0);
     ok("public view: no page errors", errors.length === 0, errors);
     await page.goto(base + PAGE);
-    ok("the same newcomer is welcomed on the page without an address (control)", await page.waitForSelector("#defi-ob-backdrop.is-open", { timeout: 5000 }).then(() => true, () => false));
+    ok("the same newcomer is offered the tour on the page without an address (control)", await page.waitForSelector("#defi-tour-line", { timeout: 5000 }).then(() => true, () => false));
     await ctx.close();
   }
 
@@ -233,7 +233,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     await shows(page, "#score-main", /694/);
     let s = await look(page);
     ok("signed in, own address: the normal page", s.own && !s.view && s.h1 === "My Score" && about().some((c) => c.startsWith("GET /api/health-score/" + OWN)), s);
-    await page.click('a[href="#score-lookup-address"]');
+    await page.click('#score-main a[href="#score-lookup-address"]');
     ok("own page: \"Check another address\" leads to the field", await page.waitForFunction(() => document.activeElement.id === "score-lookup-address", null, { timeout: 3000 }).then(() => true, () => false) && (await look(page)).own);
     const below = (sel) => page.evaluate((q) => Math.round(document.querySelector(q).getBoundingClientRect().top - document.querySelector(".defi-topbar").getBoundingClientRect().bottom), sel);
     ok("own page: and the field's label is not under the bar", await below("label[for=score-lookup-address]") >= 0, await below("label[for=score-lookup-address]"));
@@ -290,8 +290,8 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
   }
   for (const found of [false, true]) {
     const { ctx, page } = await open("/dashboard/", { init: found ? () => { window.ethereum = { isMetaMask: true, request: async () => [], on() {}, removeListener() {} }; } : null });
-    await page.waitForFunction(() => window.DefiWalletModal, null, { timeout: 5000 });
-    await page.evaluate(() => { window.DefiWalletModal.open(); });
+    await page.waitForFunction(() => window.DefiWallet, null, { timeout: 5000 });
+    await page.evaluate(() => { window.DefiWallet.connect(); });
     await page.waitForSelector(".defi-wm__btn");
     const link = page.locator(".defi-wm__body a", { hasText: "No wallet? Check any address" });
     if (found) ok("wallet dialog: with a wallet the list is unchanged", (await link.count()) === 0);

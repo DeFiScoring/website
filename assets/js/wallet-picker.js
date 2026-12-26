@@ -60,6 +60,9 @@
     if (s.sessionExpired) { renderExpired(); return; }
     var notice = $("#defi-session-ended");
     if (notice) notice.hidden = true;
+    // The check failed, which is not "signed out": the wallet stays, and
+    // session-gate.js says so in the bar.
+    if (!s.isSignedIn && s.error) return;
 
     if (!s.isSignedIn) {
       if (status) {
@@ -91,7 +94,7 @@
       status.title = active || "";
     }
     if (connect) {
-      connect.textContent = active ? "Switch" : "Link wallet";
+      connect.textContent = active ? "Switch" : "Link a wallet";
       connect.disabled = false;
       connect.dataset.action = active ? "toggle-picker" : "link";
     }

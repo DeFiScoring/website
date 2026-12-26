@@ -8,9 +8,8 @@ dashboard_subtitle: Follow any wallet's score. Watched wallets are re-scored aut
 sitemap: false
 ---
 
-<div id="wl-signin-required" class="defi-empty" tabindex="-1" style="display:none">
-  <h3 style="margin:0 0 8px">Sign in to manage your watchlist</h3>
-  <p style="color:var(--defi-text-dim)">Connect a wallet to follow other addresses and track their scores over time.</p>
+<div id="wl-signin-required" class="defi-empty" tabindex="-1">
+  {% include dashboard/signed-out.html lookup=true title="Follow the score of any wallet" text="Add an address and we score it again on a schedule, so its history grows on its own." %}
 </div>
 
 <!-- A failed list read is its own state (#138): never the empty list. -->

@@ -43,7 +43,7 @@
     <!-- P5 — Fiat preference dropdown. Mounted by assets/js/fiat-pref.js.
          Hidden until the script populates it so the bar doesn't flash. -->
     <span id="defi-fiat-pref" class="defi-fiat-pref" aria-label="Display currency"></span>
-    <span id="defi-wallet-status" class="defi-wallet-status defi-wallet-status--disconnected">Not signed in</span>
+    <span id="defi-wallet-status" class="defi-wallet-status defi-wallet-status--disconnected">Checking session…</span>
 
     <div id="defi-wallet-picker" class="defi-wallet-picker" style="display:none">
       <button type="button"
@@ -65,7 +65,7 @@
       </div>
     </div>
 
-    <div class="defi-topbar__buttons">
+    <div class="defi-topbar__buttons" data-session-unknown>
       <button id="defi-connect-btn" class="defi-btn defi-btn--primary" type="button" data-action="signin">Sign in</button>
       <button id="defi-scan-btn" class="defi-btn defi-btn--ghost" type="button" disabled>Scan</button>
     </div>
