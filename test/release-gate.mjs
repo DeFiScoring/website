@@ -103,15 +103,27 @@ for (const [name, [end, reason]] of Object.entries(ENDINGS)) {
   check("the signed time is when it was signed, not when the work began", stamp === iso(T) && late === iso(began + 8 * MIN), [stamp, late]);
 }
 
-console.log("issuing: the plan cannot be read");
-{
+const RECORDS = { subscriptions: "plan_unknown", pro_consent_receipts: "permission_unknown", pro_mandates: "permission_unknown", pro_reviews: "permission_unknown", pro_review_events: "permission_unknown" };
+const without = (w, table, out = () => true) => ({ prepare: (q) => { if (out() && new RegExp(`FROM ${table}\\b`).test(q)) throw new Error("storage is out"); return w.db.prepare(q); }, batch: (s) => w.db.batch(s) });
+for (const [table, reason] of Object.entries(RECORDS)) {
+  console.log(`issuing: ${table} cannot be read`);
   const w = await world(), j = await w.job(await w.review()); let broken = false;
-  const env = { ...w.env, HEALTH_DB: { prepare: (q) => { if (broken && /FROM subscriptions/.test(q)) throw new Error("billing is out"); return w.db.prepare(q); }, batch: (s) => w.db.batch(s) } };
+  const env = { ...w.env, HEALTH_DB: without(w, table, () => broken) };
   const recheck = issueRecheck(env, w.now);
   const r = await w.issue(j, { recheck, render: async (_j, f) => { if (f === "json") broken = true; return new TextEncoder().encode(f); } });
-  check("the job waits, is not refused for good, uses no attempt and leaves no file", r.state === "unavailable" && w.state(j).last_error === "plan_unknown" && w.state(j).attempts === 0 && w.left(j) === "0,0,0", [r, w.state(j), w.left(j)]);
+  check("the job waits, is not refused for good, uses no attempt and leaves no file", r.state === "unavailable" && w.state(j).last_error === reason && w.state(j).attempts === 0 && w.left(j) === "0,0,0", [r, w.state(j), w.left(j)]);
   broken = false;
-  check("once the plan can be read the same job is issued", (await w.issue(j, { recheck })).state === "finalized" && w.left(j) === "2,2,1", w.left(j));
+  check("once it can be read the same job is issued", (await w.issue(j, { recheck })).state === "finalized" && w.left(j) === "2,2,1", w.left(j));
+}
+
+{
+  const w = await world(), ask = async (table) => {
+    const r = await handleReportsV2(new Request("https://x.test/api/v2/reports/capabilities?book=bk"), { ...w.env, HEALTH_DB: without(w, table) }, { session: async () => ({ user: { id: "owner" } }), now: w.now, quota: { "issued.reports": { remaining: 5 }, "archive.bytes": { remaining: 5 } } });
+    return (await r.json());
+  };
+  const good = await ask("nothing"), out = await ask("pro_consent_receipts");
+  check("the capabilities answer calls an unreadable consent unknown, never missing and never granted", good.allowed.includes("archive") && good.allowed.includes("share")
+    && ["archive", "share"].every((a) => out.denied[a] === "permission_unknown" && !out.allowed.includes(a) && /could not be checked/.test(out.messages[a])) && out.allowed.includes("sign"), [good, out]);
 }
 
 console.log("issuing: damaged records");

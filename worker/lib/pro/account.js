@@ -2,7 +2,7 @@
 // ----------------------------------------------------------------------------
 // The plan behind a report action, from the subscription row (#774, #780).
 //
-//   accountFor(env, user, nowMs)  → { id, plan, plan_status }   an unreadable row is null, never "free"
+//   accountFor(env, user, nowMs)  → { id, plan, plan_status }   an unreadable row is null and `unreadable`, never "free"
 //   planRefusal(account)          → null while a paid plan is in force, else plan_required | plan_expired | plan_unknown
 // ----------------------------------------------------------------------------
 
@@ -21,7 +21,7 @@ export async function accountFor(env, user, nowMs = Date.now()) {
     if (ended && (row.status === "past_due" || row.cancel_at_period_end)) return { id: user.id, plan: row.tier, plan_status: "expired" };
     return { id: user.id, plan: row.tier, plan_status: row.status };
   } catch {
-    return { id: user.id, plan: null, plan_status: null };
+    return { id: user.id, plan: null, plan_status: null, unreadable: true };
   }
 }
 

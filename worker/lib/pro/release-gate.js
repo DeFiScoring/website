@@ -23,7 +23,7 @@ import { authorizeBook } from "./books.js";
 import { instant } from "./instant.js";
 
 /** Reasons that mean "cannot tell", never "no". They must not close a job or a link for good. */
-export const UNKNOWN_REASONS = Object.freeze(["plan_unknown"]);
+export const UNKNOWN_REASONS = Object.freeze(["plan_unknown", "permission_unknown"]);
 
 /** The person whose decision is the approval now in force, from the append-only review history. */
 export async function approverOf(db, review_id) {
