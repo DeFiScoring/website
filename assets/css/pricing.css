@@ -419,10 +419,10 @@
 
 /* ---------- Toast: what a button or a return from Stripe led to -----------*/
 
-/* Below the sticky header (69px at most), so neither covers the other. */
+/* Below the sticky header (73px at most), so neither covers the other. */
 .pr-toasts {
   position: fixed;
-  top: 84px; left: 16px; right: 16px;
+  top: 88px; left: 16px; right: 16px;
   z-index: 9999;
   pointer-events: none;
 }

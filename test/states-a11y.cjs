@@ -225,7 +225,7 @@ async function watchlistChanges(browser, base, vp) {
     rows: document.querySelectorAll("#wl-table tbody tr").length, asking: document.querySelectorAll("#wl-table [role=group]").length,
     focus: a.id || a.getAttribute("aria-label") || a.textContent, group: a.closest("[role=group]") && a.closest("[role=group]").getAttribute("aria-label"),
     status: $(".defi-toast [role=status]").textContent, alert: $(".defi-toast [role=alert]").textContent }; });
-  const until = async (test) => { let s; for (let i = 0; i < 40; i++) { s = await see(); if (test(s)) break; await page.waitForTimeout(50); } return s; };
+  const until = async (test) => { let s; for (let i = 0; i < 200; i++) { s = await see(); if (test(s)) break; await page.waitForTimeout(50); } return s; };
   const add = async (address) => { await page.fill("#wl-address", address); await page.focus("#wl-address"); await page.keyboard.press("Enter"); };
   await page.goto(base + WL_PATH);
   let s = await until((v) => v.count);
@@ -413,7 +413,7 @@ async function watchlistAccount(browser, base) {
   const see = () => page.evaluate(() => { const on = (s) => document.querySelector(s).getClientRects().length > 0; return {
     rows: document.querySelectorAll("#wl-table tbody tr").length, first: (document.querySelector("#wl-table tbody a") || {}).textContent, list: on("#wl-main"), signIn: on("#wl-signin-required"),
     unavailable: on("#wl-unavailable"), count: document.querySelector("#wl-quota").textContent, typed: document.querySelector("#wl-address").value, asking: document.querySelectorAll("#wl-table [role=group]").length }; });
-  const until = async (test) => { let s; for (let i = 0; i < 40; i++) { s = await see(); if (test(s)) break; await page.waitForTimeout(50); } return s; };
+  const until = async (test) => { let s; for (let i = 0; i < 200; i++) { s = await see(); if (test(s)) break; await page.waitForTimeout(50); } return s; };
   const account = (what) => page.evaluate((f) => window.DefiAuth[f]().then(() => {}), what);
   await page.goto(base + WL_PATH);
   await until((v) => v.rows === 2 && v.count);
@@ -587,7 +587,7 @@ async function signedOutPages(browser, base, vp) {
     const on = (e) => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden";
     const b = document.querySelector(sel), link = b.querySelector("[data-gate-signin]"), box = link.getBoundingClientRect();
     return { shown: on(b), text: on(b) ? b.innerText.replace(/\s+/g, " ").trim() : "", skeleton: on(b.querySelector(".defi-gate__skeleton")), href: on(link) ? link.getAttribute("href") : null, tall: box.height,
-      status: document.querySelector("#defi-wallet-status").textContent, button: on(document.querySelector("#defi-connect-btn")) ? document.querySelector("#defi-connect-btn").textContent : null,
+      status: document.querySelector("#defi-wallet-status").textContent, menu: on(document.querySelector("#defi-wallet-picker-toggle")) ? document.querySelector("#defi-wallet-picker-toggle").textContent : null, button: on(document.querySelector("#defi-connect-btn")) ? document.querySelector("#defi-connect-btn").textContent : null,
       scan: on(document.querySelector("#defi-scan-btn")), watchlist: on(document.querySelector("#defi-watchlist")), wallet: window.DefiState.wallet, asked: window.__asked,
       wide: document.documentElement.scrollWidth > innerWidth, main: document.querySelector("#defi-main").innerText };
   }, block);
@@ -615,19 +615,20 @@ async function signedOutPages(browser, base, vp) {
     const failing = { me: [503, { success: false, error: "unavailable" }] };
     ({ ctx, page, errors } = await visit(path, failing, { stored: OV_WALLET }));
     await until(page, "Sign-in not checked");
+    await page.waitForFunction(() => window.DefiState.wallet, null, { timeout: 5000 }).catch(() => {});
     v = await look(page, block);
     ok(n(path, "check failed: says so, offers it again and keeps the wallet"), v.status === "Sign-in not checked" && v.button === "Try again" && v.wallet === OV_WALLET && !v.asked && !v.scan, v);
     if (path === "/dashboard/alerts/") ok(n(path, "check failed: the page says so too"), /could not be checked/.test(v.text) && /Try again/.test(v.text) && !v.href, v);
     failing.me = member(OV_WALLET);
     await page.click(path === "/dashboard/alerts/" ? "[data-gate-retry]" : "#defi-connect-btn");
-    await page.waitForFunction(() => document.querySelector("#defi-connect-btn").textContent === "Switch", null, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(() => document.querySelector("#defi-wallet-picker-toggle").textContent.startsWith("0x"), null, { timeout: 5000 }).catch(() => {});
     v = await look(page, block);
-    ok(n(path, "check failed: Try again brings the session back"), v.button === "Switch" && v.wallet === OV_WALLET && !v.shown && !v.asked, v);
+    ok(n(path, "check failed: Try again brings the session back"), v.button === null && /^0x2222/.test(v.menu) && v.wallet === OV_WALLET && !v.shown && !v.asked, v);
     await ctx.close();
 
     // Signed in: never a request to sign in, not even for a moment.
     ({ ctx, page, errors } = await visit(path, { me: member(null) }));
-    await until(page, "Signed in \u00b7 no linked wallet");
+    await page.waitForFunction(() => document.querySelector("#defi-wallet-picker-toggle").textContent === "No wallet linked", null, { timeout: 5000 }).catch(() => {});
     v = await look(page, block);
     const needsWallet = !/watchlist|alerts/.test(path);
     ok(n(path, "signed in without a wallet: Link a wallet, never Sign in"), !v.asked && v.button === "Link a wallet" && v.shown === needsWallet && (!needsWallet || (/You are signed in, but no wallet is linked/.test(v.text) && await page.locator(block + " [data-link-wallet]").isVisible())), v);

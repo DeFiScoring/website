@@ -7,7 +7,7 @@
 
    Markup expectations (rendered by _includes/dashboard/wallet-bar.html):
      #defi-wallet-status     — says "Not signed in" or "Session ended"
-     #defi-connect-btn       — "Sign in", or "Link wallet" while none is linked
+     #defi-connect-btn       — "Sign in", or "Link a wallet" while none is linked
      #defi-scan-btn          — "Refresh" or the page's own scan, on the pages
                                that answer it (handled by dashboard.js)
      #defi-wallet-picker     — outer container of the menu
@@ -103,7 +103,7 @@
       toggle.title = active || "";
     }
     if (connect) {
-      connect.textContent = "Link wallet";
+      connect.textContent = "Link a wallet";
       connect.disabled = false;
       connect.hidden = !!active || unread;
       connect.dataset.action = "link";
