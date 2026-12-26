@@ -412,7 +412,7 @@ const VIEW = {
 const REASON_TEXT = {
   quiet_period: "held for your quiet hours",
   rate_limited: "channel rate limit reached",
-  no_verified_channel: "no verified channel",
+  no_verified_channel: "no confirmed channel",
   send_error: "send failed, will retry",
   max_attempts: "gave up after the last retry",
   outcome_unknown: "delivery could not be confirmed; not resent automatically",

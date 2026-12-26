@@ -73,6 +73,8 @@ function check(name, cond, detail) {
   const reports = (rows) => { const s = lpCoverage(rows).summary; return s.complete === false && s.count_unread.join() === "ethereum"; };
   const noProvider = row({ lpCountUnread: true });
   check("no provider for the count: reported as unread, scan still enters history", reports(noProvider) && scope(noProvider).complete && inputs(noProvider) === "", lpCoverage(noProvider));
+  const leftOut = row({ unknown: true, reason: "chain_not_scanned" });
+  check("a chain the reader leaves out: reported as unread, scan still enters history", reports(leftOut) && scope(leftOut).complete && inputs(leftOut) === "", lpCoverage(leftOut));
   const threw = row({ error: "boom" });
   check("a count read that throws is reported as unread and excludes the scan", reports(threw) && !scope(threw).complete && inputs(threw) === "uniswap-v3-lp", lpCoverage(threw));
   const lost = [{ chain: "ethereum", protocols: [], error: "boom" }];

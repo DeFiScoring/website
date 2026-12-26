@@ -631,6 +631,9 @@ jobs:
       - name: Plan buttons, checkout and the usage-data switch (browser)
         run: node test/checkout-ui.cjs
 
+      - name: Confirming an alert channel, on the real Worker handlers (browser)
+        run: node test/alert-channels-ui.cjs
+
       - name: Public score of any address (browser)
         run: node test/score-lookup.cjs
 

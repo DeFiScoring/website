@@ -1,15 +1,11 @@
 // Mailbox proof for ordinary accounts. The email transport is server-side and
 // shares no credentials with Google OIDC. Codes and rate-limit keys are keyed
 // digests so a database snapshot cannot be used to recover active codes.
-import { hmac } from "@noble/hashes/hmac.js";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { isConfigured, send } from "../lib/email.js";
+import { WINDOW_MS, mac, mailbox, randomCode, takeSlot } from "../lib/one-time-code.js";
 import { authOrigins, createIdentityCookie, recentLinkSession } from "./account-session.js";
 
-const WINDOW_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
-const enc = new TextEncoder();
 
 function json(body, status, extraHeaders = {}) {
   return Response.json(body, { status, headers: { "cache-control": "no-store", ...extraHeaders } });
@@ -23,37 +19,6 @@ function allowedRequest(request, env) {
   const origins = authOrigins(env);
   return origins && new URL(request.url).origin === origins.api &&
     request.headers.get("origin") === origins.app;
-}
-
-function mac(env, ...parts) {
-  return bytesToHex(hmac(sha256, enc.encode(env.SESSION_HMAC_KEY), enc.encode(JSON.stringify(parts))));
-}
-
-function mailbox(raw) {
-  if (typeof raw !== "string" || raw.length > 254) return null;
-  const match = /^([A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*)@((?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63})$/.exec(raw.trim());
-  if (!match || match[1].length > 64) return null;
-  return match[1] + "@" + match[2].toLowerCase();
-}
-
-function randomCode() {
-  // Rejection sampling keeps every fixed-width decimal code equally likely.
-  const range = 100000000;
-  const limit = Math.floor(0x100000000 / range) * range;
-  let n;
-  do { n = crypto.getRandomValues(new Uint32Array(1))[0]; } while (n >= limit);
-  return String(n % range).padStart(8, "0");
-}
-
-async function takeSlot(env, key, limit, now) {
-  const statement = env.HEALTH_DB.prepare(
-    `INSERT INTO auth_email_throttles (bucket, count, expires_at) VALUES (?, 1, ?)
-     ON CONFLICT(bucket) DO UPDATE SET
-       count = CASE WHEN expires_at <= ? THEN 1 ELSE count + 1 END,
-       expires_at = CASE WHEN expires_at <= ? THEN excluded.expires_at ELSE expires_at END
-     WHERE expires_at <= ? OR count < ? RETURNING count`
-  );
-  return Boolean(await statement.bind(key, now + WINDOW_MS, now, now, now, limit).first());
 }
 
 export async function handleEmailStart(request, env) {

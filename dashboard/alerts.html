@@ -39,6 +39,7 @@ sitemap: false
          dismisses rather than one that times out. -->
     <div id="webhook-secret" class="defi-card" role="group" aria-label="Webhook signing secret" tabindex="-1" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
 
+    <div id="channels-loading" class="defi-empty" role="status">Loading your delivery channels…</div>
     <div id="channels-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="channels-empty" class="defi-empty" style="display:none">
       No delivery channels yet. Add an email address, a Telegram chat ID, or a webhook endpoint.
@@ -46,7 +47,7 @@ sitemap: false
     <div class="defi-cards-box">
       <table class="defi-table" id="channels-table" role="table" aria-label="Delivery channels" style="display:none">
         <thead role="rowgroup">
-          <tr role="row"><th role="columnheader">Type</th><th role="columnheader">Destination</th><th role="columnheader">Status</th><th role="columnheader">Added</th><th role="columnheader" aria-label="Actions"></th></tr>
+          <tr role="row"><th role="columnheader">Type</th><th role="columnheader">Destination</th><th role="columnheader">Status</th><th role="columnheader">Added</th><th role="columnheader" aria-label="Actions" data-asks></th></tr>
         </thead>
         <tbody id="channels-tbody" role="rowgroup"></tbody>
       </table>
@@ -83,15 +84,23 @@ sitemap: false
         </div>
       </div>
     </form>
+    <!-- Alerts go to confirmed channels only: the code form in the row of a new
+         channel comes from assets/js/dashboard-alerts.js. -->
+    <p id="email-hint" class="defi-card__delta" style="display:none;font-size:12px;color:var(--defi-text-dim);margin-top:10px">
+      We send an 8-digit code to the address, and you enter it here to confirm it. <span id="email-no-code"></span>
+    </p>
+    <!-- Nothing answers messages to the bot, so it cannot tell anyone a chat ID. -->
     <p id="telegram-hint" class="defi-card__delta" style="display:none;font-size:12px;color:var(--defi-text-dim);margin-top:10px">
-      Open <a href="https://t.me/DeFiScoringBot" target="_blank" rel="noopener" style="color:var(--defi-accent)">@DeFiScoringBot</a>,
-      send <code>/start</code>, then paste the numeric chat ID it replies with.
+      A chat ID is a whole number, not your @username. Telegram does not show it by default, but there are Telegram bots
+      that tell you yours. We send an 8-digit code to the chat, and you enter it here to confirm it. If our bot may not
+      write to you yet, we tell you what to do.
     </p>
     <p id="webhook-hint" class="defi-card__delta" style="display:none;font-size:12px;color:var(--defi-text-dim);margin-top:10px">
-      An HTTPS endpoint we <code>POST</code> each alert to. URLs resolving to private or link-local
-      addresses are rejected. On save you get a signing secret, shown once: verify the
+      An HTTPS endpoint we <code>POST</code> each alert to, on a public domain name and port 443. You get a signing
+      secret, shown once: verify the
       <code>X-DeFiScoring-Signature: t=&lt;unix_ms&gt;,v1=&lt;hmac-sha256&gt;</code> header on every request
-      and reject anything that fails, including stale timestamps.
+      and reject anything that fails, including stale timestamps. We also send a test event with an 8-digit code, which
+      you enter here to confirm the endpoint.
       Webhook delivery is included on <a href="/pricing/" style="color:var(--defi-accent)">Plus</a>.
     </p>
   </div>
@@ -107,6 +116,7 @@ sitemap: false
       <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
       matching yet still silent while it is cooling down.
     </p>
+    <div id="rules-loading" class="defi-empty" role="status">Loading your alert rules…</div>
     <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="rules-empty" class="defi-empty" style="display:none">
       No rules configured yet. Add a rule above to start monitoring.
@@ -114,7 +124,7 @@ sitemap: false
     <div class="defi-cards-box">
       <table class="defi-table" id="rules-table" role="table" aria-label="Alert rules" style="display:none">
         <thead role="rowgroup">
-          <tr role="row"><th role="columnheader">Wallet</th><th role="columnheader">Trigger</th><th role="columnheader">Threshold</th><th role="columnheader">Now</th><th role="columnheader">Channels</th><th role="columnheader">Active</th><th role="columnheader">Last fired</th><th role="columnheader" aria-label="Actions"></th></tr>
+          <tr role="row"><th role="columnheader">Wallet</th><th role="columnheader">Trigger</th><th role="columnheader">Threshold</th><th role="columnheader">Now</th><th role="columnheader">Channels</th><th role="columnheader">Active</th><th role="columnheader">Last fired</th><th role="columnheader" aria-label="Actions" data-asks></th></tr>
         </thead>
         <tbody id="rules-tbody" role="rowgroup"></tbody>
       </table>
@@ -146,8 +156,8 @@ sitemap: false
         <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" required>
       </div>
       <div class="defi-form-group" style="flex:1.4;min-width:200px">
-        <label>Notify via</label>
-        <div id="rule-channels" style="display:flex;gap:10px;flex-wrap:wrap;padding:8px 0"></div>
+        <label id="rule-channels-label">Notify via</label>
+        <div id="rule-channels" role="group" aria-labelledby="rule-channels-label" style="display:flex;gap:10px;flex-wrap:wrap;padding:8px 0"></div>
       </div>
       <div class="defi-form-group" style="flex:1;min-width:140px">
         <label for="rule-cooldown">Cooldown (min)</label>
@@ -166,6 +176,7 @@ sitemap: false
   <!-- ────────────────  Recent triggers  ──────────────── -->
   <div class="defi-card">
     <div class="defi-card__title"><span tabindex="-1">Recent triggers</span></div>
+    <div id="deliveries-loading" class="defi-empty" role="status">Loading your recent triggers…</div>
     <div id="deliveries-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="deliveries-empty" class="defi-empty" style="display:none">
       No alert deliveries yet. When a rule fires, you'll see the audit log here.

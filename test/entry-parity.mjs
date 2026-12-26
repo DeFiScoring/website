@@ -80,6 +80,8 @@ async function hit(name, method, path, { body, env = {}, headers = {}, rows } = 
   const res = await worker.fetch(new Request(ORIGIN + path, init), full, { waitUntil() {} });
   const rec = { name, request: `${method} ${path}`, status: res.status, headers: Object.fromEntries([...res.headers].filter(([k]) => !SITE_WIDE.has(k)).sort()), body: unscoped(await res.text()) };
   if (sent.length) rec.sent = sent;
+  // The contracts that a scan asks are public ones (worker/lib/defi-protocols.js), not wallets.
+  if (sent.some((r) => /[?&]to=0x/.test(r.url))) rec.contracts = "identity-hygiene: public-contract";
   if (prompts.length) rec.prompts = prompts;
   for (const b of ["DEFI_CACHE", "PROFILE_CACHE"]) if (full[b] && cacheOf(full[b]).length) rec[b] = cacheOf(full[b]);
   if (rows) rec.rows = (await db.prepare(`SELECT * FROM ${rows} ORDER BY ${TABLES[rows]}`).all()).results;

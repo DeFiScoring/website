@@ -13,7 +13,7 @@ sitemap: false
 {% assign protocols_grouped = audits | group_by: "protocol" %}
 
 {%- comment -%}
-  Name, then the live score. The score keeps its pill and its citation together
+  Name, then the score. The score keeps its pill and its citation together
   and moves under the name when the row is too short for both. The badge script
   indents the citation; here the gap does that, and a citation on its own line
   starts level with the pill.

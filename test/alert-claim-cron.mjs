@@ -8,6 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
 import { scanAlertRules, claimKey, knownRejection, d1Meter } from "../worker/handlers/cron.js";
+import { send as sendEmail } from "../worker/lib/email.js";
+import { send as sendTelegram } from "../worker/lib/telegram.js";
+import { MAIL_SETTINGS } from "./lib/mailbox.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -200,6 +203,24 @@ function failing(db, match) {
     knownRejection({ ok: false, status: 503 }) && knownRejection({ ok: false, error: "gmail_send_failed: 400 x" })
       && knownRejection({ ok: false, error: "unsafe_url:private_host" }) && !knownRejection({ ok: false, error: "timeout" })
       && !knownRejection({ ok: false, error: "network connection lost" }));
+
+  // A mail is two requests: signing in to Gmail, then the message. Only when
+  // the second one breaks can the message have left.
+  const real = globalThis.fetch, asked = [];
+  const mail = async (signIn, message) => {
+    asked.length = 0;
+    globalThis.fetch = async (url, init) => { asked.push(init.signal instanceof AbortSignal); return (/oauth2/.test(url) ? signIn : message)(); };
+    try { return await sendEmail({ ...MAIL_SETTINGS }, { to: "a@example.test", subject: "s", text: "t" }); } catch (e) { return { threw: e.message }; } finally { globalThis.fetch = real; }
+  };
+  const lost = () => { throw new Error("network connection lost"); }, token = () => Response.json({ access_token: "t", expires_in: 3600 });
+  const before = [await mail(() => new Response("denied", { status: 401 }), token), await mail(lost, token)];
+  check("mail: when Gmail does not let us in, nothing was sent, and that is known", before.every((r) => r.ok === false && knownRejection(r)), before);
+  check("mail: when the connection breaks while the message is sent, the outcome is unknown", (await mail(token, lost)).threw === "network connection lost");
+  check("mail: both requests have a time limit", (await mail(token, () => Response.json({ id: "m" }))).ok && asked.length === 2 && asked.every(Boolean), asked);
+  let limited = false;
+  globalThis.fetch = async (url, init) => { limited = init.signal instanceof AbortSignal; return Response.json({ ok: true, result: {} }); };
+  try { await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" }); } finally { globalThis.fetch = real; }
+  check("Telegram: the request has a time limit", limited);
 }
 
 // 8. completion write fails after a successful send: uncertain, no second effect

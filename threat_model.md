@@ -47,7 +47,9 @@ alerts for any Ethereum / EVM wallet.
 - **Outbound delivery channels** — every email or Telegram message sent
   from `GMAIL_SENDER` and the bot has implicit trust to recipients. Abuse
   routes mail / Telegram spam through our domain and could damage sender
-  reputation.
+  reputation. An address that is added as an alert channel gets one kind of
+  message until its owner answers it: a code, limited per destination and per
+  account (`worker/lib/channel-code.js`).
 
 ## Trust Boundaries
 
@@ -112,8 +114,9 @@ alerts for any Ethereum / EVM wallet.
 - Stripe webhook + secret-key surface: `worker/lib/stripe.js`,
   `worker/handlers/billing.js`.
 - Outbound delivery (PII routing): `worker/lib/email.js`,
-  `worker/lib/telegram.js`, `worker/handlers/cron.js` (the single
-  fan-out point).
+  `worker/lib/telegram.js`, `worker/lib/webhook.js`,
+  `worker/lib/channel-code.js` (codes that confirm a channel),
+  `worker/handlers/cron.js` (the single fan-out point of alerts).
 - Sanctions screening (deny-list): `worker/index.js` — `SANCTIONED_ADDRESSES`
   set + `isSanctioned()` and the `peekedAddrs.some(isSanctioned)` gate.
 - Public unauthenticated endpoints (highest exposure surface):
@@ -146,6 +149,16 @@ The session ID alone is never trusted.
 Stripe webhooks MUST be verified with `verifyWebhook` against
 `STRIPE_WEBHOOK_SECRET` and have a timestamp within 5 minutes of `now`.
 The Worker MUST reject any `/api/webhooks/stripe` call that fails either.
+
+Alerts MUST go to confirmed channels only (`alert_channels.is_verified = 1`).
+A channel is confirmed by an 8-digit code that was sent to it, or at once when
+it is the mailbox the account signs in with (`account_identities`, never
+`users.email`, which anybody can type). Only a keyed digest of the code is
+stored. It covers the channel, the account and the destination, it ends after 30
+minutes and five attempts, and an attempt is used up before the code is compared.
+No answer, log line or export may contain a code, and the limits on codes
+(3 per destination, 10 per account, in 10 minutes) are counted across channels,
+so adding a channel again does not reset them.
 
 The Telegram bot token is shared between every deployment. When the
 two-way bot ships, the inbound webhook handler MUST verify Telegram's
@@ -192,8 +205,9 @@ Telegram's API does not sign webhook payloads.
 
 ### Information Disclosure
 
-- The `users` table stores `email` only when the user opts in to email
-  alerts; we never store passwords, IPs, or User-Agent strings.
+- The `users` table stores `email` only once the user has confirmed an
+  address for email alerts; we never store passwords, IPs, or User-Agent
+  strings.
 - `sessions.user_agent_hash` is HMAC-SHA256 of the UA, never the raw
   string. The HMAC key is `SESSION_HMAC_KEY` so an attacker who exfils
   the table cannot rainbow-table common UAs.
@@ -287,9 +301,8 @@ execute without downtime if a secret is exposed:
   Roll secret. Update Worker secret + redeploy. Brief window where
   webhooks may be lost; Stripe retries with exponential backoff.
 - **`TELEGRAM_BOT_TOKEN` compromise** — `/revoke` from BotFather, mint
-  a new token, update secret. All linked Telegram channels remain valid
-  (chat IDs are stable) but inbound webhook URL needs to be re-set with
-  the new token.
+  a new token, update secret. All confirmed Telegram channels remain valid
+  (chat IDs are stable). There is no inbound webhook to set again.
 - **`GOOGLE_SA_PRIVATE_KEY` compromise** — disable the key in Google
   Cloud IAM, mint a new one, update secret. Outbound mail pauses for
   the duration of the rotation.

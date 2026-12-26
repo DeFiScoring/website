@@ -118,6 +118,29 @@ regressed.
   message at the bottom of the screen names the rule each time.
 - At 390px every channel and rule is a card, with the switch and Remove in
   view. Nothing scrolls sideways.
+- A new channel reads **Not confirmed** and has a field for the 8-digit code
+  that was sent to it. Someone who signs in by email can add that address
+  without a code: it reads **Confirmed** at once. Google sign-in stores no
+  address, so there a code is sent.
+- Remove asks first, in the row, for a channel and for a rule.
+
+**With real receivers (owner).** The tests stand in for mail, Telegram and the
+endpoint, so only this shows that messages arrive. Use a Plus account, a
+mailbox you do not sign in with, a Telegram chat that has never opened the bot,
+and an endpoint that logs its requests and answers 200.
+
+1. Add all three as channels. The mail names the site, and its subject does not
+   show the code. The endpoint logs a `channel.confirmation` event whose
+   signature matches the secret that the page showed once (`api.md`, section 6).
+   The Telegram row says to press Start and links to the bot: do that, then
+   choose **Send a new code**.
+2. Enter one wrong code. The row says how many tries are left. Enter the right
+   codes. Each row changes to **Confirmed**.
+3. Add a token price rule for all three channels, with a limit far above the
+   price. It fires at its first reading, so after the next scheduled run (every
+   5 minutes) the alert is in the mailbox, in the chat and in the endpoint's
+   log, and **Recent triggers** lists it three times as **Sent**.
+4. Remove the rule and the channels.
 
 `/dashboard/watchlist/`:
 
