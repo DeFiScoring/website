@@ -48,7 +48,7 @@ const syntheticFixtures = Object.freeze({
   legs: () => [
     { legs: [leg("weth", "collateral", "12500"), leg("usdc", "debt", "8000")] },                // HF 1.25 (#791 table)
     { legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000")] },                        // exactly at
-    { legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000.0001")] },                   // just below, displays 1.00
+    { legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000.0001")] },                   // just below, displays 0.99
     { legs: [leg("c", "collateral", "10000.0002"), leg("d", "debt", "8000")] },                   // just above, displays 1.00
     { legs: [leg("c", "collateral", "1243.749999995"), leg("d", "debt", "1000")] },               // CX-001: was DIV-001
     { legs: [leg("c", "collateral", "1" + "0".repeat(30), "100000000"), leg("d", "debt", "1")] }, // huge
@@ -82,6 +82,7 @@ const MUTANTS = [
   { id: "FM15", area: "Applicability", file: PM_FILE, before: 'if (l.price_status === "stale") return', after: 'if (l.price_status === "stale-x") return' },
   { id: "FM16", area: "Applicability", file: LH_FILE, before: "if (missingCol || missingDebt) state = 'unknown';", after: "if (missingCol) state = 'unknown';" },
   { id: "FM17", area: "Decimal rounding", file: DEC_FILE, before: "if (twice > den || (twice === den && (q % 2n !== 0n)))", after: "if (twice >= den)" },
+  { id: "FM18", area: "Display rounding", file: PM_FILE, before: "display: fixed(divBelowOne(weighted_collateral, debt, 2), 2)", after: "display: fixed(div(weighted_collateral, debt, 2), 2)" },
   // R01–R31: the independent review of e554e5f4 (scratchpad review1114/my-mutants*.mjs), kept verbatim as suite mutants.
   { id: "R01", area: "Shock", file: PM_FILE, before: 'add("1", div(shocks.collateral_pct, "100", 18))', after: 'add("1", div(shocks.collateral_pct, "1000", 18))' },
   { id: "R02", area: "Shock", file: PM_FILE, before: 'add("1", div(shocks.collateral_pct, "100", 18))', after: 'add("1", div(shocks.collateral_pct, "100", 2))' },
@@ -92,7 +93,7 @@ const MUTANTS = [
   { id: "R07", area: "Bounds", file: PM_FILE, before: 'cmp(l.amount, "0") < 0)', after: 'cmp(l.amount, "0") <= 0)' },
   { id: "R08", area: "Protocol rounding", file: PM_FILE, before: "return (value * bps + PERCENT / 2n) / PERCENT;", after: "return (value * bps) / PERCENT;" },
   { id: "R09", area: "Protocol rounding", file: PM_FILE, before: "wBase / cBase;", after: "(wBase + cBase - 1n) / cBase;" },
-  { id: "R10", area: "Display rounding", file: PM_FILE, before: "display: fixed(div(weighted_collateral, debt, 2), 2)", after: "display: fixed(div(weighted_collateral, debt, 8), 2)" },
+  { id: "R10", area: "Display rounding", file: PM_FILE, before: "display: fixed(divBelowOne(weighted_collateral, debt, 2), 2)", after: "display: fixed(div(weighted_collateral, debt, 8), 2)" },
   { id: "R11", area: "Display rounding", file: PM_FILE, before: 'fixed(div(mul(a, "100"), b, 2), 2)', after: 'fixed(div(mul(a, "100"), b, 3), 2)' },
   { id: "R12", area: "Liquidation boundary", file: PM_FILE, before: "const c = cmp(weighted_collateral, debt);", after: "const c = cmp(round(weighted_collateral, 8), round(debt, 8));" },
   { id: "R13", area: "Scaling", file: PM_FILE, before: "return { n: n / g, d: d / g };", after: "return { n, d };" },

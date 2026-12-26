@@ -169,7 +169,7 @@ export function lendingPositionChecks({ check, root, raw, morpho }) {
   };
   for (const [name, debt, relation] of [["one unit below", 8000_000001n, "below"], ["exactly", 8000_000000n, "at"], ["one unit above", 7999_999999n, "above"]]) {
     const { pos } = exact(flat({ supply: 10000_000000n, debt }), "a");
-    check(`#791 ${name} health factor 1 from replayed balances → ${relation}`, pos.relation === relation && pos.health_factor.display === "1.00" && (relation !== "at" || (pos.ltv.exact === "4/5" && pos.health_factor.exact === "1/1")), pos);
+    check(`#791 ${name} health factor 1 from replayed balances → ${relation}`, pos.relation === relation && pos.health_factor.display === (relation === "below" ? "0.99" : "1.00") && (relation !== "at" || (pos.ltv.exact === "4/5" && pos.health_factor.exact === "1/1")), pos);
   }
   {
     const m = flat({ supply: 100_000000n, debt: 70_000000n });

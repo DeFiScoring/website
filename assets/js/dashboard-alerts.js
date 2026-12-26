@@ -919,6 +919,14 @@
     return value.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
   }
 
+  // Two places. A reading below 1, or below the rule's own limit, never shows
+  // as that limit: 0.997 is "0.99", because the loan can already be liquidated.
+  function healthText(hf, limit) {
+    var text = hf.toFixed(2);
+    var crosses = [1, limit].some(function (l) { return typeof l === "number" && hf < l && Number(text) >= l; });
+    return crosses ? (Math.floor(hf * 100) / 100).toFixed(2) : text;
+  }
+
   // What the evaluator last actually read, per kind, from `last_value`.
   //
   // The cron writes this on EVERY tick whether or not the rule fires
@@ -933,7 +941,7 @@
     var p = params || {};
     if (!snap || typeof snap !== "object") return null;
     if (kind === "health_factor" || kind === "liquidation_risk") {
-      return typeof snap.hf === "number" ? "HF " + beside(p.threshold ?? p.lt ?? (kind === "health_factor" ? 1.5 : 1.1), snap.hf, 2) : null;
+      return typeof snap.hf === "number" ? "HF " + healthText(snap.hf, p.threshold ?? p.lt ?? snap.threshold ?? (kind === "health_factor" ? 1.5 : 1.1)) : null;
     }
     if (kind === "price") {
       return typeof snap.price === "number" ? "$" + beside(p.threshold, snap.price, snap.price % 1 ? 2 : 0) : null;
