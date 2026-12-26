@@ -52,12 +52,14 @@ import { fileURLToPath } from "node:url";
 // this order, to produce a dump (no PRAGMA statement, no write). `objects`
 // lists every index (including the automatic ones behind UNIQUE and PRIMARY
 // KEY constraints) with its uniqueness, origin, partial flag and key columns,
-// and every trigger by name. D1 refuses pragma_index_list() on its own
-// internal `_cf_*` tables (SQLITE_AUTH, code 7500, seen on production
-// 2026-12-16), so `objects` skips them; they are INTERNAL below anyway.
+// and every trigger by name. D1 refuses pragma_index_list() and
+// pragma_table_info() on its own internal `_cf_*` tables (SQLITE_AUTH, code
+// 7500, seen on production 2026-12-16 and 2026-12-25), and one refusal fails
+// the whole query, so `columns` and `objects` skip them; they are INTERNAL
+// below anyway.
 export const DUMP_SQL = {
   migrations: "SELECT name FROM d1_migrations ORDER BY id",
-  columns: "SELECT m.name AS tbl, p.name AS col, p.type AS type, p.\"notnull\" AS not_null, p.pk AS pk FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' ORDER BY m.name, p.cid",
+  columns: "SELECT m.name AS tbl, p.name AS col, p.type AS type, p.\"notnull\" AS not_null, p.pk AS pk FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type = 'table' AND substr(m.name, 1, 4) <> '_cf_' ORDER BY m.name, p.cid",
   objects: "SELECT 'index' AS kind, m.name AS tbl, il.name AS name, il.\"unique\" AS uniq, il.origin AS origin, il.partial AS partial, (SELECT group_concat(ii.name, ',') FROM pragma_index_info(il.name) ii) AS cols FROM sqlite_master m JOIN pragma_index_list(m.name) il WHERE m.type = 'table' AND substr(m.name, 1, 4) <> '_cf_' UNION ALL SELECT 'trigger', tbl_name, name, NULL, NULL, NULL, NULL FROM sqlite_master WHERE type = 'trigger' AND substr(tbl_name, 1, 4) <> '_cf_' ORDER BY 1, 2, 3",
 };
 const INTERNAL = (t) => t === "d1_migrations" || t.startsWith("sqlite_") || t.startsWith("_cf_");
