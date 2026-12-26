@@ -7,7 +7,7 @@
  */
 import { D1, KV } from "./d1.mjs";
 import { CHAINS } from "../worker/lib/chains.js";
-import { explorerRefusal, getFirstTxTimestamp, getFirstTxTimestamps, FIRST_TX_RETRY } from "../worker/lib/providers.js";
+import { explorerRefusal, getFirstTxTimestamp, getFirstTxTimestamps, EXPLORER_RETRY } from "../worker/lib/providers.js";
 import { computeWalletScore, pillarAccountAge } from "../worker/lib/score.js";
 import { failedInputs } from "../worker/lib/score-inputs.js";
 import { withScoringBudget } from "../worker/lib/scoring-fetch.js";
@@ -39,13 +39,15 @@ const TEXT = {
 
 // What a chain answers. The explorer: the days since the first transaction, null for a chain without one, a
 // key of TEXT, { http } or { result }, and a list for one answer per try (the last one stays). The node: the
-// same for `from` and `to`, or { http }. "hangs" never answers. A chain not named has no transactions.
-let explorer, node, holds, others, sent, clock, waits;
-const realWait = FIRST_TX_RETRY.wait;
-FIRST_TX_RETRY.wait = async (ms) => { waits.push(ms); clock += ms; };
+// same for `from` and `to`, or { http }. "hangs" never answers, { after, then } answers late. A chain not
+// named has no transactions. `unread` names the chains whose balances or lending positions give no answer.
+let explorer, node, holds, others, noBalances, noLending, noVotes, sent, clock, waits;
+const realWait = EXPLORER_RETRY.wait;
+EXPLORER_RETRY.wait = async (ms) => { waits.push(ms); clock += ms; };
 
 function world(w = {}) {
   ({ explorer = {}, node = null, holds = true, others = "up" } = w);
+  ({ balances: noBalances = [], lending: noLending = [], votes: noVotes = false } = w.unread || {});
   sent = []; waits = []; clock = 0;
   return { ETHERSCAN_API_KEY: "synthetic", ...(node ? { ALCHEMY_KEY: "synthetic" } : {}), DEFI_CACHE: w.cache || new KV() };
 }
@@ -61,6 +63,7 @@ function explorerSays(a, init) {
   if (a === null) return J({ status: "0", message: "No transactions found", result: [] });
   if (typeof a === "number") return J({ status: "1", message: "OK", result: [{ timeStamp: String(secondsAgo(a)) }] });
   if (a === "hangs") return hang(init);
+  if (a.after) return new Promise((go) => { setTimeout(go, a.after); }).then(() => explorerSays(a.then, init));
   if (a.http) return new Response("", { status: a.http });
   if (a.result) return J({ status: "1", message: "OK", result: a.result });
   if (!TEXT[a]) throw new Error("no such answer: " + JSON.stringify(a));
@@ -76,7 +79,7 @@ const ZEROS = "0x" + "0".repeat(64 * 6);   // enough words for every contract re
 // The worker takes any error for a failed read, so a mistake in here is written down as well.
 const mistakes = [];
 globalThis.fetch = (input, init = {}) => answer(input, init).catch((e) => {
-  if (e?.name !== "TimeoutError") mistakes.push(String(e));
+  if (e?.name !== "TimeoutError" && e?.name !== "AbortError") mistakes.push(String(e));
   throw e;
 });
 async function answer(input, init) {
@@ -97,6 +100,10 @@ async function answer(input, init) {
   }
   sent.push({ to: "other" });
   if (others === "down") return new Response("", { status: 503 });
+  const at = CHAINS.find((c) => (host === "api.etherscan.io" ? String(c.chainId) === q.get("chainid") : host === `${c.alchemy}.g.alchemy.com`))?.id;
+  const kind = [rpc].flat()[0]?.method || q.get("action");
+  if (at && ({ balance: noBalances, tokentx: noBalances, eth_getBalance: noBalances, alchemy_getTokenBalances: noBalances, eth_call: noLending }[kind] || []).includes(at)) return new Response("", { status: 503 });
+  if (noVotes && host === "hub.snapshot.org") return new Response("", { status: 503 });
   if (rpc) {
     const answers = { eth_getBalance: holds && host.startsWith("eth-") ? "0xde0b6b3a7640000" : "0x0",
       alchemy_getTokenBalances: { tokenBalances: [] }, eth_call: ZEROS, eth_getLogs: [] };
@@ -139,8 +146,10 @@ for (const [answer, want] of [
 }
 eq("the same text for a contract read is the same refusal", explorerRefusal(new Error("etherscan-rpc: " + TEXT.busy)), "busy");
 eq("a refusal by another provider, or no error at all, is none of them",
-  [new Error("alchemy http 429"), new Error("subrequest_budget_exhausted"), undefined].map(explorerRefusal), [null, null, null]);
-for (const [name, result] of [["a text instead of the list", "synthetic"], ["a transaction without its time", [{ hash: "0x1" }]]]) {
+  [new Error("alchemy http 429"), new Error("alchemy: " + TEXT.busy), new Error("subrequest_budget_exhausted"), undefined].map(explorerRefusal), [null, null, null, null]);
+const inDays = (days) => String(secondsAgo(-days));
+for (const [name, result] of [["a text instead of the list", "synthetic"], ["a transaction without its time", [{ hash: "0x1" }]], ["a time of zero", [{ timeStamp: "0" }]],
+  ["a time ten days ahead", [{ timeStamp: inDays(10) }]], ["a time in milliseconds", [{ timeStamp: secondsAgo(400) + "000" }]], ["a time in microseconds", [{ timeStamp: secondsAgo(400) + "000000" }]]]) {
   const r = await getFirstTxTimestamp(TIER1[0], world({ explorer: { [ETH]: { result } } }), W);
   check(`${name} is a failed read, not "no history"`, r.ok === false && r.refusal === null, r);
 }
@@ -169,7 +178,7 @@ for (const [name, result] of [["a text instead of the list", "synthetic"], ["a t
   check("a try after a refusal falls into a later second, and no second gets more than three of them",
     again[0] >= 1000 && again.every((t) => again.filter((u) => u >= t && u < t + 1000).length <= 3), again);
   check("the pauses of the longest case stay inside the limit for the whole lookup",
-    waits.reduce((a, b) => a + b, 0) === 5000 && FIRST_TX_RETRY.limitMs === 6000, { waits, limit: FIRST_TX_RETRY.limitMs });
+    waits.reduce((a, b) => a + b, 0) === 5000 && EXPLORER_RETRY.limitMs === 6000, { waits, limit: EXPLORER_RETRY.limitMs });
 
   for (const answer of ["spent", "plan", "other", { http: 503 }, { result: "synthetic" }]) {
     env = world({ explorer: { [ETH]: answer, [OP]: 20 } });
@@ -204,6 +213,7 @@ for (const [name, result] of [["a text instead of the list", "synthetic"], ["a t
     ["no list of transfers", { from: 900, to: { result: {} } }, "not read: busy"],
     ["a transfer without its time", { from: 900, to: { result: { transfers: [{ hash: "0x1" }] } } }, "not read: busy"],
     ["a time that is no date", { from: { result: { transfers: [{ metadata: { blockTimestamp: "soon" } }] } } }, "not read: busy"],
+    ["a time ten days ahead", { from: -10, to: 900 }, "not read: busy"],
     ["an error status", { http: 500 }, "not read: busy"],
   ]) {
     const env = world({ explorer: { [ETH]: "busy" }, node: { [ETH]: says } });
@@ -213,6 +223,12 @@ for (const [name, result] of [["a text instead of the list", "synthetic"], ["a t
 
   const left = await getFirstTxTimestamps([TIER1[1]], world({ explorer: { [OP]: "plan" }, node: { [OP]: { http: 500 } } }), W);
   check("left out by the plan, and the node failed: a failed read, not a chain nobody can read", !left[0].ok && left[0].refusal === null && !waits.length, left);
+  for (const [name, says] of [["HTTP 403", { http: 403 }], ["no such method", { from: { error: { code: -32601, message: "synthetic" } }, to: { error: { code: -32601, message: "synthetic" } } }]]) {
+    const both = await getFirstTxTimestamps([TIER1[1]], world({ explorer: { [OP]: "plan" }, node: { [OP]: says } }), W);
+    check(`left out by the plan, and by the node as well (${name}): nobody here can read it`, !both[0].ok && both[0].refusal === "plan" && !waits.length, both);
+    const busy = await getFirstTxTimestamps([TIER1[1]], world({ explorer: { [OP]: "busy" }, node: { [OP]: says } }), W);
+    check(`...but a busy explorer stays a failed read (${name})`, busy[0].refusal === "busy", busy);
+  }
   const none = await getFirstTxTimestamps([GNOSIS], world({ explorer: { gnosis: "plan" }, node: {} }), W);
   check("a chain the node does not serve is not asked there", none[0].refusal === "plan" && !asked("node").length, { none, sent });
 }
@@ -228,11 +244,22 @@ for (const [name, result] of [["a text instead of the list", "synthetic"], ["a t
   r = await withScoringBudget(budget, () => getFirstTxTimestamps(TIER1, world({ explorer: busy }), W));
   check("used up while asking again: the lookup stops there", r.every((x) => !x.ok) && sent.length === 6 && budget.used === 6 && waits.length < 4, { r: read(r), sent, waits });
 
-  const { wait, limitMs } = FIRST_TX_RETRY;
-  Object.assign(FIRST_TX_RETRY, { wait: realWait, limitMs: 1000 });   // half a second for the node, also on a slow machine
+  const { wait, limitMs } = EXPLORER_RETRY;
+  Object.assign(EXPLORER_RETRY, { wait: realWait, limitMs: 1000 });   // two thirds of a second for the node, also on a slow machine
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs", [OP]: 20 }, node: { [ETH]: { to: 900 } } }), W);
   eq("an explorer that hangs leaves the node time to answer", read(r), [900, 20, null, null, null]);
-  FIRST_TX_RETRY.limitMs = 100;
+  // One chain that hangs or is slow, and another one that was only busy. The pauses are the stand-in's.
+  Object.assign(EXPLORER_RETRY, { wait, limitMs: 1500 });
+  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: ["busy", 2294], [BASE]: "hangs", [POL]: 200 } }), W);
+  eq("a chain that hangs does not keep the busy one from its next try", [read(r), asked("explorer").slice(5)], [[2294, null, null, "not read: null", 200], [ETH]]);
+  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: ["busy", 2294], [BASE]: { after: 800, then: 3000 } } }), W);
+  eq("a slow chain keeps its request until the limit", [read(r), asked("explorer").slice(5)], [[2294, null, null, 3000, null], [ETH]]);
+  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: ["busy", 2294] }, node: { [ETH]: "hangs" } }), W);
+  eq("a node that hangs does not keep the busy explorer from its next try", [read(r)[0], asked("explorer").slice(5)], [2294, [ETH]]);
+  const t1 = performance.now();
+  r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs" }, node: { [ETH]: { to: 900 } } }), W);
+  check("everything read: the lookup ends, and the request still open is given up", read(r)[0] === 900 && performance.now() - t1 < 1400, { r: read(r), took: performance.now() - t1 });
+  Object.assign(EXPLORER_RETRY, { wait: realWait, limitMs: 100 });
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs", [OP]: 20 } }), W);
   eq("without a node a chain that hangs is not read; the others keep their answers", read(r), ["not read: null", 20, null, null, null]);
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "hangs", [OP]: 20 }, node: { [ETH]: "hangs" } }), W);
@@ -241,7 +268,7 @@ for (const [name, result] of [["a text instead of the list", "synthetic"], ["a t
   r = await getFirstTxTimestamps(TIER1, world({ explorer: { [ETH]: "busy" } }), W);
   const took = performance.now() - t0;
   check("the limit ends a pause as well: 0.1 seconds, not 1.1", read(r)[0] === "not read: busy" && took < 1000, { took, r: read(r) });
-  Object.assign(FIRST_TX_RETRY, { wait, limitMs });
+  Object.assign(EXPLORER_RETRY, { wait, limitMs });
 }
 
 /* ---------- a whole scan: the date, the sentence, the failed inputs and what is stored ---------- */
@@ -264,7 +291,7 @@ for (const [name, says, want, failed] of [
   ["no chain has a transaction", {},
     { real: true, value: 20, chainsAnswered: 5, rationale: "No transaction history found on any Tier-1 chain." }, []],
   ["no chain answered", Object.fromEntries(IDS.map((id) => [id, "busy"])),
-    { real: false, value: 50, rationale: "First-tx lookup failed on every Tier-1 chain — neutral score." }, [null]],
+    { real: false, value: 50, rationale: `No chain gave this wallet's transaction history. ${UNKNOWN}` }, [null]],
   ["one chain refused, a date from another", { [ETH]: "busy", [OP]: 20 },
     { real: true, value: 25, chainsAnswered: 4, chainsUnread: unread("read_failed", ETH),
       rationale: "At least 20 days since first transaction (oldest on Optimism). No answer from Ethereum." }, [ETH]],
@@ -324,16 +351,19 @@ for (const [name, says, want, failed] of [
   eq("kept: the oldest date, its chain and the chains that answered", [daysOf(k), k.chain, k.chains], [20, "Optimism", [OP, ARB, POL]]);
   check("kept for 30 days", Math.abs(cache.exp.get(key) - Date.now() - 30 * 86400000) < 60000, cache.exp.get(key));
 
-  a = await pillarAccountAge(world({ cache, explorer: { [ETH]: "busy", [BASE]: "plan" } }), W);
-  eq("next scan: only the chains without an answer are asked", [asked("explorer"), a.chainsQueried, a.chainsAnswered], [[ETH, BASE, ETH, ETH], 2, 0]);
+  cache.exp.set(key, Date.now() + 3600000);
+  a = await pillarAccountAge(world({ cache, explorer: { [ETH]: "busy", [BASE]: "busy" } }), W);
+  eq("next scan: only the chain without an answer is asked, not the one that the plan leaves out", [asked("explorer"), a.chainsQueried, a.chainsAnswered], [[ETH, ETH, ETH], 1, 0]);
   eq("still without them: the kept date, as a lower bound", [a.cached, a.rationale],
     [true, "At least 20 days since first transaction (oldest on Optimism). No answer from Ethereum. Base is not checked."]);
   eq("a scan without a new answer leaves the record as it was", await kept(), k);
+  check("...and does not start its 30 days again", cache.exp.get(key) - Date.now() <= 3600000, cache.exp.get(key));
 
   a = await pillarAccountAge(world({ cache, explorer: { [ETH]: null, [BASE]: "plan" } }), W);
   eq("a chain that answers without a transaction completes the date and does not move it", [a.cached, a.chainsAnswered, a.rationale, (await kept()).chains],
     [true, 1, "At least 20 days since first transaction (oldest on Optimism). Base is not checked.", [ETH, OP, ARB, POL]]);
 
+  await cache.delete("age:left-out:v1");
   a = await pillarAccountAge(world({ cache, explorer: { [BASE]: 2294 } }), W);
   k = await kept();
   eq("an older transaction on the last chain: the true age, and the record is complete", [asked("explorer"), a.cached, a.rationale, daysOf(k), k.chain, k.chains],
@@ -349,8 +379,32 @@ for (const [name, says, want, failed] of [
   for (const says of [{}, { [BASE]: "plan" }]) {
     const empty = new KV();
     await pillarAccountAge(world({ cache: empty, explorer: says }), W);
-    check(`${says[BASE] ? "one chain left out" : "every chain answered"}, no transaction: nothing is kept`, empty.m.size === 0, [...empty.m]);
+    check(`${says[BASE] ? "one chain left out" : "every chain answered"}, no transaction: nothing is kept about the wallet`, ![...empty.m.keys()].some((k) => k.includes(W)), [...empty.m]);
   }
+
+  // A record that holds no possible date is not used. Its 30 days would otherwise be 30 days of a wrong age.
+  for (const [name, at] of [["zero", 0], ["ten days ahead", secondsAgo(-10) * 1000], ["microseconds", secondsAgo(400) * 1e9]]) {
+    const odd = new KV();
+    await odd.put(key, JSON.stringify({ firstTxAt: at, chain: "Ethereum", chains: IDS }));
+    a = await pillarAccountAge(world({ cache: odd, explorer: { [ETH]: 400 } }), W);
+    eq(`a kept date that cannot be one (${name}) is not used`, [asked("explorer"), a.ageDays], [IDS, 400]);
+  }
+  a = await pillarAccountAge(world({ explorer: { [ETH]: { result: [{ timeStamp: String(secondsAgo(0) + 60) }] } } }), W);
+  eq("a first transaction a minute ahead of our clock is 0 days old, not -1", [a.ageDays, a.value], [0, 25]);
+}
+
+/* ---------- the chains that the plan leaves out ---------- */
+{
+  const cache = new KV(), says = { [ETH]: 120, [OP]: "plan", [BASE]: "plan" }, W2 = "0x" + "22".repeat(20);
+  await pillarAccountAge(world({ cache, explorer: says }), W);
+  check("remembered for a day, for all wallets", Math.abs(cache.exp.get("age:left-out:v1") - Date.now() - 86400000) < 60000, [...cache.exp]);
+  let a = await pillarAccountAge(world({ cache, explorer: { ...says, [OP]: "busy", [BASE]: "busy" } }), W2);
+  eq("the next wallet does not ask them, so a busy explorer cannot turn them into failed reads",
+    [asked("explorer"), a.chainsQueried, a.chainsUnread, a.rationale, waits],
+    [[ETH, ARB, POL], 3, unread("chain_not_scanned", OP, BASE), "At least 120 days since first transaction (oldest on Ethereum). Optimism and Base are not checked.", []]);
+  a = await pillarAccountAge(world({ cache, explorer: says, node: { [OP]: { to: 900 } } }), W);
+  eq("with a node set up they are asked at once, and the age is complete", [asked("explorer"), asked("node"), a.rationale],
+    [[OP, BASE], [OP, BASE], "900 days since first transaction (oldest on Optimism)."]);
 }
 
 /* ---------- a wallet with nothing to score ---------- */
@@ -358,15 +412,33 @@ for (const [name, says, want, failed] of [
   const empty = await scan(world({ holds: false }));
   check("empty wallet, every chain answered: no history, the sentence it always had", empty.result.scored === false && empty.result.reason === "no_onchain_history" &&
     empty.result.explanation.startsWith("This wallet has no on-chain footprint yet") && empty.untouched, empty.result);
-  for (const [says, names] of [[{ [ETH]: "busy" }, "Ethereum"], [{ [OP]: "plan", [BASE]: "plan" }, "Optimism and Base"], [{ [ETH]: "spent", [OP]: "busy", [ARB]: "other", [POL]: "busy" }, "Ethereum, Optimism, Arbitrum One and Polygon"]]) {
-    const { result, untouched } = await scan(world({ holds: false, explorer: says }));
-    check(`empty wallet, ${names} not read: still no history, and the sentence names them`, result.scored === false && result.reason === "no_onchain_history" && untouched &&
-      result.explanation === "No on-chain footprint was found for this wallet — no transactions, balances, DeFi positions, or governance votes. " +
-        `Its transaction history on ${names} was not read, so it may have been used there. A score would be meaningless; re-scan later, or after using the wallet.`, result);
+  const NONE = "No on-chain footprint was found for this wallet — no ", MAYBE = "So the wallet may have been used all the same. A score would be meaningless; ";
+  const LATER = "re-scan later, or after using the wallet.", ALL_KINDS = "transactions, balances, DeFi positions, or governance votes";
+  for (const [name, w, sentence] of [
+    ["Ethereum busy", { explorer: { [ETH]: "busy" } }, `${ALL_KINDS}. Not read: its transaction history on Ethereum. ${MAYBE}${LATER}`],
+    ["two chains the plan leaves out: a later scan does not read them either", { explorer: { [OP]: "plan", [BASE]: "plan" } },
+      `${ALL_KINDS}. Not read: its transaction history on Optimism and Base. ${MAYBE}use the wallet and re-scan.`],
+    ["one chain answered", { explorer: { [ETH]: "spent", [OP]: "busy", [ARB]: "other", [POL]: "busy" } },
+      `${ALL_KINDS}. Not read: its transaction history on Ethereum, Optimism, Arbitrum One and Polygon. ${MAYBE}${LATER}`],
+    ["the balances on one chain unread", { unread: { balances: [BASE] } }, `${ALL_KINDS}. Not read: its balances on Base. ${MAYBE}${LATER}`],
+    ["the balances on one chain, all positions, the votes and one history unread", { explorer: { [OP]: "plan" }, unread: { balances: [BASE], lending: IDS, votes: true } },
+      `transactions or balances. Not read: its transaction history on Optimism; its balances on Base; its DeFi positions; its governance votes. ${MAYBE}${LATER}`],
+  ]) {
+    const { result, untouched } = await scan(world({ holds: false, ...w }));
+    check(`empty wallet, ${name}: still no history, and the sentence says what was not read`,
+      result.scored === false && result.reason === "no_onchain_history" && untouched && result.explanation === NONE + sentence, result);
+  }
+  // A wallet can hold tokens that it never sent, so without its balances nobody can call it empty.
+  for (const alchemy of [null, {}]) {
+    const { result, untouched } = await scan(world({ explorer: { [OP]: "plan", [BASE]: "plan" }, node: alchemy && { [OP]: { http: 403 }, [BASE]: { http: 403 } }, unread: { balances: IDS, lending: IDS } }));
+    check(`no balance could be read${alchemy ? ", with a node" : ""}, and some chains answer "no transactions": unavailable, and it says why`,
+      result.scored === false && result.reason === "data_unavailable" && untouched && result.explanation === "Too little could be read for this wallet, so no score can be computed right now. " +
+        "Not read: its transaction history on Optimism and Base; its balances; its DeFi positions. Try again shortly.", result);
   }
   const nobody = Object.fromEntries(IDS.map((id) => [id, "busy"]));
   check("no chain answered and nothing else either: the sources failed, not the wallet",
-    (await scan(world({ holds: false, others: "down", explorer: nobody }))).result.reason === "data_unavailable");
+    same((({ reason, explanation }) => [reason, explanation])((await scan(world({ holds: false, others: "down", explorer: nobody }))).result),
+      ["data_unavailable", "None of our data sources responded for this wallet, so no score can be computed right now. Try again shortly."]));
 
   // A kept date is a memory. While nobody answers it must not carry a score (#551); a chain that answers now may.
   const cache = new KV();
@@ -400,7 +472,9 @@ for (const [name, says, want, failed] of [
   const both = [...unread("read_failed", ETH), ...unread("chain_not_scanned", BASE)];
   eq("a date is known: the refused chain counts, the one left out does not", rule({ real: true, value: 85, chainsUnread: both }), [ETH]);
   eq("the top of the ladder: neither could change the value", rule({ real: true, value: 100, chainsUnread: both }), []);
-  eq("no date: both count", rule({ real: false, value: 50, chainsUnread: both }), [ETH, BASE]);
+  eq("no date: both count", rule({ real: false, value: 50, chainsQueried: 5, chainsAnswered: 3, chainsUnread: both }), [ETH, BASE]);
+  eq("no chain answered: one entry without a chain", rule({ real: false, value: 50, chainsQueried: 5 }), [null]);
+  eq("no explorer key: nothing was asked, so nothing failed", rule({ real: false, value: 50 }), []);
 }
 
 await new Promise((done) => setImmediate(done));

@@ -260,7 +260,7 @@ export const CALL_SITES = Object.freeze({
   "worker/lib/providers.js#alchemyRpcBatch": { type: "chain_state", by: "method: alchemy_* → chain_index (token_discovery; alchemy_getAssetTransfers: transfer_history); eth_* → chain_state" },
   "worker/lib/providers.js#moralisGet": { type: "chain_index", sub_kind: "token_discovery" },
   "worker/lib/providers.js#etherscanCall": { type: "chain_state", by: "module=proxy or action=balance → chain_state; tokentx/txlist/getLogs → chain_index (transfer_history, event_logs)" },
-  "worker/lib/providers.js#ethCall": { type: "chain_state", sub_kind: "contract_call" },
+  "worker/lib/providers.js#nodeRpc": { type: "chain_state", sub_kind: "contract_call" },
   "worker/lib/prices.js#priceTokens": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceNative": { type: "market_feed", sub_kind: "spot_price" },
   "worker/lib/prices.js#priceByLlama": { type: "market_feed", sub_kind: "spot_price" },

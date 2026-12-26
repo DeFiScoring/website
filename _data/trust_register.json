@@ -279,7 +279,7 @@
       "name": "Public blockchain RPC endpoints",
       "purpose": "Chain-state reads such as balances, positions and gas prices",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#ethCall", "worker/handlers/gas.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
+      "call_sites": ["worker/lib/providers.js#nodeRpc", "worker/handlers/gas.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
       "browser_hosts": ["ethereum-rpc.publicnode.com", "eth.llamarpc.com", "arb1.arbitrum.io", "polygon-rpc.com"],
       "hosts": ["publicnode.com"],
       "privacy_names": [],

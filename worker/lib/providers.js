@@ -91,18 +91,18 @@ export async function alchemyRpcBatch(chain, env, calls, signal) {
   // rate-limit envelope repeated per call is an outage, not N empty reads).
   const out = new Array(calls.length).fill(undefined);
   const answered = new Set();
-  let errored = 0;
+  let errored = 0, code;
   for (const entry of (Array.isArray(j) ? j : [j])) {
     if (!entry || typeof entry.id !== 'number' || entry.id < 0 || entry.id >= calls.length) continue;
     answered.add(entry.id);
-    if (entry.error) errored += 1;
+    if (entry.error) { errored += 1; code = entry.error.code; }
     else out[entry.id] = entry.result;
   }
   if (answered.size < calls.length) {
     throw new Error(`alchemy batch: ${calls.length - answered.size} of ${calls.length} calls unanswered`);
   }
   if (errored === calls.length) {
-    throw new Error(`alchemy batch: all ${calls.length} calls errored`);
+    throw Object.assign(new Error(`alchemy batch: all ${calls.length} calls errored`), { code });
   }
   return out;
 }
@@ -183,46 +183,82 @@ export function explorerRefusal(error) {
   return null;
 }
 
+// What a busy explorer is given. The account-age lookups get `rounds` more tries, each after a pause that
+// reaches the next second, then one chain every `gapMs`, which three calls a second allow; `limitMs` ends
+// that whole lookup, a pause included. Another read of the same scan gets one more try after `onceMs`:
+// it leaves together with those lookups, and in the same second as they are it is refused again.
+// Tests replace `wait`.
+export const EXPLORER_RETRY = {
+  rounds: 2, pauseMs: 1100, gapMs: 350, limitMs: 6000, onceMs: 1400,
+  wait: (ms, limit) => new Promise((done) => {
+    setTimeout(done, ms);
+    limit?.addEventListener('abort', done);
+  }),
+};
+
+// One more try for an explorer call that was only too early. Any other failure would be the same then.
+// `again` is what to ask the second time, if that is less than the first.
+export async function onceMoreWhenBusy(ask, again = ask) {
+  try {
+    return await ask();
+  } catch (e) {
+    if (explorerRefusal(e) !== 'busy' || scoringBudgetExhausted()) throw e;
+    await EXPLORER_RETRY.wait(EXPLORER_RETRY.onceMs);
+    return again();
+  }
+}
+
 // Generic eth_call wrapper. T4 (lib/defi.js) needs this to read Aave V3
 // getUserAccountData, Compound V3 supply/borrow balances, and Uniswap V3
-// LP NFT counts, without having to know which provider answered. Mirrors
-// the tier order of the balance helpers above: Alchemy → Etherscan v2.
+// LP NFT counts, without having to know which provider answered.
+//
+// Tier order: Alchemy → the operator's node, if one is configured → Etherscan
+// v2. The explorer comes last because it counts calls per second: a scan makes
+// dozens of contract reads at once, and each one that asks the explorer first
+// takes a place from the reads only the explorer can answer. It also means a
+// Safe user can sign in (EIP-1271, lib/auth.js) while the explorer is busy.
 //
 // Returns the hex string result (e.g. "0x000...abc"). Caller is responsible
 // for ABI-decoding via hexWord() below. Returns null on any failure so the
 // caller can degrade gracefully (a chain with no Aave deployment, or an RPC
 // that times out, must never bubble up as a 500).
 export async function ethCall(chain, env, to, data) {
-  if (chain.alchemy && env.ALCHEMY_KEY) {
+  return (await readContract(chain, env, to, data)).hex;
+}
+
+// ethCall, and for a call without a result whether the contract itself
+// refused it. A revert is the contract's answer and stays the same; anything
+// else is a read that failed.
+async function readContract(chain, env, to, data) {
+  const tiers = [
+    () => alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest']),
+    () => nodeRpc(chain, env, 'eth_call', [{ to, data }, 'latest']),
+    () => etherscanCall(chain, env, { module: 'proxy', action: 'eth_call', to, data, tag: 'latest' }),
+  ];
+  let reverted = false;
+  for (const ask of tiers) {
     try {
-      return await alchemyRpc(chain, env, 'eth_call', [{ to, data }, 'latest']);
-    } catch { /* fall through */ }
+      const hex = await ask();
+      if (typeof hex === 'string') return { hex, reverted: false };
+    } catch (e) {
+      if (/revert|invalid opcode|out of gas/i.test(String((e && e.message) || e))) reverted = true;
+    }
   }
-  try {
-    return await etherscanCall(chain, env, {
-      module: 'proxy', action: 'eth_call', to, data, tag: 'latest',
-    });
-  } catch { /* fall through */ }
-  // Last resort: a plain public RPC. This tier exists so the EIP-1271 check
-  // in lib/auth.js (smart-contract wallet sign-in) still works on a
-  // deployment that has no Alchemy key and an Etherscan key that's out of
-  // quota — otherwise a Safe user's login would fail for a reason that has
-  // nothing to do with their signature.
+  return { hex: null, reverted };
+}
+
+async function nodeRpc(chain, env, method, params) {
   const rpc = publicRpcFor(chain, env);
-  if (rpc) {
-    try {
-      const r = await scoringFetch(rpc, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to, data }, 'latest'] }),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        if (!j.error && typeof j.result === 'string') return j.result;
-      }
-    } catch { /* fall through */ }
-  }
-  return null;
+  if (!rpc) throw new Error('node unavailable');
+  const r = await scoringFetch(rpc, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+  });
+  if (!r.ok) throw new Error(`node http ${r.status}`);
+  const j = await r.json();
+  if (j.error) throw new Error(`node: ${j.error.message}`);
+  return j.result;
 }
 
 // Public JSON-RPC endpoint for a chain, when the operator configured one.
@@ -379,7 +415,7 @@ export async function getErc20Balances(chain, env, address) {
     } catch (e) { failures.push(`moralis: ${e.message || e}`); }
   }
   // Tier 3 — Etherscan v2: derive token list from tokentx history, then
-  // balanceOf via proxy eth_call. Sequential (free-tier 5 rps cap) — slow
+  // one balanceOf per token (ethCall). Sequential (free-tier 5 rps cap) — slow
   // but works on every chain with just the existing ETHERSCAN_API_KEY.
   try {
     const out = await etherscanErc20Balances(chain, env, address);
@@ -394,10 +430,10 @@ async function etherscanErc20Balances(chain, env, address) {
   // tokentx now propagates errors instead of silently returning [], so the
   // caller's failures[] gets a real reason ("etherscan: rate-limited") when
   // the chain truly fails.
-  const tokTxs = await etherscanCall(chain, env, {
+  const tokTxs = await onceMoreWhenBusy(() => etherscanCall(chain, env, {
     module: 'account', action: 'tokentx', address,
     page: 1, offset: 1000, sort: 'desc',
-  });
+  }));
   const tokArr = Array.isArray(tokTxs) ? tokTxs : [];
   const catalog = new Map();
   for (const t of tokArr) {
@@ -421,25 +457,27 @@ async function etherscanErc20Balances(chain, env, address) {
   const data = ERC20_BALANCE_OF_SELECTOR + pad32Hex(address);
   const out = [];
   for (const t of candidates) {
-    try {
-      const hex = await etherscanCall(chain, env, {
-        module: 'proxy', action: 'eth_call',
-        to: t.contract, data, tag: 'latest',
-      });
-      const raw = hexToBigIntSafe(hex);
-      if (raw === 0n) continue;
-      const amount = bigIntToAmount(raw, t.decimals);
-      if (!Number.isFinite(amount) || amount === 0) continue;
-      out.push({
-        ...t,
-        logo: null,
-        amount,
-        source: 'etherscan',
-      });
-    } catch { /* skip unreadable token */ }
+    const { hex, reverted } = await readContract(chain, env, t.contract, data);
+    // A token that reverts has no balance to show. One that could not be read
+    // may be most of the wallet, so the list without it is not the wallet's.
+    if (typeof hex !== 'string' && !reverted) throw new Error('a token balance was not read');
+    const raw = hexToBigIntSafe(hex);
+    if (raw === 0n) continue;
+    const amount = bigIntToAmount(raw, t.decimals);
+    if (!Number.isFinite(amount) || amount === 0) continue;
+    out.push({
+      ...t,
+      logo: null,
+      amount,
+      source: 'etherscan',
+    });
   }
   return out;
 }
+
+// A transaction time in milliseconds that can be one. A date ahead of the clock (a day is left for clocks
+// that differ) or in another unit is no answer, and kept it would stand for the wallet's age for weeks.
+export const isTxTime = (ms) => ms > 0 && ms < Date.now() + 86400000;
 
 /**
  * First-tx timestamp for an address on one chain. Etherscan v2 is multichain,
@@ -464,7 +502,7 @@ export async function getFirstTxTimestamp(chain, env, address, signal) {
     if (!Array.isArray(r)) throw new Error('etherscan answered no transaction list');
     if (!r.length) return { ok: true, firstTxAt: null };
     const ts = Number(r[0].timeStamp) * 1000;
-    if (!Number.isFinite(ts) || ts <= 0) throw new Error('etherscan answered no transaction time');
+    if (!isTxTime(ts)) throw new Error('etherscan answered no transaction time');
     return { ok: true, firstTxAt: ts };
   } catch (e) {
     return { ok: false, firstTxAt: null, error: String((e && e.message) || e), refusal: explorerRefusal(e) };
@@ -483,22 +521,16 @@ async function firstTxFromNode(chain, env, address, signal) {
     if (!Array.isArray(side?.transfers)) throw new Error('alchemy: no transfer list');
     if (!side.transfers.length) continue;
     const at = Date.parse(side.transfers[0]?.metadata?.blockTimestamp);
-    if (!(at > 0)) throw new Error('alchemy: no transfer time');
+    if (!isTxTime(at)) throw new Error('alchemy: no transfer time');
     dates.push(at);
   }
   return dates.length ? Math.min(...dates) : null;
 }
 
-// What a busy explorer is given: `rounds` more tries, each after a pause that reaches the next second,
-// then one chain every `gapMs`, which three calls a second allow. `limitMs` ends the whole lookup,
-// a pause included. Tests replace `wait`.
-export const FIRST_TX_RETRY = {
-  rounds: 2, pauseMs: 1100, gapMs: 350, limitMs: 6000,
-  wait: (ms, limit) => new Promise((done) => {
-    setTimeout(done, ms);
-    limit.addEventListener('abort', done);
-  }),
-};
+// The node says that this key, or this chain, does not have the call at all. That stays so.
+const leftOutByNode = (e) => e?.message === 'alchemy http 403' || e?.code === -32601;
+
+const hasNode = (chain, env) => !!(chain.alchemy && env.ALCHEMY_KEY);
 
 /**
  * First-tx timestamps for an address on several chains, in the order of
@@ -509,26 +541,52 @@ export const FIRST_TX_RETRY = {
  * that failed as well and the explorer was only busy, the explorer is asked
  * again. Any other failure would be the same a second later.
  *
- * `refusal: 'plan'` stays only on a chain without a node: nothing here can
- * read it, for any wallet. Where a node failed as well, it is a failed read.
+ * A request that hangs holds up nobody: after a third of the limit the node is
+ * asked and the busy chains get their next try, while the open request may
+ * still answer until the limit.
+ *
+ * `refusal: 'plan'` stays only on a chain that nothing here can read, for any
+ * wallet: one without a node, or one that the node leaves out as well. Where a
+ * node failed in another way, it is a failed read.
  */
 export async function getFirstTxTimestamps(chains, env, address) {
-  const { rounds, pauseMs, gapMs, limitMs, wait } = FIRST_TX_RETRY;
-  // Half of the limit for an explorer that hangs, so that the node still has time to answer.
-  const limit = AbortSignal.timeout(limitMs), half = AbortSignal.timeout(limitMs / 2);
+  const { rounds, pauseMs, gapMs, limitMs, wait } = EXPLORER_RETRY;
+  const done = new AbortController();
+  const limit = AbortSignal.any([AbortSignal.timeout(limitMs), done.signal]);
   const over = () => limit.aborted || scoringBudgetExhausted();
-  const hasNode = (chain) => !!(chain.alchemy && env.ALCHEMY_KEY);
-  const ask = async (chain, signal) => {
-    const r = await getFirstTxTimestamp(chain, env, address, signal);
-    return r.refusal === 'plan' && hasNode(chain) ? { ...r, refusal: null } : r;
+  // The given work, or a third of the limit if that is shorter.
+  const orSlow = (work) => new Promise((go) => {
+    AbortSignal.timeout(Math.ceil(limitMs / 3)).addEventListener('abort', () => go(null));
+    work.then(go);
+  });
+
+  const found = chains.map(() => ({ ok: false, firstTxAt: null, error: 'no answer in time', refusal: null }));
+  const open = [];
+  let allRead;
+  const complete = new Promise((go) => { allRead = go; });
+  const note = (i, r) => {
+    if (!found[i].ok) found[i] = r;
+    if (found.every((f) => f.ok)) allRead();
+  };
+  const ask = (i) => {
+    const asked = getFirstTxTimestamp(chains[i], env, address, limit).then((r) => {
+      note(i, r.refusal === 'plan' && hasNode(chains[i], env) ? { ...r, refusal: null } : r);
+      return r;
+    });
+    open.push(asked);
+    return asked;
   };
 
-  const found = await Promise.all(chains.map(async (chain) => {
-    const r = await ask(chain, hasNode(chain) ? half : limit);
-    if (r.ok || !hasNode(chain) || over()) return r;
-    return firstTxFromNode(chain, env, address, limit)
-      .then((firstTxAt) => ({ ok: true, firstTxAt }), () => r);
-  }));
+  const first = chains.map(async (chain, i) => {
+    const asked = ask(i);
+    if (!hasNode(chain, env)) return;
+    const r = await orSlow(asked);
+    if (r?.ok || over()) return;
+    await firstTxFromNode(chain, env, address, limit).then(
+      (firstTxAt) => note(i, { ok: true, firstTxAt }),
+      (e) => { if (r?.refusal === 'plan' && leftOutByNode(e)) note(i, r); });
+  });
+  await orSlow(Promise.all([...first, ...open]));
 
   for (let round = 0; round < rounds; round++) {
     const busy = [...chains.keys()].filter((i) => found[i].refusal === 'busy');
@@ -538,11 +596,14 @@ export async function getFirstTxTimestamps(chains, env, address) {
     for (const i of busy) {
       if (asked.length) await wait(gapMs, limit);
       if (over()) break;
-      asked.push(ask(chains[i], limit).then((r) => { found[i] = r; }));
+      if (!found[i].ok) asked.push(ask(i));
     }
-    await Promise.all(asked);
+    await orSlow(Promise.all(asked));
   }
-  return chains.map((chain, i) => ({ chain, ...found[i] }));
+  await Promise.race([complete, Promise.all([...first, ...open])]);
+  const answers = chains.map((chain, i) => ({ chain, ...found[i] }));
+  done.abort();
+  return answers;
 }
 
 // Latest block number for a chain, or null when it can't be had. The alerts

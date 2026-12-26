@@ -10,11 +10,11 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 
 | Module | Function | Tier order | Operator RPC override | Result when every tier fails |
 |---|---|---|---|---|
-| `providers.js` | `ethCall` | alchemy → etherscan → override | last-resort | `null` — unavailable |
+| `providers.js` | `ethCall` | alchemy → override → etherscan | before-explorer | `null` — unavailable |
 | `providers.js` | `alchemyRpcBatch` | alchemy | no | `throws` — unavailable |
 | `providers.js` | `etherscanCall` | etherscan | no | `throws` — unavailable |
 | `providers.js` | `getNativeBalance` | alchemy → moralis → etherscan | no | `throws` — unavailable |
-| `providers.js` | `getErc20Balances` (discovery needs indexer features; explorer tier reads at most 8 tokens via per-token eth_call) | alchemy → moralis → etherscan | no | `throws` — unavailable |
+| `providers.js` | `getErc20Balances` (discovery needs indexer features; an explorer that refused the token list because of too many calls in one second is asked once more; it then reads at most 8 tokens, each balance through ethCall, and throws when one is unread) | alchemy → moralis → etherscan | no | `throws` — unavailable |
 | `providers.js` | `getFirstTxTimestamp` | etherscan | no | `ok-false` — unavailable |
 | `providers.js` | `getFirstTxTimestamps` (several chains in one call; an explorer that refused because of too many calls in one second is asked up to twice more) | etherscan → alchemy | no | `ok-false` — unavailable |
 | `providers.js` | `getLatestBlockNumber` | etherscan | no | `null` — unavailable |
@@ -26,7 +26,7 @@ Tier order is the order the code tries providers; a tier is skipped when its key
 | `nft.js` | `getNftCollections` (an outage is unavailable with per-tier reasons and is not cached (#123); only an observed answer is cached for 300 s) | alchemy → moralis → reservoir | no | `status-unavailable` — unavailable |
 | `nft.js` | `getAllNftCollections` (per chain; a failed chain has status unavailable and collections: null, and totals cover observed chains only (#123)) | alchemy → moralis → reservoir | no | `null` — unavailable |
 
-Pure helpers with no outbound read: `explorerRefusal`, `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
+Pure helpers with no outbound read: `explorerRefusal`, `onceMoreWhenBusy`, `isTxTime`, `abiPadAddr`, `abiHexWord`, `abiEncodeSingleAddr`, `isReplayableNftEntry`.
 
 ### Legacy RPC reads
 
@@ -51,7 +51,7 @@ Pure helpers with no outbound read: `explorerRefusal`, `abiPadAddr`, `abiHexWord
 
 - **Canonical:** RPC_URL_<chainId> (e.g. RPC_URL_42161) — read by worker/lib/providers.js publicRpcFor().
 - **Legacy:** `ETH_RPC_URL`, `ARB_RPC_URL`, `POLY_RPC_URL`. ETH_RPC_URL is also accepted by providers.js for chain 1 when RPC_URL_1 is unset, and is a plain var in wrangler.jsonc (publicnode). ARB_RPC_URL and POLY_RPC_URL are read only by the /api/gas ticker.
-- In every read above the override is never the first choice; only `ethCall` honours it, after the hosted tiers fail.
+- Only `ethCall` honours the override, after Alchemy and before the explorer, whose calls are limited per second. On a chain without Alchemy it is the first choice.
 
 ## Chains
 
@@ -63,7 +63,7 @@ Default environment: secrets `ETHERSCAN_API_KEY`; vars `ETH_RPC_URL` from `wrang
 
 | Chain | Tier | `ethCall` | `getNativeBalance` | `getErc20Balances` | `getFirstTxTimestamps` | `getLatestBlockNumber` | `getTransactionCount` | `priceTokensWithFallback` | `getNftCollections` |
 |---|---|---|---|---|---|---|---|---|---|
-| ethereum (1) | 1 | etherscan → override | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
+| ethereum (1) | 1 | override → etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
 | optimism (10) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
 | arbitrum (42161) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |
 | base (8453) | 1 | etherscan | etherscan | etherscan | etherscan | etherscan | etherscan | coingecko → defillama | reservoir |

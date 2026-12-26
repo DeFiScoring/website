@@ -181,9 +181,9 @@ const declaredOverride = outbound.filter((o) => o.override !== "no").map((o) => 
 check("only the declared reads call the operator RPC override",
   JSON.stringify([...overrideCallers].sort()) === JSON.stringify(declaredOverride),
   { observed: [...overrideCallers], declared: declaredOverride });
-check("today the override is honoured by ethCall only, as a last resort",
+check("today the override is honoured by ethCall only, after Alchemy and before the explorer",
   declaredOverride.length === 1 && declaredOverride[0] === "ethCall"
-    && inv.operations.find((o) => o.fn === "ethCall").tiers.at(-1) === "override",
+    && JSON.stringify(inv.operations.find((o) => o.fn === "ethCall").tiers) === JSON.stringify(["alchemy", "override", "etherscan"]),
   declaredOverride);
 
 /* ---------- legacy override convention ---------- */

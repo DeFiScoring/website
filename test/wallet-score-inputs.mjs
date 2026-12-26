@@ -27,7 +27,7 @@ function check(name, cond, detail) {
   const some = failedInputs({
     portfolio: { success: true, chains: [{ chain: "ethereum", errors: [{ source: "native", message: "https://key.example/secret" }] }] },
     defiByChain: [{ chain: "base", error: "boom" }, { chain: "ethereum", protocols: [{ protocol: "spark", error: "rpc 503" }, { protocol: "spark", error: "again" }] }],
-    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, rationale: "First-tx lookup failed on every Tier-1 chain — neutral score." } },
+    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, value: 50, chainsQueried: 5, rationale: "No chain gave this wallet's transaction history. The age is unknown — neutral score." } },
   });
   check("every recorded failure class is listed once", JSON.stringify(some.map((x) => x.input + ":" + (x.chain || "") + ":" + x.source)) ===
     JSON.stringify(["portfolio:ethereum:native", "defi:base:scan", "defi:ethereum:spark", "governance::snapshot", "account_age::first_tx"]), some);

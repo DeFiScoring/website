@@ -45,7 +45,8 @@ const outbound = inv.operations.filter((o) => o.outbound);
 const SILENT = new Set(["zero", "empty-object", "empty-array"]);
 // The fault kinds with which the explorer says "too many calls this second". No other is asked again.
 const BUSY = new Set(["http429", "http429-retry-after", "error-envelope"]);
-providers.FIRST_TX_RETRY.wait = async () => {};
+let pauses = [];
+providers.EXPLORER_RETRY.wait = async (ms) => { pauses.push(ms); };
 
 const A = SYNTH.wallet, T = SYNTH.token;
 const INVOKE = {
@@ -246,10 +247,46 @@ check("no matrix case reached an unknown host", h.unmatched.length === 1, h.unma
   const { ALCHEMY_KEY, ...env } = envFor(CHAINS[0]);
   const node = await INVOKE.ethCall(CHAINS[0], env), asked = h.calls.map((c) => c.provider).join(">");
   check("ethCall: while the explorer refuses, the operator's node gives the answer",
-    node === "0x" + SYNTH.tokenRaw.slice(2).padStart(64, "0") && asked === "etherscan>override", { node, asked });
+    node === "0x" + SYNTH.tokenRaw.slice(2).padStart(64, "0") && asked === "override", { node, asked });
+  h.fault = (r) => (r.provider === "override" ? "http5xx" : null); h.calls.length = 0;
+  check("ethCall: while the node is down, the explorer gives it",
+    await INVOKE.ethCall(CHAINS[0], env) === node && h.calls.map((c) => c.provider).join(">") === "override>etherscan", h.calls);
+  h.fault = (r) => (r.provider === "etherscan" ? "error-envelope" : null);
   delete env[`RPC_URL_${CHAINS[0].chainId}`];
   const none = await INVOKE.ethCall(CHAINS[0], env);
   check("ethCall: without a node a refused read is null, never the refusal text", none === null, none);
+}
+// The explorer's token list. It leaves with the other reads of a scan, so it can be the one too many in
+// that second, and a balance on it that nobody read is not a token the wallet does not hold.
+{
+  const C1 = CHAINS[0], NODE = `RPC_URL_${C1.chainId}`, env = { CACHE: forgetfulKv, ETHERSCAN_API_KEY: "test-key" };
+  const tokens = async (fault, over = {}) => {
+    h.reset(); h.mode = "healthy"; pauses = [];
+    let lists = 0;
+    h.fault = (r) => fault(r, r.params.action === "tokentx" ? ++lists : 0);
+    const v = await providers.getErc20Balances(C1, { ...env, ...over }, A).catch(() => "threw");
+    return { v: Array.isArray(v) ? v.map((t) => t.amount) : v, asked: h.calls.map((c) => `${c.provider}:${c.method}`), pauses };
+  };
+  const list = "etherscan:tokentx", read = "etherscan:eth_call", node = { [NODE]: `https://${OVERRIDE_HOST}/` };
+  const same = (got, want) => JSON.stringify(got) === JSON.stringify(want);
+  let r = await tokens((q, n) => (n === 1 ? "error-envelope" : null));
+  check("token list: a busy explorer is asked once more, 1.4 seconds later", same(r, { v: [1000], asked: [list, list, read], pauses: [1400] }), r);
+  r = await tokens((q, n) => (n ? "http429" : null));
+  check("token list: busy twice is a failed read, and it ends there", same(r, { v: "threw", asked: [list, list], pauses: [1400] }), r);
+  r = await tokens((q, n) => (n ? "http5xx" : null));
+  check("token list: an outage is not asked again", same(r, { v: "threw", asked: [list], pauses: [] }), r);
+  const refused = (q) => (q.provider === "etherscan" && q.params.action === "eth_call" ? "error-envelope" : null);
+  r = await tokens(refused, node);
+  check("token balance: the operator's node reads it while the explorer refuses", same([r.v, r.asked], [[1000], [list, "override:eth_call"]]), r);
+  r = await tokens(refused);
+  check("token balance: read by nobody, the list is a failed read and not one without that token", r.v === "threw" && r.asked.length === 2, r);
+  // A token whose contract refuses the question has no balance to show, on any day.
+  const viaHarness = globalThis.fetch;
+  globalThis.fetch = async (input, init) => (new URL(String(input)).searchParams.get("action") === "eth_call"
+    ? Response.json({ jsonrpc: "2.0", id: 1, error: { code: 3, message: "execution reverted" } }) : viaHarness(input, init));
+  r = await tokens(() => null);
+  globalThis.fetch = viaHarness;
+  check("token balance: a contract that reverts is left out, and the rest of the list stands", same(r.v, []), r);
 }
 h.restore();
 

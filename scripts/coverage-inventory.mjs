@@ -92,7 +92,7 @@ export function render(inv, chains) {
   L.push("");
   L.push(`- **Canonical:** ${inv.override_convention.canonical}.`);
   L.push(`- **Legacy:** ${inv.override_convention.legacy.map((e) => `\`${e}\``).join(", ")}. ${inv.override_convention.legacy_note}`);
-  L.push("- In every read above the override is never the first choice; only `ethCall` honours it, after the hosted tiers fail.");
+  L.push("- Only `ethCall` honours the override, after Alchemy and before the explorer, whose calls are limited per second. On a chain without Alchemy it is the first choice.");
   L.push("");
   L.push("## Chains");
   L.push("");
