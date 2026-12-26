@@ -73,6 +73,11 @@ export function validateWebhookUrl(raw) {
   if (u.username || u.password) return { ok: false, error: "credentials_not_allowed" };
   if (u.port && u.port !== "443") return { ok: false, error: "port_not_allowed" };
 
+  // "name." is the same host as "name", and what follows a # is never sent. One
+  // spelling is checked, stored and counted.
+  if (u.hostname.endsWith(".")) u.hostname = u.hostname.replace(/\.+$/, "");
+  u.hash = "";
+  if (!u.search) u.search = "";
   const host = u.hostname.toLowerCase();
   if (!host) return { ok: false, error: "missing_host" };
 

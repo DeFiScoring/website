@@ -12,6 +12,8 @@ import {
   validateAuditRecord, correspondence, auditRecordFromPage, validateBugBounty, serializeFact, auditEvidence, sourceAdmission,
   controlFactChangesFromEvent, EVENT_FACT_MAP,
 } from "../worker/lib/deployment-evidence.js";
+import { d1DeploymentEvidenceStore } from "../worker/lib/deployment-evidence-d1.js";
+import { canonical } from "../worker/lib/evidence-rows.js";
 import { collectControlEvents, createMemoryControlEventStore, topicOf, FAMILIES } from "../worker/lib/control-events.js";
 
 const results = [];
@@ -428,12 +430,12 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
   check("no mapped output labels an event exploit, attack, incident or safe", !/exploit|attack|incident|\bsafe\b/i.test(JSON.stringify(ch)));
 }
 
-// ── proposed schema on top of every landed migration ───────────────────────
+// ── migration 0051 (node:sqlite) ───────────────────────────────────────────
 {
   const db = new D1("./migrations");
-  const sql = readFileSync("test/fixtures/deployment-evidence/proposed-deployment-evidence.sql", "utf8");
-  let applied = true; try { db.db.exec(sql); db.db.exec(sql); } catch (e) { applied = e.message; }
-  check("proposed schema applies (twice) after every landed migration", applied === true, applied);
+  const sql = readFileSync("migrations/0051_deployment_evidence.sql", "utf8");
+  let applied = true; try { db.db.exec(sql); } catch (e) { applied = e.message; }
+  check("0051 applies again on top of every migration (additive, IF NOT EXISTS)", applied === true, applied);
   const ins = (table, row) => { try { const k = Object.keys(row); db.db.prepare(`INSERT INTO ${table} (${k.join(",")}) VALUES (${k.map(() => "?").join(",")})`).run(...Object.values(row)); return true; } catch { return false; } };
   const prov = { source_ref: SRC, observed_at: 1, recorded_at: 2, recorded_by: "steward:t", evidence_locator: "fixture:x" };
   const depRow = { protocol_id: PRT, chain_id: CHAIN, address: PROXY, role_label: "pool", proxy_pattern: "eip1967", implementation_address: IMPL,
@@ -453,8 +455,8 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
   check("schema: matches without a basis and not-stated with a commit are refused",
     ins("protocol_audit_records", ar) && !ins("protocol_audit_records", { ...ar, correspondence: "matches" })
     && !ins("protocol_audit_records", { ...ar, correspondence: "not-stated", audited_commit: "1a2b3c4d" })
-    && ins("protocol_audit_records", { ...ar, correspondence: "matches", audited_commit: "1a2b3c4d", basis_chain_id: CHAIN, basis_address: PROXY,
-      basis_implementation: "1a2b3c4d", basis_as_of: "2026-12-01", basis_source_ref: SRC }));
+    && ins("protocol_audit_records", { ...ar, report_ref: "fixture:r2", correspondence: "matches", audited_commit: "1a2b3c4d", basis_chain_id: CHAIN, basis_address: PROXY,
+      basis_commit: "1a2b3c4d", basis_as_of: "2026-12-01", basis_source_ref: SRC }));
   check("schema: closes_prior defaults to 0 and accepts only 0 or 1",
     ins("protocol_control_observations", { ...ob, value_state: "unknown", closes_prior: 1 }) && !ins("protocol_control_observations", { ...ob, value_state: "unknown", closes_prior: 2 })
     && db.db.prepare("SELECT COUNT(*) AS n FROM protocol_control_observations WHERE closes_prior = 0").get().n >= 3);
@@ -463,6 +465,155 @@ check("sources without a #195 grant are refused as evidence and allowed only as 
   check("schema: audit records are never deleted; control observations are append-only", noDelete && noUpdate);
   const facetsCols = db.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'registry_control_facets'").get().sql;
   check("schema: registry_control_facets is unchanged (four #151 facets)", /facet IN \('issuer_control','freeze','upgrade','custody'\)/.test(facetsCols));
+}
+
+// ── D1 store (worker/lib/deployment-evidence-d1.js) ────────────────────────
+{
+  const db = new D1("./migrations");
+  const store = d1DeploymentEvidenceStore(db);
+  const P = (over = {}) => ({ recorded_at: "2026-12-01T01:00:00Z", recorded_by: "steward:t", evidence_locator: "fixture:x", ...over });
+  const key = { protocol_id: PRT, chain_id: CHAIN, address: PROXY };
+  const n = (t) => db.db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get().n;
+  const norm = (r) => ({ ...r, as_of: new Date(r.as_of).toISOString(), state: deploymentState(r) });
+  check("store: a protocol nobody recorded reads null, and its controls read unknown",
+    await store.deploymentAsOf(key, { as_of: "2026-12-05T00:00:00Z" }) === null && (await store.controlStateAsOf(key, "timelock_delay", { as_of: "2026-12-05T00:00:00Z" })).state === "unknown");
+  const r1 = await store.recordDeployment(deployment(), P());
+  const back = await store.deploymentAsOf(key, { as_of: "2026-12-05T00:00:00Z" });
+  check("store: a deployment reads back as the record given", r1.action === "opened" && canonical(back) === canonical(norm(deployment())), { r1, back });
+  check("store: the same deployment again is unchanged", (await store.recordDeployment(deployment(), P())).action === "unchanged" && n("protocol_deployments") === 1);
+  check("store: an invalid record, missing provenance, and a field with no column are refused",
+    (await store.recordDeployment(deployment({ protocol_id: AST }), P())).reason === "invalid" && (await store.recordDeployment(deployment(), P({ recorded_by: "" }))).problems.includes("recorded_by_missing")
+    && (await store.recordDeployment(deployment({ note: "x" }), P())).problems.join() === "not_storable:note");
+  const later = deployment({ implementation_commit: UNKNOWN, implementation_address: ADMIN, as_of: "2026-12-03T00:00:00Z", source_ref: "fixture:later" });
+  const r2 = await store.recordDeployment(later, P({ recorded_at: "2026-12-04T00:00:00Z" }));
+  const open = db.db.prepare("SELECT * FROM protocol_deployments ORDER BY id").all();
+  check("store: a change closes the old row with its source and opens a new one", r2.action === "replaced" && open.length === 2 && open[0].closed_by === "fixture:later" && open[0].valid_to === Date.parse(later.as_of) && open[1].valid_to === null, open);
+  check("store: as of a date after the change but before it was recorded, the old record stands; afterwards the new one",
+    (await store.deploymentAsOf(key, { as_of: "2026-12-03T12:00:00Z" })).implementation_address === IMPL && (await store.deploymentAsOf(key, { as_of: "2026-12-04T00:00:00Z" })).implementation_address === ADMIN);
+  check("store: a record older than the open one is refused", (await store.recordDeployment(deployment({ role_label: "x" }), P({ recorded_at: "2026-12-05T00:00:00Z" }))).reason === "older_than_open_record");
+
+  const refuse = (sql) => { try { db.db.exec(sql); return false; } catch (e) { return /immutable|never deleted|append-only|close the open row/.test(e.message); } };
+  const editable = [];
+  for (const [t, where] of [["protocol_deployments", "valid_to IS NULL"]]) {
+    for (const c of db.db.prepare(`PRAGMA table_info(${t})`).all().map((x) => x.name)) {
+      if (["valid_to", "closed_at", "closed_by", "tombstoned_at"].includes(c)) continue;
+      const cur = db.db.prepare(`SELECT ${c} AS v FROM ${t} WHERE ${where}`).get().v;
+      const v = typeof cur === "number" ? cur + 1 : c === "deployment_id" ? DEP : c === "evidence_hash" ? HASH : c === "proxy_pattern" ? "uups" : c === "source_verification_state" ? "verified_partial" : `${cur ?? ""}9`;
+      if (!refuse(`UPDATE ${t} SET ${c} = ${typeof v === "number" ? v : `'${v}'`} WHERE ${where}`)) editable.push(c);
+    }
+  }
+  check("0051: no column of an open deployment row can be edited except by closing it", editable.length === 0, editable);
+  check("0051: a closed row cannot be reopened, and INSERT OR REPLACE cannot remove the open row",
+    refuse("UPDATE protocol_deployments SET valid_to = NULL, closed_at = NULL, closed_by = NULL WHERE valid_to IS NOT NULL")
+    && refuse("INSERT OR REPLACE INTO protocol_deployments SELECT * FROM protocol_deployments WHERE valid_to IS NULL") && n("protocol_deployments") === 2);
+
+  // Two writers that both read the same open row.
+  const race = (label, ref) => store.recordDeployment({ ...later, role_label: label, as_of: "2026-12-06T00:00:00Z", source_ref: ref }, P({ recorded_at: "2026-12-06T01:00:00Z" }));
+  const both = await Promise.all([race("a", "fixture:w1"), race("b", "fixture:w2")]);
+  check("store: two writers racing on one deployment leave one open row; the loser is told",
+    both.filter((r) => r.ok).length === 1 && both.some((r) => r.reason === "raced") && db.db.prepare("SELECT COUNT(*) AS n FROM protocol_deployments WHERE valid_to IS NULL").get().n === 1, both);
+
+  // Control observations
+  const o1 = await store.recordControlObservation(obs(), P());
+  check("store: a control observation is stored once however often it is sent", o1.action === "recorded" && (await store.recordControlObservation(obs(), P())).action === "unchanged"
+    && (await store.recordControlObservation(obs({ recorded_at: "2026-11-09T00:00:00Z" }), P())).action === "unchanged" && n("protocol_control_observations") === 1);
+  const st = await store.controlStateAsOf(key, "timelock_delay", { as_of: "2026-12-01T00:00:00Z" });
+  check("store: an integer facet reads back as a number, with the state the pure rule gives", st.value === 172800 && canonical(st) === canonical(controlState([obs({ observed_at: "2026-11-01T00:00:00.000Z" })], { as_of: "2026-12-01T00:00:00Z" })), st);
+  await store.recordControlObservation(obs({ value: 60, recorded_at: "2026-11-03T00:00:00Z" }), P());
+  await store.recordControlObservation(obs({ recorded_at: "2026-11-04T00:00:00Z" }), P());
+  check("store: a correction and its reversal are both kept, and the last one stands", n("protocol_control_observations") === 3 && (await store.controlStateAsOf(key, "timelock_delay", { as_of: "2026-12-01T00:00:00Z" })).value === 172800
+    && (await store.controlStateAsOf(key, "timelock_delay", { as_of: "2026-11-03T00:00:00Z" })).value === 60);
+  await store.recordControlObservation(obs({ facet: "pause_power", value_state: "none", value: null }), P());
+  check("store: a verified none stays none and is not unknown", (await store.controlStateAsOf(key, "pause_power", { as_of: "2026-12-01T00:00:00Z" })).state === "none" && (await store.controlStateAsOf(key, "admin_role", { as_of: "2026-12-01T00:00:00Z" })).state === "unknown");
+  await store.recordControlObservation(obs({ facet: "pause_power", value: ADMIN, holder_type: "eoa", source_ref: "fixture:other" }), P());
+  check("store: none and a value from two sources are conflicting", (await store.controlStateAsOf(key, "pause_power", { as_of: "2026-12-01T00:00:00Z" })).state === "conflicting");
+
+  // Control events (#508)
+  const word = (a) => "0x" + "0".repeat(24) + a.slice(2);
+  const ev = (id, family, at, value) => ({ key: id, family, state: "observed", envelope: { chain_id: 1, observed_at: at, value: { class: "observed_event", address: PROXY, ...value } } });
+  const E = { protocol_id: PRT, recorded_at: "2026-12-08T00:00:00Z", recorded_by: "job:control-events" };
+  const up = ev("1:0xaa:0", "implementation_change", "2026-12-07T00:00:00Z", { event: "Upgraded", topics: ["0x0", word(IMPL)] });
+  const a1 = await store.applyControlEvent(up, E), rowsAfter = n("protocol_deployments");
+  const now = await store.deploymentAsOf(key, { as_of: "2026-12-09T00:00:00Z" });
+  check("store: an upgrade event replaces the deployment; commit and code hash go back to unknown", a1.action === "replaced" && now.implementation_address === IMPL && now.implementation_commit === UNKNOWN && now.implementation_code_hash === UNKNOWN, { a1, now });
+  check("store: replaying the upgrade, or an older one, changes nothing", (await store.applyControlEvent(up, E)).action === "unchanged"
+    && (await store.applyControlEvent(ev("1:0xa9:0", "implementation_change", "2026-12-02T00:00:00Z", { event: "Upgraded", topics: ["0x0", word(ADMIN)] }), E)).reason === "older_than_open_record" && n("protocol_deployments") === rowsAfter);
+  const own = ev("1:0xab:0", "ownership_transfer", "2026-12-07T00:00:00Z", { event: "OwnershipTransferred", topics: ["0x0", word(ADMIN), word("0x" + "0".repeat(40))] });
+  await store.applyControlEvent(own, E);
+  check("store: a renounced owner is a verified none, and a replay adds no row", (await store.controlStateAsOf(key, "admin_role", { as_of: "2026-12-09T00:00:00Z" })).state === "none" && (await store.applyControlEvent(own, E)).action === "unchanged");
+  check("store: a reorged event and a pause change no fact", (await store.applyControlEvent({ ...own, state: "superseded_by_reorg" }, E)).action === "none" && (await store.applyControlEvent(ev("1:0xac:0", "pause", "2026-12-07T00:00:00Z", {}), E)).action === "none");
+
+  // A reviewer identifies the new implementation at the block time of the upgrade; the event is then delivered again.
+  const T7 = "2026-12-07T00:00:00Z";
+  const reviewedDep = await store.recordDeployment({ ...now, state: undefined, implementation_commit: "9f8e7d6c", as_of: T7, source_ref: "fixture:reviewed" }, P({ recorded_at: "2026-12-08T02:00:00Z" }));
+  const again = await store.applyControlEvent(up, { ...E, recorded_at: "2026-12-08T03:00:00Z" });
+  check("store: an event delivered again does not undo the review made after it", reviewedDep.action === "replaced" && again.action === "unchanged"
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-09T00:00:00Z" })).implementation_commit === "9f8e7d6c", { reviewedDep, again });
+
+  // Audits
+  const A = P({ observed_at: "2026-12-01T00:00:00Z" });
+  const matched = correspondence(audit(), deployment());
+  const m = audit({ correspondence: matched.state, correspondence_basis: matched.basis });
+  check("store: an audit with its basis reads back as given", (await store.recordAudit(m, A)).action === "opened" && canonical((await store.auditsAsOf(PRT, { as_of: "2026-12-02T00:00:00Z" }))[0]) === canonical(m));
+  check("store: matches without a complete basis is refused", (await store.recordAudit(audit({ report_ref: "fixture:r9", correspondence: "matches", correspondence_basis: { implementation_commit: "1a2b3c4d", as_of: "2026-12-01", source_ref: SRC } }), A)).problems.join() === "correspondence_basis_incomplete");
+  const ch = correspondence(audit(), norm(now));
+  const stale = audit({ correspondence: ch.state, correspondence_basis: ch.basis, unresolved_findings: UNKNOWN });
+  const r9 = await store.recordAudit(stale, P({ observed_at: "2026-12-08T00:00:00Z", recorded_at: "2026-12-08T01:00:00Z" }));
+  check("store: after the upgrade the audit no longer matches, and the earlier view is kept for its date", r9.action === "replaced"
+    && (await store.auditsAsOf(PRT, { as_of: "2026-12-09T00:00:00Z" })).map((x) => x.correspondence).join() === ch.state && ch.state !== "matches"
+    && (await store.auditsAsOf(PRT, { as_of: "2026-12-02T00:00:00Z" })).map((x) => x.correspondence).join() === "matches", { r9, ch });
+  check("store: unknown unresolved findings stay unknown, never 0", (await store.auditsAsOf(PRT, { as_of: "2026-12-09T00:00:00Z" }))[0].unresolved_findings === UNKNOWN);
+
+  // Each guard on its own: the message names the table's own trigger or index.
+  const msg = (sql) => { try { db.db.exec(sql); return "accepted"; } catch (e) { return e.message; } };
+  const guards = [];
+  for (const [t, open] of [["protocol_deployments", "valid_to IS NULL"], ["protocol_audit_records", "valid_to IS NULL"], ["protocol_control_observations", "1"]]) {
+    const cols = db.db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name).filter((c) => c !== "id").join(", ");
+    guards.push([`${t} delete`, msg(`DELETE FROM ${t}`)], [`${t} replace`, msg(`INSERT OR REPLACE INTO ${t} SELECT * FROM ${t} WHERE ${open} LIMIT 1`)], [`${t} edit`, msg(`UPDATE ${t} SET recorded_by = 'other' WHERE ${open}`)]);
+    if (open !== "1") {
+      guards.push([`${t} edit closed`, msg(`UPDATE ${t} SET valid_to = valid_to + 1 WHERE valid_to IS NOT NULL`)], [`${t} second open row`, msg(`INSERT INTO ${t} (${cols}) SELECT ${cols} FROM ${t} WHERE ${open} LIMIT 1`)]);
+      // Without the trigger the unique index still holds.
+      const trg = db.db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND name = ?").get(`trg_${t}_one_open`);
+      db.db.exec(`DROP TRIGGER ${trg.name}`);
+      const viaIndex = msg(`INSERT INTO ${t} (${cols}) SELECT ${cols} FROM ${t} WHERE ${open} LIMIT 1`);
+      db.db.exec(trg.sql);
+      guards.push([`${t} second open row, index alone`, /UNIQUE constraint/.test(viaIndex) ? `${t}: ok` : viaIndex]);
+    }
+  }
+  check("0051: every guard refuses with its own message (delete, replace, edit, edit of a closed row, second open row)", guards.length === 15 && guards.every(([n0, m0]) => m0.startsWith(n0.split(" ")[0] + ":")), guards.filter(([n0, m0]) => !m0.startsWith(n0.split(" ")[0] + ":")));
+
+  // Tombstone
+  const tb = await store.tombstoneDeployment(key, { at: "2026-12-10T00:00:00Z", source_ref: "fixture:retired", recorded_at: "2026-12-12T00:00:00Z" });
+  check("store: a retired deployment reads tombstoned only from the date it was recorded", tb.ok
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-11T00:00:00Z" })).state !== "tombstoned" && (await store.deploymentAsOf(key, { as_of: "2026-12-12T00:00:00Z" })).state === "tombstoned");
+
+  // Evidence that arrives after a retirement
+  const after = (as_of, recorded_at = "2026-12-13T00:00:00Z") => store.recordDeployment(deployment({ as_of, source_ref: "fixture:late" }), P({ recorded_at }));
+  const total = n("protocol_deployments");
+  const late = [await after("2026-12-05T00:00:00Z"), await after("2026-12-08T00:00:00Z"), await after("2026-12-10T00:00:00Z")];
+  check("store: evidence dated up to the retirement never revives the deployment", late.every((r) => !r.ok && r.reason === "older_than_tombstone") && n("protocol_deployments") === total
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-14T00:00:00Z" })).state === "tombstoned", late);
+  const early = await after("2026-12-11T00:00:00Z", "2026-12-11T12:00:00Z");
+  check("store: a record made before the retirement was recorded is out of order", !early.ok && early.reason === "recorded_out_of_order", early);
+  {
+    const cols = db.db.prepare("PRAGMA table_info(protocol_deployments)").all().map((c) => c.name).filter((c) => !["id", "valid_from", "valid_to", "tombstoned_at", "closed_at", "closed_by"].includes(c)).join(", ");
+    const raw = (iso) => { try { db.db.exec(`INSERT INTO protocol_deployments (valid_from, ${cols}) SELECT ${Date.parse(iso)}, ${cols} FROM protocol_deployments WHERE tombstoned_at IS NOT NULL`); return "accepted"; } catch (e) { return e.message; } };
+    check("0051: the table itself refuses a row that starts inside a closed one or on the retirement date", [raw("2026-12-08T00:00:00Z"), raw("2026-12-10T00:00:00Z")].every((m) => m === "protocol_deployments: overlaps a closed row"));
+    const other = (from, end = "NULL, NULL, NULL") => { try { const c = cols.split(", ").filter((x) => x !== "address").join(", "); db.db.exec(`INSERT INTO protocol_deployments (address, valid_from, valid_to, closed_at, closed_by, ${c}) SELECT '0xother', ${from}, ${end}, ${c} FROM protocol_deployments LIMIT 1`); return "accepted"; } catch (e) { return e.message; } };
+    const seq3 = [other(10, "20, 20, 'x'"), other(15), other(20)];
+    check("0051: a row never starts inside a replaced one, and may follow on from it", seq3[0] === "accepted" && seq3[1] === "protocol_deployments: overlaps a closed row" && seq3[2] === "accepted", seq3);
+    const over = [other(15, "30, 30, 'x'"), other(20, "21, 21, 'x'")];
+    check("0051: a row inserted already closed cannot overlap the open one", over.every((m) => m === "protocol_deployments: overlaps the open row" || m === "protocol_deployments: overlaps a closed row") && over[1].endsWith("the open row"), over);
+    const acols = db.db.prepare("PRAGMA table_info(protocol_audit_records)").all().map((c) => c.name).filter((c) => !["id", "valid_from", "valid_to", "closed_at", "closed_by", "report_ref", "observed_at", "recorded_at"].includes(c)).join(", ");
+    const araw = (ref, from, obsAt, recAt, end = "NULL, NULL, NULL") => { try { db.db.exec(`INSERT INTO protocol_audit_records (report_ref, valid_from, observed_at, recorded_at, valid_to, closed_at, closed_by, ${acols}) SELECT '${ref}', ${from}, ${obsAt}, ${recAt}, ${end}, ${acols} FROM protocol_audit_records LIMIT 1`); return "accepted"; } catch (e) { return e.message; } };
+    const got = [araw("fixture:o", 10, 10, 10, "20, 20, 'x'"), araw("fixture:o", 15, 15, 15), araw("fixture:o", 20, 20, 20), araw("fixture:p", 10, 10, 9)];
+    const aover = [araw("fixture:o", 20, 20, 20, "21, 21, 'x'"), araw("fixture:q", 50, 50, 50), araw("fixture:q", 10, 10, 10, "60, 60, 'x'"), araw("fixture:q", 10, 10, 10, "50, 50, 'x'")];
+    check("0051: a closed audit row may end where the open one starts, never later", aover[0] === "protocol_audit_records: overlaps the open row" && aover[1] === "accepted" && aover[2] === "protocol_audit_records: overlaps the open row" && aover[3] === "accepted", aover);
+    check("0051: audit rows never overlap, may follow on, and are never recorded before they were observed", got[0] === "accepted" && got[1] === "protocol_audit_records: overlaps a closed row" && got[2] === "accepted" && /CHECK/.test(got[3]), got);
+  }
+  const reopened = await after("2026-12-11T00:00:00Z");
+  check("store: later evidence can still open a new row after a retirement", reopened.ok && reopened.action === "opened" && (await store.deploymentAsOf(key, { as_of: "2026-12-14T00:00:00Z" })).state !== "tombstoned"
+    && (await store.deploymentAsOf(key, { as_of: "2026-12-12T00:00:00Z" })).state === "tombstoned", reopened);
 }
 
 const failed = results.filter((r) => !r.ok).length;
