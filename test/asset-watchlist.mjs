@@ -27,7 +27,7 @@ let fetchImpl = async () => { throw new Error("offline"); };
 const sb = { window: {}, fetch: (...a) => fetchImpl(...a) };
 sb.window.fetch = sb.fetch;
 vm.createContext(sb);
-for (const f of ["access-state.js", "watchlist-changes.js", "asset-watchlist.js", "watch-action.js"]) vm.runInContext(js(f), sb);
+for (const f of ["access-state.js", "asset-watchlist.js", "asset-watchlist-page.js", "watch-action.js"]) vm.runInContext(js(f), sb);
 const W = sb.window.DefiWatchlist, A = sb.window.DefiAccess, DW = sb.window.DefiWatch, WC = sb.window.DefiWatchlistChanges;
 
 // ── Fixtures ─────────────────────────────────────────────────────────────
@@ -98,7 +98,7 @@ check("legacy: reads the old widget's items, skips non-JSON and other keys, writ
 check("legacy: no storage → nothing", W.legacyItems(null).length === 0, null);
 
 // ── Client rules (lint) ──────────────────────────────────────────────────
-const src = js("watchlist-changes.js") + js("asset-watchlist.js") + js("asset-watchlist-page.js") + js("watch-action.js");
+const src = js("asset-watchlist.js") + js("asset-watchlist-page.js") + js("watch-action.js");
 check("client never writes to browser storage", !/localStorage\.(setItem|removeItem|clear)|sessionStorage|indexedDB|document\.cookie\s*=/.test(src), null);
 const urls = [...src.matchAll(/["'](\/api\/[^"']*)["']/g)].map((m) => m[1]);
 check("client calls only /api/v1/watchlists/assets…", urls.length >= 1 && urls.every((u) => u.startsWith("/api/v1/watchlists/assets")), urls);
