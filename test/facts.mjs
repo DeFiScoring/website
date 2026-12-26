@@ -25,6 +25,7 @@ import {
 } from "../worker/lib/score.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { BAND_META, UNKNOWN_BAND, MARK_PATHS, fractionOf } from "../worker/lib/bands.js";
+import { band as protocolBand } from "../worker/lib/protocol-score.js";
 import { builtSite, BUILT_SITE_TIME } from "./lib/built-site.mjs";
 import { publishedFiles } from "./lib/claims-lint.mjs";
 
@@ -69,6 +70,32 @@ check(
   new RegExp("`" + SCORE_MODEL_VERSION.replace(".", "\\.") + "`").test(methodology),
   { SCORE_MODEL_VERSION },
 );
+
+/* ---------- band ranges ---------- */
+
+// "What the numbers mean" repeats the band tables of §1.6 and §3.5, so all
+// three are held to the code that sets the bands.
+{
+  const between = (from, to) => { const i = methodology.indexOf(from); return i < 0 ? "" : methodology.slice(i, methodology.indexOf(to, i + 1)); };
+  const rangesIn = (text) => [...text.matchAll(/\*\*(\w+)\*\*(?: \|)? (\d+) – (\d+)/g)].map((m) => `${m[1]} ${m[2]}-${m[3]}`);
+  const summaryRow = (name) => between("## What the numbers mean", "\n---\n").split("\n").find((l) => l.startsWith(`| **${name}**`)) || "";
+  const wallet = BAND_META.map((b) => `${b.label} ${b.floor}-${b.ceil}`);
+  const protocol = [];
+  for (let n = 100, top = 100; n >= 0; n--) if (n === 0 || protocolBand(n - 1) !== protocolBand(n)) {
+    protocol.push(`${protocolBand(n).replace(/^./, (c) => c.toUpperCase())} ${n}-${top}`);
+    top = n - 1;
+  }
+  const same = (a, b) => a.length > 0 && a.join() === b.join();
+  check("methodology.md: the summary and §1.6 give every wallet band with the range of the code",
+    same(rangesIn(summaryRow("Wallet Score")), wallet) && same(rangesIn(between("### 1.6 Bands", "### 1.7")), wallet),
+    { wallet, summary: rangesIn(summaryRow("Wallet Score")), section: rangesIn(between("### 1.6 Bands", "### 1.7")) });
+  check("methodology.md: the summary and §3.5 give every protocol band with the range of the code",
+    same(rangesIn(summaryRow("Protocol Safety Score")), protocol) && same(rangesIn(between("### 3.5 Protocol bands", "### 3.6")), protocol),
+    { protocol, summary: rangesIn(summaryRow("Protocol Safety Score")), section: rangesIn(between("### 3.5 Protocol bands", "### 3.6")) });
+  const asset = summaryRow("Asset risk rating");
+  check("methodology.md: the summary says the asset scale is a demo, runs the other way and has no ranges yet",
+    /demo, not published/.test(asset) && /higher means more risk/.test(asset) && /not set yet/.test(asset) && rangesIn(asset).length === 0, asset);
+}
 
 /* ---------- scored chains ---------- */
 
