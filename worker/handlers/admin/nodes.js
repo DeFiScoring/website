@@ -6,6 +6,10 @@
  *   POST /api/admin/nodes/{id}/{op}               (lib)          op ∈ start-verification | approve-canary | increase |
  *                                                                roll-back | quarantine | retire   { reason, step_up_grant?, to_zero? }
  *
+ * Both reads also carry `health`: the stored #209 health of the endpoints, or
+ * "unavailable" when its table is missing or cannot be read. The rest of the
+ * answer does not depend on it (docs/data-contracts/endpoint-health.md).
+ *
  * Verification probes and shadow runs need an adapter for the endpoint, which
  * the scoped HTTPS adapter (#212) and connector (#213) provide; until then they
  * are library calls (worker/lib/chain/enrollment.js) used by tests and the
@@ -14,6 +18,7 @@
 
 import { requirePermission, requirePrincipal, checkActions, readStepUpGrant } from "../../lib/admin.js";
 import { register, applyNodeOperation, isNodeOperation, nodeOperationPermission, endpointSummary, history, workflowState, EnrollmentError } from "../../lib/chain/enrollment.js";
+import { storedHealthView } from "../../lib/chain/health-view.js";
 import { AuditError, auditErrorResponse } from "../../lib/audit.js";
 
 function json(data, status = 200) {
@@ -40,13 +45,13 @@ export async function handleAdminNodesList(request, env) {
     "SELECT e.id, e.provider_id, e.chain_id, e.enrollment_state, e.last_verification, e.traffic_bps, e.version, e.last_verified_at, e.hosting, p.owner_class " +
     "FROM provider_endpoints e LEFT JOIN providers p ON p.id = e.provider_id ORDER BY e.chain_id, e.priority, e.id"
   ).all()).results || [];
-  return json({ success: true, endpoints: rows.map((r) => ({ ...r, state: workflowState(r) })) });
+  return json({ success: true, endpoints: rows.map((r) => ({ ...r, state: workflowState(r) })), health: await storedHealthView(env.HEALTH_DB) });
 }
 
 export async function handleAdminNodeDetail(request, env, endpointId) {
   const auth = await requirePermission(request, env, "registry.read");
   if (auth instanceof Response) return auth;
-  return guarded(async () => json({ success: true, endpoint: await endpointSummary(env.HEALTH_DB, endpointId), history: await history(env.HEALTH_DB, endpointId) }));
+  return guarded(async () => json({ success: true, endpoint: await endpointSummary(env.HEALTH_DB, endpointId), history: await history(env.HEALTH_DB, endpointId), health: await storedHealthView(env.HEALTH_DB, { endpointId }) }));
 }
 
 export async function handleAdminNodeRegister(request, env) {
