@@ -107,13 +107,12 @@
       "class": "immediacy",
       "file": "_data/nav.yml",
       "match": "live feeds",
-      "count": 2,
+      "count": 1,
       "lines_at_registration": [
-        8,
-        65
+        8
       ],
       "disposition": "descriptive",
-      "reason": "Negation: the RWA group is labelled 'not live feeds'.",
+      "reason": "Negation in a comment: the RWA group holds curated dossiers, not live feeds.",
       "review_by": "2027-06-15"
     },
     {
@@ -331,19 +330,6 @@
       "reason": "Uses the product name 'credit score' or a FICO comparison. The wallet-score name decision (#545) settles it; no new credit, lending or probability wording is added until then.",
       "added": "2026-12-15",
       "review_by": "2027-03-31"
-    },
-    {
-      "id": "CR-019",
-      "class": "coverage",
-      "file": "assets/js/research-index.js",
-      "match": "every asset",
-      "count": 1,
-      "lines_at_registration": [
-        117
-      ],
-      "disposition": "descriptive",
-      "reason": "Negation: 'Not every asset in this universe has an overall rating.'",
-      "review_by": "2027-06-15"
     },
     {
       "id": "CR-020",

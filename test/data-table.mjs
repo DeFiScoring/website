@@ -172,6 +172,9 @@ check("download not live: demo false only when meta says so", T.download({ ...pa
   check("plain: the screen's class only, no dt styling and no scroll region", h.startsWith('<table class="rs-table" id="p">') && !/dt-scroll|dt--/.test(h), h.slice(0, 200));
   check("caption text is the screen's own, escaped", h.includes(">Own &lt;words&gt;</caption>"));
   check("header label and cell label can differ; per-row cell attributes", h.includes(">Value (USD)</th>") && h.includes('data-label="Value" data-first="">$1<'), h);
+  const own = plain({ sortClass: "s", columns: [{ key: "n", label: "Name", rowHeader: true }, { key: "v", label: "Value (USD)", head: 'Value <span class="u">(USD)</span>', quantity: "usd", sort: "number" }] });
+  check("a header with its own content keeps it inside the sort button; the cells keep the label",
+    own.includes('<button type="button" class="s">Value <span class="u">(USD)</span></button></th>') && own.includes('data-label="Value (USD)"'), own);
   check("a plain table still escapes values and shows a status for a missing one", h.includes("&lt;b&gt;a&lt;/b&gt;") && /data-state="unavailable"/.test(h) && !/\$0/.test(h));
   const r = plain({ region: { className: "pf-scroll", label: 'A "label"' }, labelledBy: "h1", tableAttrs: { "data-x": "1", onclick: "evil()" } });
   check("a named region, and a table named by a heading instead of a caption", r.startsWith('<div class="pf-scroll" role="region" tabindex="0" aria-label="A &quot;label&quot;">') && r.includes('aria-labelledby="h1"') && !r.includes("<caption") && r.endsWith("</table></div>"), r.slice(0, 260));
@@ -185,7 +188,7 @@ check("download not live: demo false only when meta says so", T.download({ ...pa
   check("plain paged table: API order kept, only the server-sorted column has a button, aria-sort from the request",
     s.indexOf(">z<") < s.indexOf(">a<") && (s.match(/<button/g) || []).length === 1 && s.includes('data-key="name" data-sort="text" aria-sort="descending"><button type="button" class="rs-sort">Name</button>'), s);
   const page$ = (p) => fs.readFileSync(path.join(root, "research", p, "index.html"), "utf8");
-  const SCREENS = { ".": "research-index", compare: "research-compare", watchlists: "asset-watchlist", views: "views-list", portfolio: "portfolio-analysis", "review/incident": "reviewer-incident" };
+  const SCREENS = { ".": "research-index", compare: "research-compare", watchlists: "asset-watchlist-page", views: "views-list", portfolio: "portfolio-analysis", "review/incident": "reviewer-incident" };
   for (const [p, js] of Object.entries(SCREENS)) {
     const src = fs.readFileSync(path.join(root, "assets/js", js + ".js"), "utf8"), html = page$(p);
     check(`${js}: rendered through DefiTable, which its page loads first`, /DefiTable\.html\(/.test(src) && !/<table\b/.test(src)

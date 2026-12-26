@@ -56,7 +56,8 @@ spec = {
     hidden: true,                    hidden by default
     className,                       extra cell class ("num" is added for quantities)
     attrs: { name: value },          extra attributes on every body cell; or a function(row)
-    head: html,                      header cell content, for a header with links or buttons
+    head: html,                      header cell content, for a header with links or buttons; on a
+                                     sortable column it stands inside the sort button (no links there)
     headAttrs: { name: value },      extra attributes on the header cell
     dataLabel: "Cap",                the cell's data-label when it differs from label
   }],
@@ -133,7 +134,7 @@ All six screens of #535 render through the module.
 | Asset detail (`research-asset.js`) | evidence and dimensions tables; dimensions is mounted, with client sort |
 | Public index (`research-index.js`) | `plain`, `complete: false`. Rank, asset and severity are server sorts (`?sort=`); nothing is ordered in the browser. Keeps its card layout at 390px. The live API's sort parameter is still #217. |
 | Comparison (`research-compare.js`) | `plain`, transposed: a row per measure and a column per asset, with `head` for the asset links and buttons |
-| Watchlist (`asset-watchlist.js`), saved views (`views-list.js`) | `plain`, in the API's order, not sortable |
+| Watchlist (`asset-watchlist-page.js`), saved views (`views-list.js`) | `plain`, in the API's order, not sortable |
 | Portfolio (`portfolio-analysis.js`) | positions, four concentration tables, assumptions and results; `foot` carries each denominator |
 | Incident (`reviewer-incident.js`) | attribution (`foot` total) and by dimension (`span` for a dimension that could not be attributed) |
 

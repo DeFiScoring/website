@@ -185,14 +185,12 @@
   <script src="{{ '/assets/js/onboarding.js' | relative_url }}?v={{ site.time | date: '%s' }}" defer></script>
   {%- comment -%}
     jsPDF + autotable were loaded render-blocking on every dashboard page to
-    serve a Download-PDF button on two of them. rwa-audit-toolkit.js and
-    rwa-chatbot.js read window.jspdf directly, so those two sections keep the
-    tags (deferred). risk-chatbot.js is deliberately NOT here: it already
-    lazy-loads jsPDF from this exact URL inside its own click handler
-    ("Lazy-load jsPDF only when the user clicks Download PDF"), so a global
-    tag only duplicated work it already does on demand.
+    serve a Download-PDF button on a few of them. rwa-audit-toolkit.js reads
+    window.jspdf directly, so that section keeps the tags (deferred). The two
+    AI advisors are deliberately NOT here: risk-chatbot.js loads the same files
+    when somebody presses Download PDF, which most visits never reach.
   {%- endcomment -%}
-  {%- assign pdf_sections = "audit-toolkit,rwa-chatbot" | split: "," -%}
+  {%- assign pdf_sections = "audit-toolkit" | split: "," -%}
   {%- if pdf_sections contains page.dashboard_section %}
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"
           integrity="sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk"

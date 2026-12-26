@@ -17,7 +17,7 @@ sitemap: false
   Connect a wallet to load your overview.
   {%- if site.research_entry %}
   <p style="margin:12px 0 0">
-    <a href="/research/" class="defi-btn defi-btn--ghost" style="text-decoration:none">Browse the asset index (no wallet needed)</a>
+    <a href="/research/" class="defi-btn defi-btn--ghost" style="display:inline-block;line-height:1.3;text-wrap:balance;text-decoration:none">Preview the asset index (sample data)</a>
   </p>
   {%- endif %}
   {%- if site.pro_shell %}
@@ -68,8 +68,8 @@ sitemap: false
 <a href="/dashboard/risk-profiler/" class="defi-card defi-cta-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:18px;text-decoration:none;color:var(--defi-text);background:linear-gradient(135deg, rgba(91,140,255,0.18), rgba(138,92,255,0.18));border-color:var(--defi-accent);margin:18px 0">
   <div>
     <div style="font-size:11px;font-weight:700;letter-spacing:0.6px;text-transform:uppercase;color:var(--defi-accent)">New · AI-powered</div>
-    <div style="font-size:20px;font-weight:700;margin-top:6px">Get Your AI Risk Profile &amp; Project Recommendations</div>
-    <div style="font-size:13px;color:var(--defi-text-dim);margin-top:6px">Match your wallet to a target risk profile and receive tailored DeFi project picks.</div>
+    <div style="font-size:20px;font-weight:700;margin-top:6px">Compare your wallet with a target risk profile</div>
+    <div style="font-size:13px;color:var(--defi-text-dim);margin-top:6px">See how your value is split and how closely it matches the profile you choose.</div>
   </div>
   <span class="defi-btn defi-btn--primary" style="white-space:nowrap">Open Profiler →</span>
 </a>
@@ -190,7 +190,7 @@ sitemap: false
   </a>
   <a href="/dashboard/audit-toolkit/" class="defi-tile">
     <span class="defi-tile__emoji">📤</span>
-    <span class="defi-tile__name">Research Export</span>
+    <span class="defi-tile__name">RWA research export</span>
     <span class="defi-tile__desc">PDF / CSV / JSON of what each module reported</span>
   </a>
   <a href="/dashboard/rwa-chatbot/" class="defi-tile">

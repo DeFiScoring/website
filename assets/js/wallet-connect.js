@@ -8,11 +8,14 @@
  * Public API (unchanged for backwards compat):
  *   DefiWallet.connect()            -> Promise<address|null>
  *   DefiWallet.disconnect()         -> void
- *   DefiWallet.address              -> string|null
+ *   DefiWallet.address              -> string|null (follows defi:wallet-changed)
  *   DefiWallet.shorten(addr)        -> "0x1234…abcd"
  *   DefiWallet.on(evt, cb)          -> evt: "change"
  *   DefiWallet.providers            -> [{info, provider}]   (EIP-6963 list)
  *   DefiWallet.connectWith(provider)-> Promise<address|null>
+ *   DefiWallet.provider             -> the EIP-1193 provider to read with, or null
+ *   DefiWallet.pageWallet()         -> { status, wallet, signedIn }, see below
+ *   DefiWallet.onPageWallet(cb)     -> cb(pageWallet()) now and on every change
  */
 (function () {
   const STORAGE_KEY = "defi.wallet";
@@ -39,6 +42,72 @@
     else localStorage.removeItem(STORAGE_KEY);
     emit("change", state.address);
     document.dispatchEvent(new CustomEvent("defi:wallet-changed", { detail: { wallet: state.address } }));
+  }
+
+  // The wallet bar picks the signed-in account's wallet and announces it with
+  // the same event (DefiState.setWallet). Follow it, or DefiWallet.address
+  // keeps naming the wallet of an earlier visit, or none. Capture on window
+  // runs before the page's own listeners on document, so they already read the
+  // new address. The event is only followed here, never sent a second time.
+  function followWallet(event) {
+    const next = (event.detail && event.detail.wallet) || null;
+    if (String(next || "").toLowerCase() === String(state.address || "").toLowerCase()) return;
+    state.address = next;
+    emit("change", state.address);
+  }
+  window.addEventListener("defi:wallet-changed", followWallet, true);
+
+  // ── The wallet a page should describe ─────────────────────────────────
+  // Signed in, it is the account's wallet, chosen the way the account bar
+  // (wallet-picker.js) chooses it. Signed out, it is a browser wallet that was
+  // connected during this visit. `status` keeps apart what a page must not mix up:
+  //   "checking"     the session check has not answered, so nothing is known yet
+  //   "wallet"       `wallet` is the address to read
+  //   "none-linked"  signed in, but no wallet is linked to the account
+  //   "unreadable"   the session or the linked wallets could not be read
+  //   "signed-out"   not signed in, and no browser wallet is connected
+  const SESSION_WAIT_MS = 10000;   // after this, a missing answer is "unreadable"
+  const pageListeners = [];
+  let waitedTooLong = false;
+  let lastPageKey = null;
+
+  function pageWallet() {
+    const auth = window.DefiAuth;
+    const s = auth && typeof auth.snapshot === "function" ? auth.snapshot() : null;
+    const answer = (status, wallet) => ({ status, wallet: wallet || null, signedIn: !!(s && s.isSignedIn) });
+    if (s && !s.ready) return answer(waitedTooLong ? "unreadable" : "checking");
+    if (s && s.isSignedIn) {
+      const linked = (s.wallets || []).map((w) => String(w.wallet_address).toLowerCase());
+      const active = window.DefiState && window.DefiState.wallet;
+      const wallet = active && linked.includes(String(active).toLowerCase()) ? active : s.primaryWallet || linked[0];
+      if (wallet) return answer("wallet", wallet);
+      return answer(s.walletsError == null ? "none-linked" : "unreadable");
+    }
+    if (state.address) return answer("wallet", state.address);
+    return answer(s && s.error ? "unreadable" : "signed-out");
+  }
+
+  function syncPageWallet() {
+    const now = pageWallet();
+    const key = now.status + " " + String(now.wallet || "").toLowerCase();
+    if (key === lastPageKey) return;
+    lastPageKey = key;
+    pageListeners.slice().forEach((fn) => {
+      try { fn(now); } catch (e) { console.warn("page wallet handler failed", e); }
+    });
+  }
+
+  // Call it once the page's scripts have run (DOMContentLoaded): the session
+  // and page-state scripts may come after the one that asks.
+  function onPageWallet(cb) {
+    if (!pageListeners.length) {
+      if (window.DefiAuth && typeof window.DefiAuth.subscribe === "function") window.DefiAuth.subscribe(syncPageWallet);
+      document.addEventListener("defi:wallet-changed", syncPageWallet);
+      setTimeout(() => { waitedTooLong = true; syncPageWallet(); }, SESSION_WAIT_MS);
+    }
+    syncPageWallet();
+    pageListeners.push(cb);
+    cb(pageWallet());
   }
 
   // ── EIP-6963 discovery ────────────────────────────────────────────────
@@ -156,7 +225,10 @@
     signMessage,
     get address() { return state.address; },
     get selectedProvider() { return state.selectedProvider; },
+    get provider() { return state.selectedProvider || window.ethereum || null; },
     get providers() { return state.providers.slice(); },
+    pageWallet,
+    onPageWallet,
     on(evt, cb) {
       if (!listeners[evt]) listeners[evt] = [];
       listeners[evt].push(cb);

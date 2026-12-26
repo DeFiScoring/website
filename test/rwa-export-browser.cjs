@@ -30,8 +30,9 @@ const fake = (digit) => "0x" + digit.repeat(40);
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  async function open({ width = 1440, height = 900, pdf = true, wallet = null } = {}) {
-    const r = await H.newPage(browser, base, { width, height });
+  async function open({ width = 1440, height = 900, pdf = true, wallet = null, api, without = null, wait = true } = {}) {
+    const r = await H.newPage(browser, base, { width, height, api });
+    if (without) await r.ctx.route(without, (x) => x.abort());
     if (pdf && !REAL) await r.ctx.addInitScript(STUB);
     if (pdf && REAL) {
       await r.ctx.route(/cdn\.jsdelivr\.net\/npm\/jspdf@/, (x) => x.fulfill({ contentType: "application/javascript", headers: { "access-control-allow-origin": "*" }, body: REAL.core }));
@@ -39,15 +40,29 @@ const fake = (digit) => "0x" + digit.repeat(40);
     }
     await r.ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     await r.page.goto(base + "/dashboard/audit-toolkit/");
+    // The page's own modules report first: one that answers later would replace the fixture.
+    if (wallet) await r.page.waitForFunction(() => window.DefiRwaReport.reported().length === window.DefiRwaReport.MODULE_KEYS.length, null, { timeout: 15000 });
     if (wallet) await r.page.evaluate(({ address, holdings, modules }) => {
       window.userWallet = address; if (window.DefiWallet) window.DefiWallet.address = address;
       const reg = window.DefiRwaReport; reg.reset();
       for (const k of reg.MODULE_KEYS) reg.publishModule(k, modules[k] || { status: "unavailable", reason: "fixture_missing" });
       reg.publishHoldings(holdings);
     }, wallet);
-    await r.page.waitForFunction(() => { const b = document.getElementById("audit-btn-csv"); return b && !b.disabled; }, null, { timeout: 15000 });
+    if (wait) await r.page.waitForFunction(() => { const b = document.getElementById("audit-btn-csv"); return b && !b.disabled; }, null, { timeout: 15000 });
     return r;
   }
+  // What a reader sees of the page's own state, without scrolling through the tables.
+  const look = (page) => page.evaluate(() => {
+    const at = (id) => document.getElementById(id), text = (e) => (e ? e.innerText.replace(/\s+/g, " ").trim() : "");
+    const top = (e) => e.getBoundingClientRect().top + scrollY, all = at("audit-btn-all");
+    const button = (id) => { const b = at(id); return b.offsetParent === null ? "hidden" : (b.disabled ? "off: " : "") + text(b); };
+    return { title: text(at("audit-toolkit-title")), said: text(at("audit-toolkit-state")), summary: text(at("audit-toolkit-summary")),
+      main: button("audit-btn-all"), each: ["pdf", "csv", "json"].map((f) => button("audit-btn-" + f)), primary: all.classList.contains("defi-btn--primary"),
+      above: all.offsetParent === null || top(at("audit-toolkit-summary")) + at("audit-toolkit-summary").offsetHeight <= top(at("audit-toolkit-files")),
+      tall: [...document.querySelectorAll("#audit-toolkit-container button")].filter((b) => b.offsetParent !== null).every((b) => b.offsetHeight >= 44),
+      over: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      page: text(document.querySelector("main") || document.body) };
+  });
   async function downloads(page, n, act) {
     const got = [];
     const on = (d) => got.push(d);
@@ -77,7 +92,10 @@ const fake = (digit) => "0x" + digit.repeat(40);
     ok("the sample is marked in every file and names no wallet", snap.watermark && snap.subject.kind === "demo" && csv.text.startsWith("# SAMPLE DATA") && /SAMPLE DATA/.test(pdf.latin1) && !/0x[0-9a-f]{40}/i.test(csv.text.split("\n").filter((l) => /^meta,subject/.test(l)).join()), { w: snap.watermark });
     ok("the PDF file is a PDF with the report's text", pdf.latin1.startsWith("%PDF-") && pdf.latin1.includes("RWA Research Export") && pdf.latin1.includes(snap.generated_at), pdf.latin1.slice(0, 80));
     ok("the three files are one snapshot (same generation time)", csv.text.includes(`meta,generated_at,${snap.generated_at}`));
-    ok("the on-page summary shows the same time and sample mark", (await page.locator('[data-field="generated_at"]').innerText()) === snap.generated_at && await page.locator(".rwa-report-watermark").isVisible());
+    const time = page.locator('[data-field="generated_at"]');
+    ok("the on-page summary shows the same time and sample mark", (await time.getAttribute("datetime")) === snap.generated_at &&
+      (await time.innerText()) === snap.generated_at.slice(0, 16).replace("T", " ") + " UTC" && await page.locator(".rwa-report-watermark").isVisible(), await time.innerText());
+    ok("the status says what was downloaded, and that it is a sample", (await page.locator("#audit-toolkit-status").innerText()) === "Downloaded PDF, CSV and JSON. They hold sample data, not a wallet.");
     ok("the status line is announced to screen readers", (await page.locator("#audit-toolkit-status").getAttribute("role")) === "status");
     ok("no script error", errors.length === 0, errors);
     await ctx.close();
@@ -103,6 +121,57 @@ const fake = (digit) => "0x" + digit.repeat(40);
     await ctx.close();
   }
 
+  // ── what the page says before any file is made, for each kind of visitor ──
+  {
+    const MINE = "0x" + "a1".repeat(20);
+    const json = (route, status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const member = (primary_wallet) => ({ success: true, user: { id: "m", primary_wallet, email: "m@example.test", is_admin: false }, subscription: { tier: "pro", status: "active" } });
+    const portfolio = (positions) => ({ success: true, wallet: MINE, fiat: "USD", updatedAt: "2026-12-01T00:00:00Z", positions,
+      chains: [{ chain: "ethereum", chainName: "Ethereum", tokens: [], sources: ["erc20"], errors: null }] });
+    const USDY = { name: "USDY", symbol: "USDY", chain: "Ethereum", chainId: "ethereum", amount: 100, price_usd: 1.1, value_usd: 110, price_status: "priced", source: "erc20", contract: "0x96f6ef951840721adbf46ac996b59e0235cb985c" }; // identity-hygiene: public-contract
+    const site = (session, read) => (u, r) => (u.pathname === "/api/auth/me" ? (session === 503 ? json(r, 503, { success: false }) : session ? json(r, 200, session) : json(r, 401, { success: false }))
+      : u.pathname === "/api/wallets" ? json(r, 200, { success: true, wallets: [] })
+      : u.pathname === "/api/portfolio" && read ? (read === 500 ? json(r, 500, { success: false, error: "stubbed" }) : json(r, 200, read)) : json(r, 404, { success: false, error: "stubbed" }));
+    const NO_FILES = ["hidden", "hidden", "hidden"], FILES = ["PDF only", "CSV only", "JSON only"];
+    const run = async (label, options, title, want, never, main, { files = FILES, primary = false } = {}) => {
+      const { ctx, page, errors } = await open({ width: 390, height: 844, wait: false, ...options });
+      const ended = await page.waitForFunction((t) => document.getElementById("audit-toolkit-title").textContent === t, title, { timeout: 12000 }).then(() => true, () => false);
+      const v = await look(page), text = v.said + " " + v.summary;
+      ok(`${label}: '${title}'`, ended && want.every((re) => re.test(text)) && !never.test(text), v);
+      ok(`${label}: the buttons say what the files hold${primary ? "" : " and are not the main action"}`, v.main === main && v.primary === primary && v.above && v.tall && JSON.stringify(v.each) === JSON.stringify(files), v);
+      ok(`${label}: no sideways scrolling at 390 and no script error`, v.over <= 0 && errors.length === 0, { over: v.over, errors });
+      await ctx.close();
+      return v;
+    };
+    const shown = await run("signed out", { api: site(null) }, "Sample export", [/You are not signed in/, /SAMPLE DATA/, /\$346,000 \(sample\)/], /0x[0-9a-f]{4}/i, "Download sample files");
+    ok("the promise about the files is made once, in the banner", (shown.page.match(/nothing is sent when you export/gi) || []).length === 1 && (shown.page.match(/not an audit/gi) || []).length === 1, shown.page.slice(0, 400));
+    await run("a wallet with a tracked token", { api: site(member(MINE), portfolio([USDY])) }, "Ready to export", [/Wallet 0xa1a1…a1a1/, /RWA value in USD \$110 /, /USDY Ondo Finance 0x96f6…985c \$110 100 USDY Priced/, /Issuer Due Diligence No dated record —/],
+      /sample|record_undated|insufficient|observed/i, "Download PDF, CSV and JSON", { primary: true });
+    await run("a wallet without one", { api: site(member(MINE), portfolio([])) }, "Nothing to export yet", [/No issuer has a dated research record yet/, /None of the tracked RWA tokens is in this wallet\./], /sample|did not answer/i, "Download files without results");
+    await run("a wallet that could not be read", { api: site(member(MINE), 500) }, "Nothing to export yet", [/did not answer\. That does not mean the wallet is empty\./, /RWA value in USD Not available/, /The wallet was not read/],
+      /sample|None of the tracked|\$0|stubbed|_/i, "Download files without results");
+    await run("no linked wallet", { api: site(member(null)) }, "Nothing to export yet", [/Link a wallet to your account/], /sample/i, "hidden", { files: NO_FILES });
+    await run("the account could not be checked", { api: site(503) }, "Export not available", [/We could not check your account/], /sample|sign in/i, "hidden", { files: NO_FILES });
+    await run("a part of the page that never arrives", { api: site(member(MINE), portfolio([USDY])), without: "**/assets/js/oracle-integrity.js*" }, "Ready to export", [/Oracle & Data Integrity No answer yet —/], /waiting/i, "Download PDF, CSV and JSON", { primary: true });
+
+    // While the session is not known there is no sample and nothing to press. Then the wallet is read again, by keyboard.
+    let answer, reads = 0;
+    const { ctx, page } = await open({ wait: false, api: async (u, r) => { if (u.pathname === "/api/auth/me") await new Promise((go) => { answer = go; }); if (u.pathname === "/api/portfolio") reads++; return site(member(MINE), reads > 1 ? portfolio([USDY]) : 500)(u, r); } });
+    await page.waitForTimeout(900);
+    const first = await look(page);
+    ok("while the session is checked: loading, no sample, no button to press", first.title === "Getting the export ready" && first.summary === "" && first.main.startsWith("off: ") && first.each.every((b) => b.startsWith("off: ")), first);
+    answer();
+    const again = page.locator("#audit-toolkit-state [data-rwa-refresh]");
+    await again.waitFor({ timeout: 12000 });
+    await again.focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(() => document.getElementById("audit-toolkit-title").textContent === "Ready to export", null, { timeout: 12000 }).catch(() => {});
+    await page.waitForTimeout(200);
+    const end = await page.evaluate(() => ({ focus: document.activeElement.id, heard: [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" ") }));
+    ok("Try again reads the wallet again, keeps the reader in the card and announces the outcome", reads === 2 && end.focus === "audit-toolkit-title" && /Ready to export\./.test(end.heard), { reads, ...end });
+    await ctx.close();
+  }
+
   // ── keyboard ──
   {
     const { ctx, page } = await open();
@@ -121,9 +190,9 @@ const fake = (digit) => "0x" + digit.repeat(40);
     const { ctx, page } = await open({ pdf: false });
     const files = await downloads(page, 2, () => page.click("#audit-btn-all"));
     const status = await page.locator("#audit-toolkit-status").innerText();
-    ok("without the PDF library, the full report still gives CSV and JSON and says the PDF failed", Object.keys(files).length === 2 && /PDF library not loaded/.test(status) && /CSV \+ JSON/.test(status), { files: Object.keys(files), status: status.slice(0, 200) });
+    ok("without the PDF library, the full report still gives CSV and JSON and says the PDF failed", Object.keys(files).length === 2 && status === "Downloaded CSV and JSON. They hold sample data, not a wallet. The PDF could not be made because part of this page did not load. Reload the page, then try again.", { files: Object.keys(files), status: status.slice(0, 200) });
     const none = await downloads(page, 0, () => page.click("#audit-btn-pdf"));
-    ok("PDF only: nothing is downloaded and the reason is shown", Object.keys(none).length === 0 && /PDF library not loaded/.test(await page.locator("#audit-toolkit-status").innerText()));
+    ok("PDF only: nothing is downloaded and the reason is shown", Object.keys(none).length === 0 && (await page.locator("#audit-toolkit-status").innerText()) === "The PDF could not be made because part of this page did not load. Reload the page, then try again. Nothing was downloaded.");
     await page.evaluate(REAL ? REAL.core : STUB);
     if (REAL) await page.evaluate(REAL.table);
     const retry = await downloads(page, 1, () => page.click("#audit-btn-pdf"));

@@ -36,6 +36,9 @@ import { recordEvaluation, recordObservation, observationsAsOf, buildCrossSource
 import { syntheticEvidence } from "./fixtures/lineage/evidence.mjs";
 import { publishCohort, publishRevision, repointCurrent } from "../worker/lib/snapshot.js";
 import { PARAMS } from "./fixtures/snapshot-cohort-25.mjs";
+import { appendPrice, appendSupply } from "../worker/lib/observations.js";
+import { buildSnapshot, persistSnapshot } from "../worker/lib/rank-snapshot.js";
+import { licenceForTest } from "./lib/test-licences.mjs";
 import { VISIT_GAP_MS } from "../worker/lib/asset-watchlist-store-d1.js";
 import { D1RuleRepo } from "../worker/lib/alert-rules-store-d1.js";
 import { MemoryRuleRepo, alertRulesService, availabilityFrom } from "../worker/lib/alert-rules-v1.js";
@@ -43,6 +46,8 @@ import { applyEvent, resolveTicker } from "../worker/lib/registry-lifecycle.js";
 import { quietState } from "../worker/lib/alert-delivery.js";
 import { collectAccountExport } from "../worker/lib/account-export.js";
 import { savedViewChecks } from "./lib/saved-views-checks.mjs";
+
+licenceForTest("src:fixture");
 
 const results = [];
 function check(name, cond, detail) {
@@ -251,13 +256,13 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     check("ratings: the first visit shows the published rating and compares with no earlier visit",
       first.item(A).rating.value === 30 && first.item(A).rating_at_added.value === 30 && !("rating_at_last_visit" in first.item(A)) && first.last_visit_at === null, first.item(A));
     check("…with the asset's name and ticker from the registry", first.item(A).symbol && first.item(A).name && first.item(A).symbol !== A, first.item(A));
-    check("…and no rank or cap, which this route does not know", !("rank_status" in first.item(A)) && !("cap_status" in first.item(A)));
+    check("…and without a published ranking it is unranked, with the reason, and has no cap", first.item(A).rank_status === "unranked" && first.item(A).rank_reason === "not-in-a-published-snapshot" && first.item(A).cap_status === "unavailable", first.item(A));
     await w.publish(1, { [A]: 45, [B]: 35 });
     const second = await w.look(day(1) + H);
     check("next visit: the figure shown then and the one published now", second.item(A).rating_at_last_visit.value === 30 && second.item(A).rating.value === 45 && second.last_visit_at === day(0) + 2 * H, second.item(A));
     // The page's own code on this route's own answer: a stub cannot hide a missing field.
     const sb = { window: {} };
-    for (const f of ["watchlist-changes.js", "asset-watchlist.js"]) vm.runInNewContext(fs.readFileSync(path.join(ROOT, "assets/js", f), "utf8"), sb);
+    for (const f of ["asset-watchlist.js", "asset-watchlist-page.js"]) vm.runInNewContext(fs.readFileSync(path.join(ROOT, "assets/js", f), "utf8"), sb);
     const PW = sb.window.DefiWatchlist, WC = sb.window.DefiWatchlistChanges, seen = PW.itemView(second.item(A));
     check("the page reads the route's answer: both changes, and the summary", seen.sinceVisit.startsWith("30 → 45 (+15) since last visit 2026-12-01") && seen.sinceAdded.startsWith("30 → 45 (+15)")
       && /: 1 with a higher risk severity, 1 unchanged\.$/.test(WC.changesText(WC.changes(second.lists, second.last_visit_at), second.last_visit_at)), seen);
@@ -324,6 +329,24 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     nameRow.run(NEW, "display_name", "Synthetic New", "current", 1700172800000, null, null);
     const t = (await w.look(day(0) + 2 * H)).item(OLD);
     check("a retired asset keeps its last name, and names its successor and the date", t.name === "Synthetic Old" && t.symbol === "SOLD" && t.lifecycle.status === "tombstoned" && t.lifecycle.successor_id === NEW && t.lifecycle.successor_name === "Synthetic New" && t.lifecycle.date === "2023-11-16T22:13:20.000Z", t);
+    // Rank and cap: from the published ranking that holds the asset.
+    const subject = { subject_type: "asset", subject_id: A }, t0 = day(0);
+    const ev = (k) => ({ source_id: "src:fixture", evidence_locator: `fixture:rank#${k}`, observed_at: t0, ingested_at: t0 + 1000, status: "observed" });
+    const price = await appendPrice(w.db, { subject, ...ev("p"), quote_currency: "USD", price: "2", source_kind: "aggregator" });
+    const supply = await appendSupply(w.db, { subject, ...ev("s"), definition: "circulating", amount_base: "1000", decimals: 0, units: "token", attribution: "third_party_computed", methodology_ref: "fixture" });
+    const built = await buildSnapshot({ cohort_id: "fungible", snapshot_at: iso(t0), max_observation_age_s: 86400, policies: { inclusion: "1.0.0", source: "1.0.0", netting: "1.0.0" }, crawl: { complete: true },
+      members: [{ ...subject, decision: "eligible", price: { amount: "2", currency: "USD", observed_at: iso(t0) }, supply: { base: "1000", decimals: 0, observed_at: iso(t0) },
+        inputs: { price_obs_id: price.obs_id, supply_obs_id: supply.obs_id, source_verdict: "agreed" } }] });
+    await persistSnapshot(w.db, built, { now: iso(t0 + H) });
+    const placed = await w.look(day(0) + 2 * H);
+    check("rank and cap are those of the published ranking, dated; an asset it does not hold is unranked",
+      placed.item(A).rank === 1 && placed.item(A).rank_status === "ranked" && Number(placed.item(A).cap_usd) === 2000 && placed.item(A).cap_status === "observed" && Date.parse(placed.item(A).cap_as_of) === t0 &&
+      placed.item(OLD).rank === null && placed.item(OLD).rank_reason === "not-in-a-published-snapshot", [placed.item(A), placed.item(OLD)]);
+    const read = w.db.prepare;
+    w.db.prepare = (sql) => { if (/rank_snapshots/.test(sql)) throw new Error("synthetic outage"); return read.call(w.db, sql); };
+    const noRank = (await w.look(day(0) + 2 * H)).item(A);
+    w.db.prepare = read;
+    check("rankings unreadable: rank and cap are left out, never 'unranked', and the rating stays", !["rank", "rank_status", "cap_usd", "cap_status"].some((k) => k in noRank) && noRank.rating.value === 30, noRank);
     let n = 0; const prepare = w.db.prepare.bind(w.db);
     w.db.prepare = (sql) => { if (/risk_snapshot|model_versions/.test(sql)) n++; return prepare(sql); };
     await w.look(day(0) + 3 * H); const few = n; n = 0;
@@ -364,6 +387,10 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
     ls.status === 200 && ls.body.rules.length === 3 && ls.body.rules[2].legacy === true && ls.body.quota.key === "alerts.rules" && ls.body.quota.used === 3 && ls.body.quota.limit === 10, ls.body);
   check("list: channels carry id, kind, label, verified; no destination or token anywhere", secretFree(ls.text) && ls.body.channels.every((c) => !("destination" in c)), ls.body.channels);
 
+  const named = FX["01-ticker-collision"].ids.A, kept = await call("POST", "/api/v1/alerts/rules", { body: { ...body, subject_id: named } });
+  const names = (await call("GET", "/api/v1/alerts/rules")).body.rules;
+  check("list: a rule on an asset of the registry has its name, one on an unknown asset none", !!names.find((r) => r.id === kept.body.rule.id).subject_name && names.filter((r) => r.subject_id === "ast_x").every((r) => r.subject_name === undefined), names.map((r) => [r.subject_id, r.subject_name]));
+  await call("DELETE", `/api/v1/alerts/rules/${kept.body.rule.id}`);
   const stale = await call("PUT", `/api/v1/alerts/rules/${id}`, { body: { trigger: 70, clear: 75 }, headers: { "if-match": "0" } });
   check("update with a stale If-Match: 409 with the current version", stale.status === 409 && stale.body.current_version === 1, stale.body);
   const bad = await call("PUT", `/api/v1/alerts/rules/${id}`, { body: { trigger: 70 }, headers: { "if-match": "abc" } });

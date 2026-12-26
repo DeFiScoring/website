@@ -66,7 +66,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-shell, .defi-mobile-header { position: relative; z-index: 1; }
 
-
 .defi-shell {
   display: flex;
   min-height: 100vh;
@@ -155,42 +154,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 }
 .defi-consent__actions .defi-btn { padding: 9px 18px; }
 .defi-consent[hidden] { display: none; }
-
-/* AI Risk Advisor chat window. */
-.chat-window {
-  height: 380px;
-  overflow-y: auto;
-  border: 1px solid var(--defi-border);
-  border-radius: 12px;
-  padding: 14px;
-  background: var(--defi-bg-2);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.chat-row             { display: flex; }
-.chat-row--user       { justify-content: flex-end; }
-.chat-row--assistant  { justify-content: flex-start; }
-.chat-bubble {
-  max-width: 80%;
-  padding: 10px 14px;
-  border-radius: 14px;
-  font-size: 14px;
-  line-height: 1.5;
-  word-wrap: break-word;
-}
-.chat-bubble--user {
-  background: linear-gradient(135deg, var(--defi-accent), var(--defi-accent-2));
-  color: #05060a;
-  font-weight: 600;
-  border-bottom-right-radius: 4px;
-}
-.chat-bubble--assistant {
-  background: var(--defi-bg-1, #131826);
-  color: var(--defi-text);
-  border: 1px solid var(--defi-border);
-  border-bottom-left-radius: 4px;
-}
 
 /* Stat-card variant used by the market-intel admin dashboard. */
 .defi-card--stat .defi-card__label { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--defi-text-dim); font-weight: 600; }
@@ -465,7 +428,10 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   display: flex; flex-direction: column; justify-content: space-between;
   border: 1px solid var(--defi-border);
   color: #0b1020;
+  overflow-wrap: anywhere;
 }
+/* No risk number, so no colour from the risk scale either. */
+.defi-heat-cell--unrated { background: var(--defi-bg-3); border-color: var(--defi-border-hi); color: var(--defi-text); }
 .defi-heat-cell__name { font-weight: 700; font-size: 13px; }
 .defi-heat-cell__val { font-size: 11px; opacity: 0.8; }
 .defi-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -929,7 +895,6 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
 .defi-switch span::after { content: "Off"; }
 .defi-switch input:checked + span::after { content: "On"; }
 @media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
-
 
 /* ---------- Generic tab strip ---------- */
 .defi-tabs {

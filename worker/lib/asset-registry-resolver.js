@@ -73,6 +73,7 @@ export async function prefetchAssetResolver(db, { ids = [], tickers = [], contra
     const r = await resolveContract(db, { chainNamespace: "eip155", chainReference: String(c.chain_id), assetNamespace: "erc20", assetReference: String(c.contract).toLowerCase() }, opts);
     const found = r.status === "resolved" || r.status === "resolved-historical";
     byCon.set(key, found ? { asset_id: r.assetId, chain: c.chain } : null);
+    if (found) want.add(r.assetId);   // its name, for the preview
   }
   for (const id of want) byId.set(id, await assetRecord(db, id, opts));
   return {

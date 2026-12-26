@@ -11,7 +11,7 @@
     "font": 3
   },
   "assets/css/dashboard.css": {
-    "colour": 107,
+    "colour": 105,
     "font": 4,
     "numeric": 6
   },
@@ -28,9 +28,9 @@
     "colour": 39
   },
   "assets/css/research.css": {
-    "colour": 31,
-    "font": 3,
-    "numeric": 7
+    "colour": 5,
+    "font": 1,
+    "numeric": 4
   },
   "assets/css/score-breakdown.css": {
     "colour": 27
@@ -69,7 +69,7 @@
     "numeric": 1
   },
   "assets/js/custody-por.js": {
-    "colour": 19
+    "colour": 18
   },
   "assets/js/dashboard-home.js": {
     "colour": 6,
@@ -77,9 +77,6 @@
   },
   "assets/js/dashboard-portfolio.js": {
     "colour": 2
-  },
-  "assets/js/dashboard-risk.js": {
-    "colour": 1
   },
   "assets/js/dashboard-score.js": {
     "colour": 3
@@ -105,22 +102,22 @@
     "numeric": 1
   },
   "assets/js/issuer-due-diligence.js": {
-    "colour": 18
+    "colour": 17
   },
   "assets/js/legal-compliance.js": {
-    "colour": 19
+    "colour": 18
   },
   "assets/js/liquidity-redemption.js": {
-    "colour": 18
+    "colour": 17
   },
   "assets/js/onboarding.js": {
     "colour": 5
   },
   "assets/js/oracle-integrity.js": {
-    "colour": 22
+    "colour": 21
   },
   "assets/js/portfolio-rwa-exposure.js": {
-    "colour": 40
+    "colour": 30
   },
   "assets/js/quota-widget.js": {
     "colour": 3
@@ -132,22 +129,13 @@
     "colour": 21,
     "numeric": 1
   },
-  "assets/js/risk-chatbot.js": {
-    "colour": 2
-  },
   "assets/js/risk-scanner.js": {
     "colour": 46,
     "font": 1,
     "numeric": 1
   },
   "assets/js/rwa-asset-score.js": {
-    "colour": 15
-  },
-  "assets/js/rwa-audit-toolkit.js": {
-    "colour": 5
-  },
-  "assets/js/rwa-chatbot.js": {
-    "colour": 25
+    "colour": 9
   },
   "assets/js/rwa-research-record.js": {
     "colour": 1
@@ -172,7 +160,7 @@
     "colour": 26
   },
   "assets/js/yield-risk-adjusted.js": {
-    "colour": 14
+    "colour": 13
   },
   "_includes/dashboard/pro-shell.html": {
     "colour": 6

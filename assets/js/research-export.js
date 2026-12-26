@@ -298,18 +298,19 @@
   }
 
   // Exports exactly the snapshot named in the URL, fetched afresh, so what is
-  // downloaded never comes from a stale render.
-  async function run(view, fmt) {
-    var S = root.DefiStatus, SRC = root.DefiResearchSource;
+  // downloaded never comes from a stale render. Answers what DefiResearchSource.saveFile
+  // announces: { done } or { failed }.
+  async function run(fmt) {
+    var SRC = root.DefiResearchSource;
     var p = new URLSearchParams(location.search);
     var ans = await SRC.asset(p.get("id"), p.get("as_of"));
     var lic = await SRC.licences();
-    if (!ans.ok || !ans.snapshot) { S.announce(view, "Export failed: " + (ans.message || "no snapshot") + "."); return; }
-    if (!lic.ok) { S.announce(view, "Export failed: " + lic.message + " Without it, restricted values cannot be left out, so nothing was exported."); return; }
+    if (!ans.ok || !ans.snapshot) return { failed: ans.message || "there is no snapshot to export" };
+    if (!lic.ok) return { failed: lic.message + " Without it, restricted values cannot be left out" };
     var x = build(ans, lic.register);
     if (fmt === "csv") download(fileName(x, "csv"), "text/csv;charset=utf-8", toCSV(x));
     else download(fileName(x, "json"), "application/json", toJSON(x));
-    S.announce(view, "Exported " + x.subject.symbol + " snapshot " + x.snapshot.as_of.slice(0, 10) + " as " + fmt.toUpperCase() + ", " + rows(x).length + " values.");
+    return { done: "Exported " + x.subject.symbol + " snapshot " + x.snapshot.as_of.slice(0, 10) + " as " + fmt.toUpperCase() + ", " + rows(x).length + " values." };
   }
 
   root.DefiResearchExport = { EXPORT_VERSION: EXPORT_VERSION, COLUMNS: COLUMNS, RATING_STATUS: RATING_STATUS, build: build, rows: rows, toCSV: toCSV, toJSON: toJSON,

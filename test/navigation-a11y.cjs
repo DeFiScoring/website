@@ -3,6 +3,9 @@
 // Chromium at 1280px and 390px.
 //
 //   breadcrumb  the shared one on every research route
+//   section nav the shared one on every research route: the page it is on is
+//               marked, Compare is there only while assets are picked, and its
+//               links keep the reader's filters and date
 //   trail       date and index filters survive index → asset → rating or
 //               comparison → back
 //   drill-down  steps from a summary figure to its source, counted by clicking
@@ -20,6 +23,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require("playwright");
 const H = require("./browser-harness.cjs");
+const { touch, smallTargets } = require("./lib/rendered-text.cjs");
 
 H.requireBuilt("research/index.html");
 if (!H.researchEntryOn()) { console.error("This build has research_entry off. Build with the flag on (see the header of this file)."); process.exit(2); }
@@ -51,6 +55,87 @@ async function crumbs(browser, base, vp) {
   ok(`${vp.name}: an alert set from a portfolio leads back to that portfolio`, (await page.getAttribute('[data-crumb="parent"]', "href")) === "/research/portfolio/?id=prt_a1");
   ok(`${vp.name}: breadcrumb pages: no script error`, !errors.length, errors);
   await ctx.close();
+}
+
+// The section nav as a reader sees it: [text, path or null, marked as this page] per visible item.
+const NAV = 'nav[aria-label="Research pages"]';
+const section = (page) => page.$$eval(NAV + " > *", (l) => l.filter((e) => e.getClientRects().length).map((e) => [e.textContent.trim(), e.getAttribute("href"), e.getAttribute("aria-current") === "page"]));
+const names = (items) => items.map(([t]) => t).join();
+const pick = async (page, i, on = true) => page.locator("#rs-table input[data-compare]").nth(i).setChecked(on);
+async function sectionNav(browser, base, vp) {
+  const { ctx, page, errors } = await H.newPage(browser, base, vp);
+  const HERE = { "/research/": "Asset index", "/research/changelog/": "Changelog", "/research/compare/": "Compare" };
+  const AT = "2026-11-24", LATER = "2026-12-01", TWO = "Asset index,Changelog";
+  for (const r of ROUTES) {
+    await page.goto(base + r);
+    const items = await section(page), current = items.filter(([, , cur]) => cur);
+    ok(`${vp.name}: ${r} has one section nav, ${HERE[r] ? "with this page marked and not a link" : "with nothing marked"}, and no comparison to open`,
+      (await page.$$(NAV)).length === 1 && names(items) === (HERE[r] === "Compare" ? TWO + ",Compare" : TWO) &&
+      (HERE[r] ? current.length === 1 && current[0][0] === HERE[r] && current[0][1] === null : !current.length) && items.every(([, href, cur]) => cur || href.startsWith("/research/")), items);
+  }
+
+  await page.goto(`${base}/research/?as_of=${AT}&class=native`);
+  await page.waitForSelector("#rs-table input[data-compare]");
+  const ids = await page.$$eval("#rs-table input[data-compare]", (l) => l.map((b) => b.dataset.compare));
+  const compareTo = (n, at) => `/research/compare/?ids=${ids.slice(0, n).join("%2C")}${at ? "&as_of=" + at : ""}`;
+  await pick(page, 0);
+  ok(`${vp.name}: one asset picked: nothing to compare yet`, names(await section(page)) === TWO, await section(page));
+  await pick(page, 1);
+  ok(`${vp.name}: two assets picked: Compare opens them at the date of the index, like the tray`, JSON.stringify((await section(page))[2]) === JSON.stringify(["Compare (2) assets", compareTo(2, AT), false]) &&
+    (await page.getAttribute(".rs-tray-go", "href")) === compareTo(2, AT), await section(page));
+  await pick(page, 1, false);
+  ok(`${vp.name}: a pick taken back: the link goes too`, names(await section(page)) === TWO, await section(page));
+  await pick(page, 1);
+  if (await page.isHidden("#rs-asof")) await page.click("#rs-fold"); // on a phone the index may keep its filters behind a button
+  await page.selectOption("#rs-asof", ""); // the most recent snapshot carries no date
+  await page.waitForFunction(() => !location.search.includes("as_of="));
+  const latest = (await section(page))[2];
+  await page.goBack();
+  await page.waitForFunction((d) => location.search.includes("as_of=" + d), AT);
+  const back = (await section(page))[2];
+  ok(`${vp.name}: Compare follows a changed date, and Back`, !!latest && !!back && latest[1] === compareTo(2) && back[1] === compareTo(2, AT), { latest, back });
+
+  await page.click(NAV + ' a[href="/research/changelog/"]');
+  await page.waitForSelector(".rl-list > li");
+  let items = await section(page);
+  ok(`${vp.name}: the changelog keeps the selection, and the way back is the breadcrumb's`, names(items) === TWO + ",Compare (2) assets" && items[2][1] === compareTo(2, AT) &&
+    /as_of=2026-11-24/.test(items[0][1]) && /class=native/.test(items[0][1]) && /compare=/.test(items[0][1]), items);
+  await page.focus(crumb);
+  ok(`${vp.name}: both links to the index open the same view`, (await page.getAttribute(crumb, "href")) === items[0][1], await page.getAttribute(crumb, "href"));
+  await page.goto(`${base}/research/asset/?id=${AUR.id}&as_of=${LATER}`);
+  await page.waitForSelector("#ra-body:not([aria-busy])");
+  items = await section(page);
+  ok(`${vp.name}: on a dated asset page, both links open at the date of that page`, items.length === 3 && items[2][1] === compareTo(2, LATER) && /as_of=2026-12-01/.test(items[0][1]) && /class=native/.test(items[0][1]), items);
+  await page.focus(NAV + " a");
+  await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await page.waitForSelector("#rc-table thead a");
+  items = await section(page);
+  ok(`${vp.name}: by keyboard, Compare opens the picked assets and becomes the marked page`, (await query(page)) === compareTo(2, LATER) && JSON.stringify(items[2]) === JSON.stringify(["Compare", null, true]), { q: await query(page), items });
+  await page.click(NAV + " a");
+  await page.waitForSelector("#rs-table input[data-compare]");
+  ok(`${vp.name}: Asset index brings back the filters and the picks`, (await params(page)).class === "native" && (await page.$$("#rs-table input[data-compare]:checked")).length === 2, await query(page));
+
+  await pick(page, 2); await pick(page, 3);
+  await page.setViewportSize({ width: 320, height: 700 });
+  const row = await page.$$eval(NAV + " > *", (l) => l.map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top), b.right <= innerWidth]; }));
+  ok(`${vp.name}: four assets picked: the row stays on one line at 320px`, names(await section(page)) === TWO + ",Compare (4) assets" && row.every(([top, fits]) => top === row[0][0] && fits) && (await H.horizontalOverflow(page)) <= 0, { row, items: await section(page) });
+  ok(`${vp.name}: section nav: no script error`, !errors.length, errors);
+  await ctx.close();
+
+  if (vp.width < 500) {
+    const t = await H.newPage(touch(browser), base, vp);
+    await t.page.goto(`${base}/research/changelog/`);
+    const small = await smallTargets(t.page, NAV + " a");
+    ok(`${vp.name} touch screen: section nav links are at least 44px high`, !small.length, small);
+    await t.ctx.close();
+  }
+  const plain = await browser.newContext({ viewport: vp, javaScriptEnabled: false }), still = await plain.newPage();
+  await plain.route("**/*", (r) => (new URL(r.request().url()).origin === base ? r.continue() : r.abort())); // as in H.newPage: nothing outside this server
+  await still.goto(`${base}/research/asset/`);
+  const links = await still.locator(NAV + " a:visible").evaluateAll((l) => l.map((a) => a.getAttribute("href")));
+  ok(`${vp.name}: without JavaScript the section nav still links to the index and the changelog`, links.join() === "/research/,/research/changelog/", links);
+  await plain.close();
 }
 
 async function trail(browser, base, vp) {
@@ -170,14 +255,29 @@ async function search(browser, base, vp) {
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => { const f = document.querySelector("[data-subject-search]"); return !["idle", "loading"].includes(f.dataset.state) && !f.hasAttribute("aria-busy"); });
       return page.evaluate(() => ({ state: document.querySelector("[data-subject-search]").dataset.state, path: location.pathname, focus: document.activeElement.id,
-        items: [...document.querySelectorAll("[data-ss-results] > li")].map((l) => ({ id: l.dataset.id, type: l.querySelector(".ss-type").textContent, shown: l.querySelector(".ss-id").textContent, href: (l.querySelector("a") || { getAttribute() { return null; } }).getAttribute("href") })) }));
+        items: [...document.querySelectorAll("[data-ss-results] > li")].map((l) => ({ id: l.dataset.id, type: l.querySelector(".ss-type").textContent, shown: l.querySelector(".ss-id").textContent, href: (l.querySelector("a") || { getAttribute() { return null; } }).getAttribute("href"), rating: (l.querySelector(".ss-rating") || { innerText: null }).innerText })) }));
     };
+    const look = await page.evaluate(() => {
+      const box = (s) => document.querySelector(s).getBoundingClientRect(), seen = (s) => box(s).width > 2;
+      return { height: box(".ss").height, row: box("#ss-q").top === box(".ss button").top, field: box("#ss-q").height, button: box(".ss button").height, label: seen(".ss label"), hint: seen("#ss-hint"),
+        placeholder: getComputedStyle(document.querySelector("#ss-q"), "::placeholder").color !== "rgba(0, 0, 0, 0)", names: [document.querySelector("#ss-q").labels[0].textContent, document.querySelector("#ss-hint").textContent] };
+    });
+    ok(`${at}: ${vp.width <= 600 ? "the bar is one row, its label in the field, 44px targets" : "the label and the hint are in view"}`, look.row && (vp.width <= 600 ? look.height <= 64 && look.field >= 44 && look.button >= 44 && !look.label && !look.hint && look.placeholder : look.label && look.hint && !look.placeholder), look);
+    ok(`${at}: the field keeps its name and its hint for a screen reader`, look.names[0] === "Find an asset, issuer or address" && /contract or wallet address/.test(look.names[1]) && (await page.getAttribute("#ss-q", "aria-describedby")) === "ss-hint");
     let r = await go("");
     ok(`${at}: empty query asks for text and stays put`, r.state === "empty" && /Type a name/.test(await status()) && r.path === url, r);
     r = await go("KEL");
     ok(`${at}: a shared ticker lists both holders, says so, and opens neither`, r.path === url && r.focus === "ss-q" && /2 assets use the ticker KEL\. Choose/.test(await status()) && r.items.length >= 2, { r, s: await status() });
     ok(`${at}: every result shows its type and identifier`, r.items.every((i) => i.type && i.shown === i.id));
-    ok(`${at}: demo data is named as demo data`, /^Demo data\./.test(await status()));
+    ok(`${at}: each asset shows its severity and band, or that it has none`, r.items.length >= 2 && r.items.every((i) => /^\d+\/100 risk severity · (Low|Moderate|Elevated|High|Severe) risk · as of 2026-\d\d-\d\d$/.test(i.rating)), r.items);
+    ok(`${at}: demo data is named as demo data`, /^Demo data: invented assets and figures\. /.test(await status()));
+    const before = r.items.map((i) => i.id).join(), entries = await page.evaluate(() => history.length);
+    ok(`${at}: the search is in the address`, (await params(page)).find === "KEL", await query(page));
+    await page.reload();
+    await page.waitForSelector("[data-ss-results] a");
+    ok(`${at}: a reload shows the same results, without moving focus`, (await page.$$eval("[data-ss-results] > li", (l) => l.map((x) => x.dataset.id).join())) === before && (await page.inputValue("#ss-q")) === "KEL" &&
+      (await page.evaluate(() => document.activeElement === document.body && history.length)) === entries, await query(page));
+    await page.focus("#ss-q");
     ok(`${at}: results fit the screen`, (await H.horizontalOverflow(page)) <= 0);
     await page.keyboard.press("ArrowDown");
     const f1 = await page.evaluate(() => document.activeElement.getAttribute("href"));
@@ -185,6 +285,9 @@ async function search(browser, base, vp) {
     ok(`${at}: arrow keys reach the results and come back`, f1 === r.items[0].href && (await page.evaluate(() => document.activeElement.getAttribute("href"))) === f1, f1);
     await page.keyboard.press("Escape");
     ok(`${at}: Escape clears the results and returns to the field`, (await page.evaluate(() => document.activeElement.id)) === "ss-q" && !(await page.isVisible("[data-ss-results]")) && (await status()) === "");
+    ok(`${at}: …and takes the search out of the address`, !("find" in (await params(page))), await query(page));
+    r = await go("Fluxion");
+    ok(`${at}: a withheld asset is not scored, with no number`, r.items.length === 1 && r.items[0].rating === "Not scored · as of 2026-12-01", r);
     r = await go("Aurelia");
     ok(`${at}: one match is announced, not opened`, r.path === url && r.items.length === 1 && /1 match\./.test(await status()), r);
     r = await go(OLD.id);
@@ -200,6 +303,9 @@ async function search(browser, base, vp) {
     await page.keyboard.press("Enter");
     await page.waitForURL(/\/research\/asset\//);
     ok(`${at}: Tab and Enter open the chosen result`, (await query(page)) === `/research/asset/?id=${AUR.id}`, await query(page));
+    await page.goBack();
+    await page.waitForSelector("[data-ss-results] a");
+    ok(`${at}: Back from a result shows the results again`, new URL(page.url()).pathname === url && (await page.$$eval("[data-ss-results] > li", (l) => l.map((x) => x.dataset.id).join())) === AUR.id, await query(page));
     ok(`${at}: no script error`, !errors.length, errors);
     await ctx.close();
   }
@@ -213,11 +319,17 @@ async function search(browser, base, vp) {
     release();
     await page.waitForSelector('[data-subject-search][data-state="unavailable"]');
     ok(`${vp.name}: a failed search is not "not found"`, /could not be searched\. This does not mean the subject is missing/.test(await page.textContent("[data-ss-status]")));
-    await page.goto(`${base}/research/?as_of=2026-11-24`);
+    await page.goto(`${base}/research/asset/?id=${AUR.id}&as_of=2026-11-24`);
     await ctx.unroute("**/subject-search-demo-data.js");
     await page.fill("#ss-q", "Aurelia"); await page.press("#ss-q", "Enter");
     await page.waitForSelector("[data-ss-results] a");
     ok(`${vp.name}: from a dated page, a result opens at that date`, (await page.getAttribute("[data-ss-results] a", "href")).endsWith("as_of=2026-11-24"));
+    ok(`${vp.name}: …and shows the rating of that date`, (await page.innerText(".ss-rating")) === "21/100 risk severity · Moderate risk · as of 2026-11-24", await page.innerText(".ss-rating"));
+    await page.waitForSelector('#ra-body:not([aria-busy]) [data-type] a');
+    ok(`${vp.name}: the page's own links do not carry the search along`, (await params(page)).find === "Aurelia" && (await page.$$eval("#ra-body a[href]", (as) => as.length > 10 && as.every((a) => !/[?&]find=/.test(a.getAttribute("href"))))));
+    await page.goto(`${base}/research/`);
+    await page.waitForSelector("#rs-table");
+    ok(`${vp.name}: the index has one search field, its own`, (await page.$$eval('input[type="search"]', (i) => i.map((x) => x.id).join())) === "rs-q" && !(await page.$("[data-subject-search]")));
     await ctx.close();
   }
   {
@@ -245,7 +357,7 @@ async function sidebar(browser, base, vp) {
   H.runIdentity(browser);
   try {
     await Promise.all(VPS.map(async (vp) => {
-      for (const part of [crumbs, trail, drill, search, sidebar]) {
+      for (const part of [crumbs, sectionNav, trail, drill, search, sidebar]) {
         try { await part(browser, base, vp); } catch (e) { ok(`${vp.name}: ${part.name} ran to the end`, false, String(e && e.message).slice(0, 400)); }
       }
     }));

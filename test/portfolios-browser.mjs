@@ -190,6 +190,15 @@ for (const [width, height] of [[1280, 900], [390, 844], [320, 568]].filter(([x])
     c.check(at("import: confirmed holdings are stored to the last digit"), count().held === 2 && /2 position/.test(await page.locator("#pi-out").innerText()) && w.all("SELECT quantity FROM portfolio_positions ORDER BY quantity").map((r) => r.quantity).join() === "0.000000000000000001,1.50", [count(), sent.slice(-2)]);
     await ctx.close();
   }
+  // The pages that show one portfolio send a reader who opened them without one to this list.
+  for (const p of ["/research/portfolio/", "/research/portfolio/import/"]) {
+    const { page, ctx } = await H.newPage(browser, base, { width, height }), link = page.locator('[data-defi-view] [data-state="empty"] a');
+    await page.goto(base + p);
+    const said = await page.locator('[data-state="empty"]').innerText(), name = await link.innerText();
+    await link.click(); await page.waitForSelector("#pf-root");
+    c.check(at(`${p} without a portfolio: "Your portfolios" opens this page`), /No portfolio chosen/.test(said) && name === "Your portfolios" && new URL(page.url()).pathname === "/dashboard/portfolios/", [said, page.url()]);
+    await ctx.close();
+  }
   { // who may see what
     const w = world(), theirs = await w.make("Theirs secret", [["b1", "linked"]], "ses_b");
     const say = async (name, query, opts, re) => {

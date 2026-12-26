@@ -277,6 +277,20 @@ export class D1PortfolioStore {
       AND NOT EXISTS (SELECT 1 FROM portfolio_import_runs r WHERE r.source_id = portfolio_sources.id)`).bind(sourceId, userId).run();
   }
 
+  /** Makes room: removes the oldest file that was checked and never imported, with its runs. */
+  async dropUnimported(userId, portfolioId, keepId = "") {
+    const old = await this.db.prepare(`SELECT s.id FROM portfolio_sources s JOIN portfolios p ON p.id = s.portfolio_id
+      WHERE s.portfolio_id = ? AND p.user_id = ? AND s.type = 'file' AND s.id <> ?
+        AND NOT EXISTS (SELECT 1 FROM portfolio_import_runs r WHERE r.source_id = s.id AND r.status = 'confirmed')
+      ORDER BY s.created_at, s.id LIMIT 1`).bind(portfolioId, userId, keepId).first();
+    if (!old) return false;
+    await this.db.batch([
+      this.db.prepare("DELETE FROM portfolio_import_runs WHERE source_id = ?").bind(old.id),
+      this.db.prepare("DELETE FROM portfolio_sources WHERE id = ?").bind(old.id),
+    ]);
+    return true;
+  }
+
   async discardPreview(userId, runId) {
     const r = await this.db.prepare(`UPDATE portfolio_import_runs SET status = 'discarded'
       WHERE id = ? AND status = 'preview' AND portfolio_id IN (SELECT id FROM portfolios WHERE user_id = ?)`).bind(runId, userId).run();

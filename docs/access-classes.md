@@ -89,6 +89,12 @@ Each refusal returns a typed `error` and renders distinctly through
 | `billing_unavailable` | 503 | — | "Plan check unavailable", paid paused, public unaffected |
 | `not_permitted` | 403 | — | "Not permitted": signed in, but this account may not use the feature; says retrying will not help, public unaffected. The worker's `forbidden` and `role_required` read as this reason |
 
+A free account is not enough everywhere. Three pages replace that sentence with
+what they need: `/research/alerts/rule/` (a paid plan, because the Free plan has
+no alert rules), `/research/review/incident/` (a reviewer) and
+`/research/review/report/` (the account that made the report, or a reviewer of
+its subject).
+
 ### What the Worker sends today, and how DefiAccess reads it
 The Worker's own words are unchanged, so older clients keep working.
 `assets/js/access-state.js` maps each one to a typed reason.

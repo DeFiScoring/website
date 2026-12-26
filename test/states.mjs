@@ -147,6 +147,15 @@ const b = S.block("partial", { title: "<img src=x onerror=alert(1)>", missing: "
   rely: "\"quoted\"", action: { label: "Retry", href: "javascript:alert(1)\" onclick=\"x" } });
 check("block escapes caller text", !b.includes("<img") && b.includes("&lt;img") && b.includes("a &amp; b"), b);
 check("block escapes the action href attribute", !b.includes('" onclick="'), b);
+const link = S.block("signed-out", { action: { label: "Sign in", href: "/account/", primary: true } });
+check("an action with an address is a link, the main one styled as a button", link.includes('<a href="/account/" class="defi-btn defi-btn--primary">Sign in</a>') &&
+  S.block("partial", { action: { label: "Open", href: "/x/" } }).includes('<a href="/x/">Open</a>'), link);
+const press = S.block("unavailable", { action: { label: "Try <again>", attr: "data-retry" } });
+check("an action the page's script handles is a button with its hook", press.includes('<button type="button" class="defi-btn defi-btn--ghost" data-retry>Try &lt;again&gt;</button>'), press);
+const refused = ["onclick=x", "data-x onclick", 'data-x"', "DATA-X", ""].filter((attr) => {
+  try { return S.block("unavailable", { action: { label: "x", attr } }).includes("defi-state__action"); } catch (_) { return false; }
+});
+check("a hook that is not one data attribute never reaches the page", refused.length === 0, refused);
 check("block prints since as UTC with a machine-readable time",
   b.includes("2026-12-01 09:00 UTC") && b.includes('datetime="2026-12-01T09:00:00.000Z"'), b);
 check("block carries the visible label", b.includes("<strong>Partial</strong>"));
@@ -158,6 +167,18 @@ const badge = S.badge("unpriced");
 check("badge has visible text, not only a colour", />\s*Unpriced<\/span>$/.test(badge), badge);
 check("badge carries its sentence as a title", badge.includes('title="The quantity is known'), badge);
 check("an invalid since is dropped rather than printed as Invalid Date", !S.block("stale", { since: "nope" }).includes("Invalid"));
+
+// One line: what a reader must know is in the summary, which is always in view.
+const l = S.line("partial", { title: "<b>Names</b>", detail: "3 of 30 <i>assets</i> have no rating.", more: "They stay <u>listed</u>.", rely: "Ranks & sizes." });
+const [head, rest] = l.split("</summary>");
+check("line: label, symbol, title and detail stand in the summary, the rest opens under it", l.startsWith("<details ") && l.includes('data-state="partial"') && head.includes("<strong>Partial</strong>") && head.includes("◐") &&
+  head.includes("3 of 30") && !head.includes("Ranks") && !head.includes("They stay") && rest.includes("They stay") && rest.includes("Still reliable:"), l);
+check("line escapes caller text", !/<[biu]>/.test(l) && l.includes("&lt;i&gt;assets") && l.includes("Ranks &amp; sizes."), l);
+const plainLine = S.line("demo", {});
+check("line with nothing more to say is not something to open, and falls back to the state's sentence", plainLine.startsWith("<div ") && !/details|summary/.test(plainLine) && plainLine.includes(S.STATES.demo.sentence), plainLine);
+let badLine = false;
+try { S.line("made-up", {}); } catch { badLine = true; }
+check("line: an unknown state throws", badLine);
 
 // The wallet overview's on-chain fallback (assets/js/defi-onchain.js) when
 // every upstream fails: it must answer a partial snapshot, not throw. It used

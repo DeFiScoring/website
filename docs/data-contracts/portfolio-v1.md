@@ -16,7 +16,7 @@ Code: `worker/handlers/portfolio-v1.js`. Test: `test/portfolio-v1.mjs`.
 | `GET /api/v1/portfolios/{id}/members?at=` | members now, or at an earlier time. `ETag` is the version |
 | `POST /api/v1/portfolios/{id}/members` | `join`, `remove`, `relink` or `correct` one wallet. Needs `If-Match` |
 | `POST /api/v1/portfolios/{id}/members/revert` | `{ seq }`: undo one change with a new one. Needs `If-Match` |
-| `POST /api/v1/portfolios/{id}/imports` | a preview of a CSV or JSON file (201). Writes no holding |
+| `POST /api/v1/portfolios/{id}/imports` | a preview of a CSV or JSON file (201), with the names of the assets it recognised in `assets`. Writes no holding. When 10 previews or 20 files wait, the oldest file that was never imported is removed to make room |
 | `GET`, `DELETE …/imports/{run_id}` | review or discard the preview |
 | `POST …/imports/{run_id}/confirm` | `{ choices, accept_duplicates }`: write the holdings once |
 | `GET`, `POST …/snapshots` | list; request one at a cutoff (202 with a job id) |
@@ -114,6 +114,7 @@ Account export (`portfolio_snapshots`) and deletion cover both tables.
   the portfolio changed meanwhile.
 - Files are imported on `/research/portfolio/import/?id=prt_…`, which the page
   links to. It previews, asks for every choice, and confirms the run it
-  previewed. Checking a corrected file replaces the earlier preview.
+  previewed. Checking a corrected file replaces the earlier preview. It states
+  the 200 rows and 128 KB one import takes, and refuses more before sending it.
 - Not on the page yet: control proof (#846).
 - Not tested: a real phone, a real wallet app, a screen reader.

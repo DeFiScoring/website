@@ -31,6 +31,11 @@
 
   function live() { return root.DEFI_RESEARCH_LIVE === true; }
 
+  // What could not be read, in words. The raw reason is for the console only.
+  function unread(what, e, more) {
+    console.warn("[research] " + what + " could not be loaded: " + e.message);
+    return Object.assign({ ok: false, reason: "unavailable", message: what + " could not be loaded." }, more);
+  }
   async function getJson(url) {
     var res = await fetch(url, { headers: { Accept: "application/json" } });
     if (!res.ok) { var e = new Error("HTTP " + res.status); e.status = res.status; throw e; }
@@ -60,7 +65,7 @@
     if (q.band && (row.rating.band || "none") !== q.band) return false;
     if (q.status && row.rating.status !== q.status) return false;
     if (q.q) {
-      var needle = norm(q.q);
+      var needle = norm(q.q).trim();
       if (norm(row.name).indexOf(needle) < 0 && norm(row.symbol).indexOf(needle) < 0 && norm(row.asset_id).indexOf(needle) < 0) return false;
     }
     return true;
@@ -89,15 +94,16 @@
   async function fixtureRankings(q) {
     var man = await manifest();
     var cohort = man.cohorts.filter(function (c) { return c.id === q.cohort; })[0];
-    if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'." };
+    var cohorts = man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }); // to pick another one from, also after a miss
+    if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'.", cohorts: cohorts };
     // as_of is an observation date: the snapshot in force then is the latest
     // published on or before it, as on the asset and compare pages.
     if (q.as_of && !DAY_RE.test(q.as_of)) {
-      return { ok: false, reason: "not-found", message: "'" + q.as_of + "' is not a date (YYYY-MM-DD).", snapshots: cohort.snapshots };
+      return { ok: false, reason: "not-found", message: "'" + q.as_of + "' is not a date (YYYY-MM-DD).", snapshots: cohort.snapshots, cohorts: cohorts };
     }
     var date = q.as_of ? cohort.snapshots.filter(function (d) { return d <= q.as_of; }).sort().reverse()[0] : cohort.snapshots[0];
     if (!date) {
-      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot was published on or before " + q.as_of + ".", snapshots: cohort.snapshots };
+      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot was published on or before " + q.as_of + ".", snapshots: cohort.snapshots, cohorts: cohorts };
     }
     var data;
     try {
@@ -107,14 +113,14 @@
       // the call, so a later failure is still reported as unavailable.
       data = await (q.memo ? (q.memo[file] = q.memo[file] || getJson(file)) : getJson(file));
     } catch (e) {
-      return { ok: false, reason: "unavailable", message: "The snapshot could not be loaded (" + e.message + ").",
-        lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null };
+      return unread("The snapshot", e, { lastGood: cohort.snapshots.filter(function (d) { return d !== date; })[0] || null });
     }
     return Object.assign(pageOf(data.rows || [], q), {
       ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
       latest: date === cohort.snapshots[0], snapshots: cohort.snapshots, measure: data.snapshot.measure || null,
+      no_pages: cohort.id === "nft", // the sample has no record of a collection, so nothing may link to one
       requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
-      cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
+      cohorts: cohorts,
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
       chains: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.chains || []); }, [])),
     });
@@ -132,6 +138,25 @@
   }
 
   function uniq(a) { return a.filter(function (x, i) { return a.indexOf(x) === i; }).sort(); }
+
+  // ---- The data's codes in words ------------------------------------------------
+
+  // Asset classes, named as their model cards are: the demo's, then the API's
+  // (worker/lib/classification.js).
+  var CLASS = { native: "Native crypto asset", stablecoin: "Stablecoin", bridged: "Bridged", rwa: "Real-world asset", nft: "NFT collection",
+    "defi-token": "DeFi token", "liquid-staking": "Liquid staking", "exchange-token": "Exchange token",
+    native_crypto: "Native crypto asset", protocol_token: "Protocol token", receipt: "Receipt token", nft_collection: "NFT collection", unclassified: "Not classified" };
+  // CAIP-2 chain ids. An id that is not here is shown as it is.
+  var CHAIN = { "eip155:1": "Ethereum", "eip155:10": "Optimism", "eip155:42161": "Arbitrum One", "eip155:8453": "Base", "eip155:137": "Polygon", "eip155:56": "BNB Chain",
+    "eip155:43114": "Avalanche", "eip155:100": "Gnosis", "eip155:59144": "Linea", "eip155:534352": "Scroll", "eip155:324": "zkSync Era",
+    "eip155:990001": "Demo chain 990001", "eip155:990002": "Demo chain 990002" };
+  // A code without words is for the console, never for the reader.
+  function label(map, code, general) {
+    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+    console.warn("[research] no words for:", code);
+    return general;
+  }
+  function classes(list) { return (list || []).map(function (c) { return label(CLASS, c, "Other"); }).join(", "); }
 
   // ---- Live API ---------------------------------------------------------------
 
@@ -153,6 +178,31 @@
     return (root.DefiResearchExport ? Promise.resolve() : script("/assets/js/research-export.js"))
       .then(function () { return root.DefiResearchExport || null; }, function () { return null; });
   }
+  // A press on a download button of the index or the asset page. job(X) saves the
+  // file and answers { done: what to announce } or { failed: the reason }. The
+  // reason is also shown beside the buttons: the live region cannot be seen, and
+  // a button that does nothing looks broken.
+  async function saveFile(view, button, job) {
+    var S = root.DefiStatus, box = button.parentNode, label = button.firstChild, name = label.data, old = box.querySelector(".defi-state"), r;
+    if (button.hasAttribute("aria-busy")) return;
+    if (old) old.remove();
+    button.setAttribute("aria-busy", "true");
+    var slow = setTimeout(function () { label.data = "Preparing…"; }, 400); // a quick file needs no sign of work
+    try {
+      var X = await exporter();
+      r = X ? await job(X) : { failed: "part of this page did not load" };
+    } catch (e) { r = { failed: "the file could not be built (" + e.message + ")" }; }
+    clearTimeout(slow);
+    label.data = name;
+    button.removeAttribute("aria-busy");
+    if (r.failed) {
+      console.warn("[export] " + r.failed);
+      // Codes and browser messages in brackets stay in the console.
+      var why = r.failed.replace(/ \(.*\)/, "").replace(/\.$/, "") + ". Nothing was downloaded. Press the button to try again.";
+      box.insertAdjacentHTML("beforeend", S.block("error", { title: "Export", detail: why.charAt(0).toUpperCase() + why.slice(1) }));
+      S.announce(view, "Export failed: " + why);
+    } else S.announce(view, r.done);
+  }
   function liveSource() {
     if (!liveP) liveP = (async function () {
       if (!root.DefiApi) await script("/assets/js/api-client.js");
@@ -164,7 +214,7 @@
   function fromLive(name) {
     var args = [].slice.call(arguments, 1);
     return liveSource().then(function (L) { return L[name].apply(L, args); }).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "The read API client could not be used (" + e.message + ")." };
+      return unread("A part of this page", e);
     });
   }
 
@@ -172,15 +222,16 @@
   function rankings(q) {
     q = Object.assign({ cohort: "fungible", sort: "rank", page: 1 }, q || {});
     return live() ? fromLive("rankings", q) : fixtureRankings(q).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "The demo snapshot index could not be loaded (" + e.message + ")." };
+      return unread("The list of sample snapshots", e);
     });
   }
 
   // ---- Asset detail (#218) -------------------------------------------------
   //
-  // asset(id, as_of) → { ok, demo, asset, snapshot, snapshots, timeline }
+  // asset(id, as_of, snapshot_id) → { ok, demo, asset, snapshot, snapshots, timeline }
   // snapshot is the one in force at as_of (the latest published on or before
-  // that date), or the latest when as_of is absent. A tombstoned identifier
+  // that date), or the latest when as_of is absent. snapshot_id names one: a
+  // rating and its reissue carry the same date. A tombstoned identifier
   // answers ok with asset.lifecycle.status === "tombstoned" and no snapshot.
   var ID_RE = /^(ast|col)_[0-9a-hjkmnp-tv-z]{26}$/;
 
@@ -204,28 +255,32 @@
     return { ok: false, reason: "not-found", message: message + hint, candidates: c, resolver: "/research/?q=" + encodeURIComponent(id || "") };
   }
 
-  async function fixtureAsset(id, asOf) {
+  async function fixtureAsset(id, asOf, snapshotId) {
     if (!ID_RE.test(id || "")) return notFound(id, id ? "'" + id + "' is not an asset identifier." : "This link has no asset identifier.");
     var d;
     try {
       d = await getJson(FIXTURES + "assets/" + id + ".json");
     } catch (e) {
       if (e.status === 404) return notFound(id, "No asset with identifier " + id + " in this dataset.");
-      return { ok: false, reason: "unavailable", message: "The asset record could not be loaded (" + e.message + ")." };
+      return unread("The asset record", e);
     }
     if (asOf && !DAY_RE.test(asOf)) return { ok: false, reason: "not-found", message: "'" + asOf + "' is not a date (YYYY-MM-DD).", snapshots: Object.keys(d.snapshots || {}).sort().reverse() };
     var r = resolveSnapshot(d, asOf);
+    if (snapshotId) {
+      r.date = r.dates.filter(function (x) { return d.snapshots[x].snapshot_id === snapshotId; })[0] || null;
+      if (!r.date) return { ok: false, reason: "not-found", message: "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + ".", snapshots: r.dates };
+    }
     if (asOf && !r.date && r.dates.length) {
       return { ok: false, reason: "not-found", message: "No snapshot of this asset was published on or before " + asOf + ".", snapshots: r.dates };
     }
     // The next newer snapshot, if any: the one that superseded this one.
     var i = r.date ? r.dates.indexOf(r.date) : -1, newer = i > 0 ? d.snapshots[r.dates[i - 1]] : null;
     return { ok: true, demo: d.demo !== false, asset: d.asset, snapshot: r.date ? d.snapshots[r.date] : null,
-      snapshots: r.dates, latest: !asOf || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null },
+      snapshots: r.dates, latest: !(asOf || snapshotId) || r.date === r.dates[0], timeline: d.timeline || { events: [], coverage: null },
       superseded_by: newer ? { snapshot_id: newer.snapshot_id, as_of: newer.as_of } : null };
   }
 
-  function asset(id, asOf) { return live() ? fromLive("asset", id, asOf) : fixtureAsset(id, asOf); }
+  function asset(id, asOf, snapshotId) { return live() ? fromLive("asset", id, asOf, snapshotId) : fixtureAsset(id, asOf, snapshotId); }
 
   // Every asset that carries this ticker in the latest snapshot of each
   // cohort. A ticker is an attribute, never an identifier (#149): the page
@@ -366,7 +421,7 @@
   }
   function peers(id, asOf) {
     return (live() ? fromLive("peers", id, asOf) : fixturePeers(id, asOf)).catch(function (e) {
-      return { ok: false, reason: "unavailable", message: "Peers could not be loaded (" + e.message + ")." };
+      return unread("Peers", e);
     });
   }
 
@@ -385,6 +440,8 @@
   // changelog({ type }) → { ok, entries (newest first), types, demo }
   // rating(id, snapshotId) → { ok, asset, snapshot, superseded_by, corrections,
   //   changelog (entries for its model version or naming the asset), demo }
+  //   or, with no such snapshot, { ok: false, asset, snapshots, demo }: the
+  //   published ones, newest first, each with the outcome it published.
   var CL_TYPES = ["model", "data-source", "coverage", "policy", "correction"];
   async function changelog(q) {
     q = q || {};
@@ -404,15 +461,20 @@
     var d;
     try { d = await getJson(FIXTURES + "assets/" + id + ".json"); }
     catch (e) {
-      return e.status === 404 ? { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." }
-        : { ok: false, reason: "unavailable", message: "The rating record could not be loaded (" + e.message + ")." };
+      if (e.status === 404) return { ok: false, reason: "not-found", message: "No asset with identifier " + id + " in this dataset." };
+      console.warn("[research] the rating record could not be loaded: " + e.message);
+      return { ok: false, reason: "unavailable", message: "The rating record could not be loaded." };
     }
     var dates = Object.keys(d.snapshots || {}).sort();
     var date = dates.filter(function (k) { return d.snapshots[k].snapshot_id === snapshotId; })[0];
-    if (!date) return { ok: false, reason: snapshotId ? "not-found" : "choose",
+    if (!date) return { ok: false, demo: d.demo !== false, reason: snapshotId || !dates.length ? "not-found" : "choose",
       message: snapshotId ? "No rating of " + d.asset.name + " was published in snapshot " + snapshotId + "."
+        : !dates.length ? "There is no published rating of " + d.asset.name + "."
         : "A rating record is one published snapshot. Choose one of " + d.asset.name + "'s below.", asset: d.asset,
-      snapshots: dates.map(function (k) { return { snapshot_id: d.snapshots[k].snapshot_id, as_of: d.snapshots[k].as_of }; }) };
+      snapshots: dates.reverse().map(function (k) {
+        var s = d.snapshots[k], g = s.rating || {};
+        return { snapshot_id: s.snapshot_id, as_of: s.as_of, value: g.value, band: g.band, status: g.status, withheld_reason: g.withheld_reason };
+      }) };
     var i = dates.indexOf(date), next = dates[i + 1] ? d.snapshots[dates[i + 1]] : null;
     var events = (d.timeline && d.timeline.events) || [];
     var corrections = events.filter(function (e) { return e.type === "correction" && e.snapshot_id === snapshotId; });
@@ -449,5 +511,5 @@
     window.addEventListener("pageshow", function (e) { if (e.persisted) focusHeading(true); });
   }
 
-  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, exporter: exporter, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
+  root.DefiResearchSource = { rankings: rankings, asset: asset, bySymbol: bySymbol, compare: compare, peers: peers, tokens: function (asOf) { return allTokens(asOf, rankings); }, licences: licences, saveFile: saveFile, script: script, label: label, classes: classes, CLASS: CLASS, CHAIN: CHAIN, changelog: changelog, rating: rating, focusHeading: focusHeading, MAX_COMPARE: MAX_COMPARE, mode: function () { return live() ? "live" : "fixture"; }, PAGE_SIZE: PAGE_SIZE };
 })(typeof window !== "undefined" ? window : globalThis);

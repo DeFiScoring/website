@@ -33,6 +33,9 @@ function stub(initial, opts) {
   opts = opts || {};
   const st = { data: initial == null ? null : clone(initial), calls: [], fail: Object.assign({}, opts.fail) };
   st.api = async (u, route) => {
+    // lost: the request is done and its answer never arrives.
+    const m = route.request().method(), route0 = route;
+    if ((opts.lost || []).includes(m)) { opts.lost = opts.lost.filter((x) => x !== m); route = { request: () => route0.request(), fulfill: () => route0.abort("connectionreset") }; }
     const req = route.request(), method = req.method();
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     st.calls.push({ method, path: u.pathname, body });
@@ -114,10 +117,11 @@ async function pageStates(browser, base, vp) {
   const lists = await page.$$eval(".aw-list h2", (h) => h.map((x) => x.textContent));
   ok(`${vp.name} loaded: two lists with counts and the quota line`, lists.length === 2 && /Core holdings\s*4 assets/.test(lists[0]) && /7 of 50 assets watched/.test(await page.textContent("[data-quota]")), lists);
   const rows = await page.$$eval(".aw-table tbody tr", (trs) => trs.map((tr) => ({ id: tr.dataset.item, text: tr.innerText,
-    cite: !!tr.querySelector("[data-citation] a.defi-cite__link"), succ: tr.querySelector("[data-successor] a")?.getAttribute("href") || null, rule: !!tr.querySelector("[data-rule]") })));
+    since: [...tr.querySelectorAll("[data-since]")].map((s) => s.innerText), cite: !!tr.querySelector("[data-citation] a.defi-cite__link"), succ: tr.querySelector("[data-successor] a")?.getAttribute("href") || null, rule: !!tr.querySelector("[data-rule]") })));
   const row = (id) => rows.find((r) => r.id === id) || {};
   ok(`${vp.name} loaded: 7 rows; every rated or unscored item carries the rating citation`, rows.length === 7 && rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.cite), rows.map((r) => [r.id.slice(0, 8), r.cite]));
-  ok(`${vp.name} item rated: change since added and since last visit, dated`, /since added 2026-11-24/.test(row(F.ids.AUR).text) && /since last visit 2026-11-24/.test(row(F.ids.AUR).text) && /Note: Reference asset/.test(row(F.ids.AUR).text));
+  ok(`${vp.name} item rated: change since added and since last visit, dated, said once when both are the same rating`,
+    row(F.ids.AUR).since.length === 1 && /^\d+ → \d+ \(.+\) since added and last visit 2026-11-24/.test(row(F.ids.AUR).since[0]) && /Note: Reference asset/.test(row(F.ids.AUR).text), row(F.ids.AUR).since);
   ok(`${vp.name} item withheld: Not scored, no number`, /Not scored/.test(row(F.ids.FLX).text) && !/\d+\s*\/100/.test(row(F.ids.FLX).text), row(F.ids.FLX).text);
   ok(`${vp.name} item stale: Cap stale`, /Cap stale/.test(row(F.ids.TWC).text));
   ok(`${vp.name} a dated summary of the changes since the last visit comes before the lists`, await page.evaluate(() => {
@@ -232,6 +236,73 @@ async function pageStates(browser, base, vp) {
   await ctx.close();
 }
 
+// A change that was made although its answer never arrived is not called "nothing was changed".
+async function lostAnswers(browser, base, vp) {
+  let st = stub(F.full, { lost: ["DELETE"] });
+  let { ctx, page } = await open(browser, base, vp, "/research/watchlists/", st);
+  await page.click(`tr[data-item="${F.ids.TWC}"] .aw-menu summary`);
+  await page.click(`tr[data-item="${F.ids.TWC}"] [data-remove]`);
+  await page.waitForSelector('[data-banner="unsure"], [data-retry]');
+  const banner = await page.textContent("#aw-banners");
+  ok(`${vp.name} remove, answer lost: the page shows what is stored and says no answer arrived`, /No answer arrived/.test(banner) && !(await page.$(`tr[data-item="${F.ids.TWC}"]`)) && !/Nothing was changed/.test(await page.textContent("#asset-watchlists")), banner);
+  await ctx.close();
+
+  st = stub(F.full, { lost: ["DELETE"] });
+  ({ ctx, page } = await open(browser, base, vp, "/research/asset/?id=" + F.ids.AUR, st));
+  await page.click(`.defi-watch[data-watch="${F.ids.AUR}"] > summary`);
+  await page.waitForSelector('input[data-watch-list="awl_demo_core"]');
+  await page.click('input[data-watch-list="awl_demo_core"]');
+  await page.waitForSelector("[data-watch-msg] [role=status], [data-watch-msg] [role=alert]");
+  ok(`${vp.name} Watch, answer lost: the lists were read again and the tick shows what is stored`, !(await page.isChecked('input[data-watch-list="awl_demo_core"]')) && /removed from Core holdings/.test(await page.textContent("[data-watch-msg]")), await page.textContent("[data-watch-msg]"));
+  await ctx.close();
+}
+
+// Importing says how many items it adds, and only those that are ticked.
+async function importRoom(browser, base, vp) {
+  const st = stub(F.atLimit);
+  const { ctx, page } = await open(browser, base, vp, "/research/watchlists/", st, true);
+  await page.click("[data-import-preview]");
+  await page.waitForSelector("[data-import]");
+  await page.selectOption("#aw-imp-list", "awl_demo_watch");
+  ok(`${vp.name} import, plan full: the button is off and the page says how many to untick`, (await page.isDisabled("[data-import-confirm]")) && /room for 0 more: untick 1/.test(await page.textContent("[data-import-note]")), await page.textContent("[data-import]"));
+  await page.selectOption("#aw-imp-list", "awl_demo_core");
+  ok(`${vp.name} import: an item already on the chosen list is not counted`, /Import 0 items/.test(await page.textContent("[data-import-confirm]")) && /1 is on this list already/.test(await page.textContent("[data-import-note]")), await page.textContent("[data-import]"));
+  await ctx.close();
+}
+
+// The page against the answer of the real route over a synthetic database.
+async function realAnswer(browser, base, vp) {
+  const { db, w, L, sid } = real;
+  const { handleAccountRiskV1 } = await import("../worker/handlers/account-risk-v1.js");
+  const api = (broken) => async (u, route) => {
+    const env = { HEALTH_DB: broken ? { prepare: (q) => { if (/risk_snapshots|rank_snapshots/.test(q)) throw new Error("synthetic outage"); return db.prepare(q); }, batch: (x) => db.batch(x) } : db, SESSION_HMAC_KEY: "test-session-key" };
+    const r = await handleAccountRiskV1(new Request("https://defiscoring.test" + u.pathname + u.search, { headers: { cookie: sid } }), env, { now: () => L.NOW });
+    return r ? route.fulfill({ status: r.status, contentType: "application/json", body: await r.text() }) : route.fulfill({ status: 404, body: "{}" });
+  };
+  const rowsOf = (page) => page.$$eval(".aw-table tbody tr", (t) => Object.fromEntries(t.map((r) => [r.dataset.item, { name: r.querySelector("th a").textContent, text: r.innerText, cite: !!r.querySelector("[data-citation]") }])));
+  let { ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", { api: api(false) });
+  let rows = await rowsOf(page);
+  ok(`${vp.name} real answer: every row has a name, and the rated one its rating, rank and cap`, rows[w.rated].name === "PL0" && rows[w.rated].cite && /\/100/.test(rows[w.rated].text) && /#1/.test(rows[w.rated].text) && /\$10,500,000/.test(rows[w.rated].text), rows);
+  ok(`${vp.name} real answer: an unrated one says so and keeps its rank`, /No rating published/.test(rows[w.unrated].text) && /#3/.test(rows[w.unrated].text) && !/not loaded/.test(rows[w.unrated].text), rows[w.unrated]);
+  ok(`${vp.name} real answer: no "undefined", "null" or empty name, no sideways scroll, no error`, Object.values(rows).every((r) => r.name.trim() && !/undefined|null|NaN/.test(r.text)) && (await H.horizontalOverflow(page)) <= 0 && !errors.length, [rows, errors]);
+  await ctx.close();
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", { api: api(true) }));
+  rows = await rowsOf(page);
+  ok(`${vp.name} real answer, ratings and ranks unreadable: the lists stay and say so, never "no rating"`, Object.values(rows).length === 2 && Object.values(rows).every((r) => /could not be loaded/.test(r.text) && /Rank not loaded/.test(r.text) && !/No rating published|Unranked|No cap/.test(r.text)), rows);
+  await ctx.close();
+}
+let real;
+async function realWorld() {
+  const L = await import("./lib/research-live-world.mjs"), { signSessionToken } = await import("../worker/lib/auth.js");
+  const w = await L.buildLiveWorld(), db = w.db, list = "awl_" + "0".repeat(26);
+  db.db.exec(`INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('usr_a', '0x1111111111111111111111111111111111111111', 1, 1);
+    INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_a', 'pro', 'active', 1, 1);
+    INSERT INTO sessions (id, user_id, wallet_address, created_at, expires_at, last_seen_at) VALUES ('ses_a', 'usr_a', '0x1111111111111111111111111111111111111111', ${Date.now()}, ${Date.now() + 864e5}, ${Date.now()});
+    INSERT INTO asset_watchlists (id, user_id, name, created_at, updated_at) VALUES ('${list}', 'usr_a', 'Synthetic', 1, 1);
+    INSERT INTO asset_watchlist_items (list_id, asset_id, added_at) VALUES ('${list}', '${w.rated}', 1), ('${list}', '${w.unrated}', 2);`);
+  return { db, w, L, sid: "ds_session=" + signSessionToken("ses_a", "test-session-key") };
+}
+
 async function watchAction(browser, base, vp) {
   // Asset page: open Watch, see both lists, tick one, untick, and a failed write.
   const st = stub(F.full);
@@ -274,7 +345,8 @@ async function watchAction(browser, base, vp) {
 }
 
 (async () => {
-  for (const f of ["research/watchlists/index.html", "assets/js/asset-watchlist.js", "assets/js/watch-action.js"]) H.requireBuilt(f);
+  for (const f of ["research/watchlists/index.html", "assets/js/asset-watchlist.js", "assets/js/asset-watchlist-page.js", "assets/js/watch-action.js"]) H.requireBuilt(f);
+  real = await realWorld();
   const server = await H.serve();
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
@@ -283,6 +355,9 @@ async function watchAction(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await pageStates(browser, base, vp);
       await watchAction(browser, base, vp);
+      await lostAnswers(browser, base, vp);
+      await importRoom(browser, base, vp);
+      await realAnswer(browser, base, vp);
     }
   } finally {
     await browser.close();

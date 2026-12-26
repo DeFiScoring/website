@@ -27,10 +27,12 @@ import vm from "node:vm";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 import { scanSource, scanTree, inventoryProblems, functionSource } from "../scripts/browser-scorers.mjs";
 import { LEGACY_MODELS } from "../worker/lib/model-registry.js";
 import { BANDS as WALLET_BANDS } from "../worker/lib/score.js";
 import { band as protocolBand } from "../worker/lib/protocol-score.js";
+import { YIELD_TOKENS, COMPOUND_V3_MARKETS } from "../worker/lib/defi-protocols.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -369,13 +371,13 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   const elements = new Map(), events = new Map(), clearedTables = [];
   const el = id => {
     if (!elements.has(id)) elements.set(id, {
-      textContent: "701", className: "old result", style: {}, attrs: {},
-      setAttribute(k, v) { this.attrs[k] = v; },
+      textContent: "701", className: "old result", hidden: false, style: {}, attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, contains: () => false,
     });
     return elements.get(id);
   };
   const controller = {
-    document: { readyState: "loading", addEventListener() {}, getElementById: el },
+    document: { readyState: "loading", activeElement: null, addEventListener() {}, getElementById: el },
     window: {
       addEventListener: (name, fn) => events.set(name, fn),
       DefiChartTable: { attach: (canvas, spec) => clearedTables.push(spec) },
@@ -388,6 +390,96 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
       el(id).textContent === "Session ended" && el(id).attrs["data-state"] === "signed-out") &&
     el("risk-heatmap").textContent === "" && el("risk-recs").textContent === "" &&
     clearedTables.length === 2 && clearedTables.every(spec => spec.rows.length === 0));
+  check("alignment controller: after expiry the refresh button is gone and the profile cards are text, not buttons",
+    el("risk-actions").hidden === true && el("risk-profile-picker").attrs["data-mode"] === "read" && el("risk-breaches-note").textContent === "");
+}
+
+// What a holding is: chain and contract decide, never a name, and one function
+// decides it for the score, the long-tail tile, the limits and the tables.
+{
+  const data = yaml.load(read("_data/risk_profiles.yml"));
+  const sent = [];
+  let answer = null; // null: the AI service fails
+  const box = { window: { DEFI_PROTOCOL_CLASSES: data.protocol_classes, DEFI_CLASS_LABELS: data.class_labels, DEFI_HOLDING_GROUPS: data.holding_groups, DEFI_KNOWN_TOKENS: data.known_tokens },
+    fetch: async (url, init) => { sent.push(JSON.parse(init.body)); return answer ? { ok: true, status: 200, json: async () => answer } : { ok: false, status: 502 }; }, console: { warn() {} } };
+  vm.runInNewContext(read("assets/js/profiler.js"), box);
+  const P = box.window.DefiProfiler;
+  const target = { id: "balanced", ...data.profiles.find((p) => p.id === "balanced") };
+
+  // The page's list is a copy; the Worker's is where each address was verified.
+  const groups = { liquid_staking: "liquid_staking", stablecoin: "stablecoin_savings" };
+  const verified = [
+    ...Object.entries(YIELD_TOKENS).flatMap(([chain, list]) => list.map((t) => ({ chain, contract: t.contract.toLowerCase(), symbol: t.symbol, group: groups[t.category] }))),
+    ...Object.entries(COMPOUND_V3_MARKETS).flatMap(([chain, list]) => list.map((t) => ({ chain, contract: t.address.toLowerCase(), symbol: t.symbol, protocol: "Compound" }))),
+  ];
+  const rows = (list) => list.map((t) => [t.chain, t.contract, t.symbol, t.group || "", t.protocol || ""].join(" ")).sort();
+  check("profiler: the recognised tokens are exactly the Worker's verified ones", JSON.stringify(rows(data.known_tokens)) === JSON.stringify(rows(verified)), { page: rows(data.known_tokens), worker: rows(verified) });
+  check("profiler: every recognised token leads to a known class or a named group, and every weighted class has a label",
+    data.known_tokens.every((t) => (t.protocol ? t.protocol in data.protocol_classes : t.group in data.holding_groups)) &&
+    data.profiles.every((p) => Object.keys(p.weights).every((k) => k in data.class_labels && k !== "unclassified")), data.holding_groups);
+
+  const cUSDC = COMPOUND_V3_MARKETS.ethereum[0].address, stETH = YIELD_TOKENS.ethereum[0].contract, unknown = "0x" + "12".repeat(20);
+  const pos = (contract, value, more) => ({ name: "Token", symbol: "T", chain: "Ethereum", chainId: "ethereum", contract, price_status: value == null ? "unpriced" : "priced", value_usd: value ?? null, ...more });
+  const cls = (p) => P.classOf(p);
+  check("profiler: a contract nobody recognises is unclassified, whatever it calls itself", cls(pos(unknown, 1)) === "unclassified" && cls(pos(unknown, 1, { name: "Aave", symbol: "Aave" })) === "unclassified" && cls(pos(unknown, 1, { name: "constructor" })) === "unclassified");
+  check("profiler: a recognised contract counts only on its own chain", cls(pos(cUSDC, 1)) === "lending_bluechip" && cls(pos(cUSDC.toUpperCase().replace("0X", "0x"), 1)) === "lending_bluechip" && cls(pos(cUSDC, 1, { chainId: "base" })) === "unclassified" && cls(pos(cUSDC, 1, { chainId: undefined })) === "unclassified");
+  check("profiler: native coins and staked tokens have no class in the target profiles", cls(pos("native", 1)) === "unclassified" && cls(pos(stETH, 1)) === "unclassified");
+  check("profiler: a position reported without a contract is looked up by name; an unknown name is unclassified, not long tail",
+    cls({ name: "Radiant", chain: "Arbitrum One" }) === "long_tail" && cls({ name: "Unknown Farm", chain: "Ethereum" }) === "unclassified" && cls({ name: "__proto__" }) === "unclassified");
+
+  const wallet = (positions, more) => ({ pricingStatus: positions.some((p) => p.price_status !== "priced") ? "partial" : "complete",
+    unpricedCount: positions.filter((p) => p.price_status !== "priced").length, chains: [{ chainName: "Ethereum" }], positions, ...more });
+  const run = (positions, more) => { sent.length = 0; return P.profile({ wallet: "synthetic", target, target_profile_id: "balanced", portfolio: wallet(positions, more) }); };
+  const withheld = (r) => r.score === null && r.unavailable === true && !r.limit_breaches.length && !r.recommendations.length && sent.length === 0;
+
+  const tokens = await run([pos("native", 60, { name: "Native ETH", symbol: "ETH" }), pos("native", 10, { name: "Native ETH", symbol: "ETH", chain: "Base", chainId: "base" }), pos(stETH, 20, { name: "stETH" }), pos(unknown, 10, { name: "Aave" })]);
+  check("profiler: a wallet held as tokens gets no score, no breaches, no recommendations and no AI request", withheld(tokens) && tokens.reason === "mostly_unclassified", tokens);
+  check("profiler: the reason is one plain sentence", tokens.sentences.length === 1 && tokens.sentences[0] === "This page recognises only deposits in Compound's USDC markets so far. It cannot classify all of this wallet's priced value, so there is nothing to compare with a target.", tokens.sentences);
+  check("profiler: what the wallet holds is still described: the largest asset across chains and plain groups, with no long tail",
+    tokens.holdings.largest.name === "Native ETH" && P.percent(tokens.holdings.largest.share) === "70%" && tokens.holdings.largest.chains.join() === "Ethereum,Base" &&
+    tokens.holdings.groups.map((g) => g.label + " " + P.percent(g.share)).join() === "Native coins 70%,Liquid staking tokens 20%,Other tokens 10%" &&
+    !("long_tail" in tokens.holdings.classes), tokens.holdings);
+
+  const split = (await run([pos(stETH, 10), pos(unknown, 40, { name: "One" }), pos(unknown, 30, { name: "Another", chain: "Base", chainId: "base" }), pos("native", 20)])).holdings.largest;
+  check("profiler: the largest holding is the one with the most value, and one address on two chains is two tokens", split.name === "One" && P.percent(split.share) === "40%" && split.chains.join() === "Ethereum", split);
+
+  const limit = await run([pos(cUSDC, 75), pos("native", 25)]);
+  check("profiler: a quarter unclassified is still compared, and is named rather than counted as long tail",
+    Number.isInteger(limit.score) && limit.class_actual.unclassified === 0.25 && !("long_tail" in limit.class_actual) && sent.length === 1 && !limit.limit_breaches.some((b) => /Long-tail/.test(b)), limit);
+  check("profiler: the only positions it recognises are the Compound USDC markets its sentence names",
+    data.known_tokens.filter((t) => t.protocol).length > 0 && data.known_tokens.filter((t) => t.protocol).every((t) => t.protocol === "Compound" && t.contract && verified.some((v) => v.chain === t.chain && v.contract === t.contract && /^cUSDC/.test(v.symbol))), data.known_tokens.filter((t) => t.protocol));
+  const over = await run([pos(cUSDC, 74), pos("native", 26)]);
+  check("profiler: more than a quarter is not", withheld(over) && over.reason === "mostly_unclassified" && over.sentences[0].endsWith("It cannot classify 26% of this wallet's priced value, so there is nothing to compare with a target."), over);
+  check("profiler: the limit is one named constant", (read("assets/js/profiler.js").match(/0\.25/g) || []).length === 1 && /const MAX_UNCLASSIFIED_SHARE = 0\.25;/.test(read("assets/js/profiler.js")));
+  check("profiler: the single-protocol limit is applied to protocols, not to a token that is merely held",
+    (await run([pos(cUSDC, 80), pos("native", 20)])).limit_breaches.join() === "Compound concentration 80.0% exceeds target max 35%");
+
+  const oneUnpriced = await run([pos(cUSDC, 90), pos("native", 10), pos(unknown, null, { name: "Mystery" })]);
+  check("profiler: one token without a price withholds the score, is named, and the priced part is still described",
+    withheld(oneUnpriced) && oneUnpriced.reasons.join() === "unpriced" && /^1 token has no price: Mystery \(Ethereum\)\. /.test(oneUnpriced.sentences[0]) &&
+    oneUnpriced.holdings.unpriced.length === 1 && P.percent(oneUnpriced.holdings.largest.share) === "90%", oneUnpriced);
+  const spoofed = await run([pos(unknown, 1, { name: "\u202eevil\u0007" + "x".repeat(200) }), pos("0x" + "13".repeat(20), null, { name: "", symbol: "" })]);
+  check("profiler: a token's name is cut to a printable length without control characters, and a missing one is said",
+    /^evilx+…$/.test(spoofed.holdings.largest.name) && spoofed.holdings.largest.name.length === 28 && spoofed.sentences[0].includes("Unnamed token (Ethereum)"), [spoofed.holdings.largest, spoofed.sentences]);
+  const down = await run([], { pricingStatus: undefined });
+  check("profiler: a service that did not answer is named and is not read as an empty wallet", withheld(down) && down.reason === "not_answered" && /^The portfolio service did not answer/.test(down.sentences[0]) && !/nothing|no holdings/i.test(down.sentences[0]), down.sentences);
+  const halfRead = await run([pos("native", 5)], { chains: [{ chainName: "Ethereum" }, { chainName: "Polygon", errors: [{ source: "erc20" }] }] });
+  check("profiler: a chain that could not be read is named", withheld(halfRead) && halfRead.reason === "partial_scan" && halfRead.sentences[0].startsWith("Polygon could not be read completely"), halfRead.sentences);
+
+  const list = async (more) => (await run([pos(cUSDC, 90), pos("native", 10)], { chains: [{ chainName: "Ethereum", ...more }] })).reason;
+  check("profiler: a chain whose token list may leave some out is not a full allocation, even when no token was found on it",
+    (await list({ sources: ["native"], token_list: "recent_only" })) === "partial_scan" && (await list({ sources: ["native", "etherscan"] })) === "partial_scan" && (await list({ sources: ["native"], token_list: "complete" })) !== "partial_scan");
+
+  // The AI request and its answer.
+  answer = { success: true, profile: { summary: "Mostly lending.", recommendations: [{ project: "P", reason: "R", riskLevel: "Low" }] } };
+  const ai = await run([pos(cUSDC, 100)]);
+  check("profiler: the AI service is sent the alignment score under its own name, out of 100, and no wallet score",
+    ai.source === "ai" && sent.length === 1 && sent[0].alignmentScore === ai.score && !("deFiScore" in sent[0]) && sent[0].recentActivity.includes("Alignment score: " + ai.score + "/100"), sent);
+  const stand = [{ success: true, profile: { riskProfile: "Moderate", summary: "Please retry.", recommendations: ["a"], _raw: "hello" } }, { success: true, profile: { summary: "No list.", recommendations: [] } }, { success: true }];
+  const fallbacks = [];
+  for (const a of stand) { answer = a; fallbacks.push(await run([pos(cUSDC, 100)])); }
+  check("profiler: an unreadable or incomplete AI answer is replaced as a whole by the rule-based text",
+    fallbacks.every((r) => r.source === "local" && r.summary.startsWith("Meaningful drift from the Balanced target") && r.recommendations.length > 0), fallbacks.map((r) => [r.source, r.summary]));
 }
 
 // ── open acceptance (#523 "count 0"), pinned ───────────────────────────────

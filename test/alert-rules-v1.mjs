@@ -191,6 +191,13 @@ const base = { subject_type: "asset", subject_id: "ast_test_1", metric: "rating.
   check("service: an invalid update is refused and changes nothing", bad.status === 422 && bad.body.fields.clear === "unsafe_side");
   const dr = await svc.dryRun(U1, cov);
   check("service: dry run without history is labelled and unavailable", dr.status === 200 && dr.body.replay === true && dr.body.available === false);
+  // A channel removed since the rule was made does not lock the rule.
+  const less = alertRulesService({ repo: { get: async () => ({ ...a.body.rule, user_id: "u1", channels: ["ch_gone", "ch_email"] }), update: async (_u, _i, _v, p) => ({ ...a.body.rule, ...p }) }, legacyRules: async () => [], channels: async () => CH,
+    availability: async () => availabilityFrom({ gateRows: [{ ready: false }], publishedSnapshots: 2 }), history: async () => [], newId: () => "x", now: () => ++t });
+  const freed = await less.update(U1, a.body.rule.id, { status: "paused" });
+  check("service: a rule with a removed channel can still be paused; the channel is dropped, the others stay", freed.status === 200 && freed.body.rule.status === "paused" && freed.body.rule.channels.join() === "ch_email", freed);
+  const named = await less.update(U1, a.body.rule.id, { channels: ["ch_gone"] });
+  check("service: naming a channel that is gone is still refused", named.status === 422 && named.body.fields.channels === "unknown_channel", named);
   const del = await svc.remove(U1, a.body.rule.id);
   check("service: delete removes the rule", del.status === 204 && (await svc.list(U1, 10)).body.rules.length === 2);
 }

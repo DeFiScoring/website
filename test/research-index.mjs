@@ -196,8 +196,29 @@ check("research page is noindex and out of the sitemap while data is demo",
 
 {
   const { CHAINS } = await import("../worker/lib/chains.js");
-  const list = (Array.isArray(CHAINS) ? CHAINS : Object.values(CHAINS)).filter((c) => c.chainId), src = /var CHAIN = (\{[\s\S]*?\});/.exec(page)[1], names = JSON.parse(src);
+  const list = (Array.isArray(CHAINS) ? CHAINS : Object.values(CHAINS)).filter((c) => c.chainId), names = SRC.CHAIN;
   check("chain names in the filter are the ones the rest of the product uses", list.length >= 11 && list.every((c) => names["eip155:" + c.chainId] === c.name), list.filter((c) => names["eip155:" + c.chainId] !== c.name).map((c) => c.name));
+}
+
+// ── Codes in words: every code the API or the demo can send has a label ──────
+{
+  const bands = await import("../worker/lib/asset-bands.js"), classes = await import("../worker/lib/classification.js");
+  const { SOURCE_CLASSES } = await import("../worker/lib/class-gate.js"), { EVENT_TYPES } = await import("../worker/handlers/v1/timeline.js");
+  const demo = { classes: man.cohorts.flatMap((c) => c.snapshots.flatMap((d) => read(`rankings-${c.id}-${d}.json`).rows.flatMap((r) => r.classes))), evidence: [], events: [] };
+  for (const f of fs.readdirSync(path.join(FIX, "assets"))) {
+    const a = read("assets/" + f);
+    demo.classes.push(...a.asset.classes); demo.events.push(...a.timeline.events.map((e) => e.type));
+    for (const s of Object.values(a.snapshots)) demo.evidence.push(...s.evidence.map((e) => e.type));
+  }
+  const map = (file, name) => vm.runInNewContext("(" + new RegExp("var " + name + " = (\\{[\\s\\S]*?\\});").exec(fs.readFileSync(path.join(root, "assets/js", file), "utf8"))[1] + ")");
+  const wordless = (words, codes) => [...new Set(codes)].filter((c) => !/^[A-Z][A-Za-z -]+$/.test(words[c] || ""));
+  const all = [["asset classes", SRC.CLASS, [...classes.CLASS_NAMES, classes.UNCLASSIFIED, ...demo.classes]]];
+  for (const f of ["research-index.js", "research-asset.js"]) all.push([f + " bands", map(f, "BAND_LABEL"), bands.BAND_KEYS], [f + " reasons for no rating", Object.fromEntries(Object.entries(map(f, "REASON")).map(([k, v]) => [k, v.replace(/[;,]/g, "")])), bands.REASON_CODES]);
+  all.push(["index: rating statuses", map("research-index.js", "STATUS_LABEL"), bands.STATES], ["asset page: evidence types", map("research-asset.js", "EV_TYPE"), [...SOURCE_CLASSES, ...demo.evidence]], ["asset page: timeline events", map("research-asset.js", "TL_TYPE"), [...EVENT_TYPES, ...demo.events]]);
+  for (const [what, words, codes] of all) check("in words, " + what, codes.length >= 3 && wordless(words, codes).length === 0, wordless(words, codes));
+  const warned = [];
+  sandbox.console = { warn: (...a) => warned.push(a.join(" ")) };
+  check("a class without words goes to the console, not to the page", SRC.classes(["native", "new_kind"]) === "Native crypto asset, Other" && warned.length === 1 && /new_kind/.test(warned[0]) && SRC.classes([]) === "", warned);
 }
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research index checks passed");

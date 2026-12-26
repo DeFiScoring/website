@@ -79,14 +79,17 @@ const templates = [];
 check("the template scan covers the home page, both layouts and the dashboard landing",
   ["index.html", "_layouts/default.html", "_layouts/dashboard.html", "dashboard/index.html"].every((f) => templates.includes(f)),
   templates.length);
-// The research pages' own breadcrumb (#536) links to the index like the pages
-// it is on. That holds only while nothing outside research/** includes it.
-const CRUMBS = "_includes/research-crumbs.html";
+// The research pages' own breadcrumb and section nav (#536) link to the index
+// like the pages they are on. That holds only while nothing outside research/**
+// includes them.
+const CRUMBS = "_includes/research-crumbs.html", SECTION = "_includes/research-nav.html";
 check("the research breadcrumb is included by research pages only",
   templates.includes(CRUMBS) && templates.filter((f) => /include\s+research-crumbs\.html/.test(read(f))).length === 0, null);
+check("the research section nav is included by research pages only",
+  templates.includes(SECTION) && templates.filter((f) => /include\s+research-nav\.html/.test(read(f))).length === 0, null);
 const unguarded = {};
 for (const f of templates) {
-  if (f === CRUMBS) continue;
+  if (f === CRUMBS || f === SECTION) continue;
   const bad = unguardedResearchLinks(read(f));
   if (bad.length) unguarded[f] = bad;
 }
@@ -109,18 +112,24 @@ check("landing nav offers Research", landing.includes('<a href="/research/">Rese
 check("default-layout nav offers Research, marked current on /research/ pages",
   /<a href="\/research\/"\{% if url_head == '\/research\/' %\} aria-current="page"\{% endif %\}>Research<\/a>/.test(layout) &&
   /assign url_head = page\.url \| slice: 0, 10/.test(layout), null);
-check("home hero offers Browse the asset index",
-  /<a class="ds-btn ds-btn--primary ds-btn--lg" href="\/research\/">Browse the asset index<\/a>/.test(landing), null);
-check("signed-out dashboard landing offers the index without a wallet",
-  /<div id="defi-home-empty"[\s\S]*?href="\/research\/"[^>]*>Browse the asset index \(no wallet needed\)<\/a>[\s\S]*?<\/div>/.test(dash), null);
+// The index runs on invented sample data, next to a hero that promises real
+// numbers: both links say so in the same words, on a secondary button.
+check("home hero offers the index as a secondary button that says sample data",
+  /<a class="ds-btn ds-btn--ghost ds-btn--lg ds-btn--wrap" href="\/research\/">Preview the asset index \(sample data\)<\/a>/.test(landing), null);
+check("signed-out dashboard landing offers the index in the same words, as a secondary button",
+  /<div id="defi-home-empty"[\s\S]*?<a href="\/research\/" class="defi-btn defi-btn--ghost"[^>]*>Preview the asset index \(sample data\)<\/a>[\s\S]*?<\/div>/.test(dash), null);
 check("dashboard-home.js still hides the signed-out block once a wallet is present",
   /getElementById\("defi-home-empty"\)[\s\S]{0,300}empty\.style\.display = "none"/.test(read("assets/js/dashboard-home.js")), null);
 
 // ── 3. the wallet path is unchanged ─────────────────────────────────────────
 check("home hero keeps Connect Wallet → /dashboard/",
   /<a class="ds-btn ds-btn--primary ds-btn--lg" href="\/dashboard\/">[\s\S]*?Connect Wallet\s*<\/a>/.test(landing), null);
-check("home hero lists Connect Wallet before the research action",
-  landing.indexOf("Connect Wallet") < landing.indexOf("Browse the asset index"), null);
+const hero = (landing.match(/<div class="ds-hero__cta">[\s\S]*?<\/div>/) || [""])[0];
+const inOrder = (html, ...parts) => parts.map((x) => html.indexOf(x)).every((at, i, all) => at >= 0 && (i === 0 || all[i - 1] < at));
+check("home hero lists Connect Wallet, See how it works, then the research preview",
+  inOrder(hero, "Connect Wallet", "See how it works", "Preview the asset index (sample data)"), hero.length);
+check("home hero: Connect Wallet is the only primary link",
+  (hero.match(/<a class="[^"]*ds-btn--primary[^"]*"[^>]*>/g) || []).join() === '<a class="ds-btn ds-btn--primary ds-btn--lg" href="/dashboard/">', hero.length);
 check("dashboard landing keeps the connect prompt",
   dash.includes("Connect a wallet to load your overview."), null);
 for (const [f, s] of [["index.html", landing], ["_layouts/default.html", layout]]) {

@@ -44,7 +44,7 @@
         class: { pattern: /^[a-z_-]{2,32}$/ },
         chain: { pattern: /^[a-z0-9-]{3,8}:[-_a-zA-Z0-9]{1,32}$/ },
         band: { values: ["low", "moderate", "elevated", "high", "severe", "none"] },
-        status: { values: ["rated", "partially_assessed", "withheld", "pending_review"] },
+        status: { values: ["rated", "partially_assessed", "withheld", "pending_review", "not_published"] },
         q: { max: 80 },
         sort: { values: ["rank", "-rank", "name", "-name", "severity", "-severity"], default: "rank" },
       },

@@ -109,6 +109,7 @@
     "assets/js/risk-scanner.js": "conflict: 'High risk' on the higher-is-safer protocol score",
     "assets/js/rwa-chatbot.js": "conflict: RWA tier words on a higher-is-safer 300-850 number",
     "assets/js/rwa-grade-bands.js": "conflict: RWA tier words on a higher-is-safer 300-850 number (the one shared table; relabelling here relabels every RWA module)",
+    "assets/js/subject-search.js": "risk_severity: published asset rating",
     "assets/js/rwa-report-snapshot.js": "conflict: RWA tier words on a higher-is-safer 300-850 number"
   },
   "wallet_band_class_files": {

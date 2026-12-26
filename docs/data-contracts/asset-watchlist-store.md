@@ -61,7 +61,7 @@ does not depend on foreign-key enforcement.
   `json_each`, so a 150-item import binds a fixed number of parameters (D1
   allows 100).
 - **No browser storage.** This is the only write path; the client
-  (`assets/js/asset-watchlist.js`) never writes a list locally.
+  (`assets/js/asset-watchlist.js`, `asset-watchlist-page.js`) never writes a list locally.
 
 ## Methods
 
@@ -80,7 +80,7 @@ does not depend on foreign-key enforcement.
 
 The handler adds what the store does not hold: the session check
 (`requireSession`: signed-out, revoked and expired sessions are refused before
-the store is called), the ratings (next section), and the quota value from the
+the store is called), the ratings, rank and cap (next section), and the quota value from the
 tier.
 
 ## What the GET answer adds to each item
@@ -104,7 +104,11 @@ tier.
 - **A visit** ends after 30 minutes without a request (`VISIT_GAP_MS`,
   provisional), so a reload does not erase the comparison. `?visit=0` reads
   the lists without a visit; the Watch control on other pages uses it.
-- **Rank and market cap are not sent.** The page says "Not shown here".
+- **Rank and market cap** come from the published ranking that holds the asset:
+  `rank`, `rank_status`, `rank_reason`, `cap_usd`, `cap_status`, `cap_as_of`.
+  An asset in none is `unranked` with `not-in-a-published-snapshot`. If the
+  rankings could not be read these fields are left out, and the page says "Rank
+  not loaded".
 
 ## Legacy wallet-keyed list: retirement plan
 

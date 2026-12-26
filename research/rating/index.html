@@ -17,7 +17,8 @@ sitemap: false
 <link rel="stylesheet" href="{{ '/assets/css/research.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 
 <div class="rs-page" data-defi-view id="research-rating">
-  {% include research-crumbs.html current="Rating record" current_id="rr-crumb" %}
+  {% include research-crumbs.html parent="Asset" parent_href="/research/asset/" parent_id="rr-parent" current="Rating record" current_id="rr-crumb" %}
+  {% include research-nav.html %}
   <h1 id="rr-title">Rating record</h1>
   <div id="rr-banners"></div>
   <div id="rr-body" aria-busy="true"></div>
