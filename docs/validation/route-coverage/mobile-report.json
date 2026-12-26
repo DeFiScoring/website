@@ -10,7 +10,7 @@
     430
   ],
   "retest": "npm run build && node test/pro-mobile-report.cjs --record",
-  "environment": "Emulated Chromium (Playwright). /api/* stubbed, synthetic book EX-104. Not a physical phone, not a screen reader, not a real backend.",
+  "environment": "Emulated Chromium (Playwright). On the Reports route /api/* is stubbed; the client page runs on the Worker's own router and migrations. Synthetic book EX-104 and synthetic clients. Not a physical phone, not a screen reader, not a live service.",
   "checks": {
     "preview_in_first_view": {
       "assertions": 10,
@@ -21,9 +21,8 @@
       "failed_widths": []
     },
     "correct_client_and_cutoff": {
-      "assertions": 10,
-      "failed_widths": [],
-      "not_covered": "the cutoff and the person's own book are checked; no page shows a client's book yet"
+      "assertions": 25,
+      "failed_widths": []
     },
     "one_handed_stress": {
       "assertions": 10,
