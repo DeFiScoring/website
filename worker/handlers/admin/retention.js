@@ -36,7 +36,7 @@ export async function handleAdminRetentionRun(request, env, runRetentionPrune) {
 
   const done = await recordAudited(env, request, auth, {
     action: "retention.run", targetId: "global", before: null,
-    after: { ok: !!summary.ok, deleted: summary.deleted || {}, cutoff_ms: summary.cutoffMs || null },
+    after: { ok: !!summary.ok, deleted: summary.deleted || {}, remaining: summary.remaining || [], cutoff_ms: summary.cutoffMs || null },
     reason, outcome: summary.ok ? "succeeded" : "failed", completesId: intent.id, reqId: intent.request_id,
   }).catch(() => null);
 

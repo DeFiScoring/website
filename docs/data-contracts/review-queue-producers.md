@@ -22,6 +22,8 @@ An expiring override is queued while it still applies, up to 14 days before it s
 
 A cause is `type|subject_id|cause_ref`. The `cause_ref` is the record id plus the date that made it due (`id@review_by`, `id@expires_at`), so a renewed date is a new cause. The job does not raise a cause again once it has produced an item **in any state**. A reviewer who resolved or dismissed the item has decided, and the next daily run must not reopen it. This rule is stricter than `createItem`, which only deduplicates against open or claimed items. Producers that call the reviewer API directly keep `createItem`'s rule.
 
+The job reads only the items whose cause is in the current requests, 90 causes at a time. The history is read in pages of 500 rows.
+
 In the database, the unique partial index `review_queue_items_one_active_cause` still refuses a second open or claimed item for a cause if two runs race.
 
 ## Writes

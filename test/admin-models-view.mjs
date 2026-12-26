@@ -18,7 +18,7 @@ import { registerFamily, registerVersion, transition, registerLegacyModels } fro
 import { recordArtifact, gateFor, recordGateEvent, gateMissing, ARTIFACTS } from "../worker/lib/class-gate.js";
 import { reviewChange, startCanary, promote, rollback, ChangeControlError } from "../worker/lib/model-change.js";
 import { PARAMS, GATE_ARTIFACTS, SUBJECTS } from "./fixtures/snapshot-cohort-25.mjs";
-import { handleAdminModelsRead, modelsReadModel, READ_ACTION } from "../worker/handlers/admin/models-read.js";
+import { handleAdminModelsRead, modelsReadModel, promotionBlockers, READ_ACTION } from "../worker/handlers/admin/models-read.js";
 import { renderModels, BLOCKER_LABEL } from "../assets/js/admin-models-view.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -142,7 +142,7 @@ const before = counts();
 const res = await handleAdminModelsRead(req("GET", cookies.auditor), env);
 const body = await res.json();
 check("no request changed a model or gate row", counts() === before);
-check("200 read: contract 1.0.0 and read_only", res.status === 200 && body.contract_version === "1.0.0" && body.read_only === true);
+check("200 read: contract 1.1.0 and read_only", res.status === 200 && body.contract_version === "1.1.0" && body.read_only === true);
 
 // ---- versions -------------------------------------------------------------------------------
 {
@@ -199,6 +199,18 @@ check("200 read: contract 1.0.0 and read_only", res.status === 200 && body.contr
   const src = fs.readFileSync(path.join(root, "worker/handlers/admin/models-read.js"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
   check("the handler imports no writer and holds no INSERT, UPDATE, DELETE, batch or run call",
     !/\b(INSERT|UPDATE|DELETE)\b|\.batch\(|\.run\(/.test(src) && !/\b(promote|rollback|transition|reviewChange|startCanary|recordArtifact)\b\s*[,}]/.test(src.split("\n").filter((l) => l.startsWith("import")).join("\n")));
+}
+
+// ---- a list longer than the limit is cut to its newest rows, and says so (#1732) ----
+{
+  const whole = await modelsReadModel(db), cut = await modelsReadModel(db, { maxRows: 1 });
+  const newest = db.db.prepare("SELECT to_state s, at FROM model_transitions ORDER BY transition_id DESC LIMIT 1").get();
+  const kept = cut.timeline.filter((t) => t.kind === "transition");
+  check("nothing is reported as cut below the limit", whole.truncated.length === 0 && !/data-truncated/.test(renderModels({ success: true, ...whole })), whole.truncated);
+  check("above it the newest row stays and the table is named", cut.truncated.includes("model_transitions") && kept.length === 1 && kept[0].to === newest.s && kept[0].at === newest.at, { t: cut.truncated, kept });
+  check("the console says that older records exist", /data-truncated>Only the newest records are shown/.test(renderModels({ success: true, ...cut })));
+  const b = promotionBlockers({ state: "canary" }, { halted: false, gate_missing: [], activeOther: null, review: null, cardAfterReview: false, evidenceCut: true });
+  check("evidence that was not fully read is never shown as no refusal", b.length === 1 && b[0].code === "evidence_not_fully_read" && !!BLOCKER_LABEL[b[0].code], b);
 }
 
 // ---- after the governance cutover the view lists the #526 and #527 refusals (kept last: the cutover row is permanent) ----

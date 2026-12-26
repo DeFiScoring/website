@@ -49,6 +49,8 @@ export const REVIEW_QUEUE_JOB = "review-queue";
 export const PRODUCER_SOURCE = "scheduled:review-queue";
 export const OVERRIDE_NOTICE_MS = 14 * 86400_000;
 const MAX_NEW_ITEMS_PER_RUN = 200;
+const CAUSES_PER_READ = 90; // D1 binds at most 100 parameters
+const ROWS_PER_READ = 500;
 
 const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const hashOf = (o) => "sha256:" + hex(sha256(new TextEncoder().encode(canonicalJson(o))));
@@ -126,15 +128,35 @@ const rowToItem = (r) => ({
   version: r.version,
 });
 
-/** The 0053 tables as the producer needs them: scan, and insert-with-history in one batch. */
-export function d1QueueStore(db) {
+/** The 0053 tables as the producer needs them: bounded reads, and insert-with-history in one batch. */
+export function d1QueueStore(db, { rowsPerRead = ROWS_PER_READ } = {}) {
+  // Every row after `from` in the order of one unique column, a block at a time.
+  const pages = async (sql, from, column) => {
+    const rows = [];
+    for (let after = from; ;) {
+      const { results } = await db.prepare(sql).bind(after, rowsPerRead).all();
+      rows.push(...results);
+      if (results.length < rowsPerRead) return rows;
+      after = results.at(-1)[column];
+    }
+  };
   return {
     async ready() {
       try { await db.prepare("SELECT 1 FROM review_queue_items LIMIT 1").all(); await db.prepare("SELECT 1 FROM review_queue_history LIMIT 1").all(); return true; }
       catch (e) { if (missingTable(e)) return false; throw e; }
     },
     async scanItems() {
-      return (await db.prepare("SELECT * FROM review_queue_items ORDER BY created_at, id").all()).results.map(rowToItem);
+      const rows = await pages("SELECT * FROM review_queue_items WHERE id > ? ORDER BY id LIMIT ?", "", "id");
+      return rows.map(rowToItem).sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
+    },
+    /** The items these causes already produced, in any state. */
+    async itemsForCauses(causeKeys) {
+      const keys = [...new Set(causeKeys)], items = [];
+      for (let i = 0; i < keys.length; i += CAUSES_PER_READ) {
+        const some = keys.slice(i, i + CAUSES_PER_READ);
+        items.push(...(await db.prepare(`SELECT * FROM review_queue_items WHERE cause_key IN (${some.map(() => "?").join(", ")})`).bind(...some).all()).results.map(rowToItem));
+      }
+      return items;
     },
     async head() {
       const h = await db.prepare("SELECT seq, entry_hash FROM review_queue_history ORDER BY seq DESC LIMIT 1").first();
@@ -165,7 +187,7 @@ export function d1QueueStore(db) {
       return { ok: false, error: "history_contended" };
     },
     async history() {
-      return (await db.prepare("SELECT * FROM review_queue_history ORDER BY seq").all()).results
+      return (await pages("SELECT * FROM review_queue_history WHERE seq > ? ORDER BY seq LIMIT ?", 0, "seq"))
         .map((r) => ({ seq: r.seq, ref: r.ref, prev_hash: r.prev_hash, entry: JSON.parse(r.entry_json), entry_hash: r.entry_hash }));
     },
   };
@@ -193,7 +215,7 @@ export async function runReviewQueueProducers(env, { now = Date.now(), maxNew = 
   if (!(await store.ready())) return { ok: true, skipped: true, reason: "review_queue_tables_missing" };
 
   const { requests, feeds_unavailable } = await collectRequests(db, now);
-  const existing = await store.scanItems();
+  const existing = await store.itemsForCauses(requests.map((r) => `${r.type}|${r.subject_id}|${r.cause_ref}`));
   const raised = new Set(existing.map((i) => i.cause_key));
   let created = 0, already = 0, failed = 0, attempted = 0;
   const errors = [];

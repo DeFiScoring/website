@@ -4,34 +4,46 @@ import { pruneJobRuns } from "./jobs.js";
 /** Saved scenario runs are kept for one year (owner decision, 2026-12-23, #231). */
 export const SCENARIO_RUN_RETENTION_DAYS = 365;
 
-export async function runRetentionPrune(env) {
+/** Rows one statement deletes, and the most one run deletes per table (#1732). */
+export const PRUNE_BLOCK = 5000, PRUNE_CAP = 100000;
+
+/**
+ * Run one "DELETE … LIMIT ?" in blocks, so that no statement deletes without a bound.
+ * The statements are written out in full: test/query-plans.mjs reads them.
+ * { deleted, more, error? }: `more` when the cap stopped the run, so that rows may
+ * be left for the next one. A failed block keeps the count of those before it.
+ */
+export async function pruneInBlocks(db, sql, binds, { block = PRUNE_BLOCK, cap = PRUNE_CAP } = {}) {
+  let deleted = 0;
+  try {
+    while (deleted < cap) {
+      const size = Math.min(block, cap - deleted);
+      const r = await db.prepare(sql).bind(...binds, size).run();
+      const n = r?.meta?.changes || 0;
+      deleted += n;
+      if (n < size) return { deleted, more: false };
+    }
+    return { deleted, more: true };
+  } catch (error) { return { deleted, more: true, error }; }
+}
+
+export async function runRetentionPrune(env, limits) {
   if (!env.HEALTH_DB) return { ok: false, reason: "no HEALTH_DB binding" };
   const days = parseInt(env.DATA_RETENTION_DAYS || "180", 10);
   const cutoffMs = Date.now() - days * 24 * 60 * 60 * 1000;
-  const summary = { ok: true, cutoffMs, deleted: {} };
+  // `remaining` names the tables where the cap left work for the next run.
+  const summary = { ok: true, cutoffMs, deleted: {}, remaining: [] };
+  const prune = async (table, sql, binds, failure = "retention_query_failed") => {
+    const r = await pruneInBlocks(env.HEALTH_DB, sql, binds, limits);
+    if (!r.error || r.deleted) summary.deleted[table] = r.deleted;
+    if (r.error) { summary.ok = false; summary[table + "_error"] = failure; }
+    else if (r.more) summary.remaining.push(table);
+  };
   // intel_events — raw telemetry. Aggregates are NOT touched.
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM intel_events WHERE created_at < ?")
-      .bind(cutoffMs)
-      .run();
-    summary.deleted.intel_events = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.intel_events_error = "retention_query_failed";
-  }
+  await prune("intel_events", "DELETE FROM intel_events WHERE rowid IN (SELECT rowid FROM intel_events WHERE created_at < ? LIMIT ?)", [cutoffMs]);
   // health_scores — raw per-computation snapshots. Keep aggregates path open
   // for a future rollup table; for now, prune raw history past the window.
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM health_scores WHERE computed_at < ?")
-      .bind(cutoffMs)
-      .run();
-    summary.deleted.health_scores = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.health_scores_error = "retention_query_failed";
-  }
+  await prune("health_scores", "DELETE FROM health_scores WHERE rowid IN (SELECT rowid FROM health_scores WHERE computed_at < ? LIMIT ?)", [cutoffMs]);
   // job_runs (#142): keeps each job's latest success whatever its age.
   try {
     const r = await pruneJobRuns(env, { retentionDays: parseInt(env.JOB_RUN_RETENTION_DAYS || "30", 10) });
@@ -42,16 +54,7 @@ export async function runRetentionPrune(env) {
   }
   // scenario_runs (#231, migration 0066). Off until the owner turns it on.
   if (env.SCENARIO_RUN_PRUNE_ENABLED === "true") {
-    try {
-      const r = await env.HEALTH_DB
-        .prepare("DELETE FROM scenario_runs WHERE created_at < ?")
-        .bind(Date.now() - SCENARIO_RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000)
-        .run();
-      summary.deleted.scenario_runs = (r && r.meta && r.meta.changes) || 0;
-    } catch {
-      summary.ok = false;
-      summary.scenario_runs_error = "retention_query_failed";
-    }
+    await prune("scenario_runs", "DELETE FROM scenario_runs WHERE rowid IN (SELECT rowid FROM scenario_runs WHERE created_at < ? LIMIT ?)", [Date.now() - SCENARIO_RUN_RETENTION_DAYS * 24 * 60 * 60 * 1000]);
   }
   // Auth garbage collection. Neither table was ever pruned: siwe_nonces grows
   // by one row per wallet-connect click that the user then abandons (the row
@@ -61,50 +64,17 @@ export async function runRetentionPrune(env) {
   // request, so letting them grow unbounded is a slow leak into wallet
   // sign-in latency.
   const nowMs = Date.now();
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM siwe_nonces WHERE expires_at < ?")
-      .bind(nowMs)
-      .run();
-    summary.deleted.siwe_nonces = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.siwe_nonces_error = "retention_query_failed";
-  }
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM sessions WHERE expires_at < ?")
-      .bind(nowMs)
-      .run();
-    summary.deleted.sessions = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.sessions_error = "retention_query_failed";
-  }
+  await prune("siwe_nonces", "DELETE FROM siwe_nonces WHERE rowid IN (SELECT rowid FROM siwe_nonces WHERE expires_at < ? LIMIT ?)", [nowMs]);
+  await prune("sessions", "DELETE FROM sessions WHERE rowid IN (SELECT rowid FROM sessions WHERE expires_at < ? LIMIT ?)", [nowMs]);
   // Authentication codes, OAuth challenges and their rate-limit buckets are ephemeral.
-  for (const table of ["auth_email_challenges", "auth_email_throttles", "auth_google_states"]) {
-    try {
-      const result = await env.HEALTH_DB.prepare("DELETE FROM " + table + " WHERE expires_at <= ?").bind(nowMs).run();
-      summary.deleted[table] = result.meta.changes;
-    } catch {
-      summary.ok = false;
-      summary[table + "_error"] = "auth_retention_failed";
-    }
-  }
+  await prune("auth_email_challenges", "DELETE FROM auth_email_challenges WHERE rowid IN (SELECT rowid FROM auth_email_challenges WHERE expires_at <= ? LIMIT ?)", [nowMs], "auth_retention_failed");
+  await prune("auth_email_throttles", "DELETE FROM auth_email_throttles WHERE rowid IN (SELECT rowid FROM auth_email_throttles WHERE expires_at <= ? LIMIT ?)", [nowMs], "auth_retention_failed");
+  await prune("auth_google_states", "DELETE FROM auth_google_states WHERE rowid IN (SELECT rowid FROM auth_google_states WHERE expires_at <= ? LIMIT ?)", [nowMs], "auth_retention_failed");
   // Stripe webhook ledger (migration 0014). A 'done' row only has to outlive
   // Stripe's retry window (~3 days) to dedupe replays; 90 days matches the TTL
   // the old siwe_nonces "stripe_evt:" markers had. 'processing' rows are never
   // pruned here: an abandoned claim is recovered by the webhook's stale-claim
   // takeover, and deleting a live one would let a duplicate run concurrently.
-  try {
-    const r = await env.HEALTH_DB
-      .prepare("DELETE FROM stripe_events WHERE state = 'done' AND completed_at < ?")
-      .bind(nowMs - 90 * 24 * 60 * 60 * 1000)
-      .run();
-    summary.deleted.stripe_events = (r && r.meta && r.meta.changes) || 0;
-  } catch {
-    summary.ok = false;
-    summary.stripe_events_error = "retention_query_failed";
-  }
+  await prune("stripe_events", "DELETE FROM stripe_events WHERE rowid IN (SELECT rowid FROM stripe_events WHERE state = 'done' AND completed_at < ? LIMIT ?)", [nowMs - 90 * 24 * 60 * 60 * 1000]);
   return summary;
 }

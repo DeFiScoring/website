@@ -182,6 +182,32 @@ async function override(db, id, subject, { starts, expires, review_by, revoked =
   check("later ticks finish the backlog", rest.created === 2 && last.created === 1 && !last.capped && (await d1QueueStore(many.HEALTH_DB).scanItems()).length === 5, [rest, last]);
 }
 
+/* ---------- bounded reads (#1732) ---------- */
+{
+  const env = freshEnv(), db = env.HEALTH_DB;
+  for (let i = 0; i < 190; i++) await decision(db, `dec_b${i}`, `ast_b${i}`, { review_by: NOW - DAY });
+  const first = await runReviewQueueProducers(env, { now: NOW });
+  db.db.exec("UPDATE review_queue_items SET state = 'resolved', version = 2 WHERE subject_id IN ('ast_b0', 'ast_b95', 'ast_b189')");
+  db.db.exec("INSERT INTO review_queue_items (id, type, subject_id, cause_key, reason, source, links_json, created_at, state, version) SELECT 'rqi_other', type, 'ast_other', 'other|cause|key', reason, source, links_json, created_at, 'open', 1 FROM review_queue_items LIMIT 1");
+  const read = [], prepare = db.prepare.bind(db);
+  db.prepare = (sql) => { if (/^SELECT[^(]* FROM review_queue_items/.test(sql) && !/LIMIT 1$/.test(sql)) read.push(sql); return prepare(sql); };
+  const second = await runReviewQueueProducers(env, { now: NOW + DAY });
+  db.prepare = prepare;
+  check("190 causes, open and resolved, are found again in blocks and nothing new is raised", first.created === 190 && second.created === 0 && second.already_raised === 190, [first, second]);
+  check("the run reads items by cause only, never the whole queue", read.length === 3 && read.every((s) => / WHERE cause_key IN \(/.test(s)), read.map((s) => s.slice(0, 80)));
+
+  const whole = await d1QueueStore(db).history(), paged = await d1QueueStore(db, { rowsPerRead: 7 }).history();
+  check("history read in pages is complete, in order and verifies", whole.length === 190 && JSON.stringify(paged) === JSON.stringify(whole) && verifyQueueChain(paged).ok, paged.length);
+  const items = await d1QueueStore(db, { rowsPerRead: 7 }).scanItems();
+  check("so are the items", items.length === 191 && JSON.stringify(items) === JSON.stringify(await d1QueueStore(db).scanItems()), items.length);
+  // The database refuses this change; a copy without its trigger does not.
+  db.db.exec("DROP TRIGGER review_queue_history_no_update");
+  const at = whole[99].seq;
+  db.db.prepare("UPDATE review_queue_history SET ref = 'item:changed' WHERE seq = ?").run(at);
+  const broken = verifyQueueChain(await d1QueueStore(db, { rowsPerRead: 7 }).history());
+  check("a changed history row is still reported at its position", broken.ok === false && broken.broken_at === at, { broken, at });
+}
+
 /* ---------- a missing feed table is reported, the others still run ---------- */
 {
   const env = freshEnv();

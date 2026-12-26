@@ -28,6 +28,7 @@ export const STATE_LABEL = Object.freeze({
   halted_by_guardrail: "Halted by guardrail", promoted: "Promoted", active: "Active", rolled_back: "Rolled back", retired: "Retired",
 });
 export const BLOCKER_LABEL = Object.freeze({
+  evidence_not_fully_read: "The evidence is longer than this view reads",
   halted_by_guardrail: "A guardrail halted the canary",
   gate_not_passed: "Gate results are missing or failing",
   review_required: "No approved review against the active version",
@@ -99,6 +100,7 @@ export function renderModels(body, { httpStatus = 200 } = {}) {
   if (httpStatus >= 400 || !body || body.success !== true) return renderReadGate(httpStatus >= 400 ? httpStatus : 503, { what: "The model view" });
   const p = redact(body);
   return `<div class="ds-admin-read ds-models" data-screen="models"><p class="ds-admin-read__note" role="note">Read-only. Proposing, approving, promoting and rolling back are not done from this console.</p>`
+    + (p.truncated?.length ? `<p class="ds-admin-read__note" role="note" data-truncated>Only the newest records are shown. Older ones exist in: ${e(p.truncated.join(", "))}.</p>` : "")
     + `<section data-section="versions"><h2>Model versions</h2>${renderVersions(p.versions || [])}</section>`
     + `<section data-section="timeline"><h2>Promotion and rollback history</h2>${renderModelTimeline(p.timeline || [])}</section></div>`;
 }
