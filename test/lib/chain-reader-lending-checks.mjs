@@ -172,6 +172,24 @@ export async function lendingChecks(check) {
     check("/api/defi on: a node that answers 0x does not hide a debt the legacy path can read", numbers(saved) === GOLDEN.managed.body && sources(saved).every((s) => s.reason === "empty_answer"), sources(saved));
   }
 
+  /* ---------- the cost the contract states ---------- */
+  {
+    const cost = async (opts) => {
+      let statements = 0;
+      const counting = { prepare(q) { statements++; return db.prepare(q); } };
+      const r = await ask({ ...opts, database: counting });
+      return { statements, node: r.hits.filter(isNode).length, legacy: r.hits.filter((h) => !isNode(h)).length };
+    };
+    const on = await cost({ mode: "on" }), off = await cost({}), shadow = [];
+    for (let i = 0; i < 30; i++) shadow.push(await cost({ mode: "shadow", options: { record, limits: { shadowMs: 20000 } } }));
+    const top = (k) => Math.max(...shadow.map((s) => s[k]));
+    const doc = read("docs/data-contracts/chain-reader.md"), row = (name) => (doc.match(new RegExp(`^\\| \`${name}\` \\|(.*)\\|$`, "m"))?.[1] ?? "").split("|").map((c) => Number(c.replace(/[^0-9]/g, "")));
+    const said = { off: row("off"), shadow: row("shadow"), on: row("on") };
+    check(`the contract states the measured cost of a five-chain request (on: ${on.statements} database statements and ${on.node} node requests; shadow: up to ${top("statements")} and ${top("node")})`,
+      said.off.join() === [0, 0, off.legacy].join() && off.statements === 0 && said.on.join() === [on.statements, on.node, on.legacy].join()
+      && said.shadow[0] === top("statements") && said.shadow[1] === top("node") && said.shadow[2] === off.legacy, [said, on, off, shadow]);
+  }
+
   /* ---------- the wiring ---------- */
   {
     const defi = read("worker/lib/defi.js"), morpho = read("worker/lib/morpho.js");

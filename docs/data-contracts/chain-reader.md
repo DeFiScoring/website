@@ -149,11 +149,26 @@ gains:
 
 A read that nobody answers stays `readFailed`, as before; it is never zero debt.
 
-**Cost.** A routed contract read takes about four requests to the endpoint
-(chain identity, block, call, block again) and several database reads, where the
-present path takes one request, and a batch becomes single reads. Check the
-Worker's subrequest limit before switching `on`: on a plan with 50 per request
-it would not fit.
+**Cost.** The database costs more than the endpoints do. One request for the
+fixture wallet over the five tier-1 chains (`test/chain-reader.mjs` measures it):
+
+| Mode | D1 statements | Node requests | Requests of the present path |
+|---|---|---|---|
+| `off` | 0 | 0 | 81 |
+| `shadow` | 241 at most | 72 at most | 81 |
+| `on` | 925 | 300 | 1 |
+
+Loading the registry takes 5 statements. The first routed read of a chain then
+takes 22 statements and 6 node requests, each later one 9 and 3 (block, call,
+block again): every node request reads the endpoint row, the allowed hosts and
+the credentials, and one with a credential takes two statements more. A batch
+becomes single reads. The fixture wallet has one collateral asset per market; a
+market with more assets, or a wallet with more positions, costs more in `on`, up
+to the limit of 300 routed reads. A fallback adds the request of the present path.
+
+Before switching `shadow` or `on`, check two limits of the Worker's plan per
+invocation: D1 queries and subrequests. On a plan with 50 of either, neither
+mode fits. Listing fewer chains lowers both numbers.
 
 ## Not in this slice
 

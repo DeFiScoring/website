@@ -12,6 +12,10 @@ No migration, binding or `wrangler.jsonc` change.
   is returned and the routed one is only compared, within one time limit. In
   `on`, a failure gives the present answer, and each chain says which source
   answered in `source` and `unverified_source`.
+- A value read through it is never stored in the shared cache, so wallet scores
+  and alerts keep their inputs, and switching it off takes effect at once. An
+  owner's node counts as one by where it runs. A shadow request compares a random
+  sample of the reads; the contract gives the measured cost of each mode.
 - A proposed record lists which sources each rating family may use on each
   chain. The owner has not approved it, and until then `on` runs as shadow.
 - No production endpoint is routable yet: that needs recorded chain identities,
