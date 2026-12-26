@@ -29,7 +29,10 @@
   var refocus = null;        // where a failed attempt sends the focus once its button works again
   var REMOVABLE = ["google", "email"];
   var PLANS = { free: "Free", pro: "Pro", plus: "Plus", enterprise: "Enterprise" };
-  var PRIVACY_MAIL = "privacy@defiscoring.com";
+  // The page prints the address once; the messages below use the same one.
+  var mail = document.querySelector('#account-delete-out a[href^="mailto:"]');
+  var MAIL_LINK = [mail.textContent, "mailto:" + mail.textContent + "?subject=Delete%20my%20data"];
+  mail.href = MAIL_LINK[1];
 
   function visible(el) { return Boolean(el && el.isConnected && el.getClientRects().length); }
 
@@ -491,7 +494,7 @@
     var session = await auth.refresh().catch(function () { return auth.snapshot(); });
     dialog.close();
     await showSession(Object.assign({}, session, { isSignedIn: false, sessionExpired: false }));
-    if (incomplete) fail(text, { link: [PRIVACY_MAIL, "mailto:" + PRIVACY_MAIL + "?subject=Delete%20my%20data"] });
+    if (incomplete) fail(text, { link: MAIL_LINK });
     else status.textContent = text;
     title.focus();
   }
@@ -502,7 +505,7 @@
     if (code === 207) {
       // Stopped at the first step: the account and the session are still there.
       if (result.errors && result.errors.account_risk) {
-        return keepDialog("Your account was not deleted, but some saved reports may be gone. You are still signed in. Try again later, or email us:", [PRIVACY_MAIL, "mailto:" + PRIVACY_MAIL]);
+        return keepDialog("Your account was not deleted, but some saved reports may be gone. You are still signed in. Try again later, or email us:", MAIL_LINK);
       }
       return afterDeletion("Only part of your data was deleted, and you have been signed out. To have the rest deleted, email", true);
     }
@@ -519,7 +522,7 @@
   async function noDeleteAnswer() {
     var session = await auth.refresh().catch(function () { return null; });
     if (!session || session.error) return keepDialog("We got no answer, so we do not know whether your data was deleted. Check your connection, then reload this page.");
-    if (session.isSignedIn) return keepDialog("We got no clear answer. Your account still exists, but some of its data may be gone. Try again later, or email us:", [PRIVACY_MAIL, "mailto:" + PRIVACY_MAIL]);
+    if (session.isSignedIn) return keepDialog("We got no clear answer. Your account still exists, but some of its data may be gone. Try again later, or email us:", MAIL_LINK);
     return afterDeletion("We got no final answer. You have been signed out, but we cannot say whether everything was deleted. To have it checked, email", true);
   }
 
