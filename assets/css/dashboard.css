@@ -490,6 +490,11 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   box-shadow: 0 0 0 3px rgba(0, 245, 255, 0.18);
   background: rgba(255, 255, 255, 0.05);
 }
+.defi-input[aria-invalid="true"] { border-color: var(--defi-bad); }
+/* What is wrong with a field, between its label and the field: there it keeps
+   the fields of one row in line, and a message at the bottom does not cover it. */
+.defi-field-error { margin: 0; color: var(--defi-bad); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.defi-field-error:empty { margin-top: -8px; } /* no gap for a line that says nothing */
 .defi-select {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -516,6 +521,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   font-size: 11px; color: var(--defi-text-dim);
   text-transform: uppercase; letter-spacing: .06em; font-weight: 600;
 }
+/* It brings the field under it along when it scrolls into view. */
+.defi-field-error { scroll-margin-bottom: min(140px, 33vh); }
 .defi-alert-item {
   display: flex; align-items: flex-start; gap: 14px;
   padding: 14px; border: 1px solid var(--defi-border); border-radius: 10px;

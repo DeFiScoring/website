@@ -264,7 +264,7 @@ function contrastOf(sel) {
     const name = (n) => `message box@${width}: ${n}`;
     await page.emulateMedia({ reducedMotion: "reduce" }); // no fade to wait for
     await page.clock.install();
-    const say = (text, kind) => page.evaluate(([t, k]) => window.DefiToast(t, k), [text, kind]);
+    const say = (text, kind, id) => page.evaluate((a) => window.DefiToast(...a), [text, kind, id]);
     const box = () => page.evaluate(() => {
       const e = document.querySelector(".defi-toast"), r = e.getBoundingClientRect(), bar = document.querySelector(".defi-topbar").getBoundingClientRect();
       const button = e.querySelector("button"), text = (role) => e.querySelector(`[role=${role}]`).textContent;
@@ -294,6 +294,14 @@ function contrastOf(sel) {
     await page.mouse.move(2, 2);
     await page.clock.runFor(60000);
     ok(name("and goes after the pointer has left"), !(await box()).shown);
+
+    await say(long, "bad", "one");
+    await say("Rule turned off: health factor below 1.3 for 0x2222\u20262222.", "ok", "two");
+    b = await box();
+    ok(name("a success about something else stands under a failure that is still there"), b.shown && b.alert === long && /^Rule turned off/.test(b.status) && b.inside && b.clearOfTopBar, b);
+    await say("Rule turned on.", "ok", "one");
+    b = await box();
+    ok(name("a success about the same thing takes its place"), b.shown && b.alert === "" && b.status === "Rule turned on.", b);
 
     await page.focus("#defi-wallet-picker-toggle, .defi-wallet-picker button, .defi-topbar button");
     const from = await page.evaluate(() => { document.activeElement.id = document.activeElement.id || "from-here"; return document.activeElement.id; });
@@ -363,9 +371,10 @@ function contrastOf(sel) {
     await page.click("#channel-new-btn");
     await page.click("#rule-new-btn");
     await page.waitForSelector("#rule-channels input:checked");
-    const forms = await page.evaluate(() => ({ side: document.documentElement.scrollWidth - innerWidth,
+    const forms = await page.evaluate(() => ({
       narrow: [...document.querySelectorAll("#alerts-app form :is(.defi-input, .defi-select)")].filter((e) => e.offsetWidth && e.offsetWidth < 140).map((e) => `${e.id} ${e.offsetWidth}`),
       cut: [...document.querySelectorAll("#rule-channels label")].filter((e) => e.getBoundingClientRect().right > innerWidth).length }));
+    forms.side = await H.horizontalOverflow(page);
     ok(`alerts@${width}: both forms fit as well: no field is squeezed and a long destination wraps`, forms.side <= 0 && forms.narrow.length === 0 && forms.cut === 0, forms);
     ok(`alerts@${width}: no page errors`, errors.length === 0, errors);
     await ctx.close();
@@ -393,15 +402,29 @@ function contrastOf(sel) {
     ok("alerts: a second press waits for the answer to the first", sent.length === 2 && await hf.isChecked(), sent);
     go([500, { success: false, error: "internal_error" }]);
     m = await until(message, (v) => v.alert);
-    ok("alerts: not saved: the switch goes back and says so in plain words", !(await hf.isChecked()) && await word(hf) === "Off" && m.alert === "The rule was not turned on because of a problem on our side. Try again in a few minutes." && m.status === "", m);
+    ok("alerts: not saved: the switch goes back and says so in plain words", !(await hf.isChecked()) && await word(hf) === "Off" && m.alert === "The rule \u201chealth factor below 1.3 for 0x1111\u20261111\u201d was not turned on because of a problem on our side. Try again in a few minutes." && m.status === "", m);
     reply = "drop";
     await page.keyboard.press("Space");
     m = await until(message, (v) => /^No answer/.test(v.alert));
-    ok("alerts: no answer: does not claim to know whether it was saved", !(await hf.isChecked()) && /^No answer from DeFi Scoring, so we can't tell whether the rule was turned on\./.test(m.alert), m);
+    ok("alerts: no answer: does not claim to know whether it was saved", !(await hf.isChecked()) && /^No answer from DeFi Scoring, so we can't tell whether the rule \u201chealth factor below 1\.3 for 0x1111\u20261111\u201d was turned on\./.test(m.alert), m);
     reply = [403, { success: false, error: "wallet_not_linked_to_user" }];
     await drop.click();
     m = await until(message, (v) => /linked/.test(v.alert));
     ok("alerts: a rule for a wallet that is no longer linked stays off, and says why", !(await drop.isChecked()) && /still off, because 0x2222\u20262222 is no longer linked/.test(m.alert), m);
+    reply = [404, { success: false, error: "rule_not_found" }];
+    await drop.click();
+    m = await until(message, (v) => /already removed/.test(v.alert));
+    ok("alerts: a rule that was removed elsewhere says so", m.alert === "That rule was already removed, so there is nothing to turn on.", m);
+    reply = [503, { success: false, error: "unavailable" }];
+    await hf.click();
+    await until(message, (v) => /health factor/.test(v.alert));
+    reply = null;
+    await drop.click();
+    m = await until(message, (v) => v.status);
+    ok("alerts: the failure of one rule stays to be read when another one is switched", /^The rule \u201chealth factor below 1\.3 .* was not turned on/.test(m.alert) && /^Rule turned on: score drop/.test(m.status), m);
+    await hf.click();
+    m = await until(message, (v) => !v.alert);
+    ok("alerts: and goes when the same rule is switched after all", m.alert === "" && /^Rule turned on: health factor/.test(m.status) && await hf.isChecked(), m);
     await ctx.close();
   }
 
@@ -448,6 +471,142 @@ function contrastOf(sel) {
     ok(`alerts, ${Plan}: a rule too many says what the plan includes and keeps the form`, await announced("alert", full(limits.rules, "alert rules")) && await page.inputValue("#rule-threshold") === "1.4", await message());
     await ctx.close();
   }
+
+  // What the rows say about a rule: which token it is about, and the last value
+  // we could read, never rounded to the other side of the limit and with the
+  // time it was read. Then the same page with things that are already gone.
+  {
+    const T1 = "0x" + "a0".repeat(20), T2 = "0x" + "b0".repeat(20), AT = 1764000000000;
+    const row = (id, kind, params, last_value) => ({ id, wallet_address: W1, kind, params, channels: ["email"], is_active: true, last_value, last_fired_at: null, updated_at: 1765000000000 });
+    const { ctx, page, sent, announced } = await alertsPage({ answer: (m) => (m === "DELETE" ? [404, { success: false, error: "rule_not_found" }] : null), rules: [
+      row("p1", "price", { token: T1, chain: "ethereum", threshold: 0.00001, direction: "below" }, { price: 0.0000123, at: AT }),
+      row("p2", "price", { token: T2, chain: "ethereum", threshold: 0.995, direction: "below" }, { price: 0.9951, at: AT }),
+      row("p3", "price", { token: T2, chain: "ethereum", threshold: 1800, direction: "below" }, { price: 68123.456, at: AT }),
+      row("h1", "health_factor", { threshold: 1, direction: "below" }, { hf: 0.9962, at: AT }),
+      row("h2", "health_factor", { threshold: 1.3, direction: "below" }, { hf: 1.2963 }),
+      row("s1", "score_change", { drop: 30 }, null),
+    ] });
+    const rows = await page.evaluate(() => [...document.querySelectorAll("#rules-tbody tr")].map((tr) => ({ limit: tr.cells[2].textContent, now: tr.cells[3].textContent, fired: tr.cells[6].textContent, name: tr.querySelector("[role=switch]").getAttribute("aria-label") })));
+    ok("alerts: the last value is never rounded to nothing, nor to the other side of the limit", rows.map((r) => r.now).join(" | ") === "$0.0000123 | $0.9951 | $68,123.46 | HF 0.996 | HF 1.296 | not evaluated yet", rows.map((r) => r.now));
+    const when = await page.evaluate((ms) => new Date(ms).toLocaleString(), AT);
+    ok("alerts: a value has the time it was read; without one no time is claimed", rows.map((r) => r.fired).join(" | ") === [when, when, when, when].map((t) => "\u2014last reading " + t).concat("\u2014", "\u2014").join(" | "), rows.map((r) => r.fired));
+    ok("alerts: a price rule says which token it is about, in its row and in its name", rows[0].limit === "< $0.00001 (token 0xa0a0\u2026a0a0)" && rows[1].limit === "< $0.995 (token 0xb0b0\u2026b0b0)" && rows[1].name === "Rule active: price of token 0xb0b0\u2026b0b0 below $0.995 for 0x1111\u20261111", rows.slice(0, 2));
+    ok("alerts: a rule from the first version of the form is called a drop, as its row says", rows[5].name === "Rule active: score drop of 30 points or more for 0x1111\u20261111", rows[5]);
+    await page.getByRole("button", { name: /^Remove rule: score drop/ }).press("Enter");
+    ok("alerts: removing a rule that is already gone is no failure", await announced("status", "Rule removed: score drop of 30 points or more for 0x1111\u20261111.") && sent.length === 1, sent);
+    await ctx.close();
+  }
+
+  // The rule form: which number is meant is never guessed, and what is hidden
+  // does not hold it back. An answer that got lost is not a rule that was not
+  // added, and one that comes late does not take the focus.
+  {
+    const mine = [], TOKEN = "0x" + "a0".repeat(20);
+    let act = null, letGo;
+    const { ctx, page, sent, message, announced } = await alertsPage({ width: 390, height: 844, rules: mine, answer: async (m, p, body) => {
+      if (m !== "POST") return null;
+      const how = act;
+      if (how === "held") await new Promise((r) => { letGo = r; });
+      if (p.endsWith("/rules") && how !== "lost") mine.push({ id: "n" + mine.length, ...body, last_value: null, last_fired_at: null, updated_at: 1765000000000 });
+      return how === "unheard" || how === "lost" ? "drop" : null;
+    } });
+    const see = () => page.evaluate(() => { const f = document.querySelector("#rule-threshold"), e = document.querySelector("#rule-threshold-error"); return { error: e.textContent, seen: e.getBoundingClientRect().top >= 0 && f.getBoundingClientRect().bottom <= innerHeight, invalid: f.getAttribute("aria-invalid"), value: f.value, focus: document.activeElement.id, open: f.form.getClientRects().length > 0, rows: document.querySelectorAll("#rules-tbody tr").length }; });
+    const openForm = async (kind) => { if (!(await see()).open) await page.click("#rule-new-btn"); await page.waitForSelector("#rule-channels input:checked"); await page.selectOption("#rule-kind", kind); };
+    const add = async (text) => { await page.fill("#rule-threshold", text); await page.press("#rule-threshold", "Enter"); return see(); };
+    const last = () => JSON.stringify(sent.length ? sent[sent.length - 1][2].params : null);
+
+    await openForm("health_factor");
+    await page.evaluate(() => scrollBy(0, document.querySelector("#rule-threshold").getBoundingClientRect().bottom - innerHeight)); // at the edge of the screen
+    let s = await add("abc");
+    ok("rule form: letters are refused at the field, which is marked and has the focus", s.error === "Enter a number above 0, such as 1.5." && s.seen && s.invalid === "true" && s.focus === "rule-threshold" && sent.length === 0, { s, sent });
+    await page.keyboard.press("End"); await page.keyboard.type("1");
+    s = await see();
+    ok("rule form: typing takes the reason away", s.error === "" && s.invalid === null, s);
+    await add("1,3");
+    ok("rule form: 1,3 is 1.3, and the message says which rule was added", await announced("status", "Rule added and turned on: health factor below 1.3 for 0x1111\u20261111.") && last() === '{"threshold":1.3,"direction":"below"}' && sent.length === 1, { sent, m: await message() });
+    await openForm("price");
+    await page.fill("#rule-token", TOKEN);
+    s = await add("1,800");
+    ok("rule form: 1,800 as a price is not guessed", s.error === "Enter a price above 0 without a thousands separator, such as 1800 or 0.95." && sent.length === 1 && (await until(message, (m) => !m.status)).status === "", { s, sent, m: await message() });
+    await page.fill("#rule-token", "0xa0a0"); // half an address, then another trigger
+    await openForm("score_change");
+    ok("rule form: another trigger takes the reason away", (await see()).error === "");
+    for (const text of ["-30", "0", "30.5"]) {
+      s = await add(text);
+      ok(`rule form: ${text} points are refused`, s.error === "Enter a whole number of points above 0, such as 30." && sent.length === 1, { s, sent });
+    }
+    await add("30");
+    ok("rule form: a token field that is hidden does not hold the form back", await announced("status", "Rule added and turned on: score drop of 30 points or more for 0x1111\u20261111.") && last() === '{"delta":30,"direction":"down"}', { sent, s: await see() });
+
+    act = "unheard";
+    await openForm("liquidation_risk");
+    await add("1.1");
+    ok("rule form: a rule that was saved without an answer counts as added", await announced("status", "Rule added and turned on: liquidation risk, health factor below 1.1 for 0x1111\u20261111.") && (await until(see, (v) => v.rows === 3)).rows === 3 && !(await see()).open && sent.length === 3, { sent, s: await see() });
+    act = "lost";
+    await openForm("health_factor");
+    await add("1.2");
+    ok("rule form: when the list does not have it either, nothing is claimed and the form stays", (await until(message, (v) => v.alert)).alert === "No answer from DeFi Scoring, so we can't tell whether the rule was added. Check your connection and try again." && (await see()).open && (await see()).value === "1.2", await message());
+
+    // The person is somewhere else when the answer comes.
+    act = "held";
+    await page.press("#rule-threshold", "Enter");
+    await until(() => letGo, Boolean);
+    await page.click("#channel-new-btn");
+    await page.focus("#channel-destination");
+    await page.keyboard.type("second@exam");
+    if (letGo) letGo();
+    await announced("status", "Rule added and turned on: health factor below 1.2 for 0x1111\u20261111.");
+    await page.keyboard.type("ple.test");
+    ok("alerts: a rule that was added does not take the focus from the other form", await page.inputValue("#channel-destination") === "second@example.test", await see());
+    letGo = null;
+    await openForm("health_factor");
+    await page.press("#channel-destination", "Enter");
+    await until(() => letGo, Boolean);
+    await page.focus("#rule-threshold");
+    if (letGo) letGo();
+    ok("alerts: nor does a channel that was added", await announced("status", "Email channel added. It is pending: no alerts are sent to it until it is verified.") && (await see()).focus === "rule-threshold", await see());
+    await ctx.close();
+  }
+  {
+    // While one rule is being removed, the next one is typed: Enter must not
+    // land on the Remove button of another rule.
+    let letGo;
+    const { ctx, page, said, sent, announced } = await alertsPage({ answer: async (m) => { if (m === "DELETE") await new Promise((r) => { letGo = r; }); return null; } });
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input:checked");
+    await page.getByRole("button", { name: /^Remove rule: health factor below 1\.3/ }).press("Enter");
+    await until(() => letGo, Boolean);
+    await page.fill("#rule-threshold", "1.4");
+    if (letGo) letGo();
+    await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.");
+    await page.keyboard.press("Enter");
+    ok("alerts: a removal that is done does not take the focus from the rule that is being typed", await announced("status", "Rule added and turned on: health factor below 1.4 for 0x1111\u20261111.") && said.length === 1 && sent.length === 2, { said, sent });
+    await ctx.close();
+  }
+  {
+    // The channel form and its answers, and a channel that is already gone.
+    const mine = someChannels(), secret = "whsec_" + "0123456789abcdef".repeat(3);
+    let reply = [400, { success: false, error: "invalid_email" }];
+    const { ctx, page, message, announced } = await alertsPage({ channels: mine, answer: (m) => {
+      if (m !== "DELETE") return m === "POST" ? reply : null;
+      mine.shift();
+      return [404, { success: false, error: "channel_not_found" }];
+    } });
+    const focus = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id);
+    await page.click("#channel-new-btn");
+    await page.fill("#channel-destination", "second@example.test");
+    await page.press("#channel-destination", "Enter");
+    ok("alerts: an address that the server refuses is called one, and its field has the focus", await announced("alert", "That is not an email address, so nothing was added.") && await focus() === "channel-destination", await message());
+    reply = [200, { success: true, id: "c10", secret, secret_notice: "Shown once." }];
+    await page.selectOption("#channel-kind", "webhook");
+    await page.fill("#channel-destination", "https://hooks.example.test/defiscoring");
+    await page.press("#channel-destination", "Enter");
+    const box = await until(() => page.evaluate(() => { const e = document.querySelector("#webhook-secret"); return { text: e.getClientRects().length ? e.textContent : "", focus: e.contains(document.activeElement) }; }), (v) => v.text);
+    ok("alerts: the signing secret of a new webhook is on the page, with the focus on it", box.text.includes(secret) && box.focus, box);
+    await page.getByRole("button", { name: "Remove member@example.test" }).press("Enter");
+    ok("alerts: removing a channel that is already gone is no failure, and the focus goes to the next one", await announced("status", "Email channel removed.") && /^Remove https:/.test(await until(focus, (v) => /^Remove /.test(v))), [await message(), await focus()]);
+    await ctx.close();
+  }
   {
     // A new channel is pending: nothing sends a verification message.
     const { ctx, page, message, announced } = await alertsPage({ channels: [] });
@@ -469,7 +628,8 @@ function contrastOf(sel) {
       if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
       return answer ? json(r, ...answer) : r.abort();
     } });
-    page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Cold storage" : undefined));
+    const asked = [];
+    page.on("dialog", (d) => { asked.push(d.message()); d.accept(d.type() === "prompt" ? "Cold storage" : undefined); });
     await page.clock.install();
     const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
     const link = async (signs) => {
@@ -483,6 +643,8 @@ function contrastOf(sel) {
       ["unlink, an old session", () => press("[data-unlink]"), no(403, "recent_signin_required"), "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes."],
       ["unlink, a server error", () => press("[data-unlink]"), no(500, "internal_error"), "The wallet was not unlinked because of a problem on our side. Try again in a few minutes."],
       ["unlink, no answer", () => press("[data-unlink]"), null, "No answer from DeFi Scoring, so we can't tell whether the wallet was unlinked. Check your connection and try again."],
+      ["unlink", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 0 }], "Unlinked 0x2222\u20262222."],
+      ["unlink, a wallet with alert rules", () => press("[data-unlink]"), [200, { success: true, removed: 1, deactivated_alert_rules: 2 }], "Unlinked 0x2222\u20262222. 2 alert rules for it turned off."],
       ["rename, a server error", () => press("[data-rename]"), no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
       ["rename, unlinked in another tab", () => press("[data-rename]"), no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
       ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
@@ -490,12 +652,14 @@ function contrastOf(sel) {
       ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
       ["link, another account's wallet", () => link(true), no(409, "wallet_owned_by_another_user"), "That wallet is linked to another account, so it was not linked to yours."],
       ["link, one too many", () => link(true), no(402, "wallet_limit_reached", { current: 3, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 3, so nothing was linked. Unlink one to make room, or choose a larger plan."],
+      ["link, after the plan got smaller", () => link(true), no(402, "wallet_limit_reached", { current: 7, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 7, so nothing was linked. Unlink 5 to make room, or choose a larger plan."],
     ]) {
       answer = reply;
       await act();
       const got = await until(box, (v) => v === want);
       ok(`wallet menu: ${what}: says so in words`, got === want, got);
     }
+    ok("wallet menu: unlinking says first what happens to the alert rules", asked[0] === "Unlink 0x2222\u20262222? Alert rules for it are turned off. You can link it again later, but its rules stay off until you turn them on.", asked[0]);
     await page.clock.runFor(5000);
     ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
     for (const [what, act, reply, want] of [
