@@ -760,7 +760,7 @@ Enter the `code` on the Alerts page. It is valid for 30 minutes and five
 attempts, and a new code replaces the one before. The event has the same headers
 and the same signature as an alert, so an endpoint that refuses unsigned
 requests needs the signing secret first. If it answers with an error, or not
-within 10 seconds, the code is withdrawn: correct the endpoint and send a new
+within 5 seconds, the code is withdrawn: correct the endpoint and send a new
 one. We send at most 3 codes to one URL, and 10 for one account, in 10 minutes.
 
 **Alerts.** When a rule fires we send one `POST` with a JSON body to your URL:
@@ -815,8 +815,9 @@ function verify(rawBody, header, secret, toleranceMs = 5 * 60 * 1000) {
 
 **Delivery rules.** The URL must be `https` on port 443 with a public hostname
 (no IP literals, no embedded credentials, no `localhost` or internal names).
-Redirects are not followed. A non-2xx response, a redirect, or no response
-within 10 seconds is recorded as a failed delivery; deliveries are not retried
+Redirects are not followed. A non-2xx response or a redirect is recorded as a
+failed delivery. No response within 5 seconds is recorded as not confirmed,
+because your endpoint may have received the event. Deliveries are not retried
 automatically.
 
 ## 7. Versioning and legacy scales

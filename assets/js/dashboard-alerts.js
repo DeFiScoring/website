@@ -472,7 +472,7 @@
     }
     if (r.reason === "webhook_refused") return "Your endpoint answered with status " + r.endpoint_status + ". It has to answer with 200 to 299. If it checks signatures, give it the signing secret first." + again;
     if (r.reason === "webhook_redirect") return "Your endpoint answered with a redirect, and we do not follow those. Turn the redirect off and send a new code, or remove this channel and add the final address.";
-    if (r.reason === "webhook_timeout") return "Your endpoint did not answer within 10 seconds, so that code does not count. Check the endpoint." + again;
+    if (r.reason === "webhook_timeout") return "Your endpoint did not answer within 5 seconds, so that code does not count. Check the endpoint." + again;
     if (r.reason === "webhook_unreachable") return "We could not reach your endpoint. Check that it is online and has a valid certificate." + again;
     return "The code could not be sent to " + placeName(c) + ". Send a new code in a few minutes. If the " +
       (c.kind === "telegram" ? "chat ID" : "address") + " is wrong, remove this channel and add it again.";

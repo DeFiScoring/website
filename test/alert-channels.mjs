@@ -14,6 +14,7 @@ import { D1, KV } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { scanAlertRules } from "../worker/handlers/cron.js";
+import { TIMEOUT_MS } from "../worker/lib/webhook.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ORIGIN = "https://defiscoring.com";
@@ -22,7 +23,8 @@ const MAIL = "reader@example.test";
 const MIN = 60 * 1000;
 const LABEL = "Label <b>4711</b>";
 // What the Alerts page tells people about the code.
-const PAGE_MINUTES = Number(/var CODE_MINUTES = (\d+);/.exec(readFileSync(path.join(root, "assets/js/dashboard-alerts.js"), "utf8"))?.[1]);
+const PAGE = readFileSync(path.join(root, "assets/js/dashboard-alerts.js"), "utf8"), API = readFileSync(path.join(root, "api.md"), "utf8");
+const PAGE_MINUTES = Number(/var CODE_MINUTES = (\d+);/.exec(PAGE)?.[1]);
 
 let passed = 0, failed = 0;
 const say = console.log.bind(console);
@@ -187,7 +189,7 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
       message.headers["x-defiscoring-event"] === "channel.confirmation" && message.json.event === "channel.confirmation" && message.json.expires_at === added.json.code_expires_at
         && Object.keys(message.json).join() === "event,sent_at,code,expires_at,message,alerts_url" && message.redirect === "manual" && !!message.headers["x-defiscoring-delivery"]
         && m && createHmac("sha256", added.json.secret).update(`${m[1]}.${message.body}`).digest("hex") === m[2], message);
-    const documented = JSON.parse(/```json\n\/\/ channel\.confirmation\n([\s\S]*?)```/.exec(readFileSync(path.join(root, "api.md"), "utf8"))[1]);
+    const documented = JSON.parse(/```json\n\/\/ channel\.confirmation\n([\s\S]*?)```/.exec(API)[1]);
     check("webhook: api.md shows this event: the same fields, the same sentence, codes and times of the same form",
       Object.keys(documented).join() === Object.keys(message.json).join() && documented.message === message.json.message && documented.event === message.json.event
         && documented.alerts_url === message.json.alerts_url && /^\d{8}$/.test(documented.code) && documented.expires_at - documented.sent_at === 30 * MIN, { documented, sent: message.json });
@@ -428,6 +430,8 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check("webhook: an endpoint that cannot be reached", gone.json.reason === "webhook_unreachable" && !("endpoint_status" in gone.json), gone.json);
   const slow = await failing("webhook", () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); });
   check("webhook: an endpoint that does not answer in time", slow.json.reason === "webhook_timeout", slow.json);
+  const seconds = [...(PAGE + API).matchAll(/within (\d+) seconds/g)].map((m) => Number(m[1]));
+  check("webhook: the page and api.md name the time it has", seconds.length === 3 && seconds.every((s) => s * 1000 === TIMEOUT_MS), seconds);
 
   // Somebody guesses while the message is on its way, and then it fails.
   mode.webhook = async () => { mode.webhook = null; await me.enter(ids.webhook, "00000000"); return new Response("", { status: 500 }); };
