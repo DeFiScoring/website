@@ -5,6 +5,7 @@
 #   Wallet Scoring  the metered, live-data product — everything here reads the
 #                   chain or the user's own account.
 #   Risk Tools      wallet-level analysis built on that same live data.
+#   Preview         pages that show sample data only, behind `pro_shell`.
 #   RWA Research    curated dossiers, not live feeds. Every page in this group
 #                   renders a provenance banner (assets/js/rwa-provenance.js)
 #                   saying so; the grouping makes the distinction legible
@@ -54,11 +55,6 @@ groups:
       - { id: alerts,    label: Alerts,           path: /dashboard/alerts/,    icon: bell,             match: alerts }
       - { id: watchlist, label: Watched Wallets,  path: /dashboard/watchlist/, icon: eye,              match: watchlist }
       - { id: reports,   label: Reports,          path: /dashboard/reports/,   icon: file-text,        flag: pro_reports, match: reports }
-      - { id: inbox,     label: Risk Inbox,       path: /dashboard/inbox/,     icon: inbox,            flag: pro_shell,   match: inbox }
-      - { id: workspace, label: Workspace,        path: /dashboard/workspace/, icon: briefcase,        flag: pro_shell,   match: workspace }
-      - { id: dossiers,  label: Dossiers,         path: /dashboard/dossiers/,  icon: library,          flag: pro_shell,   match: dossiers }
-      - { id: flows,     label: Flows,            path: /dashboard/flows/,     icon: arrow-left-right, flag: pro_shell,   match: flows }
-      - { id: usage,     label: Usage and AI costs, path: /dashboard/usage/, icon: receipt,          flag: pro_shell,   match: usage }
 
   - id: risk
     label: Risk Tools
@@ -69,6 +65,19 @@ groups:
       - { id: chatbot,   label: AI Risk Advisor,  path: /dashboard/risk-chatbot/,  icon: brain,          match: chatbot }
       - { id: scanner,   label: Wallet Scanner,   path: /dashboard/scanner/,       icon: scan-line,      match: scanner }
       - { id: approvals, label: Token Approvals,  path: /dashboard/approvals/,     icon: alert-triangle, match: approvals }
+
+  - id: preview
+    label: Preview
+    icon: eye
+    # These pages show sample data only. They stay apart from the pages that
+    # read the user's own account until they do too.
+    caption: Sample data · not your account
+    items:
+      - { id: inbox,     label: Risk inbox,       path: /dashboard/inbox/,     icon: inbox,            flag: pro_shell,   match: inbox }
+      - { id: workspace, label: Workspace,        path: /dashboard/workspace/, icon: briefcase,        flag: pro_shell,   match: workspace }
+      - { id: dossiers,  label: Dossiers,         path: /dashboard/dossiers/,  icon: library,          flag: pro_shell,   match: dossiers }
+      - { id: flows,     label: Flows,            path: /dashboard/flows/,     icon: arrow-left-right, flag: pro_shell,   match: flows }
+      - { id: usage,     label: Usage and AI costs, path: /dashboard/usage/, icon: receipt,          flag: pro_shell,   match: usage }
 
   - id: rwa
     label: RWA Research
