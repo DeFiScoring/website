@@ -144,13 +144,44 @@
     return ["loan_reliability", "portfolio_health", "liquidity_provision", "governance", "account_age"];
   }
 
+  // The same reads in words, for the line beside the score: "Aave V3 and Spark
+  // loans on Base, token prices and Snapshot votes". `others` are pillars that
+  // were not read although no entry names them.
+  const CHAIN_NAMES = { ethereum: "Ethereum", optimism: "Optimism", arbitrum: "Arbitrum One", base: "Base", polygon: "Polygon", bnb: "BNB Chain",
+    avalanche: "Avalanche", gnosis: "Gnosis", linea: "Linea", scroll: "Scroll", zksync: "zkSync Era" };
+  const LENDERS = { "aave-v3": "Aave V3", spark: "Spark", "compound-v3": "Compound V3", "morpho-blue": "Morpho Blue" };
+  const INPUTS = { portfolio: "token balances", pricing: "token prices", governance: "Snapshot votes", account_age: "the first transaction" };
+  function missingText(rows, others) {
+    const list = (names) => window.DefiBands.nameList(names.map((name) => ({ name })));
+    const reads = new Map(); // what → { lender, chains }
+    rows.forEach((row) => {
+      const source = String((row && row.source) || "").split(":")[0], input = row && row.input;
+      const lender = input === "defi" && LENDERS[source];
+      const what = lender || (input === "defi" ? (source === "uniswap-v3-lp" ? "Uniswap V3 positions" : "loans and Uniswap V3 positions") : INPUTS[input] || "one of our sources");
+      if (!reads.has(what)) reads.set(what, { lender: !!lender, chains: new Set() });
+      if (row && row.chain) reads.get(what).chains.add(CHAIN_NAMES[row.chain] || row.chain);
+    });
+    const parts = [], loans = new Map(); // lenders with the same chains share one part
+    reads.forEach((read, what) => {
+      const where = read.chains.size ? " on " + list([...read.chains]) : "";
+      if (!read.lender) { parts.push(what + where); return; }
+      if (!loans.has(where)) loans.set(where, []);
+      loans.get(where).push(what);
+    });
+    const lent = [...loans].map(([where, names]) => list(names) + " loans" + where);
+    const all = lent.concat(parts, others);
+    // A part that is a list itself needs a clearer break than a comma.
+    return all.some((part) => / and |, /.test(part)) && all.length > 1 ? all.slice(0, -1).join("; ") + "; and " + all[all.length - 1] : list(all);
+  }
+
   // Map the /api/wallet-score payload (5 pillars, weights 35/25/15/10/15)
   // into the factor shape every dashboard renderer consumes. Carries the
   // `scored:false` state through untouched so the UI can render an honest
   // "no history yet" instead of a number.
   function mapWalletScore(wallet, data) {
     const p = data.pillars || {};
-    const unread = new Set([].concat(data.inputs_failed || [], data.inputs_unread || []).flatMap(pillarsOf));
+    const unanswered = [].concat(data.inputs_failed || [], data.inputs_unread || []);
+    const unread = new Set(unanswered.flatMap(pillarsOf)), unnamed = [];
     // The engine's own verdict that no source answered covers every pillar.
     const outage = data.scored === false && data.reason === "data_unavailable";
     // A borrower whose cover could not be read has no health factor. The engine
@@ -165,6 +196,7 @@
       // For governance and account age nothing found is a reading too (`real`
       // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
+      if (failed && !unread.has(key)) unnamed.push(short || name);
       // The engine words an unread pillar like an empty one, so its sentence is
       // only passed on as a finding. Its "neutral score" ending repeats our note.
       let detail = (failed && !held) || !pl ? "" : String(pl.rationale || pl.finding || "");
@@ -238,6 +270,7 @@
       // The share card shows the stored score. An incomplete one is not stored.
       saved: !(data.scan_scope && data.scan_scope.persisted === false),
       incomplete: !!(data.inputs_failed || []).length,
+      missing: missingText(unanswered, unnamed),
       score: data.score,
       band: data.scored === false ? window.DefiBands.UNKNOWN.label : bandFor(data.score),
       coverage: coverage,

@@ -1062,6 +1062,21 @@ async function call(path) {
   // ---- pillar prefers activeLpCount --------------------------------------
   const chainRow = (row) => [{ protocols: [{ protocol: "uniswap-v3-lp", ...row }] }];
 
+  // A chain without an answer about the count is named, and never read as "none".
+  const lpRow = (chain, row) => ({ chain: chain.toLowerCase(), chainName: chain, protocols: [{ protocol: "uniswap-v3-lp", deployed: true, hasPosition: false, ...row }] });
+  const says = (...rows) => pillarLiquidityProvision(rows).rationale;
+  const same = ({ rationale, ...rest }) => JSON.stringify(rest);
+  const zero = lpRow("Ethereum", { lpCount: 0 }), failedCount = lpRow("Base", { lpCountFailed: true }), noNode = lpRow("Polygon", { lpCountUnread: true });
+  check("LP sentence: every chain answered, none found", says(zero) === "No Uniswap V3 LP positions found — neutral score.", says(zero));
+  check("LP sentence: a chain without an answer is named",
+    says(zero, failedCount, noNode) === "No Uniswap V3 LP positions found where they could be read; positions on Base and Polygon could not be read — neutral score.", says(zero, failedCount, noNode));
+  check("LP sentence: nobody answered, so nothing is said to be missing", says(failedCount, { chain: "polygon", chainName: "Polygon", protocols: [], error: "x" }) === "Uniswap V3 LP positions on Base and Polygon could not be read — neutral score.",
+    says(failedCount, { chain: "polygon", chainName: "Polygon", protocols: [], error: "x" }));
+  const some = lpRow("Ethereum", { hasPosition: true, lpCount: 1, activeLpCount: 1, lpValueUsd: 5000, lpValuedCount: 1 });
+  check("LP sentence: a value read on some chains says which are not in it", /across 1 chain\(s\), .* Positions on Base could not be read, so they are not counted\.$/.test(says(some, failedCount)), says(some, failedCount));
+  check("only the sentence differs: value, flag and counts are those of the chains that answered",
+    same(pillarLiquidityProvision([zero, failedCount])) === same(pillarLiquidityProvision([zero])) && same(pillarLiquidityProvision([some, failedCount])) === same(pillarLiquidityProvision([some])));
+
   const live1of3 = pillarLiquidityProvision(chainRow(
     { lpCount: 3, activeLpCount: 1, positionsRead: 3, lpCountTruncated: false }));
   check("pillar scores the live count, not the NFT count",

@@ -16,7 +16,7 @@ import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
 import { failedInputs, markFailedInputs, hasFailedInputs, unreadInputs } from "../worker/lib/score-inputs.js";
-import { pillarLoanReliability, pillarPortfolioHealth } from "../worker/lib/score.js";
+import { PILLAR_INPUTS, pillarAccountAge, pillarGovernance, pillarLiquidityProvision, pillarLoanReliability, pillarPortfolioHealth } from "../worker/lib/score.js";
 import { findVocabularyViolations } from "../worker/lib/data-status.js";
 
 const results = [];
@@ -259,7 +259,7 @@ const quiet = await page(s3);
 check("no failed read: a pillar without activity says so, and nothing is called unread or estimated",
   quiet.states === [NONE, READ, NONE, READ, READ].join(" | ") && !/could not be read|estimated/i.test(quiet.legend + quiet.cards + quiet.data.notice), quiet);
 check("no failed read: the reader is told the neutral 50 and what would move it",
-  quiet.loan.value === 50 && /held at a neutral 50/.test(quiet.cards) && /^Borrow against collateral/.test(quiet.loan.next) && /^Provide liquidity/.test(quiet.liquidity.next) &&
+  quiet.loan.value === 50 && /held at a neutral 50/.test(quiet.cards) && /^Without a loan or lending on one of these protocols/.test(quiet.loan.next) && /^Without a live Uniswap V3 position/.test(quiet.liquidity.next) &&
   /No activity found: loan reliability and liquidity provision\. Held at a neutral 50/.test(quiet.data.notice) && /3 of 5 pillars on live data · no activity found in loan reliability and liquidity provision/.test(quiet.legend), quiet);
 check("the engine's sentence follows the note without repeating the neutral score", /No Uniswap V3 LP positions found; Base is not checked yet\.$/.test(quiet.liquidity.detail) && !/neutral score/.test(quiet.cards), quiet.cards);
 
@@ -344,10 +344,51 @@ check("the breakdown and the first-run step name nothing that no scan reads",
 const hf = (healthFactor) => loanPillar("ethereum", { protocol: "aave-v3", collateralUsd: 9000, debtUsd: 1000, healthFactor }).value;
 const spread = (total, chains, ...shares) => pillarPortfolioHealth({ success: true, portfolioFiat: total, activeChains: chains, chains: [{ tokens: shares.map((share) => ({ valueFiat: share * total })) }] }).value;
 const best = spread(10000, 2, 0.4, 0.3, 0.3), near = [spread(10000, 2, 0.41, 0.3, 0.29), spread(9999, 2, 0.4, 0.3, 0.3), spread(10000, 1, 0.4, 0.3, 0.3)];
-check("the limits it names are the engine's", /above 2\.0/.test(advice["Loan reliability"].good) && hf(2) > hf(1.99) && /Below 1\.0 .* drops to 0/.test(advice["Loan reliability"].bad) && hf(0.99) === 0 && hf(1) > 0 && supplier.value > hf(1.99) &&
+check("the limits it names are the engine's", /2\.0 or more .* again at 3\.0\. .* counts 80/.test(advice["Loan reliability"].good) && hf(2) > hf(1.99) && hf(3) > hf(2.99) && supplier.value === 80 && /Below 1\.0 .* drops to 0/.test(advice["Loan reliability"].bad) && hf(0.99) === 0 && hf(1) > 0 && supplier.value > hf(1.99) &&
   /above 40% .* \$10,000 .* more than one chain/.test(advice["Portfolio health"].good) && best === 100 && Math.max(...near) < 100 &&
   /above 80% .* less than \$50/.test(advice["Portfolio health"].bad) && spread(10000, 1, 0.8, 0.2) > spread(10000, 1, 0.81, 0.19) && spread(50, 1, 0.4, 0.3, 0.3) > spread(49, 1, 0.4, 0.3, 0.3),
   { hf: [0.99, 1, 1.99, 2].map(hf), best, near, worst: [spread(10000, 1, 0.8, 0.2), spread(10000, 1, 0.81, 0.19), spread(50, 1, 0.4, 0.3, 0.3), spread(49, 1, 0.4, 0.3, 0.3)] });
+
+// Each pillar's inputs stand once, next to the functions that read them. The dialog prints that
+// list, and its sentences use no other pillar's words and nothing that no pillar reads.
+const PILLARS = { "Loan reliability": ["loan_reliability", pillarLoanReliability], "Portfolio health": ["portfolio_health", pillarPortfolioHealth],
+  "Liquidity provision": ["liquidity_provision", pillarLiquidityProvision], "Governance": ["governance", pillarGovernance], "Account age": ["account_age", pillarAccountAge] };
+const allWords = Object.values(PILLAR_INPUTS).flatMap((p) => Object.values(p)).flatMap((i) => i.words);
+const NOBODY_READS = /liquidations|repay|bad debt|utili[sz]ation|stable-?coin|protocols active|number of protocols|delegat|tally|monthly|activity|\bgaps?\b|\bnfts?\b|\bincome\b|\bprofit/i;
+const strangers = (name, templates) => {
+  const own = Object.values(PILLAR_INPUTS[PILLARS[name][0]]), { inputs, ...prose } = templates[name], text = Object.values(prose).join(" ").toLowerCase();
+  const has = (word) => new RegExp("\\b" + word + "s?\\b").test(text), mine = own.flatMap((i) => i.words);
+  return [...inputs.filter((line) => !own.some((i) => i.line === line)), ...own.filter((i) => !inputs.includes(i.line)).map((i) => "missing: " + i.line),
+    ...allWords.filter((word) => !mine.includes(word) && has(word)), ...(text.match(NOBODY_READS) || [])];
+};
+check("every listed input is a field that the pillar's own function works with", Object.keys(PILLAR_INPUTS).sort().join() === Object.values(PILLARS).map(([key]) => key).sort().join() &&
+  Object.values(PILLARS).every(([key, fn]) => Object.keys(PILLAR_INPUTS[key]).every((field) => fn.toString().includes(field))));
+const named = Object.keys(PILLARS).map((name) => [name, strangers(name, advice)]);
+check("the dialog names every input of its pillar and no other", Object.keys(advice).sort().join() === Object.keys(PILLARS).sort().join() && named.every(([, s]) => !s.length), named);
+const spoilt = (name, field, text) => strangers(name, { ...advice, [name]: { ...advice[name], [field]: field === "inputs" ? [...advice[name].inputs, text] : advice[name][field] + " " + text } });
+check("control: an input of another pillar, or of none, is noticed in the list and in a sentence", spoilt("Governance", "inputs", "Number of delegations").length === 1 &&
+  spoilt("Governance", "good", "A high health factor.").length > 0 && spoilt("Account age", "improve", "Monthly activity counts.").length > 0 && spoilt("Loan reliability", "good", "Many Snapshot votes.").length > 0);
+check("nobody is told to borrow, invest or vote", Object.values(advice).every((t) => [t.improve, t.improveAbsent].every((s) => !/^(borrow|hold|provide|add|vote|keep|bring|buy|deposit)\b/i.test(s))) && !/by adding|or lend there/i.test(told));
+
+// One line beside the number says what a score was made without, or why there is none.
+const lineOf = async (answer) => { const { data } = await page(answer), box = scripts(); return { data, html: box.DefiCredential.incompleteHtml(data), notes: box.DefiCredential.notesOf(data).join(" ") }; };
+const plainText = (html) => html.replace(/<[^>]*>/g, "");
+const cut = await lineOf({ ...s3, status: "partial", inputs_failed: [...failedRead("aave-v3:read"), ...failedRead("spark"), { input: "pricing", chain: null, source: "all_unpriced" }], inputs_unread: [{ input: "defi", chain: "base", source: "uniswap-v3-lp" }] });
+check("incomplete score: what is missing in plain words, once, with a way to try again",
+  plainText(cut.html) === "\u25d0 Incomplete. Aave V3 and Spark loans on Arbitrum One; token prices; and Uniswap V3 positions on Base could not be read in full, so the real score can differ. Try again" && !/not be read|Partly read/.test(cut.notes), cut);
+check("inputs_unread alone is enough for the line", /Morpho Blue loans on Ethereum could not be read/.test((await lineOf({ ...s3, inputs_unread: [{ input: "defi", chain: "ethereum", source: "morpho-blue" }] })).html));
+check("a pillar that was not read is named even when no entry names it", /Governance could not be read/.test((await lineOf({ ...s3, pillars: govDown })).html));
+check("a complete score has no such line", (await lineOf(s3)).html === "");
+check("what an answer sends is escaped", !/<img/.test((await lineOf({ ...s3, inputs_failed: [{ input: "defi", chain: "<img src=x>", source: "spark" }] })).html));
+
+// Without a score there is no pillar value: neither the neutral 50 nor a reading.
+for (const reason of ["no_onchain_history", "data_unavailable"]) {
+  const u = await lineOf({ ...unscored, reason, explanation: "Why there is no score." }), box = scripts();
+  const rows = box.DefiCredential.contributionHtml(u.data.factors, u.data);
+  check(`${reason}: every pillar is "Not scored", with what was found and no number`, (rows.match(/Not scored/g) || []).length === 5 && (rows.match(/data-factor-value=""/g) || []).length === 5 &&
+    !/neutral 50| pts|Weighted pillar score|width:/.test(rows) && (reason === "no_onchain_history" ? /No activity found\./ : /Could not be read\./).test(rows), rows);
+  check(`${reason}: the line says why, and offers to try again only when that can help`, /Why there is no score\./.test(u.html) && /data-score-again/.test(u.html) === (reason === "data_unavailable") && !/Why there is no score/.test(u.notes), u);
+}
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through score-lookup.js: what the public view gets to show, and every
@@ -364,7 +405,7 @@ check("public score: the number, its date and model, and each pillar's value, we
   pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === s3.timestamp &&
   JSON.stringify(pub.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])) === JSON.stringify(gov.data.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])), pub);
 check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)",
-  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,partly,real,short,value,weight") &&
+  Object.keys(pub).sort().join() === "asked,coverage,factors,missing,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,partly,real,short,value,weight") &&
   !Object.values(partial.pillars).some((p) => JSON.stringify(pub).includes(p.rationale)) && !/2\.41/.test(JSON.stringify(pub)), pub);
 check("public score: one request to the public route, with no session of its own", pub.asked.length === 1 && pub.asked[0].url === "/api/wallet-score?wallet=" + W && pub.asked[0].credentials === undefined && pub.asked[0].cache === "default", pub.asked);
 check("public score: asking again skips the copy the browser keeps", (await publicScore(says(s3), { fresh: true })).asked[0].cache === "reload");

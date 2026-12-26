@@ -209,8 +209,8 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("the address is in the link, without the pasted spaces", s.path === at(OTHER) && s.field === OTHER && s.view && !s.signedOut, s);
     const top = await page.evaluate(() => document.getElementById("score-public").getBoundingClientRect().top);
     ok("focus moves to the result, and it is at the top of the screen", s.focus === "score-public" && top >= 0 && top <= 40, [s.focus, top]);
-    const next = []; for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); next.push(await page.evaluate(() => { const a = document.activeElement, o = getComputedStyle(a); return [a.textContent.trim(), !!a.closest("#score-public"), o.outlineStyle !== "none" && parseFloat(o.outlineWidth) > 0]; })); }
-    ok("Tab goes on through the links of the result, each with a visible outline", next.map((n) => n[0]).join() === "Methodology,methodology,Sign in to track your own wallet" && next.every((n) => n[1] && n[2]), next);
+    const next = []; for (let i = 0; i < 4; i++) { await page.keyboard.press("Tab"); next.push(await page.evaluate(() => { const a = document.activeElement, o = getComputedStyle(a); return [a.textContent.trim(), !!a.closest("#score-public"), o.outlineStyle !== "none" && parseFloat(o.outlineWidth) > 0]; })); }
+    ok("Tab goes on through the controls of the result, each with a visible outline", next.map((n) => n[0]).join() === "Try again,Methodology,methodology,Sign in to track your own wallet" && next.every((n) => n[1] && n[2]), next);
     await page.fill("#score-lookup-address", THIRD); await page.keyboard.press("Enter");
     await shows(page, "h1", /2222/); await page.goBack(); await shows(page, "h1", /1111/); await shows(page, "#score-public-body", /694/); s = await look(page);
     ok("Back shows the address before", s.h1.includes("0x1111…1111") && s.field === OTHER && s.path === at(OTHER), s);
@@ -368,12 +368,12 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
 
   // ---- the reader's own page: nothing there, or not read ---------------------------------------
   {
-    const { ctx, page, errors } = await open(PAGE, { signedIn: true });
+    const { ctx, page, errors, state } = await open(PAGE, { signedIn: true });
     await shows(page, "#score-main", /694/);
     const row = (name) => page.locator("#score-main .defi-factor", { hasText: name });
     const words = async (name) => (await row(name).innerText()).replace(/\s+/g, " ");
     const liquidity = await words("Liquidity provision"), governance = await words("Governance"), legend = await text(page, "#score-coverage");
-    ok("own page: a pillar without activity says so, with what would move it", /No activity found, so this is held at a neutral 50\./.test(liquidity) && /Provide liquidity/.test(liquidity) && !/could not be read|estimated/i.test(liquidity), liquidity);
+    ok("own page: a pillar without activity says so, with what would move it", /No activity found, so this is held at a neutral 50\./.test(liquidity) && /What moves it Without a live Uniswap V3 position this pillar stays at 50/i.test(liquidity) && !/could not be read|estimated/i.test(liquidity), liquidity);
     ok("own page: a pillar that was not read says that, and does not blame the wallet", /Could not be read, so this is estimated at a neutral 50\./.test(governance) && /Nothing on your side/.test(governance) && !/no activity/i.test(governance), governance);
     ok("own page: the legend keeps the two apart", /no activity found in liquidity provision/.test(legend) && /governance could not be read and is estimated/.test(legend), legend);
     for (const [name, key, said, not] of [["Liquidity provision", "Enter", /No activity found/, /could not be read/i], ["Governance", " ", /Could not be read/i, /no activity found/i]]) {
@@ -381,8 +381,30 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
       const dialog = page.locator(".defi-breakdown-modal.is-open, .defi-breakdown-modal[open], .defi-breakdown-modal:visible").first();
       const t = await dialog.innerText({ timeout: 3000 }).then((x) => x.replace(/\s+/g, " "), () => "");
       ok(`own page: the ${name.toLowerCase()} breakdown, opened with ${key === " " ? "Space" : key}, says the same as its row`, said.test(t) && !not.test(t), t.slice(0, 400));
+      const behind = () => page.evaluate(() => [...document.body.children].filter((n) => n.id !== "defi-breakdown-modal" && !n.inert).length);
+      ok(`own page: with the ${name.toLowerCase()} breakdown open the page behind is out of reach`, await behind() === 0, await behind());
       await page.keyboard.press("Escape"); await page.waitForTimeout(150);
+      ok("own page: closing gives the page and the focus back", await page.evaluate((n) => !document.querySelector("[inert]") && (document.activeElement.dataset.factorName || "").startsWith(n), name));
     }
+
+    // Beside the number, once: what the score was made without.
+    const line = page.locator("#score-incomplete"), again = line.getByRole("button", { name: "Try again" });
+    ok("own page: an incomplete score says what is missing beside the number", /Incomplete\. Snapshot votes could not be read in full, so the real score can differ\. Try again/.test((await line.innerText()).replace(/\s+/g, " ")) &&
+      !/Could not be read:/.test(await text(page, "#score-main")), await line.innerText());
+    state.answer = (w) => [200, scored(w, { inputs_failed: [], status: "observed", pillars: { ...PILLARS, governance: { weight: 0.1, real: true, value: 55, rationale: "3 Snapshot votes across 2 DAOs." } } })];
+    await again.focus(); await page.keyboard.press("Enter");
+    await page.waitForFunction(() => !document.getElementById("score-incomplete").textContent);
+    ok("own page: trying again reads the score anew, and the focus goes to the headline", await page.evaluate(() => document.activeElement.id === "score-headline"));
+
+    // Without a score no pillar shows a value.
+    state.answer = (w) => [200, unscored(w, "no_onchain_history")];
+    await page.click("#defi-scan-btn"); await shows(page, "#score-headline", /No score yet/);
+    const rows = await text(page, "#score-factors");
+    ok("own page, not scored: no pillar has a number", (rows.match(/Not scored/g) || []).length === 5 && !/\/ 100|neutral 50/.test(rows), rows);
+    await row("Account age").click();
+    const card = await page.locator(".defi-breakdown-modal.is-open").innerText();
+    ok("own page, not scored: the breakdown shows none either", /Not scored/i.test(card) && !/\d \/ 100|neutral 50|Score as of/.test(card), card);
+    await page.keyboard.press("Escape");
     ok("own page: no page errors", errors.length === 0, errors);
     await ctx.close();
   }

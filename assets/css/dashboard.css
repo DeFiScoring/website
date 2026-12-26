@@ -297,6 +297,9 @@ html { scroll-padding-top: calc(var(--defi-topbar-h, 124px) + 16px); }
   letter-spacing: .12em; text-transform: uppercase;
 }
 .defi-cred__headline { font-size: 20px; font-weight: 700; line-height: 1.35; text-wrap: pretty; }
+.defi-cred__miss { display: grid; gap: 8px; justify-items: start; font-size: 13px; }
+.defi-cred__miss:empty { margin-top: -12px; }
+.defi-cred__miss .defi-btn { min-height: 44px; }
 .defi-cred__stamp {
   font-family: var(--defi-font-mono); font-size: 11px; color: var(--defi-text-muted);
 }
