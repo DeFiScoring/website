@@ -5,7 +5,8 @@
 -- table keeps, apart from the public records, an opaque reference to the
 -- person behind each step, in the form of 0065: never a name or an account id.
 -- Once a version has an author here, its review and its promotion need a
--- person, and not the author. A version without one behaves as before.
+-- person, and not the author. A version without one behaves as before, until
+-- the governance cutover (0045): a version created since then needs one.
 --
 -- Additive: one table and its triggers. No stored row changes.
 CREATE TABLE IF NOT EXISTS model_version_people (
@@ -41,6 +42,26 @@ CREATE TRIGGER IF NOT EXISTS model_transitions_person BEFORE INSERT ON model_tra
 WHEN NEW.to_state = 'active' AND EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
  AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'promote')
 BEGIN SELECT RAISE(ABORT, 'model_transitions: this version needs a promoter who is not its author'); END;
+
+-- From the recorded cutover on, leaving the author out is not a way around the
+-- rules above. The legacy models go from draft to active and are not affected.
+CREATE TRIGGER IF NOT EXISTS model_promotions_author_known BEFORE INSERT ON model_promotions
+WHEN EXISTS (SELECT 1 FROM model_versions v JOIN model_governance_cutover c
+             WHERE v.version_id = NEW.version_id AND COALESCE(julianday(v.created_at) < julianday(c.cutover_at), 0) = 0)
+ AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
+BEGIN SELECT RAISE(ABORT, 'model_promotions: after the governance cutover a version needs a recorded author'); END;
+CREATE TRIGGER IF NOT EXISTS model_transitions_author_known BEFORE INSERT ON model_transitions
+WHEN NEW.from_state = 'canary' AND NEW.to_state = 'active'
+ AND EXISTS (SELECT 1 FROM model_versions v JOIN model_governance_cutover c
+             WHERE v.version_id = NEW.version_id AND COALESCE(julianday(v.created_at) < julianday(c.cutover_at), 0) = 0)
+ AND NOT EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author')
+BEGIN SELECT RAISE(ABORT, 'model_transitions: after the governance cutover a version needs a recorded author'); END;
+
+-- A validation (0065) names its author itself. It has to be the recorded one:
+-- otherwise the author could name somebody else there and validate the version.
+CREATE TRIGGER IF NOT EXISTS model_validations_author BEFORE INSERT ON model_validations
+WHEN EXISTS (SELECT 1 FROM model_version_people WHERE version_id = NEW.version_id AND act = 'author' AND person_ref <> NEW.author_ref)
+BEGIN SELECT RAISE(ABORT, 'model_validations: author_ref is not the recorded author of this version'); END;
 
 -- 0065 stores two role names too, and came after the list of 0078.
 CREATE TRIGGER IF NOT EXISTS model_validations_role_name BEFORE INSERT ON model_validations

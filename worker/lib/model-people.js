@@ -9,6 +9,7 @@
  * A route must take the reference from the signed-in account with personRef(),
  * never from the request.
  */
+import { governanceCutover } from './model-monitoring.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -38,15 +39,27 @@ export async function authorOf(db, version_id) {
 }
 
 /**
+ * Whether this version had to name its author and does not: created since the recorded governance cutover (#526).
+ * promote() lists it with the other findings, so the admin view shows it too.
+ */
+export async function authorMissing(db, version_id) {
+  const cutover_at = await governanceCutover(db);
+  if (!cutover_at) return false;
+  const v = await db.prepare('SELECT created_at FROM model_versions WHERE version_id = ?').bind(version_id).first();
+  return !!v && !(Date.parse(v.created_at) < Date.parse(cutover_at)) && !await authorOf(db, version_id);
+}
+
+/**
  * The statement that goes before a review or a promotion, in the same batch.
  * [] for a version that was registered without a person, which then may not be
- * given one here either: nobody could tell whether it is the author.
+ * given one here either: nobody could tell whether it is the author. A
+ * version created since the governance cutover needs its author.
  */
 export async function deciderStatement(db, version_id, act, person_ref, at) {
   if (person_ref != null && !REF.test(person_ref)) throw new ModelPersonError('bad_person_ref');
   const author = await authorOf(db, version_id);
   if (!author) {
-    if (person_ref != null) throw new ModelPersonError('author_unknown');
+    if (person_ref != null || (act === 'review' && await authorMissing(db, version_id))) throw new ModelPersonError('author_unknown');
     return [];
   }
   if (person_ref == null) throw new ModelPersonError('person_required');

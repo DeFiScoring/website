@@ -271,6 +271,10 @@ export async function registerVersion(db, v, at = nowIso()) {
   if (cutover && !(Date.parse(at) >= Math.min(Date.parse(cutover.cutover_at), Date.parse(cutover.recorded_at)))) {
     throw new RegistryError('registration_backdated', `${v.family_id}@${v.version}: dated ${at}, before the recorded governance cutover`);
   }
+  // Since the cutover every version but a legacy one names the person who wrote it, or nobody could check that another one reviews it (0088).
+  if (cutover && !LEGACY_MODELS.some((m) => m.family.family_id === v.family_id) && v.author_ref == null && !(Date.parse(at) < Date.parse(cutover.cutover_at))) {
+    throw new RegistryError('author_ref_required', `${v.family_id}@${v.version}: after the governance cutover the author is recorded with the version`);
+  }
   assertRole(v.author_role, 'author_role');
   if (v.reviewer_role != null) assertRole(v.reviewer_role, 'reviewer_role');
   const params_json = canonicalJson(v.params);

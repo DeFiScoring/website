@@ -5,7 +5,9 @@ import { fileURLToPath } from "node:url";
 import { D1 } from "./d1.mjs";
 import { registerFamily, registerVersion, transition } from "../worker/lib/model-registry.js";
 import { recordArtifact, gateFor, recordGateEvent, ARTIFACTS } from "../worker/lib/class-gate.js";
-import { reviewChange, startCanary, promote, listTransitionsPublic, changelog } from "../worker/lib/model-change.js";
+import { reviewChange, startCanary, promote, promotionGateMissing, listTransitionsPublic, changelog } from "../worker/lib/model-change.js";
+import { recordValidation } from "../worker/lib/model-validation.js";
+import { registerLegacyModels } from "../worker/lib/model-registry.js";
 import { personRef } from "../worker/lib/model-people.js";
 import { PARAMS, GATE_ARTIFACTS, SUBJECTS } from "./fixtures/snapshot-cohort-25.mjs";
 
@@ -78,6 +80,37 @@ check("a version without an author keeps the role checks", await code(() => revi
 check("and takes no reviewer by person: nobody could tell whether it is the author", await code(() => review(v3, bob, T(3, 1))) === "author_unknown");
 check("its review by role works as before", await code(() => review(v3, undefined, T(3, 1))) === null);
 check("a version is not registered when its author reference is unusable", await code(() => version("1.3.0", 45, "usr_ann", T(4))) === "bad_person_ref" && !db.db.prepare("SELECT 1 FROM model_versions WHERE version = '1.3.0'").get());
+
+/* ---------- validation: the record names its author itself ---------- */
+{
+  const v = await version("1.4.0", 56, ann, T(5)), hash = "sha256:" + db.db.prepare("SELECT params_hash h FROM model_versions WHERE version_id = ?").get(v).h;
+  const record = (author_ref, validator_ref) => ({ version_id: v, params_hash: hash, author_ref, author_role: "risk_research", validator_ref, validator_role: "independent_validator",
+    independence: "separate_person", scopes: ["conceptual_soundness", "implementation_check"], evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: "sha256:" + "e".repeat(64) }],
+    outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(5, 1), valid_until: T(30) });
+  check("the author may not validate their own version by naming somebody else as its author", await code(() => recordValidation(db, record(bob, ann))) === "author_ref_not_recorded_author" && n("model_validations", v) === 0);
+  const COPY = "INSERT INTO model_validations (version_id, params_hash, author_ref, author_role, validator_ref, validator_role, independence, scopes_json, evidence_json, outcome, findings_json, statement, at) VALUES (?,?,?,'risk_research',?,'independent_validator','separate_person','[]','[1]','passed','[]','x',?)";
+  check("the database refuses it too", /not the recorded author/.test(raw(COPY, v, hash, bob, ann, T(5, 1)) || "") && n("model_validations", v) === 0);
+  check("another person validates it", await code(() => recordValidation(db, record(ann, bob))) === null && n("model_validations", v) === 1);
+}
+
+/* ---------- since the governance cutover, leaving the author out is no way around the rules ---------- */
+{
+  const old = await version("1.5.0", 57, undefined, T(6));
+  db.db.prepare("INSERT INTO model_governance_cutover (cutover_id, cutover_at, actor_role, reason, recorded_at) VALUES (1, ?, 'model_owner', 'fixture cutover', ?)").run(T(7), T(7));
+  check("a version cannot be registered without its author", await code(() => version("1.6.0", 58, undefined, T(8))) === "author_ref_required" && !db.db.prepare("SELECT 1 FROM model_versions WHERE version = '1.6.0'").get());
+  check("a family outside the gate is no way around it, and the legacy models still register",
+    await code(async () => { await registerFamily(db, { family_id: "side-door", quantity: "risk_severity", description: "synthetic", outside_gate: 1 }, T(8));
+      await registerVersion(db, { family_id: "side-door", version: "legacy-2026", class_label: CLS, subject_types: ["asset"], params: { ...PARAMS, hysteresis: 7 }, author_role: "risk_research" }, T(8)); }) === "author_ref_required"
+    && await code(() => registerLegacyModels(db, T(8))) === null);
+  // A row written past the library.
+  const bare = `${FAM}@1.7.0`;
+  db.db.prepare("INSERT INTO model_versions (version_id, family_id, version, class_label, subject_types, quantity, params_json, params_hash, card_ref, author_role, state, created_at) SELECT ?, family_id, '1.7.0', class_label, subject_types, quantity, params_json, ?, card_ref, author_role, 'draft', ? FROM model_versions WHERE version_id = ?").run(bare, "7".repeat(64), T(8), old);
+  check("such a version is not reviewed", await code(() => review(bare, undefined, T(8, 1))) === "author_unknown" && n("model_change_reviews", bare) === 0);
+  check("the missing author is among the findings promote() refuses with and the admin view shows", (await promotionGateMissing(db, bare)).some((m) => /^author_unrecorded/.test(m)) && !(await promotionGateMissing(db, v2)).some((m) => /^author_unrecorded/.test(m)));
+  const PROMOTE = "INSERT INTO model_promotions (version_id, previous_version_id, changelog_json, actor_role, at) VALUES (?,?,?,?,?)", STEP = "INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?,'canary','active','model_publisher','x',?)";
+  check("the database refuses to promote or activate it", /needs a recorded author/.test(raw(PROMOTE, bare, v2, JSON.stringify(log), "model_publisher", T(8, 2)) || "") && /needs a recorded author/.test(raw(STEP, bare, T(8, 2)) || ""));
+  check("a version older than the cutover keeps the role checks", !(await promotionGateMissing(db, old)).some((m) => /^author_unrecorded/.test(m)) && await code(() => review(old, undefined, T(8, 1), { previous_version_id: v2 })) === null);
+}
 const pub = JSON.stringify([await listTransitionsPublic(db, FAM).catch((e) => e.message), await changelog(db, FAM).catch((e) => e.message), db.db.prepare("SELECT * FROM model_versions").all(), db.db.prepare("SELECT * FROM model_change_reviews").all(), db.db.prepare("SELECT * FROM model_promotions").all()]);
 check("no public record holds a reference", ![ann, bob, cyd].some((p) => pub.includes(p.slice(7))));
 check("a reference is stable, differs by account and does not show it", personRef("usr_ann") === ann && new Set([ann, bob, cyd]).size === 3 && !ann.includes("ann"));

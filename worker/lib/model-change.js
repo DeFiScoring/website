@@ -16,7 +16,7 @@ import { featuresAsOf, decideFor, runPublicationJob, getSnapshot, evaluationStat
 import { recordEvaluation, resolvedWeightsFor } from './lineage.js';
 import { activationMissing, governanceCutover } from './model-monitoring.js';
 import { promotionValidationMissing } from './model-validation.js';
-import { deciderStatement } from './model-people.js';
+import { deciderStatement, authorMissing } from './model-people.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
@@ -319,6 +319,7 @@ export async function promotionGateMissing(db, version_id, { now = nowIso() } = 
   if (cutover_at) {
     missing.push(...await activationMissing(db, version_id, { cutover_at }));
     missing.push(...await promotionValidationMissing(db, version_id, { cutover_at, now }));
+    if (await authorMissing(db, version_id)) missing.push('author_unrecorded (registered without author_ref)');
   }
   return missing;
 }

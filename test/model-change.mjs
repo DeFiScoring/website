@@ -45,9 +45,9 @@ const env = { HEALTH_DB: db };
 
 // ── v1 active through the readiness gate (first version of the class: no change control) ──
 await registerFamily(db, { family_id: FAM, quantity: "risk_severity", description: "synthetic", outside_gate: 0 }, T(0));
-async function newVersion(version, params, at) {
+async function newVersion(version, params, at, author_ref) {
   const v = await registerVersion(db, { family_id: FAM, version, class_label: "stablecoin", subject_types: ["asset"], params,
-    author_role: "risk_research", card_ref: "docs/models/cards/stablecoin.md" }, at);
+    author_role: "risk_research", author_ref, card_ref: "docs/models/cards/stablecoin.md" }, at);
   // Each version records its own card (the change is described in it); review refuses an unchanged card.
   const card = { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion ${version}: synthetic fixture change.\n` };
   for (const a of ARTIFACTS) await recordArtifact(db, v.version_id, a, a === "model_card" ? card : GATE_ARTIFACTS[a], { author_role: "risk_research", reviewer_role: "model_reviewer", at });
@@ -367,10 +367,11 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
   // #526 activation rule in promote(): every promotion above ran with no governance cutover recorded (rule not yet in force).
   db.db.prepare("INSERT INTO model_governance_cutover (cutover_id, cutover_at, actor_role, reason, recorded_at) VALUES (1, ?, 'model_owner', 'fixture cutover', ?)").run(T(11), T(11));
   check("#526: a version created before the cutover still needs nothing more", (await activationMissing(db, v6, { cutover_at: T(11) })).length === 0);
-  const v7 = await newVersion("1.6.0", { ...PARAMS, hysteresis: 5 }, T(12));
-  await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "reviewed", at: T(12) });
+  const hx = (c) => "sha256:" + c.repeat(64);
+  const v7 = await newVersion("1.6.0", { ...PARAMS, hysteresis: 5 }, T(12), hx("a"));   // since the cutover the author is recorded (0088)
+  await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reviewer_ref: hx("c"), reason: "reviewed", at: T(12) });
   await toCanary(v7, T(12, 1));
-  const msg7 = await throwsMsg(() => promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at: T(12, 2) }));
+  const msg7 = await throwsMsg(() => promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", actor_ref: hx("d"), at: T(12, 2) }));
   check("#526: after the cutover, promote() refuses a version with no governance review and no 'Monitoring and review' card section",
     /^gate_not_passed/.test(msg7) && /governance_review_missing/.test(msg7) && /card_heading_missing:Monitoring and review/.test(msg7) && active() === v6, msg7);
   await recordVersionReview(db, { version_id: v7, tier: "tier_2", rubric: { published: true, calibrated: false, feeds_alerts: false }, review_by: T(40),
@@ -378,15 +379,16 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
     reference_window: { from: T(0), to: T(11) }, actor_role: "model_owner" }, { at: T(12, 3) });
   await recordArtifact(db, v7, "model_card", { markdown: `${GATE_ARTIFACTS.model_card.markdown}\n\nVersion 1.6.0: synthetic fixture change.\n\n## Monitoring and review\nIndicators: band distribution shift, band-change share, abstention by reason, coverage, stale or conflicting inputs, feature shift. Review interval: to be set after baseline measurement. Retirement conditions: as recorded with the version.\n` },
     { author_role: "risk_research", reviewer_role: "model_reviewer", at: T(12, 4) });
-  await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reason: "re-reviewed with the monitoring section", at: T(12, 5) });
+  await reviewChange(db, { version_id: v7, previous_version_id: v6, fixtures: { positive: 1 }, decision: "approved", reviewer_role: "model_reviewer", reviewer_ref: hx("c"), reason: "re-reviewed with the monitoring section", at: T(12, 5) });
   // #527: the cutover also puts independent validation in force (0065).
-  const try7 = (at = T(12, 6)) => throwsMsg(() => promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at }));
+  const try7 = (at = T(12, 6)) => throwsMsg(() => promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", actor_ref: hx("d"), at }));
   const m0 = await try7();
   check("#527: governance review alone is not enough; promote() refuses with validation_missing", /^gate_not_passed/.test(m0) && /validation_missing \(separate_person/.test(m0) && !/governance_review_missing/.test(m0) && active() === v6, m0);
+  // A promoter on file, so that the refusals below are about the validation (0088).
+  db.db.prepare("INSERT INTO model_version_people (version_id, act, person_ref, at) VALUES (?, 'promote', ?, ?)").run(v7, hx("d"), T(12, 5));
   const rawEdge = (vid, at) => { try { db.db.prepare("INSERT INTO model_transitions (version_id, from_state, to_state, actor_role, reason, at) VALUES (?, 'canary', 'active', 'model_owner', 'raw', ?)").run(vid, at); return ""; } catch (e) { return e.message; } };
   check("#527: a raw transition row that skips promote() is refused by the database too", /no current independent validation/.test(rawEdge(v7, T(12, 6))) && active() === v6);
   const ph = `sha256:${db.db.prepare("SELECT params_hash h FROM model_versions WHERE version_id = ?").get(v7).h}`;
-  const hx = (c) => "sha256:" + c.repeat(64);
   const VAL = (extra = {}) => ({ version_id: v7, params_hash: ph, author_ref: hx("a"), author_role: "risk_research", validator_ref: hx("b"), validator_role: "independent_validator",
     independence: "separate_person", scopes: ["conceptual_soundness", "implementation_check"],
     evidence: [{ kind: "independent_oracle", ref: "synthetic/oracle", sha256: hx("e") }], outcome: "passed", findings: [], statement: "Synthetic fixture review.", at: T(12, 5), valid_until: T(30), ...extra });
@@ -406,7 +408,7 @@ check("a rejected change is retired and reads as rejected", (await candidateStat
   const m5 = await try7(T(30));
   check("#527: at the exact expiry instant the validation no longer counts, in code and in the database", /validation_expired/.test(m5) && /no current independent validation/.test(rawEdge(v7, T(30))), m5);
   check("#527: nothing was activated by any refused attempt", active() === v6);
-  const ok7 = await promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", at: T(12, 6) });
+  const ok7 = await promote(db, { version_id: v7, changelog: CL, actor_role: "model_owner", actor_ref: hx("d"), at: T(12, 6) });
   check("#526/#527: with the review record, the card section and a current separate-person validation, the same version promotes", ok7.previous_version_id === v6 && active() === v7, ok7);
 }
 
