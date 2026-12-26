@@ -485,7 +485,12 @@ async function etherscanErc20Balances(chain, env, address) {
     // A token that reverts has no balance to show. One that could not be read
     // may be most of the wallet, so the list without it is not the wallet's.
     if (typeof hex !== 'string' && !reverted) throw new Error('a token balance was not read');
-    out.push({ ...t, logo: null, raw: hexToBigIntSafe(hex), source: 'etherscan' });
+    out.push({
+      ...t,
+      logo: null,
+      raw: hexToBigIntSafe(hex),
+      source: 'etherscan',
+    });
   }
   return withAmounts(chain, env, out);
 }

@@ -246,7 +246,7 @@
       "name": "Alchemy",
       "purpose": "Wallet token, NFT, first-transaction and chain-state reads",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#alchemyRpc", "worker/lib/providers.js#alchemyRpcBatch", "worker/lib/nft.js#alchemyNftCollections"],
+      "call_sites": ["worker/lib/providers.js#alchemyRpc", "worker/lib/providers.js#alchemyBatch", "worker/lib/nft.js#alchemyNftCollections"],
       "browser_hosts": [],
       "hosts": ["g.alchemy.com"],
       "privacy_names": [],
