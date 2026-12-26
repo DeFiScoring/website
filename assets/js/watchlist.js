@@ -37,14 +37,14 @@
     .defi-wl__item{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:rgba(148,163,184,.06);border:1px solid rgba(148,163,184,.15);border-radius:8px}
     .defi-wl__label{display:flex;flex-direction:column;gap:2px;min-width:0}
     .defi-wl__name{font-weight:600;font-size:13px;color:var(--defi-text,#e6ebff);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .defi-wl__meta{font-size:11px;color:var(--defi-text-dim,#94a3b8);display:flex;gap:8px;align-items:center}
-    .defi-wl__kind{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+    .defi-wl__meta{font-size:12px;color:var(--defi-text-dim,#94a3b8);display:flex;gap:8px;align-items:center}
+    .defi-wl__kind{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
     .defi-wl__kind--protocol{background:rgba(91,140,255,.15);color:#93b8ff}
     .defi-wl__kind--token{background:rgba(138,92,255,.15);color:#c4a8ff}
     .defi-wl__remove{background:none;border:none;color:var(--defi-text-dim,#94a3b8);font-size:18px;cursor:pointer;padding:4px 8px;border-radius:6px;line-height:1}
     .defi-wl__remove:hover{background:rgba(252,165,165,.12);color:#fca5a5}
     .defi-wl__empty{text-align:center;color:var(--defi-text-dim,#94a3b8);font-size:13px;padding:20px;font-style:italic}
-    .defi-wl__hint{font-size:11px;color:var(--defi-text-dim,#94a3b8);line-height:1.5}
+    .defi-wl__hint{font-size:12px;color:var(--defi-text-dim,#94a3b8);line-height:1.5}
     .defi-wl__error{font-size:13px;color:var(--defi-bad)}
     .defi-wl__error:empty{display:none}
     .defi-wl__hint code{overflow-wrap:anywhere}

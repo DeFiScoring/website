@@ -71,7 +71,7 @@
   .pf-scroll > .pf-table th, .pf-scroll > .pf-table td[data-wide], .pf-scroll > .pf-table td[colspan] { flex-basis: 100%; }
   .pf-scroll > .pf-table .pf-num { max-width: 100%; white-space: normal; overflow-wrap: break-word; }
   .pf-scroll > .pf-table td:empty { display: none; }
-  .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
+  .pf-scroll > .pf-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 12px; font-weight: 600; letter-spacing: .3px; text-transform: uppercase; }
   .pf-scroll > .pf-table tr:has(> td[colspan]:first-child) { padding: 0; border: 0; }
 }
 

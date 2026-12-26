@@ -423,7 +423,7 @@
     // The gaps shrink with the screen, so that both tables fit a phone of 320 px.
     const cell = "padding:9px clamp(8px,1vw,12px) 9px 0;border-bottom:1px solid var(--defi-border);text-align:left;vertical-align:top";
     const right = cell + ";padding-right:clamp(10px,2vw,20px);text-align:right;white-space:nowrap";
-    const th = (text, style) => `<th scope="col" style="${style || cell};font-size:11px;font-weight:600;${DIM}">${text}</th>`;
+    const th = (text, style) => `<th scope="col" style="${style || cell};font-size:12px;font-weight:600;${DIM}">${text}</th>`;
     const table = 'style="width:100%;border-collapse:collapse;font-size:13px;overflow-wrap:break-word"';
     const title = (text, id) => `<h3${id ? ` id="${id}"` : ""} style="margin:20px 0 8px;font-size:14px;font-weight:600">${text}</h3>`;
     const fact = (name, html) => `<div style="min-width:0"><dt style="font-size:12px;${DIM}">${name}</dt><dd style="margin:2px 0 0;font-weight:600;overflow-wrap:anywhere">${html}</dd></div>`;

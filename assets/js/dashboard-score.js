@@ -468,7 +468,7 @@
       host.textContent = "";
       var tag = document.createElement("span");
       tag.textContent = "AI-generated summary";
-      tag.style.cssText = "display:inline-block;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--defi-accent-2,#a855f7);margin-bottom:4px";
+      tag.style.cssText = "display:inline-block;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--defi-accent-2,#a855f7);margin-bottom:4px";
       var body = document.createElement("div");
       body.textContent = j.explanation;
       host.appendChild(tag);

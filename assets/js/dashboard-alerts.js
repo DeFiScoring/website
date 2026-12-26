@@ -995,7 +995,7 @@
       // its cooldown window. That is the state people read as "broken", so it
       // gets said outright rather than left to look like a rule not firing.
       var cooling = rl.is_cooling_down
-        ? '<div style="margin-top:4px;font-size:11px;color:var(--defi-warn)">Cooling down' +
+        ? '<div style="margin-top:4px;font-size:12px;color:var(--defi-warn)">Cooling down' +
           (rl.next_eligible_at ? " · next " + fmtDate(rl.next_eligible_at) : "") + "</div>"
         : "";
       var name = escapeHtml(ruleName(rl));
@@ -1015,7 +1015,7 @@
             // Separating "last fired" from "last reading" is the difference
             // between a rule that is quiet and a rule that is not running. The
             // time goes with the value, which stays when nothing could be read.
-            (reading && rl.last_value.at ? '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
+            (reading && rl.last_value.at ? '<div style="font-size:12px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
             fmtDate(rl.last_value.at) + "</div>" : "") + "</td>" +
           '<td role="cell">' + removeCell("rule", rl) + "</td>" +
         "</tr>"

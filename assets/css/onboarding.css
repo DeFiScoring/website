@@ -63,7 +63,7 @@
 .defi-ob__dot.is-current { background: var(--defi-accent); box-shadow: 0 0 8px rgba(0, 245, 255, 0.6); }
 
 .defi-ob__step-tag {
-  font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em;
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.16em;
   color: var(--defi-accent); font-weight: 700; margin-bottom: 6px;
 }
 .defi-ob__title {

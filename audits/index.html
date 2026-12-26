@@ -64,7 +64,7 @@ sitemap: false
           <a href="{{ audit.url | relative_url }}" style="display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--defi-border,rgba(148,163,184,.2));border-radius:8px;text-decoration:none;color:inherit;transition:background .15s" onmouseover="this.style.background='rgba(148,163,184,.06)'" onmouseout="this.style.background=''">
             <div>
               <div style="font-weight:600;font-size:13px">{{ audit.auditor }}</div>
-              <div style="font-size:11px;color:var(--defi-text-dim);margin-top:2px">
+              <div style="font-size:12px;color:var(--defi-text-dim);margin-top:2px">
                 {{ audit.date | date: "%b %Y" }} ·
                 {% assign sev = audit.severity_breakdown %}
                 {% if sev.high and sev.high > 0 %}<span style="color:#fca5a5">{{ sev.high }} high</span> · {% endif %}

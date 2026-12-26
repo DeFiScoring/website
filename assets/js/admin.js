@@ -268,7 +268,7 @@
     ).join("");
     const notes = (detail.notes || []).map((n) =>
       `<div style="margin-bottom:10px;border-left:2px solid var(--ds-border);padding-left:10px">
-        <div style="color:var(--ds-muted);font-size:11px">${escapeHtml(fmtTs(n.created_at))} · by ${escapeHtml(shortAddr(n.author_id))}</div>
+        <div style="color:var(--ds-muted);font-size:12px">${escapeHtml(fmtTs(n.created_at))} · by ${escapeHtml(shortAddr(n.author_id))}</div>
         <div>${escapeHtml(n.body)}</div>
        </div>`
     ).join("") || `<div style="color:var(--ds-muted)">No notes yet.</div>`;
@@ -593,8 +593,8 @@
         <td class="mono" title="${escapeHtml(r.actor_id)}">${escapeHtml(shortAddr(r.actor_wallet))}</td>
         <td>${escapeHtml(r.action)}</td>
         <td class="mono">${escapeHtml(r.target_type || "")}<br><small>${escapeHtml(r.target_id || "")}</small></td>
-        <td><pre style="margin:0;font-size:11px;max-width:280px;white-space:pre-wrap;color:var(--ds-muted)">${escapeHtml(r.before_json || "")}</pre></td>
-        <td><pre style="margin:0;font-size:11px;max-width:280px;white-space:pre-wrap">${escapeHtml(r.after_json || "")}</pre></td>
+        <td><pre style="margin:0;font-size:12px;max-width:280px;white-space:pre-wrap;color:var(--ds-muted)">${escapeHtml(r.before_json || "")}</pre></td>
+        <td><pre style="margin:0;font-size:12px;max-width:280px;white-space:pre-wrap">${escapeHtml(r.after_json || "")}</pre></td>
         <td>${r.recorded
           ? `${escapeHtml(r.reason || "—")}<br><small>${escapeHtml(r.outcome || "")} · ${escapeHtml(r.criticality || "")} · ${escapeHtml(r.scope_env || "")}</small>`
           : `<small style="color:var(--ds-muted)">not recorded</small>`}</td>
