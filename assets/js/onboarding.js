@@ -367,11 +367,19 @@
     runFirstScan();
   }
 
+  // The place for an answer without a number: the same box as before, but the scan is over, so
+  // nothing turns in it any more.
+  function messageArea() {
+    var area = document.getElementById("ob-score-area");
+    area.classList.replace("defi-ob__loading", "defi-ob__message");
+    return area;
+  }
+
   async function runFirstScan() {
     var snap = window.DefiAuth.snapshot();
     var wallet = snap.primaryWallet;
     if (!wallet) {
-      document.getElementById("ob-score-area").textContent = "Sign in first.";
+      messageArea().textContent = "Sign in first.";
       return;
     }
     try {
@@ -391,13 +399,13 @@
           ? "None of our data sources answered for this wallet just now, so no score was computed."
           : "This wallet has no on-chain history yet, so there is nothing to score.")) +
           " You can still continue.";
-        document.getElementById("ob-score-area").replaceChildren(withheld);
+        messageArea().replaceChildren(withheld);
         document.getElementById("ob-next2").disabled = false;
         bumpScanCount();
         return;
       }
       if (typeof score !== "number") {
-        document.getElementById("ob-score-area").innerHTML =
+        messageArea().innerHTML =
           '<div style="color:var(--defi-warn);text-align:center">' +
           'We couldn\'t reach the scoring backend right now. You can still continue.' +
           '</div>';
@@ -425,7 +433,7 @@
       var key = bands ? bands.keyFor(score) : null;
       if (key === "excellent" || key === "good") confetti();
     } catch (e) {
-      document.getElementById("ob-score-area").innerHTML =
+      messageArea().innerHTML =
         '<div style="color:var(--defi-warn);text-align:center">' +
         'Scoring failed: ' + (e.message || "unknown") + '</div>';
       document.getElementById("ob-next2").disabled = false;

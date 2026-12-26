@@ -296,6 +296,8 @@ async function caseStepChange(browser, base, vp) {
   await ctx.close();
 }
 
+const ringAround = (page) => page.evaluate(() => getComputedStyle(document.getElementById("ob-score-area"), "::before").animationName);
+
 // A withheld score: the dialog passes on the answer's own explanation, which
 // names chains that were not read. It is text: markup in it is not run.
 async function caseWithheldScore(browser, base, vp) {
@@ -307,7 +309,15 @@ async function caseWithheldScore(browser, base, vp) {
   await page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
   const shown = await page.locator("#ob-score-area").textContent();
   check(`${vp.name}: a withheld score shows the answer's own explanation, as text`, shown === explanation + " You can still continue.", shown);
+  check(`${vp.name}: ...and the loading ring beside it is gone`, await ringAround(page) === "none", await ringAround(page));
   await ctx.close();
+  // The same for an answer without a score or a reason.
+  const failed = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, score: { success: false, error: "stubbed" } });
+  await failed.page.goto(base + "/dashboard/");
+  await waitOpen(failed.page);
+  await failed.page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+  check(`${vp.name}: no score at all: the loading ring is gone as well`, await ringAround(failed.page) === "none", await ringAround(failed.page));
+  await failed.ctx.close();
 }
 
 // #537: step 1 is the first thing a new visitor reads, so it opens without
