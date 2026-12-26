@@ -115,6 +115,7 @@ export function pairs(t) {
   const bgs = ["base.bg", "base.bg-1", "base.surface"];
   for (const fg of ["base.text", "base.text-dim", "base.text-muted", "base.accent"]) for (const bg of bgs) P.push({ fg, bg, kind: "text" });
   for (const bg of ["base.bg", "base.bg-1"]) P.push({ fg: "base.accent", bg, kind: "non-text", use: "focus outline" });
+  for (const bg of bgs) P.push({ fg: "base.border-control", bg, kind: "non-text", use: "edge of a form field" });
   for (const [g, def] of Object.entries(t.groups)) {
     for (const k of Object.keys(def.tokens)) for (const bg of bgs) P.push({ fg: `${g}.${k}`, bg, kind: "text" });
   }

@@ -384,7 +384,6 @@ code {
   color: var(--ds-text); background: var(--ds-surface);
   border: 1px solid var(--ds-text-muted);
 }
-.ds-check__input::placeholder { color: var(--ds-text-muted); opacity: 1; }
 .ds-check__input:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
 .ds-check__row .ds-btn { flex: 1 0 auto; min-height: 44px; }
 .ds-check__hint { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: var(--ds-text-dim); }
@@ -860,7 +859,7 @@ code {
   font-weight: 800; letter-spacing: -0.02em;
   color: #fff; margin: 0 0 8px;
 }
-.ds-cta__copy p { color: var(--ds-text-dim); margin: 0; font-size: 16px; }
+.ds-cta__copy p { color: var(--ds-text); margin: 0; font-size: 16px; }
 
 /* ---------- Responsive -------------------------------------------------*/
 

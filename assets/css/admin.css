@@ -109,7 +109,7 @@ body.ds-admin {
 .ds-admin__filters select {
   background: var(--ds-surface);
   color: var(--ds-text);
-  border: 1px solid var(--ds-border);
+  border: 1px solid var(--tok-border-control);
   border-radius: 6px;
   padding: 7px 10px;
   font-size: 13px;
@@ -323,7 +323,7 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-admin__modal-body textarea {
   width: 100%;
   background: var(--ds-bg); color: var(--ds-text);
-  border: 1px solid var(--ds-border); border-radius: 6px;
+  border: 1px solid var(--tok-border-control); border-radius: 6px;
   padding: 8px 10px; font-size: 13px; margin-bottom: 14px;
   font-family: inherit;
 }

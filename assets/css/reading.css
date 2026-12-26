@@ -109,6 +109,7 @@
   margin: 18px 0;
   font-size: 14px;
 }
+.legal-page .callout p { color: var(--ds-text); }
 .legal-page .callout p:last-child { margin-bottom: 0; }
 .legal-page .callout strong { color: var(--ds-gold); }
 

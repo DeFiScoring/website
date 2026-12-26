@@ -31,7 +31,7 @@
     .defi-wl__banner--err{background:rgba(252,165,165,.08);color:#fca5a5;border:1px solid rgba(252,165,165,.25)}
     .defi-wl__banner--ok{background:rgba(74,222,128,.08);color:#86efac;border:1px solid rgba(74,222,128,.25)}
     .defi-wl__add{display:flex;gap:8px;flex-wrap:wrap}
-    .defi-wl__select,.defi-wl__input{flex:1;min-width:140px;background:rgba(15,23,42,.4);border:1px solid var(--defi-border,rgba(148,163,184,.25));border-radius:8px;padding:8px 12px;color:var(--defi-text,#e6ebff);font-size:13px;font-family:inherit}
+    .defi-wl__select,.defi-wl__input{flex:1;min-width:140px;background:rgba(15,23,42,.4);border:1px solid var(--tok-border-control);border-radius:8px;padding:8px 12px;color:var(--defi-text,#e6ebff);font-size:13px;font-family:inherit}
     .defi-wl__select:focus,.defi-wl__input:focus{outline:none;border-color:var(--defi-accent,#5b8cff)}
     .defi-wl__items{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
     .defi-wl__item{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:rgba(148,163,184,.06);border:1px solid rgba(148,163,184,.15);border-radius:8px}

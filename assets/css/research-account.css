@@ -12,7 +12,7 @@
 .tr-field label { display: flex; gap: 6px; align-items: center; min-height: 24px; }
 .tr-field legend { padding: 0; }
 .tr-field input[type="radio"], .tr-field input[type="checkbox"] { margin: 0; flex: none; }
-.tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); max-width: 100%; }
+.tr-field select, .tr-field input[id^="rv-"], .tr-num input, #tr-dwell, button.pf-act { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--tok-border-control); max-width: 100%; }
 .tr-num { display: inline-flex; gap: 6px; align-items: center; }
 .tr-num input { width: 8em; }
 .tr-field input[id^="rv-"], button.pf-act { min-height: 32px; }

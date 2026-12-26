@@ -11,19 +11,21 @@
  */
 (function () {
   const STYLE_ID = "defi-risk-badge-style";
+  // The pill has a solid background of its own: it is shown on dark pages and on
+  // light ones, and no text colour is readable on both through a tint.
   const CSS = `
     .defi-risk-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font:600 12px/1 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;letter-spacing:.02em;border:1px solid transparent;vertical-align:middle;white-space:nowrap}
     .defi-risk-badge__dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
     .defi-risk-badge__score{font-variant-numeric:tabular-nums}
-    .defi-risk-badge--loading{color:#94a3b8;background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.3)}
-    .defi-risk-badge--green{color:#16a34a;background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.4)}
-    .defi-risk-badge--yellow{color:#ca8a04;background:rgba(234,179,8,.12);border-color:rgba(234,179,8,.4)}
-    .defi-risk-badge--red{color:#dc2626;background:rgba(239,68,68,.12);border-color:rgba(239,68,68,.4)}
-    .defi-risk-badge--error{color:#64748b;background:rgba(100,116,139,.1);border-color:rgba(100,116,139,.3)}
-    .defi-risk-badge--unscored{color:#64748b;background:rgba(100,116,139,.06);border-color:rgba(100,116,139,.3);border-style:dashed}
-    .defi-risk-badge--unbanded{color:#475569;background:rgba(100,116,139,.08);border-color:rgba(100,116,139,.35)}
-    .defi-risk-badge--stale{border-style:dashed;opacity:.85}
-    .defi-risk-badge__cite{margin-left:6px;font:400 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--tok-text-dim)}
+    .defi-risk-badge--loading{color:#94a3b8;background:#1f2128;border-color:rgba(148,163,184,.3)}
+    .defi-risk-badge--green{color:#16a34a;background:#11251d;border-color:rgba(34,197,94,.4)}
+    .defi-risk-badge--yellow{color:#ca8a04;background:#292313;border-color:rgba(234,179,8,.4)}
+    .defi-risk-badge--red{color:#f87171;background:#2a151a;border-color:rgba(239,68,68,.4)}
+    .defi-risk-badge--error{color:#94a3b8;background:#181920;border-color:rgba(100,116,139,.3)}
+    .defi-risk-badge--unscored{color:#94a3b8;background:#181920;border-color:rgba(100,116,139,.3);border-style:dashed}
+    .defi-risk-badge--unbanded{color:#94a3b8;background:#181920;border-color:rgba(100,116,139,.35)}
+    .defi-risk-badge--stale{border-style:dashed}
+    .defi-risk-badge__cite{margin-left:6px;font:400 12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--tok-text-dim)}
     .defi-risk-badge__cite [data-as-of-label]{white-space:nowrap}
   `;
 

@@ -39,7 +39,7 @@
 .rs-field label { font-size: 12px; color: var(--ds-text-dim); }
 .rs-field select, .rs-field input {
   font: inherit; color: inherit; background: var(--ds-bg-2);
-  border: 1px solid var(--ds-border-hi); border-radius: 8px; padding: 7px 9px; max-width: 100%;
+  border: 1px solid var(--tok-border-control); border-radius: 8px; padding: 7px 9px; max-width: 100%;
 }
 .rs-btn {
   font: inherit; cursor: pointer; border-radius: 8px; padding: 7px 12px;
@@ -135,7 +135,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 #research-rating #rr-banners { display: grid; gap: 8px; }
 #research-rating #rr-banners:not(:empty) { margin-bottom: 12px; }
 .rr-copier { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 6px 0 4px; font-size: 13px; color: var(--ds-text-dim); }
-.rr-copy { width: 100%; max-width: 70ch; min-height: 5em; font: inherit; font-size: 12px; background: transparent; color: inherit; border: 1px solid var(--ds-border); padding: 6px; }
+.rr-copy { width: 100%; max-width: 70ch; min-height: 5em; font: inherit; font-size: 12px; background: transparent; color: inherit; border: 1px solid var(--tok-border-control); padding: 6px; }
 .rl-list { list-style: none; padding: 0; margin: 0; }
 .rl-list > li { border-top: 1px solid var(--ds-border); padding: 12px 0; }
 .rl-list > li:target { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
@@ -176,7 +176,7 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .aw-menu > summary { cursor: pointer; font-size: 12px; min-height: 24px; }
 .aw-menu__body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; }
 .aw-create { margin: 20px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.aw-create input, .aw-menu__body input, .vw-menu__body input[name="name"] { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--ds-border); min-width: 0; max-width: 100%; }
+.aw-create input, .aw-menu__body input, .vw-menu__body input[name="name"] { font: inherit; padding: 4px 6px; background: transparent; color: inherit; border: 1px solid var(--tok-border-control); min-width: 0; max-width: 100%; }
 .aw-err { color: var(--ds-red, #ff6b6b); }
 .aw-table [data-since] { display: block; }
 

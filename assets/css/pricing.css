@@ -353,7 +353,7 @@
 }
 .pr-two__pick { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 8px; }
 .pr-two__pick label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ds-text-dim); }
-.pr-two__pick select { min-height: 44px; font: inherit; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--ds-radius); padding: 0 8px; }
+.pr-two__pick select { min-height: 44px; font: inherit; color: var(--ds-text); background: var(--ds-surface); border: 1px solid var(--tok-border-control); border-radius: var(--ds-radius); padding: 0 8px; }
 .pr-two__table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
 .pr-two__table th, .pr-two__table td { padding: 8px 4px; border-bottom: 1px solid var(--ds-border); overflow-wrap: normal; word-break: normal; hyphens: none; vertical-align: top; }
 .pr-two__table thead th { text-align: center; color: var(--ds-text-dim); }
