@@ -800,8 +800,7 @@
     api.result = state.scored;
     const report = window.DefiRwaReport;
     if (report && typeof report.publishModule === "function") {
-      try { report.publishModule("assetRisk", toReportResult(state.scored, state.evidence)); } catch (_) {}
-      if (state.page.wallet) { try { report.publishHoldings(toReportHoldings(state.scan)); } catch (_) {} }
+      try { report.publishModule("assetRisk", Object.assign({ wallet: state.page.wallet }, toReportResult(state.scored, state.evidence))); } catch (_) {}
     }
     send("defi:rwa:issuer", { issuer: api.activeIssuer, asset: state.primary, status: state.scored ? state.scored.status : "insufficient",
       wallet: state.page.wallet, walletAssets: state.scan.rows, walletScan: state.scan, protocols: api.protocols });
@@ -860,6 +859,8 @@
       if (!sameWallet(page, pageWallet())) return scan;
       api.walletScan = scan;
       api.walletAssets = scan.rows;
+      // The report need not wait for the market data either.
+      if (page.wallet && window.DefiRwaReport) { try { window.DefiRwaReport.publishHoldings(toReportHoldings(scan)); } catch (_) {} }
       send("defi:rwa:wallet-scan", { wallet: page.wallet, scan });
       return scan;
     });

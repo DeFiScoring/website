@@ -34,6 +34,10 @@ Module keys: `assetRisk`, `issuerDueDiligence`, `legalCompliance`,
 (`module_not_reported`); a value outside 300–850 or a status outside the
 vocabulary is `unavailable` (`invalid_value` / `invalid_status`).
 
+A module that rates a wallet names it in `wallet` (`null` for none). A result
+that names another wallet than the one the page describes is neither used nor
+counted as reported.
+
 The export buttons stay disabled until every module has reported or six
 seconds have passed.
 

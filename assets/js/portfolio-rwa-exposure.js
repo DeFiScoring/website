@@ -564,13 +564,13 @@ ${p.rated ? "" : `
         ? (said ? `<div style="margin-bottom:18px" data-part="exposure-state">${RWA.blockHtml(said)}</div>` : "") + buildHtml(portfolio)
         : stateHtml(said);
       // A wallet that is still being read is not "unavailable" to a report.
-      if (portfolio.status !== "pending") publish(toReportResult(portfolio));
+      if (portfolio.status !== "pending") publish(page, toReportResult(portfolio));
       renderDiversificationChart(portfolio);
       renderCorrelationChart(portfolio);
     } catch (err) {
       console.warn("[portfolio-rwa-exposure] render failed:", err);
       lastResult = null;
-      publish({ status: "unavailable", reason: "render_failed" });
+      publish(page, { status: "unavailable", reason: "render_failed" });
       said = { state: "error", detail: "Your RWA exposure could not be drawn. The fault is ours. Nothing in your wallet or account was changed." };
       container.innerHTML = stateHtml(said);
     }
@@ -578,9 +578,9 @@ ${p.rated ? "" : `
     return Promise.resolve();
   }
 
-  function publish(result) {
+  function publish(page, result) {
     if (!window.DefiRwaReport) return;
-    try { window.DefiRwaReport.publishModule("portfolioAggregate", result); } catch (_) {}
+    try { window.DefiRwaReport.publishModule("portfolioAggregate", Object.assign({ wallet: page.wallet }, result)); } catch (_) {}
   }
 
   // The score module reads the wallet. Its market data can take longer and is not

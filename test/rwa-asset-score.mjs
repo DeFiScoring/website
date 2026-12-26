@@ -216,6 +216,25 @@ const answer = (positions, chain) => ({ success: true, fiat: "USD", updatedAt: "
     again.every((r) => r.cache === "reload") && ["llama.fi", "rwa-evidence.json", "/api/portfolio"].every((u) => again.some((r) => r.url.includes(u))), S.requests);
 }
 {
+  // What the report gets: whose wallet it is, and the tokens without waiting for the market data.
+  const R = await load({ feed: [], report: true, page: at("wallet", ADDR), portfolio: answer([token(BUIDL, "BUIDL", 900)]) });
+  const mine = R.published.modules.assetRisk.wallet;
+  let feed;
+  const late = new Promise((r) => { feed = r; });
+  R.window.fetch = async (u) => {
+    if (String(u).includes("llama.fi")) await late;
+    return new Response(JSON.stringify(String(u).startsWith("/api/portfolio?") ? answer([token(USDY, "USDY", 40)]) : String(u).includes("evidence") ? EVIDENCE_FILE : []), { status: 200 });
+  };
+  const again = R.api.refresh();
+  await new Promise((r) => setTimeout(r, 20));
+  const early = R.published.holdings.rows.map((r) => r.asset).join();
+  feed();
+  await again;
+  check("the wallet's tokens reach the report before the market data has answered", early === "USDY", early);
+  await R.go(at("signed-out"));
+  check("the score in the report names the wallet it was read for, or none", mine === ADDR && R.published.modules.assetRisk.wallet === null, [mine, R.published.modules.assetRisk]);
+}
+{
   let asked = 0;
   const counting = { request: async (r) => { asked++; return holdsBuidl.request(r); } };
   await load({ feed: [], page: at("wallet", ADDR), portfolio: answer([]), provider: counting });

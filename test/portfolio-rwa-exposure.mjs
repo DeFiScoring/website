@@ -311,6 +311,12 @@ check("source: no value ladder, no fallback profile", !/Math\.max\(10000|FALLBAC
     [div, corr].every((id) => unknown.specs[id].rows.length === 0 && unknown.specs[id].empty && unknown.fallbacks.has(id)));
 }
 
+// The result says which wallet it is about, so a report about another one does not take it.
+{
+  const { window } = await run({ page: at("wallet", WALLET), walletScan: { status: "observed_zero", wallet: WALLET, rows: [], as_of: "2026-12-09T00:00:00Z" } });
+  const [mine, other] = [WALLET, OTHER].map((wallet) => window.DefiRwaReport.snapshot({ wallet }).modules.portfolioAggregate.reason);
+  check("published for the wallet that was read, and for no other", mine === "no_rwa_holdings" && other === "module_not_reported", [mine, other]);
+}
 // Without the script that reads the wallet there is nothing to add up.
 {
   const box = { innerHTML: "" };

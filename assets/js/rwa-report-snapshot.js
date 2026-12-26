@@ -402,10 +402,17 @@
     if (page && (page.wallet || page.status !== "signed-out")) return page.wallet;
     return (dw && dw.address) || window.userWallet || null;
   }
-  // Holdings that name another wallet (it was switched a moment ago) are not this one's.
+  // What was read for another wallet (it was switched a moment ago) is not this one's.
+  // A module that rates the wallet names it, null for none; a research record has none to name.
+  const same = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
   function holdingsOf(wallet, holdings) {
-    const of = holdings && holdings.wallet;
-    return of && wallet && String(of).toLowerCase() !== String(wallet).toLowerCase() ? null : holdings;
+    return holdings && holdings.wallet && wallet && !same(holdings.wallet, wallet) ? null : holdings;
+  }
+  function modulesOf(wallet, modules) {
+    return Object.keys(modules).reduce((out, k) => {
+      if (modules[k].wallet === undefined || same(modules[k].wallet, wallet)) out[k] = modules[k];
+      return out;
+    }, {});
   }
 
   function createRegistry(opts) {
@@ -422,14 +429,14 @@
         emit();
       },
       publishHoldings(result) { holdings = Object.assign({}, result); emit(); },
-      reported() { return Object.keys(modules); },
+      reported() { return Object.keys(modulesOf(pageAddress(), modules)); },
       onChange(fn) { listeners.push(fn); },
       reset() { Object.keys(modules).forEach((k) => delete modules[k]); holdings = null; },
       snapshot(extra) {
         const w = (extra && "wallet" in extra) ? extra.wallet : pageAddress();
         return buildSnapshot({
           wallet: w, generated_at: extra && extra.generated_at,
-          modules, holdings: holdingsOf(w, holdings), now: env.now,
+          modules: modulesOf(w, modules), holdings: holdingsOf(w, holdings), now: env.now,
         });
       },
     };
