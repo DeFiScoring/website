@@ -109,11 +109,14 @@ function checkNoRatingFields(obj, path = '') {
  * Failure paths in words. Each: { condition, limits_damage, recovery_depends_on, evidence_id|null, tag? }.
  * Without an evidence item a path is marked "not evidenced". A path tagged
  * `later-first-party` is a feasibility note (manipulation cost), not a finding.
- * Any field naming a probability or likelihood is refused.
+ * Any field naming a probability or likelihood is refused, and so is a path whose words state one.
  */
+const PROBABILITY_WORDS = /\b(probabilit(y|ies)|probable|likelihoods?|likely|chances?|odds)\b/i;
 export function failurePaths(paths) {
   const problems = checkNoRatingFields(paths);
   if (problems.length) return { ok: false, error: 'invalid_request', reason: 'failure paths state no probability, likelihood or rating', fields: problems };
+  const worded = (paths || []).filter((p) => [p.condition, p.limits_damage, p.recovery_depends_on].some((t) => PROBABILITY_WORDS.test(String(t ?? ''))));
+  if (worded.length) return { ok: false, error: 'invalid_request', reason: 'failure paths state no probability, likelihood or rating', paths: worded.map((p) => p.condition) };
   const out = (paths || []).map((p) => ({
     condition: p.condition, limits_damage: p.limits_damage ?? null, recovery_depends_on: p.recovery_depends_on ?? null,
     evidence: p.evidence_id ? { evidence_id: p.evidence_id } : 'not evidenced',
@@ -123,6 +126,12 @@ export function failurePaths(paths) {
   const misTagged = out.filter((p) => /manipulat/i.test(p.condition) && p.kind !== 'feasibility_note');
   if (misTagged.length) return { ok: false, error: 'invalid_request', reason: 'manipulation-cost analysis appears only as a feasibility note tagged later-first-party' };
   return { ok: true, paths: out };
+}
+
+/** An observed value may not smuggle a rating or a probability into a profile as a "fact". */
+function ratingObservations(obs) {
+  const fields = (obs || []).flatMap((o) => checkNoRatingFields(o.value, `${o.key}.`));
+  return fields.length ? { ok: false, error: 'invalid_request', reason: 'an observed fact carries no probability, likelihood or rating', fields } : null;
 }
 
 function profileState(facts, { gate } = {}) {
@@ -180,6 +189,8 @@ export function bridgeExposure(view, bridge_id, caps, { as_of, contract_balance 
  * opts:  { as_of, max_age_ms, gate }
  */
 export function bridgeProfile(input, { as_of, max_age_ms = null, gate = null } = {}) {
+  const refused = ratingObservations(input.observations);
+  if (refused) return refused;
   const facts = {};
   for (const f of BRIDGE_FACTS.filter((x) => !x.per)) {
     facts[f.key] = { ...factState(input.observations, f.key, { as_of, max_age_ms }), unit: f.unit, evidence_type: f.evidence_type, source_class: f.source_class, availability: f.availability };
@@ -252,9 +263,13 @@ const CUSUM_NOTE = 'Flags a shift for review only: not evidence of manipulation,
 /**
  * Oracle profile for one consumer. Feeds come from stored priced_by edges via
  * feedsByAsset (#675) when a view is given; a consumer may read several.
- * input: { consumer_id, observations[] (facts keyed per feed as `${feed}:${key}` or plain key), updates {feed: [...]}, answers {feed: price}, market }
+ * input: { consumer_id, observations[] (facts keyed per feed as `${feed}:${key}` or plain key), updates {feed: [...]}, answers {feed: price}, market, failure_paths[] }
  */
 export function oracleProfile(input, { as_of, max_age_ms = null, view = null, gate = null } = {}) {
+  const refused = ratingObservations(input.observations);
+  if (refused) return refused;
+  const fp = failurePaths(input.failure_paths);
+  if (!fp.ok) return fp;
   const feeds = view ? feedsByAsset(view)[input.consumer_id] || [] : [...(input.feeds || [])].sort();
   if (!feeds.length) return { ok: true, profile: { profile_version: PROFILE_VERSION, subject: { type: 'oracle_consumer', id: input.consumer_id }, as_of, state: 'withheld', reason: 'no current priced_by edge for this consumer', feeds: [] } };
   const perFeed = feeds.map((feed) => {
@@ -277,7 +292,7 @@ export function oracleProfile(input, { as_of, max_age_ms = null, view = null, ga
   const profile = {
     profile_version: PROFILE_VERSION, subject: { type: 'oracle_consumer', id: input.consumer_id }, as_of,
     state: perFeed.some((f) => f.state === 'withheld') ? 'withheld' : perFeed.some((f) => f.state === 'draft') ? 'draft' : perFeed.every((f) => f.state === 'gate-passed') ? 'gate-passed' : 'facts-only',
-    feeds: perFeed,
+    feeds: perFeed, failure_paths: fp.paths,
     note: 'Dated facts and features per feed, not a rating. The number of feeds or sources is reported, never used as a quality measure.',
   };
   profile.critical_findings = criticalFindings({ oracle: profile });

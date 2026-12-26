@@ -94,6 +94,10 @@ if (one("SELECT state FROM pro_reviews WHERE review_id = ?", RV).state !== "appr
 const seenReview = await call("u-owner", "GET", `/reviews/${RV}`);
 check("the owner sees the review and its full history; a stranger gets 404", seenReview.body.review.state === "approved" && seenReview.body.history.length >= 2 && (await call("u-stranger", "GET", `/reviews/${RV}`)).status === 404, seenReview.body);
 
+const bookReviews = Object.fromEntries(await Promise.all(["u-owner", "u-analyst", "u-reviewer", "u-client", "u-stranger"].map(async (u) => [u, await call(u, "GET", `/books/${BOOK}/reviews`)])));
+check("one book's reviews: its owner, analyst and reviewer may list them, the client may not, a stranger learns nothing",
+  ["u-owner", "u-analyst", "u-reviewer"].every((u) => bookReviews[u].body.reviews.some((r) => r.review_id === RV)) && bookReviews["u-client"].status === 403 && !bookReviews["u-client"].text.includes(RV) && bookReviews["u-stranger"].status === 404, errs(Object.values(bookReviews)));
+
 // ── issue and share ─────────────────────────────────────────────────────────
 const issueNow = (key, rv) => call("u-owner", "POST", "", { idempotency_key: key, book_id: BOOK, review_id: rv, formats: ["json"], archive: true });
 const consent = (scope) => call("u-owner", "POST", "/consents", { scope, book_id: BOOK, text_digest: consentDigest(scope) });
@@ -122,6 +126,11 @@ check("only the owner can share, for at most the allowed time", (await link("u-a
 const read = (t, art = A.artifact_id) => call(null, "GET", `/${art}/files/json`, undefined, { auth: t, origin: null });
 const got = await read(L1.body.token);
 check("the recipient reads the file without an account", got.status === 200 && got.text === '{"n":1}' && got.headers.get("cache-control").includes("no-store"), got);
+const seenBy = async (extra) => (await call(null, "GET", "/shared/history", undefined, { auth: L1.body.token, origin: null, e: { ...env, ...extra } })).body;
+const current = await seenBy({ PRO_REPORTS_SIGNING_KEY: "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", PRO_REPORTS_SIGNING_KEY_ID: "key_fixture" });
+const retired = await seenBy({ PRO_REPORTS_PUBLIC_KEYS: JSON.stringify({ key_fixture: signer.publicKeyHex, bad: "zz" }) }), unknown = await seenBy({ PRO_REPORTS_PUBLIC_KEYS: "{" });
+check("the reader gets the manifest, signature and public key, never the private one", current.public_key === signer.publicKeyHex && retired.public_key === signer.publicKeyHex && verifyIssued({ bytes: new TextEncoder().encode(got.text), manifest: current.manifest, signature: current.signature }, keyring).ok && !JSON.stringify(current).includes("9d61b19d"), current);
+check("an unknown or unreadable key is null, not an error; nothing names the book or a person", unknown.public_key === null && !JSON.stringify(current).includes(BOOK) && !/u-owner|u-client|Synthetic/.test(JSON.stringify(current)), unknown);
 const issuedList = await call("u-client", "GET", `/books/${BOOK}/issued`);
 check("the client lists the copy without its storage key or signature", issuedList.body.issued.length === 1 && !/object_key|signature|issued\//.test(issuedList.text), issuedList.body);
 const L2 = await link();
