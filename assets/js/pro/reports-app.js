@@ -28,6 +28,8 @@ import { reviewNewsReportSection } from "./news-impact.js";
 import { createClient, revisionFromDraft } from "./client-work.js";
 import { beforeClose, buildScheduled, figuresFor, PERSONAL, templateOf, withScenarios } from "./scheduled-draft.js";
 import { SOURCES, ITEMS, fixtureLicenceCheck } from "./news-samples.js";
+import { reportPacket, PACKET_WARNING } from "./report-packet.js";
+import { mountPacketCheck } from "./packet-check.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const root = $("#pro-reports");
@@ -420,6 +422,11 @@ function renderPreview() {
   <div class="pr-actions" role="group" aria-label="Export">
    ${["pdf", "csv", "json"].map((f) => `<button type="button" class="pr-btn" data-export="${f}" ${canExport(f) ? "" : "disabled"}>${f.toUpperCase()}</button>`).join("")}
   </div><div id="pr-export-status" role="status" class="pr-muted"></div>
+  <details id="pr-packet"><summary>Offline packet for another tool</summary>
+   <p class="pr-muted">A JSON file with this report's assets, loan inputs, wallet labels, evidence references and a checksum. A tool without a network can recompute the asset total and each health factor from it. Notes, wallet addresses and scenarios are left out.</p>
+   <p class="pr-muted">${esc(PACKET_WARNING)}</p>
+   <button type="button" class="pr-btn" data-export="packet" ${canExport("json") ? "" : "disabled"}>Download offline packet</button>
+  </details>
   <iframe id="pr-doc" title="Report preview, ${esc(m.output_label)}" class="pr-doc" sandbox="allow-modals allow-same-origin"></iframe>`;
   showDocument(m);
   bindRefresh();
@@ -529,13 +536,15 @@ async function doExport(fmt) {
     }
     return; // a print dialog never records delivery
   }
-  const text = fmt === "csv" ? toCSV(m) : toJSON(m);
-  const r = await deliver({ download: browserDownload }, { name: filenameFor(m, fmt), mime: fmt === "csv" ? "text/csv;charset=utf-8" : "application/json", text });
+  const packet = fmt === "packet" ? reportPacket(m, state.revision) : null;
+  if (packet && !packet.ok) { st.textContent = packet.reason; return; }
+  const file = packet?.file ?? { name: filenameFor(m, fmt), mime: fmt === "csv" ? "text/csv;charset=utf-8" : "application/json", text: fmt === "csv" ? toCSV(m) : toJSON(m) };
+  const r = await deliver({ download: browserDownload }, file);
   if (r.delivered) {
-    st.textContent = `Downloaded ${filenameFor(m, fmt)}.` + commentaryNotice;
+    st.textContent = `Downloaded ${file.name}.` + commentaryNotice;
     if (state.draft.id && state.lib) { state.draft = { ...state.draft, status: "exported", revision_digest: m.revision_digest }; state.lib.save(state.draft); }
   } else if (r.outcome === "requested") {
-    st.textContent = `Download requested for ${filenameFor(m, fmt)}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.` + commentaryNotice;
+    st.textContent = `Download requested for ${file.name}. Check your browser downloads to confirm it was saved. Your draft is unchanged; retry or use the on-screen preview if needed.` + commentaryNotice;
   } else {
     st.textContent = "The download did not start. Your draft is unchanged. Retry, or read the on-screen preview.";
   }
@@ -695,6 +704,7 @@ async function boot() {
   state.caps = c.caps; state.unknownPlan = !!c.unknown;
   if (!c.signedIn) {
     root.innerHTML = `<p>Sign in to create reports. <a href="/account/?next=${encodeURIComponent("/dashboard/reports/" + (scheduled ? `?scheduled=${encodeURIComponent(scheduled)}` : ""))}">Sign in</a> · <a href="/pricing/#reports">What Pro reports include</a></p>`;
+    mountPacketCheck(root);
     return;
   }
   const uid = (await accountId()) || "this-device";
@@ -703,7 +713,7 @@ async function boot() {
   let storage = null;
   try { storage = window.localStorage; storage.getItem("probe"); } catch { storage = null; }
   state.lib = createLibrary({ storage, accountId: uid });
-  renderCaps(); renderLibrary(); renderPreview();
+  renderCaps(); renderLibrary(); renderPreview(); mountPacketCheck(root);
   root.addEventListener("click", (e) => {
     const t = e.target.closest("[data-template],[data-open],[data-use]");
     if (!t) return;

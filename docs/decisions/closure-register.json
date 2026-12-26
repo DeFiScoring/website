@@ -4827,13 +4827,6 @@
      ],
      "blockers": []
     }
-   ],
-   "scope_open": [
-    {
-     "missing": "The export runs on a preview page. The Reports page does not offer it.",
-     "owner": "Session 08, with the owner of the Reports page",
-     "next": "Offer the packet next to the JSON export on Reports, under the same permission check."
-    }
    ]
   },
   {
