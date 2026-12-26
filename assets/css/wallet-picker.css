@@ -199,23 +199,3 @@
 .defi-toast--ok { border-color: rgba(43, 212, 164, 0.5); color: var(--defi-good); }
 .defi-toast--warn { border-color: rgba(250, 204, 21, 0.5); color: var(--defi-warn); }
 .defi-toast--bad { border-color: rgba(255, 93, 108, 0.5); color: var(--defi-bad); }
-
-/* ---------- Verification overlay (used by alerts page) ---------- */
-
-.defi-channel-verify {
-  background: rgba(0, 245, 255, 0.05);
-  border: 1px dashed rgba(0, 245, 255, 0.4);
-  border-radius: 10px;
-  padding: 14px 16px;
-  margin-bottom: 12px;
-  font-size: 13px;
-  color: var(--defi-text);
-}
-.defi-channel-verify code {
-  font-family: var(--defi-font-mono);
-  background: rgba(0, 0, 0, 0.4);
-  padding: 2px 8px;
-  border-radius: 4px;
-  color: var(--defi-accent);
-  font-size: 12px;
-}
