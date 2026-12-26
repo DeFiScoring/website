@@ -88,6 +88,21 @@
    }
   },
   {
+   "reason": "subscription_lapsed",
+   "alias_of_legacy": true,
+   "http": 402,
+   "body": {
+    "success": false,
+    "error": "upgrade_required",
+    "current_tier": "free",
+    "required_tier": "pro",
+    "upgrade_url": "/pricing/",
+    "reason": "subscription_lapsed",
+    "subscription_status": "canceled",
+    "data_retained": true
+   }
+  },
+  {
    "reason": "billing_unavailable",
    "http": 503,
    "body": {

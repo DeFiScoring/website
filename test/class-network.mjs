@@ -119,6 +119,13 @@ check("deployment on a settling network reads its own and its parent's profile",
 const withheldParent = inheritNetworkDependency("synth-child", { "synth-base": stale, "synth-child": pChild });
 check("deployment whose parent profile is withheld → insufficient (parent_profile_withheld)", withheldParent.state === "insufficient" && withheldParent.reason === "parent_profile_withheld" && withheldParent.withheld === "synth-base", withheldParent);
 check("missing parent profile → insufficient, never a favourable default", inheritNetworkDependency("synth-child", { "synth-child": pChild }).reason === "parent_profile_missing");
+check("a profile filed under another network's id is not used", inheritNetworkDependency("elsewhere", { elsewhere: pBase }).reason === "profile_for_other_network" && inheritNetworkDependency("synth-child", { ...okProfiles, "synth-base": { ...pBase, network: "other" } }).state === "insufficient");
+{
+  const only = (v, over) => fac(evaluateNetwork(BASE, [...baseObs.filter((o) => o.factor !== "finality"), { ...ob("finality", v), ...over }], OPTS), "finality");
+  check("an unusable value says so", only({ type: "deterministic", seconds: NaN }).reason === "value_not_usable" && only("unknown").reason === "value_not_usable");
+  check("another network's observation says so", only({ type: "deterministic", seconds: 768 }, { network: "elsewhere" }).reason === "observation_for_other_network");
+}
+check("every closed list is the one its unit states, and the matrix publishes it", FACTORS.filter((f) => /^enum: /.test(f.unit)).every((f) => f.unit === `enum: ${f.values.join(" | ")}`));
 check("missing own profile → insufficient", inheritNetworkDependency("nowhere", okProfiles).reason === "network_profile_missing");
 const lf = evaluateNetwork(BASE, [...baseObs.filter((o) => o.factor !== "producer_concentration")], OPTS);
 check("the weakest state along the chain wins", inheritNetworkDependency("synth-child", { "synth-base": lf, "synth-child": pChild }).state === "insufficient");
@@ -139,6 +146,7 @@ check("the module computes no score or band", !/\b(score|band|rank|severity)\s*[
 const card = read("docs/models/cards/network-profile.md");
 check("card passes the template gate", cardProblems({ markdown: card }).length === 0, cardProblems({ markdown: card }));
 check("card owner line names the Session 05 lane and #514", /^Owner: .*Session 05 lane.*issue #514/m.test(card));
+check("every row of the card's factor table has the same number of cells", card.split("\n").filter((l) => /^\| `[a-z_]+` \| .*\?/.test(l)).every((l, _, all) => l.split(/(?<!\\)\|/).length === all[0].split(/(?<!\\)\|/).length));
 check("card lists every supported network and every factor", CHAINS.every((c) => card.includes("| `" + c.id + "` |")) && FACTORS.every((f) => card.includes(f.key)));
 const html = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
   e.name === "node_modules" || e.name.startsWith(".") ? [] : e.isDirectory() ? html(path.join(dir, e.name)) : /\.(html|md)$/.test(e.name) && !dir.startsWith("docs") ? [path.join(dir, e.name)] : []);

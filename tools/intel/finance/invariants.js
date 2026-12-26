@@ -49,7 +49,6 @@ export const PROVISIONAL = Object.freeze({ reference: "DeFiScoring/website#1112"
 
 /** Documented divergences of the system under test, found by these properties. */
 export const DIVERGENCES = Object.freeze({
-  "DIV-001": Object.freeze({ sut: "position-math", kind: "display", summary: "HF, LTV and threshold displays are double rounded (half even to 8 places, then to 2), so an exact value within 5e-9 of a 2-place midpoint can display one step off (0.994999999996 shows 1.00, not 0.99). The relation is still decided from the exact value." }),
   "DIV-002": Object.freeze({ sut: "loan-health", kind: "resolution-conservative", summary: "18-place fixed point truncates collateral products (since #850 the state compares the truncated sums, not the truncated health factor): within that resolution a scope can be reported one state worse than its exact value (breached or at_threshold for an exactly at or above position)." }),
   "DIV-003": Object.freeze({ sut: "loan-health", kind: "resolution-non-conservative", summary: "A shocked debt value is truncated (rounded down) to 18 places, so a scope breached by less than 1e-18 USD per shocked debt position can be reported at_threshold or healthy, and a shocked dust debt below 1e-18 USD becomes no_debt." }),
   "DIV-005": Object.freeze({ sut: "position-math", kind: "order", summary: "When one leg is stale and another unknown, the outcome kind (stale_input or unknown_price) is that of the first such leg in input order." }),
@@ -117,8 +116,9 @@ function legTerms(legs, shocks = {}) {
   const c = shockFactor(shocks.collateral_pct), d = shockFactor(shocks.debt_pct);
   return legs.map((l) => {
     const value = qMul(qMul(qDec(l.amount), qDec(l.price)), l.side === "collateral" ? c : d);
-    const eligible = l.side === "collateral" && l.collateral_enabled !== false;
     const lt = l.side === "collateral" ? (shocks.lt_bps ?? l.lt_bps) : null;
+    // Aave V3 skips a reserve with a zero liquidation threshold in every collateral total.
+    const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;
     return { id: l.id, side: l.side, value, eligible, lt, weighted: eligible ? qMul(value, q(BigInt(lt), PERCENT)) : q(0n) };
   });
 }
@@ -408,12 +408,10 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const withAmounts = (legs, f) => legs.map((l) => ({ ...l, amount: f(l.amount, l) }));
 const scaleStr = (s, k) => qToDecimal(qMul(qDec(s), qPow10(k)));
 
-/** Exact display under the module's documented rule, with DIV-001 for double rounding at 8 places. */
+/** Exact display under the module's documented rule. Rounding twice (to 8 places, then 2) fails: it was DIV-001. */
 function displayCheck(label, shown, exact, factor) {
   const want = qFixed(qMul(exact, factor), 2);
   if (shown === want) return null;
-  const double = qFixed(qMul(qRound(exact, 8), factor), 2);
-  if (shown === double) return { divergence: { label, shown, correctly_rounded: want, exact: qStr(exact) } };
   return { fail: { label, shown, want, exact: qStr(exact) } };
 }
 
@@ -596,7 +594,7 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-07", area: "Conservation", sut: "position-math",
-    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
     applicability: [...PM_APPLIES],
     units: "base currency", rounding: "exact", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
@@ -617,9 +615,9 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-08", area: "Display rounding", sut: "position-math",
-    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), except the double-rounding cases of DIV-001; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
-    applicability: [...PM_APPLIES, "DIV-001: a display equal to the double-rounded value (8 places, then 2) is a known divergence, counted and reported"],
-    units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: ["DIV-001"],
+    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; display rounding never decides the relation, which follows the exact comparison even when HF displays 1.00.",
+    applicability: PM_APPLIES,
+    units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
     check(x, sut, { reference: ref }) {
       const A = computed(sut, ref, x);
@@ -635,8 +633,7 @@ export const INVARIANTS = Object.freeze([
         const c = qCmp(t.weighted, t.debt);
         if (r.relation !== (c < 0 ? "below" : c === 0 ? "at" : "above")) return fail("relation does not follow the exact comparison", { relation: r.relation, display: r.health_factor.display });
       }
-      const dv = checks.find((c) => c?.divergence);
-      return dv ? divergence("DIV-001", dv.divergence) : PASS;
+      return PASS;
     },
   },
   {
