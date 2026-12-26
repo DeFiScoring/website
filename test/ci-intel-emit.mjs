@@ -16,8 +16,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { validateArtifact, testKey } from "../tools/intel/ci/schema.mjs";
-import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, toJsonl, PRODUCER, clip, redactPaths, ASSERTION_BUDGET } from "../tools/intel/ci/emit.mjs";
-import { safeNames, withheldBy, dropCutTail } from "../tools/intel/ci/safe-text.mjs";
+import { buildRecords, provenanceFromEnv, writeArtifact, emitFromRunner, plainNames, toJsonl, PRODUCER, clip, redactPaths, ASSERTION_BUDGET } from "../tools/intel/ci/emit.mjs";
+import { safeNames, withheldBy, dropCutTail, cutToFit } from "../tools/intel/ci/safe-text.mjs";
 import { DETECTORS, classifyRecord } from "../tools/intel/lib/redaction.js";
 import { toEnvelope, CI_ALLOW } from "../tools/intel/lib/ci-envelope.js";
 import { createScanner, ASSERTION_CAP, checkName } from "./lib/run-summary.mjs";
@@ -248,6 +248,21 @@ check("the default budget leaves room under the schema's record limit", ASSERTIO
     { status: real.status, printed: real.stdout.includes(CANARIES.github_token), valid: validateArtifact(body).errors, clean: !body.includes(X.slice(0, 8)), err: real.stderr.slice(-300) });
   // Defence in depth: ingestion does not rely on this. No waiver covers a name, a message or a reason.
   check("#1083 ingestion has no waiver for names, messages or reasons", !CI_ALLOW.some((r) => ["name", "message", "reason"].includes(r.path)));
+}
+
+// ---- text that does not fit, counts that contradict, paths in names, directories that cannot be made
+{
+  const at = (name, o = {}) => buildRecords({ results: [{ name: "x", code: 0, status: "passed", passed: 1, total: 1, ms: 1, assertions: [{ name, outcome: "passed" }], ...o }], provenance: provenanceFromEnv(ACTIONS, { cwd: box }), startedAt: 0, finishedAt: 1, exitCode: 0, root: box });
+  const cut = "word ".repeat(199) + "end A", names = (recs) => recs.filter((r) => r.schema === "ci-intel/assertion/1").map((r) => r.name);
+  check("a cut name stays within the schema's 1000 characters", cut.length === 1000 && dropCutTail(cut, 1000).length <= 1000 && dropCutTail(cut, 1000).endsWith(" (cut)") && validateArtifact(toJsonl(at(cut))).ok, validateArtifact(toJsonl(at(cut))).errors);
+  check("cutToFit never leaves half a word", cutToFit("one two three", 11, " (x)") === "one two (x)");
+  const over = at("a", { passed: 3, total: 2 }), t = over.find((r) => r.schema === "ci-intel/test/1");
+  check("counts that contradict each other are left out, and the artifact stays valid", t.checks_passed === null && t.checks_total === null && t.status !== "passed" && validateArtifact(toJsonl(over)).ok, t);
+  const [one, two, plain] = plainNames(["reads /home/someone/a.txt", "reads /home/another/a.txt", "GET /api/v1/users"]);
+  check("absolute paths leave check names, and two such names stay apart", !/someone|another/.test(one + two) && one !== two && plain === "GET /api/v1/users", [one, two, plain]);
+  check("a check name in a record has no control character and no absolute path", names(at("a\u0007b\tc /home/someone/x")).every((n) => !/[\u0000-\u001f]|someone/.test(n)), names(at("a\u0007b\tc /home/someone/x")));
+  const stuck = spawnSync(process.execPath, ["-e", `import(${JSON.stringify(new URL("../tools/intel/ci/emit.mjs", import.meta.url).href)}).then((m) => console.log(m.emitFromRunner({ file: "/proc/nope/deep/x.jsonl", results: [], startedAt: 0, exitCode: 0, env: ${JSON.stringify(ACTIONS)}, log: () => {} }).errors?.[0]?.code ?? "?"))`], { encoding: "utf8", timeout: 10000 });
+  check("a directory that cannot be made is a refusal, not a hang", stuck.status === 0 && /^E|write/.test(stuck.stdout.trim()), stuck);
 }
 
 // ---- workflow: the artifact is uploaded without changing the gate

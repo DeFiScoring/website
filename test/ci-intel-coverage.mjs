@@ -303,6 +303,9 @@ check("the temporary V8 directory is removed after the run", fs.readdirSync(runn
 const noCov = go({ CI_INTEL_JSONL: path.join(box, "nocov.jsonl") });
 const nc = fs.readFileSync(path.join(box, "nocov.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 check("without CI_INTEL_COVERAGE: no coverage records, execution says disabled", noCov.status === 0 && !nc.some((r) => r.schema === "ci-intel/coverage/1") && nc.find((r) => r.schema === "ci-intel/execution/1").coverage === "disabled");
+const lost = path.join(box, "no-such-dir"), noTmp = go({ CI_INTEL_JSONL: path.join(box, "notmp.jsonl"), CI_INTEL_COVERAGE: "1", TMPDIR: lost, TMP: lost, TEMP: lost });
+const lostRecs = fs.existsSync(path.join(box, "notmp.jsonl")) ? fs.readFileSync(path.join(box, "notmp.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+check("without a temporary directory the suites still run, and coverage is recorded as failed", noTmp.status === 0 && /2\/2 suites passed/.test(noTmp.stdout) && lostRecs.find((r) => r.schema === "ci-intel/execution/1")?.coverage === "failed", { status: noTmp.status, err: noTmp.stderr.slice(-400) });
 const covOnly = go({ CI_INTEL_COVERAGE: "1" });
 check("CI_INTEL_COVERAGE without CI_INTEL_JSONL does nothing", covOnly.status === 0 && !/ci-intel:/.test(covOnly.stderr) && mask(covOnly.stdout) === mask(plain.stdout));
 

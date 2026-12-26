@@ -675,7 +675,10 @@ const ciIntel = process.env.CI_INTEL_JSONL || null;
 const runStarted = Date.now();
 // Coverage (INT-009, #1077): only with CI_INTEL_COVERAGE=1 as well. Every
 // suite then writes V8 coverage to a temporary directory, read once at the end.
-const coverageDir = ciIntel && process.env.CI_INTEL_COVERAGE === "1" ? fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-v8-")) : null;
+// Without that directory the suites run all the same, and coverage is recorded as failed.
+const coverageAsked = !!ciIntel && process.env.CI_INTEL_COVERAGE === "1";
+let coverageDir = null;
+if (coverageAsked) { try { coverageDir = fs.mkdtempSync(path.join(os.tmpdir(), "ci-intel-v8-")); } catch { /* recorded below */ } }
 // Suites run side by side, one per core up to four; TEST_JOBS=1 runs them one
 // at a time, as before. Every suite still runs, in its own process, with its
 // own time limit and the same verdict rules. With several jobs a suite's
@@ -720,7 +723,7 @@ if (ciIntel) {
   try {
     const { emitFromRunner } = await import("../tools/intel/ci/emit.mjs");
     const scope = (process.env.CI_INTEL_COVERAGE_SCOPE || "").split(",").map((s) => s.trim()).filter(Boolean);
-    emitFromRunner({ file: ciIntel, results, startedAt: runStarted, exitCode: failed ? 1 : 0, cwd: repoRoot, coverageDir, ...(scope.length ? { coverageScope: scope } : {}) });
+    emitFromRunner({ file: ciIntel, results, startedAt: runStarted, exitCode: failed ? 1 : 0, cwd: repoRoot, coverageDir: coverageDir ?? (coverageAsked ? "" : null), ...(scope.length ? { coverageScope: scope } : {}) });
   } catch { console.error("ci-intel: adapter could not load; the test result is unaffected"); }
   if (coverageDir) { try { fs.rmSync(coverageDir, { recursive: true, force: true }); } catch { /* best effort */ } }
 }
