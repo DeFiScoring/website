@@ -51,7 +51,7 @@ for (const table of tables) {
     db.exec(`DROP TRIGGER ${table}_role_name`);
   }
 }
-check("every role column of the model decision tables was tested", columns === 14, columns);
+check("every role column of the model decision tables was tested", columns === 16, columns);
 
 const passed = results.filter(Boolean).length;
 console.log(`\n${passed}/${results.length} passed`);
