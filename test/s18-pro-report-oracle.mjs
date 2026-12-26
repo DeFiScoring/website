@@ -146,7 +146,7 @@ for (const L of ["A", "B"]) {
   check(`${name}: debt ${o.debt.fixed(2)}`, a && eq(o.debt, a.debt.value));
   const ch = csvRows.find((r) => r.record_type === "account_subtotal" && r.id === name && r.kind === "holdings");
   check(`${name}: CSV holdings subtotal agrees`, ch && eq(o.holdings, ch.value), ch?.value);
-  check(`${name}: print subtotal agrees`, PDF.includes(`<td>${name}</td><td class="num">${o.holdings.fixed(2)} USD</td><td class="num">${o.debt.fixed(2)} USD</td>`));
+  check(`${name}: print subtotal agrees`, PDF.includes(`<td class="w">${name}</td><td class="num">${o.holdings.fixed(2)} USD</td><td class="num">${o.debt.fixed(2)} USD</td>`));
 }
 for (const [kind, v] of Object.entries(O.kind_subtotals)) {
   const r = csvRows.find((x) => x.record_type === "subtotal" && x.section === "holdings" && x.kind === kind);

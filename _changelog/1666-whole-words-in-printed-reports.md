@@ -9,3 +9,8 @@ unchanged.
 
 The printed report now says how many of your private notes it leaves out. They
 stay in your own CSV and JSON files.
+
+A long asset name or a very large figure no longer splits the status and time
+beside it, or pushes a table off the page. Figures copied or read from a printed
+PDF now come out as digits in every reader; some readers returned unknown
+characters before.

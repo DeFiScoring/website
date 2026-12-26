@@ -9,7 +9,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { allCases } from "./pro-report-matrix.mjs";
+import { allCases, loadFixture, wideFixture } from "./pro-report-matrix.mjs";
 import { toCSV, toJSON, toPrintHTML } from "../../assets/js/pro/export.js";
 import { FORMATS, renderReport } from "../../worker/lib/report-render.js";
 import { buildReportRecord } from "../../worker/lib/report-record.js";
@@ -18,8 +18,8 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "export-readback-"));
 const write = (name, body) => fs.writeFileSync(path.join(dir, name), body);
 
-const names = allCases().filter((c) => c.ok).map((c, i) => {
-  const n = `p${String(i).padStart(2, "0")}`;
+const names = [...allCases(), ...allCases(wideFixture(loadFixture()))].filter((c) => c.ok).map((c, i) => {
+  const n = `p${String(i).padStart(3, "0")}`;
   write(`${n}.json`, toJSON(c.model)); write(`${n}.csv`, toCSV(c.model)); write(`${n}.html`, toPrintHTML(c.model));
   return n;
 });

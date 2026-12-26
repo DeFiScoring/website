@@ -1,6 +1,8 @@
 """Reads exported report files back and compares their figures (#778, #779).
 
-Python standard library and pdftotext only; shares no code with the exporters.
+Python standard library and pdftotext, plus pypdf when it is installed; shares
+no code with the exporters. The two PDF readers decode text differently: a
+figure drawn with alternate digits can be readable in one and not the other.
 Every figure in the JSON must be the same exact value in the CSV, and the same
 printed text in the HTML and in the PDF. A figure that is missing must stay
 blank. A withheld report must carry no figure in any format.
@@ -18,9 +20,14 @@ from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal as D, ROUND_HALF_EVEN
 from html.parser import HTMLParser
 
+try:
+    import pypdf
+except ImportError:
+    pypdf = None
+
 ROOT = sys.argv[1]
 problems = []
-count = {"reports": 0, "figures": 0, "blank": 0, "loan_rows": 0, "notes": 0, "withheld": 0, "record_fields": 0}
+count = {"reports": 0, "figures": 0, "blank": 0, "loan_rows": 0, "notes": 0, "withheld": 0, "record_fields": 0, "names": 0}
 
 
 class Page(HTMLParser):
@@ -69,6 +76,11 @@ def pdf(path):
     return flat(subprocess.run(["pdftotext", "-raw", path, "-"], capture_output=True, text=True, check=True).stdout)
 
 
+def pdf_again(path):
+    """Second PDF reader, in the order the text was drawn."""
+    return flat("".join(p.extract_text() for p in pypdf.PdfReader(path).pages))
+
+
 def rows_of(path):
     with open(path, encoding="utf-8-sig", newline="") as f:
         return list(csv.DictReader(f))
@@ -90,6 +102,8 @@ def personal(base):
         j = json.load(f)
     rows = rows_of(base + ".csv")
     printed = {"html": flat("".join(page(base + ".html").text)), "pdf": pdf(base + ".pdf")}
+    if pypdf:
+        printed["pdf, second reader"] = pdf_again(base + ".pdf")
     withheld = j["output_mode"] == "withheld"
     must = [j["revision_digest"], j["cutoff"], j["output_label"], *j["disclosures"]]
     if not withheld:
@@ -105,7 +119,17 @@ def personal(base):
     if set(by_id) != {p["id"] for p in j["positions"]} or len(subs) != len(j["subtotals"]):
         say("csv", "different rows")
         return out, {}
-    n = {"reports": 1, "withheld": int(withheld), "figures": 0, "blank": 0, "loan_rows": 0, "notes": 0}
+    n = {"reports": 1, "withheld": int(withheld), "figures": 0, "blank": 0, "loan_rows": 0, "notes": 0, "names": 0}
+    for p in j["positions"]:
+        r = by_id[p["id"]]
+        for k in ("asset", "chain", "status", "reason"):
+            v = p.get(k) or ""
+            n["names"] += 1
+            if r[k] not in (v, "'" + v if v[:1] in tuple("=+-@") else v):
+                say("csv", "different " + k, r[k], v)
+            for where, text in ({} if withheld else printed).items():
+                if flat(v) not in text:
+                    say(where, k + " not printed whole", v)
     for r, p in [(by_id[p["id"]], p) for p in j["positions"]] + list(zip(subs, j["subtotals"])):
         if p["value"] is None:
             n["blank"] += 1
@@ -195,7 +219,7 @@ with ThreadPoolExecutor(4) as pool:
         for k, v in n.items():
             count[k] += v
 stored(os.path.join(ROOT, "r00"))
-print(json.dumps(count), f"problems: {len(problems)}")
+print(json.dumps(count), "PDF readers: pdftotext" + (" and pypdf" if pypdf else " only"), f"problems: {len(problems)}")
 for p in problems[:20]:
     print("  ", *p)
 sys.exit(1 if problems or count["reports"] == 0 or count["figures"] == 0 else 0)
