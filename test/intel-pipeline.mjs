@@ -118,7 +118,8 @@ class Bucket extends MemoryR2 {
 // ---------------------------------------------------------------- fixtures
 const REPO = "example-org/example-repo", HEAD = "a".repeat(40);
 const keys = await generateSigningKeyPair(), stranger = await generateSigningKeyPair(), reviewer = await generateSigningKeyPair();
-const ringKey = (identity, k) => ({ identity, public_key: k.public_key, not_before: "2026-01-01T00:00:00Z", not_after: "2099-01-01T00:00:00Z", status: "active" });
+const keyDay = (n) => new Date(Date.now() + n * 86400_000).toISOString();
+const ringKey = (identity, k) => ({ identity, public_key: k.public_key, not_before: keyDay(-15), not_after: keyDay(15), status: "active" });
 const KEYRING = JSON.stringify({ "collector-1": ringKey("collector", keys), "reviewer-1": ringKey("reviewer", reviewer) });
 
 const results7 = (tests, message = "boom") => Array.from({ length: tests }, (_, i) => ({ name: `test/t${i}.mjs`, code: 1, signal: null, status: "failed", passed: 1, total: 2, ms: 5, startedAt: Date.parse("2026-12-19T10:00:00Z"), timedOut: false,
