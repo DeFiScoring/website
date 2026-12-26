@@ -215,6 +215,18 @@ if (!fs.existsSync(path.join(H.SITE, "dashboard/usage/index.html"))) { console.e
         await shot(P, "recurring-390-price-confirmation", false);
         await P.keyboard.press("Escape");
         c.check("#861 dismissing a changed price keeps the schedule paused", /Paused because the price changed/.test(await P.locator("#pu-rec-status").innerText()) && await P.locator("#pu-dlg").isHidden());
+        // Dismissed and reopened before the browser sends the late "close" event.
+        const kept = await P.evaluate(async () => {
+          const dlg = document.querySelector("#pu-dlg"), open = () => document.querySelector("[data-act=reconfirm]").click();
+          open(); dlg.close(); open();
+          await new Promise((res) => dlg.addEventListener("close", () => setTimeout(res, 0), { once: true }));
+          return dlg.open;
+        });
+        await P.locator("#pu-dlg-ok").click();
+        c.check("#861 a dialog reopened at once still accepts the new price", kept && /^Active$/.test((await P.locator("#pu-rec-status").innerText()).trim()));
+        await P.reload();
+        await P.waitForSelector("#pu-rights tbody tr", { state: "attached" });
+        await P.locator("[data-act=reconfirm]").focus();
         await P.keyboard.press("Enter");
         await P.locator("#pu-dlg-ok").press("Enter");
         c.check("#861 explicit acceptance shows the new limits and resumes the sample", /USD 0\.025[\s\S]*USD 0\.055/.test(await P.locator("#pu-rec-sum").innerText()) && /Active/.test(await P.locator("#pu-rec-status").innerText()));
