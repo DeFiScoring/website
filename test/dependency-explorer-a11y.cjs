@@ -64,9 +64,13 @@ function stub(o = {}) {
   };
   return st;
 }
+// The announcement is written one animation frame after the page stops being busy
+// (announce() in assets/js/state.js), so wait for it too. If it never comes, this
+// times out and the run fails.
 const settled = (page) => page.waitForFunction(() => {
   const el = document.getElementById("dx-body");
-  return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]');
+  const live = document.querySelector("#dependency-explorer [data-defi-live]");
+  return el && !el.hasAttribute("aria-busy") && !el.querySelector('[data-state="loading"]') && !!live && live.textContent.trim() !== "";
 }, null, { timeout: 10000 });
 const live = (page) => page.evaluate(() => (document.querySelector("#dependency-explorer [data-defi-live]") || {}).textContent || "");
 
