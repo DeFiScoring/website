@@ -28,6 +28,8 @@ import { sha256Hex, digestOf } from "./canon.js";
 
 export const HANDOFF_KEY = "defiscoring.pro.handoff";
 export const HANDOFF_SCHEMA = "report-handoff/1";
+/** The one invented book behind the Risk inbox, Flows and Dossiers pages. A report on it is always labelled simulated. */
+export const SAMPLE_BOOK_ID = "bk_sample";
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
 
 /** A finite, non-negative JS number as a plain decimal string, else null. */

@@ -475,6 +475,11 @@ fs.rmSync(outDir, { recursive: true, force: true });
     && readRefresh(tab, { clear: true }) && readRefresh(tab) === null && writeRefresh(null, ask) === false && readRefresh(null) === null);
   check("#777 only a single-wallet portfolio report can be refreshed from the portfolio page", canRefresh({ origin: { source: "portfolio" }, input: { book_id: "bk_w_1" } }) && !canRefresh({ origin: { source: "portfolio" }, input: { book_id: "bk_ex104" } }) && !canRefresh({ origin: { source: "sample" }, input: null }));
 }
+{
+  const { SAMPLE_BOOK_ID } = await import("../assets/js/pro/handoff.js");
+  const { INBOX_BOOK } = await import("../assets/js/pro/screen-samples.js"), { FLOW_SAMPLE } = await import("../assets/js/pro/flow-sample.js");
+  check("#777 the sample screens hand over the book that the Reports page labels as simulated", INBOX_BOOK.book_id === SAMPLE_BOOK_ID && FLOW_SAMPLE.book.book_id === SAMPLE_BOOK_ID);
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\npro-reports: ${results.length - failed}/${results.length} passed`);

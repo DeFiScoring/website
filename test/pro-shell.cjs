@@ -236,6 +236,9 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=inbox/), P.locator("#pi-to-report").click()]);
       await P.waitForSelector("#pr-comp-h", { timeout: 5000 }).catch(() => null);
       ok("inbox → reports: comparison arrives as a draft, ?from= dropped", (await P.locator("#pr-comp-h").count()) === 1 && !/from=/.test(P.url()), P.url());
+      if (!await P.locator("#pr-doc").count()) await P.locator("#pr-preview-btn").click();
+      await P.waitForSelector("#pr-doc", { timeout: 5000 }).catch(() => null);
+      ok("inbox → reports: the sample previews at once, labelled simulated at its own date", /Simulated sample dated 2026-12-10/.test(await P.locator("#pro-preview").innerText()));
       await r.ctx.close();
     }
     {
@@ -432,7 +435,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       const P = r.page;
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=dossiers/), P.locator("#pd-proto-report").click()]);
       const doc = await previewDoc(P);
-      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && !/from=/.test(P.url()));
+      ok("#813 dossier → report: a dated protocol evidence section, proposed value labelled", /Protocol evidence: syn-lend/.test(doc) && /as of 2026-12-10T00:00:00Z/.test(doc) && /Proposed — not in effect/.test(doc) && /Simulated sample dated 2026-12-10/.test(doc) && !/from=/.test(P.url()));
       await r.ctx.close();
     }
     {
@@ -569,7 +572,7 @@ if (!ON || !fs.existsSync(path.join(ON, "dashboard/index.html"))) { console.erro
       ok("#852 deep link restores wallet and date filters", (await P.locator("#pf-wallet").inputValue()) === "wal_b" && (await P.locator("#pf-from").inputValue()) === "2026-11-10");
       await Promise.all([P.waitForURL(/\/dashboard\/reports\/\?from=flows/), P.locator("#pf-report").click()]);
       const doc = await previewDoc(P);
-      ok("#852 flows → report: units, fees, omissions and membership version are in the section", /Wallet flows traced to receipts/.test(doc) && /token units/.test(doc) && /membership version 4/.test(doc) && /incomplete: Base/.test(doc), doc.slice(0, 300));
+      ok("#852 flows → report: units, fees, omissions and membership version are in the section", /Wallet flows traced to receipts/.test(doc) && /token units/.test(doc) && /membership version 4/.test(doc) && /incomplete: Base/.test(doc) && /Simulated sample dated 2026-11-30/.test(doc), doc.slice(0, 300));
       await P.goBack();
       await P.waitForURL((u) => u.pathname === "/dashboard/flows/", { timeout: 10000 }).catch(() => {});
       ok("#852 Back from the report returns to the same filtered view", await P.evaluate(() => location.pathname + location.search) === route, P.url());
