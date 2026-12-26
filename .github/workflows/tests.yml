@@ -9,9 +9,9 @@ name: Tests
 # are "Tests / Worker integration suite" and "Tests / Site build, deploy
 # dry-run and browser checks".
 #
-# Both jobs write validation evidence (#571, scripts/validation-evidence.mjs):
+# The first two jobs write validation evidence (#571, scripts/validation-evidence.mjs):
 # the tested commit, the lockfile digest, the runtime and the totals, as an
-# artifact. Both also name the revision they tested in the job summary (#596).
+# artifact. All three name the revision they tested in the job summary (#596).
 #
 # The suite boots the real worker/index.js against a node:sqlite-backed D1
 # shim running the real migrations/, so it exercises actual routing, actual
@@ -530,12 +530,127 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # Browser suites that no workflow ran before. A job of its own, because
+  # site-build already uses 16 of its 20 minutes; add new browser steps here.
+  # Not part of a deploy's browser run, whose evidence is site-build's list.
+  more-browser:
+    name: More browser checks
+    if: inputs.scope != 'site'
+    concurrency:
+      group: more-browser-${{ github.ref }}
+      cancel-in-progress: true
+    # Same pinned image as site-build (#579).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ''
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Revision under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        run: |
+          tested=$(git rev-parse HEAD)
+          echo "### Tested revision \`$tested\` ($GITHUB_EVENT_NAME; base \`${BASE_SHA:-none}\`, head \`$HEAD_SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Browser failure directory
+        run: echo "BROWSER_FAILURE_DIR=$RUNNER_TEMP/browser-failures" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: 'npm'
+
+      - name: Install dependencies
+        id: install
+        run: npm ci
+
+      # Through the dry-run, like site-build: the one way CI builds _site/.
+      - name: Build site + wrangler deploy --dry-run (no credentials)
+        run: node scripts/check-dryrun.mjs --run --outdir "$RUNNER_TEMP/dryrun"
+
+      - name: Install Playwright Chromium
+        run: scripts/browser-install.sh chromium
+
+      - name: Browser revision matches the lockfile
+        run: node scripts/browser-revision.mjs chromium
+
+      # These pages are served from the Pages build; its own directory (#572).
+      - name: "Account pages against the Pages build (#256)"
+        run: |
+          node scripts/build-site.mjs --target pages --out "$RUNNER_TEMP/pages-dist"
+          PAGES_DIST="$RUNNER_TEMP/pages-dist" node test/acceptance/account-pages.mjs
+
+      - name: "Admin console, read-only sections (browser, #200)"
+        run: node test/admin-console-read-a11y.cjs
+
+      - name: "Admin step-up dialog (browser, #200)"
+        run: node test/admin-step-up-a11y.cjs
+
+      - name: "Analysis studio (browser, #200)"
+        run: node test/analysis-studio.mjs
+
+      - name: "Batch distribution events (browser, #200)"
+        run: node test/distribution-batch-events.mjs
+
+      - name: "Dependency explorer (browser, #518)"
+        run: node test/dependency-explorer-a11y.cjs
+
+      - name: "Field permissions prototype (browser, #744)"
+        run: node test/field-permissions-ui.cjs
+
+      - name: "Model history and validation pages (browser, #252)"
+        run: node test/model-history-a11y.cjs
+
+      - name: "Live research pages (browser, #200)"
+        run: node test/research-live-a11y.cjs
+
+      - name: "Trust page (browser, #200)"
+        run: node test/trust-a11y.cjs
+
+      - name: "Trust center over the corrections route (browser, #200)"
+        run: node test/trust-center-a11y.cjs
+
+      - name: "Saved exports page (browser, #234)"
+        run: node test/exports-page.cjs
+
+      - name: "Client reports, recipient page and recurring reviews (browser, #779)"
+        run: node test/client-reports.cjs
+
+      # pro_shell and pro_reports stay off in _config.yml (#809).
+      - name: Build the Pro shell copy, flag on
+        run: |
+          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          SITE_OUT="$RUNNER_TEMP/site-pro" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-flags.yml" node scripts/build-site.mjs --target worker
+
+      - name: "Pro usage page, flag on (browser, #856, #860, #861)"
+        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/pro-usage.cjs
+
+      # Replays past failures from their own commits, so it needs the history.
+      # A step here, not a job, because runners are scarce.
+      - name: "Replay of past failures, with the full history (#1108)"
+        run: |
+          git fetch --quiet --unshallow origin
+          node test/intel-regression-fixtures.mjs
+
+      - name: "Upload first browser failure (#579)"
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-first-failure-more
+          path: ${{ runner.temp }}/browser-failures
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The one stable check to require on main (#78): green only when every job
   # above succeeded. Skipped or cancelled jobs count as failures here.
   # test/workflow-guards.mjs fails if a job is added above and not listed.
   required:
     name: Tests result
-    needs: [worker-tests, site-build]
+    needs: [worker-tests, site-build, more-browser]
     if: always() && inputs.scope != 'site'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
