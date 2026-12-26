@@ -131,7 +131,7 @@ check("lint catches an uncited rating (mutation)", citable({ ...rated, model_ver
 const RENDERERS = {
   "research-index.js": "citation", "research-compare.js": "citation", "research-asset.js": "citation", "research-rating.js": "citation",
   "asset-watchlist.js": "citation",
-  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "reviewer-report.js": "dated",
+  "risk-badge.js": "dated", "rwa-asset-score.js": "dated", "dashboard-score.js": "dated", "dashboard-watchlist.js": "dated", "score-breakdown.js": "dated", "score-lookup.js": "dated", "reviewer-report.js": "dated",
   "research-export.js": "export",
 };
 // Known gaps, each with its follow-up.

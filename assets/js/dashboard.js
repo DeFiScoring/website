@@ -127,21 +127,53 @@
     return window.DefiBands.labelFor(score);
   }
 
+  // Which pillars a read belongs to. `real: false` does not say whether a read
+  // failed or found nothing; `inputs_failed` and `inputs_unread` name the reads
+  // that got no answer. An entry this table does not know counts against every
+  // pillar: "no activity found" is only true when nothing stood in the way.
+  function pillarsOf(row) {
+    const input = row && row.input;
+    const source = String((row && row.source) || "");
+    if (input === "portfolio" || input === "pricing") return ["portfolio_health"];
+    if (input === "governance" || input === "account_age") return [input];
+    if (input === "defi") {
+      if (source.startsWith("uniswap-v3-lp")) return ["liquidity_provision"];
+      if (["aave-v3", "spark", "compound-v3", "morpho-blue"].some((name) => source.startsWith(name))) return ["loan_reliability"];
+      return ["loan_reliability", "liquidity_provision"]; // "scan": the whole chain
+    }
+    return ["loan_reliability", "portfolio_health", "liquidity_provision", "governance", "account_age"];
+  }
+
   // Map the /api/wallet-score payload (5 pillars, weights 35/25/15/10/15)
   // into the factor shape every dashboard renderer consumes. Carries the
   // `scored:false` state through untouched so the UI can render an honest
   // "no history yet" instead of a number.
   function mapWalletScore(wallet, data) {
     const p = data.pillars || {};
+    const unread = new Set([].concat(data.inputs_failed || [], data.inputs_unread || []).flatMap(pillarsOf));
+    // The engine's own verdict that no source answered covers every pillar.
+    const outage = data.scored === false && data.reason === "data_unavailable";
     const pct = (pl) => (pl && pl.value != null) ? Math.max(0, Math.min(100, Math.round(pl.value))) : null;
-    const mk = (pl, name, short) => ({
-      name,
-      short: short || name,
-      value: pct(pl),
-      weight: pl && pl.weight != null ? Math.round(pl.weight * 100) : 0,
-      real: pl ? pl.real !== false : false,
-      detail: pl && (pl.rationale || pl.finding) || "",
-    });
+    const mk = (key, name, short) => {
+      const pl = p[key];
+      const real = pl ? pl.real !== false : false;
+      // For governance and account age nothing found is a reading too (`real`
+      // stays true), so there a neutral value means a failed read, named or not.
+      const failed = !real && (!pl || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
+      // The engine words an unread pillar like an empty one, so its sentence is
+      // only passed on as a finding. Its "neutral score" ending repeats our note.
+      let detail = failed || !pl ? "" : String(pl.rationale || pl.finding || "");
+      if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
+      return {
+        name,
+        short: short || name,
+        value: pct(pl),
+        weight: pl && pl.weight != null ? Math.round(pl.weight * 100) : 0,
+        real,
+        failed,
+        detail,
+      };
+    };
     // The parenthetical names the pillar's live sources, so it has to track
     // what the worker actually reads: loan reliability gained Spark and Morpho
     // Blue, account age went multichain in 2026.09, and liquidity provision
@@ -151,11 +183,11 @@
     // score-breakdown.js's EXPLAIN_TEMPLATES — keep it exactly equal to a
     // template key or the factor modal falls back to generic copy.
     const factors = [
-      mk(p.loan_reliability,    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
-      mk(p.portfolio_health,    "Portfolio health (size + diversification)",                   "portfolio health"),
-      mk(p.liquidity_provision, "Liquidity provision (Uniswap V3 LP, valued in USD)",          "liquidity provision"),
-      mk(p.governance,          "Governance (Snapshot)",                                       "governance"),
-      mk(p.account_age,         "Account age (oldest first tx across scored chains)",          "account age"),
+      mk("loan_reliability",    "Loan reliability (Aave V3, Spark, Compound V3, Morpho Blue)", "loan reliability"),
+      mk("portfolio_health",    "Portfolio health (size + diversification)",                   "portfolio health"),
+      mk("liquidity_provision", "Liquidity provision (Uniswap V3 LP, valued in USD)",          "liquidity provision"),
+      mk("governance",          "Governance (Snapshot)",                                       "governance"),
+      mk("account_age",         "Account age (oldest first tx across scored chains)",          "account age"),
     ];
     // How much of the score rests on observed data. The worker sends this,
     // but derive it from the factor weights when it's absent so an older
@@ -164,7 +196,8 @@
     const coverage = typeof data.coverage === "number"
       ? data.coverage
       : factors.reduce(function (sum, f) { return sum + (f.real ? f.weight : 0); }, 0) / 100;
-    const estimated = factors.filter(function (f) { return !f.real; });
+    const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
+    const unreadable = factors.filter(function (f) { return f.failed; });
     // Keep the adjustments as structured {name, delta, reason} rows. They used
     // to be flattened into the notice string here, which meant the ledger — the
     // step from the weighted pillar score to the final number, including the
@@ -181,13 +214,13 @@
       }).join("; "));
     }
     if (data.scored === false && data.explanation) notes.push(data.explanation);
-    // Name what was estimated rather than only showing a percentage — "72%
-    // live data" doesn't tell anyone which part of their score is a guess.
-    if (data.scored !== false && estimated.length) {
-      notes.push(
-        "Estimated (no data found): " +
-        estimated.map(function (f) { return f.short; }).join(", ") +
-        ". These fall back to a neutral score and are not counted as live data.");
+    // Name what is neutral and why: "72% live data" doesn't tell anyone which
+    // part of their score is not a reading.
+    if (data.scored !== false && inactive.length) {
+      notes.push("No activity found: " + window.DefiBands.nameList(inactive) + ". Held at a neutral 50 and not counted as live data.");
+    }
+    if (data.scored !== false && unreadable.length) {
+      notes.push("Could not be read: " + window.DefiBands.nameList(unreadable) + ". Estimated at a neutral 50 and not counted as live data.");
     }
     return {
       wallet,
@@ -210,13 +243,20 @@
     };
   }
 
+  function requestScore(address, options) {
+    return fetch(API_BASE + "/api/wallet-score?wallet=" + encodeURIComponent(address),
+      { headers: { "Accept": "application/json" }, ...options });
+  }
+
   // #820: a price feed this score needs has stopped, so there is no current
   // score to show. Not zero, not empty and not the wallet's fault.
-  function heldScore(wallet, hold) {
+  function pausedText(hold) {
     const at = new Date(hold.last_verified_at || NaN);
-    const explanation = "Current scores are paused because a price feed has stopped. " +
-      (isNaN(at.getTime()) ? "When it was last verified is not recorded." : "It was last verified " + at.toUTCString() + ".") +
-      " Your score history is unaffected.";
+    return "Current scores are paused because a price feed has stopped. " +
+      (isNaN(at.getTime()) ? "When it was last verified is not recorded." : "It was last verified " + at.toUTCString() + ".");
+  }
+  function heldScore(wallet, hold) {
+    const explanation = pausedText(hold) + " Your score history is unaffected.";
     return {
       wallet, scored: false, unavailable: true, score: null, band: "Paused", reason: "score_paused",
       explanation, preliminary: false, model: null, updated_at: null, factors: [], history: [], notice: explanation,
@@ -224,6 +264,7 @@
   }
 
   window.DefiAPI = {
+    requestScore, mapWalletScore, pausedText, // for score-lookup.js
     apiBase: API_BASE,
     isMock: false,
 
@@ -237,8 +278,7 @@
       // inventing a number.
       let refusal = null;
       try {
-        const res = await fetch(API_BASE + "/api/wallet-score?wallet=" + encodeURIComponent(wallet),
-          { headers: { "Accept": "application/json" } });
+        const res = await requestScore(wallet);
         if (res.ok) {
           const data = await res.json();
           if (data && data.success) return data.current_score_hold ? heldScore(wallet, data.current_score_hold) : mapWalletScore(wallet, data);

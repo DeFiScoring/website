@@ -224,7 +224,7 @@
         : denied ? "Score access denied." : paused ? "Current scores are paused — a price feed has stopped." : score.unavailable
         ? "Score unavailable — our sources did not answer. This is not a zero."
         : unscored
-        ? "No score yet — nothing has been read on-chain for this wallet."
+        ? C.unscoredHeadline(score)
         : headline(score.score);
     }
 

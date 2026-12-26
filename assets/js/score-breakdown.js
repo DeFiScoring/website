@@ -31,8 +31,11 @@
       // happened. Three variants because the same advice is not true in all
       // three states: telling someone to keep their health factor above 2.0
       // when we could not read their lending data at all is confidently wrong.
+      // Observed uses `improve`, "no activity found" uses `improveAbsent` and
+      // "could not be read" uses `improveEstimated`. The neutral 50 itself is
+      // stated by the note in score-bands.js, next to each of these.
       improve: "Keep every health factor above 2.0 and repay on schedule. This is the heaviest pillar at 35%, and the riskiest single position sets the band.",
-      improveEstimated: "Nothing on your side \u2014 the lending sources could not be read at scan time, so this is held at a neutral 50. It scores on real positions as soon as they answer.",
+      improveEstimated: "Nothing on your side \u2014 at least one lending source did not answer at scan time. That is not the same as having no loans. Scan again later.",
       improveAbsent: "Borrow against collateral on a supported money market and repay on schedule. At 35% this is the heaviest pillar, and the fastest one to move.",
     },
     "Portfolio health": {
@@ -46,7 +49,7 @@
         "Number of distinct protocols active",
       ],
       improve: "Bring your largest position under 50% of portfolio value. Concentration is what this pillar penalises, not size.",
-      improveEstimated: "Nothing on your side \u2014 balances could not be read at scan time, so this is held at a neutral 50 rather than counted as empty.",
+      improveEstimated: "Nothing on your side \u2014 the balances or their prices could not be read at scan time. That is not the same as an empty wallet. Scan again later.",
       improveAbsent: "Hold assets in this wallet, spread across more than one position and more than one chain.",
     },
     "Liquidity provision": {
@@ -59,8 +62,8 @@
         "Number of chains with liquidity",
       ],
       improve: "Hold LP positions longer and larger \u2014 this is valued in USD, so one meaningful position outranks twenty dust ones.",
-      improveEstimated: "Nothing on your side \u2014 Uniswap positions could not be read at scan time, so this is held at a neutral 50.",
-      improveAbsent: "Provide liquidity on a DEX and leave it in place. Value counts, not the number of positions.",
+      improveEstimated: "Nothing on your side \u2014 the Uniswap V3 positions could not be read at scan time. That is not the same as holding none. Scan again later.",
+      improveAbsent: "Provide liquidity on Uniswap V3 and leave it in place. Value counts, not the number of positions.",
     },
     "Governance": {
       what: "On-chain governance participation (Snapshot, Tally) — a proxy for engagement and reputation.",
@@ -72,7 +75,7 @@
         "Delegations made or received",
       ],
       improve: "Vote in more proposals, and across more than one DAO \u2014 breadth counts as well as count.",
-      improveEstimated: "Nothing on your side \u2014 Snapshot was unreachable, so this is held at a neutral 50 and marked estimated rather than scored as zero votes.",
+      improveEstimated: "Nothing on your side \u2014 the Snapshot votes could not be read at scan time. That is not scored as zero votes. Scan again later.",
       improveAbsent: "Vote in a DAO proposal. Five votes takes this pillar from empty to strong.",
     },
     "Account age": {
@@ -85,7 +88,7 @@
         "How many chains answered the lookup",
       ],
       improve: "Nothing to do \u2014 this rises on its own while the wallet stays active. It reads the oldest first transaction across every scored chain, so an L2 origin keeps its age.",
-      improveEstimated: "Nothing on your side \u2014 the first-transaction lookup failed on every chain, so this is held at a neutral 50. A failed lookup is not an age of zero.",
+      improveEstimated: "Nothing on your side \u2014 the first-transaction lookup failed on every chain. That is not an age of zero. Scan again later.",
       improveAbsent: "Make your first transaction. This pillar then grows on its own, and counts the oldest one found on any scored chain.",
     },
   };
@@ -119,12 +122,13 @@
   /*
    * The forward-looking line for a pillar, in the state it is actually in.
    * Exported below so dashboard-score.js's credential and this modal read the
-   * same sentence rather than authoring two.
+   * same sentence rather than authoring two. As in DefiBands.sourceFor, only an
+   * explicit `failed === false` counts as "read, and nothing was there".
    */
-  function improveFor(name, real, hasValue) {
+  function improveFor(name, real, hasValue, failed) {
     var tpl = templateFor(name);
-    if (hasValue === false) return tpl.improveAbsent || tpl.improve || "";
-    if (real === false)     return tpl.improveEstimated || tpl.improve || "";
+    if (real === false && failed !== false) return tpl.improveEstimated || tpl.improve || "";
+    if (real === false || hasValue === false) return tpl.improveAbsent || tpl.improve || "";
     return tpl.improve || "";
   }
 
@@ -172,11 +176,15 @@
   function open(factor) {
     var modal = buildModal();
     var tpl = templateFor(factor.name);
-    var badge = badgeFor(factor.value);
+    var src = window.DefiBands.sourceFor(factor.real, factor.value != null, factor.failed);
+    // A neutral 50 is not a verdict on the wallet, so only an observed value
+    // gets a word like "Thin"; the others say where they came from.
+    var badge = src.key === "observed" ? badgeFor(factor.value) : { text: src.label, color: src.color, glyph: src.glyph };
     var weight = factor.weight != null ? factor.weight + "%" : "—";
     var valueStr = factor.value == null ? "no data" : factor.value + " / 100";
-    var detail = factor.detail ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(factor.detail) + '</p>' : "";
-    var improve = improveFor(factor.name, factor.real, factor.value != null);
+    var found = [src.note, factor.detail].filter(Boolean).join(" ");
+    var detail = found ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(found) + '</p>' : "";
+    var improve = improveFor(factor.name, factor.real, factor.value != null, factor.failed);
 
     var inputsHtml = tpl.inputs.length
       ? '<ul class="defi-breakdown-modal__inputs">' +
@@ -248,6 +256,8 @@
       // that means estimated; an absent attribute reads as observed, which is
       // what every caller before this one implied.
       real:   row.dataset.factorReal !== "false",
+      // Only "false" means the pillar was read and nothing was there.
+      failed: row.dataset.factorFailed !== "false",
       asOf:   row.dataset.factorAsOf || "",
       model:  row.dataset.factorModel || "",
     });

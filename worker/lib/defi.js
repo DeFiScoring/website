@@ -552,6 +552,10 @@ export async function getUniV3LpCount(chain, env, wallet) {
     return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true,
              ...(r ? {} : canEnumerate ? { lpCountFailed: true } : { lpCountUnread: true }) };
   }
+  // Not a count: the block explorer can pass its rate-limit message back as if it were the result.
+  if (!hasWords(r, 1) || !r.startsWith('0x')) {
+    return { protocol: 'uniswap-v3-lp', chain: chain.id, hasPosition: false, deployed: true, lpCountUnread: true };
+  }
   const count = Number(abiHexWord(r, 0));
 
   // lpCount is NFTs held, which over-counts: closed positions keep their

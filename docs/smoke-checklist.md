@@ -51,6 +51,12 @@ screen to the number above it.
 A wallet at 850 shows the clamp row; most will not. Do not treat its absence
 as a failure unless the wallet is actually at a clamp.
 
+Then sign out and open `/dashboard/score/?wallet=<addr>` for any address with
+some history. It must show "Public score for 0x…" with the score, the coverage
+and the five pillars, without a sign-in and without a dialog in front of it.
+No balance, position or history may appear. The same page opens from the
+address field on the home page.
+
 ## 3. The unscored state
 
 Same page and `/dashboard/`, with a wallet that has never been scored. It must
@@ -74,6 +80,9 @@ Check the chip row (`Coverage … · Band … · Model …`) and the SVG mark in
 the gauge. Then an **unscored** address: 200, grey card, and **no chip row at
 all** — three chips asserting ignorance make an unscanned wallet look like a
 data failure.
+
+`/share/<addr>` must send you on to `/dashboard/score/?wallet=<addr>`, the
+public score of that address.
 
 Then paste a card URL into Slack or Discord. The mark is `<path>` geometry
 precisely because their renderers have no font we control; `★` and `◆` are

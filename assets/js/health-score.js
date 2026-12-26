@@ -125,7 +125,7 @@
         '</div>' +
         '<div class="defi-health__pillar-bar"><div class="defi-health__pillar-bar-fill" style="width:' + Math.max(0, Math.min(100, p.value)) + '%;background:' + meta.color + '"></div></div>' +
         '<div class="defi-health__pillar-finding">' + escapeHtml(p.finding || p.rationale || "") + '</div>' +
-        (p.real === false ? '<span class="defi-health__pillar-unreal">Data source unavailable — neutral baseline used</span>' : '');
+        (p.real === false ? '<span class="defi-health__pillar-unreal">No live data for this part — neutral baseline used</span>' : '');
       wrap.appendChild(div);
     });
   }

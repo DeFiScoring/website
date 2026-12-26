@@ -286,6 +286,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   border-bottom: 1px solid var(--defi-border);
 }
 .defi-cred__gauge { position: relative; flex: 0 0 auto; width: 240px; height: 255px; }
+/* The tick label at the top of the arc sits a hair above the drawing. */
+.defi-cred__gauge svg { overflow: visible; }
 /* No rotate() here, unlike the old full-circle gauge: this arc is positioned
    in polar coordinates by dashboard-score.js, so the SVG stays upright and
    the tick labels stay readable. */
@@ -336,6 +338,9 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   background: repeating-linear-gradient(45deg, #33333d 0 4px, #26262e 4px 8px);
 }
 .defi-cov__seg.is-live { background: linear-gradient(90deg, rgba(0,245,255,.55), var(--defi-accent)); }
+/* Read, and the wallet does nothing there: an empty slot, not the hatch of a
+   pillar nobody could read. The legend names both in words. */
+.defi-cov__seg.is-inactive { background: none; box-shadow: inset 0 0 0 1px var(--defi-text-muted); }
 .defi-cov__legend { margin-top: 7px; font-size: 11.5px; color: var(--defi-text-dim); line-height: 1.45; }
 
 /* ---------- Pillar rows ---------- */
@@ -343,7 +348,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-factor { display: flex; flex-direction: column; gap: 7px; }
 .defi-factor__row { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; align-items: baseline; }
 .defi-factor__name { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
-.defi-factor__src { font-size: 11px; line-height: 1; flex: 0 0 auto; }
+/* One width for every source mark, so the names start on one line. */
+.defi-factor__src { font-size: 11px; line-height: 1; flex: 0 0 12px; text-align: center; }
 .defi-factor__num { flex: 0 0 auto; white-space: nowrap; font-family: var(--defi-font-mono); font-size: 12.5px; }
 .defi-factor__num b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .defi-factor__of { color: var(--defi-text-muted); }
@@ -351,15 +357,17 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-factor__bar { height: 8px; background: var(--defi-bg-2); border-radius: 999px; overflow: hidden; }
 .defi-factor__fill { height: 100%; background: linear-gradient(90deg, var(--defi-accent), var(--defi-accent-2)); border-radius: 999px; }
 .defi-factor__detail { font-size: 12px; color: var(--defi-text-dim); line-height: 1.5; }
+.defi-pillar-note { color: var(--defi-text); }
 .defi-factor__improve { font-size: 12px; color: var(--defi-text-muted); line-height: 1.5; }
 .defi-factor__improve span {
   font-family: var(--defi-font-mono); font-size: 9px; font-weight: 700;
   letter-spacing: .12em; text-transform: uppercase; color: var(--defi-accent);
   margin-right: 6px;
 }
-/* An estimated pillar is hatched, not tinted: the bar must not read as a
-   measured length when nothing was measured. */
-.defi-factor.is-estimated .defi-factor__fill {
+/* A pillar held at the neutral 50 is hatched, not tinted: the bar must not read
+   as a measured length when nothing was measured. */
+.defi-factor.is-estimated .defi-factor__fill,
+.defi-factor.is-inactive .defi-factor__fill {
   background: repeating-linear-gradient(45deg, #3a3a45 0 4px, #2a2a33 4px 8px);
 }
 .defi-factor.is-absent .defi-factor__fill { background: transparent; }
@@ -376,6 +384,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-contrib:hover { background: rgba(0, 245, 255, 0.05); }
 .defi-contrib__row { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; font-size: 13px; }
 .defi-contrib__name { min-width: 0; }
+.defi-contrib__src { display: inline-block; width: 1em; text-align: center; }
 .defi-contrib__weight {
   font-family: var(--defi-font-mono); font-size: 10px; color: var(--defi-text-muted);
   margin-left: 8px; letter-spacing: .06em;
@@ -384,7 +393,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-contrib__pts b { font-size: 14px; color: var(--defi-text); font-variant-numeric: tabular-nums; }
 .defi-contrib__track { height: 8px; background: var(--defi-bg-2); border-radius: 999px; overflow: hidden; }
 .defi-contrib__fill { height: 100%; background: linear-gradient(90deg, rgba(0,245,255,.55), var(--defi-accent)); border-radius: 999px; }
-.defi-contrib.is-estimated .defi-contrib__fill {
+.defi-contrib.is-estimated .defi-contrib__fill,
+.defi-contrib.is-inactive .defi-contrib__fill {
   background: repeating-linear-gradient(45deg, #3a3a45 0 4px, #2a2a33 4px 8px);
 }
 .defi-contrib.is-absent .defi-contrib__fill { background: transparent; }

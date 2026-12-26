@@ -134,6 +134,7 @@ for (const c of CARDS) {
   check("api.md §3A carries the status sentences", carriesStatus(aP));
   check("api.md §3B carries the status sentences", carriesStatus(aW));
   check("the wallet score breakdown (assets/js/dashboard-score.js) carries the status sentences", carriesStatus(read("assets/js/dashboard-score.js")));
+  check("the public score of an address (assets/js/score-lookup.js) carries the status sentences", carriesStatus(read("assets/js/score-lookup.js")));
   check("the protocol score view (assets/js/risk-badge.js) carries the status sentences", carriesStatus(read("assets/js/risk-badge.js")));
 }
 

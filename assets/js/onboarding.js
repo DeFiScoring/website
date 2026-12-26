@@ -555,7 +555,14 @@
     return n;
   }
 
+  // /dashboard/score/?wallet=… is where badges and shared cards lead, for a
+  // reader who may have no wallet: nothing may stand in front of it.
+  function isAddressLookup() {
+    return /^\/dashboard\/score\/?$/.test(location.pathname) && new URLSearchParams(location.search).has("wallet");
+  }
+
   function shouldShowNudge() {
+    if (isAddressLookup()) return false;
     var snap = window.DefiAuth ? window.DefiAuth.snapshot() : { tier: "free" };
     if (snap.tier && snap.tier !== "free") return false;
     var n = parseInt(localStorage.getItem(KEY_SCAN) || "0", 10);
@@ -618,6 +625,7 @@
     // visit there is not met with a wallet prompt (#108). Someone already part
     // way through the steps still resumes them.
     if (st.status === "new" && /^\/audits(\/|$)/.test(location.pathname)) return;
+    if (isAddressLookup()) return;
     ensureModal();
     renderStep(st.step || 1);
     openModal();
