@@ -449,6 +449,17 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     errors["this webhook has no signing secret"] = await hook(undefined, "");
     answer(403); errors["Telegram does not let our bot write to that chat"] = (await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" })).error;
     answer(502); errors["the message could not be sent"] = (await sendTelegram({ TELEGRAM_BOT_TOKEN: "fixture" }, { chatId: "1", text: "x" })).error;
+
+    // The endpoint decides how long its answer is: 8 MB here.
+    for (const status of [500, 200, 302]) {
+      let read = 0, cancelled = 0;
+      globalThis.fetch = async () => new Response(new ReadableStream({
+        pull(c) { if (read >= 8e6) return c.close(); read += 16384; c.enqueue(new Uint8Array(16384).fill(120)); }, cancel() { cancelled++; },
+      }), { status });
+      const error = await hook();
+      check(`webhook: of a long answer (${status}) only the start is read, and the connection is let go`, read <= 65536 && cancelled === 1
+        && error === { 500: "http_500:" + "x".repeat(200), 302: "redirect_not_followed" }[status], { read, cancelled, error });
+    }
   } finally { globalThis.fetch = realFetch; }
   const shown = Object.entries(errors).map(([want, error]) => [want, view({ status: "failed", error_message: error }).reason, error]);
   check("dashboard list: a failure is said in words, and a provider's own text is not shown", shown.length === 6 && shown.every(([want, is, error]) => is === want && !!error && !/SECRET/.test(is)), shown);

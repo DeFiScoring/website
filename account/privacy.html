@@ -21,7 +21,7 @@ sitemap: false
         <span class="pref-status" id="pref-usage-state"></span>
       </div>
       <p id="pref-usage-about">Off unless you turn it on. We add the data to daily totals, so that we can publish market reports.</p>
-      <p id="pref-usage-sent">While it is on and a wallet is connected, running the risk profiler sends us the profile you chose and your result. An approvals scan sends us the network, how many approvals it found and how many of them are unlimited. Each report also carries a code made from your wallet address (a hash), not the address itself. We delete each report after 180 days and keep the totals.</p>
+      <p id="pref-usage-sent">While it is on and a wallet is connected, opening or running the risk profiler sends us the selected profile (Balanced unless you pick another) and your result. An approvals scan sends us the network, how many approvals it found and how many of them are unlimited. Each report also carries a code made from your wallet address (a hash), not the address itself. We delete each report after 180 days and keep the totals.</p>
       <p class="pref-note" id="pref-usage-note" role="status"></p>
       <noscript><p>Turn on JavaScript to change this. Without JavaScript, no usage data is shared.</p></noscript>
     </div>
@@ -80,7 +80,11 @@ document.addEventListener("DOMContentLoaded", function () {
       ? "Your browser did not save this. Sharing is still " + (on ? "on" : "off") + ". Allow this site to store data, then try again."
       : on ? "Saved. This browser now shares usage data." : "Saved. This browser does not share usage data.";
   });
-  // Changed in another tab, or by the dashboard's question.
-  window.addEventListener("storage", function () { paint(); });
+  // Changed in another tab, or by the dashboard's question. What was said here
+  // about the last change is then no longer true.
+  window.addEventListener("storage", function () {
+    var was = input.checked;
+    if (paint() !== was) note.textContent = "";
+  });
 });
 </script>

@@ -111,15 +111,21 @@ for it, and they never share a word (`SOURCES` in `assets/js/score-bands.js`):
 - **could not be read, estimated** (◔): a read for the pillar failed or got no
   answer. The response names those reads in `inputs_failed` and `inputs_unread`.
 
-When a page does not know whether the read worked, the second one applies.
+When a page does not know whether the read worked, the second one applies. It
+also applies to a debt whose collateral or prices could not be read: the engine
+counts that pillar as read, but without a health factor its 50 is no reading, so
+the page leaves its weight out of the live data.
+
+A pillar for which only some of the sources answered keeps its value and its
+weight, and the page says "Partly read" and that the real value can differ.
 
 ### The public score of any address
 
 `/dashboard/score/?wallet=0x…` (`assets/js/score-lookup.js`) shows a stranger's
 score to a reader who may have no account, so it says less than the reader's own
 page. A pillar has its value, weight and state, and a pillar that is a reading
-says "Read from live data." instead of the engine's sentence, which quotes
-balances, positions and health factors. When there is no score to show:
+says "Read from live data." or "Partly read" instead of the engine's sentence,
+which quotes balances, positions and health factors. When there is no score to show:
 
 | What happened | What the page says | Try again |
 |---|---|---|

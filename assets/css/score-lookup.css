@@ -3,14 +3,13 @@
    coverage meter and the pillar rows. */
 .defi-own-score, .defi-lookup { margin-bottom: 18px; }
 .defi-cred__actions a.defi-btn { text-decoration: none; }
-.defi-own-score, .defi-public { scroll-margin-top: 130px; } /* clear of the bar that stays on top */
 .defi-lookup__label { display: block; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
 /* One line when there is room; otherwise the button takes a line of its own. */
 .defi-lookup__row { display: flex; flex-wrap: wrap; gap: 10px; }
 .defi-lookup__row .defi-input {
   flex: 999 1 280px; width: auto; min-width: 0; min-height: 44px;
   font-family: var(--defi-font-mono);
-  scroll-margin-top: 110px; /* "Check another address" jumps here: keep the label in view */
+  scroll-margin-top: 30px; /* "Check another address" jumps here: keep the label in view */
 }
 .defi-lookup__row .defi-btn { flex: 1 0 auto; min-height: 44px; }
 .defi-lookup__msg { flex: 1 0 100%; margin: -2px 0 0; font-size: 13px; line-height: 1.5; }
@@ -36,7 +35,6 @@
 .defi-public__retry { margin: 14px 0 0; }
 .defi-public__retry .defi-btn { min-height: 44px; }
 @media (max-width: 720px) {
-  .defi-own-score, .defi-public { scroll-margin-top: 76px; }
   .defi-lookup__row .defi-input { font-size: 16px; } /* below 16px iOS zooms the page on focus */
   .defi-public__address { font-size: 12px; } /* a whole address on one line at 390px */
 }

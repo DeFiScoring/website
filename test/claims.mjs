@@ -369,19 +369,36 @@ check("no assets/js file bails when the worker URL is the empty same origin",
   const sub = (onboarding.match(/defi-nudge__sub">([^<]+)</) || [])[1] || "";
   check("the upgrade nudge still states what Pro gives you", sub.length > 0, { sub });
 
+  // The first-run tour states the same plan twice more: in its third step, to
+  // someone on Free, and in its last one, beside Plus.
+  const inTour = (re) => (onboarding.match(re) || [])[1] || "";
+  const step3 = inTour(/<h4>Alerts unlock with Pro[^<]*<\/h4>([\s\S]*?)<\/ul>/);
+  const step4 = inTour(/<strong>Pro \$\d+\/mo<\/strong>([^<]*)</), plus = inTour(/<strong>Plus \$\d+\/mo<\/strong>([^<]*)</);
   const claims = [
-    ["history.days", /(\d+)-day history/],
+    ["history.days", /(\d+)-day (?:score )?history/],
     ["wallets.linked", /(\d+) wallets?/],
-    ["alerts.rules", /(\d+) alert rules?/],
+    ["alerts.rules", /(\d+) (?:alert|active) rules?/],
   ];
-  for (const [key, re] of claims) {
-    const m = sub.match(re);
-    check(`the nudge names a ${key} figure`, !!m, { sub });
+  for (const [where, text, keys] of [["the nudge", sub, claims], ["the tour's third step", step3, [claims[0], claims[2]]], ["the tour's last step", step4, claims]]) for (const [key, re] of keys) {
+    const m = text.match(re);
+    check(`${where} names a ${key} figure`, !!m, { text });
     if (!m) continue;
-    check(`the nudge's ${key} figure is what TIERS.pro enforces`,
+    check(`${where}'s ${key} figure is what TIERS.pro enforces`,
       Number(m[1]) === TIERS.pro.limits[key],
       { claimed: Number(m[1]), enforced: TIERS.pro.limits[key] });
   }
+  check("the tour sells webhooks with the plan that has them, and not what Pro has too", webhookTier === "plus" && /webhook/i.test(plus) && !/webhook/i.test(step3 + step4) && !/telegram|email/i.test(plus), { plus, step4 });
+}
+
+/* What one page says that another one is for has to be there. */
+{
+  const account = read("account/index.html"), alerts = read("dashboard/alerts.html"), settings = read("dashboard/settings.html");
+  const signedOut = alerts.slice(alerts.indexOf('id="alerts-signin-required"'), alerts.indexOf('id="alerts-paywall"'));
+  check("the Alerts page does not say that signing in takes a wallet, because an email address is enough",
+    account.includes('id="account-email"') && signedOut.includes("Sign in") && !/wallet/i.test(signedOut), signedOut);
+  const card = (settings.match(/<h2[^>]*>Account<\/h2>([\s\S]*?)<\/div>/) || [])[1] || "";
+  check("the account card in Settings leads to the Alerts page for the addresses that alerts go to, which the account page does not have",
+    /alerts are on the <a href="\/dashboard\/alerts\/">/.test(card) && !/<label[^>]*>[^<]*alert/i.test(account) && alerts.includes('id="channel-destination"'), card);
 }
 
 /* ---------------------------------------------------------------------------

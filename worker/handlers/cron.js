@@ -28,6 +28,7 @@ import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
+import { onPlanSql } from "../lib/tiers.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
@@ -69,7 +70,13 @@ export function d1Meter(budget) {
 }
 // A suspended account's rules are neither checked nor sent. They run again when the suspension ends.
 const NOT_SUSPENDED = "user_id IN (SELECT id FROM users WHERE suspended_at IS NULL)";
+// The rule names a kind of channel of which one is confirmed.
+const HAS_CHANNEL = `EXISTS (SELECT 1 FROM alert_channels WHERE user_id = alert_rules.user_id AND is_verified = 1
+  AND kind IN (SELECT value FROM json_each(alert_rules.channels_json)))`;
 const MAX_RULES_PER_RUN = 1000;  // hard cap to bound CPU per cron tick
+const MAX_RUN_MS = 4 * 60_000;   // ends before the next run starts; the next one goes on from there
+const SENDS_AT_ONCE = 5;         // a Worker has at most six requests open at a time
+const ENDPOINT_MS = 20_000;      // what one webhook endpoint may take of a run, over all rules
 
 const TIER1 = CHAINS.filter((c) => c.tier === 1);
 const SEL_GET_USER_ACCOUNT_DATA = "0xbf92857c"; // Aave V3 Pool: getUserAccountData(address)
@@ -136,8 +143,12 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   // Shared across every wallet in this tick: one fetch budget, one price map
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
+  shared.waited = new Map(); // webhook address → how long it has kept this run waiting
+  // Alerts belong to the paid plans. Without one, like during a suspension,
+  // rules are neither checked nor sent, and go on when there is a plan again.
+  const served = `${NOT_SUSPENDED} AND ${onPlanSql("alert_rules.user_id", "pro")}`;
 
-  let budgetStop = false;
+  let budgetStop = false, timeStop = false;
   for (const pass of passes) {
     let cursor = pass.after;
     while (true) {
@@ -148,7 +159,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
       const { results } = await env.HEALTH_DB.prepare(
         `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
                 cooldown_secs, last_fired_at, last_value
-         FROM alert_rules WHERE is_active = 1 AND ${NOT_SUSPENDED} AND id > ? AND (? IS NULL OR id <= ?)
+         FROM alert_rules WHERE is_active = 1 AND ${served} AND id > ? AND (? IS NULL OR id <= ?)
          ORDER BY id ASC LIMIT ?`
       ).bind(String(cursor), pass.upTo, pass.upTo, pageLimit).all();
 
@@ -177,6 +188,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
         // channel, so a firing rule is not routinely deferred at the edge.
         const need = RULE_MIN_D1 + CHANNEL_MAX_D1 + (stateByWallet.has(wallet) ? 0 : STATE_MAX_D1);
         if (meter.left() < D1_RESERVE + need) { capped = true; budgetStop = true; break; }
+        if (Date.now() - tickStart >= MAX_RUN_MS) { capped = true; timeStop = true; break; }
         lastId = row.id;
         if (!stateByWallet.has(wallet)) {
           try {
@@ -199,14 +211,16 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
               last_value: row.last_value,
             };
             const evalRes = evaluateRule(rule, state);
-            const snapshot = JSON.stringify(evalRes.snapshot || null);
+            const snapshot = JSON.stringify(datedReading(rule, state, evalRes));
             // Update last_value so the next tick has a reference — except
             // for a fired rule that ends up deferred (below): its reference
             // must stay where it was, or the next tick would see no change
-            // and the event would be lost (#757).
+            // and the event would be lost (#757). A rule that was set back
+            // since it was read is left alone: its channel has just been
+            // confirmed (lib/channel-code.js).
             const writeReference = () => env.HEALTH_DB.prepare(
-              "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ?"
-            ).bind(snapshot, Date.now(), row.id).run().catch(() => {});
+              "UPDATE alert_rules SET last_value = ?, updated_at = ? WHERE id = ? AND last_fired_at IS ?"
+            ).bind(snapshot, Date.now(), row.id, row.last_fired_at).run().catch(() => {});
 
             if (!evalRes.fire) { await writeReference(); continue; }
 
@@ -218,7 +232,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
             }
 
             fired++;
-            const dispatch = await dispatchRule(env, rule, evalRes, meter);
+            const dispatch = await dispatchRule(env, rule, evalRes, meter, shared);
 
             // #757: the cooldown starts only when every eligible channel
             // reached a durable claim. An unclaimed channel (failed insert,
@@ -232,7 +246,8 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
               continue;
             }
             await env.HEALTH_DB.prepare(
-              "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?"
+              "UPDATE alert_rules SET last_value = ?, updated_at = ?, last_fired_at = ? WHERE id = ?" +
+                (dispatch.nobody ? ` AND NOT ${HAS_CHANNEL}` : "") // confirmed just now: the next tick sends it
             ).bind(snapshot, Date.now(), now, row.id).run().catch(() => {});
           } catch (e) {
             console.warn(`[cron] rule ${row.id} failed:`, redactAddresses(e.message));
@@ -240,7 +255,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
         }
       }
 
-      if (rows.length < pageLimit) break;
+      if (capped || rows.length < pageLimit) break;
     }
     if (capped) break;
   }
@@ -266,7 +281,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   let waiting = null;
   try {
     const w = await env.HEALTH_DB.prepare(
-      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND " + NOT_SUSPENDED + " AND updated_at < ?"
+      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND " + served + " AND updated_at < ?"
     ).bind(tickStart).first();
     waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
   } catch (e) {
@@ -277,13 +292,23 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   // tick) so the lag view shows `capped` instead of a silent success.
   return {
     ok: true, processed, fired, deferred: deferredRules, capped,
-    ...(budgetStop ? { stopped_on: "d1_budget" } : {}),
+    ...(budgetStop ? { stopped_on: "d1_budget" } : {}), ...(timeStop ? { stopped_on: "time" } : {}),
     d1_calls: meter.used(), ...(Number.isFinite(meter.limit) ? { d1_budget: meter.limit } : {}),
     waiting,
     outcome: capped ? "aborted" : "ok",
     attempted: processed, succeeded: processed,
     ...(capped ? { resume_after: lastId } : {}),
   };
+}
+
+// What is stored as the rule's last reading. `at` is when the value was read, so
+// that the Alerts page does not show an old one as new: a reading that is kept
+// because nothing answered keeps its time, and one taken from a stored score has
+// the time of that score. Without an answer about approvals there is no time.
+function datedReading(rule, state, { snapshot, held }) {
+  if (!snapshot || held) return snapshot || null;
+  const from = { score_change: state.score, health_factor: state.health, liquidation_risk: state.health, approval_change: state.approvals }[rule.kind];
+  return { ...snapshot, at: from && "readAt" in from ? from.readAt : Date.now() };
 }
 
 /* ---------- per-rule dispatch ---------- */
@@ -298,23 +323,38 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
  * tick, compute the same key and only one INSERT can succeed. A failed or
  * rejected claim defers the channel: zero sends, and the caller keeps the
  * rule's cooldown where it was.
+ *
+ * The channels are sent to side by side, so that one that does not answer does
+ * not hold up the others. `nobody` is set when no channel is confirmed.
  */
-async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
+async function dispatchRule(env, rule, evalRes, meter, shared) {
   const out = { sent: [], rejected: [], unknown: [], deferred: [], skipped: [] };
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
-    `SELECT id, kind, destination, secret FROM alert_channels
+    `SELECT id, kind, destination, secret, (kind <> 'webhook' OR ${onPlanSql("alert_channels.user_id", "plus")}) AS in_plan FROM alert_channels
      WHERE user_id = ? AND ${NOT_SUSPENDED} AND is_verified = 1 AND kind IN (${placeholders})`
   ).bind(rule.user_id, ...rule.channels).all();
 
   if (!results || !results.length) {
     // No verified channel — record a suppressed delivery for audit
     await logDelivery(env, rule, null, "suppressed", evalRes, "no_verified_channel");
+    out.nobody = true;
     return out;
   }
 
-  const at    = Date.now();
+  // With a D1 budget that may not be enough for all of them they go one after
+  // another, so that each one sees what is left.
+  const enough = meter.left() >= D1_RESERVE + CHANNEL_MAX_D1 * results.length + 1;
+  const lanes = Array.from({ length: enough ? Math.min(SENDS_AT_ONCE, results.length) : 1 }, () => []);
+  results.forEach((ch, i) => lanes[i % lanes.length].push(ch));
+  const at = Date.now(); // every message about this alert names the same time
+  await Promise.all(lanes.map((lane) => sendInTurn(env, rule, evalRes, meter, shared, lane, out, at)));
+  return out;
+}
+
+/** Sends a fired rule to some of its channels, one after another, and adds to the lists in `out`. */
+async function sendInTurn(env, rule, evalRes, meter, shared, results, out, at) {
   const html  = formatAlertHtml(rule, evalRes, at);
   const text  = formatAlertText(rule, evalRes, at);
   const tgMsg = formatAlertTelegram(rule, evalRes, at);
@@ -354,6 +394,22 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
         deliveryId = claim.id;
         delivery = await sendTelegram(env, { chatId: ch.destination, text: tgMsg });
       } else if (ch.kind === "webhook") {
+        if (!ch.in_plan) {
+          await logDelivery(env, rule, ch, "suppressed", evalRes, "webhook_not_in_plan");
+          out.skipped.push(ch.id);
+          continue;
+        }
+        // It did not answer, or has had its share: waiting for it again would
+        // hold up everybody's alerts. The rule stays due for the next run. An
+        // approval is read once, so that one is recorded as not sent.
+        const waited = shared.waited.get(ch.destination) || 0, from = Date.now();
+        if (waited >= ENDPOINT_MS) {
+          if (rule.kind === "approval_change") {
+            await logDelivery(env, rule, ch, "failed", evalRes, "endpoint_slow");
+            out.skipped.push(ch.id);
+          } else out.deferred.push({ channel: ch.id, reason: "endpoint_slow" });
+          continue;
+        }
         // Re-validate at send time: the row could predate the creation-time
         // guard, and a stored URL is still attacker-supplied input.
         const guard = validateWebhookUrl(ch.destination);
@@ -376,6 +432,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
           deliveryId,
           payload: formatAlertWebhook(rule, evalRes),
         });
+        shared.waited.set(ch.destination, delivery.error === "timeout" ? Infinity : waited + Date.now() - from);
       } else {
         continue;
       }
@@ -404,14 +461,15 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
       }
     }
   }
-  return out;
 }
 
 /**
  * The durable claim (#757). Inserts the delivery row BEFORE the network
  * call, in status 'sending' with claimed_at set, under a deterministic
- * primary key: sha256 of (rule, channel, the rule's last_fired_at as this
- * tick read it). Returns { id } when this tick holds the claim, otherwise
+ * primary key: sha256 of (rule, channel, the rule's last_fired_at and its
+ * reference as this tick read them). A retry of the same event reads the same
+ * reference. Once the figure recovers the reference changes, so a later event
+ * is not taken for the one already sent. Returns { id } when this tick holds the claim, otherwise
  * { id: null, reason } with reason
  *   claim_exists        another tick (or an interrupted earlier one) holds it
  *   claim_done          an earlier tick finished it (sent or failed); no resend
@@ -425,7 +483,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
  */
 export function claimKey(rule, channel) {
   const anchor = rule.last_fired_at == null ? 0 : Number(rule.last_fired_at);
-  return "alc_" + sha256Hex(`alert-claim/1|${rule.id}|${channel?.id ?? ""}|${anchor}`).slice(0, 32);
+  return "alc_" + sha256Hex(`alert-claim/2|${rule.id}|${channel?.id ?? ""}|${anchor}|${rule.last_value ?? ""}`).slice(0, 32);
 }
 
 async function startDelivery(env, rule, channel, evalRes) {
@@ -676,16 +734,19 @@ async function prefetchPrices(env, rows, shared) {
  * moment a rule is created would be noise, not news. After that, each tick
  * scans (cursor, tip] and advances the cursor only when the scan succeeded,
  * so a failed scan retries the same range instead of skipping it.
+ *
+ * `readAt` on the list is when it was read; undefined when no chain answered.
  */
 async function fetchNewApprovals(env, wallet, shared) {
   const out = [];
+  let unread = 0;
   for (const chain of TIER1) {
     let tip = shared.blockNums.get(chain.id);
     if (tip === undefined) {
       tip = shared.budget.take(1) ? await getLatestBlockNumber(chain, env) : null;
       shared.blockNums.set(chain.id, tip);
     }
-    if (!tip) continue;
+    if (!tip) { unread++; continue; }
 
     const c = await readApprovalCursor(env, chain.id, wallet);
     const cur = c.value;
@@ -694,13 +755,14 @@ async function fetchNewApprovals(env, wallet, shared) {
       continue;
     }
     if (tip <= cur) continue;
-    if (!shared.budget.take(1)) continue;
+    if (!shared.budget.take(1)) { unread++; continue; }
 
     const res = await scanApprovalLogs(chain, env, wallet, cur + 1, tip);
-    if (!res.ok) continue; // keep the cursor; retry this range next tick
+    if (!res.ok) { unread++; continue; } // keep the cursor; retry this range next tick
     out.push(...res.approvals);
     await writeApprovalCursor(env, chain.id, wallet, tip, c);
   }
+  out.readAt = unread < TIER1.length ? Date.now() : undefined;
   return out;
 }
 
@@ -751,12 +813,12 @@ async function fetchWalletState(env, wallet, kinds, shared) {
   // Last persisted score row — score_change compares persisted scans by
   // design, and the row doubles as the health-factor fallback.
   const row = await env.HEALTH_DB.prepare(
-    `SELECT score, source_json FROM health_scores
+    `SELECT score, source_json, computed_at FROM health_scores
      WHERE wallet = ? ORDER BY computed_at DESC LIMIT 1`
   ).bind(wallet.toLowerCase()).first();
   const usable = row && !holdBackCurrentScore(row) && scoreInScale(row.score);
   const src = usable ? safeJson(row.source_json) || {} : {};
-  if (usable) state.score = { value: row.score };
+  if (usable) state.score = { value: row.score, readAt: row.computed_at };
 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
     const live = await liveLendingHealth(env, wallet, shared.budget);
@@ -766,7 +828,7 @@ async function fetchWalletState(env, wallet, kinds, shared) {
         : null; // no leveraged positions — nothing to alert on, honestly
     } else {
       const snap = src.health_factor ?? src.healthFactor;
-      if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot" };
+      if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot", readAt: row.computed_at };
       console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +
         (snap != null ? "using persisted snapshot" : "no snapshot either — rules stay quiet"));
     }

@@ -33,6 +33,7 @@
   };
   var DELIVERY_REASON = {
     quiet_period: "held for your quiet hours", rate_limited: "channel rate limit reached", no_verified_channel: "no confirmed channel",
+    webhook_not_in_plan: "webhooks are not part of your plan",
     send_error: "send failed, will retry", max_attempts: "gave up after the last retry",
     outcome_unknown: "delivery could not be confirmed; not resent automatically", already_delivered: "already delivered",
     confirmed_delivered: "confirmed by our support team", confirmed_not_delivered: "did not arrive",
@@ -48,6 +49,7 @@
     if (DELIVERY_REASON[m]) return DELIVERY_REASON[m];
     if (status) return "your endpoint answered with status " + status[1];
     if (/^redirect_not_followed/.test(m)) return "your endpoint answered with a redirect";
+    if (m === "endpoint_slow") return "your endpoint took too long to answer the alerts before this one";
     if (/^unsafe_(webhook_)?url/.test(m)) return "that endpoint address can't be used";
     if (/^(webhook_secret_missing|missing_secret)/.test(m)) return "this webhook has no signing secret";
     if (/^telegram_send_failed: 40[03]/.test(m)) return "Telegram does not let our bot write to that chat";
@@ -76,8 +78,15 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
     });
   }
-  function toast(msg, kind) { window.DefiToast(msg, kind); }
+  function toast(msg, kind, about) { window.DefiToast(msg, kind, about); }
   function capitalise(s) { return s ? s[0].toUpperCase() + s.slice(1) : ""; }
+  // An answer can come while the person is already elsewhere on the page, and
+  // must not take the focus from there. True when it is still in `part`, or
+  // went with what was drawn again.
+  function at(part) {
+    var a = document.activeElement;
+    return !a || a === document.body || (part.nodeType ? part : $(part)).contains(a);
+  }
 
   // Never rejects: no answer at all is __status 0.
   var changes = 0; // requests that may have changed something, once answered
@@ -111,13 +120,26 @@
   /* ---------- why a change was not made, in words ---------- */
 
   function whyNot(r, what, done) { return window.DefiToast.whyNot(r, what, done); }
+  // What is wrong, beside its field: a text, or a list of texts and elements.
+  // Without one the last message goes. `wrong`: the field itself is the problem.
+  function sayAt(field, error, what, wrong) {
+    error.replaceChildren.apply(error, [].concat(what || []));
+    if (what) error.scrollIntoView({ block: "nearest" }); // it can stand below the buttons
+    if (wrong) field.setAttribute("aria-invalid", "true");
+    else field.removeAttribute("aria-invalid");
+  }
+  // For a field of the two forms that add something.
+  function sayField(field, what) {
+    if (what) field.focus();
+    sayAt(field, $("#" + field.id + "-error"), what, what);
+  }
   // The plan does not allow it: too many already, or not part of the plan.
   // null when that is not the reason.
   function planLimit(r, things, feature, done) {
     var plan = capitalise(r.current_tier);
     if (r.error === "channel_limit_reached" || r.error === "alert_limit_reached") {
       return "Your " + plan + " plan includes " + r.limit + " " + things + " and you have " + r.current + ", so nothing was added. " +
-        "Remove one to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
+        "Remove " + (r.current > r.limit ? r.current - r.limit + 1 : "one") + " to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
     }
     if (r.error !== "upgrade_required") return null;
     return feature + " are part of the " + capitalise(r.required_tier) + " plan. You are on " + plan + ", so " + (done || "nothing was added") + ".";
@@ -165,6 +187,7 @@
   function showChannelForm(show) {
     $("#channel-form").style.display = show ? "" : "none";
     $("#channel-new-btn").textContent = show ? "Cancel" : "+ Add channel";
+    sayField($("#channel-destination"));
     updateChannelForm();
   }
   // Field shape per channel kind. The worker validates all three server-side
@@ -189,83 +212,115 @@
     $("#email-no-code").textContent = signInEmail ? signInEmail + " needs no code, because you sign in with it." : "";
   }
 
+  // No answer can also mean that something was added and only the answer got
+  // lost. Then the list has an item that was not there before, and a second try
+  // would only add it again. Returns it, or nothing when that is not known.
+  async function addedUnheard(list, before, same) {
+    var r = before && await readList(list, "/api/alerts/" + list);
+    return r && r.success && (r[list] || []).find(function (item) { return !byId(before, String(item.id)) && same(item); });
+  }
+
   async function submitChannel(ev) {
     ev.preventDefault();
-    var kind = $("#channel-kind").value;
-    var destination = $("#channel-destination").value.trim();
+    var kind = $("#channel-kind").value, field = $("#channel-destination");
+    var destination = field.value.trim();
     var label = $("#channel-label").value.trim();
     var btn = $("#channel-form button[type=submit]");
     if (btn.getAttribute("aria-disabled")) return; // the last one is still being added
+    sayField(field);
+    window.DefiToast.hide();
     // The answer comes after the code was sent, which can take some seconds.
-    var ready = busy(btn, "Adding…");
+    var ready = busy(btn, "Adding…"), before = channels;
     var r = await api("/api/alerts/channels", {
       method: "POST",
       body: JSON.stringify({ kind: kind, destination: destination, label: label || null }),
     });
+    var found = !r.__status && await addedUnheard("channels", before, function (c) { return c.kind === kind; });
+    if (found) r = { success: true, unheard: true, id: String(found.id), confirmed: !!found.is_verified, code_expires_at: found.code_expires_at };
+    var here = at("#channel-form");
     if (!r.success) {
       ready();
       var bad = badDestination(r);
-      (bad ? $("#channel-destination") : btn).focus();
+      if (bad) { if (here) sayField(field, bad); else sayAt(field, $("#channel-destination-error"), bad, true); return; }
+      if (here) btn.focus();
       var limit = planLimit(r, "delivery channels", kind === "webhook" ? "Webhook channels" : "Alerts") || codeLimit(r, "the channel was not added");
-      toast(bad || limit || whyNot(r, "the channel", "added"), limit ? "warn" : "bad");
+      toast(limit || whyNot(r, "the channel", "added"), limit ? "warn" : "bad");
       return;
     }
-    $("#channel-destination").value = "";
+    field.value = "";
     $("#channel-label").value = "";
     // The signing secret is returned once and never again: the column holds it
     // but no endpoint reads it back. It gets a panel the user has to dismiss,
     // not a message that disappears on a timer.
-    if (r.secret) showWebhookSecret(r.id, r.secret, r.secret_notice);
+    if (r.secret) showWebhookSecret(r.id, destination, r.secret, r.secret_notice);
     if (r.code_sent) justSent[r.id] = "first";
-    await renderChannels();
+    await renderChannels(!r.already_added && "The new channel was added." + (r.code_expires_at ? " Try again, then enter the code we sent to confirm it." : ""));
     ready(); // not before: another Enter would add the channel a second time
     showChannelForm(false);
     // To the code field, or to the button for another code when none was sent.
-    var c = byId(channels || [], r.id), form = c && codeForm(c.id);
-    if (form) focusCode(form, r.code_sent);
-    else $("#channel-new-btn").focus();
-    toast(channelName(kind) + " channel added." +
-      (r.secret ? " Copy its signing secret now, it is shown only once."
-      : r.confirmed ? " It is confirmed, because you sign in with that address."
-      : r.code_sent ? " Enter the code we sent to confirm it." : ""), "ok");
-    if (form && !r.code_sent) sayCode(form, whyNotSent(r, c));
+    var c = byId(channels, r.id), form = c && codeForm(c.id);
+    if (here && form) focusCode(form, r.code_expires_at);
+    else if (here) (channels ? $("#channel-new-btn") : $("#channels-error").querySelector("a, button")).focus();
+    toast(addedText(kind, r), r.unheard && kind === "webhook" ? "warn" : "ok");
+    if (form && r.reason) sayCode(form, whyNotSent(r, c));
+    if (here && r.secret) focusSecret(r.id); // last: it has to be copied first, and nothing may scroll it away
+  }
+  // What to say about a channel that is in the list now, and what comes next.
+  function addedText(kind, r) {
+    var text = channelName(kind) + " channel added";
+    if (r.secret) return text + ". Copy its signing secret now, it is shown only once.";
+    if (r.unheard && kind === "webhook") return text + ", but its signing secret did not arrive. If you need it, remove the channel and add it again.";
+    if (r.already_added) text = "That " + { email: "email address", telegram: "Telegram chat", webhook: "webhook" }[kind] + " is already in the list";
+    return text + "." + (
+      r.confirmed ? (r.already_added ? " It is confirmed." : " It is confirmed, because you sign in with that address.")
+      : !channels || r.reason ? "" // said at the list, or at the code field
+      : r.code_expires_at ? " Enter the code we sent to confirm it." : " Send a new code to confirm it.") +
+      (r.already_added && kind === "webhook" ? " If you no longer have its signing secret, remove it and add it again." : "");
   }
 
   // A secret shown once needs somewhere it cannot be missed. Rendered inline
   // above the channel table and dismissed by hand, because a message that
   // times out is not a place to publish a credential the user cannot recover.
-  function showWebhookSecret(id, secret, notice) {
-    var host = $("#webhook-secret");
-    host.dataset.channel = id;
-    host.innerHTML =
+  // Each endpoint has its own: another one must not take the place of a secret
+  // that was not copied yet.
+  function showWebhookSecret(id, endpoint, secret, notice) {
+    var box = document.createElement("div");
+    box.className = "defi-card defi-secret";
+    box.dataset.secretOf = id;
+    box.tabIndex = -1;
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Signing secret of " + endpoint);
+    box.innerHTML =
       '<div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center;gap:12px">' +
         "<span>Webhook signing secret</span>" +
         '<button type="button" class="defi-btn defi-btn--ghost" data-webhook-secret-dismiss>Done</button>' +
       "</div>" +
-      '<p style="margin:6px 0 10px;font-size:12.5px;color:var(--defi-text-dim);line-height:1.55">' +
+      "<code>" + escapeHtml(secret) + "</code>" +
+      "<p>For <strong>" + escapeHtml(endpoint) + "</strong>. " +
         escapeHtml(notice || "Copy this now — it is shown once and cannot be retrieved later.") +
-      "</p>" +
-      '<code style="display:block;padding:10px 12px;border-radius:8px;background:var(--defi-bg-3);' +
-      'border:1px solid var(--defi-border);font-family:var(--defi-font-mono);font-size:12.5px;' +
-      'word-break:break-all;color:var(--defi-accent)">' + escapeHtml(secret) + "</code>";
-    host.style.display = "";
+      "</p>";
+    $("#webhook-secret").prepend(box); // the list below starts with the newest one too
   }
-  // Clears the node as well as hiding it: the secret should not sit in the DOM
-  // after the user says they have it. Returns the id of the channel it was for.
-  function hideWebhookSecret() {
-    var host = $("#webhook-secret"), id = host.dataset.channel;
-    host.innerHTML = "";
-    host.style.display = "none";
-    host.dataset.channel = "";
-    return id;
+  function secretBox(id) { return $$("[data-secret-of]").find(function (box) { return box.dataset.secretOf === id; }); }
+  // With a long address in it the box is higher than a small screen.
+  function focusSecret(id) {
+    var box = secretBox(id);
+    box.focus({ preventScroll: true });
+    box.querySelector("code").scrollIntoView({ block: "nearest" });
+  }
+  // Takes the secret of a channel off the page, or without an id all of them.
+  // Removed, not hidden: it should not sit in the DOM after the user says they
+  // have it.
+  function hideWebhookSecret(id) {
+    $$("[data-secret-of]").forEach(function (box) { if (!id || box.dataset.secretOf === id) box.remove(); });
   }
 
   // A failed load is not an empty list (#1043). Before this, a 401 after the
   // session ended, a 5xx or a network error all rendered "No rules
   // configured yet", which reads as the user's rules having been deleted.
-  // Shows the failure in place of the empty state and the table, and says
-  // nothing was changed. Returns true when the load failed.
-  function showLoadFailure(kind, r) {
+  // Shows the failure in place of the empty state and the table, and says that
+  // nothing was changed, or `changed`. Returns true when the load failed.
+  function showLoadFailure(kind, r, changed) {
     var host = $("#" + kind + "-error");
     var ok = !!(r && r.success);
     $("#" + kind + "-loading").style.display = "none";
@@ -282,17 +337,17 @@
     host.innerHTML = expired
       ? "Your session has ended, so your " + what + " could not be loaded. Nothing was deleted. " +
         '<a href="/dashboard/settings/">Sign in again</a> to see them.'
-      : '<p style="margin:0 0 14px">Your ' + what + " could not be loaded just now. Nothing was changed.</p>" +
+      : '<p style="margin:0 0 14px">Your ' + what + " could not be loaded just now. " + (changed || "Nothing was changed.") + "</p>" +
         '<button type="button" class="defi-btn defi-btn--ghost" style="min-height:44px" data-alerts-retry>Try again</button>';
     var retry = host.querySelector("[data-alerts-retry]");
     if (retry) retry.addEventListener("click", async function () {
       if (retry.getAttribute("aria-disabled")) return;
       busy(retry, "Trying again…");
-      await renderChannels(); await renderRules(); await renderDeliveries();
+      await renderChannels(kind === "channels" && changed); await renderRules(); await renderDeliveries();
       // This button is gone. Focus moves to the one that took its place, or to
       // the title of the list that is there now.
       var next = host.querySelector("a, button");
-      (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
+      if (at(host)) (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
       if (next && next.matches("[data-alerts-retry]")) toast("Your " + what + " still could not be loaded. Try again in a few minutes.", "bad");
     });
     return true;
@@ -302,14 +357,23 @@
   // readable, which is not the same as none. signInEmail is the address this
   // account signs in with, if that is known.
   var channels = null, rules = null, signInEmail = null;
+  // A paid plan that is over. What was set up is kept, and can be seen and
+  // removed. Nothing is sent, and nothing can be added or confirmed.
+  var ended = false;
   function byId(list, id) { return (list || []).find(function (x) { return String(x.id) === id; }); }
   function without(list, id) { return (list || []).filter(function (x) { return String(x.id) !== id; }); }
   function rowOf(kind, id) { return $$("#" + kind + "s-tbody tr").find(function (tr) { return tr.dataset.id === id; }); }
+  // The button that adds a new one, or the title beside it when there is none.
+  function adder(kind) {
+    var add = $("#" + kind + "-new-btn");
+    return ended ? add.parentNode.querySelector("[tabindex]") : add;
+  }
   // After a row is gone: the button of the row now in its place, or of the
   // one before it, or the button that adds a new one.
   function focusAfterRemoval(kind, index) {
+    if (!at("#" + kind + "s-table")) return;
     var left = $$("[data-" + kind + "-del]");
-    (left[Math.min(index, left.length - 1)] || $("#" + kind + "-new-btn")).focus();
+    (left[Math.min(index, left.length - 1)] || adder(kind)).focus();
   }
 
   // While a request runs, its button says so and the form takes no second one.
@@ -352,9 +416,9 @@
 
   /* ---------- channels ---------- */
 
-  async function renderChannels() { useChannels(await readList("channels", "/api/alerts/channels")); }
-  function useChannels(r) {
-    var ok = !showLoadFailure("channels", r);
+  async function renderChannels(changed) { useChannels(await readList("channels", "/api/alerts/channels"), changed); }
+  function useChannels(r, changed) {
+    var ok = !showLoadFailure("channels", r, changed);
     channels = ok ? r.channels || [] : null;
     signInEmail = ok ? r.sign_in_email || null : null;
     showChannels();
@@ -365,7 +429,7 @@
   function showChannels() {
     if (channels) {
       showRows("channel", channels, channelRow);
-      channels.forEach(function (c) { if (!c.is_verified) showCodeNote(c); });
+      channels.forEach(function (c) { if (!c.is_verified && !ended) showCodeNote(c); });
       if ($("#rule-form").style.display !== "none") showRuleChannels(channels);
     }
     updateChannelForm();
@@ -373,6 +437,7 @@
   }
 
   function channelRow(c) {
+    var off = inPlan(c.kind) ? "" : '<div style="margin-top:4px;font-size:12px;color:var(--defi-warn)">Nothing is sent there, because webhooks are part of the Plus plan.</div>';
     return (
       '<tr role="row">' +
         '<td role="cell" data-label="Type" style="white-space:nowrap"><span aria-hidden="true">' + channelIcon(c.kind) + "</span> " + escapeHtml(channelName(c.kind)) + "</td>" +
@@ -380,7 +445,7 @@
         (c.label ? ' <span style="color:var(--defi-text-dim);font-size:12px">· ' + escapeHtml(c.label) + "</span>" : "") + "</td>" +
         '<td role="cell" data-label="Status">' + (c.is_verified
           ? '<span data-channel-status tabindex="-1" style="color:var(--defi-good);white-space:nowrap"><span aria-hidden="true">✓</span> Confirmed</span>'
-          : '<span data-channel-status tabindex="-1" style="color:var(--defi-warn)">Not confirmed</span>' + codeFormHtml(c)) + "</td>" +
+          : '<span data-channel-status tabindex="-1" style="color:var(--defi-warn)">Not confirmed</span>' + (ended ? "" : codeFormHtml(c))) + off + "</td>" +
         '<td role="cell" data-label="Added" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(c.created_at) + "</td>" +
         '<td role="cell">' + removeCell("channel", c) + "</td>" +
       "</tr>"
@@ -418,6 +483,13 @@
     // The word joiner (2060) keeps a line from ending between the dots and the @.
     return at > 1 ? Array.from(c.destination)[0] + "…\u2060" + c.destination.slice(at) : c.destination;
   }
+  // The destination in the rule form and in the list of triggers. An endpoint
+  // with a key in its path can be hundreds of characters long, and its own row
+  // shows all of them.
+  function shortPlace(c) {
+    var to = c.destination;
+    return to.length > 60 ? to.slice(0, 40) + "…" + to.slice(-10) : to;
+  }
   // Where the code went and how long it is valid, or how to get one.
   function showCodeNote(c) {
     var text = "To confirm this channel, send a new code and enter it here.";
@@ -432,15 +504,11 @@
     if (note.textContent !== text) note.textContent = text;
   }
 
-  // What went wrong, at the field: a text, or a list of texts and elements.
-  // Without one the last message goes. `wrong`: the code itself is the problem.
-  function sayCode(form, what, wrong) {
-    var error = form.querySelector("[role=alert]"), field = form.querySelector("input");
-    error.replaceChildren.apply(error, [].concat(what || []));
-    if (what) error.scrollIntoView({ block: "nearest" }); // it stands below the buttons
-    if (wrong) field.setAttribute("aria-invalid", "true");
-    else field.removeAttribute("aria-invalid");
-  }
+  // What went wrong, at the code field. `wrong`: the code itself is the problem.
+  function sayCode(form, what, wrong) { sayAt(form.querySelector("input"), form.querySelector("[role=alert]"), what, wrong); }
+  // The same for a refusal that is not about the code. One that says to sign in
+  // again is no longer true once that is done (applyAuthState).
+  function sayRefused(form, r, what) { sayCode(form, what); form.waitsForSignIn = r.__status === 401; }
   // A new request: what was said about the last one goes, here and in the box.
   function startOver(form) { sayCode(form); window.DefiToast.hide(); }
   function focusCode(form, onField) {
@@ -470,9 +538,10 @@
       return ["Telegram does not let us write to this " + (group ? "group yet. Add " : "chat yet. Open "), bot,
         (group ? " to the group." : " in Telegram and press Start.") + again + " If that does not help, check the chat ID."];
     }
-    if (r.reason === "webhook_refused") return "Your endpoint answered with status " + r.endpoint_status + ". It has to answer with 200 to 299. If it checks signatures, give it the signing secret first." + again;
+    if (r.reason === "webhook_refused") return "Your endpoint answered with status " + r.endpoint_status + ". It has to answer with 200 to 299. If it checks signatures, give it the signing secret first." + again +
+      (secretBox(String(c.id)) ? "" : " If you no longer have the secret, remove this channel and add it again.");
     if (r.reason === "webhook_redirect") return "Your endpoint answered with a redirect, and we do not follow those. Turn the redirect off and send a new code, or remove this channel and add the final address.";
-    if (r.reason === "webhook_timeout") return "Your endpoint did not answer within 10 seconds, so that code does not count. Check the endpoint." + again;
+    if (r.reason === "webhook_timeout") return "Your endpoint did not answer within 5 seconds, so that code does not count. Check the endpoint." + again;
     if (r.reason === "webhook_unreachable") return "We could not reach your endpoint. Check that it is online and has a valid certificate." + again;
     return "The code could not be sent to " + placeName(c) + ". Send a new code in a few minutes. If the " +
       (c.kind === "telegram" ? "chat ID" : "address") + " is wrong, remove this channel and add it again.";
@@ -483,10 +552,16 @@
     if (!c) return;
     c.is_verified = 1;
     c.code_expires_at = null;
+    if (asking && asking.kind === "channel" && asking.id === id) stopAsking(); // or its row would stay as it is
     showChannels();
     $("[data-channel-status]", rowOf("channel", id)).focus();
-    var used = !rules || rules.some(function (rl) { return sentTo(rl, [c]); });
-    toast(channelName(c.kind) + " channel confirmed. " + (used ? "Alerts can be sent there now." : "Add a rule to get alerts there."), "ok");
+    var using = (rules || []).filter(function (rl) { return rl.channels.indexOf(c.kind) >= 0; });
+    toast(channelName(c.kind) + " channel confirmed. " + (!inPlan(c.kind) ? "Nothing is sent there, because webhooks are part of the Plus plan."
+      : !rules || using.some(function (rl) { return rl.is_active; }) ? "Alerts can be sent there now."
+      : using.length ? "Turn a rule on to get alerts there." : "Add a rule to get alerts there."), "ok");
+    // A rule that fired before this waited for a confirmed channel, and is due
+    // again now (worker/lib/channel-code.js). A failed read leaves the list.
+    readList("rules", "/api/alerts/rules").then(function (r) { if (r.success) useRules(r); });
   }
   function channelGone(id) {
     var index = (channels || []).indexOf(byId(channels, id));
@@ -518,7 +593,7 @@
       focusCode(form, true);
       sayCode(form, r.error === "invalid_code" ? "Enter all 8 digits of the code."
         : "That code is not right. Check it and try again. You have " + left + (left === 1 ? " try left." : " tries left."), true);
-    } else sayCode(form, whyNot(r, "the channel", "confirmed"));
+    } else sayRefused(form, r, whyNot(r, "the channel", "confirmed"));
   }
 
   async function sendNewCode(button) {
@@ -544,7 +619,7 @@
     if (r.error === "code_not_sent") { c.code_expires_at = null; showCodeNote(c); sayCode(form, whyNotSent(r, c)); return; }
     // Refused before anything was changed, so an older code is still valid.
     var limit = codeLimit(r, "no new code was sent");
-    sayCode(form, limit ? limit + (c.code_expires_at > Date.now() ? " The last code we sent still works." : "")
+    sayRefused(form, r, limit ? limit + (c.code_expires_at > Date.now() ? " The last code we sent still works." : "")
       : planLimit(r, "", c.kind === "webhook" ? "Webhook channels" : "Alerts", "no code was sent") || whyNot(r, "a new code", "sent"));
   }
 
@@ -566,7 +641,7 @@
   }
   // What removing a channel means for the rules.
   function withoutChannel(c) {
-    if (!c.is_verified) return ""; // nothing is sent there
+    if (!reachable(c)) return ""; // nothing is sent there
     var gone = "Alerts will no longer be sent there";
     if (!rules) return gone + ". A rule that is sent nowhere else stays on, but you will not hear from it.";
     var others = without(channels, String(c.id));
@@ -581,6 +656,8 @@
     if (!row) return;
     row.lastElementChild.innerHTML = removeCell(was.kind, byId(was.kind === "channel" ? channels : rules, was.id));
     if (focus) row.lastElementChild.firstChild.focus();
+    // The row was left as it was while the question stood in it (showRows).
+    if (was.kind === "channel") showChannels(); else showRules();
   }
   function startAsking(kind, id) {
     stopAsking();
@@ -599,21 +676,21 @@
     // Already gone (removed in another tab) is what was asked for.
     if (!r.success && r.error !== kind + "_not_found") {
       stopAsking(true);
-      toast(whyNot(r, "the " + kind, "removed"), "bad");
+      toast(whyNot(r, "the " + kind, "removed"), "bad", id);
       return;
     }
     asking = null;
     var index = $$("#" + kind + "s-tbody tr").indexOf(rowOf(kind, id));
     if (kind === "channel") {
       channels = without(channels, id);
-      if ($("#webhook-secret").dataset.channel === id) hideWebhookSecret();
+      hideWebhookSecret(id);
       showChannels();
     } else {
       rules = without(rules, id);
       showRules();
     }
     focusAfterRemoval(kind, Math.max(0, index));
-    toast(kind === "channel" ? channelName(item.kind) + " channel removed." : "Rule removed: " + ruleName(item) + ".", "ok");
+    toast(kind === "channel" ? channelName(item.kind) + " channel removed." : "Rule removed: " + ruleName(item) + ".", "ok", id);
   }
 
   /* ---------- rule form ---------- */
@@ -621,10 +698,12 @@
   function showRuleForm(show) {
     $("#rule-form").style.display = show ? "" : "none";
     $("#rule-new-btn").textContent = show ? "Cancel" : "+ Add rule";
+    sayField($("#rule-threshold"));
     if (show) refreshRuleFormOptions();
   }
 
   async function refreshRuleFormOptions() {
+    updateRuleThresholdHint();
     // Wallets dropdown
     var snap = window.DefiAuth.snapshot();
     var sel = $("#rule-wallet");
@@ -644,32 +723,44 @@
     var r = await readList("channels", "/api/alerts/channels");
     if (r.success) useChannels(r);
     else box.innerHTML = '<span role="status" style="color:var(--defi-text-dim);font-size:12px">Your delivery channels could not be loaded. Nothing was changed.</span>';
-    updateRuleThresholdHint();
   }
 
-  // The channels to choose from: only a confirmed one can be ticked. What is
-  // ticked stays ticked; the first time there is a choice, its first one is.
+  // The channels to choose from. A rule names kinds of channel, and goes to every
+  // confirmed one of them (sentTo), so there is one box for a kind, with all the
+  // addresses it stands for. What is ticked stays ticked; the first time there is
+  // a choice, its first one is.
   function showRuleChannels(list) {
-    var box = $("#rule-channels"), before = $$("input:enabled", box);
-    var focused = box.contains(document.activeElement) && document.activeElement.dataset.channelId;
-    var ticked = before.filter(function (i) { return i.checked; }).map(function (i) { return i.dataset.channelId; });
-    var ready = list.filter(function (c) { return c.is_verified; });
-    if (!before.length && ready.length) ticked = [String(ready[0].id)];
-    var note = !list.length ? "Add a delivery channel above first." : !ready.length ? "Confirm a delivery channel above first." : "";
-    box.innerHTML = list.map(function (c) {
+    var box = $("#rule-channels"), before = $$("input:enabled", box), aside = '<span style="font-size:12px;color:var(--defi-warn)">';
+    var focused = box.contains(document.activeElement) && document.activeElement.dataset.channelKind;
+    var ticked = before.filter(function (i) { return i.checked; }).map(function (i) { return i.dataset.channelKind; });
+    var kinds = Object.keys(CHANNEL_NAME).filter(function (k) { return list.some(function (c) { return c.kind === k; }); });
+    var ready = kinds.filter(function (k) { return list.some(function (c) { return c.kind === k && reachable(c); }); });
+    if (!before.length) ticked = ready.slice(0, 1);
+    var waits = list.some(function (c) { return !c.is_verified && inPlan(c.kind); });
+    var note = ready.length ? "" : (waits ? "Confirm" : "Add") + " a delivery channel above first.";
+    box.innerHTML = kinds.map(function (k) {
+      var on = ready.indexOf(k) >= 0;
       return (
-        // A destination is shown as it was typed, and a long URL wraps.
+        // A destination is shown as it was typed, and can wrap.
         '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere;color:' +
-        (c.is_verified ? "var(--defi-text)" : "var(--defi-text-muted)") + '">' +
-          '<input type="checkbox" data-channel-kind="' + escapeHtml(c.kind) + '" data-channel-id="' + escapeHtml(c.id) + '"' +
-            (c.is_verified ? "" : " disabled") + (c.is_verified && ticked.indexOf(String(c.id)) >= 0 ? " checked" : "") + ">" +
-          '<span><span aria-hidden="true">' + channelIcon(c.kind) + "</span> " + escapeHtml(c.destination) +
-          (c.is_verified ? "" : ' <span style="font-size:12px;color:var(--defi-warn)">(not confirmed)</span>') +
+        (on ? "var(--defi-text)" : "var(--defi-text-muted)") + '">' +
+          '<input type="checkbox" data-channel-kind="' + k + '"' + (on ? "" : " disabled") + (on && ticked.indexOf(k) >= 0 ? " checked" : "") + ">" +
+          '<span><span aria-hidden="true">' + channelIcon(k) + "</span> " + channelName(k) + ": " + list.filter(function (c) { return c.kind === k; }).map(function (c) {
+            return escapeHtml(shortPlace(c)) + (c.is_verified ? "" : " " + aside + "(not confirmed)</span>");
+          }).join(", ") + (inPlan(k) ? "" : " " + aside + "(part of the Plus plan)</span>") +
         "</span></label>"
       );
     }).join("") + (note && '<span style="flex:1 1 100%;color:var(--defi-text-dim);font-size:12px">' + note + "</span>");
-    var again = focused && $$("input", box).find(function (i) { return i.dataset.channelId === focused; });
+    var again = focused && $$("input", box).find(function (i) { return i.dataset.channelKind === focused; });
     if (again) again.focus();
+  }
+
+  // The number in a text, or null when it is not clear which one is meant. A
+  // comma can be a decimal comma, as in "1,3". In a price "1,800" can also be
+  // eighteen hundred, and reading it as 1.8 would make a rule that never fires.
+  function typedNumber(text, price) {
+    if (!/^(\d+|\d*[.,]\d+)$/.test(text) || (price && /^[1-9]\d{0,2},\d{3}$/.test(text))) return null;
+    return Number(text.replace(",", "."));
   }
 
   function updateRuleThresholdHint() {
@@ -690,15 +781,16 @@
     var thGroup = $("#rule-threshold-group");
     if (!hints) {
       thGroup.style.display = "none";
-      input.required = false;
+      input.disabled = true; // what is hidden must not hold the form back
     } else {
       thGroup.style.display = "";
-      input.required = true;
+      input.disabled = false;
       label.textContent = hints.label;
       input.placeholder = hints.placeholder;
     }
     var tokenGroup = $("#rule-token-group");
     if (tokenGroup) tokenGroup.style.display = kind === "price" ? "" : "none";
+    if (tokenGroup) $("#rule-token").disabled = kind !== "price";
   }
 
   async function submitRule(ev) {
@@ -706,17 +798,23 @@
     var wallet = $("#rule-wallet").value;
     if (!wallet) { toast("Link a wallet first.", "warn"); return; }
     var kind = $("#rule-kind").value;
-    var threshold = $("#rule-threshold").value.trim();
+    var field = $("#rule-threshold"), threshold = field.value.trim();
+    var limit = kind === "score_change" && !/^\d+$/.test(threshold) ? null : typedNumber(threshold, kind === "price");
+    sayField(field);
+    window.DefiToast.hide();
+    if (kind !== "approval_change" && kind !== "protocol_event" && !(limit > 0)) {
+      sayField(field, kind === "price" ? "Enter a price above 0 without a thousands separator, such as 1800 or 0.95."
+        : kind === "score_change" ? "Enter a whole number of points above 0, such as 30."
+        : "Enter a number above 0, such as " + field.placeholder + ".");
+      return;
+    }
     var cooldown = parseInt($("#rule-cooldown").value, 10) || 60;
     var channels = $$("#rule-channels input[type=checkbox]:checked").map(function (c) {
       return c.dataset.channelKind;
     });
     if (!channels.length) {
-      var unread = $("#rule-channels [role=status]"); // still loading, or not readable
-      toast(unread ? unread.textContent
-        : $("#rule-channels input:enabled") ? "Pick at least one delivery channel."
-        : $("#rule-channels input") ? "Confirm a delivery channel first, then add the rule."
-        : "Add and confirm a delivery channel first, then add the rule.", "warn");
+      var note = $("#rule-channels > span"); // still loading, not readable, or none that can be used
+      toast(note ? note.textContent : "Pick at least one delivery channel.", "warn");
       return;
     }
 
@@ -725,9 +823,9 @@
     // drop, gte, lt_usd — matched nothing, so every user-set threshold was
     // silently ignored and the evaluator defaults applied instead.
     var params = {};
-    if (kind === "health_factor")     params = { threshold: parseFloat(threshold), direction: "below" };
-    else if (kind === "score_change") params = { delta: parseInt(threshold, 10), direction: "down" };
-    else if (kind === "liquidation_risk") params = { threshold: parseFloat(threshold) };
+    if (kind === "health_factor")     params = { threshold: limit, direction: "below" };
+    else if (kind === "score_change") params = { delta: limit, direction: "down" };
+    else if (kind === "liquidation_risk") params = { threshold: limit };
     else if (kind === "approval_change") params = {};
     else if (kind === "price") {
       var token = ($("#rule-token") && $("#rule-token").value.trim()) || "";
@@ -735,12 +833,13 @@
         toast("Price rules need the token's contract address (0x…).", "warn");
         return;
       }
-      params = { token: token, chain: "ethereum", threshold: parseFloat(threshold), direction: "below" };
+      params = { token: token, chain: "ethereum", threshold: limit, direction: "below" };
     }
     else if (kind === "protocol_event") params = { protocol: threshold };
 
     var btn = $("#rule-form button[type=submit]");
     btn.disabled = true;
+    var before = rules;
     var r = await api("/api/alerts/rules", {
       method: "POST",
       body: JSON.stringify({
@@ -748,19 +847,23 @@
         channels: channels, cooldown_secs: cooldown * 60,
       }),
     });
+    if (!r.__status && await addedUnheard("rules", before, function (rl) {
+      return rl.kind === kind && rl.wallet_address === wallet.toLowerCase();
+    })) r = { success: true };
     btn.disabled = false;
+    var here = at("#rule-form");
     if (!r.success) {
-      btn.focus();
-      var limit = planLimit(r, "alert rules", "Alerts");
-      toast(limit ||
+      if (here) btn.focus();
+      var full = planLimit(r, "alert rules", "Alerts");
+      toast(full ||
         (r.error === "wallet_not_linked_to_user" ? "That wallet is no longer linked to your account, so the rule was not added. Link it again first."
         : r.error === "invalid_price_params" ? "The rule was not added. Enter a price above 0 and the token's contract address."
-        : whyNot(r, "the rule", "added")), limit ? "warn" : "bad");
+        : whyNot(r, "the rule", "added")), full ? "warn" : "bad");
       return;
     }
     showRuleForm(false);
-    $("#rule-new-btn").focus();
-    toast("Rule added and turned on.", "ok");
+    if (here) $("#rule-new-btn").focus();
+    toast("Rule added and turned on: " + ruleName({ kind: kind, params: params, wallet_address: wallet }) + ".", "ok");
     await renderRules();
   }
 
@@ -773,7 +876,7 @@
     if (kind === "score_change")      return "−" + (params.delta ?? params.drop ?? 50) + " pts";
     if (kind === "liquidation_risk")  return "HF < " + (params.threshold ?? 1.1);
     if (kind === "approval_change")   return "any new risky approval";
-    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold;
+    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold + " (token " + fmtAddr(params.token) + ")";
     if (kind === "protocol_event")    return params.protocol || "";
     return JSON.stringify(params);
   }
@@ -784,32 +887,40 @@
     var p = rl.params || {}, side = p.direction === "above" ? "above " : "below ";
     var what = {
       health_factor:    "health factor " + side + (p.threshold ?? p.lt ?? 1.5),
-      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
+      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction || (p.delta == null && p.drop != null ? "down" : "")] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
       liquidation_risk: "liquidation risk, health factor below " + (p.threshold ?? 1.1),
       approval_change:  "any new risky approval",
-      price:            "token price " + side + "$" + p.threshold,
+      price:            "price of token " + fmtAddr(p.token) + " " + side + "$" + p.threshold,
     }[rl.kind] || words(rl.kind);
     return what + " for " + fmtAddr(rl.wallet_address);
+  }
+
+  // A value rounded, but never so far that it seems to be on the other side of
+  // the limit it is shown beside: the rule compares the exact one.
+  function beside(limit, value, least) {
+    var digits = value > 0 && value < 1 ? 2 - Math.floor(Math.log10(value)) : 2;
+    while (digits < 12 && (Number(value.toFixed(digits)) - limit) * (value - limit) <= 0) digits++;
+    return value.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
   }
 
   // What the evaluator last actually read, per kind, from `last_value`.
   //
   // The cron writes this on EVERY tick whether or not the rule fires
   // (cron.js: "Always update last_value so next tick has reference"), so it is
-  // the rule's current reading, refreshed every five minutes — no extra
+  // the rule's last reading, with the time it was taken in `at` — no extra
   // request, no subrequest, just a column on a row this page already fetches.
   //
   // Returns null when there is nothing honest to say. `snapshot` is legitimately
   // null for a rule that has never been evaluated and for protocol_event with no
   // open event, and "no reading" must not render as a zero.
-  function describeReading(kind, snap) {
+  function describeReading(kind, snap, params) {
+    var p = params || {};
     if (!snap || typeof snap !== "object") return null;
     if (kind === "health_factor" || kind === "liquidation_risk") {
-      return typeof snap.hf === "number" ? "HF " + snap.hf.toFixed(2) : null;
+      return typeof snap.hf === "number" ? "HF " + beside(p.threshold ?? p.lt ?? (kind === "health_factor" ? 1.5 : 1.1), snap.hf, 2) : null;
     }
     if (kind === "price") {
-      return typeof snap.price === "number"
-        ? "$" + snap.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) : null;
+      return typeof snap.price === "number" ? "$" + beside(p.threshold, snap.price, snap.price % 1 ? 2 : 0) : null;
     }
     if (kind === "score_change") {
       if (typeof snap.score !== "number") return null;
@@ -823,32 +934,38 @@
     return null;
   }
 
-  // Whether a rule has a confirmed channel in `list`. A rule names kinds of
-  // channel, and goes to every confirmed one of them (dispatchRule() in
-  // worker/handlers/cron.js).
+  // Alerts go to confirmed channels, and to webhooks only from Plus on. A rule
+  // names kinds of channel, and while it is on it goes to every such channel of
+  // them (dispatchRule() in worker/handlers/cron.js).
+  function inPlan(kind) { return kind !== "webhook" || window.DefiAuth.snapshot().tier !== "pro"; }
+  function reachable(c) { return !ended && !!c.is_verified && inPlan(c.kind); }
   function sentTo(rl, list) {
-    return list.some(function (c) { return c.is_verified && (rl.channels || []).indexOf(c.kind) >= 0; });
+    return rl.is_active && list.some(function (c) { return reachable(c) && rl.channels.indexOf(c.kind) >= 0; });
   }
-  // What is missing before a rule can send anything, or "". Nothing is said
-  // when the channels could not be read.
+  // What is missing before a rule that is on can send anything, or "". Nothing
+  // is said when the channels could not be read, or when no rule sends anything.
   function whySilent(rl) {
-    if (!channels || sentTo(rl, channels)) return "";
-    var kinds = rl.channels || [], name = function (k) { return k === "telegram" ? "Telegram" : k; };
+    if (ended || !channels || !rl.is_active || sentTo(rl, channels)) return "";
+    var kinds = rl.channels, name = function (k) { return k === "telegram" ? "Telegram" : k; };
     var mine = kinds.filter(function (k) { return channels.some(function (c) { return c.kind === k; }); });
-    return mine.length ? "Nothing is sent until your " + mine.map(name).join(" or ") + " channel is confirmed."
+    var waiting = mine.filter(inPlan);
+    return waiting.length ? "Nothing is sent until your " + waiting.map(name).join(" or ") + " channel is confirmed."
+      : mine.length ? "Nothing is sent, because webhooks are part of the Plus plan."
       : "Nothing is sent, because you have no " + kinds.map(name).join(" or ") + " channel.";
   }
 
-  async function renderRules() {
-    var r = await readList("rules", "/api/alerts/rules");
+  async function renderRules() { useRules(await readList("rules", "/api/alerts/rules")); }
+  function useRules(r) {
     rules = showLoadFailure("rules", r) ? null : r.rules || [];
+    // Each kind of channel once: older rules can name one twice.
+    (rules || []).forEach(function (rl) { rl.channels = (rl.channels || []).filter(function (k, i, all) { return all.indexOf(k) === i; }); });
     showRules();
   }
 
   function showRules() {
     if (!rules) return;
     showRows("rule", rules, function (rl) {
-      var reading = describeReading(rl.kind, rl.last_value), silent = whySilent(rl);
+      var reading = describeReading(rl.kind, rl.last_value, rl.params), silent = whySilent(rl);
       // A rule can be active, matching, and still silent because it is inside
       // its cooldown window. That is the state people read as "broken", so it
       // gets said outright rather than left to look like a rule not firing.
@@ -864,16 +981,17 @@
           '<td role="cell" data-label="Threshold">' + escapeHtml(describeParams(rl.kind, rl.params)) + "</td>" +
           '<td role="cell" data-label="Now" style="font-family:var(--defi-font-mono);font-size:12px;color:' +
             (reading ? "var(--defi-good)" : "var(--defi-text-muted)") + '">' +
-            (reading ? escapeHtml(reading) : "not evaluated yet") + "</td>" +
-          '<td role="cell" data-label="Channels">' + escapeHtml((rl.channels || []).map(channelName).join(", ")) +
+            (reading ? escapeHtml(reading) : "no reading yet") + "</td>" +
+          '<td role="cell" data-label="Channels">' + escapeHtml(rl.channels.map(channelName).join(", ")) +
             (silent && '<div style="margin-top:4px;font-size:12px;color:var(--defi-warn)">' + escapeHtml(silent) + "</div>") + "</td>" +
           '<td role="cell" data-label="Active"><label class="defi-switch"><input type="checkbox" role="switch" data-rule-toggle="' + escapeHtml(rl.id) + '" ' +
             'aria-label="Rule active: ' + name + '"' + (rl.is_active ? " checked" : "") + '><span aria-hidden="true"></span></label>' + cooling + "</td>" +
           '<td role="cell" data-label="Last fired" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(rl.last_fired_at) +
-            // Separating "last fired" from "last checked" is the difference
-            // between a rule that is quiet and a rule that is not running.
-            '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">checked ' +
-            fmtDate(rl.updated_at) + "</div></td>" +
+            // Separating "last fired" from "last reading" is the difference
+            // between a rule that is quiet and a rule that is not running. The
+            // time goes with the value, which stays when nothing could be read.
+            (reading && rl.last_value.at ? '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
+            fmtDate(rl.last_value.at) + "</div>" : "") + "</td>" +
           '<td role="cell">' + removeCell("rule", rl) + "</td>" +
         "</tr>"
       );
@@ -890,23 +1008,33 @@
     input.removeAttribute("aria-disabled");
     if (r.success) {
       rl.is_active = on;
-      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + ".", "ok");
+      showRules(); // what is missing before it can send anything
+      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + "." + (on && ended ? " It starts when you have a paid plan again." : ""), "ok", rl.id);
       return;
     }
     input.checked = !on;
     if (r.error === "rule_not_found") {
-      var index = rules.indexOf(rl);
+      var index = (rules || []).indexOf(rl);
       await renderRules();
       focusAfterRemoval("rule", index);
       toast("That rule was already removed, so there is nothing to turn " + (on ? "on." : "off."), "bad");
     } else if (r.error === "wallet_not_linked_to_user") {
       toast("The rule is still off, because " + fmtAddr(rl.wallet_address) + " is no longer linked to your account. Link it again first.", "bad");
     } else {
-      toast(whyNot(r, "the rule", on ? "turned on" : "turned off"), "bad");
+      toast(whyNot(r, "the rule \u201c" + ruleName(rl) + "\u201d", on ? "turned on" : "turned off"), "bad", rl.id);
     }
   }
 
   /* ---------- deliveries ---------- */
+
+  // Where a line of the list was sent, or "" when that is not known. Removing a
+  // channel takes it off its lines. Only a rule without a confirmed channel
+  // writes a line that never had one.
+  function wentTo(d) {
+    if (!channels || (d.reason || d.error_message) === "no_verified_channel") return "";
+    var c = byId(channels, String(d.channel_id));
+    return (c ? channelName(c.kind) + " " + shortPlace(c) : "Removed channel") + " · ";
+  }
 
   async function renderDeliveries() {
     var r = await readList("deliveries", "/api/alerts/deliveries?limit=25");
@@ -924,8 +1052,8 @@
           '<span class="defi-alert-item__dot" style="background:' + v.color + '" aria-hidden="true"></span>' +
           '<div class="defi-alert-item__body">' +
             '<div class="defi-alert-item__title">' + escapeHtml(v.summary) + "</div>" +
-            '<div class="defi-alert-item__meta">' +
-              fmtDate(d.fired_at) + " · " + escapeHtml(v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
+            '<div class="defi-alert-item__meta" style="overflow-wrap:anywhere">' +
+              fmtDate(d.fired_at) + " · " + escapeHtml(wentTo(d) + v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
             "</div>" +
           "</div>" +
         "</div>"
@@ -943,18 +1071,29 @@
       signinReq.style.display = "";
       paywall.style.display = "none";
       app.style.display = "none";
+      ended = false;
       return;
     }
     signinReq.style.display = "none";
-    if (s.tier === "free") {
-      paywall.style.display = "";
-      app.style.display = "none";
-      return;
+    $$("[data-channel-code]").forEach(function (form) { if (form.waitsForSignIn) sayRefused(form, {}); });
+    var free = s.tier === "free", sub = s.subscription || {}, before = ended;
+    ended = free && (sub.status === "canceled" || sub.status === "past_due" || !!sub.cancel_at_period_end);
+    paywall.style.display = free ? "" : "none";
+    if (!ended || !before) {
+      $("#alerts-plan-ended").style.display = "none";
+      app.style.display = free ? "none" : "";
+      $$("[data-needs-plan]").forEach(function (el) { el.style.display = ended ? "none" : ""; });
+      if (ended) { showChannelForm(false); showRuleForm(false); }
     }
-    paywall.style.display = "none";
-    app.style.display = "";
+    if (free && !ended) return;
     // Hydrate everything
-    renderChannels().then(renderRules).then(renderDeliveries);
+    renderChannels().then(renderRules).then(function () {
+      // After a plan has ended, the lists are for someone who has set something
+      // up, or when that is not known.
+      var none = channels && !channels.length && rules && !rules.length;
+      if (ended && !none) $("#alerts-plan-ended").style.display = app.style.display = "";
+      return renderDeliveries();
+    });
   }
 
   /* ---------- wire up ---------- */
@@ -968,16 +1107,20 @@
     $("#channel-new-btn").addEventListener("click", function () {
       if (!adding()) showChannelForm($("#channel-form").style.display === "none");
     });
-    $("#channel-cancel").addEventListener("click", function () { if (!adding()) showChannelForm(false); });
-    $("#channel-kind").addEventListener("change", updateChannelForm);
+    $("#channel-cancel").addEventListener("click", function () {
+      if (adding()) return;
+      showChannelForm(false);
+      $("#channel-new-btn").focus();
+    });
+    $("#channel-kind").addEventListener("change", function () { sayField($("#channel-destination")); updateChannelForm(); });
     $("#channel-form").addEventListener("submit", submitChannel);
 
     // Rule form
     $("#rule-new-btn").addEventListener("click", function () {
       showRuleForm($("#rule-form").style.display === "none");
     });
-    $("#rule-cancel").addEventListener("click", function () { showRuleForm(false); });
-    $("#rule-kind").addEventListener("change", updateRuleThresholdHint);
+    $("#rule-cancel").addEventListener("click", function () { showRuleForm(false); $("#rule-new-btn").focus(); });
+    $("#rule-kind").addEventListener("change", function () { sayField($("#rule-threshold")); updateRuleThresholdHint(); });
     $("#rule-form").addEventListener("submit", submitRule);
 
     // Delegated row actions
@@ -985,7 +1128,9 @@
       var button = ev.target.closest("button");
       if (button && button.closest("#channels-tbody, #rules-tbody")) {
         // The second half of a double click, or of a quick double press, is
-        // not an answer to the question that the first half asked.
+        // not an answer to the question that the first half asked. Nor does it
+        // try the same code again, which would cost a second try.
+        if (ev.detail > 1) ev.preventDefault();
         if (removing || ev.detail > 1) return;
         if (button.dataset.channelDel) startAsking("channel", button.dataset.channelDel);
         else if (button.dataset.ruleDel) startAsking("rule", button.dataset.ruleDel);
@@ -996,9 +1141,10 @@
       }
       if (button && button.hasAttribute("data-webhook-secret-dismiss")) {
         // On to the code of that channel, when it still needs one.
-        var form = codeForm(hideWebhookSecret());
-        if (form) focusCode(form, true);
-        else $("#channel-new-btn").focus();
+        var id = button.closest("[data-secret-of]").dataset.secretOf, form = codeForm(id);
+        hideWebhookSecret(id);
+        if (form) focusCode(form, byId(channels, id).code_expires_at);
+        else adder("channel").focus();
         return;
       }
       // One change of a switch at a time.
@@ -1015,8 +1161,12 @@
     });
     document.addEventListener("input", function (ev) {
       if (ev.target.matches("[data-channel-code] input")) tidyCode(ev.target);
+      else if (ev.target.getAttribute("aria-invalid")) sayField(ev.target);
     });
     document.addEventListener("keydown", function (ev) {
+      // A held Enter key is one press: not one try of a code after another, and
+      // not an answer to whatever comes up next.
+      if (ev.repeat && ev.key === "Enter" && ev.target.closest("#alerts-app")) ev.preventDefault();
       if (!asking || !ev.target.closest("#channels-tbody [role=group], #rules-tbody [role=group]")) return;
       if (ev.key === "Escape") { ev.preventDefault(); if (!removing) stopAsking(true); }
       // A held Enter key must not run through both steps.

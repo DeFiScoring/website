@@ -69,7 +69,7 @@
       model: score.model,
       updated_at: data.timestamp || null, // never the time of this visit
       factors: score.factors.map(function (f) {
-        return { name: f.name, short: f.short, value: f.value, weight: f.weight, real: f.real, failed: f.failed };
+        return { name: f.name, short: f.short, value: f.value, weight: f.weight, real: f.real, failed: f.failed, partly: f.partly };
       }),
     };
   }
@@ -294,7 +294,8 @@
   // wallet's own positions. Every state is said in words, live data included.
   function pillarHtml(f) {
     var src = B.sourceFor(f.real, f.value != null, f.failed);
-    var words = src.note || (src.key === "observed" ? "Read from live data." : "Nothing was read for this pillar.");
+    var words = src.note || (f.partly ? "Partly read: some sources did not answer, so the real value can differ."
+      : src.key === "observed" ? "Read from live data." : "Nothing was read for this pillar.");
     return '<li class="defi-factor' + (src.key === "observed" ? "" : " is-" + src.key) + '">' +
       '<div class="defi-factor__row">' +
         '<span class="defi-factor__name">' +

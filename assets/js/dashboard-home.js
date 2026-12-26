@@ -535,6 +535,10 @@
   // Invalidate in-flight score, portfolio, quota and history responses after
   // a refusal, including when another request triggered the shared auth event.
   let refreshGeneration = 0;
+  // The two blocks before any answer, and the wallet they are about now.
+  const BLOCKS = ["defi-home-score", "defi-home-grid"];
+  const untouched = BLOCKS.map((id) => document.getElementById(id).innerHTML);
+  let drawnWallet = null;
   function sessionExpired() {
     return window.DefiAuth && window.DefiAuth.isSessionExpired && window.DefiAuth.isSessionExpired();
   }
@@ -574,23 +578,36 @@
     if (stats) stats.removeAttribute("aria-busy");
   }
 
-  async function refresh() {
+  async function refresh(ev) {
     const generation = ++refreshGeneration;
     const wallet = window.DefiState.wallet;
     const empty = document.getElementById("defi-home-empty");
-    const loaded = ["defi-home-score", "defi-home-grid"].map((id) => document.getElementById(id));
+    const loaded = BLOCKS.map((id) => document.getElementById(id));
     loaded.forEach((el) => { el.style.display = wallet ? "" : "none"; });
     if (!wallet) { empty.style.display = ""; return; }
     empty.style.display = "none";
+    // Another wallet: nothing of the last one stays under the new address.
+    if (drawnWallet && drawnWallet !== wallet) {
+      if (window._trendChart) { window._trendChart.destroy(); window._trendChart = null; }
+      loaded.forEach((el, i) => { el.innerHTML = untouched[i]; });
+      bindButtons();
+    }
+    drawnWallet = wallet;
     if (sessionExpired()) { renderRefusal(401); return; }
 
     setNotice("home-status", "Loading on-chain data…");
     const stats = document.getElementById("home-stats");
     if (stats) stats.setAttribute("aria-busy", "true");
     STAT_IDS.forEach((id) => statState(id, "loading"));
+    // The score does not wait for the balances, which can take much longer. A
+    // refusal is about the whole page and is handled below.
+    const scoring = window.DefiAPI.getScore(wallet, !!ev && ev.type === "defi:scan").then((score) => {
+      if (generation === refreshGeneration && !sessionExpired() && score.reason !== "session_ended" && score.reason !== "access_denied") renderCredential(score);
+      return score;
+    });
     try {
       const [score, portfolio, alerts] = await Promise.all([
-        window.DefiAPI.getScore(wallet),
+        scoring,
         window.DefiAPI.getPortfolio(wallet),
         window.DefiAPI.getAlerts(wallet),
       ]);
@@ -598,7 +615,6 @@
       if (generation !== refreshGeneration) return;
       if (sessionExpired() || score.reason === "session_ended" || alerts.reason === "session_ended") { renderRefusal(401); return; }
       if (score.reason === "access_denied" || alerts.reason === "access_denied") { renderRefusal(403); return; }
-      renderCredential(score);
       renderWatchedQuota(generation);
 
       // P2 — fiat-aware total + meta line driven by the API's structured
@@ -676,12 +692,13 @@
       if (e.status === 403) { renderRefusal(403); return; }
       console.error(e);
       setNotice("home-status", "Unable to load on-chain data: " + e.message);
-      // Whatever did not get a figure says so; no card is left on its dash, and
-      // the score card does not go on saying that it is loading.
-      if (!document.getElementById("score-mini-circle").innerHTML) {
+      // Whatever did not get a figure says so; no card is left on its dash. The
+      // score may still be on its way, so its card only gives up when it has.
+      scoring.catch(() => {
+        if (generation !== refreshGeneration || document.getElementById("score-mini-circle").innerHTML) return;
         renderCredential({ scored: false, score: null, unavailable: true, factors: [], history: [],
           explanation: "The score could not be loaded. Press Refresh to try again." });
-      }
+      });
       STAT_IDS.forEach((id) => {
         const el = document.getElementById(id);
         if (el && el.getAttribute("data-state") === "loading") statState(id, "unavailable");
@@ -694,7 +711,7 @@
   window.addEventListener("defi:session-expired", () => {
     if (window.DefiState.wallet) renderRefusal(401);
   });
-  document.addEventListener("DOMContentLoaded", () => {
+  function bindButtons() {
     const btn = document.getElementById("score-refresh-btn");
     if (btn) btn.addEventListener("click", () => {
       if (!window.DefiState.wallet) return;
@@ -707,8 +724,8 @@
       pBtn.disabled = true; const orig = pBtn.textContent; pBtn.textContent = "…";
       refresh().finally(() => { pBtn.disabled = false; pBtn.textContent = orig; });
     });
-    refresh();
-  });
+  }
+  document.addEventListener("DOMContentLoaded", () => { bindButtons(); refresh(); });
   document.addEventListener("defi:wallet-changed", refresh);
   document.addEventListener("defi:scan", refresh);
   // wallet-picker.js dispatches this when the user switches the active wallet

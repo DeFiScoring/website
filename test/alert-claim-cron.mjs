@@ -7,10 +7,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { D1, KV } from "./d1.mjs";
-import { scanAlertRules, claimKey, knownRejection, d1Meter } from "../worker/handlers/cron.js";
+import { scanAlertRules, claimKey, knownRejection, d1Meter, writeApprovalCursor } from "../worker/handlers/cron.js";
 import { send as sendEmail } from "../worker/lib/email.js";
 import { send as sendTelegram } from "../worker/lib/telegram.js";
 import { MAIL_SETTINGS } from "./lib/mailbox.mjs";
+import { REASON } from "../worker/lib/alert-delivery.js";
+import { TIER_RANK, getSubscription, onPlanSql } from "../worker/lib/tiers.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -24,10 +26,11 @@ const HOOK = "https://hooks.example.com/alerts";
 const NOW = Date.now();
 
 /** A rule that fires: last reference 700, newest versioned score 800. */
-async function world({ rules = ["r1"], channels = ["webhook", "telegram"] } = {}) {
+async function world({ rules = ["r1"], channels = ["webhook", "telegram"], tier = "plus" } = {}) {
   const db = new D1(path.join(root, "migrations"));
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), TELEGRAM_BOT_TOKEN: "synthetic-bot-token" };
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind("u1", WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', ?, 'active', ?, ?)").bind(tier, NOW, NOW).run();
   const kinds = [];
   for (const kind of channels) {
     const id = "ch_" + kind;
@@ -118,7 +121,7 @@ function failing(db, match) {
 // 3. rejected claim on one channel: that channel sends nothing; the other is not suppressed
 {
   const { db, env } = await world();
-  const r = { id: "r1", last_fired_at: null };
+  const r = { id: "r1", last_fired_at: null, last_value: '{"score":700}' };
   await db.prepare(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, claimed_at)
     VALUES (?, 'r1', 'ch_webhook', 'u1', ?, 'sending', '{}', ?)`).bind(claimKey(r, { id: "ch_webhook" }), NOW, NOW).run();
   const t = transports();
@@ -147,7 +150,7 @@ function failing(db, match) {
 // 5. interruption immediately after claim (row left 'sending', no outcome)
 {
   const { db, env } = await world({ channels: ["webhook"] });
-  const r = { id: "r1", last_fired_at: null };
+  const r = { id: "r1", last_fired_at: null, last_value: '{"score":700}' };
   await db.prepare(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, claimed_at)
     VALUES (?, 'r1', 'ch_webhook', 'u1', ?, 'sending', '{}', ?)`).bind(claimKey(r, { id: "ch_webhook" }), NOW - 1000, NOW - 1000).run();
   const t = transports();
@@ -164,7 +167,7 @@ function failing(db, match) {
   const { db, env } = await world({ channels: ["webhook"] });
   const at = Date.now() - 11 * 60_000;
   await db.prepare(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, claimed_at)
-    VALUES (?, 'r1', 'ch_webhook', 'u1', ?, 'sending', '{}', ?)`).bind(claimKey({ id: "r1", last_fired_at: null }, { id: "ch_webhook" }), at, at).run();
+    VALUES (?, 'r1', 'ch_webhook', 'u1', ?, 'sending', '{}', ?)`).bind(claimKey({ id: "r1", last_fired_at: null, last_value: '{"score":700}' }, { id: "ch_webhook" }), at, at).run();
   const t = transports();
   const scan = await tick(env, t);
   const [row] = (await db.prepare("SELECT status, reason, error_message FROM alert_deliveries").all()).results;
@@ -238,7 +241,7 @@ function failing(db, match) {
 // 9. other eligible rules keep progressing when one rule is deferred
 {
   const { db, env } = await world({ rules: ["r1", "r2"], channels: ["webhook"] });
-  const held = { id: "r1", last_fired_at: null };
+  const held = { id: "r1", last_fired_at: null, last_value: '{"score":700}' };
   await db.prepare(`INSERT INTO alert_deliveries (id, rule_id, channel_id, user_id, fired_at, status, payload_json, claimed_at)
     VALUES (?, 'r1', 'ch_webhook', 'u1', ?, 'sending', '{}', ?)`).bind(claimKey(held, { id: "ch_webhook" }), NOW, NOW).run();
   const t = transports();
@@ -246,12 +249,13 @@ function failing(db, match) {
   check("other rules progress: r2 sends while r1 is deferred", t.sent.webhook === 1 && scan.deferred === 1 && (await rule(db, "r2")).last_fired_at != null, { scan, sent: t.sent });
 }
 
-// 10. the claim key is deterministic per (rule, channel, cooldown anchor)
+// 10. the claim key is deterministic per (rule, channel, cooldown anchor, reference)
 {
   const a = claimKey({ id: "r1", last_fired_at: null }, { id: "c" });
   check("claim key: same rule, channel and anchor give the same key", a === claimKey({ id: "r1", last_fired_at: 0 }, { id: "c" }));
   check("claim key: a new cooldown anchor or another channel gives a new key",
     a !== claimKey({ id: "r1", last_fired_at: 5 }, { id: "c" }) && a !== claimKey({ id: "r1", last_fired_at: null }, { id: "d" }));
+  check("claim key: another reference gives a new key", a !== claimKey({ id: "r1", last_fired_at: null, last_value: '{"score":700}' }, { id: "c" }));
   check("claim key carries no destination or wallet", !/hooks|0x/.test(a));
 }
 
@@ -277,6 +281,7 @@ function failing(db, match) {
   const db = new D1(path.join(root, "migrations"));
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV() };
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', ?, ?, ?)").bind(WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'plus', 'active', ?, ?)").bind(NOW, NOW).run();
   await db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at)
     VALUES ('ch_webhook', 'u1', 'webhook', ?, 'synthetic-signing-secret', 1, ?)`).bind(HOOK, NOW).run();
   const RULES = 1099, WALLETS = 100;
@@ -347,6 +352,148 @@ function failing(db, match) {
     a.d1_calls <= 14 && a.deferred === 1 && total >= 1, { a, sent: t.sent });
   check("budget edge: the next tick finishes the deferred channel; three channels, three sends, no repeat",
     total === 3 && (await deliveries(db)).filter((r) => r.status === "sent").length === 3 && b.deferred === 0, { b, sent: t.sent });
+}
+
+// 14. a rule needs a paid plan and a webhook Plus. The query that asks for many
+//     accounts at once gives the same answer as the lookup for one account.
+{
+  const { db, env } = await world({ rules: [] });
+  const realNow = Date.now, wrong = [];
+  let on = 0, off = 0;
+  const compare = async (state) => {
+    const rank = TIER_RANK[(await getSubscription(env, "u1")).tier];
+    for (const min of ["pro", "plus"]) {
+      const { ok } = await db.prepare(`SELECT ${onPlanSql("users.id", min)} AS ok FROM users`).first();
+      if (!!ok !== rank >= TIER_RANK[min]) wrong.push([state, min, ok]);
+      if (ok) on++; else off++;
+    }
+  };
+  Date.now = () => NOW;
+  try {
+    for (const tier of Object.keys(TIER_RANK)) for (const status of ["active", "past_due", "canceled", "trialing", "incomplete"])
+      for (const end of [null, 0, NOW - 1, NOW, NOW + 1]) for (const cancel of [0, 1]) {
+        await db.prepare("UPDATE subscriptions SET tier = ?, status = ?, current_period_end = ?, cancel_at_period_end = ?").bind(tier, status, end, cancel).run();
+        await compare([tier, status, end && end - NOW, cancel]);
+      }
+    await db.prepare("DELETE FROM subscriptions").run();
+    await compare("no row");
+  } finally { Date.now = realNow; }
+  check("plan: the query and getSubscription agree on every state of a subscription", on > 50 && off > 50 && on + off === 402 && !wrong.length, { on, off, wrong });
+}
+
+// 15. a plan that is over: the rules wait, and go on when there is a plan again
+{
+  const { db, env } = await world();
+  const t = transports();
+  const state = () => db.prepare("SELECT last_value, last_fired_at, updated_at FROM alert_rules").first().then(JSON.stringify);
+  const before = await state();
+  await db.prepare("UPDATE subscriptions SET status = 'canceled'").run();
+  const scan = await tick(env, t);
+  check("plan over: nothing is checked, sent or recorded, and the rule stays as it was",
+    scan.processed === 0 && t.sent.webhook + t.sent.telegram === 0 && (await deliveries(db)).length === 0 && (await state()) === before, { scan, sent: t.sent });
+  check("plan over: its rules are not counted as waiting", scan.waiting.not_evaluated_this_tick === 0, scan.waiting);
+  await db.prepare("UPDATE subscriptions SET status = 'active'").run();
+  await tick(env, t);
+  check("plan over: with a plan again the rule sends to each channel once", t.sent.webhook === 1 && t.sent.telegram === 1, t.sent);
+}
+
+// 16. from Plus to Pro: a webhook that is still there gets no alerts, and the list says why
+{
+  const { db, env } = await world({ tier: "pro" });
+  const t = transports();
+  const scan = await tick(env, t);
+  const hook = (await deliveries(db)).find((r) => r.channel_id === "ch_webhook");
+  check("webhook without Plus: no request, and a row with its reason", t.sent.webhook === 0 && hook?.status === "suppressed" && hook.error_message === REASON.WEBHOOK_NOT_IN_PLAN, { sent: t.sent, hook });
+  check("webhook without Plus: the other channel is sent, and the cooldown starts", t.sent.telegram === 1 && scan.deferred === 0 && (await rule(db)).last_fired_at != null, { scan, sent: t.sent });
+}
+
+// 17. endpoints that answer late or not at all hold up nobody else
+const timeout = () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+const answer = () => new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { headers: { "content-type": "application/json" } });
+{
+  const { db, env } = await world({ channels: ["webhook"] });
+  for (let i = 2; i <= 7; i++) {
+    await db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at)
+      VALUES (?, 'u1', 'webhook', ?, 'synthetic-signing-secret', 1, ?)`).bind("ch_webhook" + i, HOOK + "/" + i, NOW).run();
+  }
+  // Every request waits until five are open, so that sending one by one shows.
+  let open = 0, most = 0, all = 0, five;
+  const waiting = new Promise((r) => { five = r; }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  await tick(env, { fetch: async () => {
+    all++; most = Math.max(most, ++open);
+    if (open >= 5) five();
+    await Promise.race([waiting, sleep(400)]);
+    await sleep(20);
+    open--;
+    return answer();
+  } });
+  check("channels of one rule are sent to side by side, five at a time", all === 7 && most === 5 && (await deliveries(db)).every((r) => r.status === "sent"), { all, most });
+}
+{
+  const { db, env } = await world({ rules: ["r1", "r2", "r3"], channels: ["webhook"] });
+  let silent = true, asked = 0;
+  const t = { fetch: async () => { asked++; return silent ? timeout() : answer(); } };
+  const first = await tick(env, t);
+  check("no answer: the endpoint is asked once in a run, and its other rules stay due",
+    asked === 1 && first.fired === 3 && first.deferred === 2 && (await rule(db, "r1")).last_fired_at != null && (await rule(db, "r3")).last_fired_at === null, { asked, first });
+  silent = false;
+  const second = await tick(env, t);
+  check("no answer: the next run asks it again and sends the others, each once",
+    asked === 3 && second.deferred === 0 && (await deliveries(db)).map((r) => r.status).sort().join() === "sending,sent,sent", { asked, second });
+}
+{
+  const { db, env } = await world({ rules: ["r1", "r2", "r3", "r4", "r5", "r6", "r7", "r8"], channels: ["webhook"] });
+  const realNow = Date.now;
+  let ahead = 0, asked = 0, scan;
+  Date.now = () => realNow() + ahead;
+  try { scan = await tick(env, { fetch: async () => { asked++; ahead += 4500; return answer(); } }); } finally { Date.now = realNow; }
+  check("late answers: an endpoint gets 20 seconds of a run, then its other rules stay due", asked === 5 && scan.deferred === 3 && (await deliveries(db)).length === 5, { asked, scan });
+}
+{
+  // New approvals are read once, so one that cannot be sent now is not found again.
+  const { db, env } = await world({ channels: ["webhook"] });
+  env.ETHERSCAN_API_KEY = "synthetic";
+  await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at)
+    VALUES ('r2', 'u1', ?, 'approval_change', '{}', '["webhook"]', ?, ?)`).bind(WALLET, NOW, NOW).run();
+  await writeApprovalCursor(env, "ethereum", WALLET, 100);
+  const pad = (a) => "0x" + a.slice(2).padStart(64, "0");
+  const grant = { address: "0x" + "aa".repeat(20), topics: ["0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925", pad(WALLET), pad("0x" + "bb".repeat(20))], data: "0x" + "f".repeat(64), blockNumber: "0x65" };
+  let asked = 0;
+  const scan = await tick(env, { fetch: async (url) => {
+    const u = new URL(String(url)), q = u.searchParams;
+    if (u.hostname !== "api.etherscan.io") { asked++; return timeout(); }
+    if (q.get("action") === "eth_blockNumber") return Response.json({ jsonrpc: "2.0", id: 1, result: "0x70" });
+    return Response.json({ status: "1", message: "OK", result: q.get("module") === "logs" && q.get("chainid") === "1" ? [grant] : [] });
+  } });
+  const row = await db.prepare("SELECT status, error_message FROM alert_deliveries WHERE rule_id = 'r2'").first();
+  check("no answer: a new approval for that endpoint is recorded as not sent", asked === 1 && scan.fired === 2 && scan.deferred === 0 && row?.status === "failed" && row.error_message === "endpoint_slow", { asked, scan, row });
+}
+
+// 18. a run that takes long ends, and the next one goes on from there
+{
+  const ids = Array.from({ length: 60 }, (_, i) => "r" + String(i).padStart(2, "0"));
+  const { db, env } = await world({ rules: ids, channels: ["telegram"] });
+  const realNow = Date.now;
+  let ahead = 0, sent = 0, first, before, second;
+  const t = { fetch: async () => { sent++; ahead += 5000; return answer(); } };
+  Date.now = () => realNow() + ahead;
+  try { first = await tick(env, t); before = sent; second = await tick(env, t); } finally { Date.now = realNow; }
+  check("long run: it ends after four minutes and says so", before === 48 && first.capped && first.stopped_on === "time" && first.outcome === "aborted" && first.resume_after === "r47", { before, first });
+  check("long run: the next one sends the rest, and nothing twice", sent === 60 && !second.capped && (await deliveries(db)).length === 60, { sent, second });
+}
+
+// 19. an event that was held up and is over does not use up the next one
+{
+  const { db, env } = await world({ rules: ["r1", "r2"] });
+  const score = (n) => db.prepare("UPDATE health_scores SET score = ?").bind(n).run();
+  let telegram = 0;
+  const t = { fetch: async (url) => { if (String(url).startsWith(HOOK)) return timeout(); telegram++; return answer(); } };
+  const first = await tick(env, t);
+  await score(700);
+  await tick(env, t);
+  await score(800);
+  await tick(env, t);
+  check("held up, then over: the next event of that rule is sent too", first.deferred === 1 && telegram === 3, { first, telegram });
 }
 
 const failed = results.filter((r) => !r.ok).length;

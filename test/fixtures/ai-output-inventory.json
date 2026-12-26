@@ -28,7 +28,7 @@
   ],
   "client_consumers": [
     { "file": "assets/js/profiler.js", "endpoint": "profile", "renders": ["summary", "recommendations with riskLevel", "not riskProfile"], "surface": "summary card of the risk profiler, labelled as written by an AI model; no request while the alignment score is withheld" },
-    { "file": "assets/js/ai-auditor.js", "endpoint": "audit", "renders": ["safetyScore as number with Low/Medium/High risk band", "three sub-scores with bands", "summary", "tags"], "surface": "AI Insights box on every dashboard page (_layouts/dashboard.html)" },
+    { "file": "assets/js/ai-auditor.js", "endpoint": "audit", "renders": ["safetyScore as number with Low/Medium/High risk band", "three sub-scores with bands", "summary", "tags"], "surface": "AI Insights box, only on a page with data-audit; none has one today (_layouts/dashboard.html)" },
     { "file": "assets/js/risk-chatbot.js", "endpoint": "chatbot", "renders": ["riskProfile in the report heading", "recommendations with riskLevel chips, labelled as the model's view", "summary", "reply texts in the conversation", "PDF export of the report"], "surface": "conversation and report of both AI advisors, PDF of the AI Risk Advisor" },
     { "file": "assets/js/rwa-chatbot.js", "endpoint": "chatbot", "renders": ["AI score chip (overallPortfolioScore)", "PDF AI score", "context: typed module results and token names from the report snapshot"], "surface": "report facts and PDF of the AI RWA Advisor" },
     { "file": "assets/js/dashboard-score.js", "endpoint": "explain", "renders": ["explanation text under the score"], "surface": "dashboard score page" }

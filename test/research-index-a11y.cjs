@@ -497,6 +497,11 @@ async function compareTray(browser, base, vp) {
   await page.keyboard.press("Space");
   await page.waitForSelector("#rs-tray a.rs-tray-go");
   ok(`${vp.name} tray: compare link keeps pick order, not rank order`, (await page.getAttribute("#rs-tray a.rs-tray-go", "href")) === `/research/compare/?ids=${HLC}%2C${AUR}`);
+  // The general link rule of landing.css must not beat the button's own colours.
+  const colours = await page.$eval("#rs-tray a.rs-tray-go", (a) => { const s = getComputedStyle(a); return [s.color, s.backgroundColor]; });
+  const light = (c) => c.match(/\d+(\.\d+)?/g).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0.05);
+  const [text, back] = colours.map(light);
+  ok(`${vp.name} tray: the words on the compare button can be read`, Math.max(text, back) / Math.min(text, back) >= 4.5, colours);
   // announce() clears the live region and sets the message on the next frame;
   // the tray link above is already in the DOM by then, so wait for the message.
   await page.waitForFunction(() => /2 of 4 selected/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 5000 }).catch(() => {});

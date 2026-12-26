@@ -10,7 +10,7 @@ sitemap: false
 
 <div id="alerts-signin-required" class="defi-empty" style="display:none">
   <h3 style="margin:0 0 8px">Sign in to manage alerts</h3>
-  <p style="margin:0;color:var(--defi-text-dim)">Click <strong>Sign in</strong> in the top bar to prove you own a wallet, then come back here to set up alerts.</p>
+  <p style="margin:0;color:var(--defi-text-dim)">Click <strong>Sign in</strong> in the top bar to set up alerts.</p>
 </div>
 
 <div id="alerts-paywall" class="defi-card" style="display:none;border-color:rgba(0,245,255,0.4);background:linear-gradient(135deg, rgba(0,245,255,0.06), rgba(168,85,247,0.06));margin-bottom:18px">
@@ -18,6 +18,11 @@ sitemap: false
     <span>Alerts are a Pro feature</span>
     <a href="/pricing/" class="defi-btn defi-btn--primary" style="text-decoration:none">Upgrade →</a>
   </div>
+  <!-- For someone who had a paid plan: worker/handlers/cron.js sends nothing without one. -->
+  <p id="alerts-plan-ended" style="display:none;margin:8px 0 0;font-size:13px">
+    Your paid plan has ended, so your alerts are paused. Your rules and channels are kept below. They start again when
+    you have a paid plan, and you can remove them at any time.
+  </p>
   <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:13px">
     The Free tier includes the score and history. Upgrade to Pro ($15/mo) to receive
     email + Telegram alerts, evaluated on a 5-minute schedule, when your health factor drops, score moves,
@@ -31,18 +36,18 @@ sitemap: false
   <div class="defi-card" style="margin-bottom:18px">
     <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
       <span tabindex="-1">Delivery channels</span>
-      <button type="button" id="channel-new-btn" class="defi-btn defi-btn--ghost">+ Add channel</button>
+      <button type="button" id="channel-new-btn" class="defi-btn defi-btn--ghost" data-needs-plan>+ Add channel</button>
     </div>
-    <!-- Populated once, by assets/js/dashboard-alerts.js, when a webhook
-         channel is created. The signing secret is returned by that one
-         response and by nothing else, so it needs a surface the user
-         dismisses rather than one that times out. -->
-    <div id="webhook-secret" class="defi-card" role="group" aria-label="Webhook signing secret" tabindex="-1" style="display:none;margin:14px 0;border-color:var(--defi-accent)"></div>
+    <!-- assets/js/dashboard-alerts.js puts a box here when a webhook channel is
+         created. The signing secret is returned by that one response and by
+         nothing else, so it needs a surface the user dismisses rather than
+         one that times out. -->
+    <div id="webhook-secret"></div>
 
     <div id="channels-loading" class="defi-empty" role="status">Loading your delivery channels…</div>
     <div id="channels-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="channels-empty" class="defi-empty" style="display:none">
-      No delivery channels yet. Add an email address, a Telegram chat ID, or a webhook endpoint.
+      No delivery channels yet. <span data-needs-plan>Add an email address, a Telegram chat ID, or a webhook endpoint.</span>
     </div>
     <div class="defi-cards-box">
       <table class="defi-table" id="channels-table" role="table" aria-label="Delivery channels" style="display:none">
@@ -70,7 +75,8 @@ sitemap: false
       </div>
       <div class="defi-form-group" style="flex:2;min-width:180px">
         <label for="channel-destination" id="channel-destination-label">Email address</label>
-        <input class="defi-input" id="channel-destination" placeholder="you@example.com" required>
+        <p class="defi-field-error" id="channel-destination-error" role="alert"></p>
+        <input class="defi-input" id="channel-destination" placeholder="you@example.com" aria-describedby="channel-destination-error" required>
       </div>
       <div class="defi-form-group" style="flex:1;min-width:180px">
         <label for="channel-label">Label (optional)</label>
@@ -109,17 +115,17 @@ sitemap: false
   <div class="defi-card" style="margin-bottom:18px">
     <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
       <span tabindex="-1">Alert rules</span>
-      <button type="button" id="rule-new-btn" class="defi-btn defi-btn--ghost">+ Add rule</button>
+      <button type="button" id="rule-new-btn" class="defi-btn defi-btn--ghost" data-needs-plan>+ Add rule</button>
     </div>
-    <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)">
+    <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)" data-needs-plan>
       Rules are evaluated on a 5-minute schedule; watched wallets are re-scored every 15.
-      <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
-      matching yet still silent while it is cooling down.
+      <strong>Now</strong> is the last value we could read, and "last reading" says when that was. A rule can be on
+      and match and still send nothing while it is cooling down.
     </p>
     <div id="rules-loading" class="defi-empty" role="status">Loading your alert rules…</div>
     <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="rules-empty" class="defi-empty" style="display:none">
-      No rules configured yet. Add a rule above to start monitoring.
+      No rules configured yet. <span data-needs-plan>Add a rule above to start monitoring.</span>
     </div>
     <div class="defi-cards-box">
       <table class="defi-table" id="rules-table" role="table" aria-label="Alert rules" style="display:none">
@@ -153,7 +159,8 @@ sitemap: false
       </div>
       <div class="defi-form-group" style="flex:1;min-width:140px" id="rule-threshold-group">
         <label for="rule-threshold" id="rule-threshold-label">Threshold</label>
-        <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" required>
+        <p class="defi-field-error" id="rule-threshold-error" role="alert"></p>
+        <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" aria-describedby="rule-threshold-error" required>
       </div>
       <div class="defi-form-group" style="flex:1.4;min-width:200px">
         <label id="rule-channels-label">Notify via</label>
@@ -179,7 +186,7 @@ sitemap: false
     <div id="deliveries-loading" class="defi-empty" role="status">Loading your recent triggers…</div>
     <div id="deliveries-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="deliveries-empty" class="defi-empty" style="display:none">
-      No alert deliveries yet. When a rule fires, you'll see the audit log here.
+      No alert deliveries yet. <span data-needs-plan>When a rule fires, you'll see the audit log here.</span>
     </div>
     <div id="deliveries-list"></div>
   </div>

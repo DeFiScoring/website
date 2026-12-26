@@ -392,7 +392,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-contrib:hover { background: rgba(0, 245, 255, 0.05); }
 .defi-contrib__row { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; font-size: 13px; }
 .defi-contrib__name { min-width: 0; }
-.defi-contrib__src { display: inline-block; width: 1em; text-align: center; }
+.defi-contrib__src { display: inline-block; min-width: 1em; text-align: center; }
 .defi-contrib__weight {
   font-family: var(--defi-font-mono); font-size: 10px; color: var(--defi-text-muted);
   margin-left: 8px; letter-spacing: .06em;
@@ -491,10 +491,13 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-input:focus, .defi-select:focus {
   border-color: var(--defi-accent);
   box-shadow: 0 0 0 3px rgba(0, 245, 255, 0.18);
-  /* Not the shorthand: it would reset the select's arrow to a tiled background. */
-  background-color: rgba(255, 255, 255, 0.05);
+  background-color: rgba(255, 255, 255, 0.05); /* only the colour: a select has its arrow in the background too */
 }
 .defi-input[aria-invalid="true"] { border-color: var(--defi-bad); }
+/* What is wrong with a field, between its label and the field: there it keeps
+   the fields of one row in line, and a message at the bottom does not cover it. */
+.defi-field-error { margin: 0; color: var(--defi-bad); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.defi-field-error:empty { margin-top: -8px; } /* no gap for a line that says nothing */
 .defi-select {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -878,8 +881,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-cards-box tbody { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
   .defi-cards-box tr { display: flex; flex-direction: column; padding: 10px 14px; border: 1px solid var(--defi-border-hi); border-radius: 10px; }
   .defi-cards-box td { display: block; padding: 4px 0; border: 0; overflow-wrap: anywhere; }
-  .defi-cards-box td[data-label] { position: relative; padding-left: 100px; }
-  .defi-cards-box td[data-label]::before { content: attr(data-label); position: absolute; left: 0; font: 13px/1.5 var(--defi-font-sans); color: var(--defi-text-dim); }
+  .defi-cards-box td[data-label] { display: flow-root; padding-left: 100px; }
+  .defi-cards-box td[data-label]::before { content: attr(data-label); float: left; min-width: 92px; margin: 0 8px 0 -100px; font: 13px/1.5 var(--defi-font-sans); color: var(--defi-text-dim); }
   .defi-cards-box td:empty::after { content: "—"; }
   .defi-cards-box td:last-child { margin-top: auto; text-align: left; }
   .defi-cards-box .defi-btn { min-height: 44px; }
@@ -891,8 +894,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 /* The code form in the row of a delivery channel that is not confirmed yet. */
 .defi-table tr:has(.defi-code) > td { vertical-align: baseline; }
 .defi-code { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 300px; max-width: 460px; margin: 4px 0; }
-.defi-code > * { scroll-margin: 140px 0 min(140px, 33vh); } /* clear of the top bar, and of a message at the bottom */
-@media (min-width: 721px) and (max-width: 1179px) { .defi-code > * { scroll-margin-top: min(310px, 50vh); } } /* its buttons wrap there */
+.defi-code > *, .defi-secret code, .defi-field-error { scroll-margin: 140px 0 min(140px, 33vh); } /* clear of the top bar, and of a message at the bottom */
+@media (min-width: 721px) and (max-width: 1179px) { .defi-code > *, .defi-secret code, .defi-field-error { scroll-margin-top: min(310px, 50vh); } } /* its buttons wrap there */
 .defi-code p { flex: 1 1 100%; margin: 0; color: var(--defi-text-dim); overflow-wrap: anywhere; }
 .defi-code p[role="alert"] { color: var(--defi-bad); }
 .defi-code p[role="alert"]:empty { margin-top: -8px; } /* no gap for a line that says nothing */
@@ -901,6 +904,15 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-code { min-width: 0; max-width: none; margin-left: -100px; } /* under the name of its cell as well */
   .defi-code label { flex: 1 1 100%; margin-bottom: -4px; }
   .defi-code .defi-input { max-width: none; }
+}
+
+/* The signing secret of a new webhook channel, until it is copied. */
+.defi-secret { margin: 14px 0; }
+.defi-secret, .defi-secret:hover { border-color: var(--defi-accent); }
+.defi-secret p { margin: 0; color: var(--defi-text-dim); font-size: 12.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.defi-secret code {
+  display: block; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--defi-border); border-radius: 8px; background: var(--defi-bg-3);
+  color: var(--defi-accent); font-family: var(--defi-font-mono); font-size: 12.5px; word-break: break-all;
 }
 
 /* ---------- On/off switch ----------

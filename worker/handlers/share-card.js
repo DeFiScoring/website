@@ -229,6 +229,7 @@ export async function handleShareCard(request, env, walletPath) {
 /**
  * The page a shared link actually points at. Social crawlers read its meta
  * tags; a human following the link gets sent to that wallet's public score.
+ * With `?stay` they are not sent on: that is the owner looking at the card.
  */
 export async function handleSharePage(request, env, wallet) {
   const addr = String(wallet || "").toLowerCase();
@@ -240,7 +241,8 @@ export async function handleSharePage(request, env, wallet) {
   const band = has ? bandMeta(row.score).label : null;
   const pct = row && typeof row.coverage === "number" ? Math.round(row.coverage * 100) : null;
 
-  const origin = new URL(request.url).origin;
+  const { origin, searchParams } = new URL(request.url);
+  const stay = searchParams.has("stay"); // asked for by the Share button on the score page
   const cardUrl = `${origin}/card/${addr}.svg`;
   const dashUrl = `${origin}/dashboard/score/?wallet=${addr}`;
 
@@ -277,7 +279,7 @@ export async function handleSharePage(request, env, wallet) {
 <meta name="twitter:description" content="${escapeXml(desc)}">
 <meta name="twitter:image" content="${escapeXml(cardUrl)}">
 <link rel="canonical" href="${escapeXml(dashUrl)}">
-<meta http-equiv="refresh" content="0; url=${escapeXml(dashUrl)}">
+${stay ? "" : `<meta http-equiv="refresh" content="0; url=${escapeXml(dashUrl)}">`}
 </head><body style="margin:0;background:#0a0a0a;color:#e5e7eb;font-family:Inter,Helvetica,Arial,sans-serif">
 <div style="max-width:760px;margin:0 auto;padding:48px 24px">
   <img src="${escapeXml(cardUrl)}" alt="${escapeXml(title)}" style="width:100%;height:auto;border-radius:14px">

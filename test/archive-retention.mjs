@@ -12,6 +12,8 @@
  * (worker.scheduled with "17 3 * * *", as test/billing-webhook.mjs does).
  * health_scores is the control: its old rows must be pruned, which proves
  * the job ran. When #114 adds the archive table it joins ARCHIVE_TABLES.
+ * The last part checks that the job keeps scores for as long as a plan sells
+ * them, whatever DATA_RETENTION_DAYS says.
  * Synthetic and offline.
  */
 import fs from "node:fs";
@@ -19,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { KV } from "./d1.mjs";
 import worker from "../worker/index.js";
+import { TIERS } from "../worker/lib/tiers.js";
 import { runOnce, assign } from "../scripts/risk-cohort-packet.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -40,7 +43,7 @@ const M = JSON.parse(fs.readFileSync(path.join(root, "docs/models/evidence-manif
 const run = await runOnce(M, assign().members, "synthetic_fixture");
 const db = run._db;
 
-/* ---------- old rows (2025, > DATA_RETENTION_DAYS before now) ---------- */
+/* ---------- old rows (2025, past every retention window) ---------- */
 const OLD_ISO = "2025-01-15T00:00:00.000Z";
 const OLD_MS = Date.parse(OLD_ISO);
 const hex = (c) => c.repeat(64);
@@ -72,7 +75,7 @@ await db.prepare(`INSERT INTO supply_observations (obs_id, subject_type, subject
 await db.prepare(`INSERT INTO cap_observations (cap_id, subject_type, subject_id, effective_at, measure, arithmetic_version, status, exclusion_reason, recorded_at)
   VALUES ('cap-retention-old', 'asset', 'ast_retention_old', ?, 'circulating_market_cap', '1', 'withheld', 'no-price', ?)`).bind(OLD_MS, OLD_MS).run();
 
-// Control: health_scores, which the job prunes past DATA_RETENTION_DAYS.
+// Control: health_scores, which the job prunes past a year.
 await db.prepare("INSERT INTO health_scores (wallet, score, computed_at) VALUES ('0x' || ?, 500, ?)").bind("1".repeat(40), OLD_MS).run();
 await db.prepare("INSERT INTO health_scores (wallet, score, computed_at) VALUES ('0x' || ?, 500, ?)").bind("2".repeat(40), Date.now() - 86_400_000).run();
 
@@ -83,7 +86,7 @@ const beforeRows = await digest();
 const hsBefore = (await db.prepare("SELECT COUNT(*) AS n FROM health_scores").first()).n;
 
 check("setup: every archive-class table holds rows, including old ones", ARCHIVE_TABLES.every((t) => before[t] > 0), before);
-check("setup: old rows are older than the retention window (DATA_RETENTION_DAYS default 180)", Date.now() - OLD_MS > 180 * 86_400_000);
+check("setup: old rows are older than the retention windows (180 days for usage reports, 365 for scores)", Date.now() - OLD_MS > 365 * 86_400_000);
 
 /* ---------- fire the daily cron ---------- */
 const env = { HEALTH_DB: db, DEFI_CACHE: new KV() };
@@ -108,6 +111,38 @@ for (const t of ARCHIVE_TABLES) {
   const bad = cols.filter((c) => /wallet|address|user/i.test(c));
   check(`${t}: no wallet, address or user column`, cols.length > 0 && bad.length === 0, bad);
 }
+
+/* ---------- score history: kept for as long as a plan sells it ---------- */
+const DAY = 86_400_000;
+const sold = Object.entries(TIERS).map(([tier, t]) => [tier, t.limits["history.days"]]).filter(([, days]) => days < 36500); // that is "unlimited"
+const configured = fs.readFileSync(path.join(root, "wrangler.jsonc"), "utf8").match(/"DATA_RETENTION_DAYS": "(\d+)"/)?.[1];
+// The ages in days, of scores and of usage reports, that are left after a night.
+const nightWith = async (setting, ages) => {
+  await db.prepare("DELETE FROM health_scores").run();
+  await db.prepare("DELETE FROM intel_events").run();
+  const now = Date.now();
+  for (const age of ages) {
+    await db.prepare("INSERT INTO health_scores (wallet, score, computed_at) VALUES (?, 500, ?)").bind("0x" + "1".repeat(40), now - age * DAY).run();
+    await db.prepare("INSERT INTO intel_events (id, hashed_wallet, event_type, created_at) VALUES (?, 'fixture', 'score_render', ?)").bind("retention-" + age, now - age * DAY).run();
+  }
+  const waiting = [];
+  await worker.scheduled({ cron: "17 3 * * *" }, { HEALTH_DB: db, DEFI_CACHE: new KV(), ...(setting ? { DATA_RETENTION_DAYS: setting } : {}) }, { waitUntil: (p) => waiting.push(p) });
+  await Promise.all(waiting);
+  const left = async (sql) => (await db.prepare(sql).all()).results.map((r) => Math.round((now - r.at) / DAY * 10) / 10);
+  return { scores: await left("SELECT computed_at AS at FROM health_scores ORDER BY 1 DESC"), reports: await left("SELECT created_at AS at FROM intel_events ORDER BY 1 DESC") };
+};
+// The last score each plan still shows, and one no plan with a number of days shows.
+const lastShown = sold.map(([, days]) => days - 0.1);
+const longest = Math.max(...lastShown);
+for (const setting of [configured, undefined, "30"]) {
+  const left = await nightWith(setting, [...lastShown, longest + 1]);
+  check(`no plan sells more score history than the job keeps (${sold.map(([tier, days]) => tier + " " + days).join(", ")} days; DATA_RETENTION_DAYS ${setting === configured ? configured + " as in wrangler.jsonc" : setting || "not set"})`,
+    configured && JSON.stringify(left.scores) === JSON.stringify([...lastShown].sort((a, b) => a - b)), left);
+}
+const longer = await nightWith("400", [179, 390, 401]);
+check("a longer DATA_RETENTION_DAYS keeps scores longer as well", JSON.stringify(longer.scores) === "[179,390]", longer);
+const reports = await nightWith(configured, [179, 181]);
+check("usage reports go after DATA_RETENTION_DAYS as before, scores of that age stay", JSON.stringify(reports) === '{"scores":[179,181],"reports":[179]}', reports);
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

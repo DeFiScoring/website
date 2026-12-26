@@ -551,7 +551,7 @@ async function runToolkit({ wallet, publish, proseInContainers, format = "json" 
   const pdf = [], banner = {}, counts = {};
   let chat;
   class Pdf {
-    constructor() { this.internal = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; this.lastAutoTable = { finalY: 400 }; }
+    constructor() { this["internal"] = { pageSize: { getWidth: () => 595, getHeight: () => 842 }, getNumberOfPages: () => 1 }; this.lastAutoTable = { finalY: 400 }; }
     text(t) { pdf.push(String(t)); } autoTable(o) { o.head.concat(o.body).forEach((r) => pdf.push(r.join(" | "))); } splitTextToSize(t) { return [t]; }
   }
   for (const m of ["setFillColor", "rect", "setTextColor", "setFontSize", "setFont", "roundedRect", "addPage", "setPage", "save"]) Pdf.prototype[m] = () => {};

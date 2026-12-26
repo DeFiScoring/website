@@ -57,6 +57,13 @@ methods and other accounts' sessions are unchanged.
 
 ## Deletion
 
+The route refuses before anything is erased while Stripe would charge the
+account again: `409 subscription_active`, with the way to the billing portal.
+A subscription that is already cancelled for the end of its period does not
+block. A subscription row that cannot be read answers
+`503 subscription_check_unavailable`, also with nothing erased. The other
+refusals, for owners and role holders, are in `docs/owner-lifecycle.md`.
+
 `eraseAccount` deletes, children before parents, every row tied to the
 account. The list does not rely on `ON DELETE CASCADE`:
 
