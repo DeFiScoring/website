@@ -147,6 +147,15 @@ const b = S.block("partial", { title: "<img src=x onerror=alert(1)>", missing: "
   rely: "\"quoted\"", action: { label: "Retry", href: "javascript:alert(1)\" onclick=\"x" } });
 check("block escapes caller text", !b.includes("<img") && b.includes("&lt;img") && b.includes("a &amp; b"), b);
 check("block escapes the action href attribute", !b.includes('" onclick="'), b);
+const link = S.block("signed-out", { action: { label: "Sign in", href: "/account/", primary: true } });
+check("an action with an address is a link, the main one styled as a button", link.includes('<a href="/account/" class="defi-btn defi-btn--primary">Sign in</a>') &&
+  S.block("partial", { action: { label: "Open", href: "/x/" } }).includes('<a href="/x/">Open</a>'), link);
+const press = S.block("unavailable", { action: { label: "Try <again>", attr: "data-retry" } });
+check("an action the page's script handles is a button with its hook", press.includes('<button type="button" class="defi-btn defi-btn--ghost" data-retry>Try &lt;again&gt;</button>'), press);
+const refused = ["onclick=x", "data-x onclick", 'data-x"', "DATA-X", ""].filter((attr) => {
+  try { return S.block("unavailable", { action: { label: "x", attr } }).includes("defi-state__action"); } catch (_) { return false; }
+});
+check("a hook that is not one data attribute never reaches the page", refused.length === 0, refused);
 check("block prints since as UTC with a machine-readable time",
   b.includes("2026-12-01 09:00 UTC") && b.includes('datetime="2026-12-01T09:00:00.000Z"'), b);
 check("block carries the visible label", b.includes("<strong>Partial</strong>"));

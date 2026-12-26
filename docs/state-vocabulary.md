@@ -109,6 +109,11 @@ cell.innerHTML = DefiStatus.badge("unpriced");
 el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
 
+`action` is a link (`href`) or, when a page script does the work, a button that
+carries a data attribute: `{ label: "Try again", attr: "data-rwa-refresh" }`.
+Add `primary: true` when it is the main thing to do on the page. The words for
+the account action are always "Sign in".
+
 ## Tests
 
 - `test/states.mjs` (in `npm test`): vocabulary matches this document, figure

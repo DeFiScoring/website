@@ -42,8 +42,9 @@
 .defi-state__k { color: var(--defi-text-dim); }
 .defi-state__sentence { color: var(--defi-text); }
 /* The next step stands on its own line, so it is a target, not a word in a sentence. */
-.defi-state__action a { color: var(--defi-accent); display: inline-flex; align-items: center; min-height: 24px; }
-.defi-state__action a:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
+.defi-state__action a:not(.defi-btn) { color: var(--defi-accent); display: inline-flex; align-items: center; min-height: 24px; }
+.defi-state__action .defi-btn { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; text-decoration: none; }
+.defi-state__action a:focus-visible, .defi-state__action .defi-btn:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
 
 .defi-state--neutral { border-left-color: var(--tok-status-neutral); }
 .defi-state--neutral .defi-state__icon { color: var(--tok-status-neutral); }
