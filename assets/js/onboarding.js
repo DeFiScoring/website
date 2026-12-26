@@ -161,6 +161,8 @@
 
   function onModalKeydown(e) {
     if (!isOpen() || anotherModalOnTop()) return;
+    // A held Enter key is one press: it must not go on to the buttons that come up next.
+    if (e.repeat && e.key === "Enter") { e.preventDefault(); return; }
     var dlg = document.getElementById("defi-ob");
     if (e.key === "Escape") {
       e.preventDefault();
@@ -454,7 +456,7 @@
         '<div class="defi-ob__upsell">' +
           '<h4>Alerts unlock with Pro ($15/mo)</h4>' +
           '<ul><li>Email + Telegram alerts, evaluated on a 5-minute schedule</li>' +
-              '<li>Up to 25 active rules</li>' +
+              '<li>Up to 10 active rules</li>' +
               '<li>30-day score history</li></ul>' +
         '</div>' : '') +
       '<div class="defi-ob__actions">' +
@@ -508,7 +510,9 @@
         return;
       }
     }
-    window.DefiTourRule(btn, { api: api, finish: finishOnboarding, step: renderStep });
+    // Once the rule is made this step is done, also when the page is left before Next.
+    var made = function () { setOb({ step: 4 }); };
+    window.DefiTourRule(btn, { api: api, finish: finishOnboarding, step: renderStep, made: made });
   }
 
   function renderStep4(body) {
@@ -523,7 +527,7 @@
         '<h4>Want longer history & more wallets?</h4>' +
         '<ul>' +
           '<li><strong>Pro $15/mo</strong> — 30-day history, 3 wallets, 10 alert rules</li>' +
-          '<li><strong>Plus $49/mo</strong> — 1-year history, 10 wallets, Telegram + webhook</li>' +
+          '<li><strong>Plus $49/mo</strong> — 1-year history, 10 wallets, webhook delivery</li>' +
         '</ul>' +
       '</div>' +
       '<div class="defi-ob__actions">' +

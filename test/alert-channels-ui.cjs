@@ -38,7 +38,10 @@ async function world({ proven = null } = {}) {
 
   // Every message that went out, as { kind, to, text }, and what the receivers
   // answer: refuse[kind] is an HTTP status, or "throw" for no answer.
-  const w = { env, run, sent: [], refuse: {}, answer: null, scan: () => scanAlertRules(env, { waitUntil() {} }) };
+  const w = { env, run, all: (sql) => db.db.prepare(sql).all(), sent: [], refuse: {}, answer: null, scan: () => scanAlertRules(env, { waitUntil() {} }) };
+  w.channel = (id, kind, destination, confirmed) => run("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES (?, 'u1', ?, ?, ?, 1)", id, kind, destination, confirmed);
+  w.rule = (id, kind, params, channels, more = {}) => run(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, is_active, last_value, created_at, updated_at)
+    VALUES (?, 'u1', ?, ?, ?, ?, ?, ?, 1, 1)`, id, WALLET, kind, JSON.stringify(params), JSON.stringify(channels), more.off ? 0 : 1, more.last ? JSON.stringify(more.last) : null);
   const take = (kind, to, text) => {
     if (w.refuse[kind] === "throw") throw new TypeError("connection reset");
     if (w.refuse[kind]) return new Response("{}", { status: w.refuse[kind], headers: { location: "https://hooks.example.com/other" } });
@@ -57,10 +60,11 @@ async function world({ proven = null } = {}) {
   w.api = async (u, route) => {
     const q = route.request(), a = w.answer && await w.answer(u, q.method());
     if (a === "drop") return route.abort();
-    if (a) return route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) }).catch(() => {});
+    if (a && a !== "lose") return route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) }).catch(() => {});
     if (!/^\/api\/(alerts\/|auth\/|wallets$|quota$)/.test(u.pathname)) return route.fulfill({ status: 404, contentType: "application/json", body: '{"success":false}' });
     const r = await worker.fetch(new Request(ORIGIN + u.pathname + u.search, { method: q.method(), body: q.postData() || undefined,
       headers: { origin: ORIGIN, "cf-connecting-ip": "192.0.2.1", cookie: "ds_session=" + signSessionToken("s1", "k"), ...(q.postData() ? { "content-type": "application/json" } : {}) } }), env, { waitUntil() {} });
+    if (a === "lose") return route.abort(); // it was done, and only the answer gets lost
     return route.fulfill({ status: r.status, contentType: "application/json", body: await r.text() }).catch(() => {});
   };
   return w;
@@ -103,6 +107,10 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     };
     x.type = async (text, key = "Enter") => { await page.keyboard.press("Control+a"); await page.keyboard.type(text); if (key) await page.keyboard.press(key); };
     x.idle = () => page.waitForFunction(() => !document.querySelector("#alerts-app [aria-disabled]"));
+    // The other half of a double click whose first half did something already.
+    x.halfClick = async (button) => { await button.hover(); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(300); };
+    // An Enter key that is held down: after the first one, each is a repeat.
+    x.holdEnter = async () => { for (let i = 0; i < 6; i++) { await page.keyboard.down("Enter"); await page.waitForTimeout(80); } await page.keyboard.up("Enter"); await page.waitForTimeout(150); };
     x.add = async (kind, to) => { await page.click("#channel-new-btn"); await page.selectOption("#channel-kind", kind); await page.fill("#channel-destination", to); await page.keyboard.press("Enter"); await x.idle(); };
     // The session is checked again, as when the tab comes back, and every list with it.
     x.reread = async () => { const last = page.waitForResponse((r) => r.url().includes("/api/alerts/deliveries")); await page.evaluate(() => window.DefiAuth.refresh()); await (await last).finished(); await page.waitForTimeout(100); };
@@ -402,11 +410,9 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.run("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES ('c1', 'u1', 'email', ?, 0, 1)", MAIL);
     const x = await open(w, { width: 320, height: 568, tour: "/dashboard/" }), { page } = x, waiting = `[["email ${MAIL} 0"],[]]`, both = JSON.stringify([[`email ${MAIL} 0`, "email me@example.test 1"], [RULE]]);
     const offer = page.locator(".defi-ob__offer"), press = async (says) => { await page.keyboard.press("Enter"); return x.says("status", says); };
-    // The other half of a double click whose first half brought this button up.
-    const halfClick = async (button) => { await button.hover(); await page.mouse.down({ clickCount: 2 }); await page.mouse.up({ clickCount: 2 }); await page.waitForTimeout(300); };
     await page.focus("#ob-create-rule");
     ok("tour: an address that is not confirmed is called that, and the other one is offered", await press("Your alert email address is not confirmed yet, so no rule was made. We can use the one you sign in with, or you can confirm yours on the Alerts page.") && await x.at("button", "Send alerts to me@example.test") && stored(w) === waiting, x.heard);
-    await halfClick(offer);
+    await x.halfClick(offer);
     ok("tour: a double click does not accept the offer that it brought up", stored(w) === waiting && await offer.count() === 1, stored(w));
     const { GMAIL_SENDER } = w.env;
     delete w.env.GMAIL_SENDER;
@@ -427,9 +433,33 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     ok("tour: while it tries again the last answer is gone and nothing moves, and the same answer is announced anew", again.every(Boolean), [again, before, x.heard]);
     w.answer = null;
     ok("tour: another press makes the rule, and the address is not added a second time", await press(/^\u2713 Rule active\..* we'll email me@example\.test when/) && stored(w) === both && w.sent.length === 0, [x.heard, stored(w)]);
-    await halfClick(page.getByRole("button", { name: "Next \u2192" }));
+    await x.halfClick(page.getByRole("button", { name: "Next \u2192" }));
     ok("tour: nor does a double click take the result away unread", await x.at("button", "Next \u2192") && await page.locator("#defi-ob-title").innerText() === "Stay protected", x.now);
     ok("tour: no page errors", x.errors.length === 0, x.errors);
+    await x.ctx.close();
+  }
+
+  {
+    // An Enter key that is held down, answers that get lost, and a page that is left before Next.
+    const w = await world({ proven: "me@example.test" });
+    w.channel("c1", "email", "me@example.test", 0); // added when it still needed a code
+    const x = await open(w, { width: 390, height: 844, tour: "/dashboard/" }), { page } = x, one = JSON.stringify([["email me@example.test 1"], [RULE]]);
+    await page.focus("#ob-create-rule");
+    await x.holdEnter();
+    ok("tour: an Enter key that is held down makes the offer, and does not accept it", await x.at("button", "Send alerts to me@example.test") && stored(w) === '[["email me@example.test 0"],[]]', [x.now, stored(w)]);
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "lose" : null);
+    await x.holdEnter();
+    ok("tour: an address that is there already is confirmed, not added again, and a rule whose answer got lost is found", await x.says("status", /^\u2713 Rule active\..* we'll email me@example\.test when/) && stored(w) === one, [x.heard, stored(w)]);
+    ok("tour: nor does the held key take that result away unread", await x.at("button", "Next \u2192") && await page.locator("#defi-ob-title").innerText() === "Stay protected", x.now);
+    w.answer = null;
+    await page.reload();
+    ok("tour: when the page is left before Next, it goes on after the rule", await x.at("heading", "You're all set"), x.now);
+    await page.evaluate(() => localStorage.setItem("defi_onboarding_state", '{"status":"in_progress","step":3}'));
+    await page.reload();
+    await page.focus("#ob-create-rule");
+    await page.keyboard.press("Enter");
+    ok("tour: a rule that is there already is not made a second time", await x.says("status", /^\u2713 Rule active\./) && stored(w) === one, [x.heard, stored(w)]);
+    ok("tour: no page errors when answers get lost", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }
 

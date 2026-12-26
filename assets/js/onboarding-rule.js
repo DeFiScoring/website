@@ -2,8 +2,8 @@
  * views open that step, so onboarding.js loads this file with it, and only for
  * plans with alerts.
  *   window.DefiTourRule(button, tour)
- * `tour` is what this uses of the tour: api(path, options), finish(status) and
- * step(number).
+ * `tour` is what this uses of the tour: api(path, options), finish(status),
+ * step(number) and made(), for when the rule is there.
  */
 (function () {
   "use strict";
@@ -25,6 +25,18 @@
     wallet_not_linked_to_user: "This wallet is no longer linked to your account, so no rule was made. Link it again first.",
   };
   function noRule(r, what, done) { return { text: NO_RULE[r.error] || window.DefiToast.whyNot(r, what, done), tone: "bad" }; }
+
+  var RULE = { kind: "health_factor", params: { threshold: 1.3, direction: "below" }, channels: ["email"], cooldown_secs: 3600 };
+  // Whether this account has that rule already: from an earlier visit to this
+  // step, or because only the answer to an earlier try got lost. With a second
+  // one each message would come twice. No answer counts as no.
+  async function haveRule(wallet) {
+    var r = await alertSettings("rules");
+    return !!r.success && (r.rules || []).some(function (rl) {
+      return rl.is_active && rl.kind === RULE.kind && rl.wallet_address === wallet.toLowerCase() && rl.channels.indexOf("email") >= 0 &&
+        rl.params.threshold === RULE.params.threshold && rl.params.direction === RULE.params.direction;
+    });
+  }
 
   // Mail goes to a confirmed address only (handlers/cron.js). Without one the
   // rule could not reach anyone, so none is made. The address this account signs
@@ -48,14 +60,11 @@
           : emails.length ? "Confirm it on the Alerts page, then make the rule there."
           : "Add one on the Alerts page and confirm it with the code we send. Then make the rule there.") };
     }
-    var r = await alertSettings("rules", {
-      wallet_address: window.DefiAuth.snapshot().primaryWallet,
-      kind: "health_factor",
-      params: { threshold: 1.3, direction: "below" },
-      channels: ["email"],
-      cooldown_secs: 3600,
-    });
-    if (!r.success) return noRule(r, "the rule", "made");
+    var wallet = window.DefiAuth.snapshot().primaryWallet;
+    if (!await haveRule(wallet)) {
+      var r = await alertSettings("rules", Object.assign({ wallet_address: wallet }, RULE));
+      if (!r.success && !(r.error === "no_answer" && await haveRule(wallet))) return noRule(r, "the rule", "made");
+    }
     return { made: true, tone: "good", text: "✓ Rule active. Rules are evaluated on a 5-minute schedule, and we'll email " +
       (confirmed.length === 1 ? confirmed[0].destination : "you") + " when this one sees a health factor below 1.3." };
   }
@@ -91,6 +100,7 @@
     // The tour can be open over the Alerts page itself.
     if (address || result.made) document.dispatchEvent(new CustomEvent("defi:alerts-changed"));
     if (!btn.isConnected) return; // another step is open by now
+    if (result.made) tour.made();
     btn.removeAttribute("aria-busy");
     btn.textContent = label;
     btn.style.minHeight = "";
