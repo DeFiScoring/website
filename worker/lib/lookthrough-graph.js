@@ -73,7 +73,7 @@ export function validateRevision(rev) {
     need(c.state !== "scenario" || (typeof c.scenario === "string" && c.scenario), `claim ${c.id}: a scenario claim names its scenario`);
     need(typeof c.evidence === "string" && c.evidence.length > 0, `claim ${c.id}: evidence is required`);
     if (VALUE_KINDS.includes(c.kind)) {
-      need(D.isDecimal(c.rate ?? "1") && !String(c.rate ?? "1").startsWith("-"), `claim ${c.id}: rate must be a non-negative decimal`);
+      need(c.rate == null || (D.isDecimal(c.rate) && !c.rate.startsWith("-")), `claim ${c.id}: rate must be a non-negative decimal`);
       need(c.fee_rate == null || (D.isDecimal(c.fee_rate) && D.cmp(c.fee_rate, "0") >= 0 && D.cmp(c.fee_rate, "1") < 0), `claim ${c.id}: fee_rate in [0, 1)`);
       need(c.decimals == null || (Number.isInteger(c.decimals) && c.decimals >= 0 && c.decimals <= 18), `claim ${c.id}: decimals is an integer 0–18`);
     }
@@ -162,14 +162,16 @@ export function evaluate(rev, view, { scenario = null } = {}) {
       shareSum = D.add(shareSum, share);
       const inQty = D.mul(qty, share);
       const inValue = D.mul(value, share);
+      // Without a stated rate the quantity on the other side is unknown. One for one is a rate too, and has to be stated.
+      if (c.rate == null) { unresolved.push({ holding: h.id, at: assetId, value: inValue, reason: `${c.id}:conversion_rate_missing`, path: [...path, c.to] }); continue; }
       // Conversion at the common state: out = in × rate − fee, rounded down to
       // the claim's decimals; the rounding residual is kept, never lost.
-      const gross = D.mul(inQty, c.rate ?? "1");
+      const gross = D.mul(inQty, c.rate);
       const fee = c.fee_rate ? D.mul(gross, c.fee_rate) : "0";
       const net = D.sub(gross, fee);
       const outQty = c.decimals == null ? net : floorTo(net, c.decimals);
       const residualQty = D.sub(net, outQty);
-      const targetUnit = unitValueOf(rev, c.to, assetId, c.rate ?? "1", h);
+      const targetUnit = unitValueOf(rev, c.to, assetId, c.rate, h);
       const outValue = D.mul(D.mul(outQty, targetUnit), h.kind === "debt" ? "-1" : "1");
       const feeValue = D.mul(D.mul(fee, targetUnit), h.kind === "debt" ? "-1" : "1");
       const residualValue = D.mul(D.mul(residualQty, targetUnit), h.kind === "debt" ? "-1" : "1");

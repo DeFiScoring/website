@@ -155,6 +155,17 @@ check("removing the custody edge leaves every asset total unchanged",
     v1.review.status === "not_reviewed" && G.REVIEW_STATUS.includes("independent_review"));
 }
 
+// ── a conversion without a rate is not one for one (#783) ──
+for (const kind of ["clm_wrap", "clm_vault", "clm_bridge"]) {
+  const r = clone(rev1), c = r.claims.find((x) => x.id === kind);
+  delete c.rate;
+  const e = G.evaluate(r, "verified"), gap = e.unresolved.filter((u) => u.reason === `${kind}:conversion_rate_missing`);
+  check(`${kind} without a rate: the value stays unresolved with that reason, nothing is counted as ${c.to}, and net assets do not change`,
+    gap.length > 0 && gap.every((u) => u.path.at(-1) === c.to) && !e.legs.some((l) => l.path.some((x, i) => x === c.to && l.path[i - 1] === c.from)) &&
+    e.conservation.ok && e.totals.net_assets === v1.totals.net_assets, { gap, legs: e.legs.map((l) => l.path) });
+}
+check("a rate that is not a decimal string is refused", (() => { const r = clone(rev1); r.claims.find((x) => x.id === "clm_wrap").rate = 1; return G.evaluate(r, "verified").usable === false; })());
+
 // ── no probability, determinism, debt, refusals ──
 {
   const keys = [];
