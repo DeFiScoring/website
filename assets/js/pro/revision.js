@@ -110,7 +110,7 @@ export function lendingMetrics(positions, { shock = "0", accounts = null, exact 
       collateral_value: dec.round(collateral, VALUE_SCALE),
       debt_value: dec.round(debt, VALUE_SCALE),
       ltv: noDebt || dec.isZero(collateral) ? (noDebt ? "0" : null) : dec.round(dec.div(debt, collateral, 12), RATIO_SCALE),
-      health_factor: noDebt ? null : dec.round(dec.div(adjusted, debt, 12), RATIO_SCALE),
+      health_factor: noDebt ? null : dec.divBelowOne(adjusted, debt, RATIO_SCALE),
       buffer: dec.round(dec.sub(adjusted, debt), VALUE_SCALE),
       breach: noDebt ? false : dec.cmp(adjusted, debt) < 0,
       at_threshold: noDebt ? false : dec.cmp(adjusted, debt) === 0,

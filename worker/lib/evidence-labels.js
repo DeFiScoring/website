@@ -15,6 +15,8 @@ const LABELS = Object.freeze({
 });
 
 export const NFT_FLOOR_TYPE = "marketplace";
+/** Both providers return the lowest ask, never an executed sale. */
+export const NFT_FLOOR_SUB_KIND = "listed_ask";
 
 export function evidenceTypeOf(kind, source) {
   const m = LABELS[kind];

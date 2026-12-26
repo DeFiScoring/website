@@ -43,7 +43,7 @@
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { ADAPTERS } from "../lib/ingest-adapters.js";
 import { contractSink } from "../lib/ingest-contract-sink.js";
-import { runBackfillTick } from "../lib/backfill.js";
+import { runBackfillTick, addCost } from "../lib/backfill.js";
 import { admitCall, settleCall, opId } from "../lib/workload-isolation.js";
 
 export const INGEST_JOB = "ingest";
@@ -159,17 +159,31 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   }
   // Backfill (#145) runs after forward ingestion, on what forward left of
   // this tick's budget, so it can never starve the forward schedule.
+  //
+  // What this run cost (#162, #114), forward work and backfill together, goes
+  // in job_runs.detail beside subrequests_used. A sink that counts its reads
+  // says so; one that does not leaves rows_read null, never a zero nobody
+  // measured. A run that asked nothing has no cost record.
+  const clock = opts.clock || Date.now;
+  const started = clock();
+  const cost = { rows_read: null, raw_stored: null };
+  let used = 0, pages = 0, written = 0, aborted = false;
+  const withCost = (r, bf = {}) => {
+    addCost(cost, bf.cost);
+    if (!pages && !bf.pages) return r;
+    return { ...r, detail: JSON.stringify({ rows_read: cost.rows_read, rows_written: written + (bf.written || 0), wall_ms: Math.max(0, clock() - started), raw_stored: cost.raw_stored }) };
+  };
   const withBackfill = async (fwd) => {
-    if (opts.backfill === false) return fwd;
+    if (opts.backfill === false) return withCost(fwd);
     const left = Math.max(0, budget - (fwd.subrequests || 0));
     const cap = env.BACKFILL_SUBREQUEST_BUDGET != null ? Math.min(left, Number(env.BACKFILL_SUBREQUEST_BUDGET)) : left;
-    if (cap <= 0 || fwd.outcome === "aborted") return { ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } };
+    if (cap <= 0 || fwd.outcome === "aborted") return withCost({ ...fwd, backfill: { outcome: "skipped", reason: "no_budget_left" } });
     const disabledSources = new Set(sources.filter((s) => s && s.enabled === false).map((s) => s.source_id));
     const configuredSources = new Set(sources.filter((s) => s && s.source_id).map((s) => s.source_id));
     const bf = await runBackfillTick(env, { adapters, budget: cap, now, fetch: fetchImpl, run: opts.run, disabledSources, configuredSources, admission: opts.admission });
-    if (bf.outcome === "skipped") return { ...fwd, backfill: bf };
+    if (bf.outcome === "skipped") return withCost({ ...fwd, backfill: bf });
     const outcome = fwd.outcome === "skipped" ? (bf.outcome === "failed" ? "failed" : bf.outcome) : fwd.outcome;
-    return { ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf };
+    return withCost({ ...fwd, ok: outcome !== "failed", skipped: undefined, outcome, errorClass: fwd.errorClass ?? bf.errorClass ?? null, subrequests: (fwd.subrequests || 0) + bf.subrequests, backfill: bf }, bf);
   };
 
   if (refused.length) console.warn("[ingest] sources refused:", JSON.stringify(refused));
@@ -187,12 +201,6 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
   const rank = (w) => (w.st.cursor ? 0 : w.st.state === "never_ingested" ? 1 : 2);
   work.sort((a, b) => rank(a) - rank(b) || (a.cp.updatedAt ?? -1) - (b.cp.updatedAt ?? -1) || a.key.localeCompare(b.key));
 
-  let used = 0, pages = 0, written = 0, aborted = false;
-  // What this run cost (#162, #114). A sink that counts its reads says so; one
-  // that does not leaves rows_read null, never a zero nobody measured.
-  const clock = opts.clock || Date.now;
-  const started = clock();
-  const cost = { rows_read: null, raw_stored: null };
   const report = [];
   for (const w of work) {
     let cp = w.cp;
@@ -243,6 +251,9 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           // A block read now under a new hash replaces the one stored at that height (#197).
           if (w.sink.reconcile) await w.sink.reconcile(env, { source: w.source, observations: page.observations || [], block: page.block, runId, now });
         } catch (e) {
+          // Rows stored before the failure were still spent (#162).
+          const lost = e?.metrics?.rows_written || 0;
+          written += lost; r.written += lost; addCost(cost, e?.metrics);
           // The evidence store refused the body itself (a credential in it, for
           // example). Reading the page again at once gives the same answer, so
           // it backs off like a failed source, and nothing is published.
@@ -256,7 +267,7 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           }
         }
         written += n; r.written += n;
-        for (const k of Object.keys(cost)) if (Number.isFinite(spent?.[k])) cost[k] = (cost[k] || 0) + spent[k];
+        addCost(cost, spent);
         if (dead) r.dead_letters = (r.dead_letters || 0) + dead;
         const partialReason = page.status === "partial" ? page.reason ?? "partial" : dead ? "dead_letters" : null;
         const pagePartial = partialReason !== null || (st.cycle_partial && st.cursor);
@@ -319,8 +330,6 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
     exhausted: attempted.filter((r) => r.state === "exhausted").length,
     errorClass: failedParts[0]?.reason ?? null,
     refused,
-    // job_runs.detail, beside subrequests_used. A run that asked nothing has none.
-    ...(pages ? { detail: JSON.stringify({ rows_read: cost.rows_read, rows_written: written, wall_ms: Math.max(0, clock() - started), raw_stored: cost.raw_stored }) } : {}),
   });
 }
 
