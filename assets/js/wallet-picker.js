@@ -247,17 +247,9 @@
 
   /* ---------- interactions ---------- */
 
-  /* window.confirm() blocks the main thread for as long as
-     the dialog is open -- i.e. for the user's entire reading-and-typing time.
-     Every caller below is reached from the document-level click delegate at the
-     bottom of this file, and INP runs from the click to the next paint after
-     its handlers finish, so a blocking dialog opened inside that task charges
-     the whole human dwell to the interaction. Because the listener is on
-     `document`, the browser attributes it to the root element -- which is
-     exactly the "html.translated-ltr" element Cloudflare measured at 1,000ms.
-
-     Yielding a frame first lets the interaction finish and paint; the dialog
-     then opens in a later task and its duration is nobody's INP. */
+  /* window.confirm() blocks the main thread while it is open. Opened inside
+     the click, all that time counts as the interaction (INP). Yielding a frame
+     lets the click finish and paint first; the dialog opens in a later task. */
   function yieldToPaint() {
     return new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 0); }); });
   }

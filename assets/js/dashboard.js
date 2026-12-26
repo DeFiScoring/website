@@ -308,13 +308,8 @@
     // `fresh`: somebody asked for a new scan, so the copy the browser keeps for
     // two minutes is not an answer.
     async getScore(wallet, fresh) {
-      // Primary path: the multi-chain 5-pillar engine. GET /api/wallet-score
-      // composes the T3 portfolio scan + T4 DeFi positions (Aave V3, Compound
-      // V3, Uni V3 across every Tier-1 chain) + Snapshot governance +
-      // Ethereum first-tx age — the full service surface, not the Eth-only
-      // legacy model. It is also the only endpoint honest enough to say
-      // "unscored" for a wallet with no on-chain footprint instead of
-      // inventing a number.
+      // Primary path: the multi-chain 5-pillar engine. It says "unscored" for a
+      // wallet with no on-chain footprint instead of inventing a number.
       let refusal = null, wait = null;
       try {
         const res = await requestScore(wallet, fresh ? { cache: "reload" } : undefined);

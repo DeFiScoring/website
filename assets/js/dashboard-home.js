@@ -172,14 +172,9 @@
   var C = window.DefiCredential;
   var B = window.DefiBands;
 
-  // The hero: the same gauge, coverage meter and contribution bars the score
-  // page draws, from assets/js/score-credential.js. renderMiniGauge and
-  // renderBreakdown are gone — the first was a second copy of the arc, and the
-  // second plotted f.weight, which is 35/25/15/10/15 for every wallet on the
-  // platform and therefore told a reader nothing about their own score.
-  // #523: the Excellent floor comes from the shared band table
-  // (assets/js/score-bands.js, pinned to worker/lib/score.js BANDS by
-  // test/facts.mjs), never a typed 720.
+  // The hero: the gauge, coverage meter and contribution bars of the score
+  // page, from assets/js/score-credential.js. #523: the Excellent floor comes
+  // from the shared band table (score-bands.js), never a typed 720.
   function headline(value) {
     var top = B.BANDS[0];
     var gap = value - top.floor;
@@ -685,13 +680,10 @@
       renderHoldings(portfolio);
 
 
-      // Tier-aware history: ask the worker for the longest window the user's
-      // tier allows. Worker clamps to its own cap so we can safely request 365.
-      // The fetch and the render are separated deliberately. Wrapping both
-      // meant a throw inside renderTrend — a missing Chart.js, say — landed in
-      // this catch and re-rendered with score.history, which mapWalletScore
-      // hard-codes to [], producing "no snapshots yet" for a wallet with years
-      // of them. A failed fetch says that the history could not be read.
+      // Ask for the longest window; the Worker clamps to the plan's own. The
+      // fetch and the render are apart on purpose: a throw while drawing must
+      // not read as "no snapshots yet". A failed fetch says that the history
+      // could not be read.
       let hist = null, histMeta = null;
       try {
         const base = (window.DEFI_RISK_WORKER_URL || "").replace(/\/$/, "");

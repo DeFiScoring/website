@@ -303,10 +303,8 @@
       '</p>' +
       (signedIn ? '' :
       // Two different asks, kept apart: connecting a wallet only reveals a
-      // public address, while the dashboard (score history, alerts, linked
-      // wallets) is keyed to an account that the SIWE signature creates. The
-      // old copy folded both into "sign in", which read as if scanning itself
-      // needed a signature — the home page says it does not.
+      // public address; the dashboard is keyed to the account that signing in
+      // creates. Scanning itself needs no signature.
       '<p class="defi-ob__desc">' +
         'Connecting a wallet shares only its public address. To keep your score, alerts and ' +
         'linked wallets on this dashboard we then ask you to sign one message, which proves ' +

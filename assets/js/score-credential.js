@@ -140,13 +140,9 @@
   }
 
   /**
-   * What each pillar actually contributed, in points: weight × value / 100.
-   *
-   * This is the number that has never been on the dashboard. The home page's
-   * chart plotted the WEIGHTS — a constant 35/25/15/10/15 identical for every
-   * wallet — so it told a reader nothing about their own score. These five
-   * contributions sum to the weighted pillar score, which is the first row of
-   * the ledger on /dashboard/score/ and the number that maps onto 300–850.
+   * What each pillar contributed, in points: weight × value / 100. The five
+   * sum to the weighted pillar score, the first row of the ledger on
+   * /dashboard/score/ and the number that maps onto 300–850.
    */
   function contribution(f) {
     if (!f || f.value == null) return 0;
