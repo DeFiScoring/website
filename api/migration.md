@@ -5,7 +5,7 @@ permalink: /api/migration/
 description: "Legacy score endpoints, their frozen fields and the versioning rules for /api/v1."
 toc: true
 crumb: Migration notes
-crumb_parent: { title: API reference, url: /api/ }
+crumb_parent: { title: API Documentation, url: /api/ }
 ---
 {%- comment -%}
   Published copy of docs/api-migration.md (#555): docs/ is never published.

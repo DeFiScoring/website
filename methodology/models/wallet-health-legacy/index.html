@@ -57,7 +57,7 @@ description: "How DeFi Scoring's wallet-health-legacy@legacy model works: questi
   </section>
   <section aria-labelledby="known-limitations-and-failure-modes">
     <h2 id="known-limitations-and-failure-modes">Known limitations and failure modes</h2>
-    <ul><li><strong>Outage scored as a number:</strong> an outage on every source produced 575 · Poor, which was stored and cached.</li><li><strong>Empty wallet scored:</strong> an address with no footprint produced 520 · Poor.</li><li><strong>Failed reads looked empty:</strong> a Snapshot error body was read as zero votes.</li><li><strong>Rows still read today:</strong> stored rows from this calculation are still what the badge, share card, share page and the alert scan read when they are a wallet's newest row. Whether they should is not decided yet.</li><li><strong>Production count unknown:</strong> how many such rows exist in production is not known.</li></ul>
+    <ul><li><strong>Outage scored as a number:</strong> an outage on every source produced 575 · Poor, which was stored and cached.</li><li><strong>Empty wallet scored:</strong> an address with no footprint produced 520 · Poor.</li><li><strong>Failed reads looked empty:</strong> a Snapshot error body was read as zero votes.</li><li><strong>Rows still read today:</strong> an old stored result in which nothing was observed is not shown as a current score. Other stored rows from this calculation are still what the badge, share card, share page and the alert scan read when they are a wallet's newest row.</li><li><strong>Production count unknown:</strong> how many such rows exist in production is not known.</li></ul>
   </section>
   <section aria-labelledby="validation-status">
     <h2 id="validation-status">Validation status</h2>

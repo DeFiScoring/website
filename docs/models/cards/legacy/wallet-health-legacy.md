@@ -71,7 +71,7 @@ Reading stored rows that this calculation produced: telling them apart from curr
 - **Outage scored as a number:** an outage on every source produced 575 · Poor, which was stored and cached.
 - **Empty wallet scored:** an address with no footprint produced 520 · Poor.
 - **Failed reads looked empty:** a Snapshot error body was read as zero votes.
-- **Rows still read today:** stored rows from this calculation are still what the badge, share card, share page and the alert scan read when they are a wallet's newest row. Whether they should is not decided yet.
+- **Rows still read today:** an old stored result in which nothing was observed is not shown as a current score. Other stored rows from this calculation are still what the badge, share card, share page and the alert scan read when they are a wallet's newest row.
 - **Production count unknown:** how many such rows exist in production is not known.
 
 ## Fixture summary

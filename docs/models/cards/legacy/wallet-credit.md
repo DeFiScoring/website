@@ -88,7 +88,7 @@ Reading which on-chain behaviours of one address the index observed: lending hea
 - **Point in time:** a health factor can change within one block of the scan.
 - **No Sybil resistance.**
 - **Sub-threshold boundary:** at a largest-holding share just above 80%, the pillar bands the exact share, while the −50 adjustment compares the share rounded to three decimals. Changing it would need a new model version.
-- **Rows without a model id:** stored rows written before versioning, or by the retired legacy writer, carry no model id. What the public badge should show for them is not decided yet.
+- **Rows without a model id:** stored rows written before versioning, or by the retired legacy writer, carry no model id. An old stored result in which nothing was observed is not shown as a current score. Other old results are still read when they are a wallet's newest row.
 
 ## Fixture summary
 This is a legacy model outside the gate, so it has no gate `fixtures` artifact. Its fixtures are repository suites, run by `npm test`. On main `2bef7707`:
@@ -116,5 +116,5 @@ Rows from before `2026.08` carry no version. What changed in each version is tol
 - The registry holds this version with `outside_gate: 1`. The quantity is defined in `docs/data-contracts/quantities.md`.
 - Weights and bands are `PILLAR_WEIGHTS` and `BANDS` in `worker/lib/score.js`. Every threshold is pinned in `test/fixtures/score-boundaries.json`; the boundary at 80% is pinned as is in `docs/models/change-control.md`.
 - `POST /api/health-score` has used this engine since #173. A score with a failed input is not stored since #124.
-- Rows without a model id are classified in `docs/legacy-row-options.md` (#590). What the badge shows for them is open decision 7 in `docs/data-status.md`.
+- Rows without a model id are classified in `docs/legacy-row-options.md` (#590). What current-score readers do with them is decision 7 (resolved) in `docs/data-status.md`.
 - Outcome validation is #118 and #248. This card was added by #524.
