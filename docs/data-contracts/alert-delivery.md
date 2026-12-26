@@ -58,12 +58,13 @@ human-readable reason for the user and operator lists. `sent` is success, and
 an unknown status throws. The dashboard's "Recent triggers" list
 (`window.DefiAlertDeliveryView` in `assets/js/dashboard-alerts.js`) uses the
 same labels, tones and reason texts, is tested against both CHECK lists, and
-builds its summary from the stored `{ kind, reason }`, never the raw snapshot.
+builds its summary from the stored `{ kind, snapshot }` in words ("Health factor
+was 1.25, below 1.3"). It never shows the raw snapshot or a raw code.
 `GET /api/alerts/deliveries` returns the `reason` column for it.
 
 ## Planning: `plan({ events, channels, prefs, rows, now, policy })`
 
-For each event and each verified channel:
+For each event and each confirmed channel (`verified: true`):
 
 1. If the row exists, record a duplicate and do nothing else.
 2. If quiet hours are in effect and the severity is below `bypass_severity`,
@@ -72,7 +73,7 @@ For each event and each verified channel:
    `suppressed: rate_limited`.
 4. Otherwise the row is `queued`.
 
-With no verified channel, the event gets one `suppressed:
+With no confirmed channel, the event gets one `suppressed:
 no_verified_channel` row. Deferred rows whose `until` has passed go out as
 **digests per channel**, each item keeping its original `occurred_at`. A digest
 holds at most `digest_max_items` (default 50, provisional); a longer backlog is
