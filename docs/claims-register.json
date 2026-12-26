@@ -107,13 +107,12 @@
       "class": "immediacy",
       "file": "_data/nav.yml",
       "match": "live feeds",
-      "count": 2,
+      "count": 1,
       "lines_at_registration": [
-        8,
-        65
+        8
       ],
       "disposition": "descriptive",
-      "reason": "Negation: the RWA group is labelled 'not live feeds'.",
+      "reason": "Negation in a comment: the RWA group holds curated dossiers, not live feeds.",
       "review_by": "2027-06-15"
     },
     {

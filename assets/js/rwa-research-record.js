@@ -18,6 +18,10 @@
  *     A record past `review_by` is `stale`: shown and flagged.
  *   • A record missing a required field is `partial`: the score is withheld
  *     and the missing fields are listed. Nothing is filled from a default.
+ *   • The page says once what it has. With no usable record there is one block
+ *     for the whole page and no chooser; otherwise the chooser lists every
+ *     issuer and only the usable ones can be picked. The same count goes to the
+ *     provenance banner, which prints no review date when it is 0.
  *   • Each module publishes a typed result to DefiRwaReport (#120):
  *     { status, issuer_id, value, as_of, source, label, reason, model_version }.
  *
@@ -81,48 +85,123 @@
     return Object.assign({ ok: true, status: stale ? "stale" : "observed", reason: stale ? "review_expired" : null }, dated);
   }
 
+  /**
+   * The issuers of a table whose record may be shown: dated, sourced, complete.
+   * Counted from the table itself, so the page changes the day a record is dated.
+   */
+  function usableIssuers(table, required, now) {
+    return Object.keys(table || {}).filter((k) => {
+      const g = gate({ table, chosen: k, required, now });
+      return g.ok && g.key === k;
+    });
+  }
+
+  /** Tell the page's provenance banner how many records are usable (assets/js/rwa-provenance.js). */
+  function publishUsable(page) {
+    const banner = root.DefiRwaProvenance;
+    if (banner && typeof banner.setUsableRecords === "function") {
+      banner.setUsableRecords(page.id, usableIssuers(page.table, page.required).length);
+    }
+  }
+
   const STATE_TEXT = {
-    issuer_unassigned: "No issuer selected. Nothing is assumed: choose an issuer below, or select an asset on the RWA Asset Score page.",
-    no_research_record: "No research record for this issuer. No score, grade, tier or metric is shown.",
-    record_undated: "The research record for this issuer has no review date or source reference, so it is withdrawn until research reviews it. No score, grade, tier or metric is shown.",
+    issuer_unassigned: "No issuer is assumed. Choose one below to see its record.",
+    no_research_record: "No research record for this issuer, so no score, grade or figure is shown.",
+    record_undated: "The record for this issuer has no review date or source yet. It is under review, and nothing from it is shown until then.",
     record_incomplete: "The research record for this issuer is incomplete. The score is withheld; the missing fields are listed below and are not filled from a default.",
   };
 
-  /** The card shown instead of numbers when gate() is not ok. */
-  function stateHtml(title, g, table) {
-    const keys = Object.keys(table || {});
-    const chooser = keys.length
-      ? `<div style="margin-top:14px"><label style="font-size:12px;color:var(--defi-text-dim)">Choose an issuer:
-           <select data-rwa-issuer-select style="margin-left:6px"><option value="">—</option>
-             ${keys.map((k) => `<option value="${esc(k)}"${g.key === k ? " selected" : ""}>${esc(k)}</option>`).join("")}
-           </select></label></div>`
-      : "";
+  /**
+   * One answer for the whole page when no issuer has a usable record, so a
+   * reader does not have to try every issuer to find that out.
+   */
+  function noRecordsHtml(page) {
+    const names = Object.keys(page.table || {});
+    const said = {
+      title: "No issuer has a dated research record yet",
+      detail: "The records for this page are being reviewed. Until one has a review date and a source, no score, grade or figure from it is shown.",
+      action: { label: "See RWA market data", href: "/dashboard/rwa-asset-score/" },
+    };
+    const S = root.DefiStatus;
+    return `
+      <div class="defi-card" data-status="insufficient" data-reason="no_dated_records">
+        <h2 class="defi-card__title" style="margin-top:0">${esc(page.title)}</h2>
+        ${S ? S.block("insufficient", said) : `<p style="margin:0"><strong>${esc(said.title)}.</strong> ${esc(said.detail)}</p>`}
+        <h3 id="rwa-tracked-${esc(page.id)}" style="margin:18px 0 8px;font-size:13px;font-weight:600">Issuers tracked on this page (${names.length})</h3>
+        <ul aria-labelledby="rwa-tracked-${esc(page.id)}" data-rwa-tracked style="list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0">
+          ${names.map((k) => `<li class="defi-chip">${esc(k)}</li>`).join("")}
+        </ul>
+      </div>`;
+  }
+
+  /**
+   * The issuer chooser. Issuers whose record is under review stay in the list,
+   * marked and disabled: they are tracked, but there is nothing to show for them.
+   */
+  function chooserHtml(page, g, usable) {
+    const names = usable.concat(Object.keys(page.table || {}).filter((k) => !usable.includes(k)));
+    const id = `rwa-issuer-${esc(page.id)}`;
+    return `
+      <div class="defi-form-group" style="flex:0 1 360px;text-align:left">
+        <label for="${id}">Issuer</label>
+        <select id="${id}" class="defi-select" style="min-height:44px" data-rwa-issuer-select>
+          <option value="">Choose an issuer</option>
+          ${names.map((k) => {
+            const ready = usable.includes(k);
+            return `<option value="${esc(k)}"${g.key === k ? " selected" : ""}${ready ? "" : " disabled"}>${esc(k)}${ready ? "" : " (under review)"}</option>`;
+          }).join("")}
+        </select>
+      </div>`;
+  }
+
+  /** What the page shows when gate() is not ok: the page-level block, or this issuer's state with the chooser. */
+  function stateHtml(page, g) {
+    const usable = usableIssuers(page.table, page.required);
+    if (!usable.length) return noRecordsHtml(page);
     const missing = g.missing && g.missing.length
       ? `<div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim)">Unavailable: ${g.missing.map(esc).join(", ")}</div>` : "";
     return `
       <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="${esc(g.status)}" data-reason="${esc(g.reason)}">
-        <div class="defi-card__title">${esc(title)}</div>
+        <h2 class="defi-card__title" style="margin-top:0">${esc(page.title)}</h2>
         <div style="font-size:32px;font-weight:800;margin-top:14px;color:var(--defi-text-dim)">${g.reason === "issuer_unassigned" ? "No issuer selected" : "Not scored"}</div>
         ${g.issuer ? `<div style="margin-top:10px;font-size:13px">Issuer: <strong>${esc(g.issuer)}</strong></div>` : ""}
         <div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim);line-height:1.6">${esc(STATE_TEXT[g.reason] || g.reason)}</div>
-        ${missing}${chooser}
+        ${missing}
+        <div style="display:flex;justify-content:center;margin-top:16px">${chooserHtml(page, g, usable)}</div>
       </div>`;
   }
 
-  /** Label shown above a rendered record: kind, date, source, and staleness. */
-  function recordBanner(g) {
+  /** Shown above a rendered record: kind, date, source, staleness, and the chooser to move to another issuer. */
+  function recordBanner(g, page) {
     const stale = g.status === "stale";
     return `
-      <div class="defi-card" style="margin-bottom:12px;padding:10px 14px;font-size:12px;color:var(--defi-text-dim)" data-label="${LABEL}" data-status="${esc(g.status)}">
-        Curated research (${LABEL}) · as of <strong>${esc(g.as_of)}</strong> · review by <strong>${esc(g.review_by)}</strong>
-        · source: ${esc(g.source)}${stale ? ` · <strong style="color:#f5b042">stale: review date passed</strong>` : ""}
+      <div class="defi-card" style="margin-bottom:12px;padding:12px 14px;font-size:12px;color:var(--defi-text-dim);display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between" data-label="${LABEL}" data-status="${esc(g.status)}">
+        <div style="flex:1 1 280px;min-width:0;line-height:1.6;overflow-wrap:anywhere">
+          Curated research · as of <strong style="white-space:nowrap">${esc(g.as_of)}</strong> · review by <strong style="white-space:nowrap">${esc(g.review_by)}</strong>
+          · source: ${esc(g.source)}${stale ? ` · <strong style="color:#f5b042">stale: review date passed</strong>` : ""}
+        </div>
+        ${page ? chooserHtml(page, g, usableIssuers(page.table, page.required)) : ""}
       </div>`;
   }
 
+  /**
+   * The page is drawn again after a choice, which removes the control the
+   * reader is on. Put focus back on the new one and say what changed.
+   */
   function bindChooser(container, setIssuer) {
     if (!container || typeof container.querySelector !== "function") return;
     const sel = container.querySelector("[data-rwa-issuer-select]");
-    if (sel && sel.addEventListener) sel.addEventListener("change", () => setIssuer(sel.value || null));
+    if (!sel || !sel.addEventListener) return;
+    sel.addEventListener("change", async () => {
+      const chosen = sel.value || null;
+      await setIssuer(chosen);
+      const next = container.querySelector("[data-rwa-issuer-select]");
+      if (next && typeof next.focus === "function") next.focus();
+      const S = root.DefiStatus;
+      if (S && root.document && root.document.body) {
+        S.announce(root.document.body, chosen ? `Showing the research record for ${chosen}.` : "No issuer selected.");
+      }
+    });
   }
 
   /** Typed result for the report snapshot. value only when the record was used. */
@@ -154,6 +233,6 @@
   /** The issuer carried by a defi:rwa:issuer event (null when unassigned). */
   function issuerFromEvent(e) { return e && e.detail && e.detail.issuer ? String(e.detail.issuer) : null; }
 
-  root.DefiRwaResearch = { LABEL, MODEL_VERSION, resolveIssuer, candidateIssuer, gate, stateHtml, recordBanner,
-    bindChooser, result, publish, issuerFromEvent };
+  root.DefiRwaResearch = { LABEL, MODEL_VERSION, resolveIssuer, candidateIssuer, gate, usableIssuers, publishUsable,
+    stateHtml, recordBanner, bindChooser, result, publish, issuerFromEvent };
 })(typeof window !== "undefined" ? window : globalThis);

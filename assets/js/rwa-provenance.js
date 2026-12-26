@@ -10,6 +10,14 @@
  * Provenance text lives in assets/data/rwa-provenance.json so updating a review
  * date is a data change, not a code change.
  *
+ * A page whose figures come from research records also declares
+ * data-usable-records="" on that node. The page's module reports how many of
+ * its records carry a review date and a source (setUsableRecords), because a
+ * review date above a page with no dated record would contradict the page:
+ *   ""   not reported      -> "Review date unavailable"
+ *   "0"  nothing published -> "No dated record published"
+ *   "n"  n records shown   -> "Last reviewed <date>"
+ *
  * FAIL-CLOSED: if the manifest cannot be fetched we still render a banner, and
  * the fallback wording is the most cautious of the set. A disclosure that
  * disappears when a fetch fails is worse than no disclosure at all, because the
@@ -66,18 +74,26 @@
     return {
       summary: mod.summary || base.summary || FAILSAFE.summary,
       detail: mod.detail || base.detail || FAILSAFE.detail,
+      // Used while no record is published: the normal text describes figures the page would then not show.
+      detail_without_records: mod.detail_without_records || base.detail_without_records || null,
       reviewed_at: mod.reviewed_at || base.reviewed_at || null,
       sources: mod.sources && mod.sources.length ? mod.sources : (base.sources || []),
       dataset_version: manifest.dataset_version || null,
     };
   }
 
-  function bannerHtml(e) {
-    var when = formatDate(e.reviewed_at);
-    var meta = when
-      ? "Last reviewed " + esc(when)
-      : "Review date unavailable";
-    if (e.dataset_version) meta += " · dataset " + esc(e.dataset_version);
+  // usable: the number of dated records the page's module reported, null when
+  // it has not reported, undefined when the banner does not depend on records.
+  function bannerHtml(e, usable) {
+    var none = usable === 0;
+    var when = usable === null ? null : formatDate(e.reviewed_at);
+    var meta = none
+      ? "No dated record published"
+      : when
+        ? "Last reviewed " + esc(when)
+        : "Review date unavailable";
+    if (!none && e.dataset_version) meta += " · dataset " + esc(e.dataset_version);
+    var detail = (none && e.detail_without_records) || e.detail;
 
     var sources = e.sources && e.sources.length
       ? '<div class="defi-provenance__sources"><span>Sources:</span> ' +
@@ -89,12 +105,18 @@
         '<i class="defi-provenance__icon" data-lucide="book-open" aria-hidden="true"></i>' +
         '<div class="defi-provenance__body">' +
           '<p class="defi-provenance__summary">' + esc(e.summary) + "</p>" +
-          '<p class="defi-provenance__detail">' + esc(e.detail) + "</p>" +
+          '<p class="defi-provenance__detail">' + esc(detail) + "</p>" +
           sources +
         "</div>" +
         '<span class="defi-provenance__meta">' + meta + "</span>" +
       "</aside>"
     );
+  }
+
+  function usableOf(node) {
+    var v = node.getAttribute("data-usable-records");
+    if (v === null) return undefined;
+    return /^\d+$/.test(v) ? Number(v) : null;
   }
 
   function mountAll() {
@@ -104,7 +126,7 @@
       Array.prototype.forEach.call(nodes, function (node) {
         var key = node.getAttribute("data-rwa-provenance");
         var entry = entryFor(manifest, key) || FAILSAFE;
-        node.innerHTML = bannerHtml(entry);
+        node.innerHTML = bannerHtml(entry, usableOf(node));
       });
       if (window.lucide && typeof window.lucide.createIcons === "function") {
         window.lucide.createIcons();
@@ -112,11 +134,31 @@
     });
   }
 
-  window.DefiRwaProvenance = { mountAll: mountAll, _entryFor: entryFor, _bannerHtml: bannerHtml };
+  // Called by a research module with the number of its records that may be shown
+  // (null: they could not be read). Only the banner of that page changes: the
+  // same modules also run hidden on the export and advisor pages.
+  function setUsableRecords(key, count) {
+    var changed = false;
+    Array.prototype.forEach.call(document.querySelectorAll("[data-rwa-provenance]"), function (node) {
+      if (node.getAttribute("data-rwa-provenance") !== key) return;
+      var next = count == null ? "" : String(count);
+      if (node.getAttribute("data-usable-records") === next) return;
+      node.setAttribute("data-usable-records", next);
+      changed = true;
+    });
+    if (changed) mountAll();
+  }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", mountAll);
-  } else {
+  window.DefiRwaProvenance = { mountAll: mountAll, setUsableRecords: setUsableRecords, _entryFor: entryFor, _bannerHtml: bannerHtml };
+
+  // A banner that depends on records is written once the page's module has
+  // reported, or when the page is ready at the latest: written earlier it would
+  // show a date that the count then takes back.
+  if (document.readyState === "complete" ||
+      (document.readyState !== "loading" && !document.querySelector("[data-usable-records]"))) {
     mountAll();
+  } else {
+    if (document.readyState !== "loading") loadManifest();
+    document.addEventListener("DOMContentLoaded", mountAll);
   }
 })();

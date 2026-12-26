@@ -7,6 +7,7 @@
 // is the case a human reviewer is most likely to miss.
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { builtSite } from "./lib/built-site.mjs";
 
@@ -70,6 +71,67 @@ for (const f of rwaPages) {
     check(`${f}: banner key '${m[1]}' exists in the manifest`,
       !!manifest?.modules?.[m[1]], Object.keys(manifest?.modules || {}));
   }
+}
+
+// --- the banner prints a review date only above dated records ----------------
+// Every issuer record behind these pages is undated, and the banner above them
+// still read "Last reviewed 1 August 2026". The page's module now reports how
+// many records it can show; the manifest keeps its dates for when there are some.
+{
+  const RECORD_PAGES = ["custody-por", "issuer-due-diligence", "legal-compliance", "liquidity-redemption", "oracle-integrity", "yield-risk-adjusted"];
+  for (const k of RECORD_PAGES) {
+    const page = fs.readFileSync(path.join(dashDir, `${k}.html`), "utf8");
+    check(`${k}: the page says its banner waits for the record count`, page.includes(`<div data-rwa-provenance="${k}" data-usable-records=""></div>`));
+    check(`${k}: the page's module reports the count under the page's own banner key`,
+      fs.readFileSync(path.join(root, `assets/js/${k}.js`), "utf8").includes(`const PAGE = { id: "${k}",`));
+  }
+
+  const SRC = fs.readFileSync(path.join(root, "assets/js/rwa-provenance.js"), "utf8");
+  const mount = async (nodes, { manifestOk = true, readyState = "interactive" } = {}) => {
+    const els = nodes.map(([key, count]) => {
+      const attrs = { "data-rwa-provenance": key, ...(count === undefined ? {} : { "data-usable-records": count }) };
+      return { innerHTML: "", writes: 0, getAttribute: (a) => (a in attrs ? attrs[a] : null), setAttribute: (a, v) => { attrs[a] = v; } };
+    });
+    const ready = [];
+    const w = { document: { readyState, addEventListener: (t, fn) => ready.push(fn),
+      querySelectorAll: () => els, querySelector: (sel) => els.find((e) => sel !== "[data-usable-records]" || e.getAttribute("data-usable-records") !== null) || null },
+      fetch: async () => { if (!manifestOk) throw new Error("down"); return { ok: true, json: async () => manifest }; }, Promise, Array, Date, String, Number, isNaN };
+    w.window = w;
+    vm.runInNewContext(SRC, w);
+    const settle = () => new Promise((r) => setTimeout(r, 5));
+    await settle();
+    return { w, els, settle, domReady: async () => { ready.forEach((fn) => fn()); await settle(); } };
+  };
+  const dated = /Last reviewed 1 August 2026/, none = /No dated record published/, unknown = /Review date unavailable/;
+
+  let t = await mount([["custody-por", ""]]);
+  check("banner: written only once the count is known, so no date is shown and then taken back", t.els[0].innerHTML === "", t.els[0].innerHTML.slice(0, 200));
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
+  let h = t.els[0].innerHTML;
+  check("banner: no dated record → says so, with no review date and no dataset number", none.test(h) && !dated.test(h) && !/dataset|2026/.test(h), h);
+  check("banner: no dated record → still says what kind of data the page holds and where it comes from",
+    h.includes(manifest.modules["custody-por"].summary) && h.includes(manifest.default.detail_without_records) &&
+    /Sources:/.test(h) && !/at the review date/.test(h), h);
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 3); await t.settle();
+  h = t.els[0].innerHTML;
+  check("banner: dated records → review date and dataset again", dated.test(h) && /dataset 2026\.08/.test(h) && !none.test(h), h);
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", null); await t.settle();
+  check("banner: records that could not be read → date unavailable, not 'none published'", unknown.test(t.els[0].innerHTML) && !dated.test(t.els[0].innerHTML) && !none.test(t.els[0].innerHTML), t.els[0].innerHTML);
+
+  t = await mount([["custody-por", ""]]); await t.domReady();
+  check("banner: a module that never reports leaves a banner without a date", unknown.test(t.els[0].innerHTML) && !dated.test(t.els[0].innerHTML), t.els[0].innerHTML);
+
+  t = await mount([["audit-toolkit", undefined]]);
+  check("banner: a page that does not depend on records keeps its review date", dated.test(t.els[0].innerHTML), t.els[0].innerHTML);
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
+  check("banner: a module mounted hidden on another page does not change that page's banner",
+    dated.test(t.els[0].innerHTML) && t.els[0].getAttribute("data-usable-records") === null, t.els[0].innerHTML);
+
+  t = await mount([["custody-por", ""], ["audit-toolkit", undefined]], { manifestOk: false }); await t.domReady();
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
+  check("banner: without the manifest every banner still renders, in the most cautious words and without a date", t.els.every((e) =>
+    /class="defi-provenance"/.test(e.innerHTML) && /treat the figures as indicative/.test(e.innerHTML) && !dated.test(e.innerHTML)) &&
+    none.test(t.els[0].innerHTML) && unknown.test(t.els[1].innerHTML), t.els.map((e) => e.innerHTML));
 }
 
 // --- no page may claim it verified something it only transcribed ------------

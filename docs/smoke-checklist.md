@@ -108,7 +108,7 @@ regressed.
 
 ## 8. Chrome
 
-Sidebar shows `Curated dossiers · not live feeds` on the RWA group and
+Sidebar shows `Curated dossiers · records under review` on the RWA group and
 `Scores read 5 chains`. Footer tagline names the chains.
 
 ## 9. Dashboard home

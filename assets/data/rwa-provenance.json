@@ -1,10 +1,11 @@
 {
   "dataset_version": "2026.08",
-  "note": "Single source of truth for how every RWA research module got its numbers. assets/js/rwa-provenance.js renders one banner per module from this file. Adding an RWA page without an entry here fails test/rwa-provenance.mjs.",
+  "note": "Single source of truth for how every RWA research module got its numbers. assets/js/rwa-provenance.js renders one banner per module from this file. detail_without_records is the text used while the page has no dated record to show (data-usable-records=\"0\"); reviewed_at is then not printed. Adding an RWA page without an entry here fails test/rwa-provenance.mjs.",
   "default": {
     "kind": "curated",
     "summary": "Curated research dossier — not a live feed.",
     "detail": "Figures on this page are hand-compiled from the issuer and custodian disclosures listed below. They are not read from a live oracle, attestation endpoint or on-chain source, and they can go stale between reviews.",
+    "detail_without_records": "Records for this page are compiled by hand from the sources below, never read from a live oracle, attestation endpoint or chain. Each one appears here together with its own review date and source.",
     "reviewed_at": "2026-08-01",
     "sources": []
   },

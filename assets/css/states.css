@@ -41,7 +41,8 @@
 .defi-state__title { color: var(--defi-text-dim); font-weight: 400; }
 .defi-state__k { color: var(--defi-text-dim); }
 .defi-state__sentence { color: var(--defi-text); }
-.defi-state__action a { color: var(--defi-accent); }
+/* The next step stands on its own line, so it is a target, not a word in a sentence. */
+.defi-state__action a { color: var(--defi-accent); display: inline-flex; align-items: center; min-height: 24px; }
 .defi-state__action a:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
 
 .defi-state--neutral { border-left-color: var(--tok-status-neutral); }

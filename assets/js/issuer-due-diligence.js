@@ -92,6 +92,9 @@
   };
 
   let activeIssuer = null;
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "issuer-due-diligence", title: "Issuer Due Diligence", table: ISSUER_DATA,
+    required: ["scoreBase", "redFlags", "defaults", "trend12m"] };
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
 
@@ -210,15 +213,17 @@
 
     inflight = (async () => {
       try {
-        const g = R().gate({ table: ISSUER_DATA, chosen: activeIssuer, required: ["scoreBase", "redFlags", "defaults", "trend12m"] });
+        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
+        R().publishUsable(PAGE);
         if (!g.ok) {
-          container.innerHTML = R().stateHtml("Issuer Due Diligence", g, ISSUER_DATA);
+          container.innerHTML = R().stateHtml(PAGE, g);
           R().bindChooser(container, setIssuer);
           lastResult = R().publish("issuerDueDiligence", R().result(g, null));
           return;
         }
         const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
+        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, result, true);
+        R().bindChooser(container, setIssuer);
         lastResult = R().publish("issuerDueDiligence", R().result(g, result.score));
         const btn = document.getElementById("issuer-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));
