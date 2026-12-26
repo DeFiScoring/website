@@ -34,6 +34,7 @@ import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamp } from '.
 // sides only call each other's hoisted functions at run time, never while the
 // modules load, so the cycle is safe.
 import { excludeExpiredInputs } from './score-freshness.js';
+import { healthText } from './health-text.js';
 
 // =============================================================================
 // Score bands — the single source of truth for the 300–850 → label mapping.
@@ -192,6 +193,8 @@ export function pillarLoanReliability(defiByChain) {
   // Debt held in a position whose price was not observed (#189): it exists,
   // so the wallet is a borrower, but it has no USD amount to add.
   let unpricedDebtPositions = 0;
+  // Morpho debt with no readable price or market state. Never "no outstanding debt".
+  let unassessedMorpho = 0;
   const seen = new Set();
 
   const noteHf = (hf, label) => {
@@ -221,6 +224,8 @@ export function pillarLoanReliability(defiByChain) {
         hasAnyPosition = true;
         seen.add('Morpho Blue');
         noteHf(p.healthFactor, 'Morpho Blue');
+        // The reader reports a position only for a debt. Without a health factor it is a borrower we cannot assess.
+        if (p.healthFactor == null) unassessedMorpho += 1;
       } else if (p.protocol === 'compound-v3' && p.hasPosition) {
         hasAnyPosition = true;
         seen.add('Compound V3');
@@ -260,7 +265,7 @@ export function pillarLoanReliability(defiByChain) {
   // debt-free position — so an observed HF is proof of borrowing even when
   // the dollar amount is unknown. Testing USD alone would file a leveraged
   // Morpho borrower as a debt-free saver and hand them an 80.
-  if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0) {
+  if (totalDebt === 0 && lowestHf == null && unpricedDebtPositions === 0 && unassessedMorpho === 0) {
     return { real: true, value: 80, lowestHealthFactor: null, totalCollateralUsd: totalCollateral,
              totalDebtUsd: 0, protocols,
              rationale: `${named} supplier with no outstanding debt.` };
@@ -291,7 +296,7 @@ export function pillarLoanReliability(defiByChain) {
   else if (lowestHf < 3)     value = 85;
   else                        value = 95;
 
-  let rationale = `Lowest health factor across ${named}: ${lowestHf.toFixed(2)}`;
+  let rationale = `Lowest health factor across ${named}: ${healthText(lowestHf)}`;
   rationale += lowestHfProtocol ? ` (${lowestHfProtocol}).` : '.';
   if (unassessableDebt > 0) {
     rationale += ` $${Math.round(unassessableDebt).toLocaleString()} of Compound debt had unreadable collateral and is excluded from the health factor.`;
@@ -779,7 +784,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain }
   }
   if (Lr.lowestHealthFactor != null && Lr.lowestHealthFactor < 1.0) {
     baseScore -= 150;
-    adjustments.push({ name: 'liquidation_risk', delta: -150, reason: `HF < 1.0 (${Lr.lowestHealthFactor.toFixed(2)})` });
+    adjustments.push({ name: 'liquidation_risk', delta: -150, reason: `HF < 1.0 (${healthText(Lr.lowestHealthFactor)})` });
   }
   if (OVER_CONCENTRATED[model](Ph)) {
     baseScore -= 50;
