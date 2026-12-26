@@ -75,16 +75,18 @@
       improveAbsent: "Vote in a DAO proposal on Snapshot. Five votes take this pillar from 30 to 75.",
     },
     "Account age": {
-      what: "How long ago this wallet was first used on-chain. The oldest first transaction across every scored chain wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum.",
-      good: "A first transaction three or more years ago.",
-      bad:  "A first transaction less than 30 days ago, or none at all.",
+      what: "How long this wallet has been active on-chain. The oldest first transaction found on the scored chains wins, so a wallet that started on an L2 keeps that age instead of being reset to the date it bridged to Ethereum. When one of those chains could not be read, the age is a lower bound and says \u201cat least\u201d.",
+      good: "First transaction 3 or more years ago.",
+      bad:  "First transaction less than 30 days ago, or none found.",
       inputs: [
         "Date of the earliest first transaction found on any scored chain",
         "Which chain that transaction was on",
         "How many chains answered the lookup",
       ],
-      improve: "Nothing to do \u2014 this rises on its own with time. It reads the oldest first transaction across every scored chain, so an L2 origin keeps its age.",
-      improveEstimated: "Nothing on your side \u2014 the first-transaction lookup failed on every chain. That is not an age of zero. Scan again later.",
+      improve: "Nothing to do \u2014 this rises on its own with time and reaches the top 3 years after the first transaction.",
+      // An age counted without all of its chains (`bound`, set in dashboard.js).
+      improveBound: "Nothing on your side \u2014 an older transaction on a chain that was not read would raise this. It also rises on its own with time.",
+      improveEstimated: "Nothing on your side \u2014 no first transaction was found, and not every chain was read. That is not an age of zero.",
       improveAbsent: "Make your first transaction. This pillar then grows on its own, and counts the oldest one found on any scored chain.",
     },
   };
@@ -121,8 +123,9 @@
    * same sentence rather than authoring two. As in DefiBands.sourceFor, only an
    * explicit `failed === false` counts as "read, and nothing was there".
    */
-  function improveFor(name, real, hasValue, failed) {
+  function improveFor(name, real, hasValue, failed, bound) {
     var tpl = templateFor(name);
+    if (bound && tpl.improveBound) return tpl.improveBound + (bound === "retry" ? " Scan again later." : "");
     if (real === false && failed !== false) return tpl.improveEstimated || tpl.improve || "";
     if (real === false || hasValue === false) return tpl.improveAbsent || tpl.improve || "";
     return tpl.improve || "";
@@ -180,7 +183,7 @@
     var valueStr = factor.value == null ? "no data" : factor.value + " / 100";
     var found = [src.note, factor.detail].filter(Boolean).join(" ");
     var detail = found ? '<p class="defi-breakdown-modal__detail">' + escapeHtml(found) + '</p>' : "";
-    var improve = improveFor(factor.name, factor.real, factor.value != null, factor.failed);
+    var improve = improveFor(factor.name, factor.real, factor.value != null, factor.failed, factor.bound);
 
     var inputsHtml = tpl.inputs.length
       ? '<ul class="defi-breakdown-modal__inputs">' +
@@ -254,6 +257,7 @@
       real:   row.dataset.factorReal !== "false",
       // Only "false" means the pillar was read and nothing was there.
       failed: row.dataset.factorFailed !== "false",
+      bound:  row.dataset.factorBound || "",
       asOf:   row.dataset.factorAsOf || "",
       model:  row.dataset.factorModel || "",
     });

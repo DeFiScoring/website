@@ -149,8 +149,9 @@
       // stays true), so there a neutral value means a failed read, named or not.
       const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
       // The engine words an unread pillar like an empty one, so its sentence is
-      // only passed on as a finding. Its "neutral score" ending repeats our note.
-      let detail = (failed && !held) || !pl ? "" : String(pl.rationale || pl.finding || "");
+      // only passed on as a finding. An age that names its unread chains is one. Its "neutral score" ending repeats our note.
+      const named = key === "account_age" && pl && (pl.chainsUnread || []).length;
+      let detail = (failed && !held && !named) || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
       return {
         name,
@@ -185,6 +186,13 @@
     const coverage = typeof data.coverage === "number" && !unassessed
       ? data.coverage
       : factors.reduce(function (sum, f) { return sum + (f.real ? f.weight : 0); }, 0) / 100;
+    // An age counted without all of its chains is a lower bound. "retry": a later scan may read them.
+    // At the top of the scale an older transaction would change nothing.
+    const age = factors[4];
+    const notRead = (p.account_age && p.account_age.chainsUnread) || [];
+    if (age.real && age.value < 100 && notRead.length) {
+      age.bound = notRead.some(function (u) { return u.reason === "read_failed"; }) ? "retry" : "fixed";
+    }
     const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
     const unreadable = factors.filter(function (f) { return f.failed; });
     // Keep the adjustments as structured {name, delta, reason} rows. They used
