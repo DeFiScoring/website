@@ -227,7 +227,7 @@
         toast("Your " + tierLabel(d.current_tier) + " plan includes " + d.limit + " linked wallet" + (d.limit === 1 ? "" : "s") +
           " and you have " + d.current + ", so nothing was linked. " +
           (d.current_tier === "free" ? "Choose a larger plan to link more."
-          : "Unlink one to make room" + (d.current_tier === "pro" ? ", or choose a larger plan." : ".")), "warn");
+          : "Unlink " + (d.current > d.limit ? d.current - d.limit + 1 : "one") + " to make room" + (d.current_tier === "pro" ? ", or choose a larger plan." : ".")), "warn");
       } else if (e && (typeof e.code === "number" || e.message === "user_rejected_signature")) {
         // Wallets refuse with a number: declined, or another request is open.
         console.warn("[dashboard] not signed:", e);
@@ -243,10 +243,11 @@
 
   async function doUnlink(addr) {
     await yieldToPaint();
-    if (!window.confirm("Unlink " + fmtAddr(addr) + "? You can re-link it later.")) return;
+    if (!window.confirm("Unlink " + fmtAddr(addr) + "? Alert rules for it are turned off. " +
+        "You can link it again later, but its rules stay off until you turn them on.")) return;
     try {
-      await window.DefiAuth.unlinkWallet(addr);
-      toast("Unlinked " + fmtAddr(addr) + ".", "ok");
+      var off = (await window.DefiAuth.unlinkWallet(addr)).deactivated_alert_rules;
+      toast("Unlinked " + fmtAddr(addr) + "." + (off ? " " + off + (off === 1 ? " alert rule" : " alert rules") + " for it turned off." : ""), "ok");
     } catch (e) {
       sayFailed(e, "the wallet", "unlinked");
     }
