@@ -7,7 +7,7 @@
    - With a paid plan, every change goes to the Stripe billing portal. A second
      checkout would start a second subscription next to the first.
    - ?checkout=pro|plus is the way back from signing in on /account/: it carries
-     on with the checkout the person had chosen.
+     on with the checkout the person had chosen. From any other link it asks.
    - ?billing=cancelled|success is the way back from Stripe.
    - Free tier "Get started" → /dashboard/.
 --------------------------------------------------------------------------- */
@@ -75,6 +75,21 @@
 
   function signInUrl(tier) {
     return "/account/?next=" + encodeURIComponent("/pricing/" + (tier ? "?checkout=" + tier : ""));
+  }
+
+  // Anyone can write a link with ?checkout=, so a checkout goes on by itself only
+  // in the tab that this page sent to sign in, and for the plan chosen here. The
+  // note is read once. A browser that refuses to store it is asked like any other.
+  var CHOSEN = "defi.pricing.checkout";
+  function noteChoice(tier) {
+    try { if (tier) sessionStorage.setItem(CHOSEN, tier); } catch (_) { /* the page will ask */ }
+  }
+  function takeChoice() {
+    try {
+      var tier = sessionStorage.getItem(CHOSEN);
+      sessionStorage.removeItem(CHOSEN);
+      return tier;
+    } catch (_) { return null; }
   }
 
   /* ---------- messages ---------- */
@@ -237,7 +252,7 @@
 
   function goToSignIn(tier, from) {
     toast(["Sign in to continue. We will bring you back to " + (tier ? LABELS[tier] + " checkout." : "this page.")], "note", from);
-    setTimeout(function () { window.location.href = signInUrl(tier); }, 1500);
+    setTimeout(function () { noteChoice(tier); window.location.href = signInUrl(tier); }, 1500);
   }
 
   // onReturn: started by ?checkout= and not by a click. A signed-out answer is
@@ -346,23 +361,30 @@
   function askToSignIn(tier) {
     var link = element("a", "pr-cta pr-cta--primary", ["Sign in"]);
     link.href = signInUrl(tier);
+    link.addEventListener("click", function () { noteChoice(tier); });
     notice(["You are not signed in. Sign in to continue to " + LABELS[tier] + " checkout."], link);
   }
 
   var pending = null;   // the plan whose checkout waits for the account answer
 
-  function continueCheckout(tier) {
+  // chosen: the person asked for this plan here, before signing in.
+  function continueCheckout(tier, chosen) {
     var name = LABELS[tier];
     pending = tier;
-    notice(["Checking your account before " + name + " checkout opens…"]);
+    notice([chosen ? "Checking your account before " + name + " checkout opens…" : "Checking your account…"]);
     loadAccount().then(function (a) {
       if (pending !== tier) return notice(null);   // another choice was made meanwhile
       pending = null;
       if (a.state === "out") return askToSignIn(tier);
       if (a.state === "unknown") {
         var again = button("pr-cta pr-cta--ghost", ["Try again"]);
-        again.addEventListener("click", function () { continueCheckout(tier); });
+        again.addEventListener("click", function () { continueCheckout(tier, chosen); });
         return notice(["We could not check your account, so checkout did not open. You have not been charged."], again);
+      }
+      if (!a.billed && !chosen) {
+        var go = button("pr-cta pr-cta--primary", ["Continue to " + name + " checkout"]);
+        go.addEventListener("click", function () { startCheckout(tier, planButton(tier), true); });
+        return notice(["You can start the " + name + " plan now. You are not charged before you confirm the payment at Stripe."], go);
       }
       if (!a.billed) return startCheckout(tier, planButton(tier), true);
       if (a.overdue) {
@@ -380,7 +402,7 @@
   // Back from Stripe never repeats the message or starts another checkout.
   function takeReturnState() {
     var url = new URL(window.location.href);
-    var state = { billing: url.searchParams.get("billing"), checkout: url.searchParams.get("checkout") };
+    var state = { billing: url.searchParams.get("billing"), checkout: url.searchParams.get("checkout"), chosen: takeChoice() };
     if (state.billing !== null || state.checkout !== null) {
       url.searchParams.delete("billing");
       url.searchParams.delete("checkout");
@@ -406,6 +428,7 @@
   window.addEventListener("pageshow", function (ev) {
     if (!ev.persisted) return;
     pending = null;
+    takeChoice();
     closeToast();
     notice(null);
     release();
@@ -420,6 +443,6 @@
     // payment has arrived.
     toast(["Checkout finished. Your new plan starts once the payment is confirmed. Reload this page to see it."], "ok");
   }
-  if (back.billing === null && (back.checkout === "pro" || back.checkout === "plus")) continueCheckout(back.checkout);
+  if (back.billing === null && (back.checkout === "pro" || back.checkout === "plus")) continueCheckout(back.checkout, back.chosen === back.checkout);
   else loadAccount();
 })();

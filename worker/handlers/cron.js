@@ -211,7 +211,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
               last_value: row.last_value,
             };
             const evalRes = evaluateRule(rule, state);
-            const snapshot = JSON.stringify(evalRes.snapshot || null);
+            const snapshot = JSON.stringify(datedReading(rule, state, evalRes));
             // Update last_value so the next tick has a reference — except
             // for a fired rule that ends up deferred (below): its reference
             // must stay where it was, or the next tick would see no change
@@ -299,6 +299,16 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
     attempted: processed, succeeded: processed,
     ...(capped ? { resume_after: lastId } : {}),
   };
+}
+
+// What is stored as the rule's last reading. `at` is when the value was read, so
+// that the Alerts page does not show an old one as new: a reading that is kept
+// because nothing answered keeps its time, and one taken from a stored score has
+// the time of that score. Without an answer about approvals there is no time.
+function datedReading(rule, state, { snapshot, held }) {
+  if (!snapshot || held) return snapshot || null;
+  const from = { score_change: state.score, health_factor: state.health, liquidation_risk: state.health, approval_change: state.approvals }[rule.kind];
+  return { ...snapshot, at: from && "readAt" in from ? from.readAt : Date.now() };
 }
 
 /* ---------- per-rule dispatch ---------- */
@@ -724,16 +734,19 @@ async function prefetchPrices(env, rows, shared) {
  * moment a rule is created would be noise, not news. After that, each tick
  * scans (cursor, tip] and advances the cursor only when the scan succeeded,
  * so a failed scan retries the same range instead of skipping it.
+ *
+ * `readAt` on the list is when it was read; undefined when no chain answered.
  */
 async function fetchNewApprovals(env, wallet, shared) {
   const out = [];
+  let unread = 0;
   for (const chain of TIER1) {
     let tip = shared.blockNums.get(chain.id);
     if (tip === undefined) {
       tip = shared.budget.take(1) ? await getLatestBlockNumber(chain, env) : null;
       shared.blockNums.set(chain.id, tip);
     }
-    if (!tip) continue;
+    if (!tip) { unread++; continue; }
 
     const c = await readApprovalCursor(env, chain.id, wallet);
     const cur = c.value;
@@ -742,13 +755,14 @@ async function fetchNewApprovals(env, wallet, shared) {
       continue;
     }
     if (tip <= cur) continue;
-    if (!shared.budget.take(1)) continue;
+    if (!shared.budget.take(1)) { unread++; continue; }
 
     const res = await scanApprovalLogs(chain, env, wallet, cur + 1, tip);
-    if (!res.ok) continue; // keep the cursor; retry this range next tick
+    if (!res.ok) { unread++; continue; } // keep the cursor; retry this range next tick
     out.push(...res.approvals);
     await writeApprovalCursor(env, chain.id, wallet, tip, c);
   }
+  out.readAt = unread < TIER1.length ? Date.now() : undefined;
   return out;
 }
 
@@ -799,12 +813,12 @@ async function fetchWalletState(env, wallet, kinds, shared) {
   // Last persisted score row — score_change compares persisted scans by
   // design, and the row doubles as the health-factor fallback.
   const row = await env.HEALTH_DB.prepare(
-    `SELECT score, source_json FROM health_scores
+    `SELECT score, source_json, computed_at FROM health_scores
      WHERE wallet = ? ORDER BY computed_at DESC LIMIT 1`
   ).bind(wallet.toLowerCase()).first();
   const usable = row && !holdBackCurrentScore(row) && scoreInScale(row.score);
   const src = usable ? safeJson(row.source_json) || {} : {};
-  if (usable) state.score = { value: row.score };
+  if (usable) state.score = { value: row.score, readAt: row.computed_at };
 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
     const live = await liveLendingHealth(env, wallet, shared.budget);
@@ -814,7 +828,7 @@ async function fetchWalletState(env, wallet, kinds, shared) {
         : null; // no leveraged positions — nothing to alert on, honestly
     } else {
       const snap = src.health_factor ?? src.healthFactor;
-      if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot" };
+      if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot", readAt: row.computed_at };
       console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +
         (snap != null ? "using persisted snapshot" : "no snapshot either — rules stay quiet"));
     }

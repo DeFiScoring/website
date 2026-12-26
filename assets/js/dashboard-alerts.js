@@ -78,8 +78,15 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
     });
   }
-  function toast(msg, kind) { window.DefiToast(msg, kind); }
+  function toast(msg, kind, about) { window.DefiToast(msg, kind, about); }
   function capitalise(s) { return s ? s[0].toUpperCase() + s.slice(1) : ""; }
+  // An answer can come while the person is already elsewhere on the page, and
+  // must not take the focus from there. True when it is still in `part`, or
+  // went with what was drawn again.
+  function at(part) {
+    var a = document.activeElement;
+    return !a || a === document.body || (part.nodeType ? part : $(part)).contains(a);
+  }
 
   // Never rejects: no answer at all is __status 0.
   var changes = 0; // requests that may have changed something, once answered
@@ -132,7 +139,7 @@
     var plan = capitalise(r.current_tier);
     if (r.error === "channel_limit_reached" || r.error === "alert_limit_reached") {
       return "Your " + plan + " plan includes " + r.limit + " " + things + " and you have " + r.current + ", so nothing was added. " +
-        "Remove one to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
+        "Remove " + (r.current > r.limit ? r.current - r.limit + 1 : "one") + " to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
     }
     if (r.error !== "upgrade_required") return null;
     return feature + " are part of the " + capitalise(r.required_tier) + " plan. You are on " + plan + ", so " + (done || "nothing was added") + ".";
@@ -230,11 +237,12 @@
     });
     var found = !r.__status && await addedUnheard("channels", before, function (c) { return c.kind === kind; });
     if (found) r = { success: true, unheard: true, id: String(found.id), confirmed: !!found.is_verified, code_expires_at: found.code_expires_at };
+    var here = at("#channel-form");
     if (!r.success) {
       ready();
       var bad = badDestination(r);
-      if (bad) { sayField(field, bad); return; }
-      btn.focus();
+      if (bad) { if (here) sayField(field, bad); else sayAt(field, $("#channel-destination-error"), bad, true); return; }
+      if (here) btn.focus();
       var limit = planLimit(r, "delivery channels", kind === "webhook" ? "Webhook channels" : "Alerts") || codeLimit(r, "the channel was not added");
       toast(limit || whyNot(r, "the channel", "added"), limit ? "warn" : "bad");
       return;
@@ -251,11 +259,11 @@
     showChannelForm(false);
     // To the code field, or to the button for another code when none was sent.
     var c = byId(channels, r.id), form = c && codeForm(c.id);
-    if (form) focusCode(form, r.code_expires_at);
-    else (channels ? $("#channel-new-btn") : $("#channels-error").querySelector("a, button")).focus();
+    if (here && form) focusCode(form, r.code_expires_at);
+    else if (here) (channels ? $("#channel-new-btn") : $("#channels-error").querySelector("a, button")).focus();
     toast(addedText(kind, r), r.unheard && kind === "webhook" ? "warn" : "ok");
     if (form && r.reason) sayCode(form, whyNotSent(r, c));
-    if (r.secret) focusSecret(r.id); // last: it has to be copied first, and nothing may scroll it away
+    if (here && r.secret) focusSecret(r.id); // last: it has to be copied first, and nothing may scroll it away
   }
   // What to say about a channel that is in the list now, and what comes next.
   function addedText(kind, r) {
@@ -339,7 +347,7 @@
       // This button is gone. Focus moves to the one that took its place, or to
       // the title of the list that is there now.
       var next = host.querySelector("a, button");
-      (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
+      if (at(host)) (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
       if (next && next.matches("[data-alerts-retry]")) toast("Your " + what + " still could not be loaded. Try again in a few minutes.", "bad");
     });
     return true;
@@ -363,6 +371,7 @@
   // After a row is gone: the button of the row now in its place, or of the
   // one before it, or the button that adds a new one.
   function focusAfterRemoval(kind, index) {
+    if (!at("#" + kind + "s-table")) return;
     var left = $$("[data-" + kind + "-del]");
     (left[Math.min(index, left.length - 1)] || adder(kind)).focus();
   }
@@ -667,7 +676,7 @@
     // Already gone (removed in another tab) is what was asked for.
     if (!r.success && r.error !== kind + "_not_found") {
       stopAsking(true);
-      toast(whyNot(r, "the " + kind, "removed"), "bad");
+      toast(whyNot(r, "the " + kind, "removed"), "bad", id);
       return;
     }
     asking = null;
@@ -681,7 +690,7 @@
       showRules();
     }
     focusAfterRemoval(kind, Math.max(0, index));
-    toast(kind === "channel" ? channelName(item.kind) + " channel removed." : "Rule removed: " + ruleName(item) + ".", "ok");
+    toast(kind === "channel" ? channelName(item.kind) + " channel removed." : "Rule removed: " + ruleName(item) + ".", "ok", id);
   }
 
   /* ---------- rule form ---------- */
@@ -772,15 +781,16 @@
     var thGroup = $("#rule-threshold-group");
     if (!hints) {
       thGroup.style.display = "none";
-      input.required = false;
+      input.disabled = true; // what is hidden must not hold the form back
     } else {
       thGroup.style.display = "";
-      input.required = true;
+      input.disabled = false;
       label.textContent = hints.label;
       input.placeholder = hints.placeholder;
     }
     var tokenGroup = $("#rule-token-group");
     if (tokenGroup) tokenGroup.style.display = kind === "price" ? "" : "none";
+    if (tokenGroup) $("#rule-token").disabled = kind !== "price";
   }
 
   async function submitRule(ev) {
@@ -841,8 +851,9 @@
       return rl.kind === kind && rl.wallet_address === wallet.toLowerCase();
     })) r = { success: true };
     btn.disabled = false;
+    var here = at("#rule-form");
     if (!r.success) {
-      btn.focus();
+      if (here) btn.focus();
       var full = planLimit(r, "alert rules", "Alerts");
       toast(full ||
         (r.error === "wallet_not_linked_to_user" ? "That wallet is no longer linked to your account, so the rule was not added. Link it again first."
@@ -851,8 +862,8 @@
       return;
     }
     showRuleForm(false);
-    $("#rule-new-btn").focus();
-    toast("Rule added and turned on.", "ok");
+    if (here) $("#rule-new-btn").focus();
+    toast("Rule added and turned on: " + ruleName({ kind: kind, params: params, wallet_address: wallet }) + ".", "ok");
     await renderRules();
   }
 
@@ -865,7 +876,7 @@
     if (kind === "score_change")      return "−" + (params.delta ?? params.drop ?? 50) + " pts";
     if (kind === "liquidation_risk")  return "HF < " + (params.threshold ?? 1.1);
     if (kind === "approval_change")   return "any new risky approval";
-    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold;
+    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold + " (token " + fmtAddr(params.token) + ")";
     if (kind === "protocol_event")    return params.protocol || "";
     return JSON.stringify(params);
   }
@@ -876,32 +887,40 @@
     var p = rl.params || {}, side = p.direction === "above" ? "above " : "below ";
     var what = {
       health_factor:    "health factor " + side + (p.threshold ?? p.lt ?? 1.5),
-      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
+      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction || (p.delta == null && p.drop != null ? "down" : "")] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
       liquidation_risk: "liquidation risk, health factor below " + (p.threshold ?? 1.1),
       approval_change:  "any new risky approval",
-      price:            "token price " + side + "$" + p.threshold,
+      price:            "price of token " + fmtAddr(p.token) + " " + side + "$" + p.threshold,
     }[rl.kind] || words(rl.kind);
     return what + " for " + fmtAddr(rl.wallet_address);
+  }
+
+  // A value rounded, but never so far that it seems to be on the other side of
+  // the limit it is shown beside: the rule compares the exact one.
+  function beside(limit, value, least) {
+    var digits = value > 0 && value < 1 ? 2 - Math.floor(Math.log10(value)) : 2;
+    while (digits < 12 && (Number(value.toFixed(digits)) - limit) * (value - limit) <= 0) digits++;
+    return value.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
   }
 
   // What the evaluator last actually read, per kind, from `last_value`.
   //
   // The cron writes this on EVERY tick whether or not the rule fires
   // (cron.js: "Always update last_value so next tick has reference"), so it is
-  // the rule's current reading, refreshed every five minutes — no extra
+  // the rule's last reading, with the time it was taken in `at` — no extra
   // request, no subrequest, just a column on a row this page already fetches.
   //
   // Returns null when there is nothing honest to say. `snapshot` is legitimately
   // null for a rule that has never been evaluated and for protocol_event with no
   // open event, and "no reading" must not render as a zero.
-  function describeReading(kind, snap) {
+  function describeReading(kind, snap, params) {
+    var p = params || {};
     if (!snap || typeof snap !== "object") return null;
     if (kind === "health_factor" || kind === "liquidation_risk") {
-      return typeof snap.hf === "number" ? "HF " + snap.hf.toFixed(2) : null;
+      return typeof snap.hf === "number" ? "HF " + beside(p.threshold ?? p.lt ?? (kind === "health_factor" ? 1.5 : 1.1), snap.hf, 2) : null;
     }
     if (kind === "price") {
-      return typeof snap.price === "number"
-        ? "$" + snap.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) : null;
+      return typeof snap.price === "number" ? "$" + beside(p.threshold, snap.price, snap.price % 1 ? 2 : 0) : null;
     }
     if (kind === "score_change") {
       if (typeof snap.score !== "number") return null;
@@ -946,7 +965,7 @@
   function showRules() {
     if (!rules) return;
     showRows("rule", rules, function (rl) {
-      var reading = describeReading(rl.kind, rl.last_value), silent = whySilent(rl);
+      var reading = describeReading(rl.kind, rl.last_value, rl.params), silent = whySilent(rl);
       // A rule can be active, matching, and still silent because it is inside
       // its cooldown window. That is the state people read as "broken", so it
       // gets said outright rather than left to look like a rule not firing.
@@ -968,10 +987,11 @@
           '<td role="cell" data-label="Active"><label class="defi-switch"><input type="checkbox" role="switch" data-rule-toggle="' + escapeHtml(rl.id) + '" ' +
             'aria-label="Rule active: ' + name + '"' + (rl.is_active ? " checked" : "") + '><span aria-hidden="true"></span></label>' + cooling + "</td>" +
           '<td role="cell" data-label="Last fired" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(rl.last_fired_at) +
-            // Separating "last fired" from "last checked" is the difference
-            // between a rule that is quiet and a rule that is not running.
-            '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">checked ' +
-            fmtDate(rl.updated_at) + "</div></td>" +
+            // Separating "last fired" from "last reading" is the difference
+            // between a rule that is quiet and a rule that is not running. The
+            // time goes with the value, which stays when nothing could be read.
+            (reading && rl.last_value.at ? '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
+            fmtDate(rl.last_value.at) + "</div>" : "") + "</td>" +
           '<td role="cell">' + removeCell("rule", rl) + "</td>" +
         "</tr>"
       );
@@ -989,19 +1009,19 @@
     if (r.success) {
       rl.is_active = on;
       showRules(); // what is missing before it can send anything
-      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + "." + (on && ended ? " It starts when you have a paid plan again." : ""), "ok");
+      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + "." + (on && ended ? " It starts when you have a paid plan again." : ""), "ok", rl.id);
       return;
     }
     input.checked = !on;
     if (r.error === "rule_not_found") {
-      var index = rules.indexOf(rl);
+      var index = (rules || []).indexOf(rl);
       await renderRules();
       focusAfterRemoval("rule", index);
       toast("That rule was already removed, so there is nothing to turn " + (on ? "on." : "off."), "bad");
     } else if (r.error === "wallet_not_linked_to_user") {
       toast("The rule is still off, because " + fmtAddr(rl.wallet_address) + " is no longer linked to your account. Link it again first.", "bad");
     } else {
-      toast(whyNot(r, "the rule", on ? "turned on" : "turned off"), "bad");
+      toast(whyNot(r, "the rule \u201c" + ruleName(rl) + "\u201d", on ? "turned on" : "turned off"), "bad", rl.id);
     }
   }
 

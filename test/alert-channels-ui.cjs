@@ -480,7 +480,7 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "lose" : null);
     const before = made().length;
     await add("health_factor", "1.2");
-    ok("rule form, only the answer got lost: the page finds the new rule, and there is one", await until(() => page.isHidden("#rule-form"), (v) => v) && await x.says("status", "Rule added and turned on.") && made().length === before + 1, [x.heard, made()]);
+    ok("rule form, only the answer got lost: the page finds the new rule, and there is one", await until(() => page.isHidden("#rule-form"), (v) => v) && await x.says("status", "Rule added and turned on: health factor below 1.2 for 0x1111\u20261111.") && made().length === before + 1, [x.heard, made()]);
     w.answer = null;
     ok("rule form: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();

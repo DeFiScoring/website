@@ -356,13 +356,14 @@ and never stored with the score.
 wallet's score can move without its on-chain position changing.
 
 **Failed inputs.** A scored response carries `status`. It is `observed`
-when every portfolio, DeFi, governance and account-age read answered. It is
+when every portfolio, DeFi, governance and account-age read answered, apart
+from the position reads named in `inputs_unread`. It is
 `partial` when any of those reads failed; the response then lists
 `inputs_failed`, each entry an `{ input, chain, source }` failure class with
 no provider message. A failed read is scored like an empty one (a neutral
 pillar), so a `partial` number can differ from the wallet's real score. It
 is therefore **not stored**: score history, the badge and `score_change`
-alerts only ever compare complete observations.
+alerts only ever compare scores with the status `observed`.
 
 **Unread positions.** `inputs_unread` lists, in the same form, the position
 reads that got no answer and that `status` does not count as failed. The score

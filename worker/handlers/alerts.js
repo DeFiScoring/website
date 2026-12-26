@@ -81,10 +81,16 @@ function channelsError(channels) {
   return Array.isArray(channels) && channels.length && channels.every((c) => VALID_CHANNELS.has(c)) ? null : { error: "invalid_channels" };
 }
 
+// The settings that hold a number, the two older names included. A setting that
+// is left out gets the evaluator's default. One that is no number, or not above
+// 0, would never fire, or fire on every change.
+const NUMBER_PARAMS = ["threshold", "delta", "lt", "drop"];
+const aboveZero = (v) => (typeof v === "number" || typeof v === "string") && Number(v) > 0 && Number.isFinite(Number(v));
+
 function paramsError(kind, params) {
   if (params != null && (typeof params !== "object" || Array.isArray(params))) return { error: "invalid_params" };
-  if (kind !== "price") return null;
   const p = params || {};
+  if (kind !== "price") return NUMBER_PARAMS.every((k) => !Object.hasOwn(p, k) || aboveZero(p[k])) ? null : { error: "invalid_params" };
   const threshold = Number(p.threshold);
   if (/^0x[0-9a-fA-F]{40}$/.test(p.token || "") && CHAINS_BY_ID[p.chain || "ethereum"] && Number.isFinite(threshold) && threshold > 0 &&
       ["above", "below"].includes(p.direction || "below")) return null;

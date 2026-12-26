@@ -119,8 +119,8 @@ sitemap: false
     </div>
     <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)" data-needs-plan>
       Rules are evaluated on a 5-minute schedule; watched wallets are re-scored every 15.
-      <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
-      matching yet still silent while it is cooling down.
+      <strong>Now</strong> is the last value we could read, and "last reading" says when that was. A rule can be on
+      and match and still send nothing while it is cooling down.
     </p>
     <div id="rules-loading" class="defi-empty" role="status">Loading your alert rules…</div>
     <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
