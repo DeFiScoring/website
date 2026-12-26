@@ -27,6 +27,7 @@ import { envelope, respond, errorBody, parseAsOf, encodeCursor, decodeCursor, ER
 import { classify, CLASSES } from '../../lib/classification.js';
 import { _internals as R } from '../../lib/registry.js';
 import { POLICY_URL as CORRECTIONS_POLICY_URL } from '../../lib/corrections.js';
+import { publicationsReadable } from '../../lib/publication-fence.js';
 
 // #164: how wrapped, bridged and receipt tokens are kept from counting twice.
 const COUNTING_RULES_URL = '/methodology/#counting-once';
@@ -79,6 +80,7 @@ export async function handleV1Rankings(request, env, opts = {}) {
   try {
     if (!db) throw new Error('no database binding');
     await db.prepare('SELECT 1 FROM rank_snapshots LIMIT 1').first();
+    if (!(await publicationsReadable(db))) throw new Error('a database restore is being checked');
   } catch {
     return fail('registry_unavailable', 'snapshots cannot be read; this is not an empty ranking');
   }

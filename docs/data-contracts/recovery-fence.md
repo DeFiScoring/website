@@ -18,9 +18,9 @@ A D1 restore rewinds every table, so a "who may write" row kept in D1 would be r
 1. **quiesce**: refuse new leases.
 2. **drain**: let outstanding writers finish, or cancel them. A cancelled writer is recorded as an unresolved effect.
 3. **Restore D1** to the restore point, and note its manifest refs (`restoredRefs`). The bucket is not touched, and no unreferenced object is destroyed.
-4. **rotate**: move to the next generation and enter `reconciling`. Every old lease is fenced from now on.
+4. **rotate**: move to the next generation and enter `reconciling`. Every old lease is fenced from now on. Then copy the record to D1 (`syncWriteFence`).
 5. **reconcile**: check the restored rows against the bucket, the inventory and the release manifest. It produces a record with a digest.
-6. **reopen**: requires the rotated generation, a passing record, and approval evidence that names the record's digest.
+6. **reopen**: requires the rotated generation, a passing record, and approval evidence that names the record's digest. Copy the record to D1 again.
 
 ## The mutation boundary
 
@@ -58,7 +58,7 @@ An expired ref reads as `expired` through the wrapper even when its row is gone,
 
 The result carries `fence: { generation, current }`. `current` is `false` when a restore rotated the generation in the meantime, and `null` when the record could not be told.
 
-After a restore, `publicationGaps(control, { rows: await publishedRefs(db), restoredRefs })` compares the journal with D1:
+After a restore, `publicationGaps(control, { ...await publishedSnapshots(db), restoredRefs })` compares the journal with D1:
 
 | Field | Meaning | Effect on `reconcile` |
 |---|---|---|
@@ -69,7 +69,28 @@ After a restore, `publicationGaps(control, { rows: await publishedRefs(db), rest
 
 `reconcile` does not pass without this check. Lost corrections are published again after reopening.
 
-**Known limit:** the read routes do not ask the control record. A publication paused between steps 1 and 2 for longer than the whole recovery would still be served until the next check. Closing that needs a generation in D1 that the write itself tests, which needs a migration.
+### The write tests the generation again
+
+`begin` and the D1 write are two steps, and a publication could pause between them for longer than a whole recovery. Migration 0090 and `worker/lib/publication-fence.js` close that gap:
+
+- **D1 keeps a copy** of the control record's generation, version and state (`publication_fence`). `syncWriteFence(db, control, { now })` writes it. An older copy never replaces a newer one, so a delayed sync cannot reopen anything.
+- **Every publishing batch starts with a permit** for its own generation (`publication_permits`). D1 refuses the permit unless that generation is current and open, and the whole batch rolls back. The gate then answers `restoration-fence: stale_generation_at_write`.
+- **A write without a permit is refused** by triggers on `rank_snapshots` and `coverage_metrics`, once the copy exists.
+
+The copy is not an authority, because a restore rewinds it. Run `syncWriteFence` after each of these steps:
+
+| Step | Why |
+|---|---|
+| `initialise` | without a copy no permit is given, so nothing can be published |
+| `rotate`, after the restore and before `publishedSnapshots(db)` | from here on no old writer can land. What landed before is `stale` in `publicationGaps`. `reconcile` reports `write_fence_not_advanced` if this was skipped |
+| `reopen` | until then the new generation cannot publish either |
+| `close` | stops writers that already hold a lease |
+
+If `syncWriteFence` answers `copy_is_newer` and no other sync ran, the control record was lost and created again. Stop: its generation is behind what D1 has seen.
+
+**Reads.** While the copy is `closed`, `/api/v1/rankings`, `/api/v1/assets/*/capitalization` and `/api/v1/coverage` answer `registry_unavailable`, because the restore may have brought back a snapshot that was corrected. They read D1's copy, not the control record. Between the restore and the sync they can therefore still serve the restored rows, so run the sync straight after the restore. Responses that a cache already holds are not withdrawn.
+
+If the copy moves on after a snapshot was written but before its coverage rows, the call throws and the outcome is `unknown`. Publishing again under the new generation adds the rows.
 
 Queued work, delayed callbacks and cache entries also carry a generation. `admits()` accepts only items of the current generation while the record is `open`.
 
@@ -87,7 +108,7 @@ Queued work, delayed callbacks and cache entries also carry a generation. `admit
 
 - `test/workerd-recovery-fence.mjs` runs it twice on local `workerd`: `RecoveryControlDO` (`worker/do/recovery-control-do.js`), D1 restored in place, R2, KV, and a cold start before the rotation. Its record is `docs/rehearsals/2026-12-23-recovery-fence-workerd.json`, also a local simulation.
 
-- `test/reliability-restore.mjs` publishes through the real gate and snapshot tables, and restores a copy of the database that undoes a correction.
+- `test/reliability-restore.mjs` publishes through the real gate and snapshot tables, and restores a copy of the database that undoes a correction. It also pauses a publication at its write through one and two whole recoveries, and checks the reads.
 
 This is the only restoration fence. The earlier model in `worker/lib/reliability/restore-fencing.js` is removed; its rules are tested against this module.
 

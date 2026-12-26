@@ -208,7 +208,8 @@ export async function restoreGaps(control, rows) {
 /**
  * Make one snapshot public under the fence. `ref` names the exact content and
  * `key` its place (cohort and time), which a correction shares with the
- * original. `apply()` does the D1 write and returns { public, value }: `public`
+ * original. `apply(generation)` does the D1 write, which must test that
+ * generation itself (publication-fence.js), and returns { public, value }: `public`
  * is false when nothing was made public.
  *
  * { ok: false, error } means `apply` never ran. If `apply` throws, the effect
@@ -225,7 +226,7 @@ export async function fencedPublication(control, { ref, key, now }, apply) {
     let b;
     try { b = await control.begin({ lease: held.lease, ref, kind: EFFECT.PUBLISH, key }); } catch { return { ok: false, error: "authority_unavailable" }; }
     if (!b.ok) return b;
-    const out = await apply();
+    const out = await apply(b.generation);
     let current = null;
     try { current = (await control.finish({ ref, kind: EFFECT.PUBLISH, generation: b.generation, created: out.public })).current ?? null; } catch (e) {
       console.error("[recovery-fence] publication not acknowledged:", ref, e?.message);
@@ -241,6 +242,8 @@ export async function fencedPublication(control, { ref, key, now }, apply) {
  * What the journal says was made public, against the snapshots now in D1.
  *   rows          [{ ref, key }] of the public snapshots in D1
  *   restoredRefs  refs of the public snapshots the restore point held
+ *   write_fence   D1's copy of the generation, read before the rows
+ *                 (publishedSnapshots); reconcile() needs it closed and current
  *
  *   lost          public before the restore, gone now. If the place still has
  *                 another snapshot, `replaced_by` names it: readers would get
@@ -249,7 +252,7 @@ export async function fencedPublication(control, { ref, key, now }, apply) {
  *   unexplained   neither in the restore point nor in the journal
  *   unknown       started and never acknowledged, with whether the row is there
  */
-export async function publicationGaps(control, { rows, restoredRefs }) {
+export async function publicationGaps(control, { rows, restoredRefs, write_fence = null }) {
   const { generation } = await control.get();
   const effects = (await control.effects()).filter((e) => e.kind === EFFECT.PUBLISH);
   const here = new Set(rows.map((r) => r.ref)), restored = new Set(restoredRefs || []);
@@ -265,7 +268,7 @@ export async function publicationGaps(control, { rows, restoredRefs }) {
   }
   return {
     lost: [...lost].sort(([a], [b]) => (a < b ? -1 : 1)).map(([ref, key]) => ({ ref, key, replaced_by: (byKey.get(key) ?? []).map((r) => r.ref).sort() })),
-    stale, unexplained,
+    stale, unexplained, write_fence,
     unknown: effects.filter((e) => e.state === "started").map(({ ref, key, generation: g }) => ({ ref, key, generation: g, row_present: here.has(ref) })),
   };
 }
@@ -393,6 +396,9 @@ export async function reconcile({ rows, restoredRefs, currentGeneration, invento
   // The read paths serve what D1 calls published, and a snapshot cannot be
   // deleted. One from a stale or unknown writer means restoring again.
   if (!publications) problems.push({ kind: "publications_not_checked" });
+  // Until D1's own copy has moved on, a paused writer can still publish after this check.
+  const copy = publications?.write_fence;
+  if (publications && !(copy?.generation === currentGeneration && copy.state === "closed")) problems.push({ kind: "write_fence_not_advanced" });
   for (const p of publications?.stale ?? []) problems.push({ kind: "stale_publication", ...p });
   for (const ref of publications?.unexplained ?? []) problems.push({ kind: "unexplained_publication", ref });
   const lost = publications?.lost ?? [];

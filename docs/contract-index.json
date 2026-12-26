@@ -613,6 +613,14 @@
    "owner_issue": 185,
    "note": "requested by DFS-20261224-S05 on #200 (issuecomment-8031558012); triggers only: the model registry, change-control, gate, override and cutover tables refuse an actor that is not a role name",
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
+  },
+  {
+   "slot": "0090",
+   "file": "0090_publication_fence.sql",
+   "status": "main",
+   "owner_issue": 755,
+   "note": "requested by DFS-20261226-S03 on #200 (issuecomment-8094979920); the copy of the recovery generation that a publishing batch tests, publication permits, and triggers on rank_snapshots and coverage_metrics; additive, empty until the control record is copied",
+   "sha256": "9b6dc9600107c3d50ac937d22bcdd7a74dfe6525a77358e2167d309241a50135"
   }
  ],
  "tables": [
@@ -1707,6 +1715,18 @@
    "name": "escrow_observations",
    "owner_issue": 164,
    "migration": "0074",
+   "status": "implemented"
+  },
+  {
+   "name": "publication_fence",
+   "owner_issue": 755,
+   "migration": "0090",
+   "status": "implemented"
+  },
+  {
+   "name": "publication_permits",
+   "owner_issue": 755,
+   "migration": "0090",
    "status": "implemented"
   }
  ],
