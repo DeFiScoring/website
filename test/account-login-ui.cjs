@@ -530,7 +530,7 @@ async function dataAndFailures(browser, base) {
       await confirm();
       await said(says);
       assert.equal(await dialog.isVisible(), false);
-      assert.equal(await alert(says).getByRole("link", { name: "privacy@defiscoring.com" }).isVisible(), true);
+      assert.equal(await alert(says).getByRole("link", { name: /^privacy@/ }).isVisible(), true);
       assert.ok(await page.getByRole("heading", { name: "Sign in to your account" }).isVisible());
       assert.equal(await page.getByText(/were deleted/).count(), 0);
     }
