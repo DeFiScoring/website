@@ -29,7 +29,7 @@
     if (!path || path[0] !== "/" || path[1] === "/") return null;
     try {
       var target = new URL(path, location.origin);
-      if (target.origin !== location.origin || !/^\/(dashboard|account|pricing|research)(\/|$)/.test(target.pathname)) return null;
+      if (target.origin !== location.origin || !/^\/(dashboard|account|admin|pricing|research)(\/|$)/.test(target.pathname)) return null;
       if (target.pathname === "/account" || target.pathname === "/account/") return null;
       return target.pathname + target.search + target.hash;
     } catch (_) { return null; }

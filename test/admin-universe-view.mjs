@@ -226,7 +226,7 @@ check("policy version is the one in force", S.universe.policy_version === "1.0.0
 // ---- gates and failure states -----------------------------------------------------------
 {
   const LEAK = "fx-" + crypto.randomBytes(6).toString("hex");
-  check("401 reads Session ended", renderUniverse({ error: LEAK }, { httpStatus: 401 }).includes("Session ended"));
+  check("401 reads Sign in required, with a way to do it and come back", /<h2>Sign in required<.*or your session has ended.*href="\/account\/\?next=%2Fadmin%2F"/.test(renderUniverse({ error: LEAK }, { httpStatus: 401 })));
   for (const s of [403, 404]) check(`${s} reads Not found, never a sign-in prompt`, renderReadGate(s).includes("Not found") && !SIGN_IN.test(renderUniverse({}, { httpStatus: s })));
   const g = [500, 503].map((s) => renderUniverse({ success: false, error: LEAK, message: LEAK }, { httpStatus: s }));
   check("5xx reads unavailable, says it is not an empty result, and echoes no server text", g.every((h) => h.includes("Service unavailable") && h.includes("not an empty result") && !h.includes(LEAK)));

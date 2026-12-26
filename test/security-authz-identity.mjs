@@ -539,6 +539,12 @@ async function c10_11() {
   check(11, "encoded ?next= values (as decoded by URLSearchParams) never resolve off-origin",
     qOut.every(([, o]) => o === null || new URL(o, ORIGIN).origin === ORIGIN), qOut);
   const okOut = ["/dashboard/", "/research/?band=low"].map((p) => appDestination(p));
+  // The admin console (#125) is an app page: signing in may lead back to it, and to nothing that only looks like it.
+  const adminOk = ["/admin/", "/admin", "/admin/nodes/?id=ep_1"], adminNo = ["/administrator/", "/admin.evil.example/", "/adminx", "/api/admin/users", "/admin/../api/admin/users",
+    "/admin/%2e%2e/api/admin/users", "//evil.example/admin/", "/\\evil.example/admin/", "https://evil.example/admin/", "/account/?next=/admin/"];
+  const adminOut = [...adminOk, ...adminNo.slice(0, -1)].map((p) => [p, appDestination(p)]);
+  check(10, "the admin pages are accepted as they are; look-alikes, the API and other hosts are not",
+    adminOut.every(([p, o]) => o === (adminOk.includes(p) ? p : null)) && appDestination(adminNo.at(-1)) === null, adminOut);
   check(10, "same-origin app pages are still accepted (control is not vacuous)", okOut[0] === "/dashboard/" && okOut[1] === "/research/?band=low", okOut);
 }
 
