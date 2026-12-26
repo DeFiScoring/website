@@ -56,7 +56,8 @@ spec = {
     hidden: true,                    hidden by default
     className,                       extra cell class ("num" is added for quantities)
     attrs: { name: value },          extra attributes on every body cell; or a function(row)
-    head: html,                      header cell content, for a header with links or buttons
+    head: html,                      header cell content, for a header with links or buttons; on a
+                                     sortable column it stands inside the sort button (no links there)
     headAttrs: { name: value },      extra attributes on the header cell
     dataLabel: "Cap",                the cell's data-label when it differs from label
   }],

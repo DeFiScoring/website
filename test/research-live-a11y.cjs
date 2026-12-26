@@ -63,7 +63,7 @@ async function journey(browser, base, vp) {
   // The class of this asset was recorded after the ranking was published.
   const cls = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (tr) => [tr.querySelector('[data-label="Classes"]').textContent, [...tr.querySelectorAll(".rs-more dt")].find((d) => d.textContent === "Classes").nextElementSibling.textContent]);
   ok(`${vp.name} index: an asset without a recorded class says so, not an empty cell`, cls.every((c) => c === "Not recorded"), cls);
-  ok(`${vp.name} index: the severity header says what the figure means`, /risk severity \(0–100, higher = more risk\)/i.test(await page.innerText('#rs-table th[data-key="severity"]')));
+  ok(`${vp.name} index: the severity header says what the figure means`, (await page.locator('#rs-table th[data-key="severity"]').getByRole("button", { name: "Risk severity (0–100, higher = more risk)", exact: true }).count()) === 1);
   ok(`${vp.name} index: the summary names the model behind the ratings`, /protocol-token-risk@/.test(await page.innerText("#rs-strip")) && !/not part of this list/.test(t));
   ok(`${vp.name} index: severity can be filtered and sorted`, !(await page.isDisabled("#rs-band")) && !(await page.isDisabled("#rs-status")) && !!(await page.$('#rs-table th[data-key="severity"] button')));
   const overlap = await page.evaluate(() => [...document.querySelectorAll("#rs-table tbody tr")].filter((tr) => {

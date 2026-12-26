@@ -49,7 +49,8 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name}: default order is the published rank order`,
     JSON.stringify(await rowIds(page)) === JSON.stringify(FIX.rows.slice(0, 25).map((r) => r.asset_id)));
   const read = (sel) => page.$eval(sel, (el) => ({ text: el.innerText.replace(/\s+/g, " "), visible: el.offsetParent !== null, open: el.open, top: Math.round(el.getBoundingClientRect().top + scrollY) }));
-  const strip = await read("#rs-strip"), firstRow = await page.$eval("#rs-table tbody tr", (r) => ({ top: Math.round(r.getBoundingClientRect().top + scrollY), height: Math.round(r.getBoundingClientRect().height) }));
+  const strip = await read("#rs-strip"), firstRow = await page.$eval("#rs-table tbody tr", (r) => ({ top: Math.round(r.getBoundingClientRect().top + scrollY), height: Math.round(r.getBoundingClientRect().height),
+    rating: Math.round(r.querySelector('[data-label="Risk severity"] .rs-band').getBoundingClientRect().bottom + scrollY) }));
   ok(`${vp.name}: snapshot date, universe, both coverage figures, model and corrections in one line above the table`,
     strip.visible && !strip.open && strip.top < firstRow.top &&
     strip.text.startsWith("Snapshot 2026-12-01 · 30 assets ranked · 27 of 30 rated, 98.1% of cohort capitalization · model asset-2026.12-demo · 1 correction Details"), strip.text);
@@ -69,7 +70,7 @@ async function loaded(browser, base, vp) {
   ok(`${vp.name}: the demo notice opens to the date of the sample data set; no internal data set name in the notices or the snapshot line`,
     /sample data set dated 2026-12-01/.test(more) && !/ds-demo|fixture/i.test(await page.evaluate(() => document.getElementById("rs-banners").textContent + document.getElementById("rs-strip").textContent)), more);
   await page.click('#rs-banners [data-state="demo"] summary');
-  ok(`${vp.name}: the list starts on the first screen`, vp.width < 760 ? firstRow.top + 100 <= vp.height : firstRow.top + firstRow.height <= vp.height, firstRow);
+  ok(`${vp.name}: the list starts on the first screen, with the first rating in it`, firstRow.rating > firstRow.top + 30 && (vp.width < 760 ? firstRow.rating : firstRow.top + firstRow.height) <= vp.height, firstRow);
   const tall = await page.$$eval("#rs-table tbody tr", (r) => r.map((x) => Math.round(x.getBoundingClientRect().height)));
   ok(`${vp.name}: rows stay short enough to compare several at once`, Math.max(...tall) <= (vp.width < 760 ? 260 : 150), tall);
   ok(`${vp.name}: downloads come after the list and its pages`, await page.evaluate(() => { const y = (id) => document.getElementById(id).getBoundingClientRect(); return y("rs-export").top >= y("rs-pager").bottom && y("rs-export").height > 0; }));
@@ -80,10 +81,17 @@ async function loaded(browser, base, vp) {
   }));
   ok(`${vp.name}: every rating cell is dated and cited (#220); the asset page is linked once per row, from the name`,
     cells.every((c) => c.sevTime && c.cite && c.nameLink === `/research/asset/?id=${c.id}&as_of=2026-12-01` && c.links.filter((h) => h.startsWith("/research/asset/")).length === 1), cells[0]);
-  const sevHead = await page.$eval('#rs-table th[data-key="severity"]', (th) => ({ text: th.innerText, shown: th.offsetParent !== null }));
-  ok(`${vp.name}: what the number means is said once, in the visible severity header; each rated row keeps its /100`,
-    sevHead.shown && /risk severity \(0–100, higher = more risk\)/i.test(sevHead.text) && cells.every((c) => !/more risk/i.test(c.sevText)) &&
-    cells.filter((c) => /^(Risk severity\s+)?\d+\/100/i.test(c.sevText)).length === 23, [sevHead, cells[0].sevText]);
+  const sevHead = await page.$eval('#rs-table th[data-key="severity"]', (th) => ({ shown: th.offsetParent !== null, scale: th.querySelector(".rs-scale").getBoundingClientRect().width }));
+  sevHead.named = await page.locator('#rs-table th[data-key="severity"]').getByRole("button", { name: "Risk severity (0–100, higher = more risk)", exact: true }).count();
+  const intro = await page.$eval(".rs-lede", (p) => ({ text: p.innerText, bottom: p.getBoundingClientRect().bottom + scrollY }));
+  ok(`${vp.name}: what the number means is said in the intro and once in the table: ${vp.width < 760 ? "in the full name of a short sort button" : "in the visible severity header"}; each rated row keeps its /100`,
+    /risk severity from 0 to 100: higher means more risk/i.test(intro.text) && intro.bottom < vp.height && (vp.width < 760 ? sevHead.scale <= 1 : sevHead.scale > 60) &&
+    sevHead.shown && sevHead.named === 1 && cells.every((c) => !/more risk/i.test(c.sevText)) &&
+    cells.filter((c) => /^(Risk severity\s+)?\d+\/100/i.test(c.sevText)).length === 23, [sevHead, intro, cells[0].sevText]);
+  if (vp.width < 760) {
+    const sorts = await page.$$eval("#rs-table thead .rs-sort", (l) => l.map((b) => Math.round(b.getBoundingClientRect().top)));
+    ok(`${vp.name}: the sort buttons share one line`, sorts.length === 3 && new Set(sorts).size === 1, sorts);
+  }
   const lines = await page.$$eval("#rs-table .defi-cite__links", (l) => l.map((e) => ({ text: e.innerText.replace(/\s+/g, " "), tops: [...e.querySelectorAll("a, .defi-cite__tail")].map((x) => Math.round(x.getBoundingClientRect().bottom)) })));
   ok(`${vp.name}: a citation's two links and the dot between them share one line`, lines.length === cells.length &&
     lines.every((l) => /^Rating record.* · Methodology/.test(l.text) && l.tops.length === 3 && Math.max(...l.tops) - Math.min(...l.tops) <= 1), lines.slice(0, 3));
@@ -414,11 +422,11 @@ async function states(browser, base, vp) {
       text: document.querySelector("#rs-table caption").textContent + " " + document.querySelector("#rs-strip").textContent };
   }, label);
   let m = await named("Indicative value");
-  ok(`${vp.name} NFT cohort: every value is labelled indicative, none a capitalization`, m.all && m.n === 4 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
+  ok(`${vp.name} NFT cohort: every value is labelled indicative, none a capitalization`, m.all && m.n === 4 && !m.cap && !/capitali[sz]ation|circulating cap/i.test(m.text), m);
   await o.page.selectOption("#rs-cohort", "rwa");
   await o.page.waitForFunction(() => /Real-world assets/.test((document.querySelector("#rs-table caption") || {}).textContent || ""), null, { timeout: 5000 });
   m = await named("Value at issuer NAV");
-  ok(`${vp.name} real-world assets: own list, every value labelled as value at issuer NAV, none a capitalization`, m.all && m.n === 3 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
+  ok(`${vp.name} real-world assets: own list, every value labelled as value at issuer NAV, none a capitalization`, m.all && m.n === 3 && !m.cap && !/capitali[sz]ation|circulating cap/i.test(m.text), m);
   const fr = await fits(o.page, vp);
   ok(`${vp.name} real-world assets: no horizontal page scroll`, fr.ok, fr.w);
   await o.ctx.close();

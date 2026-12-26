@@ -210,7 +210,7 @@
     // Two columns whose names do not explain themselves. A narrow screen has them under "More" instead.
     return '<p class="rs-legend">Confidence is how sure the model is of a rating. Inputs covered is the share of the model\'s inputs that were observed for the asset. <a href="/methodology/#asset-risk">How ratings work</a></p>' + window.DefiTable.html({
       id: "rs-table", className: "rs-table", plain: true, region: false, complete: false, sortClass: "rs-sort",
-      caption: { text: cohortLabel(ans) + " ranked by " + (measure ? measure.noun : "circulating capitalization") + ", snapshot " + day(s.as_of) },
+      caption: { text: cohortLabel(ans) + " ranked by " + (measure ? measure.noun : "circulating cap") + ", " + day(s.as_of) },
       sort: { key: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? "descending" : "ascending", onSort: sortBy },
       rows: ans.rows, rowAttrs: function (r) { return { "data-asset": r.asset_id }; },
       columns: [
@@ -218,8 +218,10 @@
         Object.assign({ key: "name", label: "Asset", rowHeader: true, cell: function (r) { return assetCell(r, s, dupes[r.symbol] > 1); } }, ordered("name", "text")),
         extra("classes", "Classes"),
         { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? measure.short : "Circulating cap", quantity: "usd", cell: capCell },
-        // What the number means is said once, in the header (on a phone, on the sort button).
-        Object.assign({ key: "severity", label: "Risk severity (0–100, higher = more risk)", dataLabel: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
+        // What the number means is said once, in the header. A narrow screen shows the
+        // sort button without it (.rs-scale): the intro above says the same.
+        Object.assign({ key: "severity", label: "Risk severity (0–100, higher = more risk)", dataLabel: "Risk severity",
+          head: '<span>Risk severity <span class="rs-scale">(0–100, higher = more risk)</span></span>', value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
         extra("confidence", "Confidence"), extra("coverage", "Inputs covered", { className: "rs-secondary num" }), extra("status", "Status"),
       ],
     });

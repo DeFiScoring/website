@@ -47,6 +47,7 @@
 [data-not-found] #rg-panel { display: none; }
 .ra-asof { max-width: 260px; }
 @media (max-width: 900px) {
+  .ds-page { padding-top: 24px; } /* this page only: room for the rating */
   /* Stacked cards, like the index. */
   .ra-table thead .dt-sort { padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: 6px; }
   .rs-table.ra-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }

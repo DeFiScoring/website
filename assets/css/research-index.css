@@ -18,6 +18,7 @@
 #rs-export { margin: 14px 0; }
 @media (min-width: 1200px) { .rs-picks { flex-wrap: nowrap; } .rs-picks > * { flex: 1 1 auto; } }
 @media (max-width: 900px) {
+  .ds-page { padding-top: 24px; } /* this page only: room for the first ratings */
   .rs-legend { display: none; }
   .rs-fold { display: inline-block; }
   .rs-clear--idle, .rs-picks:not(.rs-picks--open) { display: none; }
@@ -53,6 +54,7 @@
   /* A ranking card: a line each for the name, its identifiers and controls, the
      capitalization and the severity. No rank: its reason takes the whole width. */
   #rs-table .rs-sort { margin: 0; }
+  #rs-table .rs-scale { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   #rs-table tbody tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
   #rs-table tbody tr > * { grid-column: 1 / -1; padding: 2px 0; }
   #rs-table [data-label]::before { display: inline; margin-right: 8px; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
