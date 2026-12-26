@@ -583,8 +583,12 @@ const has = (g, ...codes) => { const ok = !g.qualified && codes.every((c) => g.b
   check("contract: methodology required fields match a created record", eq([...contract.records.methodology_version.required].sort(), Object.keys(A.methodology).sort()));
 
   const dir = path.join(root, "tools/intel/finance");
-  const files = fs.readdirSync(dir).filter((f) => ["drift.js", "leakage.js", "methodology.js", "validation-report.js"].includes(f)).map((f) => ({ path: `tools/intel/finance/${f}`, source: fs.readFileSync(path.join(dir, f), "utf8") }));
-  check("isolation: tools/intel/finance imports nothing outside tools/intel (importViolations)", files.length === 4 && eq(importViolations(files), []), importViolations(files));
+  const all = fs.readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => ({ path: `tools/intel/finance/${f}`, source: fs.readFileSync(path.join(dir, f), "utf8") }));
+  // The folder also holds the INT-046 and INT-047 modules, which have their own suites and may read files.
+  // A module that names no issue, or INT-048, is judged here, so a new one cannot slip past.
+  const files = all.filter((f) => !/\((?:INT-046|INT-047), DeFiScoring\/website#111[45]\)/.test(f.source.split("\n", 1)[0]));
+  check("isolation: tools/intel/finance imports nothing outside tools/intel (importViolations)", all.length > 4 && eq(importViolations(all), []), importViolations(all));
+  check("isolation: the INT-048 modules are the four this suite tests", eq(files.map((f) => path.basename(f.path)).sort(), ["drift.js", "leakage.js", "methodology.js", "validation-report.js"]), files.map((f) => f.path));
   const specs = files.flatMap((f) => [...f.source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]));
   check("isolation: only node:crypto and sibling modules are imported", specs.every((s) => s === "node:crypto" || /^\.\/[a-z-]+\.js$/.test(s)), specs);
   check("isolation: no network, no clock, no randomness, no filesystem in the modules", files.every((f) => !/\bfetch\s*\(|WebSocket|\bconnect\s*\(|Date\.now\s*\(|new Date\(\)|Math\.random|randomBytes|node:fs|process\.env/.test(f.source)));

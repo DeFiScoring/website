@@ -492,9 +492,13 @@ export async function governanceFor(db, version_id, version_state, now) {
 
 /** The recorded governance cutover, or null when none is recorded (then every version is checked). */
 export async function governanceCutover(db) {
+  return (await cutoverRecord(db))?.cutover_at ?? null;
+}
+
+/** The cutover with the time it was recorded: { cutover_at, recorded_at }, or null. */
+export async function cutoverRecord(db) {
   try {
-    const r = await db.prepare('SELECT cutover_at FROM model_governance_cutover WHERE cutover_id = 1').first();
-    return r ? r.cutover_at : null;
+    return await db.prepare('SELECT cutover_at, recorded_at FROM model_governance_cutover WHERE cutover_id = 1').first() ?? null;
   } catch (e) {
     if (/no such table/i.test(String(e?.message))) return null;
     throw e;

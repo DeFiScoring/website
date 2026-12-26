@@ -34,6 +34,9 @@ A version created after the recorded governance cutover (`model_governance_cutov
 - **Where it is enforced:**
   - `reviewGateFor(db, gateFor(db), { cutover_at })` adds the check to `model-registry.js` `transition()` on the edge out of canary.
   - Once the cutover is recorded, `transition()` refuses to make a gated version active (`change_control_required`), whatever gate it is given. `promote()` is then the only path, so every rule in it applies and every activation has a changelog entry, the first version of a class included. Raw SQL is not covered.
+  - The same refusal covers a family registered with `outside_gate`. Only the registered legacy models (`LEGACY_MODELS`) may still go from draft to active, at their first registration.
+  - `registerVersion()` refuses a version dated before the cutover once the cutover is recorded (`registration_backdated`). Versions older than the cutover are exempt from the review and the validation, so an earlier date would be a way around both. If the cutover is recorded ahead of time, the limit is the time it was recorded.
+  - Not covered: `rollback()` restores the replaced version after checking only its class-gate artifacts. It does not ask whether that version has a validation, or whether the validation has since failed or expired. A refusal there would keep a halted model active, so the rule is left to the owner (#527).
   - `model-change.js` `promote()` calls `activationMissing` once a cutover row exists in `model_governance_cutover`. With no cutover recorded the rule is not yet in force and promotion behaves as before; the owner turns it on by recording the cutover.
 - **Card template:** the template and `class-gate.js` `CARD_HEADINGS` are owned elsewhere. The new heading is requested there. Until then, this module checks the section itself.
 

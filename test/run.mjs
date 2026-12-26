@@ -85,6 +85,7 @@ const SUITES = [
   ["job-matrix", "scheduled jobs × provider faults: outcome, nothing fabricated, others processed, retry state, budget (#147)"],
   ["rwa-provenance", "RWA modules disclose curated-dossier provenance and review dates"],
   ["claims", "public pricing and landing claims match what the code enforces"],
+  ["claims-register", "claims register lint over every published file (#540)"],
   ["report-record", "report records: canonical JSON, content hash, regenerate-and-verify, status, public verify"],
   ["api-contract", "api.md examples replayed against the real router: routes, statuses, response fields"],
   ["release-contract", "release gate evaluator: #246 gates and #83 contracts over pass and one-change failing bundles"],

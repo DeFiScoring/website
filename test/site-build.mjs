@@ -68,8 +68,13 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
   const NEVER = ["SECRETS.md", "threat_model.md", "AUDIT.md", "CHANGELOG.md", "package.json", "package-lock.json",
     "docs", "scripts", "test", "worker", "migrations", "functions-src", "wrangler.jsonc", "wrangler.analysis-workflow.jsonc", "_config.yml",
     "Gemfile", "Gemfile.lock", ".github", "node_modules", "_site", "README.md", "replit.md", "_data", "_includes", "_layouts",
-    "_changelog"];  // per-PR changelog notes (#598)
+    "_changelog",  // per-PR changelog notes (#598)
+    "release"];    // the deploy gate's evidence (#550)
   check("no internal file or directory reaches the output", NEVER.every((p) => !exists(p)), NEVER.filter(exists));
+  // The file is committed only once production is migrated, so the check above
+  // proves nothing before then; without the exclusion the first commit that
+  // carries it fails the publish manifest, and no deploy can run.
+  check("release/ (d1-evidence.json, #550) is excluded from the site build", loadConfig().exclude.includes("release"), loadConfig().exclude);
   const stray = fs.readdirSync(DIST, { recursive: true }).filter((f) => /\.(md|py|sh|ya?ml|toml|lock|mjs)$/.test(f));
   check("no source-type file anywhere in the output", stray.length === 0, stray.slice(0, 10));
 
