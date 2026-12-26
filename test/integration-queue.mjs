@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { queue, readQueue, gitFacts, mergeConflicts } from "../scripts/integration-queue.mjs";
+import { classify, readFacts, verdictOf } from "../scripts/pr-queue.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let pass = 0, total = 0;
@@ -131,6 +132,42 @@ const pr = (number, files = {}, over = {}) => ({
     check("merges: a branch that conflicts with the base is named once, not in every pair", told(stale, stale2) === '[{"prs":[1],"files":["b.txt"]},{"prs":[2],"files":["b.txt"]}]', told(stale, stale2));
     check("merges: a closed pull request is not read, and no branch or file changes", mergeConflicts(dir, [{ number: 1, state: "closed", head: x }, { number: 2, state: "open", head: y }], "base").length === 0 && before === git("status", "--porcelain") + git("for-each-ref"));
     check("git: a malformed migration name is read from the branch", codes(readQueue(dir, list(odd), "base")) === "slot-name");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/* ---------- which pull requests can merge (scripts/pr-queue.mjs, #1724) ---------- */
+{
+  const P = (number, over = {}) => ({ number, draft: false, base: "main", ref: `b${number}`, head: `h${number}`, migrations: [], conflicts: [], within: [], ...over });
+  const V = (number, over = {}) => ({ head: `h${number}`, id: number, name: "CI verdict", status: "completed", conclusion: "success", ...over });
+  const one = (p, checks = [V(p.number)], others = []) => { const r = classify([p, ...others], checks).find((x) => x.number === p.number); return [r.state, ...r.reasons.map((x) => x.code)].join(); };
+  check("queue: green, no conflict, no migration, aimed at main is ready", one(P(1)) === "ready");
+  for (const [name, over, code] of [["a migration", { migrations: ["0004_d.sql"] }, "migration"], ["a draft", { draft: true }, "draft"], ["an unknown draft state", { draft: undefined }, "draft"], ["a conflict with main", { conflicts: ["a.txt"] }, "conflict"], ["an unreadable head", { error: "not in this clone" }, "head-unreadable"], ["a base that no open pull request has", { base: "gone" }, "stale-base"], ["one whose commits main already has", { landed: true }, "landed"]])
+    check(`queue: ${name} is refused`, one(P(1, over)) === `refused,${code}`, one(P(1, over)));
+  check("queue: without a verdict it waits", one(P(1), []) === "waiting");
+  check("queue: a green verdict on an older head does not count", one(P(1), [V(1, { head: "older" })]) === "waiting");
+  check("queue: another green check is not the verdict", one(P(1), [V(1, { name: "Tests result" })]) === "waiting");
+  check("queue: a failed verdict is refused", one(P(1), [V(1, { conclusion: "failure" })]) === "refused,verdict");
+  check("queue: the newest verdict on the head decides", verdictOf("h1", [V(1, { id: 9, conclusion: "failure" }), V(1, { id: 5 })]) === "failure" && verdictOf("h1", [V(1, { id: 9, status: "in_progress", conclusion: null }), V(1, { id: 5 })]) === null);
+  check("queue: one that a mergeable one contains is refused", one(P(1, { within: [2] }), [V(1)], [P(2)]) === "refused,contained");
+  check("queue: one that only a held one contains stays ready", one(P(1, { within: [2] }), [V(1)], [P(2, { migrations: ["0004_d.sql"] })]) === "ready");
+  check("queue: the lower part of a stack is ready, the upper part waits for it", one(P(1, { within: [2] }), [V(1)], [P(2, { base: "b1" })]) === "ready" && one(P(2, { base: "b1" }), [V(2)], [P(1)]) === "refused,stacked");
+  const twins = classify([P(1, { within: [2], head: "same" }), P(2, { within: [1], head: "same" })], [V(1, { head: "same" })]);
+  check("queue: of two pull requests with the same head, one stays", twins.map((x) => x.state).join() === "ready,refused", twins);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pr-queue-"));
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...a], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const branch = (name, from, files) => { git("checkout", "-qB", name, from); for (const [f, t] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), t); } git("add", "-A"); git("commit", "-qm", name); return git("rev-parse", "HEAD"); };
+  try {
+    git("init", "-q"); git("commit", "-q", "--allow-empty", "-m", "root");
+    const start = branch("start", "HEAD", { "a.txt": "1\n", "docs/contract-index.json": JSON.stringify({ migrations: [], routes: [], tables: [] }), "migrations/0001_a.sql": "SELECT 1;\n" });
+    const landed = branch("landed", start, { "migrations/0002_b.sql": "SELECT 2;\n" });
+    const small = branch("small", start, { "b.txt": "1\n" }), large = branch("large", small, { "c.txt": "1\n" }), more = branch("more", small, { "d.txt": "1\n" }), clash = branch("clash", start, { "a.txt": "2\n" }), sql = branch("sql", start, { "migrations/0003_c.sql": "SELECT 3;\n" }), odd = branch("odd", start, { "migrations/3-c.sql": "SELECT 3;\n" });
+    branch("base", start, { "a.txt": "3\n", "migrations/0002_b.sql": "SELECT 2;\n" });
+    const list = [landed, small, large, more, clash, sql, "f".repeat(40), odd, start].map((head, i) => ({ number: i + 1, draft: false, base: "main", ref: `r${i + 1}`, head }));
+    const f = readFacts(dir, list, "base");
+    check("queue, git: a migration that has reached main since is not a migration of the pull request", f[0].migrations.length === 0 && f[5].migrations.join() === "0003_c.sql", f);
+    check("queue, git: contained means every commit; one commit short is not contained", f[1].within.join() === "3,4" && f[2].within.length === 0 && f[3].within.length === 0, f.map((x) => x.within));
+    check("queue, git: a misnamed migration counts too, and a head that main contains is landed", f[7].migrations.join() === "3-c.sql" && f[8].landed && !f[1].landed, [f[7], f[8]]);
+    check("queue, git: a conflict names its file, and an absent head is unreadable", f[4].conflicts.join() === "a.txt" && f[1].conflicts.length === 0 && !!f[6].error, f);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
