@@ -403,7 +403,7 @@
   // The page before any score, and the wallet it is about now.
   var untouched = el("score-main").innerHTML, drawn = null;
 
-  async function refresh() {
+  async function refresh(ev) {
     if (showsAnotherAddress()) return;
     var wallet = window.DefiState.wallet;
     var empty = el("score-empty");
@@ -416,7 +416,7 @@
 
     setNotice("score-notice", "Computing on-chain score…");
     try {
-      var data = await window.DefiAPI.getScore(wallet);
+      var data = await window.DefiAPI.getScore(wallet, !!ev && ev.type === "defi:scan");
       if (movedOn(wallet)) return;
       var scored = data.scored !== false && data.score != null;
       var meta = drawGauge(scored ? data.score : null);

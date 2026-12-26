@@ -578,7 +578,7 @@
     if (stats) stats.removeAttribute("aria-busy");
   }
 
-  async function refresh() {
+  async function refresh(ev) {
     const generation = ++refreshGeneration;
     const wallet = window.DefiState.wallet;
     const empty = document.getElementById("defi-home-empty");
@@ -601,7 +601,7 @@
     STAT_IDS.forEach((id) => statState(id, "loading"));
     // The score does not wait for the balances, which can take much longer. A
     // refusal is about the whole page and is handled below.
-    const scoring = window.DefiAPI.getScore(wallet).then((score) => {
+    const scoring = window.DefiAPI.getScore(wallet, !!ev && ev.type === "defi:scan").then((score) => {
       if (generation === refreshGeneration && !sessionExpired() && score.reason !== "session_ended" && score.reason !== "access_denied") renderCredential(score);
       return score;
     });

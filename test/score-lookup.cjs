@@ -302,7 +302,10 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     const choose = (page, w) => page.evaluate((x) => window.DefiState.setWallet(x), w);
     const main = (page) => text(page, "#score-main");
     const both = [...WALLETS, { ...WALLETS[0], wallet_address: THIRD, is_primary: 0 }];
-    const { ctx, page, state, errors } = await open(PAGE, { signedIn: true, answer, other: more, wallets: both });
+    const { ctx, page, state, errors } = await open(PAGE, { signedIn: true, answer, other: more, wallets: both, init: () => {
+      const real = window.fetch; window.asked = [];
+      window.fetch = (u, o) => { if (/wallet-score/.test(u)) window.asked.push((o && o.cache) || "default"); return real(u, o); };
+    } });
     await shows(page, "#score-main", /Written about the first wallet/); await shows(page, "#score-main", /lowest 641/);
     let now = await main(page);
     ok("own page: score, history and summary of the wallet", /694/.test(now) && /lowest 641/.test(now) && /Written about the first wallet/.test(now), now);
@@ -334,9 +337,11 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("another wallet: and so is a late score", /611/.test(now) && !/694/.test(now), now);
 
     // A new scan that got less, while the summary is still about the score before.
+    const asked = await page.evaluate(() => window.asked.splice(0));
     state.answer = (w) => [200, scored(w, { score: 578, scan_scope: { persisted: false }, inputs_failed: [{ input: "pricing", chain: null, source: "native_prices" }] })];
     await page.click("#defi-scan-btn"); await shows(page, "#score-main", /578/); await page.waitForTimeout(200); now = await main(page);
     ok("a summary of an earlier score is not shown under this one", !/Written about/.test(now), now);
+    ok("Scan is a new request, not the copy the browser keeps", asked.every((c) => c === "default") && (await page.evaluate(() => window.asked)).join() === "reload", [asked, await page.evaluate(() => window.asked)]);
     ok("another wallet: no page errors", errors.length === 0, errors);
     await ctx.close();
   }

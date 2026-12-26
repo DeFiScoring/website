@@ -326,6 +326,13 @@ const outage = await page({ ...unscored, reason: "data_unavailable", explanation
 check("unscored because nothing answered: every pillar is unread and the headline blames the sources", outage.states === Array(5).fill(UNREAD).join(" | ") &&
   /our sources did not answer/.test(outage.headline) && /0 of 5 pillars read/.test(outage.legend) && !/to measure/.test(outage.legend), outage);
 
+// A new scan is a new request, and only a stored score has a card to share.
+for (const [name, fresh, cache] of [["a scan", true, "reload"], ["opening the page", undefined, undefined]]) {
+  const asked = [];
+  const box = scripts(async (url, init) => { asked.push([url, init && init.cache]); return { ok: true, status: 200, json: async () => structuredClone(s3) }; });
+  await box.DefiAPI.getScore(W, fresh);
+  check(`${name} ${fresh ? "does not take the copy the browser keeps" : "may use the copy the browser keeps"}`, asked.length === 1 && asked[0][0] === "/api/wallet-score?wallet=" + W && asked[0][1] === cache, asked);
+}
 
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through score-lookup.js: what the public view gets to show, and every

@@ -278,7 +278,9 @@
     apiBase: API_BASE,
     isMock: false,
 
-    async getScore(wallet) {
+    // `fresh`: somebody asked for a new scan, so the copy the browser keeps for
+    // two minutes is not an answer.
+    async getScore(wallet, fresh) {
       // Primary path: the multi-chain 5-pillar engine. GET /api/wallet-score
       // composes the T3 portfolio scan + T4 DeFi positions (Aave V3, Compound
       // V3, Uni V3 across every Tier-1 chain) + Snapshot governance +
@@ -288,7 +290,7 @@
       // inventing a number.
       let refusal = null;
       try {
-        const res = await requestScore(wallet);
+        const res = await requestScore(wallet, fresh ? { cache: "reload" } : undefined);
         if (res.ok) {
           const data = await res.json();
           if (data && data.success) return data.current_score_hold ? heldScore(wallet, data.current_score_hold) : mapWalletScore(wallet, data);
