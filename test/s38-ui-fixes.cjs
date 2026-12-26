@@ -482,8 +482,8 @@ function contrastOf(sel) {
     await Promise.all([0, 1, 2, 3].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
   }
 
-  // The wallet the RWA exposure page and the community votes speak about is the
-  // signed-in account's, from the first load on. These scripts come before the
+  // The wallet the RWA exposure page, the RWA export and the community votes speak
+  // about is the signed-in account's, from the first load on. These scripts come before the
   // session scripts in the page, which is how they once missed it.
   {
     const NOBODY = { ...ME.member, user: { ...ME.member.user, primary_wallet: null } };
@@ -534,6 +534,24 @@ function contrastOf(sel) {
       const after = await page.evaluate((b) => ({ text: document.querySelector(b).innerText, focus: !!document.activeElement.closest(b), said: [...document.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" ") }), BOX);
       ok("RWA exposure, Try again: reads again and shows the wallet", of("/api/portfolio").length === 2 && /Your wallet · 0xa1a1/.test(after.text), after);
       ok("RWA exposure, Try again: focus stays in the card and the result is announced", after.focus && /Page refreshed\. Tracked tokens found: 1/.test(after.said), after);
+      await ctx.close();
+    });
+
+    // The export page ends its loading by itself, shows what the files hold above the
+    // buttons, and offers them as the main action only when they hold something.
+    for (const [label, session, answer, title, button, primary, never] of [
+      ["signed in", ME.member, holds(HELD), "Ready to export", "Download PDF, CSV and JSON", true, /sample|waiting/i],
+      ["signed in, no tracked token", ME.member, holds({ ...HELD, positions: [] }), "Nothing to export yet", "Download files without results", false, /sample|waiting/i],
+      ["signed out", null, null, "Sample export", "Download sample files", false, /0xa1a1|waiting/i],
+    ]) jobs.push(async () => {
+      const { ctx, page } = await see("/dashboard/audit-toolkit/", { session, answer });
+      await page.waitForFunction(() => document.getElementById("audit-toolkit-title").textContent !== "Getting the export ready", null, { timeout: 12000 }).catch(() => {});
+      const v = await page.evaluate(() => { const at = (id) => document.getElementById(id), b = at("audit-btn-all");
+        return { title: at("audit-toolkit-title").textContent, button: b.textContent, on: !b.disabled, primary: b.classList.contains("defi-btn--primary"),
+          above: at("audit-toolkit-summary").getBoundingClientRect().bottom <= b.getBoundingClientRect().top, text: at("audit-toolkit-container").innerText }; });
+      ok(`RWA export, ${label}: '${title}', and what the files hold stands above the buttons`, v.title === title && v.above && /What the files hold/.test(v.text) && !never.test(v.text), v);
+      ok(`RWA export, ${label}: the button says what it gives${primary ? " and is the main action" : " and is not the main action"}`, v.on && v.button === button && v.primary === primary, v);
+      ok(`RWA export, ${label}: no horizontal overflow at 390`, (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
       await ctx.close();
     });
 

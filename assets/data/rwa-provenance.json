@@ -119,11 +119,12 @@
       ]
     },
     "audit-toolkit": {
-      "summary": "The export carries each module's own status, date and source; nothing is sent when you export.",
-      "detail": "This export assembles what the other RWA modules reported into one typed snapshot. Each figure keeps its module's provenance: curated research with its review date, a live third-party read with its source and time, or a sample. Files are built in your browser and downloaded; nothing is sent when you export. It is a research export, not an audit.",
+      "summary": "The files are built in your browser, and nothing is sent when you export. This is a research export, not an audit.",
+      "detail": "Each part keeps the status, date and source it has on its own page: a curated research record with its review date, a live read of your wallet or DeFiLlama with its time, or sample data.",
+      "detail_without_records": "Each part keeps the status, date and source it has on its own page. No curated research record has a review date and a source yet, so the files give no score.",
       "reviewed_at": "2026-08-01",
       "sources": [
-        "The RWA research modules listed in each export"
+        "The RWA pages named in each file"
       ],
       "provenance": [
         {

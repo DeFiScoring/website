@@ -143,9 +143,6 @@
   "assets/js/rwa-asset-score.js": {
     "colour": 9
   },
-  "assets/js/rwa-audit-toolkit.js": {
-    "colour": 5
-  },
   "assets/js/rwa-chatbot.js": {
     "colour": 25
   },

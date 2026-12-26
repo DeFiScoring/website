@@ -4,11 +4,11 @@ permalink: /dashboard/audit-toolkit/
 title: RWA Research Export
 dashboard_section: audit-toolkit
 dashboard_title: RWA Research Export
-dashboard_subtitle: Exports what each RWA module reported, with each figure's own status, date and source, as a PDF, a CSV dataset and JSON built in your browser. Nothing is sent when you export. Modules that did not report are marked unavailable; with no wallet connected the export is a watermarked sample.
+dashboard_subtitle: Download what the RWA pages show for your wallet, as PDF, CSV and JSON files. Below you see what the files will hold before you make them.
 sitemap: false
 ---
 
-<div data-rwa-provenance="audit-toolkit"></div>
+<div data-rwa-provenance="audit-toolkit" data-usable-records=""></div>
 <script src="{{ '/assets/js/rwa-provenance.js' | relative_url }}" defer></script>
 <link rel="stylesheet" href="{{ '/assets/css/states.css' | relative_url }}?v={{ site.time | date: '%s' }}">
 <script src="{{ '/assets/js/state.js' | relative_url }}" defer></script>

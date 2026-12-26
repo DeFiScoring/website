@@ -134,11 +134,14 @@
     });
   }
 
+  var counts = {};   // page key -> what its module reported
+
   // Called by a research module with the number of its records that may be shown
   // (null: they could not be read). Only the banner of that page changes: the
   // same modules also run hidden on the export and advisor pages.
   function setUsableRecords(key, count) {
     var changed = false;
+    counts[key] = count == null ? null : count;
     Array.prototype.forEach.call(document.querySelectorAll("[data-rwa-provenance]"), function (node) {
       if (node.getAttribute("data-rwa-provenance") !== key) return;
       var next = count == null ? "" : String(count);
@@ -149,7 +152,11 @@
     if (changed) mountAll();
   }
 
-  window.DefiRwaProvenance = { mountAll: mountAll, setUsableRecords: setUsableRecords, _entryFor: entryFor, _bannerHtml: bannerHtml };
+  // undefined until that page's module has reported.
+  function usableRecords(key) { return counts[key]; }
+
+  window.DefiRwaProvenance = { mountAll: mountAll, setUsableRecords: setUsableRecords, usableRecords: usableRecords,
+    _entryFor: entryFor, _bannerHtml: bannerHtml };
 
   // A banner that depends on records is written once the page's module has
   // reported, or when the page is ready at the latest: written earlier it would
