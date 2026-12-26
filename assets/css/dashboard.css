@@ -827,6 +827,58 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   color: var(--defi-text-muted); line-height: 1.5; text-wrap: pretty;
 }
 
+/* ---------- Tables as cards ----------
+   Where the columns do not fit, each row becomes a card and each cell a line
+   named by its data-label. Some browsers drop a table's meaning along with its
+   display, so give these tables their roles (table, rowgroup, row, cell).
+
+   .defi-cards, on the table: on a phone, the name above the value. */
+@media (max-width: 640px) {
+  table.defi-cards thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  table.defi-cards, table.defi-cards :is(caption, tbody, tr, td, th) { display: block; width: 100%; }
+  table.defi-cards tr { margin: 0 0 10px; padding: 8px; border: 1px solid var(--cards-line, var(--defi-border-hi)); border-radius: 10px; }
+  table.defi-cards :is(td, th) { padding: 3px 0; border: 0; }
+  table.defi-cards td[data-label]:not(:empty)::before { content: attr(data-label); display: block; font-size: 12px; color: var(--cards-label, var(--defi-text-dim)); }
+}
+
+/* .defi-cards-box, around a .defi-table: the name beside the value, while the
+   box is no wider than 800px. The box is measured, not the screen, because the
+   sidebar takes its share of a tablet. */
+.defi-cards-box { container-type: inline-size; overflow-x: auto; }
+.defi-cards-box td:last-child { text-align: right; }
+@container (max-width: 800px) {
+  .defi-cards-box .defi-table { display: block; overflow: visible; }
+  .defi-cards-box thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .defi-cards-box tbody { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+  .defi-cards-box tr { display: flex; flex-direction: column; padding: 10px 14px; border: 1px solid var(--defi-border-hi); border-radius: 10px; }
+  .defi-cards-box td { display: block; padding: 4px 0; border: 0; overflow-wrap: anywhere; }
+  .defi-cards-box td[data-label] { position: relative; padding-left: 100px; }
+  .defi-cards-box td[data-label]::before { content: attr(data-label); position: absolute; left: 0; font: 13px/1.5 var(--defi-font-sans); color: var(--defi-text-dim); }
+  .defi-cards-box td:empty::after { content: "—"; }
+  .defi-cards-box td:last-child { margin-top: auto; text-align: left; }
+  .defi-cards-box .defi-btn { min-height: 44px; }
+}
+
+/* ---------- On/off switch ----------
+   A checkbox with role="switch" and an empty span beside it for the word, so
+   the state never rests on colour alone. The label's padding makes the target
+   44px high without moving what is around it. */
+.defi-switch { display: inline-flex; align-items: center; gap: 8px; margin: -10px 0; padding: 10px 0; cursor: pointer; }
+.defi-switch input {
+  appearance: none; flex: none; position: relative; width: 44px; height: 24px; margin: 0;
+  border: 1px solid var(--defi-text-dim); border-radius: 999px; background: var(--defi-bg-3); cursor: inherit;
+}
+.defi-switch input::before {
+  content: ""; position: absolute; top: 3px; left: 3px;
+  border: 8px solid var(--defi-text-dim); border-radius: 50%; transition: transform 200ms ease;
+}
+.defi-switch input:checked { background: var(--defi-accent); border-color: var(--defi-accent); }
+.defi-switch input:checked::before { border-color: var(--defi-bg); transform: translateX(20px); }
+.defi-switch input:focus-visible { outline: 2px solid var(--defi-accent); outline-offset: 2px; }
+.defi-switch span::after { content: "Off"; }
+.defi-switch input:checked + span::after { content: "On"; }
+@media (prefers-reduced-motion: reduce) { .defi-switch input::before { transition: none; } }
+
 /* ---------- Bottom Live Market strip ---------- */
 .defi-market-strip {
   position: fixed; left: 0; right: 0; bottom: 0;

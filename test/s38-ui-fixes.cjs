@@ -46,12 +46,12 @@ function contrastOf(sel) {
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
-  const open = async (route, { me = null, api, width = 1440, height = 900 } = {}) => {
+  const open = async (route, { me = null, api, width = 1440, height = 900, wallets = [] } = {}) => {
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
       api: (u, r) => {
         if (u.pathname === "/api/auth/me") return me ? json(r, 200, me) : json(r, 401, { success: false, error: "unauthenticated" });
-        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: [] });
+        if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets });
         if (api) return api(u, r);
         return json(r, 404, { success: false, error: "stubbed" });
       },
@@ -65,8 +65,13 @@ function contrastOf(sel) {
   // A script listed twice runs twice: every Alerts button was bound twice, so
   // "+ Add rule" opened the form and closed it again.
   {
-    const twice = [];
+    const twice = [], mute = [], says = new Map();
     const fs = require("fs"), path = require("path");
+    // Does this script show messages with DefiToast(), which toast.js defines?
+    const usesToast = (src) => {
+      if (!says.has(src)) { const f = path.join(H.SITE, src); says.set(src, !src.endsWith("/toast.js") && fs.existsSync(f) && /\bDefiToast\(/.test(fs.readFileSync(f, "utf8"))); }
+      return says.get(src);
+    };
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
       const f = path.join(d, e.name);
       if (e.isDirectory()) return walk(f);
@@ -74,9 +79,11 @@ function contrastOf(sel) {
       const srcs = [...fs.readFileSync(f, "utf8").matchAll(/<script\b[^>]*\bsrc="([^"?]+)/g)].map((m) => m[1]);
       const dup = srcs.filter((s, i) => srcs.indexOf(s) !== i);
       if (dup.length) twice.push([path.relative(H.SITE, f), ...dup]);
+      if (srcs.filter(usesToast).length && !srcs.includes("/assets/js/toast.js")) mute.push(path.relative(H.SITE, f));
     });
     walk(H.SITE);
     ok("no built page loads the same script twice", twice.length === 0, twice);
+    ok("every page whose scripts show messages loads the message box", mute.length === 0 && [...says.values()].filter(Boolean).length >= 3, mute);
     for (const kind of ["rule", "channel"]) {
       const posts = [];
       const { ctx, page } = await open("/dashboard/alerts/", { me: ME.member, api: (u, r) => {
@@ -193,6 +200,9 @@ function contrastOf(sel) {
     await ctx.close();
   }
 
+  // Reads again until the answer is the expected one, for two seconds at most.
+  const until = async (read, right) => { let v; for (let i = 0; i < 40; i++) { v = await read(); if (right(v)) break; await new Promise((r) => setTimeout(r, 50)); } return v; };
+
   // #1043 Alerts: a failed load is not an empty list
   const alertsWith = async (status, label) => {
     const { ctx, page } = await open("/dashboard/alerts/", {
@@ -214,6 +224,13 @@ function contrastOf(sel) {
     const { ctx, page } = await alertsWith(503, "unavailable");
     const t = await page.locator("#channels-error").innerText({ timeout: 3000 }).catch(() => "");
     ok("#1043 alerts 503: says nothing changed and offers retry", /could not be loaded just now/.test(t) && (await page.locator("#channels-error [data-alerts-retry]").count()) === 1, t);
+    // The button is replaced each time, so focus is moved: never back to the top.
+    const gap = await page.evaluate(() => { const box = document.querySelector("#rules-error"), b = box.querySelector("button"), text = document.createRange(); text.setStart(box, 0); text.setEndBefore(b); return b.getBoundingClientRect().top - text.getBoundingClientRect().bottom; });
+    await page.focus("#rules-error [data-alerts-retry]");
+    await page.keyboard.press("Enter");
+    const again = await until(() => page.evaluate(() => ({ focus: document.activeElement.textContent, inside: document.activeElement.parentNode.id, alert: document.querySelector(".defi-toast [role=alert]").textContent })), (v) => v.alert);
+    ok("alerts 503: a second failure is said, and focus is on the new Try again, clear of the text above it",
+      again.alert === "Your alert rules still could not be loaded. Try again in a few minutes." && again.focus === "Try again" && again.inside === "rules-error" && gap >= 8, { again, gap });
     // Retry after recovery: the real (empty) state replaces the failure.
     await page.unroute("**/*").catch(() => {});
     await page.route("**/*", (r) => {
@@ -229,6 +246,261 @@ function contrastOf(sel) {
     if (canRetry) { await page.click("#channels-error [data-alerts-retry]"); await page.waitForTimeout(600); }
     ok("#1043 alerts retry: failure cleared, true empty state shown",
       canRetry && await page.locator("#channels-error").isHidden() && await page.locator("#channels-empty").isVisible());
+    ok("alerts retry: focus is on the title of the list that loaded", await page.evaluate(() => document.activeElement.textContent) === "Delivery channels");
+    await ctx.close();
+  }
+
+  // The message box of the dashboard pages (assets/js/toast.js). The page clock
+  // is held, so that "how long" is measured and not waited for.
+  for (const [width, height] of [[1440, 900], [320, 568]]) {
+    const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, width, height });
+    const name = (n) => `message box@${width}: ${n}`;
+    await page.emulateMedia({ reducedMotion: "reduce" }); // no fade to wait for
+    await page.clock.install();
+    const say = (text, kind) => page.evaluate(([t, k]) => window.DefiToast(t, k), [text, kind]);
+    const box = () => page.evaluate(() => {
+      const e = document.querySelector(".defi-toast"), r = e.getBoundingClientRect(), bar = document.querySelector(".defi-topbar").getBoundingClientRect();
+      const button = e.querySelector("button"), text = (role) => e.querySelector(`[role=${role}]`).textContent;
+      return { boxes: document.querySelectorAll(".defi-toast").length, shown: getComputedStyle(e).opacity === "1", status: text("status"), alert: text("alert"),
+        button: getComputedStyle(button).visibility === "visible" && button.offsetWidth >= 24 && button.offsetHeight >= 24 && button.getAttribute("aria-label"),
+        inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, clearOfTopBar: r.top >= bar.bottom || r.bottom <= bar.top, focus: document.activeElement.id };
+    });
+    const rest = await box();
+    ok(name("both live regions are there, empty, before the first message; nothing to tab to"), rest.boxes === 1 && !rest.shown && rest.status === "" && rest.alert === "" && !rest.button, rest);
+
+    await say("Saved.");
+    let b = await box();
+    ok(name("a success is a polite status, with a named way to dismiss it"), b.shown && b.status === "Saved." && b.alert === "" && b.button === "Dismiss message", b);
+    await page.clock.runFor(4500);
+    ok(name("a short message is still there after 4.5 seconds"), (await box()).shown);
+    await page.clock.runFor(2000);
+    b = await box();
+    ok(name("then it goes, and its text with it"), !b.shown && b.status === "", b);
+
+    const long = "The rule was not turned on because of a problem on our side. Try again in a few minutes.";
+    await say(long, "bad");
+    b = await box();
+    ok(name("a failure is an alert, inside the screen and clear of the top bar"), b.shown && b.alert === long && b.status === "" && b.inside && b.clearOfTopBar, b);
+    await page.hover(".defi-toast");
+    await page.clock.runFor(60000);
+    ok(name("it stays while the pointer is on it"), (await box()).shown);
+    await page.mouse.move(2, 2);
+    await page.clock.runFor(60000);
+    ok(name("and goes after the pointer has left"), !(await box()).shown);
+
+    await page.focus("#defi-wallet-picker-toggle, .defi-wallet-picker button, .defi-topbar button");
+    const from = await page.evaluate(() => { document.activeElement.id = document.activeElement.id || "from-here"; return document.activeElement.id; });
+    await say("Not saved.", "bad");
+    await page.focus(".defi-toast button");
+    await page.clock.runFor(60000);
+    ok(name("it stays while it has focus"), (await box()).shown);
+    await page.keyboard.press("Enter");
+    b = await box();
+    ok(name("dismissing by keyboard hides it and gives focus back"), !b.shown && b.focus === from, b);
+    await say("Not saved.", "warn");
+    await page.keyboard.press("Escape");
+    ok(name("Escape hides it"), !(await box()).shown);
+    ok(name("no page errors"), errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  // Alerts: channels and rules, with the Worker's answers and plan limits.
+  const [W1, W2] = ["1", "2"].map((c) => "0x" + c.repeat(40));
+  const HF = "Rule active: health factor below 1.3 for 0x1111\u20261111";
+  const someRules = () => [
+    { id: "r1", wallet_address: W1, kind: "health_factor", params: { threshold: 1.3, direction: "below" }, channels: ["email", "webhook"], is_active: true, last_value: { hf: 1.62 }, last_fired_at: 1765000000000, updated_at: 1765000000000 },
+    { id: "r2", wallet_address: W2, kind: "score_change", params: { delta: 30, direction: "down" }, channels: ["email"], is_active: false, last_value: null, last_fired_at: null, updated_at: 1765000000000, is_cooling_down: true, next_eligible_at: 1765003600000 },
+  ];
+  const someChannels = () => [
+    { id: "c1", kind: "email", destination: "member@example.test", label: "Personal", is_verified: 1, created_at: 1765000000000 },
+    { id: "c2", kind: "webhook", destination: "https://hooks.example.test/a/long/path/that/goes/on?token=" + "0123456789".repeat(5), label: null, is_verified: 0, created_at: 1765000000000 },
+  ];
+  // answer(method, pathname, body) may return [status, body] or "drop"; else
+  // the request is carried out on the lists above.
+  const alertsPage = async ({ tier = "plus", width = 1440, height = 900, rules = someRules(), channels = someChannels(), answer = () => null } = {}) => {
+    const sent = [], said = [];
+    const s = await open("/dashboard/alerts/", { me: { ...ME.member, subscription: { tier, status: "active" } }, width, height, wallets: [{ wallet_address: W1, is_primary: 1 }], api: async (u, r) => {
+      const m = r.request().method(), p = u.pathname, body = r.request().postDataJSON(), id = p.split("/").pop();
+      if (m !== "GET") sent.push([m, p, body]);
+      const a = await answer(m, p, body);
+      if (a === "drop") return r.abort();
+      if (a) return json(r, a[0], a[1]);
+      if (m === "PUT") rules.find((x) => x.id === id).is_active = body.is_active;
+      if (m === "DELETE") for (const list of [rules, channels]) { const i = list.findIndex((x) => x.id === id); if (i >= 0) list.splice(i, 1); }
+      if (m === "POST" && p.endsWith("/channels")) channels.unshift({ id: "c9", ...body, is_verified: 0, created_at: 1765000000000 });
+      return json(r, 200, { success: true, rules, channels, deliveries: [] });
+    } });
+    s.page.on("dialog", (d) => { said.push(d.message()); d.accept(); });
+    const message = () => s.page.evaluate(() => { const t = document.querySelector(".defi-toast"); return { status: t.querySelector("[role=status]").textContent, alert: t.querySelector("[role=alert]").textContent }; });
+    const announced = async (role, text) => (await until(message, (m) => m[role] === text))[role] === text;
+    return { ...s, sent, said, message, announced };
+  };
+
+  // On a desktop a table, on a phone a card for each row, in both cases with
+  // rows and headers and with every control inside the screen.
+  for (const [width, height, cards] of [[1440, 900, false], [768, 1024, true], [390, 844, true], [320, 568, true]]) {
+    const { ctx, page, errors } = await alertsPage({ width, height });
+    for (const [table, headers] of [["Delivery channels", ["Type", "Destination", "Status", "Added", "Actions"]], ["Alert rules", ["Wallet", "Trigger", "Threshold", "Now", "Channels", "Active", "Last fired", "Actions"]]]) {
+      const t = page.getByRole("table", { name: table });
+      const roles = { rows: await t.getByRole("row").count(), headers: await t.getByRole("columnheader").count(), named: await t.getByRole("columnheader", { name: "Actions" }).count(), cells: await t.getByRole("row").nth(1).getByRole("cell").count() };
+      ok(`alerts@${width}: "${table}" has its rows, headers and cells`, roles.rows === 3 && roles.headers === headers.length && roles.named === 1 && roles.cells === headers.length, roles);
+      const look = await t.evaluate((el) => ({ row: getComputedStyle(el.querySelector("tbody tr")).display, side: el.parentElement.scrollWidth - el.parentElement.clientWidth,
+        labels: [...el.querySelectorAll("tbody tr:first-child td")].map((c) => getComputedStyle(c, "::before").content.replace(/^"|"$/g, "")),
+        out: [...el.querySelectorAll("button, [role=switch]")].filter((b) => { const r = b.getBoundingClientRect(); return r.width === 0 || r.left < 0 || r.right > innerWidth; }).length }));
+      ok(`alerts@${width}: "${table}" shows ${cards ? "a card for each row, a name beside each value" : "a table"}; no control off the screen`, (look.row === "table-row") === !cards && look.side <= 0 && look.out === 0 &&
+        (cards ? look.labels.slice(0, -1).join() === headers.slice(0, -1).join() : look.labels.every((l) => l === "none")), look);
+    }
+    const size = await page.evaluate(() => { const px = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return [r.width, r.height]; }; return { knob: px("[data-rule-toggle]"), label: px(".defi-switch"), remove: px("[data-rule-del]") }; });
+    ok(`alerts@${width}: the switch is 44 by 24 with a 44px target${cards ? ", and so is Remove" : ""}`, size.knob[0] === 44 && size.knob[1] === 24 && size.label[1] >= 44 && (!cards || size.remove[1] >= 44), size);
+    ok(`alerts@${width}: the page does not scroll sideways`, (await H.horizontalOverflow(page)) <= 0, await H.horizontalOverflow(page));
+    await page.click("#channel-new-btn");
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input:checked");
+    const forms = await page.evaluate(() => ({ side: document.documentElement.scrollWidth - innerWidth,
+      narrow: [...document.querySelectorAll("#alerts-app form :is(.defi-input, .defi-select)")].filter((e) => e.offsetWidth && e.offsetWidth < 140).map((e) => `${e.id} ${e.offsetWidth}`),
+      cut: [...document.querySelectorAll("#rule-channels label")].filter((e) => e.getBoundingClientRect().right > innerWidth).length }));
+    ok(`alerts@${width}: both forms fit as well: no field is squeezed and a long destination wraps`, forms.side <= 0 && forms.narrow.length === 0 && forms.cut === 0, forms);
+    ok(`alerts@${width}: no page errors`, errors.length === 0, errors);
+    await ctx.close();
+  }
+
+  // The switch of a rule: named after the rule, moved by keyboard, announced,
+  // and back where it was when the change was not saved.
+  {
+    let reply = null;
+    const { ctx, page, sent, message } = await alertsPage({ answer: (m) => (m === "PUT" ? reply : null) });
+    const hf = page.getByRole("switch", { name: HF, exact: true }), drop = page.getByRole("switch", { name: "Rule active: score drop of 30 points or more for 0x2222\u20262222", exact: true });
+    const word = (l) => l.evaluate((e) => getComputedStyle(e.nextElementSibling, "::after").content.replace(/"/g, ""));
+    ok("alerts: each switch says which rule it is for, and its state in a word", await hf.isChecked() && !(await drop.isChecked()) && await word(hf) === "On" && await word(drop) === "Off");
+    await hf.focus();
+    await page.keyboard.press("Space");
+    let m = await until(message, (v) => v.status);
+    ok("alerts: Space turns the rule off, and that is announced", !(await hf.isChecked()) && await word(hf) === "Off" && JSON.stringify(sent) === '[["PUT","/api/alerts/rules/r1",{"is_active":false}]]' && m.status === "Rule turned off: health factor below 1.3 for 0x1111\u20261111." && m.alert === "", { sent, m });
+    ok("alerts: the switch keeps focus", await hf.evaluate((e) => e === document.activeElement));
+
+    let go;
+    reply = new Promise((r) => { go = r; });
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(200);
+    ok("alerts: a second press waits for the answer to the first", sent.length === 2 && await hf.isChecked(), sent);
+    go([500, { success: false, error: "internal_error" }]);
+    m = await until(message, (v) => v.alert);
+    ok("alerts: not saved: the switch goes back and says so in plain words", !(await hf.isChecked()) && await word(hf) === "Off" && m.alert === "The rule was not turned on because of a problem on our side. Try again in a few minutes." && m.status === "", m);
+    reply = "drop";
+    await page.keyboard.press("Space");
+    m = await until(message, (v) => /^No answer/.test(v.alert));
+    ok("alerts: no answer: does not claim to know whether it was saved", !(await hf.isChecked()) && /^No answer from DeFi Scoring, so we can't tell whether the rule was turned on\./.test(m.alert), m);
+    reply = [403, { success: false, error: "wallet_not_linked_to_user" }];
+    await drop.click();
+    m = await until(message, (v) => /linked/.test(v.alert));
+    ok("alerts: a rule for a wallet that is no longer linked stays off, and says why", !(await drop.isChecked()) && /still off, because 0x2222\u20262222 is no longer linked/.test(m.alert), m);
+    await ctx.close();
+  }
+
+  // Removing: the question names the item, and focus goes to the next one.
+  {
+    const { ctx, page, said, sent, announced } = await alertsPage();
+    const focus = () => page.evaluate(() => document.activeElement.getAttribute("aria-label") || document.activeElement.id);
+    await page.getByRole("button", { name: /^Remove rule: health factor below 1\.3/ }).press("Enter");
+    ok("alerts: removing a rule names it, says it is done and moves focus to the next one", await announced("status", "Rule removed: health factor below 1.3 for 0x1111\u20261111.") && /Health factor below 1\.3 for 0x1111\u20261111/.test(said[0]) && /^Remove rule: score drop/.test(await focus()), { said, focus: await focus() });
+    await page.getByRole("button", { name: /^Remove rule:/ }).press("Enter");
+    ok("alerts: after the last rule, focus is on + Add rule", await announced("status", "Rule removed: score drop of 30 points or more for 0x2222\u20262222.") && await focus() === "rule-new-btn" && await page.isVisible("#rules-empty"), await focus());
+    await page.getByRole("button", { name: "Remove member@example.test" }).press("Enter");
+    ok("alerts: removing a channel names it", await announced("status", "Email channel removed.") && /^Remove member@example\.test\?/.test(said[2]) && sent.length === 3, { said, sent });
+    await ctx.close();
+  }
+
+  // What each plan allows, in the Worker's own numbers.
+  {
+    const { ctx, page } = await alertsPage({ tier: "free" });
+    ok("alerts, Free: the Pro offer, and no empty lists or forms", await page.isVisible("#alerts-paywall") && await page.isHidden("#alerts-app"));
+    await ctx.close();
+  }
+  for (const [tier, limits, more] of [["pro", { rules: 10, channels: 2 }, ", or choose a larger plan."], ["plus", { rules: 100, channels: 10 }, "."]]) {
+    const over = (error, limit) => [402, { success: false, error, current: limit, limit, current_tier: tier, upgrade_url: "/pricing/" }];
+    const { ctx, page, message, announced } = await alertsPage({ tier, answer: (m, p, body) => (m !== "POST" ? null
+      : p.endsWith("/rules") ? over("alert_limit_reached", limits.rules)
+      : body.kind === "webhook" && tier === "pro" ? [402, { success: false, error: "upgrade_required", current_tier: tier, required_tier: "plus", upgrade_url: "/pricing/" }]
+      : over("channel_limit_reached", limits.channels)) });
+    const Plan = tier === "pro" ? "Pro" : "Plus", full = (n, things) => `Your ${Plan} plan includes ${n} ${things} and you have ${n}, so nothing was added. Remove one to make room${more}`;
+    await page.click("#channel-new-btn");
+    await page.fill("#channel-destination", "second@example.test");
+    await page.click("#channel-form button[type=submit]");
+    ok(`alerts, ${Plan}: a channel too many says what the plan includes and keeps the address`, await announced("alert", full(limits.channels, "delivery channels")) && await page.inputValue("#channel-destination") === "second@example.test", await message());
+    if (tier === "pro") {
+      await page.selectOption("#channel-kind", "webhook");
+      await page.fill("#channel-destination", "https://hooks.example.test/defiscoring");
+      await page.click("#channel-form button[type=submit]");
+      ok("alerts, Pro: a webhook says which plan has it", await announced("alert", "Webhook channels are part of the Plus plan. You are on Pro, so nothing was added."), await message());
+    }
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input:checked");
+    await page.fill("#rule-threshold", "1.4");
+    await page.click("#rule-form button[type=submit]");
+    ok(`alerts, ${Plan}: a rule too many says what the plan includes and keeps the form`, await announced("alert", full(limits.rules, "alert rules")) && await page.inputValue("#rule-threshold") === "1.4", await message());
+    await ctx.close();
+  }
+  {
+    // A new channel is pending: nothing sends a verification message.
+    const { ctx, page, message, announced } = await alertsPage({ channels: [] });
+    await page.click("#channel-new-btn");
+    await page.fill("#channel-destination", "second@example.test");
+    await page.click("#channel-form button[type=submit]");
+    ok("alerts: a channel that was added is called pending, and no e-mail is promised", await announced("status", "Email channel added. It is pending: no alerts are sent to it until it is verified.") &&
+      await until(() => page.getByRole("cell", { name: /Pending/ }).count(), (n) => n === 1) === 1, await message());
+    await ctx.close();
+  }
+
+  // The wallet menu of every dashboard page shows its results in the same box:
+  // what happened and what to do next, never a code.
+  {
+    const W3 = "0x" + "3".repeat(40), linked = [W1, W2].map((wallet_address, i) => ({ wallet_address, label: null, tags: [], is_primary: i === 0 }));
+    let answer; // [status, body], or null for no answer at all
+    const { ctx, page, errors } = await open("/dashboard/watchlist/", { me: ME.member, wallets: linked, api: (u, r) => {
+      if (u.pathname === "/api/auth/nonce") return json(r, 200, { success: true, nonce: "n12345678", address_checksum: W3 });
+      if (u.pathname !== "/api/auth/logout" && !u.pathname.startsWith("/api/wallets/")) return json(r, 404, { success: false, error: "stubbed" });
+      return answer ? json(r, ...answer) : r.abort();
+    } });
+    page.on("dialog", (d) => d.accept(d.type() === "prompt" ? "Cold storage" : undefined));
+    await page.clock.install();
+    const press = (selector) => page.evaluate((s) => document.querySelector(s).click(), selector);
+    const link = async (signs) => {
+      await page.evaluate(([wallet, ok]) => Object.assign(window.DefiWallet, { connect: async () => wallet, signMessage: async () => { if (ok) return "0x1234"; throw { code: 4001, message: "User rejected the request." }; } }), [W3, signs]);
+      await press("#defi-wallet-picker-add");
+    };
+    const box = () => page.evaluate(() => document.querySelector(".defi-toast [role=status]").textContent + document.querySelector(".defi-toast [role=alert]").textContent);
+    const no = (status, error, more) => [status, { success: false, error, ...more }];
+    for (const [what, act, reply, want] of [
+      ["unlink, the only way to sign in", () => press("[data-unlink]"), no(409, "last_signin_method"), "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first."],
+      ["unlink, an old session", () => press("[data-unlink]"), no(403, "recent_signin_required"), "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes."],
+      ["unlink, a server error", () => press("[data-unlink]"), no(500, "internal_error"), "The wallet was not unlinked because of a problem on our side. Try again in a few minutes."],
+      ["unlink, no answer", () => press("[data-unlink]"), null, "No answer from DeFi Scoring, so we can't tell whether the wallet was unlinked. Check your connection and try again."],
+      ["rename, a server error", () => press("[data-rename]"), no(500), "The change was not saved because of a problem on our side. Try again in a few minutes."],
+      ["rename, unlinked in another tab", () => press("[data-rename]"), no(404, "wallet_not_found"), "That wallet is no longer linked to your account, so nothing was saved."],
+      ["sign out, a server error", () => press("#defi-wallet-picker-signout"), no(500), "You were not signed out because of a problem on our side. Try again in a few minutes."],
+      ["sign out, no answer", () => press("#defi-wallet-picker-signout"), null, "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."],
+      ["link, declined in the wallet", () => link(false), null, "Your wallet did not sign the request, so nothing was linked. Try again and approve it there."],
+      ["link, another account's wallet", () => link(true), no(409, "wallet_owned_by_another_user"), "That wallet is linked to another account, so it was not linked to yours."],
+      ["link, one too many", () => link(true), no(402, "wallet_limit_reached", { current: 3, limit: 3, current_tier: "pro", upgrade_url: "/pricing/" }), "Your Pro plan includes 3 linked wallets and you have 3, so nothing was linked. Unlink one to make room, or choose a larger plan."],
+    ]) {
+      answer = reply;
+      await act();
+      const got = await until(box, (v) => v === want);
+      ok(`wallet menu: ${what}: says so in words`, got === want, got);
+    }
+    await page.clock.runFor(5000);
+    ok("wallet menu: the message about the plan stays to be read: the page does not leave", new URL(page.url()).pathname === "/dashboard/watchlist/" && /^Your Pro plan/.test(await box()), page.url());
+    for (const [what, act, reply, want] of [
+      ["link, a signature that is not accepted, which is not an ended session", () => link(true), no(401, "unknown_or_expired_nonce"), "The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes."],
+      ["unlink, a session that has ended", () => press("[data-unlink]"), no(401, "unauthorized"), "The wallet was not unlinked because your session has ended. Sign in again first."],
+    ]) {
+      answer = reply;
+      await act();
+      const got = await until(box, (v) => v === want);
+      ok(`wallet menu: ${what}: says so in words`, got === want, got);
+    }
+    ok("wallet menu: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
 

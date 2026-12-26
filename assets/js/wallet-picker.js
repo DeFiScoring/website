@@ -24,17 +24,7 @@
   function fmtAddr(a) { return a ? a.slice(0, 6) + "…" + a.slice(-4) : ""; }
   function tierLabel(t) { return t ? (t[0].toUpperCase() + t.slice(1)) : "Free"; }
 
-  function toast(msg, kind) {
-    var el = document.createElement("div");
-    el.className = "defi-toast defi-toast--" + (kind || "ok");
-    el.textContent = msg;
-    document.body.appendChild(el);
-    requestAnimationFrame(function () { el.classList.add("is-show"); });
-    setTimeout(function () {
-      el.classList.remove("is-show");
-      setTimeout(function () { el.remove(); }, 320);
-    }, 4000);
-  }
+  function toast(msg, kind) { window.DefiToast(msg, kind); }
 
   // True from the moment a session ends until a live one is rendered again.
   var ended = false;
@@ -204,6 +194,21 @@
     return new Promise(function (r) { requestAnimationFrame(function () { setTimeout(r, 0); }); });
   }
 
+  // Why a change was not made, in words. DefiAuth throws "link_failed:<code>",
+  // and a request that got no answer throws a TypeError.
+  var REASON = {
+    wallet_owned_by_another_user: "That wallet is linked to another account, so it was not linked to yours.",
+    last_signin_method: "That wallet is your only way to sign in, so it was not unlinked. Add another way under Manage account first.",
+    recent_signin_required: "That needs a recent sign-in, so nothing was changed. Sign out, sign in again, then try within 10 minutes.",
+    wallet_not_found: "That wallet is no longer linked to your account, so nothing was saved.",
+  };
+  function sayFailed(e, what, done) {
+    var code = String((e && e.message) || "").split(":").pop();
+    var status = e instanceof TypeError ? 0 : window.DefiAuth.isSessionExpired() ? 401 : 500;
+    var why = window.DefiToast.whyNot({ __status: status, error: code }, what, done);
+    toast(REASON[code] || why, "bad");
+  }
+
   async function doAddWallet() {
     try {
       var addr = await window.DefiWallet.connect();
@@ -215,16 +220,24 @@
         return;
       }
       await window.DefiAuth.linkWallet(addr, window.DefiWallet.signMessage);
-      toast("Linked " + fmtAddr(addr), "ok");
+      toast("Linked " + fmtAddr(addr) + ".", "ok");
     } catch (e) {
-      console.error(e);
-      var detail = e && e.detail;
-      if (detail && detail.error === "wallet_limit_reached") {
-        toast("Wallet limit reached for the " + tierLabel(detail.current_tier) + " tier — upgrade for more.", "warn");
-        setTimeout(function () { window.location.href = "/pricing/"; }, 1500);
-        return;
-      }
-      toast("Couldn't link wallet: " + ((e && e.message) || "unknown"), "bad");
+      var d = (e && e.detail) || {};
+      if (d.error === "wallet_limit_reached") {
+        toast("Your " + tierLabel(d.current_tier) + " plan includes " + d.limit + " linked wallet" + (d.limit === 1 ? "" : "s") +
+          " and you have " + d.current + ", so nothing was linked. " +
+          (d.current_tier === "free" ? "Choose a larger plan to link more."
+          : "Unlink one to make room" + (d.current_tier === "pro" ? ", or choose a larger plan." : ".")), "warn");
+      } else if (e && (typeof e.code === "number" || e.message === "user_rejected_signature")) {
+        // Wallets refuse with a number: declined, or another request is open.
+        console.warn("[dashboard] not signed:", e);
+        toast("Your wallet did not sign the request, so nothing was linked. Try again and approve it there.", "warn");
+      } else if (d.__status === 401 && d.error !== "unauthorized") {
+        // Not an ended session, although auth.js takes every 401 of this route
+        // for one: the menu comes back when the page is loaded again.
+        console.warn("[dashboard] signature not accepted:", d.error);
+        toast("The signature was not accepted, so nothing was linked. Reload this page, then try again and approve the request within 5 minutes.", "bad");
+      } else sayFailed(e, "the wallet", "linked");
     }
   }
 
@@ -233,9 +246,9 @@
     if (!window.confirm("Unlink " + fmtAddr(addr) + "? You can re-link it later.")) return;
     try {
       await window.DefiAuth.unlinkWallet(addr);
-      toast("Unlinked.", "ok");
+      toast("Unlinked " + fmtAddr(addr) + ".", "ok");
     } catch (e) {
-      toast("Couldn't unlink: " + ((e && e.message) || "unknown"), "bad");
+      sayFailed(e, "the wallet", "unlinked");
     }
   }
 
@@ -271,12 +284,12 @@
       });
       var data = await res.json().catch(function () { return {}; });
       if (!res.ok || !data.success) throw new Error(data.error || ("HTTP " + res.status));
-      toast("Saved.", "ok");
+      toast("Label and tags saved.", "ok");
       if (typeof window.DefiAuth.refresh === "function") {
         await window.DefiAuth.refresh();
       }
     } catch (e) {
-      toast("Couldn't save: " + ((e && e.message) || "unknown"), "bad");
+      sayFailed(e, "the change", "saved");
     }
   }
 
@@ -285,7 +298,10 @@
       await window.DefiAuth.signOut();
       toast("Signed out.", "ok");
     } catch (e) {
-      toast("Sign-out failed: " + ((e && e.message) || "unknown"), "bad");
+      console.warn("[dashboard] not signed out:", e);
+      toast(e instanceof TypeError
+        ? "No answer from DeFi Scoring, so we can't tell whether you were signed out. Check your connection and try again."
+        : "You were not signed out because of a problem on our side. Try again in a few minutes.", "bad");
     }
   }
 
