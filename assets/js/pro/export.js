@@ -264,6 +264,22 @@ export function toPrintHTML(model) {
   model = layoutScope(model);
   const size = model.paper === "Letter" ? "Letter" : "A4";
   const v = (x) => (x ? esc(x.display) : '<span class="na">not valued</span>');
+  // A cell of ordinary words keeps them whole on paper; a long id or name may still break anywhere.
+  // A code such as deployment_not_admitted may break after an underscore.
+  const td = (text, cls = "", code = false) => {
+    const t = String(text ?? ""), c = [cls, t.split(code ? /[\s_-]+/ : /[\s-]+/).every((w) => w.length <= 18) ? "w" : ""].filter(Boolean).join(" ");
+    return `<td${c ? ` class="${c}"` : ""}>${code ? esc(t).replaceAll("_", "_<wbr>") : esc(t)}</td>`;
+  };
+  const name = (t) => (String(t).length <= 18 ? `<span class="n">${esc(t)}</span>` : esc(t));
+  // Tables too wide for a phone or the split view: each row becomes a card with its column names.
+  const wide = {};
+  const table = (cls, caption, heads, rows, cols = "") => {
+    wide[cls] = heads;
+    // A figure of 19 characters or more: smaller type, and on a phone a line of its own. It is never cut or split.
+    const dense = />-?[\d.]{19,}[ <]/.test(rows) ? " dense" : "";
+    return `<table class="wide ${cls}${dense}"><caption>${caption}</caption>${cols}<thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+  };
+  const cardCss = () => Object.entries(wide).flatMap(([cls, heads]) => heads.map((h, i) => `  .${cls} td:nth-child(${i + 1})::before{content:"${h}"}`)).join("\n");
   const sec = {};
   sec.summary = `<p><strong>${esc(model.output_label)}</strong>. Coverage: ${esc(model.coverage.label)}.</p>`;
   const scope = model.wallet_scope;
@@ -271,26 +287,26 @@ export function toPrintHTML(model) {
     <p>${scope.accounts.map((a) => `${esc(a.alias)} · ${esc(a.state)}`).join(" / ")}</p>` : "";
   const byWallet = model.positions.some((p) => p.account);
   const byChain = !byWallet || model.positions.some((p) => p.chain);
-  const posRows = model.positions.map((p) => `<tr><td class="id">${esc(p.id)}</td>${byWallet ? `<td>${esc(p.account)}</td>` : ""}<td>${esc(p.kind)}</td>${byChain ? `<td>${esc(p.chain || "")}</td>` : ""}<td>${esc(p.asset || "")}</td><td>${esc(p.status)}${p.reason ? ` — ${esc(p.reason)}` : ""}</td><td class="num">${v(p.value)}</td><td>${esc(p.observed_at)}</td></tr>`).join("");
-  sec.exposure = `<table${byWallet ? ' class="by-wallet"' : ""}><caption>Positions (${esc(model.coverage.label)})</caption><thead><tr><th>ID</th>${byWallet ? "<th>Wallet</th>" : ""}<th>Kind</th>${byChain ? "<th>Chain</th>" : ""}<th>Asset</th><th>Status</th><th>Value</th><th>Observed</th></tr></thead><tbody>${posRows}</tbody></table>
-<table><caption>Subtotals with coverage</caption><thead><tr><th>Section</th><th>Kind</th><th>Assessed value</th><th>Coverage</th></tr></thead><tbody>${model.subtotals.map((s) => `<tr><td>${esc(s.section)}</td><td>${esc(s.kind)}</td><td class="num">${v(s.value)}</td><td>${esc(s.coverage.label)}</td></tr>`).join("")}</tbody></table>`;
+  const posRows = model.positions.map((p) => `<tr>${td(p.id, "id")}${byWallet ? td(p.account) : ""}${td(p.kind)}${byChain ? td(p.chain) : ""}${td(p.asset)}${td(p.reason ? `${p.status} — ${p.reason}` : p.status, "", true)}<td class="num">${v(p.value)}</td>${td(p.observed_at)}</tr>`).join("");
+  sec.exposure = `${table(byWallet ? "by-wallet" : "positions", `Positions (${esc(model.coverage.label)})`, ["ID", ...(byWallet ? ["Wallet"] : []), "Kind", ...(byChain ? ["Chain"] : []), "Asset", "Status", "Value", "Observed"], posRows)}
+${table("subtotals", "Subtotals with coverage", ["Section", "Kind", "Assessed value", "Coverage"], model.subtotals.map((s) => `<tr>${td(s.section)}${td(s.kind)}<td class="num">${v(s.value)}</td>${td(s.coverage.label)}</tr>`).join(""))}`;
   const acctRows = model.account_subtotals || [];
   if (model.consolidated_exposure) sec.exposure += `<p>Consolidated assessed holdings ${v(model.consolidated_exposure.holdings)} · known debt ${v(model.consolidated_exposure.debt)}.</p>`;
-  if (acctRows.length) sec.exposure += `<table><caption>By account (accounts are never netted)</caption><thead><tr><th>Account</th><th>Holdings assessed</th><th>Debt assessed</th><th>Coverage</th></tr></thead><tbody>${acctRows.map((a) => `<tr><td>${esc(a.account)}</td><td class="num">${v(a.holdings)}</td><td class="num">${v(a.debt)}</td><td>${esc(a.coverage)}</td></tr>`).join("")}</tbody></table>`;
+  if (acctRows.length) sec.exposure += table("accounts", "By account (accounts are never netted)", ["Account", "Holdings assessed", "Debt assessed", "Coverage"], acctRows.map((a) => `<tr>${td(a.account)}<td class="num">${v(a.holdings)}</td><td class="num">${v(a.debt)}</td>${td(a.coverage)}</tr>`).join(""));
   if (model.flows) {
     const f = model.flows;
-    sec.exposure += `<table><caption>Flows: what you gave and received (venue legs are detail, not volume)</caption><thead><tr><th>Transaction</th><th>Gave</th><th>Received</th><th>Venue detail</th></tr></thead><tbody>${f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num">${esc(e.gave.amount ?? "withheld")} ${esc(e.gave.asset)}${e.accounts ? `<br>${esc(e.accounts.gave)}` : ""}</td><td class="num">${esc(e.received.amount ?? "withheld")} ${esc(e.received.asset)}${e.accounts ? `<br>${esc(e.accounts.received)}` : ""}</td><td>${e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${esc(e.venue_detail.pool_leg_inputs_total)} — ${esc(e.venue_detail.note)}` : "—"}</td></tr>`).join("") || '<tr><td colspan="4">None</td></tr>'}</tbody></table>
+    sec.exposure += `${table("flows", "Flows: what you gave and received (venue legs are detail, not volume)", ["Transaction", "Gave", "Received", "Venue detail"], f.economic.map((e) => `<tr><td class="id">${esc(e.id)}</td><td class="num"><span class="n">${esc(e.gave.amount ?? "withheld")}</span> ${name(e.gave.asset)}${e.accounts ? `<br>${name(e.accounts.gave)}` : ""}</td><td class="num"><span class="n">${esc(e.received.amount ?? "withheld")}</span> ${name(e.received.asset)}${e.accounts ? `<br>${name(e.accounts.received)}` : ""}</td>${td(e.venue_detail ? `${e.hops ?? ""} hops; pool-leg inputs ${e.venue_detail.pool_leg_inputs_total} — ${e.venue_detail.note}` : "—")}</tr>`).join("") || '<tr><td colspan="4">None</td></tr>')}
 <p>Internal transfers ${f.counts.internal} · contributions ${f.counts.contributions} · withdrawals ${f.counts.withdrawals} · unresolved ${f.counts.unresolved} · quarantined ${f.counts.quarantined}</p>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].length ? `<ul>${[...f.unresolved.map((u) => ["Unresolved", u]), ...f.quarantine.map((q) => ["Quarantined", q])].map(([t, x]) => `<li>${t} <span class="id">${esc(x.ref)}</span>: ${esc(x.reason)}</li>`).join("")}</ul>` : ""}`;
     sec.exposure += f.costs?.length ? `<ul>${f.costs.map((c) => `<li>Cost <span class="id">${esc(c.ref)}</span>: ${esc(c.amount ?? "withheld")} ${esc(c.asset)} (${esc(c.kind)})</li>`).join("")}</ul>` : "";
   }
   const hasAcct = model.scenarios.some((sc) => sc.markets.some((m) => m.account));
-  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr><td>${esc(sc.label)}</td><td>${esc(sc.shock)}</td>${hasAcct ? `<td>${esc(m.account || "")}</td>` : ""}<td>${esc(m.market)}</td><td>${esc(m.ltv ?? "—")}</td><td>${esc(m.health_factor_display)}</td><td class="num">${v(m.buffer)}</td><td>${m.breach ? "Breach" : m.at_threshold ? "At threshold" : esc(m.status)}</td><td>${esc(m.coverage)}</td></tr>`).join("")).join("");
+  const scenRows = (list) => list.map((sc) => sc.markets.map((m) => `<tr>${td(sc.label)}${td(sc.shock)}${hasAcct ? td(m.account) : ""}${td(m.market)}${td(m.ltv ?? "—")}${td(m.health_factor_display)}<td class="num">${v(m.buffer)}</td>${td(m.breach ? "Breach" : m.at_threshold ? "At threshold" : m.status)}${td(m.coverage)}</tr>`).join("")).join("");
   const loanColumns = hasAcct ? `<colgroup>${[15, 7, 14, 13, 9, 10, 13, 10, 9].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>` : "";
-  const scenTable = (caption, list) => `<table${hasAcct ? ' class="scoped-loans"' : ""}><caption>${caption}</caption>${loanColumns}<thead><tr><th>Scenario</th><th>Shock</th>${hasAcct ? "<th>Account</th>" : ""}<th>Market</th><th>LTV</th><th>Health factor</th><th>Buffer</th><th>State</th><th>Coverage</th></tr></thead><tbody>${scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`}</tbody></table>`;
+  const scenTable = (caption, list) => table(hasAcct ? "scoped-loans" : "loans", caption, ["Scenario", "Shock", ...(hasAcct ? ["Account"] : []), "Market", "LTV", "Health factor", "Buffer", "State", "Coverage"], scenRows(list) || `<tr><td colspan="${hasAcct ? 9 : 8}">No lending positions</td></tr>`, loanColumns);
   sec.loans = scenTable("Loans at the cutoff", model.scenarios.filter((s) => s.id === "baseline"));
   sec.scenarios = scenTable("Scenarios (assumption: in-scope collateral values × (1 + shock); debt and liquidation thresholds unchanged)", model.scenarios.filter((s) => s.id !== "baseline"));
   sec.scenarios += model.scenarios.filter((s) => s.accounts).map((s) => `<p>${esc(s.label)} · ${esc(s.accounts.join(", "))}. ${esc(s.assumptions)}</p>`).join("");
-  sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td><td>${esc(x.status)}</td><td>${esc(x.reason)}</td></tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
+  sec.coverage = `<table><caption>Coverage exceptions</caption><thead><tr><th>Position</th><th>Status</th><th>Reason</th></tr></thead><tbody>${model.exclusions.map((x) => `<tr><td class="id">${esc(x.position_id)}${x.account ? `<br>${esc(x.account)}` : ""}</td>${td(x.status)}${td(x.reason, "", true)}</tr>`).join("") || '<tr><td colspan="3">None</td></tr>'}</tbody></table>
 ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${esc(q.code)}${q.ids ? ": " + esc(q.ids.join(", ")) : ""}</li>`).join("")}</ul>` : ""}`;
   const ab = model.attachments_basis;
   const basisNote = ab && (ab.currency !== model.currency || ab.unit !== model.unit)
@@ -298,14 +314,16 @@ ${model.qualifications.length ? `<ul>${model.qualifications.map((q) => `<li>${es
     : "";
   const attached = (section) => (model.attachments || []).filter((a) => a.section === section).map((a) => `<div class="attached"><h3>${esc(a.title)}</h3>
 <p class="tag">Attached section, as of ${esc(a.as_of)}${a.source_route ? ` · from ${esc(a.source_route)}` : ""} · frozen in this revision${basisNote}</p>
-<table><caption>${esc(a.title)}</caption><thead><tr><th>Item</th><th>Value</th><th>State</th><th>Time</th><th>Evidence</th><th>Reason</th></tr></thead><tbody>${a.rows.map((r) => `<tr><td>${esc(r.label)}</td><td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(r.value ?? "—")}</td><td>${esc(r.state ?? "")}</td><td>${esc(r.at ?? "")}</td><td class="id">${esc(r.evidence_id ?? "")}</td><td>${esc(r.reason ?? "")}</td></tr>`).join("")}</tbody></table>
+${table("annex", esc(a.title), ["Item", "Value", "State", "Time", "Evidence", "Reason"], a.rows.map((r) => `<tr>${td(r.label)}<td${SHORT_NUMBER.test(r.value ?? "") ? ' class="num"' : ""}>${esc(r.value ?? "—")}</td>${td(r.state)}${td(r.at)}<td class="id">${esc(r.evidence_id ?? "")}</td>${td(r.reason)}</tr>`).join(""))}
 ${a.notes.length ? `<ul>${a.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}</div>`).join("");
   // R15/R16 sections (#783, #784) attached to the exposure section, after the book's own tables.
   sec.exposure += attached("exposure");
   sec.incidents = attached("incidents") || `<p>Incidents recorded in this revision: ${model.qualifications.filter((q) => q.code === "evidence_retracted").length ? "evidence retracted (see coverage)" : "none"}.</p>`;
   const explain = model.commentary ? `<div class="commentary"><p class="tag">Explanation — not a computed figure. Method ${esc(model.commentary.method)}; evidence ${esc(model.commentary.evidence_ids.join(", "))}; accepted ${esc(model.commentary.accepted_receipt)}</p><p class="note">${esc(model.commentary.text)}</p></div>` : "";
   const shareableNotes = model.notes.filter((note) => note.visibility === "recipient");
-  sec.notes = explain + (shareableNotes.length ? `<div class="commentary"><p class="tag">Commentary — not a computed figure</p>${shareableNotes.map((n) => `<p class="note">${esc(n.text)}</p>`).join("")}</div>` : explain ? "" : "<p>No notes included.</p>");
+  const privateNotes = model.notes.length - shareableNotes.length;
+  sec.notes = explain + (shareableNotes.length ? `<div class="commentary"><p class="tag">Commentary — not a computed figure</p>${shareableNotes.map((n) => `<p class="note">${esc(n.text)}</p>`).join("")}</div>` : explain || privateNotes ? "" : "<p>No notes included.</p>")
+    + (privateNotes ? `<p class="omitted">${privateNotes === 1 ? "1 private note is" : `${privateNotes} private notes are`} left out of the printed report. Your own CSV and JSON files include ${privateNotes === 1 ? "it" : "them"}.</p>` : "");
   sec.methodology = `<p>Model ${esc(model.model.id)} ${esc(model.model.version)}; methods ${model.methods.map((m) => esc(m.id + " " + m.version)).join(", ") || "none listed"}. Health factor = Σ(collateral × liquidation threshold) ÷ debt; buffer = Σ(collateral × liquidation threshold) − debt.</p>`;
   const src = model.sources;
   sec.appendix = attached("appendix") + `<p class="id">Revision ${esc(model.revision_id)}<br>Digest ${esc(model.revision_digest)}${model.parent_revision ? `<br>Parent ${esc(model.parent_revision)}` : ""}</p>${src ? `<table><caption>Source basis (one membership revision, one cutoff)</caption><tbody><tr><th>Membership version</th><td>${esc(src.membership_version)}</td></tr><tr><th>Snapshot</th><td class="id">${esc(src.snapshot_hash)}</td></tr><tr><th>View</th><td class="id">${esc(src.view_hash)} (${esc(src.view_status)})</td></tr><tr><th>Cutoff</th><td>${esc(src.cutoff)}</td></tr><tr><th>Policy</th><td>${esc(src.policy_revision)}</td></tr>${(src.missing_partitions || []).map((m) => `<tr><th>Unread ${esc(m.kind)}</th><td><span class="id">${esc(m.ref)}</span> — ${esc(m.reason)}</td></tr>`).join("")}</tbody></table>` : ""}`;
@@ -319,28 +337,27 @@ body{font:10.5pt/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif
 header.run{border-bottom:1px solid #999;padding-bottom:6px;margin-bottom:10px}
 h1{font-size:16pt;margin:0 0 4px}h2{font-size:12pt;margin:16px 0 6px;break-after:avoid}
 table{width:100%;border-collapse:collapse;margin:6px 0 10px;table-layout:auto}
-thead{display:table-header-group}tr{break-inside:avoid}
+thead{display:table-header-group}tr{break-inside:avoid}tbody tr:first-child{break-before:avoid}
 th,td{border:1px solid #bbb;padding:3px 5px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
 td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .by-wallet,.by-wallet .id{font-size:8pt}
-.scoped-loans{table-layout:fixed;font-size:9pt}
-.scoped-loans td.num{white-space:normal}
-@media screen and (max-width:550px){
-  .scoped-loans,.scoped-loans tbody{display:block}
-  .scoped-loans thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
-  .scoped-loans colgroup{display:none}
-  .scoped-loans tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
-  .scoped-loans td{display:block;text-align:left}
-  .scoped-loans td::before{display:block;font-weight:600}
-  .scoped-loans td:nth-child(1)::before{content:"Scenario"}.scoped-loans td:nth-child(2)::before{content:"Shock"}
-  .scoped-loans td:nth-child(3)::before{content:"Account"}.scoped-loans td:nth-child(4)::before{content:"Market"}
-  .scoped-loans td:nth-child(5)::before{content:"LTV"}.scoped-loans td:nth-child(6)::before{content:"Health factor"}
-  .scoped-loans td:nth-child(7)::before{content:"Buffer"}.scoped-loans td:nth-child(8)::before{content:"State"}
-  .scoped-loans td:nth-child(9)::before{content:"Coverage"}.scoped-loans td[colspan]{grid-column:1/-1}
-  .scoped-loans td[colspan]::before{content:none}
+.scoped-loans{font-size:9pt}.scoped-loans td.num{white-space:normal}
+/* Alternate digits and hyphens reach a PDF as private codes that some readers cannot turn back into figures. */
+@media print{body{font-variant-ligatures:none}td.num{font-variant-numeric:normal}}
+@media screen and (max-width:700px){
+  .wide,.wide tbody,.wide caption{display:block}
+  .wide thead{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+  .wide colgroup{display:none}
+  .wide tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin-block:5px 10px}
+  .wide td,.wide td.num{display:block;text-align:left;white-space:normal}
+  .wide td::before{display:block;font:600 9pt system-ui,sans-serif}
+${cardCss()}
+  .wide td[colspan],.dense td.num{grid-column:1/-1}.wide td[colspan]::before{content:none}
 }
 .id{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9pt;overflow-wrap:anywhere}
-caption{text-align:left;font-weight:600;padding:2px 0}
+th,.w,.scoped-loans .num,.dense .num{overflow-wrap:normal}
+.dense td.num{white-space:normal}.flows td.num{white-space:normal;overflow-wrap:anywhere}.dense,.dense .id{font-size:8pt}.n{white-space:nowrap}
+caption{break-after:avoid;text-align:left;font-weight:600;padding:2px 0}
 .mode{display:inline-block;border:2px solid #111;padding:2px 6px;font-weight:700}
 .na{font-style:italic}.commentary{border-left:3px solid #777;padding-left:8px}.tag{font-size:9pt;font-weight:600}
 .note{white-space:pre-wrap;overflow-wrap:anywhere}

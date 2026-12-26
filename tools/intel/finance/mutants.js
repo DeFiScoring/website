@@ -6,7 +6,8 @@
  * to the score suite: the files to copy, the mutants and the suite command are
  * injected. Conventions kept from that script:
  *   - a mutant is { id, area, file, before, after }; `before` must occur
- *     exactly once in `file`, and is replaced once, in a temporary copy;
+ *     exactly once in `file`, and is replaced once, in a temporary copy. Up to
+ *     `jobs` mutants run at a time, each in a copy of its own;
  *     `after` may be "" (a deletion mutant);
  *   - the checkout is never edited: the listed paths are copied to a fresh
  *     temporary directory outside the checkout, node_modules is linked (never
@@ -24,7 +25,7 @@
  *
  * Node only (node:child_process, node:fs, node:os, node:path); not Worker code.
  */
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -74,57 +75,89 @@ const diffSnapshots = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b
  *   root     the checkout
  *   copy     paths (relative to root) the suite needs; directories are copied recursively
  *   mutants  [{ id, area, file, before, after }]
- *   command  { args: [...], env?: {...}, timeoutMs? }: run as `node <args>` in the copy
+ *   command  { args: [...], env?: {...}, timeoutMs?, areaEnv? }: run as `node <args>` in the copy.
+ *            areaEnv names a variable that is set to the mutant's area, so that the suite
+ *            can leave out the areas that cannot count for it. The unchanged copy always
+ *            runs without it, in full.
  *   linkNodeModules  link root/node_modules into the copy (default true)
  *   tmpdir   where to create the temporary directory (default os.tmpdir())
- * Returns { setup_error, clean, results }; each result is the mutant plus
- * { line, outcome, witnesses, elsewhere, reason, ms }. Throws when the copy
- * cannot be made or the checkout changed; callers report that as a setup error.
+ *   jobs     mutants run at a time (default: the CPUs available, at most 4)
+ * Resolves to { setup_error, clean, results }; each result is the mutant plus
+ * { line, outcome, witnesses, elsewhere, reason, ms }, in the order given.
+ * Throws at once on bad arguments; rejects when the copy cannot be made or the
+ * checkout changed; callers report that as a setup error.
  */
-export function runMutants({ root, copy, mutants, command, linkNodeModules = true, tmpdir = os.tmpdir() } = {}) {
+export function runMutants({ root, copy, mutants, command, linkNodeModules = true, tmpdir = os.tmpdir(), jobs = Math.min(4, os.availableParallelism()) } = {}) {
   const problems = validateMutants(mutants);
   if (!Array.isArray(copy) || !copy.length) problems.push("copy must list the files the suite needs");
   if (!Array.isArray(command?.args) || !command.args.length) problems.push("command.args required");
+  if (command?.areaEnv !== undefined && !/^[A-Z][A-Z0-9_]*$/.test(command.areaEnv)) problems.push("command.areaEnv must be a variable name");
+  if (!Number.isInteger(jobs) || jobs < 1) problems.push("jobs must be a positive integer");
   if (problems.length) throw new TypeError(`runMutants: ${problems.join("; ")}`);
+  return runAll({ root, copy, mutants, command, linkNodeModules, tmpdir, jobs });
+}
+
+async function runAll({ root, copy, mutants, command, linkNodeModules, tmpdir, jobs }) {
   const base = fs.realpathSync(root);
   const tmp = fs.mkdtempSync(path.join(fs.realpathSync(tmpdir), "intel-mutants-"));
   const watched = [...new Set([...copy, ...mutants.map((m) => m.file)])];
   const before = snapshot(base, watched);
-  const run = (cwd) => {
+  const run = (cwd, area = null) => new Promise((resolve) => {
     const t0 = Date.now();
-    const r = spawnSync(process.execPath, command.args, { cwd, encoding: "utf8", timeout: command.timeoutMs ?? 120_000, env: { ...process.env, ...(command.env || {}) } });
-    const out = (r.stdout || "") + "\n" + (r.stderr || "");
-    return { code: r.status ?? 1, fails: failLines(out), last: out.trim().split("\n").pop().slice(0, 200), ms: Date.now() - t0 };
+    let out = "", err = "";
+    const p = spawn(process.execPath, command.args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(command.env || {}), ...(command.areaEnv && area ? { [command.areaEnv]: area } : {}) } });
+    const timer = setTimeout(() => p.kill("SIGKILL"), command.timeoutMs ?? 120_000);
+    p.stdout.setEncoding("utf8").on("data", (d) => { out += d; });
+    p.stderr.setEncoding("utf8").on("data", (d) => { err += d; });
+    const end = (code) => {
+      clearTimeout(timer);
+      const all = out + "\n" + err;
+      resolve({ code: code ?? 1, fails: failLines(all), last: all.trim().split("\n").pop().slice(0, 200), ms: Date.now() - t0 });
+    };
+    p.on("error", (e) => { err += e.message; end(1); });
+    p.on("close", end);
+  });
+  const makeCopy = (n) => {
+    const dir = path.join(tmp, String(n));
+    for (const f of copy) fs.cpSync(path.join(base, f), path.join(dir, f), { recursive: true });
+    const modules = path.join(base, "node_modules");
+    if (linkNodeModules && fs.existsSync(modules)) fs.symlinkSync(fs.realpathSync(modules), path.join(dir, "node_modules"), "dir");
+    return dir;
+  };
+  const one = async (dir, m) => {
+    const file = path.join(dir, m.file);
+    const src = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    const count = src == null ? 0 : src.split(m.before).length - 1;
+    if (count !== 1) {
+      return { ...m, line: null, outcome: "setup-error", witnesses: [], elsewhere: [], ms: 0,
+        reason: src == null ? "file not found in the copy" : `the text to replace occurs ${count} times, not once` };
+    }
+    const line = src.slice(0, src.indexOf(m.before)).split("\n").length;
+    fs.writeFileSync(file, src.replace(m.before, () => m.after));
+    let r;
+    try { r = await run(dir, m.area); } finally { fs.writeFileSync(file, src); }
+    const witnesses = r.fails.filter((n) => n.startsWith(m.area + ": "));
+    const elsewhere = r.fails.filter((n) => !n.startsWith(m.area + ": "));
+    const outcome = witnesses.length ? "detected" : r.code !== 0 && r.fails.length === 0 ? "setup-error" : "survived";
+    const reason = outcome === "detected" ? null
+      : outcome === "setup-error" ? `the suite stopped without a FAIL line (exit ${r.code}): ${r.last}`
+        : r.fails.length ? `failed only outside ${m.area}: ${r.fails[0]}` : "every check still passed";
+    return { ...m, line, outcome, witnesses, elsewhere, reason, ms: r.ms };
   };
   const results = [];
   let setup_error = null, clean = null;
   try {
     if (!path.relative(base, tmp).startsWith("..")) throw new Error(`temporary directory ${tmp} is inside the checkout`);
-    for (const f of copy) fs.cpSync(path.join(base, f), path.join(tmp, f), { recursive: true });
-    const modules = path.join(base, "node_modules");
-    if (linkNodeModules && fs.existsSync(modules)) fs.symlinkSync(fs.realpathSync(modules), path.join(tmp, "node_modules"), "dir");
-    clean = run(tmp);
+    const first = makeCopy(0);
+    clean = await run(first);
     if (clean.code !== 0 || clean.fails.length) setup_error = `the suite does not pass on the unchanged copy (exit ${clean.code}): ${clean.fails[0] || clean.last}`;
-    for (const m of setup_error ? [] : mutants) {
-      const file = path.join(tmp, m.file);
-      const src = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
-      const count = src == null ? 0 : src.split(m.before).length - 1;
-      if (count !== 1) {
-        results.push({ ...m, line: null, outcome: "setup-error", witnesses: [], elsewhere: [], ms: 0,
-          reason: src == null ? "file not found in the copy" : `the text to replace occurs ${count} times, not once` });
-        continue;
-      }
-      const line = src.slice(0, src.indexOf(m.before)).split("\n").length;
-      fs.writeFileSync(file, src.replace(m.before, () => m.after));
-      let r;
-      try { r = run(tmp); } finally { fs.writeFileSync(file, src); }
-      const witnesses = r.fails.filter((n) => n.startsWith(m.area + ": "));
-      const elsewhere = r.fails.filter((n) => !n.startsWith(m.area + ": "));
-      const outcome = witnesses.length ? "detected" : r.code !== 0 && r.fails.length === 0 ? "setup-error" : "survived";
-      const reason = outcome === "detected" ? null
-        : outcome === "setup-error" ? `the suite stopped without a FAIL line (exit ${r.code}): ${r.last}`
-          : r.fails.length ? `failed only outside ${m.area}: ${r.fails[0]}` : "every check still passed";
-      results.push({ ...m, line, outcome, witnesses, elsewhere, reason, ms: r.ms });
+    if (!setup_error) {
+      const dirs = [first, ...Array.from({ length: Math.min(jobs, mutants.length) - 1 }, (_, i) => makeCopy(i + 1))];
+      let next = 0;
+      // allSettled, so that no child still runs in a copy when it is removed below.
+      const done = await Promise.allSettled(dirs.map(async (dir) => { while (next < mutants.length) { const i = next++; results[i] = await one(dir, mutants[i]); } }));
+      const failed = done.find((d) => d.status === "rejected");
+      if (failed) throw failed.reason;
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

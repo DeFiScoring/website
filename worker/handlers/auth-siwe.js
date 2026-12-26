@@ -111,7 +111,8 @@ export async function handleAuthLogout(request, env) {
   const cookie = readCookie(request);
   if (cookie) {
     const sessionId = verifySessionToken(cookie, env.SESSION_HMAC_KEY || "");
-    if (sessionId) await destroySession(env, sessionId);
+    // The cookie stays, so that the same person can try again.
+    if (sessionId && !(await destroySession(env, sessionId))) return json({ success: false, error: "sign_out_failed" }, 503);
   }
   return json({ success: true }, 200, {
     "set-cookie": buildLogoutCookie({ crossSite: isCrossSiteRequest(request) }),

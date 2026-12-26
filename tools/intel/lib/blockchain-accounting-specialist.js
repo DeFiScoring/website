@@ -74,6 +74,7 @@ export function runBlockchainAccounting(input) {
 
 function finalizedCut(input) {
   requireInput(isObject(input), 'invalid_finality');
+  onlyFields(input, ['chain_id', 'blocks', 'tags', 'as_of', 'previous_finalized'], 'invalid_finality');
   const { chain_id, blocks, tags, as_of, previous_finalized } = input;
   requireInput(isLabel(chain_id) && /^synthetic:.+$/.test(chain_id), 'invalid_chain');
   requireInput(Array.isArray(blocks) && isObject(tags)
@@ -81,6 +82,7 @@ function finalizedCut(input) {
 
   const indexed = new Map();
   for (const block of blocks) {
+    onlyFields(block, ['hash', 'number', 'parent'], 'invalid_finality');
     requireInput(isObject(block) && isLabel(block.hash) && isIndex(block.number)
       && (block.parent === null || isLabel(block.parent)) && !indexed.has(block.hash), 'invalid_finality');
     indexed.set(block.hash, block);
@@ -134,7 +136,9 @@ function reconstructLedger({ chain, tokens, observations, observed_snapshot }) {
   const seen = new Set();
   const eligible = [];
   const excluded = { stale_branch: 0, unfinalized: 0 };
+  onlyFields(observed_snapshot, ['supply', 'balances']);
   for (const observation of observations) {
+    onlyFields(observation, ['block', 'index', 'event']);
     requireInput(isObject(observation) && isLabel(observation.block) && isIndex(observation.index));
     const block = indexed.get(observation.block);
     requireInput(block, 'unknown_block');
@@ -147,7 +151,8 @@ function reconstructLedger({ chain, tokens, observations, observed_snapshot }) {
       requireInput(!seen.has(key), 'duplicate_event');
       seen.add(key);
       const event = observation.event;
-      requireInput(isObject(event) && isKey(event.token) && Object.hasOwn(tokens, event.token), 'invalid_event');
+      onlyFields(event, ['type', 'token', 'amount', 'from', 'to'], 'invalid_event');
+      requireInput(isKey(event.token) && Object.hasOwn(tokens, event.token), 'invalid_event');
       requireInput(
         (event.type === 'mint' && isKey(event.to))
         || (event.type === 'burn' && isKey(event.from))
@@ -185,6 +190,8 @@ function reconcileBridgeSnapshot({ source, destination, decimals, snapshot }) {
   const { receipt: destinationCut } = finalizedCut(destination);
   requireInput(sourceCut.chain_id !== destinationCut.chain_id, 'invalid_chain');
   requireInput(isObject(decimals) && isObject(snapshot) && !Object.hasOwn(snapshot, 'tolerance'));
+  onlyFields(decimals, ['ds', 'dd']);
+  onlyFields(snapshot, ['escrow', 'destSupply', 'pendingLocks', 'pendingReleases', 'dust', 'canonicalSupply']);
   const { ds, dd } = decimals;
   checkDecimals(ds);
   checkDecimals(dd);
@@ -209,7 +216,8 @@ function reconcileExposure({ chain, tokens, holdings, issuers }) {
   const balances = new Map();
   const totals = new Map();
   for (const holding of holdings) {
-    requireInput(isObject(holding) && isKey(holding.holder) && isKey(holding.token));
+    onlyFields(holding, ['holder', 'token', 'raw']);
+    requireInput(isKey(holding.holder) && isKey(holding.token));
     requireInput(Object.hasOwn(tokens, holding.token), 'unknown_token');
     const key = `${holding.holder}/${holding.token}`;
     requireInput(!balances.has(key), 'duplicate_holding');
@@ -224,7 +232,12 @@ function reconcileExposure({ chain, tokens, holdings, issuers }) {
   const collateral = [];
   const usedBacking = new Set();
   for (const [claim, token] of tokenEntries) {
-    if (token.kind === 'base') continue;
+    requireInput(token.chain === undefined || token.chain === receipt.chain_id, 'invalid_chain');
+    if (token.kind === 'base') {
+      // A base asset is a claim on nothing: a backing named here would be ignored.
+      requireInput(token.of === undefined && token.ratio === undefined, 'invalid_token');
+      continue;
+    }
     requireInput(isKey(token.of) && Object.hasOwn(tokens, token.of), 'unknown_claim');
     requireInput(token.ratio === undefined || isObject(token.ratio));
     const num = parseRaw(token.ratio === undefined ? '1' : token.ratio.num);
