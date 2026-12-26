@@ -90,12 +90,12 @@ code {
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
-.ds-page a:not(.ds-btn):not(.btn-link):not(.pr-cta) {
+.ds-page a:not(.ds-btn):not(.btn-link):where(:not(.pr-cta)) {
   color: var(--ds-cyan);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.ds-page a:not(.ds-btn):not(.btn-link):not(.pr-cta):hover {
+.ds-page a:not(.ds-btn):not(.btn-link):where(:not(.pr-cta)):hover {
   color: #fff;
 }
 
