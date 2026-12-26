@@ -45,7 +45,7 @@
   function toast(message, isError) {
     // The page behind an open dialog is out of reach, so it is said inside.
     const modal = $("#admin-modal");
-    if (isError && modal.open) { $("#modal-msg").textContent = message; return; }
+    if (isError && modal.open) { modalSays(message); return; }
     const el = $("#admin-toast");
     el.textContent = message;
     el.classList.toggle("is-error", !!isError);
@@ -114,7 +114,8 @@
 
   // What the page says to someone without a session, here and on the read-only
   // pages (admin-universe-view.js, admin-nodes-view.js). Signing in leads back.
-  const SIGNED_OUT = "You are not signed in, or your session has ended. Nothing has changed. After you sign in you come back here.";
+  // It says nothing about changes: the list is read again right after one was saved.
+  const SIGNED_OUT = "You are not signed in, or your session has ended. After you sign in you come back here.";
   const SIGN_IN = "/account/?next=%2Fadmin%2F";
 
   // Critical admin actions need a reason, stored with the audit row (#236).
@@ -305,13 +306,15 @@
     const noteEl = wrap.querySelector("#user-note");
 
     async function patch(updates, label) {
+      if (isSending()) return;
+      const note = (noteEl.value || "").trim();
+      const body = note ? { ...updates, note } : { ...updates };
+      if ("suspended" in updates || "is_admin" in updates) {
+        body.reason = modalReason();
+        if (!body.reason) return;
+      }
+      const answer = sending(shortAddr(u.primary_wallet));
       try {
-        const note = (noteEl.value || "").trim();
-        const body = note ? { ...updates, note } : { ...updates };
-        if ("suspended" in updates || "is_admin" in updates) {
-          body.reason = modalReason();
-          if (!body.reason) return;
-        }
         const send = (extra) => api(`/api/admin/users/${encodeURIComponent(u.id)}`, {
           method: "PATCH",
           body: JSON.stringify({ ...body, ...extra }),
@@ -322,12 +325,11 @@
               change: { what: `Admin access of ${shortAddr(u.primary_wallet)}`, before: u.is_admin ? "Yes" : "No", after: updates.is_admin ? "Yes" : "No", reason: body.reason },
             })
           : await send();
-        if (!saved) return toast("Nothing was changed", true);
-        toast(label + " saved");
-        closeModal();
+        if (!saved) return answer("Nothing was changed", true);
+        answer(label + " saved");
         await loadUsers();
         focusRow("#users-table", u.id);
-      } catch (err) { toast(whyNot(err), true); }
+      } catch (err) { answer(whyNot(err), true); }
     }
     wrap.querySelector("#user-suspend")?.addEventListener("click", () => patch({ suspended: true }, "Suspension"));
     wrap.querySelector("#user-unsuspend")?.addEventListener("click", () => patch({ suspended: false }, "Reactivation"));
@@ -375,7 +377,7 @@
     if (!btn) return;
     const tr = e.target.closest("tr[data-user-id]");
     if (!tr) return;
-    const userId = tr.dataset.userId;
+    const userId = tr.dataset.userId, who = $("td.mono", tr).textContent;
     openModal("Subscription actions", `
       <dl>
         <dt>User id</dt><dd class="mono">${escapeHtml(userId)}</dd>
@@ -398,26 +400,29 @@
     `);
     const wrap = $("#admin-modal");
     async function call(method, path, body, label, reason) {
+      const answer = sending(who);
       try {
         await api(path, { method, body: JSON.stringify({ ...(body || {}), reason }) });
-        toast(label + " applied");
-        closeModal();
+        answer(label + " applied");
         await loadSubs();
         focusRow("#subs-table", userId);
-      } catch (err) { toast(whyNot(err), true); }
+      } catch (err) { answer(whyNot(err), true); }
     }
     // The reason first: nobody confirms a change that then does not go out.
     wrap.querySelector("#sub-cancel-end").addEventListener("click", () => {
+      if (isSending()) return;
       const reason = modalReason();
       if (!reason) return;
       call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/cancel`, { atPeriodEnd: true }, "Period-end cancel", reason);
     });
     wrap.querySelector("#sub-cancel-now").addEventListener("click", () => {
+      if (isSending()) return;
       const reason = modalReason();
       if (!reason || !confirm("Cancel this subscription IMMEDIATELY (no refund)?")) return;
       call("POST", `/api/admin/subscriptions/${encodeURIComponent(userId)}/cancel`, { atPeriodEnd: false }, "Immediate cancel", reason);
     });
     wrap.querySelector("#sub-refund").addEventListener("click", () => {
+      if (isSending()) return;
       const v = wrap.querySelector("#sub-refund-amount").value.trim();
       const amountCents = v ? parseInt(v, 10) : null;
       const reason = modalReason();
@@ -427,6 +432,7 @@
         amountCents ? { amountCents } : {}, "Refund", reason);
     });
     wrap.querySelector("#sub-tier-save").addEventListener("click", () => {
+      if (isSending()) return;
       const t = wrap.querySelector("#sub-tier").value;
       if (!t) return toast("Pick a tier first", true);
       const reason = modalReason();
@@ -603,7 +609,10 @@
   }
 
   // -- modal helpers -------------------------------------------------------
+  let opened = 0;    // counts dialogs, so that a late answer knows its own
+  let onItsWay = 0;  // the dialog whose change has no answer yet, or 0
   function openModal(title, html) {
+    opened++;
     $("#modal-title").textContent = title;
     clearModal();
     $("#modal-body").innerHTML = html;
@@ -612,12 +621,40 @@
   }
   function clearModal() {
     $("#modal-body").innerHTML = "";
-    $("#modal-msg").textContent = "";
+    modalSays("");
   }
   function closeModal() {
     const modal = $("#admin-modal");
     if (modal.open) modal.close();
     clearModal();
+  }
+
+  function modalSays(text, waiting) {
+    $("#modal-msg").textContent = text;
+    $("#modal-msg").classList.toggle("is-waiting", !!waiting);
+  }
+
+  // One change at a time: a second refund would be paid out as well. Asked
+  // before any question, so nobody confirms a change that then does not go out.
+  function isSending() {
+    if (onItsWay && onItsWay !== opened) modalSays("The change you made before this one has no answer yet. Wait a moment, then try again.", true);
+    return !!onItsWay;
+  }
+  // Call it when a change goes out. It gives back the function for its answer,
+  // which is said in this dialog, or by the account's name when that is closed.
+  function sending(who) {
+    const mine = onItsWay = opened;
+    const buttons = $$("#modal-body button");
+    buttons.forEach((b) => b.setAttribute("aria-disabled", "true"));
+    modalSays("Sending…", true);
+    return (text, isError) => {
+      onItsWay = 0;
+      buttons.forEach((b) => b.removeAttribute("aria-disabled"));
+      const here = mine === opened && $("#admin-modal").open;
+      if ($("#modal-msg").classList.contains("is-waiting")) modalSays("");
+      if (here && !isError) closeModal();
+      toast(here ? text : who + ": " + text, isError);
+    };
   }
 
   // The changes that need a reason, apart from everything else in the dialog.
@@ -634,7 +671,7 @@
   // The typed reason, or "" after saying at the field that it is missing.
   function modalReason() {
     const el = $("#modal-reason"), reason = el.value.trim();
-    $("#modal-msg").textContent = "";
+    modalSays("");
     $("#modal-reason-error").textContent = reason ? "" : "Enter a reason. Nothing was changed.";
     if (reason) el.removeAttribute("aria-invalid");
     else { el.setAttribute("aria-invalid", "true"); el.focus(); }

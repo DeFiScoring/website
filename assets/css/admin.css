@@ -164,7 +164,7 @@ body.ds-admin {
   filter: brightness(1.1);
   color: #000;
 }
-.ds-admin__btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ds-admin__btn:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; cursor: not-allowed; }
 
 /* ---------- card / pre ---------- */
 .ds-admin__card {
@@ -303,6 +303,7 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-admin__modal > header h2:focus { outline: none; }
 .ds-admin__modal .ds-admin__btn { min-height: 44px; min-width: 44px; }
 #modal-msg { margin: 0; color: var(--ds-red); font-size: 13px; overflow-wrap: anywhere; }
+#modal-msg.is-waiting { color: var(--ds-muted); }
 .ds-admin__modal-body { overflow-y: auto; min-height: 0; }
 .ds-admin__modal-body code { overflow-wrap: anywhere; }
 .ds-admin__modal-body h3 { margin: 18px 0 8px; font-size: 14px; }

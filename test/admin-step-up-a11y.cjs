@@ -37,6 +37,8 @@ async function world() {
   w.api = async (u, route) => {
     const q = route.request();
     w.log.push(q.method() + " " + u.pathname);
+    if (w.hold && q.method() !== "GET") await w.hold;
+    if (w.refund && u.pathname.endsWith("/refund")) return route.fulfill({ status: 200, contentType: "application/json", body: '{"success":true}' });
     if (w.lose && w.lose.test(q.method() + " " + u.pathname + " " + (q.postData() || ""))) return route.abort();
     const r = await worker.fetch(new Request(ORIGIN + u.pathname + u.search, { method: q.method(), body: q.postData() || undefined,
       headers: { origin: ORIGIN, cookie: "ds_session=" + signSessionToken("ses_usr_op", "k"), ...(q.postData() ? { "content-type": "application/json" } : {}) } }), w.env, { waitUntil() {} });
@@ -56,7 +58,7 @@ async function world() {
   const open = async (w, vp, { extension = true, reason = true } = {}) => {
     const x = await H.newPage(browser, base, { width: vp, height: 844, api: w.api });
     x.prompts = [];
-    x.page.on("dialog", (d) => { x.prompts.push(d.message()); d.dismiss(); });
+    x.page.on("dialog", (d) => { x.prompts.push(d.message()); if (w.yes) d.accept(); else d.dismiss(); });
     if (extension) { await x.page.exposeFunction("__eth", w.eth); await x.page.addInitScript(() => { window.ethereum = { request: (a) => window.__eth(a) }; }); }
     await x.page.goto(base + "/admin/");
     await press(x.page, 'tr[data-user-id="usr_x"] [data-act="user-detail"]').catch(async () => { await x.page.waitForSelector('tr[data-user-id="usr_x"]'); await press(x.page, 'tr[data-user-id="usr_x"] [data-act="user-detail"]'); });
@@ -152,6 +154,43 @@ async function world() {
       ok(n("subscription: a refusal is said in words inside the dialog, the reason stays"), await toast(page, /Billing is not set up on this server. Nothing was changed/) && await page.inputValue("#modal-reason") === "agreed by mail", await page.textContent("#modal-msg"));
       await press(page, "#sub-tier-save");
       ok(n("subscription: with a reason it is saved and recorded"), await toast(page, /Tier override applied/) && w.get("SELECT tier FROM subscriptions WHERE user_id = 'usr_x'").tier === "plus" && w.get("SELECT reason FROM admin_audit_log WHERE action = 'sub.tier_override'").reason === "agreed by mail");
+      await ctx.close();
+
+      // A change on its way: one refund only, and its answer stays with its own account.
+      const held = () => { let go; w.hold = new Promise((r) => { go = r; }); return () => { w.hold = null; go(); }; };
+      const changes = () => w.log.filter((l) => /^(PATCH|POST) \/api\/admin/.test(l)).length;
+      w = await world(); w.yes = w.refund = true; w.run("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('usr_x', 'pro', 'active', 1, 1)");
+      ({ ctx, page, prompts } = await open(w, vp));
+      await page.keyboard.press("Escape"); await press(page, '[data-tab="subscriptions"]');
+      await page.waitForSelector('[data-act="sub-actions"]'); await press(page, '[data-act="sub-actions"]'); await page.waitForSelector("#admin-modal[open] #sub-refund");
+      await page.fill("#sub-refund-amount", "500"); await page.fill("#modal-reason", "agreed by mail");
+      let go = held(); await press(page, "#sub-refund");
+      const waiting = await toast(page, /^Sending…$/), off = await page.getAttribute("#sub-refund", "aria-disabled");
+      await press(page, "#sub-refund"); await press(page, "#sub-cancel-now");
+      ok(n("a refund on its way: the dialog says so, and pressing again asks and sends nothing"), waiting && off === "true" && prompts.length === 1 && changes() === 1, [waiting, off, prompts, w.log]);
+      go(); ok(n("and then says that it is done"), await toast(page, /^Refund applied$/));
+      await ctx.close();
+      for (const [name, lose, re] of [["refused", true, /^0x[0-9a-f]{4}…[0-9a-f]{4}: No answer\. Reload to see whether it was saved\.$/], ["saved", false, /^$/]]) {
+        w = await world(); ({ ctx, page } = await open(w, vp));
+        go = held(); await press(page, "#user-suspend"); await toast(page, /^Sending…$/);
+        await page.keyboard.press("Escape"); await page.waitForFunction(() => !document.getElementById("admin-modal").open);
+        await press(page, 'tr[data-user-id="usr_op"] [data-act="user-detail"]'); await page.waitForSelector("#admin-modal[open] #user-demote");
+        await page.fill("#modal-reason", "typed here"); await press(page, "#user-suspend");
+        const early = await toast(page, /has no answer yet/);
+        if (lose) w.lose = /PATCH/;
+        go();
+        await page.waitForFunction(() => !/no answer yet/.test(document.getElementById("modal-msg").textContent), null, { timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(200);
+        const now = await page.evaluate(() => ({ open: document.getElementById("admin-modal").open, msg: document.getElementById("modal-msg").textContent, reason: (document.getElementById("modal-reason") || {}).value }));
+        ok(n(`the answer to a change on another account (${name}): this dialog stays with what was typed, and the message names the account`), early && now.open && now.reason === "typed here" && re.test(now.msg) && changes() === 1, [early, now, w.log]);
+        await ctx.close();
+      }
+      // Suspending the own account ends the session, after the change was saved.
+      w = await world(); ({ ctx, page } = await open(w, vp));
+      await page.keyboard.press("Escape"); await press(page, 'tr[data-user-id="usr_op"] [data-act="user-detail"]'); await page.waitForSelector("#admin-modal[open] #user-demote");
+      await page.fill("#modal-reason", "leaving"); await press(page, "#user-suspend");
+      await page.waitForSelector("#admin-gate:not([hidden])");
+      ok(n("own account suspended: the sign-in card does not claim that nothing changed"), w.get("SELECT suspended_at AS s FROM users WHERE id = 'usr_op'").s > 0 && !/nothing has changed/i.test(await page.textContent("#admin-gate-msg")), await page.textContent("#admin-gate-msg"));
       await ctx.close();
 
       w = await world(); delete w.env.STEP_UP_FRESHNESS_MS; ({ ctx, page } = await open(w, vp));
