@@ -140,6 +140,7 @@ async function run(check, fixture_digest) {
 
   const env = mcpEnv();
   env.clock = CUT;
+  env.confirm();
   const book = env.pstore.books.get(BOOK);
   book.revisions = [original.snapshot];
   for (const id of evidence) env.pstore.sharedSources.add(id);
@@ -257,6 +258,7 @@ async function run(check, fixture_digest) {
     && reportScope(corrected.report, "baseline", B).buffer.display === "80.00 USD");
 
   env.clock = CUT + 1000;
+  env.confirm();
   sessions.host_claude.revoke();
   book.revisions.push(corrected.snapshot);
   rest.install(corrected, env.clock);
@@ -288,6 +290,7 @@ async function run(check, fixture_digest) {
     && blockedExport.code === "source_restricted");
 
   env.clock = CUT + 8 * DAY;
+  env.confirm();
   const aged = await read("local_mcp", sessions.local_mcp);
   const agedRest = await readRest(B, env.clock);
   check("aged MCP snapshot gives a typed stale result without holdings", aged.data?.status === "stale_evidence" && !aged.data.holdings);

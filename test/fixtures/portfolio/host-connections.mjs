@@ -29,6 +29,7 @@ export function hostConnections({ platform = "web", scenario = "owner", env = mc
   const book = env.pstore.books.get(BOOK);
   const revision = book.revisions.at(-1).revision;
   if (scenario === "stale") env.clock += 8 * DAY;
+  env.confirm();   // so "stale" is the age of the book, not an outage
   let interruptNext = scenario === "interrupted";
   const pending = new Map(), codes = new Map(), sessions = new Map(), activity = [];
 

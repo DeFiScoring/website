@@ -13,6 +13,8 @@ export function mcpEnv() {
   env.dataQuota = { used: new Map(), consume({ grant_id, units }) { this.used.set(grant_id, (this.used.get(grant_id) || 0) + units); return { ok: true }; } };
   const ratingFixture = buildStore({ checkedAt: env.clock });
   env.ratingStore = ratingFixture.store;
+  /** The source was checked just now. Call it after moving the clock, unless an outage is meant. */
+  env.confirm = () => { env.ratingStore.publication.checked_at = env.clock; };
   env.ratingQuota = quotaCounter({ limit: 1000 });
   env.ratingSubject = ratingFixture.S.asset;
   env.server = createMcpServer({ resource: "https://mcp.invalid/mcp", authorizationServers: ["https://auth.invalid"], allowedOrigins: [],

@@ -296,7 +296,7 @@ console.log("MCP access ends with the person's access, and an outage is never ca
   check("an hour without a source check gives stale_evidence, no figure and no 'current'", out.status === "stale_evidence" && !JSON.stringify(out).includes("18000") && out.correction === undefined, out);
   const list = (await mcp("list_portfolios", {})).body.result.structuredContent;
   check("…and the list says stale too", list.items.every((i) => i.status === "stale_evidence"), list.items);
-  env.ratingStore.publication.checked_at = env.clock;
+  env.confirm();
   check("control: the figure is back once the source is confirmed", (await snapshot()).subtotal_usd === "18000.00", null);
   env.pstore.accountKinds.get("ten_fixture_a").delete("usr_a");
   const lost = await mcp("get_portfolio_snapshot", { book: "book_north" });
