@@ -260,6 +260,10 @@ check('V2: a failure entry needs fixture, route, screenshot or recording, severi
     const reworded = (pending_pr) => broken(row, (r) => { r.suites[0].checks = 'words that no suite contains'; if (pending_pr) r.pending_pr = pending_pr; }).includes('check_not_in_suite');
     check('V2: a quoted check is looked up once its pull request is merged, not while it is open', reworded(null) && !reworded('#1'));
     check('V2: a link to code or a suite sets no stage', gate.rows.filter((r) => r.evidence?.state === 'built').every((r) => !r.stages.implemented && !r.stages.tested));
+    {
+      const odd = structuredClone(evidence); odd.entries.find((r) => r.missing).missing = String.raw`a|b \| c`;
+      check('V2: a pipe or a backslash in a note cannot split a table cell', V2.evidencePage(odd, gate).includes(String.raw`a\|b \\\| c`));
+    }
     check('V2: the evidence page matches the generator', readFileSync(V2.EVIDENCE_PAGE, 'utf8') === V2.evidencePage(evidence, gate));
   }
   check('V2: every recorded failure has fixture, route, severity, owner, retest and a committed screenshot', V2.failureProblems(gate.failures).length === 0

@@ -385,7 +385,7 @@ export function evidenceCounts(evidence) {
 /** The readable page. */
 export function evidencePage(evidence, map) {
   const rows = new Map(map.rows.map((r) => [r.id, r])), c = evidenceCounts(evidence);
-  const cell = (s) => String(s ?? '').replace(/\|/g, '\\|');
+  const cell = (s) => String(s ?? '').replace(/[\\|]/g, '\\$&');
   const owners = [...new Set(evidence.entries.map((r) => rows.get(r.id).owner))].sort();
   const suite = (s) => `\`${s.id}\``;
   return `# Design checks and the code behind them (#713, #833)
