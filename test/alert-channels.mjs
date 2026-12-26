@@ -21,7 +21,7 @@ const ORIGIN = "https://defiscoring.com";
 const HOOK = "https://hooks.example.com/defiscoring";
 const MAIL = "reader@example.test";
 const MIN = 60 * 1000;
-const LABEL = "Label <b>4711</b>";
+const LABEL = "Label <b>zulu</b>"; // letters that no code, time or digest can contain
 // What the Alerts page tells people about the code.
 const PAGE = readFileSync(path.join(root, "assets/js/dashboard-alerts.js"), "utf8"), API = readFileSync(path.join(root, "api.md"), "utf8");
 const PAGE_MINUTES = Number(/var CODE_MINUTES = (\d+);/.exec(PAGE)?.[1]);
@@ -180,7 +180,7 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   check(`${kind}: it says who writes, why, how long the code is valid and what happens when it is ignored`,
     /DeFi Scoring/.test(words) && /defiscoring\.com/.test(words) && /was added to an account/.test(words) && /to receive its alerts/.test(words) && /within 30 minutes/.test(words)
       && /If you did not ask for this, ignore this message/.test(words) && /No alerts are sent here unless the code is entered/.test(words), words);
-  check(`${kind}: no text typed by the account holder is in it`, !JSON.stringify(message).includes("4711") && !(message.mime || "").includes("4711"), words);
+  check(`${kind}: no text typed by the account holder is in it`, !/zulu/i.test(JSON.stringify(message) + (message.mime || "")), words);
   if (kind === "email") {
     check("email: the text and the formatted part carry the same code and link to the Alerts page",
       message.html.includes(code) && message.text.includes(code) && message.html.includes('href="https://defiscoring.com/dashboard/alerts/"') && message.text.includes("https://defiscoring.com/dashboard/alerts/"), message.html);
