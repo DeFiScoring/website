@@ -198,24 +198,38 @@ for (const [m, p, b] of PERSONAL) {
 {
   const canceled = await user("u-canceled", "pro", "canceled");
   const r = await call("POST", "/api/alerts/rules", { cookie: canceled, body: {} });
-  check("canceled Pro: creating an alert rule is refused as tier_required (entitlement falls to free)", r.status === 402 && A.reason(r) === "tier_required" && r.body.current_tier === "free", r.body);
+  check("canceled Pro: creating an alert rule is refused as subscription_lapsed, free entitlement, older error word kept",
+    r.status === 402 && A.reason(r) === "subscription_lapsed" && r.body.current_tier === "free" && r.body.error === "upgrade_required" && r.body.subscription_status === "canceled", r.body);
+  check("…and renders 'Subscription paused', says the data is kept and links to billing", /Subscription paused/.test(plain(A.html(r))) && /saved data is kept/.test(plain(A.html(r))) && /Review billing/.test(A.html(r)), plain(A.html(r)));
   const lapsed = await user("u-pastdue", "pro", "past_due", NOW - 86_400_000);
   sql("INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, created_at, updated_at) VALUES ('kept', 'u-pastdue', ?, 'health_factor', '{}', ?, ?)", ADDR(8), NOW, NOW);
   const r2 = await call("POST", "/api/alerts/rules", { cookie: lapsed, body: {} });
   const list = await call("GET", "/api/alerts/rules", { cookie: lapsed });
   check("past-due Pro after the period end: refused, and the existing rule is still listed", r2.status === 402 && list.status === 200 && list.body.rules.some((x) => x.id === "kept"), { r2: r2.status, list: list.body });
-  console.log("note  the Worker sends lapsed accounts tier_required (current_tier free), not the typed subscription_lapsed; listed for the worker owner");
+  check("…and it reads as subscription_lapsed, past due", A.reason(r2) === "subscription_lapsed" && /past due/.test(plain(A.html(r2))), r2.body);
+  const ended = await user("u-ended", "pro", "active", NOW - 86_400_000);
+  sql("UPDATE subscriptions SET cancel_at_period_end = 1 WHERE user_id = 'u-ended'");
+  const r3 = await call("POST", "/api/alerts/rules", { cookie: ended, body: {} });
+  check("a plan set to end, past its period: subscription_lapsed", A.reason(r3) === "subscription_lapsed" && r3.body.subscription_status === "canceled", r3.body);
+  const hook = await call("POST", "/api/alerts/channels", { cookie: lapsed, body: { kind: "webhook", destination: "https://hooks.example.com/x" } });
+  check("a lapsed Pro asking for a Plus feature is told about the Plus plan, not only that Pro lapsed", hook.status === 402 && !(hook.body.required_tier === "plus" && A.reason(hook) === "subscription_lapsed"), hook.body);
+  const kPro = await call("POST", "/api/keys", { cookie: canceled, body: {} });
+  const plusEnded = await user("u-plus-ended", "plus", "canceled");
+  const kPlus = await call("POST", "/api/keys", { cookie: plusEnded, body: {} });
+  check("API key: a lapsed Plus reads as lapsed; a lapsed Pro, which never had keys, as not on the plan", A.reason(kPlus) === "subscription_lapsed" && A.reason(kPro) === "tier_required", { kPlus: kPlus.body, kPro: kPro.body });
 }
 
 // ---- 8. Billing lookup failing: paid features fail closed, public reads unaffected ---------
 {
   failLookups = true;
   const paid = await call("POST", "/api/alerts/rules", { cookie: plusCookie, body: {} });
+  const more = [await call("POST", "/api/keys", { cookie: plusCookie, body: {} }), await call("POST", "/api/watched-wallets", { cookie: plusCookie, body: { wallet: ADDR(9) } })];
   const pub = await call("GET", "/api/v1/assets");
   failLookups = false;
   check("subscription lookup failing: a paid feature is not allowed (fails closed)", paid.status === 0 || paid.status >= 400, { status: paid.status, thrown: paid.thrown });
   check("…and public reads are unaffected", pub.status === 200, pub.status);
-  console.log(`note  with the lookup failing the paid route ends as ${paid.status === 0 ? "an uncaught error" : "HTTP " + paid.status} and reads as "${A.reason(paid)}", not the typed billing_unavailable; listed for the worker owner`);
+  check("…and every plan-gated write answers 503 billing_unavailable, rendered as 'Plan check unavailable'",
+    [paid, ...more].every((x) => x.status === 503 && A.reason(x) === "billing_unavailable") && /Plan check unavailable/.test(plain(A.html(paid))), [paid, ...more].map((x) => [x.status, x.body]));
 }
 
 const failed = results.filter((x) => !x).length;

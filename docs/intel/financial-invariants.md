@@ -199,7 +199,7 @@ Every invariant runs 200 random cases (plus examples) from seed 1114.
 | PM-05 | Scaling | moving decimals between amount and price, trailing zeros, rescaling all prices by 10^m leave ratios, relation and displays unchanged | outcome `computed`; protocol (8-place base) fields excluded under rescaling, by design | none |
 | PM-06 | Permutation | every aggregate is invariant to leg order | unique leg ids; for non-computed outcomes only the kind is compared | DIV-005 |
 | PM-07 | Conservation | W = Σ per-leg weighted = reference; same for eligible and debt; disabled collateral contributes 0 | outcome `computed` | none |
-| PM-08 | Display rounding | displays are the exact value rounded half even, except DIV-001; the relation follows the exact comparison even when HF displays 1.00 | outcome `computed` | DIV-001 |
+| PM-08 | Display rounding | displays are the exact value rounded half even, once; the relation follows the exact comparison even when HF displays 1.00 | outcome `computed` | none |
 | PM-09 | Protocol rounding | protocol HF equals the Aave V3 style reference (8-place base truncation, truncated average threshold, half-up percentMul and wadDiv) | outcome `computed`; debt > 0; reference provisional until #1112 | none |
 | PM-10 | Applicability | a stale or unknown price is never computed through; first offending leg in input order is reported; no measures | at least one stale / unknown / null price | — |
 | PM-11 | Shock | under collateral, debt and threshold shocks, every leg value, eligibility and weight, W, E, D, exact HF and protocol HF equal the reference; a −100% shock is valid | basis hypothetical; valid observed legs; collateral_pct in [−100, 50], debt_pct in [−50, 100], lt_bps in [0, 10000]; #791 table as examples | none |
@@ -243,17 +243,16 @@ collateral truncation and HF resolution, never for debt truncation).
 
 | Id | Module | What | Counterexample | Severity |
 | --- | --- | --- | --- | --- |
-| DIV-001 | position-math | HF, LTV and threshold displays are double rounded (`div` to 8 places, then half even to 2). Exact HF 0.994999999996 displays `1.00` (correct: `0.99`); 1.014999999996 displays `1.02` (correct: `1.01`). The relation is still decided exactly. | CX-001, CX-002 | display only; a below-threshold HF can display 1.00 |
 | DIV-002 | loan-health | 18-place fixed point truncates collateral products: within that resolution a scope is reported one state worse (e.g. collateral 1.000000000000000001 at threshold 0.5 against debt 0.5 is reported `at_threshold`). Since #850 the state no longer reads the truncated HF; CX-006 (exact HF 1.0000000000000000005) is now a fixed regression case. | CX-015 | conservative, ≤ 1e-18 relative |
 | DIV-003 | loan-health | A shocked debt is truncated (rounded down) at 18 places: a scope breached by < 1e-18 USD per shocked debt can be reported `at_threshold`/`healthy`, and a shocked 1e-18 debt becomes `no_debt`. | CX-004, CX-005 | non-conservative direction, ≤ 1e-18 USD |
 | DIV-005 | position-math | With both a stale and an unknown leg, the outcome kind (`stale_input` or `unknown_price`) depends on leg order. | CX-007 | order dependence of an error outcome |
 
-DIV-004 (dust debt divided by zero), DIV-006 (a threshold override of 0 was not
+DIV-001 (HF, LTV and threshold displays rounded to 8 places and then to 2, so an
+exact HF of 0.994999999996 displayed `1.00`), DIV-004 (dust debt divided by zero), DIV-006 (a threshold override of 0 was not
 seen as a shock) and DIV-007 (the override was not validated) are fixed in
-`worker/lib/position-math.js`. CX-003 and CX-010 to CX-014 are now regression
+`worker/lib/position-math.js`. CX-001 to CX-003 and CX-010 to CX-014 are now regression
 cases, and their ids are not reused. A debt below one base unit has a null
-protocol HF with `protocol_reason: "debt_below_base_unit"`. DIV-001
-is a display defect. DIV-002, DIV-003 and DIV-005 are precision or ordering
+protocol HF with `protocol_reason: "debt_below_base_unit"`. DIV-002, DIV-003 and DIV-005 are precision or ordering
 limits that should at least be documented by the module owners. Fixing any of
 them belongs to the owners of #791 and #850; when one is fixed the register
 replay reports the entry as resolved and it moves to `fixed`.
@@ -300,8 +299,8 @@ R23, R27, R28, R30 and R31 survived that version):
 | R07 | Bounds | position-math.js | amount 0 refused | PM-03 |
 | R08 | Protocol rounding | position-math.js | percentMul truncates | PM-09 |
 | R09 | Protocol rounding | position-math.js | average threshold rounded up | PM-09 |
-| R10 | Display rounding | position-math.js | HF display from 3 places | PM-08 |
-| R11 | Display rounding | position-math.js | threshold display from 5 places | PM-08 |
+| R10 | Display rounding | position-math.js | HF display from 8 places (restores the double rounding of CX-001) | PM-08 |
+| R11 | Display rounding | position-math.js | LTV and threshold display from 3 places | PM-08 |
 | R12 | Liquidation boundary | position-math.js | relation from 8-place rounded values | PM-04 |
 | R13 | Scaling | position-math.js | ratios not reduced | PM-05 |
 | R14 | Scope netting | loan-health.js | duplicate claims counted again | LH-08 |
@@ -361,8 +360,8 @@ property.
   threshold or a scale edge. The generators over-sample boundary values and the
   position generators add debt exactly at, one step above or one step below
   weighted collateral; the boundary-hit counts make the reach visible. Even so,
-  DIV-001 was not hit by random cases at seed 1114 and is covered by a fixture
-  example and the register. Bugs that need a specific multi-leg structure may
+  the double rounding of CX-001 was not hit by random cases at seed 1114 and is
+  covered by a fixture example and the register. Bugs that need a specific multi-leg structure may
   still be missed.
 - **Shrinking limits.** Shrinking is greedy and local, bounded at 2000 attempts
   (`shrink_exhausted` says when the bound was hit). The shrunk input is small,
