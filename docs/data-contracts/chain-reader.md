@@ -60,8 +60,11 @@ as `shadow`, with the reason `record_not_approved` or `shadow_only`.
 After a timeout, a wrong network, a replaced block or a missing route, the chain
 is not tried again in that request.
 
-**One block for all routed answers.** The first read of a chain takes the head,
-and every answer must come from the block with that number *and that hash*. When
+**One block for all routed answers.** The first read of a chain takes the newest
+block, or for `readClass: "published"` the block that the chain's approved
+[finality rule](finality-and-checkpoints.md) names. No rule is stored yet, so a
+published read is refused on every chain (`no_policy`, `policy_draft`,
+`policy_suspended`, `policy_of_another_chain`). Every answer must come from the block with that number *and that hash*. When
 a reorg replaces the block, or another endpoint is on another fork, the answer
 is refused with `block_replaced` and the legacy value is used.
 
@@ -121,7 +124,8 @@ const reader = await chainReader(env, { family: "lending" });
 | `settle()` | runs the shadow reads; call it once, before the response is returned |
 
 For a chain that is `on`, `block` is `{ number, hash, finality }` of the routed
-answers, or null when there was none. `read_status` is:
+answers, or null when there was none. `finality` is `latest`, `finalized_tag` or
+`confirmation_depth`. `read_status` is:
 
 | Value | Meaning |
 |---|---|

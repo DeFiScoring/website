@@ -5,6 +5,7 @@
 import fs from "node:fs";
 import * as iface from "../worker/lib/chain/interface.js";
 import { chainReader, permittedPlan, shadowCompare, sourceClass, READER_LIMITS } from "../worker/lib/chain/reader.js";
+import { validatePolicy } from "../worker/lib/chain/finality.js";
 import { fingerprint } from "../worker/lib/chain/credentials.js";
 import { ALL_CHAIN_IDS } from "../worker/lib/chains.js";
 import { checkSourceModes, renderSourceModes } from "../scripts/rating-source-modes.mjs";
@@ -238,6 +239,30 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
   let threw = null;
   try { await none.reader.call("ethereum", TOKEN, BALANCE, async () => { throw new Error("present path down"); }); } catch (e) { threw = e.message; }
   check("trace: a read that nobody answered makes the chain partial, or failed when nothing was answered; never complete", half.reader.trace().ethereum.read_status === "partial" && none.reader.trace().ethereum.read_status === "failed" && threw === "present path down", [half.reader.trace(), none.reader.trace(), threw]);
+}
+
+/* ---------- published reads need an approved finality rule ---------- */
+{
+  // Fixture values. No chain has a stored rule, and none is proposed here.
+  const rule = (o = {}) => validatePolicy({ chain_id: "ethereum", method: "finalized_tag", max_reorg_depth: 4, source_ref: "fixture rule", status: "approved", approved_by: "fixture", approved_at: 1, ...o });
+  const c = createChain({ seed: "published", networkId: "eip155:1" });
+  c.mint(A, 500n); c.advance(6); c.finalize(2);
+  c.mint(A, 7n); c.advance(1); // newer than the final block: a published read must not see it
+  const database = await seedRegistry({ chains: new Map([["ethereum", c]]), capabilities: ["latest_block", "finalized_block", "state_at_block"] }), data = { to: c.token.address, data: BALANCE };
+  const ask = async (readClass, policy, cfg = {}) => {
+    const m = await mk({ database, readClass, ...(policy === undefined ? {} : { finalityPolicies: new Map([["ethereum", policy]]) }), buildAdapter: (e) => createSimulator205Adapter(iface, createEndpoint(c, { id: e.id, ...cfg }), { expected: { networkId: c.networkId, genesisHash: c.genesisHash } }) });
+    return { v: await m.reader.call("ethereum", data.to, data.data, legacyOf("0xdead")), t: m.reader.trace().ethereum };
+  };
+  const tag = await ask("published", rule()), deep = await ask("published", rule({ method: "confirmation_depth", depth: 3 })), newest = await ask("interactive");
+  check("published: the answer is the one of the finalized block, not of the newest", BigInt(tag.v) === 500n && tag.t.block.number === 2 && tag.t.block.finality === "finalized_tag" && BigInt(newest.v) === 507n && newest.t.block.finality === "latest", [tag, newest]);
+  check("published: a rule by depth reads that many blocks below the head", BigInt(deep.v) === 500n && deep.t.block.number === c.head.number - 3 && deep.t.block.finality === "confirmation_depth", deep);
+  const refusals = {
+    no_policy: await ask("published"), policy_draft: await ask("published", rule({ status: "draft", approved_by: undefined, approved_at: undefined })),
+    policy_suspended: await ask("published", rule({ status: "suspended" })), policy_of_another_chain: await ask("published", rule({ chain_id: "base" })),
+  };
+  check(`published: refused without an approved rule of that chain (${Object.keys(refusals).join(", ")})`, Object.entries(refusals).every(([why, { v, t }]) => v === "0xdead" && t.source.reason === why && t.block === null), refusals);
+  const noTag = await ask("published", rule(), { capabilities: { finalized_block: false } });
+  check("published: an endpoint that knows no finalized block does not answer with its newest one", noTag.v === "0xdead" && noTag.t.block === null, noTag);
 }
 
 /* ---------- an endpoint whose provider needs a credential ---------- */
