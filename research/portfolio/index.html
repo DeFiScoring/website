@@ -22,6 +22,7 @@ sitemap: false
   <div id="vw-slot" class="vw-slot"></div>
   <div id="pf-body" aria-busy="true"></div>
   <p id="pf-import" hidden><a href="/research/portfolio/import/">Import holdings into this portfolio</a></p>
+  {% if site.research_assistant %}<p id="pf-assistant" hidden><a href="/dashboard/research-assistant/">Ask what a price fall would change</a></p>{% endif %}
   <details id="pf-runs" class="pf-runs" hidden>
     <summary>Stored runs</summary>
     <div id="pf-runs-body"></div>
