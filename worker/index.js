@@ -84,6 +84,7 @@ import {
   handleApiKeysList, handleApiKeysCreate, handleApiKeysRevoke,
 } from "./handlers/api-keys.js";
 import { anySanctioned, refreshSanctionsList } from "./lib/sanctions.js";
+import { blockedResponse } from "./lib/blocked-response.js";
 import { handleAdminHealth } from "./handlers/admin/health.js";
 import { handleOnchainSnapshot } from "./handlers/onchain-snapshot.js";
 import { handleQuota } from "./handlers/quota.js";
@@ -325,14 +326,7 @@ export default {
       // multiple addresses tripped the check.
       const peekedAddrs = await extractAddressesFromRequest(request);
       if (await anySanctioned(peekedAddrs, env)) {
-        return finalizeResponse(
-          new Response(
-            JSON.stringify({ success: false, error: "Request blocked." }),
-            { status: 403, headers: { "Content-Type": "application/json" } }
-          ),
-          request,
-          env
-        );
+        return finalizeResponse(blockedResponse(request), request, env);
       }
       const peekedAddr = peekedAddrs[0] || null;
       const response = await dispatch(request, env, peekedAddr);
