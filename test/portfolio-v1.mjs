@@ -166,11 +166,20 @@ function world({ linked = ["a1"], watched = ["d1", "d2"], tier = "pro" } = {}) {
   const known = mintId("asset"), ev = { reason: "synthetic fixture" };
   await R.createAsset(w.db, { id: known, status: "active" }, prov(), ev);
   await R.addDeployment(w.db, { id: mintId("deployment"), assetId: known, chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: W("e2"), decimals: 6 }, prov(), ev);
+  await R.addName(w.db, { subjectId: known, nameKind: "display_name", value: "Synthetic Dollar" }, prov(), ev);
   const p3 = await w.call("POST", `/portfolios/${pf}/imports`, { format: "csv", text: `chain,contract,quantity\nethereum,${W("e2")},3\nbase,${W("e2")},4\n` });
   check("a contract resolves on the chain the file names, and nowhere else", eq(p3.body.preview?.positions.map((x) => x.asset_id), [known, null]), p3.body);
   const p4 = await w.call("POST", `/portfolios/${pf}/imports`, { format: "csv", text: `chain,contract,quantity\nethereum,${W("e2")},0.1\nethereum,${W("e2")},0.2\n` });
   const refusedDup = await w.call("POST", `/portfolios/${pf}/imports/${p4.body.run_id}/confirm`, {}), okDup = await w.call("POST", `/portfolios/${pf}/imports/${p4.body.run_id}/confirm`, { accept_duplicates: true });
   check("two rows for one asset are added only after a yes, exactly", refusedDup.body.error === "duplicates_unconfirmed" && okDup.body.merged === 1 && w.all("SELECT quantity FROM portfolio_positions WHERE asset_id = ?", known)[0].quantity === "0.3", [refusedDup.body, okDup.body]);
+  { // More checked files than may wait: the oldest one never imported makes room, an imported one never does.
+    const full = await w.create("Many checks"), one = (n) => (clock += 1000, w.call("POST", `/portfolios/${full}/imports`, { format: "csv", label: "File " + n, text: `chain,contract,quantity\nethereum,${W("e2")},${n}\n` }));
+    const first = await one(1); await w.call("POST", `/portfolios/${full}/imports/${first.body.run_id}/confirm`, {});
+    const all = []; for (let n = 2; n <= 30; n++) all.push(await one(n));
+    check("30 files checked in a row: none is refused, and the imported one is still there", all.every((r) => r.status === 201) && (await w.call("GET", `/portfolios/${full}/imports/${first.body.run_id}`)).body.status === "confirmed" &&
+      (await w.call("GET", `/portfolios/${full}/imports/${all[0].body.run_id}`)).status === 404 && (await w.call("GET", `/portfolios/${full}/imports/${all.at(-1).body.run_id}`)).status === 200, all.map((r) => r.status));
+    check("a preview names the assets it recognised", Array.isArray(first.body.assets) && eq(first.body.assets, [{ asset_id: known, label: "Synthetic Dollar" }]), first.body.assets);
+  }
   check("a run is found only through its own portfolio", (await w.call("GET", `/portfolios/${await w.create("Other")}/imports/${p1.body.run_id}`)).status === 404);
   check("a file over the row limit is refused before it is read", (await w.call("POST", `/portfolios/${pf}/imports`, { format: "csv", text: "asset_id,quantity\n" + `${ast},1\n`.repeat(201) })).body.error === "file_too_large");
 }

@@ -16,7 +16,7 @@ Code: `worker/handlers/portfolio-v1.js`. Test: `test/portfolio-v1.mjs`.
 | `GET /api/v1/portfolios/{id}/members?at=` | members now, or at an earlier time. `ETag` is the version |
 | `POST /api/v1/portfolios/{id}/members` | `join`, `remove`, `relink` or `correct` one wallet. Needs `If-Match` |
 | `POST /api/v1/portfolios/{id}/members/revert` | `{ seq }`: undo one change with a new one. Needs `If-Match` |
-| `POST /api/v1/portfolios/{id}/imports` | a preview of a CSV or JSON file (201). Writes no holding |
+| `POST /api/v1/portfolios/{id}/imports` | a preview of a CSV or JSON file (201), with the names of the assets it recognised in `assets`. Writes no holding. When 10 previews or 20 files wait, the oldest file that was never imported is removed to make room |
 | `GET`, `DELETE …/imports/{run_id}` | review or discard the preview |
 | `POST …/imports/{run_id}/confirm` | `{ choices, accept_duplicates }`: write the holdings once |
 | `GET`, `POST …/snapshots` | list; request one at a cutoff (202 with a job id) |

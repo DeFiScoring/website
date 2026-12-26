@@ -272,7 +272,10 @@ async function preview(c) {
   if (b.source_id !== undefined && b.label !== undefined) return bad("label", { reason: "the source already has one" });
   if (!(await c.ports.getPortfolio(c.user, c.id))) return refuse("not_found", 404);
 
-  const sources = await c.ports.fileSources(c.user, c.id);
+  let sources = await c.ports.fileSources(c.user, c.id);
+  const waiting = () => sources.reduce((n, s) => n + s.open_previews, 0) >= CEILINGS.open_previews, full = () => b.source_id === undefined && sources.length >= CEILINGS.file_sources;
+  // A file that was checked and never imported makes room for the next one.
+  if ((waiting() || full()) && await c.ports.dropUnimported(c.user, c.id, b.source_id)) sources = await c.ports.fileSources(c.user, c.id);
   if (b.source_id !== undefined && !sources.some((s) => s.source_id === b.source_id)) return refuse("not_found", 404);
   if (sources.reduce((n, s) => n + s.open_previews, 0) >= CEILINGS.open_previews) return refuse("too_many_open_previews", 409, { max: CEILINGS.open_previews });
   if (b.source_id === undefined && sources.length >= CEILINGS.file_sources) return refuse("too_many_sources", 409, { max: CEILINGS.file_sources });
@@ -299,7 +302,9 @@ async function preview(c) {
     if (b.source_id === undefined) await c.ports.dropUnusedSource(c.user, source_id);
     return refused(r);
   }
-  return json({ ok: true, run_id: r.run_id, source_id, status: "preview", preview: r.preview }, 201);
+  // Names for the reader; the stored preview keeps the ids only.
+  const assets = [...new Set(r.preview.positions.map((p) => p.asset_id).filter(Boolean))].map((id) => ({ asset_id: id, label: resolver.byId(id)?.name ?? resolver.byId(id)?.symbol ?? null }));
+  return json({ ok: true, run_id: r.run_id, source_id, status: "preview", preview: r.preview, assets }, 201);
 }
 
 async function importRun(c) {

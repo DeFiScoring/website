@@ -140,7 +140,8 @@
       var name = "choice-" + n.row, cur = decisions.choices[n.row];
       q += '<fieldset class="pi-codes" id="pi-choice-' + esc(n.row) + '" tabindex="-1" data-needs-choice="' + esc(n.row) + '"><legend>Row ' + esc(n.row) + ": “" + esc(n.symbol) + "”, quantity " + esc(n.quantity) +
         " — which asset is it?</legend>" + n.candidates.map(function (c) {
-          return '<label><input type="radio" name="' + name + '" value="' + esc(c.asset_id) + '"' + (cur === c.asset_id ? " checked" : "") + "> " + esc(c.label || c.asset_id) + " <span class=\"pi-note\">(" + esc(c.chain) + ", " + esc(c.asset_id) + ")</span></label>";
+          var more = [c.chain, c.label && c.asset_id].filter(Boolean).join(", ");
+          return '<label><input type="radio" name="' + name + '" value="' + esc(c.asset_id) + '"' + (cur === c.asset_id ? " checked" : "") + "> " + esc(c.label || c.asset_id) + (more ? ' <span class="pi-note">(' + esc(more) + ")</span>" : "") + "</label>";
         }).join("") + '<label><input type="radio" name="' + name + '" value=""' + (cur === "" ? " checked" : "") + "> Leave this row out</label>" +
         (n.candidates.length === 1 ? '<p class="pi-note">Only one asset uses this symbol, but symbols are not unique over time, so we ask rather than guess.</p>' : "") + "</fieldset>";
     });
@@ -216,6 +217,7 @@
         method: method || "POST", credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {} };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
@@ -261,6 +263,7 @@
     Object.keys(state.decisions.choices).forEach(function (row) { choices[row] = state.decisions.choices[row] || null; });
     // Nothing gets here with a duplicate left unticked, so this is the person's yes to every merge.
     var merged = Object.keys(state.decisions.merge).some(function (k) { return state.decisions.merge[k]; });
+    state.asked = true;
     var r = await post("/imports/" + encodeURIComponent(state.run) + "/confirm", { choices: choices, accept_duplicates: merged });
     btn.removeAttribute("aria-busy"); btn.disabled = false;
     if (r.ok && Array.isArray(r.body.written)) {
@@ -273,16 +276,19 @@
     }
     // Beside the button that was pressed, which lost the focus while it was disabled.
     var box = doc.getElementById("pi-msg");
-    box.innerHTML = '<div class="rs-historical" data-banner="not-imported" role="status">' + notImported(r) + "</div>";
+    box.innerHTML = r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429
+      ? '<div class="rs-historical" data-banner="not-imported" role="status"><strong>Not imported.</strong> Your decisions are kept while this page stays open.</div>' + A.html(r, { feature: "Portfolio import" })
+      : '<div class="rs-historical" data-banner="not-imported" role="status">' + notImported(r) + "</div>";
     btn.focus();
     box.scrollIntoView({ block: "center" });
   }
 
-  function tooLarge(text) {
+  function isJson(text) { return /^\s*[\[{]/.test(text); }
+  function tooLarge(text, json) {
     if (new Blob([text]).size > MAX_BYTES) return true;
     // CSV only, one header line; an empty line and a break inside quotes are no
     // row. A JSON row may span several lines, so the service counts those.
-    return !/^\s*\[/.test(text) && text.replace(/"[^"]*"/g, "").split(/\r\n|\r|\n/).filter(function (line) { return line.trim(); }).length > MAX_ROWS + 1;
+    return !json && text.replace(/"[^"]*"/g, "").split(/\r\n|\r|\n/).filter(function (line) { return line.trim(); }).length > MAX_ROWS + 1;
   }
   function refuseLarge() {
     out.innerHTML = refusal({ status: 413, body: { error: "file_too_large", max_bytes: MAX_BYTES, max_rows: MAX_ROWS } });
@@ -293,45 +299,63 @@
   // laying out tens of thousands of lines in a textarea.
   form.elements.paste.addEventListener("paste", function (ev) {
     var add = ev.clipboardData ? ev.clipboardData.getData("text") : "", box = form.elements.paste;
-    if (!add || !tooLarge(box.value.slice(0, box.selectionStart) + add + box.value.slice(box.selectionEnd))) return;
+    if (!add || !tooLarge(box.value.slice(0, box.selectionStart) + add + box.value.slice(box.selectionEnd), isJson(box.value.slice(0, box.selectionStart) + add))) return;
     ev.preventDefault();
     refuseLarge();
   });
 
   form.addEventListener("submit", async function (ev) {
     ev.preventDefault();
+    if (out.getAttribute("aria-busy") === "true") return;
     var f = form.elements.file.files && form.elements.file.files[0];
-    var text = f ? await f.text() : form.elements.paste.value;
-    var fmt = f ? (/\.json$/i.test(f.name) ? "json" : "csv") : (/^\s*\[/.test(text) ? "json" : "csv");
+    var text;
+    try { text = f ? await f.text() : form.elements.paste.value; } catch (e) {
+      // The browser refuses a file that was changed or moved after it was chosen.
+      form.elements.file.value = ""; out.innerHTML = "";
+      var bad = doc.getElementById("pi-src-err"); bad.hidden = false; bad.textContent = "This file was changed or moved after you chose it. Choose it again.";
+      form.elements.file.focus(); say("The file could not be read. Choose it again."); return;
+    }
+    var fmt = f ? (/\.json$/i.test(f.name) ? "json" : "csv") : (isJson(text) ? "json" : "csv");
     var err = doc.getElementById("pi-src-err");
     if (!text.trim()) { err.hidden = false; err.textContent = "Choose a file or paste rows first."; form.elements.paste.setAttribute("aria-invalid", "true"); form.elements.paste.focus(); say("Nothing to check."); return; }
     err.hidden = true; form.elements.paste.removeAttribute("aria-invalid");
-    if (tooLarge(text)) { refuseLarge(); return; }
+    if (tooLarge(text, fmt === "json")) { refuseLarge(); return; }
     out.setAttribute("aria-busy", "true");
     // Checking again replaces the preview on the page, so the old one is closed on the server too.
-    if (state.run) { await post("/imports/" + encodeURIComponent(state.run), null, "DELETE"); state.run = null; }
+    var before = "";
+    if (state.run) {
+      var gone = await post("/imports/" + encodeURIComponent(state.run), null, "DELETE");
+      if (gone.status === 409 && gone.body.status === "confirmed" || state.asked && !gone.ok) {
+        state.source = null; // the rows of that file stay: this is a second import
+        before = gone.status === 409 ? "The file before this one was imported after all: its positions are in the portfolio." : "We could not find out whether the file before this one was imported. Look at the portfolio before you import this one.";
+      }
+      state.run = null; state.asked = false;
+    }
     var body = { format: fmt, text: text };
     if (state.source) body.source_id = state.source; // the same import, corrected: not a second source
     var r = await post("/imports", body);
     out.removeAttribute("aria-busy");
-    if (r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429) { out.innerHTML = A.html(r, { feature: "Portfolio import" }); say("Nothing was imported. " + out.querySelector(".defi-access__label").textContent + "."); return; }
+    // Whatever becomes of this file, the reader learns what became of the one before it.
+    function show(html) { out.innerHTML = (before ? '<div class="rs-historical" data-banner="earlier" role="status">' + esc(before) + "</div>" : "") + html; }
+    if (r.status === 401 || r.status === 402 || r.status === 403 || r.status === 429) { show(A.html(r, { feature: "Portfolio import" })); say("Nothing was imported. " + out.querySelector(".defi-access__label").textContent + "."); return; }
     var ref = !r.ok && refusal(r);
     if (ref) {
-      out.innerHTML = ref;
+      show(ref);
       var t = out.querySelector("[data-refusal]"); t.tabIndex = -1; t.focus();
       say("Nothing was imported." + (/^(invalid_row|unsupported_chain|invalid_format|file_too_large)$/.test(t.getAttribute("data-refusal")) ? " The file needs fixing." : ""));
       return;
     }
     if (!r.ok || !r.body.preview) {
-      out.innerHTML = S.block("unavailable", { title: "Import", detail: r.status === 404 ? "The import service is not available yet. Nothing was imported." :
-        "The import service did not answer. Nothing was imported. Your rows are still in the form: press “Check the file” to try again." });
+      show(S.block("unavailable", { title: "Import", detail: r.status === 404 ? "The import service is not available yet. Nothing was imported." :
+        "The import service did not answer. Nothing was imported. Your rows are still in the form: press “Check the file” to try again." }));
       say(r.status === 404 ? "Import is not available yet. Nothing was imported." : "The import service did not answer. Nothing was imported.");
       return;
     }
-    state.res = r.body.preview; state.run = r.body.run_id; state.source = r.body.source_id; state.L = labels(state.res.assets); state.decisions = { choices: {}, merge: {} };
+    state.res = r.body.preview; state.run = r.body.run_id; state.source = r.body.source_id; state.L = labels(r.body.assets || state.res.assets); state.decisions = { choices: {}, merge: {} };
     (state.res.needs_choice || []).forEach(function (n) { n.candidates.forEach(function (c) { if (c.label) state.L[c.asset_id] = c.label; }); });
     drawPreview();
     var h = doc.getElementById("pi-sum-h"); h.tabIndex = -1; h.focus();
+    if (before) h.insertAdjacentHTML("beforebegin", '<div class="rs-historical" data-banner="earlier" role="status">' + esc(before) + "</div>");
     var b = blockers(state.res, state.decisions);
     say("Preview ready. " + count((state.res.positions || []).length, "position", "positions") + (b.length ? "; " + count(b.length, "decision", "decisions") + " needed." : "; nothing needs a decision."));
   });

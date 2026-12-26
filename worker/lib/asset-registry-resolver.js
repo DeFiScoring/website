@@ -33,10 +33,10 @@ async function assetRecord(db, id, opts) {
   const r = await resolveAsset(db, id, opts);
   if (r.status === "tombstoned") {
     const successor = r.tombstone?.successor ?? r.tombstone?.successors?.[0] ?? null;
-    return { asset_id: id, name: null, symbol: await nameAt(db, id, "ticker", opts), lifecycle: { status: "tombstoned", successor_id: successor } };
+    return { asset_id: id, name: await nameAt(db, id, "display_name", opts), symbol: await nameAt(db, id, "ticker", opts), lifecycle: { status: "tombstoned", successor_id: successor } };
   }
   if (r.status === "resolved" || r.status === "resolved-historical") {
-    return { asset_id: id, name: null, symbol: await nameAt(db, id, "ticker", opts), lifecycle: { status: r.lifecycle === "active" ? "active" : r.lifecycle || "active" } };
+    return { asset_id: id, name: await nameAt(db, id, "display_name", opts), symbol: await nameAt(db, id, "ticker", opts), lifecycle: { status: r.lifecycle === "active" ? "active" : r.lifecycle || "active" } };
   }
   return null;
 }
@@ -64,6 +64,7 @@ export async function prefetchAssetResolver(db, { ids = [], tickers = [], contra
     const r = await resolveContract(db, { chainNamespace: "eip155", chainReference: String(c.chain_id), assetNamespace: "erc20", assetReference: String(c.contract).toLowerCase() }, opts);
     const found = r.status === "resolved" || r.status === "resolved-historical";
     byCon.set(key, found ? { asset_id: r.assetId, chain: c.chain } : null);
+    if (found) want.add(r.assetId);   // its name, for the preview
   }
   for (const id of want) byId.set(id, await assetRecord(db, id, opts));
   return {
