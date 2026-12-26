@@ -107,14 +107,20 @@
     return { ok: !Object.keys(e).length, errors: e };
   }
 
-  function channelName(c) { return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] : "Unnamed channel"); }
+  // A channel can have no label. It is then called by its kind and by where it
+  // leads, which the service gives masked: "Email a…@example.test".
+  function channelName(c) {
+    var to = String(c.destination_masked || "");
+    if (c.kind === "email") to = to.replace("…@", "…\u2060@"); // no line break inside it
+    if (c.kind === "webhook") to = to.replace(/^https?:\/\//, "").replace(/\/…$/, "");
+    return c.label || (Object.prototype.hasOwnProperty.call(CHANNEL, c.kind) ? CHANNEL[c.kind] + (to ? " " + to : "") : "Unnamed channel");
+  }
 
-  // A channel can have no label. The service never says where one leads, so it
-  // is then called by its kind, with a number when there are more of that kind.
+  // With a number where that is still the same for two of them.
   function nameChannels(channels) {
     return channels.map(function (c) {
       var same = channels.filter(function (x) { return !x.label && channelName(x) === channelName(c); });
-      return Object.assign({}, c, { label: channelName(c) + (!c.label && same.length > 1 ? " " + (same.indexOf(c) + 1) : "") });
+      return Object.assign({}, c, { label: channelName(c) + (!c.label && same.length > 1 ? " (" + (same.indexOf(c) + 1) + ")" : "") });
     });
   }
 
@@ -498,7 +504,13 @@
       var r = await api("POST", "/rules/dry-run", payload(v)), said;
       if (r.status === 401 || r.status === 402 || r.status === 429) {
         box.innerHTML = refused(r);
-        said = "The replay did not run.";
+        said = "The replay did not run. " + box.querySelector(".defi-access__label").textContent + ".";
+      } else if (r.status === 403) {
+        box.innerHTML = '<p class="tr-err">The service refused this replay, so it did not run. Nothing was saved or sent. If you think this is a mistake, <a href="/dashboard/report-issue/">report it</a>.</p>';
+        said = "The replay did not run. The service refused it.";
+      } else if (r.status === 400 || r.status === 422) {
+        box.innerHTML = '<p class="tr-err">The replay did not run: the service did not accept one of your entries. Check the metric, the levels, the number of checks and the channels.</p>';
+        said = "The replay did not run. The service did not accept one of your entries.";
       } else if (!r.ok || typeof r.body.available !== "boolean") {
         box.innerHTML = S.block("unavailable", { title: "Replay", detail: "The replay could not run just now.", rely: "You can still save the rule." });
         said = "The replay did not run.";

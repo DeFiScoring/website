@@ -41,6 +41,7 @@ function stub(o) {
     if (!u.pathname.startsWith("/api/v1/views")) return json(404, { error: "stubbed" });
     if (o.status) return json(o.status, o.body || { error: "sign_in_required", sign_in_url: "/account/" });
     const key = method + " " + u.pathname;
+    if (st.hold && method === "DELETE") await st.hold;
     if (st.fail[key]) { const f = st.fail[key]; delete st.fail[key]; return json(f.status, f.body || { error: "server_error" }); }
     const d = st.data, rest = u.pathname.split("/").slice(4);
     if (method === "GET" && !rest.length) { const k = u.searchParams.get("kind"); return json(200, Object.assign({}, d, { views: k ? d.views.filter((v) => v.kind === k) : d.views })); }
@@ -281,9 +282,22 @@ async function listPage(browser, base, vp) {
   await page.click('[data-view-id="vw_old"] summary');
   await page.click('[data-delete-view="vw_old"]');
   ok(`${vp.name} delete: first press asks`, /Press again/.test(await page.textContent('[data-delete-view="vw_old"]')) && !writes(st).some((c) => c.method === "DELETE"));
-  await page.click('[data-delete-view="vw_old"]');
+  const del = page.locator('[data-delete-view="vw_old"]'), dels = () => writes(st).filter((c) => c.method === "DELETE").length;
+  await del.evaluate((b) => b.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 })));
+  ok(`${vp.name} delete: the second half of a double-click deletes nothing`, dels() === 0 && /Press again/.test(await del.textContent()));
+  st.fail["DELETE /api/v1/views/vw_old"] = { status: 429 };
+  await del.click();
+  await page.waitForSelector('[data-view-id="vw_old"] [data-row-msg] [data-access-reason="rate_limited"]');
+  ok(`${vp.name} delete: refused, the button asks again before it deletes`, (await del.textContent()) === "Delete" && !(await del.getAttribute("aria-disabled")));
+  let done;
+  st.hold = new Promise((r) => { done = r; });
+  await del.click();
+  await del.click();
+  await page.keyboard.press("Enter");
+  ok(`${vp.name} delete: says that it is working, and keeps the focus`, (await del.textContent()) === "Deleting…" && (await del.getAttribute("aria-disabled")) === "true" && (await del.evaluate((b) => b === document.activeElement)));
+  st.hold = null; done();
   await page.waitForFunction(() => !document.querySelector('[data-view-id="vw_old"]'));
-  ok(`${vp.name} delete: second press deletes`, writes(st).some((c) => c.method === "DELETE"));
+  ok(`${vp.name} delete: second press deletes, once`, dels() === 2, dels());
   ok(`${vp.name} list: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);
   ok(`${vp.name} list: no "Sort by" bar on a table that cannot be sorted`, (await H.emptySortBars(page)).length === 0, await H.emptySortBars(page));
   await ctx.close();

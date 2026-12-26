@@ -70,7 +70,7 @@ ok("addDec: exact, mixed scales, trailing zeros trimmed", I.addDec(["1000", "0.2
 
 // Refusals.
 const ir = text(I.refusal({ status: 400, body: C.invalid_row.result }));
-ok("invalid rows: nothing imported, each row, column and problem", /Nothing was imported\. 4 rows need fixing/.test(ir) && /1 quantity Quantity is negative/.test(ir) && /2 quantity Quantity is not a plain decimal/.test(ir) && /3 asset_id No asset id, contract or symbol/.test(ir) && /4 contract Contract is not a valid address/.test(ir), ir);
+ok("invalid rows: nothing imported, each row, column and problem", /Nothing was imported\. 4 rows need fixing/.test(ir) && /1 quantity Quantity is negative/.test(ir) && /2 quantity Quantity is not a plain number\. Write it with digits only and a point for decimals, such as 1234\.5/.test(ir) && /3 asset_id No asset id, contract or symbol/.test(ir) && /4 contract Contract is not a valid address/.test(ir), ir);
 ok("unsupported chain: named per row", / This chain is not supported yet$/.test(text(I.refusal({ status: 422, body: C.unsupported_chain.result }))));
 ok("invalid format: unknown columns listed with the allowed ones", /Unknown column: ticker\. Allowed: asset_id/.test(text(I.refusal({ status: 400, body: C.invalid_format.result }))));
 ok("too large: the limit in KB, and what to do", /The limit is 512 KB\. Nothing was imported\. Split it into smaller files and import them one after another\./.test(text(I.refusal({ status: 413, body: C.file_too_large.result }))));
@@ -87,12 +87,21 @@ const check = (input, format) => { const r = parseImportFile(input, { format });
 const ADDR = "0x" + "11".repeat(20);
 const bad = check(JSON.stringify([7, { asset_id: "ast_a" }, { asset_id: "ast_a", quantity: 5 }, { asset_id: "ast_a", quantity: "1", label: 3 }, { asset_id: "AUR", quantity: "1" }, { quantity: "-1" }, { asset_id: "ast_a", quantity: "1e3", as_of: "June" },
   { contract: ADDR, quantity: "1" }, { chain: "solana", contract: "0x12", quantity: "1" }]), "json");
-const wide = check("asset_id,quantity\nast_a,1,2\n", "csv");
-const sent = new Set([...bad.rows, ...wide.rows].map((r) => r.code));
+const wide = check("asset_id,quantity\nast_a,1,mine\n", "csv");
+const comma = check('asset_id,quantity,label\nast_a,"1,5",\nast_a,1,5,mine\nast_a,"1,234.5",\nast_a,1,234,567.5,mine\nast_a,1.5,mine\nast_a,1,mine,5\n', "csv");
+ok("a comma in a quantity: its row and the quantity column, also when it split the cell; other surplus values are not called that",
+  JSON.stringify(comma.rows.map((r) => [r.row, r.field, r.code])) === JSON.stringify([[1, "quantity", "has_comma"], [2, "quantity", "has_comma"], [3, "quantity", "has_comma"], [4, "quantity", "has_comma"], [6, "row", "too_many_cells"]]), comma);
+const commaText = text(I.refusal({ status: 400, body: comma }));
+ok("a comma in a quantity: the form that works is shown, and which row is row 1", (commaText.match(/quantity Quantity has a comma in it\. Write it with a point for decimals and nothing between thousands, such as 1234\.5/g) || []).length === 4 &&
+  /Row 1 is the first position\. The line with the column names and empty lines are not counted\./.test(commaText), commaText);
+const semi = text(I.refusal({ status: 400, body: check("symbol;quantity\nUNI;1,5\n", "csv") }));
+ok("columns separated by semicolons: said, with the form that works", semi === "The file could not be read. Its columns are separated by semicolons. Separate them with commas, and write quantities with a point for decimals, such as 1234.5. Nothing was imported.", semi);
+ok("the number the messages show is one the service takes", (() => { const r = check("asset_id,quantity\nast_a,1234.5\n", "csv"); return r.ok && r.positions[0].quantity === "1234.5"; })());
+const sent = new Set([...bad.rows, ...wide.rows, ...comma.rows].map((r) => r.code));
 const inSource = [...parser.matchAll(/rowErr\("\w+", (?:[^"\n]*? \? )?"([a-z0-9_]+)"(?: : "([a-z0-9_]+)")?|_shape(?: =|:) "([a-z_]+)"|rowErr\(k, "([a-z_]+)"\)/g)].flatMap((x) => x.slice(1)).filter(Boolean);
 ok("codes: the rows above make the parser send every code it has", inSource.length >= 12 && inSource.every((c) => sent.has(c)), [...new Set(inSource)].filter((c) => !sent.has(c)));
 warned.length = 0;
-const problems = [...bad.rows, ...wide.rows].map((x) => text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row", rows: [x] } })).split("Problem ")[1]);
+const problems = [...bad.rows, ...wide.rows, ...comma.rows.slice(0, 1)].map((x) => text(I.refusal({ status: 400, body: { ok: false, error: "invalid_row", rows: [x] } })).split("Problem ")[1]);
 ok("codes: every row problem is a phrase with a capital, none printed as a code", !warned.length && problems.every((p) => /^\d+ (Whole row|[a-z_]+) [A-Z]/.test(p) && ![...sent].some((c) => /_/.test(c) && p.includes(c)) && !/cannot be used/.test(p)), problems);
 ok("codes: a number that is not text is explained for the quantity only", problems.some((p) => /^3 quantity Quantity must be written as text so no digits are lost$/.test(p)) && problems.some((p) => /^4 label Must be written as text, in quotes$/.test(p)) && problems.some((p) => /^1 Whole row The row is not a set of named values$/.test(p)), problems);
 const reasons = [...new Set([...parser.matchAll(/reason: "([a-z_]+)"/g)].map((x) => x[1]))];

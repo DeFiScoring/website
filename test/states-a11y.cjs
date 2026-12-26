@@ -363,6 +363,31 @@ async function watchlistChanges(browser, base, vp) {
   late(); await page.waitForTimeout(200);
   s = await see();
   ok(say("an older count does not replace a newer one"), s.count === "4 of 5 watched", s.count);
+  // A list that was asked for before a removal still holds the wallet that went.
+  const four = list;
+  for (const [when, start] of [["asked for before the removal", 0], ["asked for while the removal is on its way", 1]]) {
+    list = four;
+    await page.reload();
+    await until((v) => v.rows === 4 && v.count);
+    let answer, gone;
+    if (start) held.DELETE = new Promise((r) => { gone = r; });
+    if (start) await remove(3);
+    if (!start) held.GET = new Promise((r) => { answer = r; });
+    await add(A(1)); // refused, so the page reads the list again
+    if (start) { await page.waitForTimeout(200); await page.locator("#wl-table [data-wl-confirm]").focus(); gone(); } else { await page.waitForTimeout(200); await remove(3); }
+    list = list.filter((e) => e.id !== "w3").map((e) => (e.id === "w4" ? { ...e, label: "Renamed elsewhere" } : e));
+    s = await until((v) => v.rows === 3 && /^Stopped watching/.test(v.status));
+    ok(say(`a removed wallet leaves, with a list ${when}`), s.rows === 3 && s.focus === `Remove ${name(4)}`, s);
+    if (answer) answer();
+    const seen = new Set();
+    for (let i = 0; i < 12; i++) { seen.add(await page.evaluate(() => document.querySelectorAll("#wl-table tbody tr").length)); await page.waitForTimeout(50); }
+    s = await see();
+    ok(say(`it does not come back, with a list ${when}`), [...seen].join() === "3", [...seen]);
+    ok(say(`the list is asked for again, and the focus is where the last answer put it (${when})`), /Renamed elsewhere/.test(await page.textContent("#wl-table")) && s.focus === (start ? `Remove ${name(4)}` : "wl-address"), s);
+  }
+  list = four;
+  await page.reload();
+  await until((v) => v.rows === 4);
   list = [{ id: "w9", wallet: A(6), label: null, score: null, scored_at: null }, ...list];
   await add(A(6));
   s = await until((v) => v.rows === 5);

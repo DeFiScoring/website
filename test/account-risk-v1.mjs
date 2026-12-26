@@ -22,7 +22,7 @@
 //   - preferences: unknown zone, equal start/end and a channel the user does
 //     not own are refused; If-Match is required and enforced; no row reads
 //     as "no quiet period";
-//   - no channel destination or token appears in any answer.
+//   - no channel token appears in any answer, and a destination only masked.
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
@@ -222,7 +222,15 @@ const secretFree = (t) => !/secret-|tok_SECRET|vtok_SECRET|hooks\.example/.test(
   const ls = await call("GET", "/api/v1/alerts/rules");
   check("list: v1 rules then the legacy wallet rule read-only; quota counts both against alerts.rules",
     ls.status === 200 && ls.body.rules.length === 3 && ls.body.rules[2].legacy === true && ls.body.quota.key === "alerts.rules" && ls.body.quota.used === 3 && ls.body.quota.limit === 10, ls.body);
-  check("list: channels carry id, kind, label, verified; no destination or token anywhere", secretFree(ls.text) && ls.body.channels.every((c) => !("destination" in c)), ls.body.channels);
+  check("list: channels carry id, kind, label, verified and the masked destination",
+    JSON.stringify(ls.body.channels) === JSON.stringify([{ id: "ch_a1", kind: "email", label: "Work", destination_masked: "s…@example.invalid", verified: true },
+      { id: "ch_a2", kind: "webhook", label: null, destination_masked: "https://hooks.example.invalid/…", verified: false }]), ls.body.channels);
+  check("list: apart from the masked host, no destination or token anywhere", secretFree(ls.text.replace("https://hooks.example.invalid/…", "")), ls.text);
+  db.db.exec("UPDATE alert_channels SET kind = 'telegram', destination = '1234' WHERE id = 'ch_a2'");
+  const short = (await call("GET", "/api/v1/alerts/rules")).body.channels[1].destination_masked;
+  db.db.exec("UPDATE alert_channels SET kind = 'webhook', destination = 'not a url' WHERE id = 'ch_a2'");
+  check("list: a mask that shows nothing is null", short === null && (await call("GET", "/api/v1/alerts/rules")).body.channels[1].destination_masked === null, short);
+  db.db.exec("UPDATE alert_channels SET destination = 'https://hooks.example.invalid/tok_SECRET' WHERE id = 'ch_a2'");
 
   const named = FX["01-ticker-collision"].ids.A, kept = await call("POST", "/api/v1/alerts/rules", { body: { ...body, subject_id: named } });
   const names = (await call("GET", "/api/v1/alerts/rules")).body.rules;

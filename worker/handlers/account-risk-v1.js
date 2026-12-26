@@ -42,6 +42,7 @@ import { ratingsInForce, ratingOf } from "../lib/ratings-in-force.js";
 import { handleV1Rankings } from "./v1/rankings.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
 import { syncAlertLanes } from "../lib/plan-membership-sync.js";
+import { maskDestination } from "./admin/alerts.js";
 import { validatePreferences, D1AlertPreferences } from "../lib/alert-preferences.js";
 
 export const ACCOUNT_RISK_ROUTES = Object.freeze([
@@ -111,10 +112,12 @@ export function matchAccountRiskRoute(pathname) {
 
 async function userChannels(db, userId) {
   const { results } = await db.prepare(
-    "SELECT id, kind, label, is_verified FROM alert_channels WHERE user_id = ? ORDER BY created_at ASC"
+    "SELECT id, kind, label, destination, is_verified FROM alert_channels WHERE user_id = ? ORDER BY created_at ASC"
   ).bind(userId).all();
-  // Ids, kinds and labels only: destinations and tokens never leave alert_channels.
-  return (results || []).map((c) => ({ id: c.id, kind: c.kind, label: c.label ?? null, verified: c.is_verified === 1 }));
+  // A destination leaves alert_channels only masked, enough for its owner to tell
+  // two channels apart; a token never does. A mask that shows nothing is null.
+  const masked = (c) => { const m = maskDestination(c.kind, c.destination); return m && m !== "…" && !m.startsWith("[") ? m : null; };
+  return (results || []).map((c) => ({ id: c.id, kind: c.kind, label: c.label ?? null, destination_masked: masked(c), verified: c.is_verified === 1 }));
 }
 
 async function legacyRules(db, userId) {

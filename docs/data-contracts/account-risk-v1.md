@@ -37,7 +37,7 @@ from D1, and nothing else is affected.
 | PUT | `/api/v1/watchlists/assets/{list_id}/items/{asset_id}` | `201` on add, `200` if already there (idempotent). Errors: `404 unknown_asset`, `409 asset_retired {successor_id}`, `402 limit_reached`, `503 quota_not_configured`, `503 registry_unavailable` |
 | DELETE | `/api/v1/watchlists/assets/{list_id}/items/{asset_id}` | `204` |
 | GET | `/api/v1/alerts/metrics?subject_type=` | the `alert-rules-v1` catalogue: live metrics, plus unavailable ones with reasons |
-| GET/POST | `/api/v1/alerts/rules` | the list (v1, then legacy wallet rules read-only, channels, quota) / create |
+| GET/POST | `/api/v1/alerts/rules` | the list (v1, then legacy wallet rules read-only, channels, quota) / create. A channel is `{ id, kind, label, destination_masked, verified }`: first letter and domain of an email address, last four digits of a chat id, origin of a webhook; `null` when the mask would show nothing |
 | POST | `/api/v1/alerts/rules/dry-run` | a replay labelled as such; no stored history gives `available: false, reason: no_history` |
 | PUT/DELETE | `/api/v1/alerts/rules/{id}` | `If-Match: <version>`; a stale version is `409 stale_version` |
 | GET | `/api/v1/alerts/preferences` | `{ configured, version, prefs, updated_at, effect }`; with no row, `effect: "no_quiet_period"` |

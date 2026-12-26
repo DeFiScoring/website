@@ -188,7 +188,15 @@ async function states(browser, base, vp) {
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
   await page.check('input[name="channels"][value="b"]');
   const names = await page.$$eval('input[name="channels"]', (l) => l.map((i) => i.parentNode.textContent.trim()));
-  ok(`${vp.name} channels without a label are named by their kind`, names.join() === "Email 1,Email 2,Telegram (not confirmed),Work", names);
+  ok(`${vp.name} channels without a label are named by their kind`, names.join() === "Email (1),Email (2),Telegram (not confirmed),Work", names);
+  await ctx.close();
+  plain.channels = [["a", "email", "a…@example.test"], ["b", "email", "b…@example.test"], ["c", "webhook", "https://hooks.example.test/…"], ["d", "webhook", "https://hooks.example.test/…"], ["e", "telegram", "…6789"]].map(([id, kind, destination_masked]) => ({ id, kind, label: null, destination_masked, verified: id !== "e" }));
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules: plain })));
+  const full = ["Email a…\u2060@example.test", "Email b…\u2060@example.test", "Webhook hooks.example.test (1)", "Webhook hooks.example.test (2)", "Telegram …6789 (not confirmed)"];
+  const seen = [];
+  for (const name of full) seen.push(await page.getByRole("checkbox", { name, exact: true }).count());
+  ok(`${vp.name} channels without a label: each box is named by its kind and its masked destination, two alike by a number`, seen.join() === "1,1,1,1,1", seen);
+  ok(`${vp.name} channels without a label: the sentence names them the same way`, /Send to Email a…\u2060@example\.test, Email b…\u2060@example\.test and Webhook hooks\.example\.test \(1\)\.$/.test(await page.textContent("[data-preview]")), await page.textContent("[data-preview]"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.FLX), stub()));
@@ -288,6 +296,18 @@ async function formFlow(browser, base, vp) {
   await o.page.waitForSelector('#tr-dry [data-state="empty"]');
   ok(`${vp.name} replay unavailable: not enough history, can still save`, /Not enough published history/.test(await o.page.textContent("#tr-dry")) && /still save/.test(await o.page.textContent("#tr-dry")));
   ok(`${vp.name} replay unavailable: nothing is said about a withheld rating, and no replay is announced as finished`, !/rating/i.test(await o.page.textContent("#tr-dry")) && (await announced(o.page, /^Not enough published history to replay the rule\.$/)), await o.page.textContent("#tr-dry"));
+  for (const [status, answer, shown, heard] of [
+    [403, { success: false, error: "forbidden", reason: "origin_not_allowed" }, /^The service refused this replay, so it did not run\. Nothing was saved or sent\. If you think this is a mistake, report it\.$/, /^The replay did not run\. The service refused it\.$/],
+    [403, { success: false, error: "Request blocked." }, /^The service refused this replay, so it did not run\./, /^The replay did not run\. The service refused it\.$/],
+    [429, { success: false, error: "Rate limit exceeded. Try again shortly." }, /^Too many requests\s*Requests from this connection are paused for a moment\. Try again shortly\./, /^The replay did not run\. Too many requests\.$/],
+    [422, { ok: false, error: "invalid_rule", fields: { channels: "unknown_channel" } }, /^The replay did not run: the service did not accept one of your entries\./, /^The replay did not run\. The service did not accept one of your entries\.$/],
+  ]) {
+    s2.fail["POST /api/v1/alerts/rules/dry-run"] = { status, body: answer };
+    await o.page.click("[data-dry-run]");
+    await o.page.waitForFunction(() => !/Replaying/.test(document.getElementById("tr-dry").textContent));
+    const told = await announced(o.page, heard), box = (await o.page.innerText("#tr-dry")).trim();
+    ok(`${vp.name} replay refused (${status} ${answer.error}): says which refusal it is, no code, and never "just now"`, told && shown.test(box) && !/just now|still save|forbidden|origin|blocked|\b4\d\d\b/i.test(box), box);
+  }
   s2.fail["POST /api/v1/alerts/rules/dry-run"] = { status: 503 };
   await o.page.click("[data-dry-run]");
   await o.page.waitForSelector('#tr-dry [data-state="unavailable"]');
