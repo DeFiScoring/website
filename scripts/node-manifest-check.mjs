@@ -90,7 +90,12 @@ export function redact(v) {
 function walkStrings(v, p, out) {
   if (typeof v === "string") out.push([p, v]);
   else if (Array.isArray(v)) v.forEach((x, i) => walkStrings(x, `${p}[${i}]`, out));
-  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) walkStrings(x, p ? `${p}.${k}` : k, out);
+  else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) {
+    // A key can carry a value too. One that looks like a secret is never part of a path.
+    const shown = SECRET_SHAPES.some(([re]) => re.test(k)) ? "[redacted]" : k, at = p ? `${p}.${shown}` : shown;
+    if (shown !== k) out.push([at, k]);
+    walkStrings(x, at, out);
+  }
   return out;
 }
 const envOfRef = (ref) => (REF.test(ref) ? ref.split(":")[1].split("/")[0] : null);
@@ -102,7 +107,22 @@ const envOfRef = (ref) => (REF.test(ref) ? ref.split(":")[1].split("/")[0] : nul
 export function preflight(m) {
   const errors = [];
   const err = (code, path) => errors.push({ code, path });
-  if (!m || typeof m !== "object") return { ok: false, errors: [{ code: "not_an_object", path: "" }] };
+  if (!m || typeof m !== "object" || Array.isArray(m)) return { ok: false, errors: [{ code: "not_an_object", path: "" }] };
+  // A list of the wrong shape is reported, not walked: it would throw, and the
+  // other manifests of the directory would go unchecked.
+  const plain = (x) => x && typeof x === "object" && !Array.isArray(x);
+  for (const [k, list] of [...["bindings", "consumers", "triggers", "credential_refs", "network_targets"].map((k) => [k, m[k]]), ["allowed.consumers", m.allowed?.consumers], ["allowed.triggers", m.allowed?.triggers]]) {
+    if (list != null && !(Array.isArray(list) && list.every(plain))) err("malformed_list", k);
+  }
+  if (m.required_bindings != null && !(Array.isArray(m.required_bindings) && m.required_bindings.every((x) => typeof x === "string"))) err("malformed_list", "required_bindings");
+  if ((Array.isArray(m.bindings) ? m.bindings : []).some((b) => b?.scope != null && !Array.isArray(b.scope))) err("malformed_list", "bindings.scope");
+  if (errors.length) return { ok: false, errors };
+  // Two entries for one name do not say which one stands, and comparing by name
+  // would look at the last one only.
+  for (const [k, key] of [["credential_refs", "ref"], ["network_targets", "endpoint"]]) {
+    const seen = new Set();
+    (m[k] || []).forEach((x, i) => { if (seen.has(x[key])) err("duplicate_" + (key === "ref" ? "credential_ref" : "network_target"), `${k}[${i}].${key}`); seen.add(x[key]); });
+  }
   if (m.schema !== SCHEMA) err("unknown_schema", "schema");
   const env = m.environment;
   if (!ENVIRONMENTS.includes(env)) err("unknown_environment", "environment");
@@ -124,7 +144,7 @@ export function preflight(m) {
     for (const s of b.scope || []) if (!BINDING_SCOPES[b.type].includes(s)) err("excessive_scope", p + ".scope");
     if (ISOLATED_ENVS.has(env) && DISPATCH_TYPES.has(b.type)) err("dispatch_binding_in_isolated_env", p);
   });
-  for (const r of m.required_bindings || []) if (!names.has(r)) err("missing_binding", "required_bindings:" + r);
+  (m.required_bindings || []).forEach((r, i) => { if (!names.has(r)) err("missing_binding", `required_bindings[${i}]`); });
 
   const allowedC = new Set((m.allowed?.consumers || []).map(canonical));
   (m.consumers || []).forEach((c, i) => {
@@ -166,7 +186,7 @@ export function reconcile(desired, effective) {
   if (!effective) return { status: "awaiting_binding", ...base, diff: [{ path: "(effective)", kind: "not_observed" }], preflight: pre };
   // an effective manifest carrying secret-shaped or foreign-environment values blocks
   const effErrors = preflight({ ...effective, allowed: desired.allowed, required_bindings: [] }).errors
-    .filter((e) => /value$|cross_environment_reference|live_target|live_credential|unknown_credential_field|dispatch_binding/.test(e.code));
+    .filter((e) => /value$|cross_environment_reference|live_target|live_credential|unknown_credential_field|dispatch_binding|^duplicate_|^malformed_list|^not_an_object/.test(e.code));
   if (effErrors.length) return { status: "blocked", ...base, diff: effErrors.map((e) => ({ path: e.path, kind: e.code })), preflight: pre };
 
   const diff = [];

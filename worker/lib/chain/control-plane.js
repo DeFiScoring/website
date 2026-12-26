@@ -152,7 +152,17 @@ export function dispatchGate(observation, desired) {
   }
   for (const name of desired.required_bindings || []) if (!m.bindings.some((b) => b.name === name)) reasons.push("missing_binding:" + name);
   const dcr = new Map((desired.credential_refs || []).map((c) => [c.ref, c.state]));
-  for (const c of m.credential_refs) if (dcr.get(c.ref) === "retired" && c.state === "active") reasons.push("retired_credential_active:" + c.ref);
+  // Only a credential the reviewed manifest calls active may be active; a retired,
+  // revoked or unlisted one may not.
+  for (const c of m.credential_refs) if (c.state === "active" && dcr.get(c.ref) !== "active") reasons.push(`${dcr.get(c.ref) ?? "unexpected"}_credential_active:${c.ref}`);
+  for (const [ref, state] of dcr) if (state === "active" && !m.credential_refs.some((c) => c.ref === ref && c.state === "active")) reasons.push("credential_not_active:" + ref);
+  // Consumers, triggers and targets are exactly the reviewed ones.
+  for (const [k, key] of [["consumers", (c) => `${c.queue} ${c.service}`], ["triggers", (t) => `${t.cron} ${t.job}`], ["network_targets", (t) => `${t.endpoint} ${t.via}`]]) {
+    const want = new Set((desired[k] || []).map(key)), have = new Set((m[k] || []).map(key));
+    if (want.size !== have.size || [...have].some((x) => !want.has(x))) reasons.push(`${k}_differ`);
+  }
+  if (m.service_identity !== desired.service_identity) reasons.push("service_identity_mismatch");
+  for (const b of m.bindings) if (!(desired.bindings || []).some((x) => x.name === b.name && x.type === b.type && x.ref === b.ref) && !DISPATCH_TYPES.has(b.type)) reasons.push("binding_differs:" + b.name);
   if (!m.network_targets.some((t) => t.via !== "simulator")) reasons.push("no_real_target");
   if ((m.migrations.latest || "0000") < (desired.migrations?.latest || "9999")) reasons.push("migrations_behind");
   return { allowed: reasons.length === 0, reasons };

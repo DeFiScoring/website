@@ -37,7 +37,9 @@ if all of the following hold:
 - no binding points at another environment;
 - every data binding (D1, KV, R2) carries a verified identity marker;
 - every required binding is present;
-- no retired credential is active;
+- the active credentials are exactly those the reviewed manifest calls active:
+  no retired, revoked or unlisted one, and none missing;
+- the service identity, consumers, triggers and targets are the reviewed ones;
 - at least one target is not the simulator;
 - migrations are at the desired level.
 

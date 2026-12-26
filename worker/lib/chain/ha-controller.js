@@ -265,10 +265,15 @@ export function createHaController({
     },
 
     async startDrain(id, { reason = "maintenance", force = false } = {}) {
+      // Refused before anything changes: a drain without a reason cannot be
+      // stored, and would then block every later commit of this controller.
+      if (typeof reason !== "string" || !reason.trim()) return { ok: false, reason: "drain_reason_required" };
       const sp = [...I.keys()].filter((x) => x !== id && eligible(x))
         .map((x) => { const level = independence(x, id); return { id: x, independence: level, independent: atLeast(level, drainRequires) }; });
       const fresh = [];
       for (const s of sp) if (s.independent && (await standbyFresh(s.id))) fresh.push(s.id);
+      // The reads took time: a spare may have started draining, or gone, meanwhile.
+      for (const x of [...fresh]) if (!eligible(x)) fresh.splice(fresh.indexOf(x), 1);
       const preview = { instance: id, requires: drainRequires, spares: sp, fresh_independent_spares: fresh, coverage_loss: fresh.length === 0 };
       if (preview.coverage_loss && !force) { log("drain_blocked", { instance: id, reason: "no_independent_spare" }); return { ok: false, reason: "no_independent_spare", preview }; }
       drains[id] = { state: "draining", reason, requested: clock(), forced: !!force };
