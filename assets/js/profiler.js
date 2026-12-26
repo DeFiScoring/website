@@ -86,8 +86,8 @@
     return own(window.DEFI_HOLDING_GROUPS, group) || "Other tokens";
   }
 
-  // A native coin is one asset on every chain that uses it; a token is only
-  // itself on its own chain.
+  // A native coin is the same asset wherever it is used; a token is only itself
+  // on its own chain.
   function assetKey(position) {
     if (position.contract === "native") return "native:" + position.symbol;
     if (position.contract) return position.chainId + ":" + String(position.contract).toLowerCase();
