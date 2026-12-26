@@ -15,8 +15,8 @@ decision. Live data waits on #111, #110, #112 and #113.
 
 | Route | Page | Issue | Layout | Indexed |
 |---|---|---|---|---|
-| `/` | Home: the wallet action, "See how it works", then "Preview the asset risk index (sample data)" as a secondary button (flag) | #136 | `landing` | yes |
-| `/dashboard/` (signed out) | Connect option, plus "Preview the asset risk index (sample data)" (flag) | #136 | `dashboard` | — |
+| `/` | Home: the wallet action, "See how it works", then "Preview the asset index (sample data)" as a secondary button (flag) | #136 | `landing` | yes |
+| `/dashboard/` (signed out) | Connect option, plus "Preview the asset index (sample data)" (flag) | #136 | `dashboard` | — |
 | `/research/` | Asset index for one cohort snapshot | #217 | `default` | no (`noindex`, outside the sitemap) |
 | `/research/asset/` | Asset detail: rating, drivers, evidence, timeline, peers | #218 | `default` | no |
 | `/research/compare/` | Two to four assets side by side, with comparability checks | #219 | `default` | no |
@@ -36,11 +36,12 @@ Every view is reproducible from its URL, and reloading it restores the view.
 
 | Page | Parameter | Values | Default |
 |---|---|---|---|
-| index | `cohort` | `fungible`, `nft` | `fungible` |
+| index | `cohort` | `fungible`, `rwa`, `nft` with the sample; `fungible`, `rwa-distributed`, `rwa-represented`, `nft` with the read API | `fungible` |
 | index | `as_of` | a snapshot date in the manifest | latest |
 | index | `class` | a class present in the snapshot | all |
-| index | `band` | `low` `moderate` `elevated` `high` `severe` | all |
-| index | `status` | `rated` `partially_assessed` `withheld` | all |
+| index | `chain` | a chain of an asset in the snapshot, for example `eip155:1` | all |
+| index | `band` | `low` `moderate` `elevated` `high` `severe` `none` | all |
+| index | `status` | `rated` `partially_assessed` `withheld` `pending_review` `not_published` | all |
 | index | `q` | name, ticker or identifier substring | — |
 | index | `sort` | `rank` `-rank` `name` `-name` `severity` `-severity` | `rank` |
 | index | `page` | 1… (25 rows per page) | 1 |
@@ -48,6 +49,7 @@ Every view is reproducible from its URL, and reloading it restores the view.
 | detail | `id` | `ast_` + 26 base32 characters (#266) | required |
 | detail | `symbol` | a ticker; the page lists every match and never picks one | — |
 | detail | `as_of` | a date; shows the snapshot in force on that date | latest |
+| detail | `snapshot` | the identifier of one published rating; needed because a rating can be published again for the same date | the one in force on `as_of` |
 | compare | `ids` | two to four IDs, comma-separated; order kept; extras trimmed with a notice | — |
 | compare | `as_of` | a date | latest |
 
@@ -57,7 +59,7 @@ Every view is reproducible from its URL, and reloading it restores the view.
 
 ```
 Home        [Logo] Features Methodology Pricing Research | Open App
-            H1 …   [Connect Wallet]  (See how it works)  (Preview the asset risk index (sample data))
+            H1 …   [Connect Wallet]  (See how it works)  (Preview the asset index (sample data))
             Sample gauge — "wallet credit score, not an asset risk rating"
 
 Index       Research › Asset index
@@ -90,7 +92,7 @@ Compare     Research › Compare
 
 ```
 Home        Hamburger nav (Research in the drawer) · H1 · three stacked actions, one primary · gauge with its subject label
-Index       Search always shows; the filters open under [Filters], which says how many are on ("Filters (2 on)"), two per row
+Index       Search always shows; the filters open under [Filters], which says how many are on ("Filters (2 on)"): cohort, snapshot, class and chain take a full row each, band and status share one
             Table rows become cards: rank and asset, identifiers with Watch and "More", cap on one line, severity on one line, citation
             Sticky compare tray at the bottom, with scroll padding so a focused row is never hidden under it
 Detail      The rating box fits the first screen · sections stack · each dimension and evidence item becomes a card (severity, weight, contribution on one line) · peer list as cards
