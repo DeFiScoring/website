@@ -50,11 +50,21 @@ step 1 is the one to compare with.
 
 - **From step 1 until the deploy in step 7 has finished: no pull request that
   adds a migration.** One that lands in between makes the evidence `pending`,
-  and the deploy is refused.
+  and the deploy is refused. While `.github/migration-hold.json` is on `main`,
+  `CI verdict` refuses such a pull request, but a verdict from before the marker
+  stays green.
 - **From merging the evidence (step 6) until the `upload` job has finished: no
   pull request at all.** The deploy checks that its commit is still the head of
   `main`; any later merge supersedes it and nothing is uploaded. Allow about an
   hour. Most of 2026-12-25's runs on `main` ended this way.
+
+Nothing enforces the second freeze, and the repository allows auto-merge. Before
+step 6, check that no open pull request has it on. This prints nothing when none
+has:
+
+```bash
+gh api "repos/DeFiScoring/website/pulls?state=open&per_page=100" --paginate --jq '.[] | select(.auto_merge) | .number'
+```
 
 ## Rehearsal
 

@@ -3,7 +3,7 @@
 Version: 1.1.0
 Status: proposed (issue #506, parent #110). Not independently reviewed; security review is still due (owner role in #506).
 Library: `worker/lib/deployment-evidence.js` (`DEPLOYMENT_EVIDENCE_VERSION`)
-Proposed schema: `test/fixtures/deployment-evidence/proposed-deployment-evidence.sql` (no migration slot yet; requested on #200)
+Storage: `migrations/0051_deployment_evidence.sql` and `worker/lib/deployment-evidence-d1.js` (section 8)
 Tests: `test/deployment-evidence.mjs`
 
 This contract extends the #151 control facets (`registry_control_facets`) and the #184 evidence items. It does not replace or alter either. It holds facts, not scores: an audit is dated evidence about a stated scope, and a control fact is a sourced observation, not a badge.
@@ -171,7 +171,7 @@ The #508 collector (`worker/lib/control-events.js`, contract `docs/data-contract
 - After an upgrade, an audit of the earlier commit reads `changed-since` (the implementation changed after the report date) and can never read `matches` until a reviewer records the new commit.
 - A superseded (reorged) event, an event not classed `observed_event`, an implementation change with no deployment record or for another contract change nothing.
 - The collector's numeric chain id (`1`) is written as CAIP-2 (`eip155:1`).
-- Storage and the job that applies the changes are not built: the D1 tables wait for their slot (section 8) and the collector's schedule is an S03 integration item.
+- `applyControlEvent` in the D1 store applies one stored event (section 8). No job calls it: the collector's schedule is an S03 integration item.
 
 ## 6. Existing audit pages
 
@@ -183,9 +183,19 @@ The test validates every page and asserts none reaches `matches`. Since 1.1.0 ev
 
 A finding about a live third-party deployment that comes up while collecting control or audit evidence (for example an unprotected admin function or a key that appears compromised) is **not** written into a public issue, commit, fixture or page. It goes to the affected project's own disclosure channel, and to the owner through the private route in `SECURITY.md` (#127). The record here keeps only what the public source already states. Fixtures in this repository are synthetic and name no real protocol's weakness.
 
-## 8. Proposed schema
+## 8. Storage
 
-`test/fixtures/deployment-evidence/proposed-deployment-evidence.sql` proposes three additive, append-only tables: `protocol_deployments`, `protocol_control_observations` and `protocol_audit_records`. They follow the 0018 provenance columns (`source_ref`, `observed_at`, `recorded_at`, `recorded_by`, `evidence_locator`, `evidence_hash`), close rows instead of deleting them, and mirror the enumerations above in `CHECK` constraints, including `(value_state = 'value') = (value IS NOT NULL)` and `correspondence <> 'matches' OR basis present`. They do not alter `registry_control_facets` or `registry_deployments`. The test applies the proposal on top of every landed migration in the node:sqlite D1 shim. A migration slot is requested from the #200 integrator; nothing is migrated by this contract.
+Migration `0051_deployment_evidence.sql` creates three additive tables: `protocol_deployments`, `protocol_control_observations` and `protocol_audit_records`. They follow the 0018 provenance columns (`source_ref`, `observed_at`, `recorded_at`, `recorded_by`, `evidence_locator`, `evidence_hash`) and mirror the enumerations above in `CHECK` constraints. They do not alter `registry_control_facets` or `registry_deployments`.
+
+- **Close and reopen.** A deployment or audit row is closed (`valid_to`, `closed_at`, `closed_by`) and a new one opened. No other column can be edited, and nothing is deleted or replaced. One row per deployment, and per protocol and report, is open at a time.
+- **Late evidence never reopens the past.** A new row starts at or after the end of every closed one. Evidence dated up to a retirement is refused (`older_than_tombstone`), so a retired deployment cannot read as live again. Later evidence can open a new row.
+- **Two times.** `valid_from` and `valid_to` say when the fact held. `recorded_at` and `closed_at` say when this ledger knew it. A read as of a date uses both, so it returns what was known then.
+- **Observations are append-only.** A correction is a new row.
+- **`matches` and `changed-since` need their basis**: the deployment, a source, a date and the commit or code hash compared.
+
+`worker/lib/deployment-evidence-d1.js` (`d1DeploymentEvidenceStore`) validates each record with this contract before writing and refuses a field the tables cannot hold (`not_storable`). The same record or control event sent twice changes nothing. A record older than the open one is refused (`older_than_open_record`), and the loser of a race is told (`raced`) with nothing written. Control states come from `controlState` (section 3), so an unrecorded facet reads `unknown`.
+
+Signer-independence statements and bug-bounty records have no table yet. No route, job or page calls the store, and no source is wired.
 
 ## 9. Not here
 
@@ -193,5 +203,6 @@ Scoring (#113 tracks, protocol track #505), evidence stance and overrides (#184)
 
 ## History
 
+- 2026-12-23 (storage, records unchanged): migration 0051 and `worker/lib/deployment-evidence-d1.js`. The migration differs from the proposed schema: no column of an open row can be edited, a closed row names what closed it, one row per deployment and per report is open at a time, and the correspondence basis keeps the commit, the code hash and the change date apart.
 - 1.1.0 (2026-12-15): `closes_prior` on ControlObservation (additive; absent = false); #508 control events close and reopen facts and deployment records (section 5a); audit pages render the limitation block (section 6). Proposed schema gains `closes_prior`.
 - 1.0.0 (2026-12-14): first version (#506). Records, field specification, states, limitation statement, audit count rule, #195 source rule, proposed schema.
