@@ -392,7 +392,7 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
 .defi-contrib:hover { background: rgba(0, 245, 255, 0.05); }
 .defi-contrib__row { display: flex; justify-content: space-between; gap: 14px; align-items: baseline; font-size: 13px; }
 .defi-contrib__name { min-width: 0; }
-.defi-contrib__src { display: inline-block; width: 1em; text-align: center; }
+.defi-contrib__src { display: inline-block; min-width: 1em; text-align: center; }
 .defi-contrib__weight {
   font-family: var(--defi-font-mono); font-size: 10px; color: var(--defi-text-muted);
   margin-left: 8px; letter-spacing: .06em;
@@ -490,6 +490,11 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   box-shadow: 0 0 0 3px rgba(0, 245, 255, 0.18);
   background: rgba(255, 255, 255, 0.05);
 }
+.defi-input[aria-invalid="true"] { border-color: var(--defi-bad); }
+/* What is wrong with a field, between its label and the field: there it keeps
+   the fields of one row in line, and a message at the bottom does not cover it. */
+.defi-field-error { margin: 0; color: var(--defi-bad); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.defi-field-error:empty { margin-top: -8px; } /* no gap for a line that says nothing */
 .defi-select {
   -webkit-appearance: none;
   -moz-appearance: none;
@@ -516,6 +521,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   font-size: 11px; color: var(--defi-text-dim);
   text-transform: uppercase; letter-spacing: .06em; font-weight: 600;
 }
+/* It brings the field under it along when it scrolls into view. */
+.defi-field-error { scroll-margin-bottom: min(140px, 33vh); }
 .defi-alert-item {
   display: flex; align-items: flex-start; gap: 14px;
   padding: 14px; border: 1px solid var(--defi-border); border-radius: 10px;
@@ -873,8 +880,8 @@ body.defi-market-open { --defi-market-strip-h: 96px; }
   .defi-cards-box tbody { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
   .defi-cards-box tr { display: flex; flex-direction: column; padding: 10px 14px; border: 1px solid var(--defi-border-hi); border-radius: 10px; }
   .defi-cards-box td { display: block; padding: 4px 0; border: 0; overflow-wrap: anywhere; }
-  .defi-cards-box td[data-label] { position: relative; padding-left: 100px; }
-  .defi-cards-box td[data-label]::before { content: attr(data-label); position: absolute; left: 0; font: 13px/1.5 var(--defi-font-sans); color: var(--defi-text-dim); }
+  .defi-cards-box td[data-label] { display: flow-root; padding-left: 100px; }
+  .defi-cards-box td[data-label]::before { content: attr(data-label); float: left; min-width: 92px; margin: 0 8px 0 -100px; font: 13px/1.5 var(--defi-font-sans); color: var(--defi-text-dim); }
   .defi-cards-box td:empty::after { content: "—"; }
   .defi-cards-box td:last-child { margin-top: auto; text-align: left; }
   .defi-cards-box .defi-btn { min-height: 44px; }

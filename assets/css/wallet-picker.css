@@ -196,6 +196,8 @@
 .defi-toast:not(.is-show) button { visibility: hidden; }
 @media (max-width: 1023px) { .defi-toast { bottom: calc(72px + env(safe-area-inset-bottom)); } }
 @media (prefers-reduced-motion: reduce) { .defi-toast { transition: none; } }
+.defi-toast span { display: block; }
+.defi-toast span:not(:empty) + span:not(:empty) { margin-top: 6px; color: var(--defi-text); } /* done, below something that failed */
 .defi-toast--ok { border-color: rgba(43, 212, 164, 0.5); color: var(--defi-good); }
 .defi-toast--warn { border-color: rgba(250, 204, 21, 0.5); color: var(--defi-warn); }
 .defi-toast--bad { border-color: rgba(255, 93, 108, 0.5); color: var(--defi-bad); }

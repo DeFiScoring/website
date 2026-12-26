@@ -51,17 +51,19 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
   const base = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
-  // `answer(wallet)` is what GET /api/wallet-score says: [status, body].
-  const open = async (route, { signedIn = false, answer = (w) => [200, scored(w)], width = 1440, height = 900, newcomer = false, init } = {}) => {
+  // `answer(wallet)` is what GET /api/wallet-score says: [status, body], or a promise of it.
+  // `other(path)` answers the reads of history and summary the same way.
+  const open = async (route, { signedIn = false, answer = (w) => [200, scored(w)], other = () => null, wallets = WALLETS, width = 1440, height = 900, newcomer = false, init } = {}) => {
     const calls = [];
-    const state = { answer, signedIn };
-    const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: (u, r) => {
+    const state = { answer, other, signedIn };
+    const { ctx, page, errors } = await H.newPage(browser, base, { width, height, api: async (u, r) => {
       calls.push(r.request().method() + " " + u.pathname + u.search);
       if (u.pathname === "/api/auth/logout") { state.signedIn = false; return json(r, 200, { success: true }); }
       if (u.pathname === "/api/auth/me") return state.signedIn ? json(r, 200, ME) : json(r, 401, { success: false, error: "unauthenticated" });
-      if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: state.signedIn ? WALLETS : [] });
-      if (u.pathname === "/api/wallet-score") { const a = state.answer((u.searchParams.get("wallet") || "").toLowerCase()); return a ? json(r, ...a) : undefined; }
-      return json(r, 404, { success: false, error: "stubbed" });
+      if (u.pathname === "/api/wallets") return json(r, 200, { success: true, wallets: state.signedIn ? wallets : [] });
+      if (u.pathname === "/api/wallet-score") { const a = await state.answer((u.searchParams.get("wallet") || "").toLowerCase()); return a ? json(r, ...a) : undefined; }
+      const more = await state.other(u.pathname + u.search);
+      return more ? json(r, 200, { success: true, ...more }) : json(r, 404, { success: false, error: "stubbed" });
     } });
     if (!newcomer) await ctx.addInitScript(() => { try { localStorage.setItem("defi_onboarding_state", '{"status":"skipped"}'); } catch (_) {} });
     if (init) await ctx.addInitScript(init);
@@ -81,7 +83,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
 
   // ---- the public view, for somebody who has never been here --------------------------------
   {
-    const { ctx, page, errors, about } = await open(at(OTHER), { newcomer: true });
+    const { ctx, page, errors, about } = await open(at(OTHER), { newcomer: true, init: () => localStorage.setItem("defi_scan_count", "9") }); // enough scans for the banner
     ok("public view: the score arrives", await shows(page, "#score-public-body", /694/), await text(page, "#score-public"));
     const s = await look(page), card = await text(page, "#score-public"), all = await text(page, "body");
     ok("public view: the page is named after the address", s.h1 === "Public score for 0x1111…1111" && s.title.startsWith(s.h1) && await text(page, ".defi-breadcrumb__page").then((t) => /public score/i.test(t)), s);
@@ -93,6 +95,8 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
       /^\S+ Loan reliability .* 85 \/ 100 35% weight Read from live data\.$/.test(rows[0]) && /^\S+ Portfolio health .* 100 \/ 100 25% weight Read from live data\.$/.test(rows[1]) &&
       /^\S+ Liquidity provision .* 50 \/ 100 15% weight No activity found, so this is held at a neutral 50\.$/.test(rows[2]) &&
       /^\S+ Governance .* 50 \/ 100 10% weight Could not be read, so this is estimated at a neutral 50\.$/.test(rows[3]) && /^\S+ Account age .* 80 \/ 100 15% weight Read from live data\.$/.test(rows[4]), rows);
+    const bar = await page.locator("#score-public .defi-cov__seg").evaluateAll((all) => all.map((e) => { const b = getComputedStyle(e).backgroundImage; return b === "none" ? "empty" : /repeating/.test(b) ? "hatched" : "filled"; }));
+    ok("public view: in the bar, a pillar without activity looks different from one that could not be read", bar.join() === "filled,filled,empty,hatched,filled", bar);
     ok("public view: no balance, position, health factor or bonus anywhere on the page", !PRIVATE.some((p) => all.includes(p)), PRIVATE.filter((p) => all.includes(p)));
     ok("public view: no share button, history, summary or breakdown", !s.own && !(await page.locator("#score-share-btn").isVisible()) && (await page.locator("#score-public [data-factor-name], #score-public [role=button], #score-public canvas").count()) === 0 && !/ai-generated|score over time/i.test(all));
     ok("public view: one public request, and nothing else about the address", about().join() === ASKED(OTHER), about());
@@ -106,6 +110,21 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("public view: no page errors", errors.length === 0, errors);
     await page.goto(base + PAGE);
     ok("the same newcomer is welcomed on the page without an address (control)", await page.waitForSelector("#defi-ob-backdrop.is-open", { timeout: 5000 }).then(() => true, () => false));
+    await ctx.close();
+  }
+
+  {
+    // The first loan is a debt whose cover did not answer, the second was read on some chains only.
+    const answer = (w) => [200, scored(w, w === OTHER
+      ? { pillars: { ...PILLARS, loan_reliability: { weight: 0.35, real: true, value: 50, lowestHealthFactor: null, rationale: "Compound V3 borrower, but the collateral backing the debt could not be read." } }, inputs_failed: [{ input: "defi", chain: "ethereum", source: "compound-v3:collateral" }] }
+      : { inputs_failed: [{ input: "defi", chain: "base", source: "aave-v3:read" }] })];
+    const { ctx, page } = await open(at(OTHER), { answer });
+    const loan = async () => { await shows(page, "#score-public-body", /694/); return text(page, "#score-public .defi-factor >> nth=0"); };
+    const debt = await loan(), live = await text(page, "#score-public-body");
+    ok("public view: a debt whose cover did not answer is not called live data", /50 \/ 100 35% weight Could not be read, so this is estimated at a neutral 50\.$/.test(debt) && /40% live data/i.test(live), [debt, live.slice(0, 200)]);
+    await page.fill("#score-lookup-address", THIRD); await page.keyboard.press("Enter"); await shows(page, "h1", /2222/);
+    const half = await loan();
+    ok("public view: a loan that was read on some chains only says so", /85 \/ 100 35% weight Partly read: some sources did not answer, so the real value can differ\.$/.test(half), half);
     await ctx.close();
   }
 
@@ -180,7 +199,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
 
   // ---- lookups without leaving the page ----------------------------------------------------
   {
-    const { ctx, page, about, errors } = await open(PAGE, { width: 390, height: 844 });
+    const { ctx, page, about, errors, state } = await open(PAGE, { width: 390, height: 844 });
     const before = await look(page);
     await page.focus("#score-lookup-address");
     await page.keyboard.insertText("  " + OTHER + " ");
@@ -189,7 +208,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     let s = await look(page);
     ok("the address is in the link, without the pasted spaces", s.path === at(OTHER) && s.field === OTHER && s.view && !s.signedOut, s);
     const top = await page.evaluate(() => document.getElementById("score-public").getBoundingClientRect().top);
-    ok("focus moves to the result, and it is on the screen", s.focus === "score-public" && top >= 60 && top < 422, [s.focus, top]);
+    ok("focus moves to the result, and it is at the top of the screen", s.focus === "score-public" && top >= 0 && top <= 40, [s.focus, top]);
     const next = []; for (let i = 0; i < 3; i++) { await page.keyboard.press("Tab"); next.push(await page.evaluate(() => { const a = document.activeElement, o = getComputedStyle(a); return [a.textContent.trim(), !!a.closest("#score-public"), o.outlineStyle !== "none" && parseFloat(o.outlineWidth) > 0]; })); }
     ok("Tab goes on through the links of the result, each with a visible outline", next.map((n) => n[0]).join() === "Methodology,methodology,Sign in to track your own wallet" && next.every((n) => n[1] && n[2]), next);
     await page.fill("#score-lookup-address", THIRD); await page.keyboard.press("Enter");
@@ -197,7 +216,13 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("Back shows the address before", s.h1.includes("0x1111…1111") && s.field === OTHER && s.path === at(OTHER), s);
     await page.goBack(); await shows(page, "h1", /My Score/); s = await look(page);
     ok("Back again is the page it started from", s.path === PAGE && s.signedOut && !s.view && s.field === "" && s.title === before.title, s);
+    state.answer = () => new Promise(() => {}); // no answer yet: the first of these two is given up for the second
+    for (const w of [THIRD, OTHER]) { await page.fill("#score-lookup-address", w); await page.keyboard.press("Enter"); await shows(page, "h1", new RegExp(w.slice(2, 6))); }
+    await page.waitForTimeout(200);
+    const waiting = await text(page, "#score-public-body");
+    ok("a lookup given up for another one is not called a failure", /Reading this address/.test(waiting) && !/could not be read/.test(waiting), waiting);
     ok("lookups leave storage as it was and ask for nothing but the public score", s.stored === before.stored && about().every((c) => c === ASKED(OTHER) || c === ASKED(THIRD)), [s.stored, about()]);
+    ok("the field is large enough that an iPhone does not zoom into it", await page.evaluate(() => parseFloat(getComputedStyle(document.getElementById("score-lookup-address")).fontSize)) >= 16);
     ok("lookups: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
@@ -210,10 +235,14 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok("signed in, own address: the normal page", s.own && !s.view && s.h1 === "My Score" && about().some((c) => c.startsWith("GET /api/health-score/" + OWN)), s);
     await page.click('a[href="#score-lookup-address"]');
     ok("own page: \"Check another address\" leads to the field", await page.waitForFunction(() => document.activeElement.id === "score-lookup-address", null, { timeout: 3000 }).then(() => true, () => false) && (await look(page)).own);
+    const below = (sel) => page.evaluate((q) => Math.round(document.querySelector(q).getBoundingClientRect().top - document.querySelector(".defi-topbar").getBoundingClientRect().bottom), sel);
+    ok("own page: and the field's label is not under the bar", await below("label[for=score-lookup-address]") >= 0, await below("label[for=score-lookup-address]"));
     const n = about().length;
     await page.keyboard.insertText(OTHER); await page.keyboard.press("Enter");
     await shows(page, "#score-public-body", /694/); s = await look(page);
     ok("signed in, another address: the public view with a way back", s.view && !s.own && s.back && !s.signIn && s.h1 === "Public score for 0x1111…1111", s);
+    const gap = await below("#score-public");
+    ok("signed in, another address: the result starts just below the bar", gap >= 0 && gap <= 40, gap);
     ok("signed in, another address: only its public score is read", about().slice(n).join() === ASKED(OTHER), about().slice(n));
     ok("signed in, another address: the dashboard keeps the reader's own wallet", s.wallet === OWN && !/0x11/.test(s.stored), [s.wallet, s.stored]);
     await page.click("#defi-scan-btn"); await page.waitForTimeout(300);
@@ -245,6 +274,7 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     ok(`home, ${width}px: a plain form that needs no script`, f.method === "get" && f.action === PAGE && f.name === "wallet" && f.label === "Check any wallet address" && f.button === "Check score" && /0x addresses only: ENS names are not supported/.test(f.hint) && f.after && f.scripts === 0, f);
     ok(`home, ${width}px: 44px controls, no sideways scrolling`, Math.min(...f.heights) >= 44 && (await H.horizontalOverflow(page)) <= 0, [f.heights, await H.horizontalOverflow(page)]);
     if (width === 390) {
+      ok("home: the field is large enough that an iPhone does not zoom into it", await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".ds-check input")).fontSize)) >= 16);
       await page.focus(".ds-check input"); await page.keyboard.insertText(OTHER + " "); await page.keyboard.press("Enter"); await page.waitForURL(/dashboard\/score/);
       ok("home: Enter opens the public score", await shows(page, "#score-public-body", /694/), page.url());
     }
@@ -271,6 +301,68 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
       await link.focus(); await page.keyboard.press("Enter"); await page.waitForURL(/dashboard\/score/);
       ok("wallet dialog: the link opens the field", await page.waitForFunction(() => document.activeElement.id === "score-lookup-address", null, { timeout: 5000 }).then(() => true, () => false) && (await look(page)).message === "");
     }
+    await ctx.close();
+  }
+
+  // ---- the reader's own page: another wallet, chosen in the menu --------------------------------
+  {
+    const day = (n) => new Date(Date.UTC(2026, 11, n)).toISOString();
+    const about2 = { [OWN]: { name: "first", score: 694, low: 641 }, [THIRD]: { name: "second", score: 611, low: 598 } };
+    const more = (p) => { const w = (p.match(/0x[0-9a-f]{40}/) || [])[0], x = about2[w]; if (!x) return null;
+      if (/\/history/.test(p)) return { history: [{ score: x.low, computed_at: day(1), model: "2026.11" }, { score: x.score, computed_at: day(9), model: "2026.11" }] };
+      return /score-explanation/.test(p) ? { explanation: `Written about the ${x.name} wallet.`, based_on: { score: x.score } } : null; };
+    const answer = (w) => [200, scored(w, { score: about2[w].score, scan_scope: { persisted: true } })];
+    const choose = (page, w) => page.evaluate((x) => window.DefiState.setWallet(x), w);
+    const main = (page) => text(page, "#score-main");
+    const both = [...WALLETS, { ...WALLETS[0], wallet_address: THIRD, is_primary: 0 }];
+    const { ctx, page, state, errors } = await open(PAGE, { signedIn: true, answer, other: more, wallets: both, init: () => {
+      const real = window.fetch; window.asked = [];
+      window.fetch = (u, o) => { if (/wallet-score/.test(u)) window.asked.push((o && o.cache) || "default"); return real(u, o); };
+    } });
+    await shows(page, "#score-main", /Written about the first wallet/); await shows(page, "#score-main", /lowest 641/);
+    let now = await main(page);
+    ok("own page: score, history and summary of the wallet", /694/.test(now) && /lowest 641/.test(now) && /Written about the first wallet/.test(now), now);
+
+    let go; const wait = new Promise((r) => { go = r; });
+    state.answer = async (w) => { await wait; return answer(w); };
+    await choose(page, THIRD); await shows(page, "#score-notice", /Computing/);
+    now = await main(page);
+    const share = page.locator("#score-share-btn");
+    ok("another wallet: nothing of the first one stays while its score is read", !/694|641|first wallet/.test(now) && (await page.locator("#score-main .defi-factor, #score-main svg").count()) === 0, now);
+    ok("another wallet: and there is nothing to share yet", await share.isDisabled());
+    go(); await shows(page, "#score-main", /Written about the second wallet/);
+    ok("another wallet: then its own", /611/.test(await main(page)) && !/694|first wallet/.test(await main(page)), await main(page));
+
+    // Back to the first, whose history and summary now take longer than the reader does.
+    let late; const slow = new Promise((r) => { late = r; });
+    state.answer = answer; state.other = async (p) => { if (p.includes(OWN)) await slow; return more(p); };
+    await choose(page, OWN); await shows(page, "#score-main", /694/);
+    await choose(page, THIRD); await shows(page, "#score-main", /Written about the second wallet/); await shows(page, "#score-main", /lowest 598/);
+    late(); await page.waitForTimeout(300); now = await main(page);
+    ok("another wallet: late history and a late summary of the first one are dropped", /611/.test(now) && /lowest 598/.test(now) && /second wallet/.test(now) && !/641|first wallet/.test(now), now);
+
+    // The same with the score itself.
+    let last; const slower = new Promise((r) => { last = r; });
+    state.other = more; state.answer = async (w) => { if (w === OWN) await slower; return answer(w); };
+    await choose(page, OWN); await shows(page, "#score-notice", /Computing/);
+    await choose(page, THIRD); await shows(page, "#score-main", /611/);
+    last(); await page.waitForTimeout(300); now = await main(page);
+    ok("another wallet: and so is a late score", /611/.test(now) && !/694/.test(now), now);
+
+    // Sharing a score that was saved.
+    const [tab] = await Promise.all([ctx.waitForEvent("page"), share.click()]);
+    ok("Share score card opens the card's page and asks it to stay", tab.url() === base + "/share/" + THIRD + "?stay=1", tab.url());
+    await tab.close();
+    ok("and says that the link has the whole address", /shortened address and no balances\. The link to it contains the full address\./.test(await text(page, "#score-share-note")), await text(page, "#score-share-note"));
+
+    // A new scan that got less, while the summary is still about the score before.
+    const asked = await page.evaluate(() => window.asked.splice(0));
+    state.answer = (w) => [200, scored(w, { score: 578, scan_scope: { persisted: false }, inputs_failed: [{ input: "pricing", chain: null, source: "native_prices" }] })];
+    await page.click("#defi-scan-btn"); await shows(page, "#score-main", /578/); await page.waitForTimeout(200); now = await main(page);
+    ok("a summary of an earlier score is not shown under this one", !/Written about/.test(now), now);
+    ok("Scan is a new request, not the copy the browser keeps", asked.every((c) => c === "default") && (await page.evaluate(() => window.asked)).join() === "reload", [asked, await page.evaluate(() => window.asked)]);
+    ok("a score that was not saved has no card to share, and says why", await share.isDisabled() && /Share unavailable Some sources did not answer, so this score was not saved and has no card\. Scan again later\./.test(now), now);
+    ok("another wallet: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
 

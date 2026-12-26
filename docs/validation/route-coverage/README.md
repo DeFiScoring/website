@@ -61,7 +61,7 @@ The sweep read only the width of `<html>`. Below 720 px the dashboard pages hide
 
 These pages now fit. The probe reads the width of `<body>` as well, but the recorded sweeps have not been run again since.
 
-`test/s38-ui-fixes.cjs` keeps it that way. It opens every built page at 390 and 320 px, the dashboard pages signed in too, and fails if a page is wider than the screen or a line of text runs past its right edge outside a scroll box. Six prototype boards are listed there as exceptions at 320 px.
+`test/page-width.cjs` keeps it that way. It opens every built page at 390 and 320 px, the dashboard pages signed in too, and fails if a page is wider than the screen or a line of text runs past its right edge outside a scroll box. Six prototype boards are listed there as exceptions at 320 px.
 
 The sections below are the S38 record of 18 December.
 

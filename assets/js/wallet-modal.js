@@ -126,7 +126,7 @@
     .defi-wm__alt{margin:0;font-size:13px;text-align:center}
     .defi-wm__alt a{display:inline-block;padding:10px 8px 2px;color:var(--defi-accent);line-height:1.5}
     .defi-wm__footer{margin-top:12px;font-size:11px;color:var(--defi-text-dim,#94a3b8);text-align:center;line-height:1.5}
-    .defi-wm__footer a{color:inherit}
+    .defi-wm__footer a{color:inherit;text-decoration:underline}
     .defi-wm__error{margin-top:10px;font-size:12px;color:#fca5a5;text-align:center}
     @keyframes defi-wm-fade{from{opacity:0}to{opacity:1}}
   `;

@@ -1,8 +1,12 @@
 /* DeFiScoring – the message box of every dashboard page:
  *   window.DefiToast(message, kind)   kind: "ok" (default), "warn" or "bad"
+ *   window.DefiToast.hide()   takes away a message that is no longer true
  *   window.DefiToast.whyNot(answer, "the rule", "added")   a failure in words
  * One message at a time; "ok" is announced politely, the others at once.
  * Styles: .defi-toast in assets/css/wallet-picker.css.
+ * A third argument says which one of many things the message is about, such as
+ * the id of a rule. An "ok" about another one does not take away a failure that
+ * is still shown: it stands under it.
  */
 (function () {
   "use strict";
@@ -10,9 +14,9 @@
   // arrives together with its text is often not announced.
   var box = document.createElement("div");
   box.className = "defi-toast";
-  box.innerHTML = '<span role="status"></span><span role="alert"></span><button type="button" aria-label="Dismiss message">\u00d7</button>';
+  box.innerHTML = '<div><span role="alert"></span><span role="status"></span></div><button type="button" aria-label="Dismiss message">\u00d7</button>';
   document.body.appendChild(box);
-  var polite = box.children[0], urgent = box.children[1], timer, ms, from;
+  var urgent = box.firstChild.children[0], polite = box.firstChild.children[1], timer, ms, from, subject;
 
   function clear() { polite.textContent = urgent.textContent = ""; }
   function hide() {
@@ -29,21 +33,26 @@
     timer = setTimeout(function () { if (box.matches(":hover, :focus-within")) wait(); else hide(); }, ms);
   }
 
-  box.children[2].addEventListener("click", hide);
+  box.lastChild.addEventListener("click", hide);
   box.addEventListener("focusin", function (e) { if (!box.contains(e.relatedTarget)) from = e.relatedTarget; });
   ["mouseleave", "focusout"].forEach(function (type) {
     box.addEventListener(type, function () { if (box.classList.contains("is-show")) wait(); });
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !e.defaultPrevented) hide(); });
 
-  window.DefiToast = function (message, kind) {
+  window.DefiToast = function (message, kind, id) {
     var ok = !kind || kind === "ok";
-    clear();
+    var under = ok && id !== subject && urgent.textContent && box.classList.contains("is-show");
+    if (!under) {
+      clear();
+      subject = id;
+      box.className = "defi-toast is-show defi-toast--" + (kind || "ok");
+    }
     (ok ? polite : urgent).textContent = message;
-    ms = (ok ? 5000 : 9000) + 80 * String(message).length;
-    box.className = "defi-toast is-show defi-toast--" + (kind || "ok");
+    ms = (ok && !under ? 5000 : 9000) + 80 * (urgent.textContent + polite.textContent).length;
     wait();
   };
+  window.DefiToast.hide = hide;
 
   // The code stays in the console. No status means that no answer came, which
   // is not a refusal: the change may have reached the server.

@@ -62,8 +62,15 @@
       return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
     });
   }
-  function toast(msg, kind) { window.DefiToast(msg, kind); }
+  function toast(msg, kind, about) { window.DefiToast(msg, kind, about); }
   function capitalise(s) { return s ? s[0].toUpperCase() + s.slice(1) : ""; }
+  // An answer can come while the person is already elsewhere on the page, and
+  // must not take the focus from there. True when it is still in `part`, or
+  // went with what was drawn again.
+  function at(part) {
+    var a = document.activeElement;
+    return !a || a === document.body || (part.nodeType ? part : $(part)).contains(a);
+  }
 
   // Never rejects: no answer at all is __status 0.
   function api(path, opts) {
@@ -81,13 +88,26 @@
   /* ---------- why a change was not made, in words ---------- */
 
   function whyNot(r, what, done) { return window.DefiToast.whyNot(r, what, done); }
+  // What is wrong, beside its field: a text, or a list of texts and elements.
+  // Without one the last message goes. `wrong`: the field itself is the problem.
+  function sayAt(field, error, what, wrong) {
+    error.replaceChildren.apply(error, [].concat(what || []));
+    if (what) error.scrollIntoView({ block: "nearest" }); // it can stand below the buttons
+    if (wrong) field.setAttribute("aria-invalid", "true");
+    else field.removeAttribute("aria-invalid");
+  }
+  // For a field of the two forms that add something.
+  function sayField(field, what) {
+    if (what) field.focus();
+    sayAt(field, $("#" + field.id + "-error"), what, what);
+  }
   // The plan does not allow it: too many already, or not part of the plan.
   // null when that is not the reason.
   function planLimit(r, things, feature) {
     var plan = capitalise(r.current_tier);
     if (r.error === "channel_limit_reached" || r.error === "alert_limit_reached") {
       return "Your " + plan + " plan includes " + r.limit + " " + things + " and you have " + r.current + ", so nothing was added. " +
-        "Remove one to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
+        "Remove " + (r.current > r.limit ? r.current - r.limit + 1 : "one") + " to make room" + (r.current_tier === "pro" ? ", or choose a larger plan." : ".");
     }
     if (r.error !== "upgrade_required") return null;
     return feature + " are part of the " + capitalise(r.required_tier) + " plan. You are on " + plan + ", so nothing was added.";
@@ -150,6 +170,14 @@
     });
   }
 
+  // No answer can also mean that something was added and only the answer got
+  // lost. Then the list has an item that was not there before, and a second try
+  // would only add it again. Returns it, or nothing when that is not known.
+  async function addedUnheard(list, before, same) {
+    var r = before && await api("/api/alerts/" + list);
+    return r && r.success && (r[list] || []).find(function (item) { return !byId(before, String(item.id)) && same(item); });
+  }
+
   async function submitChannel(ev) {
     ev.preventDefault();
     var kind = $("#channel-kind").value;
@@ -162,9 +190,10 @@
       body: JSON.stringify({ kind: kind, destination: destination, label: label || null }),
     });
     btn.disabled = false;
+    var here = at("#channel-form");
     if (!r.success) {
       var bad = badDestination(r);
-      (bad ? $("#channel-destination") : btn).focus();
+      if (here) (bad ? $("#channel-destination") : btn).focus();
       var limit = planLimit(r, "delivery channels", kind === "webhook" ? "Webhook channels" : "Alerts");
       toast(bad || limit || whyNot(r, "the channel", "added"), limit ? "warn" : "bad");
       return;
@@ -172,11 +201,14 @@
     $("#channel-destination").value = "";
     $("#channel-label").value = "";
     showChannelForm(false);
-    $("#channel-new-btn").focus();
+    if (here) $("#channel-new-btn").focus();
     // The signing secret is returned once and never again: the column holds it
     // but no endpoint reads it back. It gets a panel the user has to dismiss,
     // not a message that disappears on a timer.
-    if (r.secret) showWebhookSecret(r.secret, r.secret_notice);
+    if (r.secret) {
+      showWebhookSecret(r.secret, r.secret_notice);
+      if (here) $("#webhook-secret").focus();
+    }
     toast(channelName(kind) + " channel added. It is pending: no alerts are sent to it until it is verified." +
       (r.secret ? " Copy its signing secret now, it is shown only once." : ""), "ok");
     await renderChannels();
@@ -199,7 +231,6 @@
       'border:1px solid var(--defi-border);font-family:var(--defi-font-mono);font-size:12.5px;' +
       'word-break:break-all;color:var(--defi-accent)">' + escapeHtml(secret) + "</code>";
     host.style.display = "";
-    host.focus();
   }
 
   // A failed load is not an empty list (#1043). Before this, a 401 after the
@@ -231,18 +262,20 @@
       // This button is gone. Focus moves to the one that took its place, or to
       // the title of the list that is there now.
       var next = host.querySelector("a, button");
-      (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
+      if (at(host)) (next || host.parentNode.querySelector(".defi-card__title [tabindex]")).focus();
       if (next && next.matches("[data-alerts-retry]")) toast("Your " + what + " still could not be loaded. Try again in a few minutes.", "bad");
     });
     return true;
   }
 
-  // The rows on show, for the actions of each one.
-  var channels = [], rules = [];
-  function byId(list, id) { return list.find(function (x) { return String(x.id) === id; }); }
+  // The rows on show, for the actions of each one. null: not read, or not
+  // readable, which is not the same as none.
+  var channels = [], rules = null;
+  function byId(list, id) { return (list || []).find(function (x) { return String(x.id) === id; }); }
   // After a row is gone: the button of the row now in its place, or of the
   // one before it, or the button that adds a new one.
   function focusAfterRemoval(kind, index) {
+    if (!at("#" + kind + "s-table")) return;
     var left = $$("[data-" + kind + "-del]");
     (left[Math.min(index, left.length - 1)] || $("#" + kind + "-new-btn")).focus();
   }
@@ -306,10 +339,12 @@
   function showRuleForm(show) {
     $("#rule-form").style.display = show ? "" : "none";
     $("#rule-new-btn").textContent = show ? "Cancel" : "+ Add rule";
+    sayField($("#rule-threshold"));
     if (show) refreshRuleFormOptions();
   }
 
   async function refreshRuleFormOptions() {
+    updateRuleThresholdHint();
     // Wallets dropdown
     var snap = window.DefiAuth.snapshot();
     var sel = $("#rule-wallet");
@@ -349,6 +384,14 @@
     updateRuleThresholdHint();
   }
 
+  // The number in a text, or null when it is not clear which one is meant. A
+  // comma can be a decimal comma, as in "1,3". In a price "1,800" can also be
+  // eighteen hundred, and reading it as 1.8 would make a rule that never fires.
+  function typedNumber(text, price) {
+    if (!/^(\d+|\d*[.,]\d+)$/.test(text) || (price && /^[1-9]\d{0,2},\d{3}$/.test(text))) return null;
+    return Number(text.replace(",", "."));
+  }
+
   function updateRuleThresholdHint() {
     var kind = $("#rule-kind").value;
     var label = $("#rule-threshold-label");
@@ -367,15 +410,16 @@
     var thGroup = $("#rule-threshold-group");
     if (!hints) {
       thGroup.style.display = "none";
-      input.required = false;
+      input.disabled = true; // what is hidden must not hold the form back
     } else {
       thGroup.style.display = "";
-      input.required = true;
+      input.disabled = false;
       label.textContent = hints.label;
       input.placeholder = hints.placeholder;
     }
     var tokenGroup = $("#rule-token-group");
     if (tokenGroup) tokenGroup.style.display = kind === "price" ? "" : "none";
+    if (tokenGroup) $("#rule-token").disabled = kind !== "price";
   }
 
   async function submitRule(ev) {
@@ -383,7 +427,16 @@
     var wallet = $("#rule-wallet").value;
     if (!wallet) { toast("Link a wallet first.", "warn"); return; }
     var kind = $("#rule-kind").value;
-    var threshold = $("#rule-threshold").value.trim();
+    var field = $("#rule-threshold"), threshold = field.value.trim();
+    var limit = kind === "score_change" && !/^\d+$/.test(threshold) ? null : typedNumber(threshold, kind === "price");
+    sayField(field);
+    window.DefiToast.hide();
+    if (kind !== "approval_change" && kind !== "protocol_event" && !(limit > 0)) {
+      sayField(field, kind === "price" ? "Enter a price above 0 without a thousands separator, such as 1800 or 0.95."
+        : kind === "score_change" ? "Enter a whole number of points above 0, such as 30."
+        : "Enter a number above 0, such as " + field.placeholder + ".");
+      return;
+    }
     var cooldown = parseInt($("#rule-cooldown").value, 10) || 60;
     var channels = $$("#rule-channels input[type=checkbox]:checked").map(function (c) {
       return c.dataset.channelKind;
@@ -395,9 +448,9 @@
     // drop, gte, lt_usd — matched nothing, so every user-set threshold was
     // silently ignored and the evaluator defaults applied instead.
     var params = {};
-    if (kind === "health_factor")     params = { threshold: parseFloat(threshold), direction: "below" };
-    else if (kind === "score_change") params = { delta: parseInt(threshold, 10), direction: "down" };
-    else if (kind === "liquidation_risk") params = { threshold: parseFloat(threshold) };
+    if (kind === "health_factor")     params = { threshold: limit, direction: "below" };
+    else if (kind === "score_change") params = { delta: limit, direction: "down" };
+    else if (kind === "liquidation_risk") params = { threshold: limit };
     else if (kind === "approval_change") params = {};
     else if (kind === "price") {
       var token = ($("#rule-token") && $("#rule-token").value.trim()) || "";
@@ -405,12 +458,13 @@
         toast("Price rules need the token's contract address (0x…).", "warn");
         return;
       }
-      params = { token: token, chain: "ethereum", threshold: parseFloat(threshold), direction: "below" };
+      params = { token: token, chain: "ethereum", threshold: limit, direction: "below" };
     }
     else if (kind === "protocol_event") params = { protocol: threshold };
 
     var btn = $("#rule-form button[type=submit]");
     btn.disabled = true;
+    var before = rules;
     var r = await api("/api/alerts/rules", {
       method: "POST",
       body: JSON.stringify({
@@ -418,19 +472,23 @@
         channels: channels, cooldown_secs: cooldown * 60,
       }),
     });
+    if (!r.__status && await addedUnheard("rules", before, function (rl) {
+      return rl.kind === kind && rl.wallet_address === wallet.toLowerCase();
+    })) r = { success: true };
     btn.disabled = false;
+    var here = at("#rule-form");
     if (!r.success) {
-      btn.focus();
-      var limit = planLimit(r, "alert rules", "Alerts");
-      toast(limit ||
+      if (here) btn.focus();
+      var full = planLimit(r, "alert rules", "Alerts");
+      toast(full ||
         (r.error === "wallet_not_linked_to_user" ? "That wallet is no longer linked to your account, so the rule was not added. Link it again first."
         : r.error === "invalid_price_params" ? "The rule was not added. Enter a price above 0 and the token's contract address."
-        : whyNot(r, "the rule", "added")), limit ? "warn" : "bad");
+        : whyNot(r, "the rule", "added")), full ? "warn" : "bad");
       return;
     }
     showRuleForm(false);
-    $("#rule-new-btn").focus();
-    toast("Rule added and turned on.", "ok");
+    if (here) $("#rule-new-btn").focus();
+    toast("Rule added and turned on: " + ruleName({ kind: kind, params: params, wallet_address: wallet }) + ".", "ok");
     await renderRules();
   }
 
@@ -443,7 +501,7 @@
     if (kind === "score_change")      return "−" + (params.delta ?? params.drop ?? 50) + " pts";
     if (kind === "liquidation_risk")  return "HF < " + (params.threshold ?? 1.1);
     if (kind === "approval_change")   return "any new risky approval";
-    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold;
+    if (kind === "price")             return (params.direction === "above" ? "> $" : "< $") + params.threshold + " (token " + fmtAddr(params.token) + ")";
     if (kind === "protocol_event")    return params.protocol || "";
     return JSON.stringify(params);
   }
@@ -454,32 +512,40 @@
     var p = rl.params || {}, side = p.direction === "above" ? "above " : "below ";
     var what = {
       health_factor:    "health factor " + side + (p.threshold ?? p.lt ?? 1.5),
-      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
+      score_change:     "score " + ({ down: "drop", up: "rise" }[p.direction || (p.delta == null && p.drop != null ? "down" : "")] || "change") + " of " + (p.delta ?? p.drop ?? 50) + " points or more",
       liquidation_risk: "liquidation risk, health factor below " + (p.threshold ?? 1.1),
       approval_change:  "any new risky approval",
-      price:            "token price " + side + "$" + p.threshold,
+      price:            "price of token " + fmtAddr(p.token) + " " + side + "$" + p.threshold,
     }[rl.kind] || words(rl.kind);
     return what + " for " + fmtAddr(rl.wallet_address);
+  }
+
+  // A value rounded, but never so far that it seems to be on the other side of
+  // the limit it is shown beside: the rule compares the exact one.
+  function beside(limit, value, least) {
+    var digits = value > 0 && value < 1 ? 2 - Math.floor(Math.log10(value)) : 2;
+    while (digits < 12 && (Number(value.toFixed(digits)) - limit) * (value - limit) <= 0) digits++;
+    return value.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
   }
 
   // What the evaluator last actually read, per kind, from `last_value`.
   //
   // The cron writes this on EVERY tick whether or not the rule fires
   // (cron.js: "Always update last_value so next tick has reference"), so it is
-  // the rule's current reading, refreshed every five minutes — no extra
+  // the rule's last reading, with the time it was taken in `at` — no extra
   // request, no subrequest, just a column on a row this page already fetches.
   //
   // Returns null when there is nothing honest to say. `snapshot` is legitimately
   // null for a rule that has never been evaluated and for protocol_event with no
   // open event, and "no reading" must not render as a zero.
-  function describeReading(kind, snap) {
+  function describeReading(kind, snap, params) {
+    var p = params || {};
     if (!snap || typeof snap !== "object") return null;
     if (kind === "health_factor" || kind === "liquidation_risk") {
-      return typeof snap.hf === "number" ? "HF " + snap.hf.toFixed(2) : null;
+      return typeof snap.hf === "number" ? "HF " + beside(p.threshold ?? p.lt ?? (kind === "health_factor" ? 1.5 : 1.1), snap.hf, 2) : null;
     }
     if (kind === "price") {
-      return typeof snap.price === "number"
-        ? "$" + snap.price.toLocaleString(undefined, { maximumFractionDigits: 2 }) : null;
+      return typeof snap.price === "number" ? "$" + beside(p.threshold, snap.price, snap.price % 1 ? 2 : 0) : null;
     }
     if (kind === "score_change") {
       if (typeof snap.score !== "number") return null;
@@ -495,7 +561,7 @@
 
   async function renderRules() {
     var r = await api("/api/alerts/rules");
-    if (showLoadFailure("rules", r)) return;
+    if (showLoadFailure("rules", r)) { rules = null; return; }
     var rows = rules = r.rules || [];
     var tbody = $("#rules-tbody");
     if (!rows.length) {
@@ -507,7 +573,7 @@
     $("#rules-empty").style.display = "none";
     $("#rules-table").style.display = "";
     tbody.innerHTML = rows.map(function (rl) {
-      var reading = describeReading(rl.kind, rl.last_value);
+      var reading = describeReading(rl.kind, rl.last_value, rl.params);
       // A rule can be active, matching, and still silent because it is inside
       // its cooldown window. That is the state people read as "broken", so it
       // gets said outright rather than left to look like a rule not firing.
@@ -528,10 +594,11 @@
           '<td role="cell" data-label="Active"><label class="defi-switch"><input type="checkbox" role="switch" data-rule-toggle="' + escapeHtml(rl.id) + '" ' +
             'aria-label="Rule active: ' + name + '"' + (rl.is_active ? " checked" : "") + '><span aria-hidden="true"></span></label>' + cooling + "</td>" +
           '<td role="cell" data-label="Last fired" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(rl.last_fired_at) +
-            // Separating "last fired" from "last checked" is the difference
-            // between a rule that is quiet and a rule that is not running.
-            '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">checked ' +
-            fmtDate(rl.updated_at) + "</div></td>" +
+            // Separating "last fired" from "last reading" is the difference
+            // between a rule that is quiet and a rule that is not running. The
+            // time goes with the value, which stays when nothing could be read.
+            (reading && rl.last_value.at ? '<div style="font-size:11px;color:var(--defi-text-muted);margin-top:3px">last reading ' +
+            fmtDate(rl.last_value.at) + "</div>" : "") + "</td>" +
           '<td role="cell"><button type="button" class="defi-btn defi-btn--ghost" data-rule-del="' + escapeHtml(rl.id) + '" aria-label="Remove rule: ' + name + '">Remove</button></td>' +
         "</tr>"
       );
@@ -548,19 +615,19 @@
     input.removeAttribute("aria-disabled");
     if (r.success) {
       rl.is_active = on;
-      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + ".", "ok");
+      toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + ".", "ok", rl.id);
       return;
     }
     input.checked = !on;
     if (r.error === "rule_not_found") {
-      var index = rules.indexOf(rl);
+      var index = (rules || []).indexOf(rl);
       await renderRules();
       focusAfterRemoval("rule", index);
       toast("That rule was already removed, so there is nothing to turn " + (on ? "on." : "off."), "bad");
     } else if (r.error === "wallet_not_linked_to_user") {
       toast("The rule is still off, because " + fmtAddr(rl.wallet_address) + " is no longer linked to your account. Link it again first.", "bad");
     } else {
-      toast(whyNot(r, "the rule", on ? "turned on" : "turned off"), "bad");
+      toast(whyNot(r, "the rule \u201c" + ruleName(rl) + "\u201d", on ? "turned on" : "turned off"), "bad", rl.id);
     }
   }
 
@@ -569,10 +636,10 @@
     await yieldToPaint();
     if (!window.confirm("Remove this rule? " + capitalise(ruleName(rl)) + ".")) return;
     var r = await api("/api/alerts/rules/" + encodeURIComponent(id), { method: "DELETE" });
-    if (!r.success && r.error !== "rule_not_found") { toast(whyNot(r, "the rule", "removed"), "bad"); return; }
+    if (!r.success && r.error !== "rule_not_found") { toast(whyNot(r, "the rule", "removed"), "bad", id); return; }
     await renderRules();
     focusAfterRemoval("rule", index);
-    toast("Rule removed: " + ruleName(rl) + ".", "ok");
+    toast("Rule removed: " + ruleName(rl) + ".", "ok", id);
   }
 
   /* ---------- deliveries ---------- */
@@ -642,7 +709,7 @@
       showRuleForm($("#rule-form").style.display === "none");
     });
     $("#rule-cancel").addEventListener("click", function () { showRuleForm(false); });
-    $("#rule-kind").addEventListener("change", updateRuleThresholdHint);
+    $("#rule-kind").addEventListener("change", function () { sayField($("#rule-threshold")); updateRuleThresholdHint(); });
     $("#rule-form").addEventListener("submit", submitRule);
 
     // Delegated row actions
@@ -665,6 +732,9 @@
     document.addEventListener("change", function (ev) {
       var t = ev.target.closest("[data-rule-toggle]");
       if (t) toggleRule(t);
+    });
+    $("#rule-threshold").addEventListener("input", function (ev) {
+      if (ev.target.getAttribute("aria-invalid")) sayField(ev.target);
     });
 
     window.DefiAuth.subscribe(applyAuthState);

@@ -54,7 +54,8 @@ const read = (page) => page.evaluate(() => {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
   // answers: /api path → [status, body], "offline", or a function returning one.
-  const visit = async (route, answers, { width = 1440, height = 900, stored = {} } = {}) => {
+  // chosen: the plan this page noted in the tab before it sent the person to sign in.
+  const visit = async (route, answers, { width = 1440, height = 900, stored = {}, chosen = null } = {}) => {
     const sent = [];
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
@@ -67,7 +68,7 @@ const read = (page) => page.evaluate(() => {
         return r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
       },
     });
-    await ctx.addInitScript((s) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, stored);
+    await ctx.addInitScript(([s, plan]) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); if (plan) sessionStorage.setItem("defi.pricing.checkout", plan); } }, [stored, chosen]);
     await page.goto(base + route);
     const count = (p) => sent.filter((s) => s.path === p).length;
     return { ctx, page, errors, sent, count, card: (tier) => page.locator(`.pr-tier[data-tier="${tier}"]`) };
@@ -104,6 +105,12 @@ const read = (page) => page.evaluate(() => {
     const { ctx, page, errors } = await pricing(account);
     const s = await read(page);
     same(`plan buttons, ${who}`, { pill: s.pill, cards: s.cards }, { pill, cards });
+    if (who === "Free") {
+      await page.locator('a[href="#plan-pro"]').click();
+      await page.waitForFunction(() => { const y = scrollY, still = y > 0 && y === window.lastY; window.lastY = y; return still; }, null, { polling: 200 });
+      const gap = await page.evaluate(() => document.getElementById("plan-pro").getBoundingClientRect().top - document.querySelector(".ds-nav").getBoundingClientRect().bottom);
+      ok("the link to a plan stops with the plan just below the bar", gap >= 0 && gap <= 40, gap);
+    }
     if (who === "Pro") {
       ok("the current plan is text, not a button that does nothing", (await page.getByRole("button", { name: OWN }).count()) === 0);
       ok("no page errors", errors.length === 0, errors);
@@ -126,7 +133,8 @@ const read = (page) => page.evaluate(() => {
     await ctx.close();
   }
   {
-    const { ctx, page, card, count } = await pricing(OUT, { [CHECKOUT]: OUT, "/api/auth/methods": [200, { wallet: true, email: true, google: true }] });
+    let account = OUT;
+    const { ctx, page, card, count } = await pricing(() => account, { [CHECKOUT]: () => (account === OUT ? OUT : goesTo("/terms/?stripe")), "/api/auth/methods": [200, { wallet: true, email: true, google: true }] });
     await card("plus").getByRole("button").click();
     await page.locator("#pr-toast-status p").waitFor();
     ok("checkout, signed out: says where it goes on", (await read(page)).status.includes("Sign in to continue. We will bring you back to Plus checkout."));
@@ -134,6 +142,14 @@ const read = (page) => page.evaluate(() => {
     ok("checkout, signed out: sign-in keeps the plan", new URL(page.url()).searchParams.get("next") === "/pricing/?checkout=plus", page.url());
     await page.getByText("After you sign in you will return to checkout for Plus.").waitFor();
     ok("checkout, signed out: asked once", count(CHECKOUT) === 1);
+    const back = new URL(page.url()).searchParams.get("next");
+    account = signedIn("free");
+    await page.goto(base + back);
+    await page.waitForURL(/\?stripe/);
+    ok("checkout, back after signing in: goes on by itself, once", count(CHECKOUT) === 2, count(CHECKOUT));
+    await page.goto(base + back);
+    await page.getByRole("button", { name: "Continue to Plus checkout" }).waitFor();
+    ok("checkout, the same link once more: asks, because that choice was used", count(CHECKOUT) === 2, count(CHECKOUT));
     await ctx.close();
   }
   {
@@ -230,8 +246,22 @@ const read = (page) => page.evaluate(() => {
 
   /* ---------- 4. coming back from sign-in and from Stripe ---------- */
 
+  for (const [what, chosen, blocked] of [["from somewhere else", null], ["for another plan than the one chosen here", "plus"], ["in a browser that stores nothing", "pro", true]]) {
+    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") }, { width: 390, height: 844, chosen });
+    if (blocked) await ctx.addInitScript(() => { if (location.pathname === "/pricing/") Object.defineProperty(window, "sessionStorage", { get() { throw new DOMException("blocked", "SecurityError"); } }); });
+    await page.goto(base + "/pricing/?checkout=pro");
+    const go = page.locator("#pr-notice").getByRole("button", { name: "Continue to Pro checkout" });
+    await go.waitFor();
+    const s = await read(page);
+    ok(`a checkout link ${what}: asks first, and says when a payment is made`, count(CHECKOUT) === 0 && s.path === "/pricing/" && s.sideways <= 0
+      && s.notice === "You can start the Pro plan now. You are not charged before you confirm the payment at Stripe.Continue to Pro checkout", { n: count(CHECKOUT), s });
+    await go.press("Enter");
+    await page.waitForURL(/\?stripe/);
+    ok(`a checkout link ${what}: opens after that click, once`, count(CHECKOUT) === 1 && sent.find((x) => x.path === CHECKOUT).body.tier === "pro", sent);
+    await ctx.close();
+  }
   {
-    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") });
+    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") }, { chosen: "pro" });
     await page.goto(base + "/pricing/?checkout=pro");
     await page.waitForURL(/\?stripe/);
     ok("back from sign-in on Free: the checkout goes on by itself, once", count(CHECKOUT) === 1 && sent.find((s) => s.path === CHECKOUT).body.tier === "pro");
@@ -242,7 +272,7 @@ const read = (page) => page.evaluate(() => {
     await ctx.close();
   }
   for (const [what, account, checkout] of [["still signed out", OUT, OUT], ["signed in for the page but not for the checkout", signedIn("free"), OUT]]) {
-    const { ctx, page, count } = await visit("/pricing/?checkout=pro", { "/api/auth/me": account, [CHECKOUT]: checkout });
+    const { ctx, page, count } = await visit("/pricing/?checkout=pro", { "/api/auth/me": account, [CHECKOUT]: checkout }, { chosen: "pro" });
     const link = page.locator("#pr-notice").getByRole("link", { name: "Sign in" });
     await link.waitFor();
     // Longer than the pause before a click's redirect.
@@ -251,6 +281,22 @@ const read = (page) => page.evaluate(() => {
     ok(`${what}: a notice with a link, and no redirect that could loop`, s.path === "/pricing/" && s.notice === "You are not signed in. Sign in to continue to Pro checkout.Sign in" && (await link.getAttribute("href")) === "/account/?next=%2Fpricing%2F%3Fcheckout%3Dpro", s);
     ok(`${what}: at most one request for a checkout`, count(CHECKOUT) <= 1, count(CHECKOUT));
     same(`${what}: the page does not name a plan next to that`, { pill: s.pill, cards: s.cards }, { pill: null, cards: OUT_CARDS });
+    await link.click();
+    await page.waitForURL((u) => u.pathname === "/account/");
+    ok(`${what}: that link counts as the person's own choice`, (await page.evaluate(() => sessionStorage.getItem("defi.pricing.checkout"))) === "pro");
+    await ctx.close();
+  }
+  {
+    // Another plan chosen while the account is still being read.
+    let answer; const account = new Promise((r) => { answer = r; });
+    const { ctx, page, card, sent } = await visit("/pricing/?checkout=plus", { "/api/auth/me": () => account, [CHECKOUT]: failed(502, "stripe_checkout_failed") }, { chosen: "plus" });
+    await page.getByText("Checking your account before Plus checkout opens").waitFor();
+    await card("pro").getByRole("button").first().click();
+    await page.locator("#pr-toast-alert p").waitFor();
+    answer(signedIn("free"));
+    await page.locator("#pr-current-plan").waitFor();
+    await page.waitForTimeout(300);
+    same("another plan chosen while the account is read: only that one is asked for", sent.filter((s) => s.path === CHECKOUT).map((s) => s.body.tier), ["pro"]);
     await ctx.close();
   }
   for (const [what, account, tier, says, action] of [
@@ -274,6 +320,18 @@ const read = (page) => page.evaluate(() => {
     await page.locator("#pr-current-plan").waitFor();
     const c = await read(page);
     ok("cancelled at Stripe: says nothing was charged and does not start again", c.status.includes("Checkout cancelled. You have not been charged.") && c.path === "/pricing/" && count(CHECKOUT) === 0, c);
+    await ctx.close();
+  }
+  for (const [where, stays] of [["elsewhere", false], ["in it", true]]) {
+    // A message that needs no answer leaves by itself, but not from under the keyboard.
+    const { ctx, page } = await visit("/terms/", { "/api/auth/me": OUT });
+    await page.clock.install();
+    await page.goto(base + "/pricing/?billing=cancelled");
+    const close = page.getByRole("button", { name: "Close this message" });
+    await close.waitFor();
+    if (stays) await close.focus();
+    await page.clock.runFor(9000);
+    ok(`a message with the keyboard ${where} ${stays ? "stays, and keeps it" : "goes after 8 seconds"}`, (await close.count()) === (stays ? 1 : 0) && (await close.evaluateAll((b) => b.every((x) => x === document.activeElement))));
     await ctx.close();
   }
   {
@@ -369,6 +427,18 @@ const read = (page) => page.evaluate(() => {
     })(H.SITE);
     const kinds = [...new Set([...scripts].flatMap((s) => [...fs.readFileSync(path.join(H.SITE, s), "utf8").matchAll(/DefiIntel\.log\("(\w+)"/g)].map((m) => m[1])))].sort();
     ok("privacy: every report a page can send is named on the page", kinds.length > 0 && kinds.every((k) => NAMED[k] && NAMED[k].test(text)), kinds);
+    ok("privacy: the profiler reports on opening as well, for the profile that is selected then", /opening or running the risk profiler sends us the selected profile \(Balanced unless you pick another\)/.test(text)
+      && /let selectedId = "balanced"/.test(fs.readFileSync(path.join(H.SITE, "assets/js/dashboard-risk.js"), "utf8")), text);
+    // Another tab: the message about the last change here must not outlive it.
+    const other = await ctx.newPage();
+    await other.goto(base + "/account/privacy/");
+    await other.evaluate(() => localStorage.setItem("something-else", "1"));
+    await page.waitForFunction(() => localStorage.getItem("something-else") === "1");
+    const kept = await said(page);
+    await other.getByRole("switch", { name: "Share usage data" }).click();
+    await page.waitForFunction(() => document.getElementById("pref-usage-state").textContent === "Off");
+    same("privacy: switched off in another tab, this one no longer says that it shares", { kept, now: await said(page), on: (await setting(page)).on },
+      { kept: "Saved. This browser now shares usage data.", now: "", on: false });
     ok("privacy: no page errors", errors.length === 0, errors);
     await ctx.close();
   }
@@ -386,7 +456,14 @@ const read = (page) => page.evaluate(() => {
     await page.waitForFunction(() => window.DefiWallet && window.DefiIntel);
     await page.evaluate((w) => Object.defineProperty(window.DefiWallet, "address", { value: w, configurable: true }), WALLET);
     await page.waitForTimeout(1200);   // the banner looks again every half second
-    ok(`dashboard: an old "${value}" ${asks ? "is asked again, because nothing was ever shared" : "stays a refusal"}`, (await page.locator("#defi-consent-banner").isVisible()) === asks);
+    const question = page.locator("#defi-consent-banner");
+    ok(`dashboard: an old "${value}" ${asks ? "is asked again, because nothing was ever shared" : "stays a refusal"}`, (await question.isVisible()) === asks);
+    if (asks) {
+      const text = (await question.innerText()).replace(/\s+/g, " ");
+      ok("dashboard: the question names what the privacy page names, and leads there", /risk profiler sends us the selected profile and your result\./.test(text)
+        && /approvals scan sends us the network, how many approvals it found and how many of them are unlimited\. Each report also carries a code made from your wallet address \(a hash\), not the address itself\./.test(text)
+        && (await question.getByRole("link", { name: "privacy preferences" }).getAttribute("href")) === "/account/privacy/", text);
+    }
     await ctx.close();
   }
 

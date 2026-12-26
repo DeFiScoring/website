@@ -2,6 +2,7 @@ import { accountRiskDeleteFailure, accountWallets, eraseAccount, eraseAccountRis
 import { collectAccountExport } from "../lib/account-export.js";
 import { requireSession, buildLogoutCookie, isCrossSiteRequest } from "../lib/auth.js";
 import { DISCLAIMER_TEXT, json } from "../lib/json-response.js";
+import { hasLiveSubscription } from "./billing.js";
 import { accountDeletionRefusal } from "../lib/owner.js";
 import { sha256 } from "../lib/sha256-hex.js";
 
@@ -101,6 +102,23 @@ export async function handleAccountDelete(request, env) {
   // statement below, after the owner's sessions and wallets were gone.
   const refusal = await accountDeletionRefusal(env, { user: auth.user, request });
   if (refusal) return json(refusal.body, refusal.status);
+  // Stripe would go on charging, with no account left to cancel it from. A plan
+  // that is already cancelled for the end of its period is not charged again.
+  let plan;
+  try {
+    plan = await env.HEALTH_DB.prepare(
+      `SELECT stripe_subscription_id, status, current_period_end, cancel_at_period_end, metadata
+         FROM subscriptions WHERE user_id = ?`
+    ).bind(userId).first();
+  } catch {
+    return json({ success: false, error: "subscription_check_unavailable", message: "We could not check whether this account has a paid subscription, so nothing was deleted. Try again later." }, 503);
+  }
+  if (hasLiveSubscription(plan) && !plan.cancel_at_period_end) return json({
+    success: false,
+    error: "subscription_active",
+    message: "This account has a paid subscription that would go on being charged, so nothing was deleted. Cancel it in the billing portal first: open the pricing page and choose Manage subscription. Then delete the account.",
+    portal_endpoint: "/api/billing/portal",
+  }, 409);
   // Read first: an unreadable list is not an empty one, and the rows that key
   // on the address could not be found again once the links are gone.
   let wallets;

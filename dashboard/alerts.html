@@ -104,8 +104,8 @@ sitemap: false
     </div>
     <p class="defi-card__delta" style="margin:0 0 12px;font-size:12px;color:var(--defi-text-dim)">
       Rules are evaluated on a 5-minute schedule; watched wallets are re-scored every 15.
-      <strong>Now</strong> is what the evaluator read on its last pass — a rule can be active and
-      matching yet still silent while it is cooling down.
+      <strong>Now</strong> is the last value we could read, and "last reading" says when that was. A rule can be on
+      and match and still send nothing while it is cooling down.
     </p>
     <div id="rules-error" class="defi-empty" role="status" style="display:none"></div>
     <div id="rules-empty" class="defi-empty" style="display:none">
@@ -143,7 +143,8 @@ sitemap: false
       </div>
       <div class="defi-form-group" style="flex:1;min-width:140px" id="rule-threshold-group">
         <label for="rule-threshold" id="rule-threshold-label">Threshold</label>
-        <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" required>
+        <p class="defi-field-error" id="rule-threshold-error" role="alert"></p>
+        <input class="defi-input" id="rule-threshold" placeholder="e.g. 1.5" aria-describedby="rule-threshold-error" required>
       </div>
       <div class="defi-form-group" style="flex:1.4;min-width:200px">
         <label>Notify via</label>

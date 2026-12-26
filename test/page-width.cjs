@@ -108,6 +108,29 @@ function pastTheEdge() {
       withBar.length > 0 && seen[width] === all && more.length === 0 && gone.length === 0, { loads: seen[width], more: more.slice(0, 8), gone });
   }
 
+  // Places that have been too narrow for their text, and a link that has to look like one.
+  {
+    const { ctx, page } = await open(null);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(base + "/");
+    await page.evaluate(() => { for (const [e, size] of [...document.querySelectorAll("body *")].map((e) => [e, parseFloat(getComputedStyle(e).fontSize)])) e.style.fontSize = size * 1.3 + "px"; });
+    const more = await H.horizontalOverflow(page);
+    ok("home page: text 1.3 times as large still fits a 320px screen", more <= 0, more);
+    const report = files.filter((f) => /^audits\/[^/]+\/index\.html$/.test(f)).find((f) => fs.readFileSync(path.join(H.SITE, f), "utf8").includes("defi-audit__sev"));
+    await page.goto(base + route(report));
+    const out = [];
+    for (const width of [320, 460, 590, 820]) {
+      await page.setViewportSize({ width, height: 640 });
+      out.push(...await page.evaluate((w) => [...document.querySelectorAll(".defi-audit__sev .defi-card__title")].filter((t) => { const r = document.createRange(); r.selectNodeContents(t); return r.getBoundingClientRect().right > t.parentElement.getBoundingClientRect().right; }).map((t) => t.textContent + "@" + w), width));
+    }
+    ok("audit report: the names of the finding counts stay in their boxes", out.length === 0, out);
+    await page.goto(base + "/account/");
+    await page.waitForFunction(() => window.DefiWalletModal);
+    await page.evaluate(() => { window.DefiWalletModal.open(); });
+    ok("wallet dialog on the account page: the terms link looks like a link", await page.$eval(".defi-wm__footer a", (a) => getComputedStyle(a).textDecorationLine) === "underline");
+    await ctx.close();
+  }
+
   await browser.close();
   server.close();
   console.log(`\n${T.passed}/${T.passed + T.failed} passed`);

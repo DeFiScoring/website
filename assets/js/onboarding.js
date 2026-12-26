@@ -354,7 +354,7 @@
     body.innerHTML =
       '<div class="defi-ob__step-tag">Step 2 of 4</div>' +
       '<h2 class="defi-ob__title" id="defi-ob-title">Your free DeFi credit score</h2>' +
-      '<p class="defi-ob__desc">Scoring your on-chain activity now — repayments, liquidations, age, diversification…</p>' +
+      '<p class="defi-ob__desc">Reading what your wallet does on-chain: loans, balances, Uniswap positions, governance votes and its first transaction…</p>' +
       '<div id="ob-score-area" class="defi-ob__loading">Computing your score…</div>' +
       '<div class="defi-ob__actions">' +
         '<button class="defi-ob__skip" id="ob-skip2">Skip</button>' +
@@ -381,6 +381,21 @@
       var score = (r && r.score) || (r && r.data && r.data.score);
       // The band's name comes from the shared table, like every other surface.
       var band = typeof score === "number" && window.DefiBands ? window.DefiBands.forScore(score).label : (r && r.score_band) || "—";
+      // No number while scores are paused (#820). And with a read missing nobody
+      // knows that there is no history, only that no score could be made.
+      var unread = [].concat((r && r.inputs_failed) || [], (r && r.inputs_unread) || []);
+      var noScore = r && r.current_score_hold
+        ? "Current scores are paused because a price feed has stopped. This is not about your wallet."
+        : r && r.scored === false && r.reason !== "data_unavailable" && unread.length
+        ? "Some of our data sources did not answer, and the others found no activity, so no score was computed." : "";
+      if (noScore) {
+        var said = document.getElementById("ob-score-area");
+        said.classList.remove("defi-ob__loading");
+        said.innerHTML = '<p style="margin:0 0 18px;text-align:center">' + noScore + " You can still continue.</p>";
+        document.getElementById("ob-next2").disabled = false;
+        bumpScanCount();
+        return;
+      }
       if (r && r.scored === false) {
         // #173: the score was withheld (no on-chain history, or no source
         // answered) — say that, not "backend unreachable", and show no number.

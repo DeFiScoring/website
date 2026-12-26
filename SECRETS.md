@@ -102,7 +102,7 @@ Visible in the deployed bundle. Not secret. Edit `wrangler.jsonc` and redeploy.
 | `ETH_RPC_URL` | Public RPC fallback for the compatibility profile (#212). An enrolled endpoint does not put its URL or key in this file. |
 | `PROTOCOL_CATALOG_URL`, `SNAPSHOT_API_URL` | Public data sources |
 | `DSAR_CONTACT_EMAIL` | Email shown on the privacy page |
-| `DATA_RETENTION_DAYS` | Days before retention prune deletes raw event rows |
+| `DATA_RETENTION_DAYS` | Days before the retention prune deletes usage reports (`intel_events`). Scores (`health_scores`) are kept at least as long as the longest score history a plan sells (`SOLD_HISTORY_DAYS`, 365 days), whatever is set here |
 | `*_CACHE_TTL_SECONDS` | KV cache TTLs (audit, score, exposure, health, profile, protocol catalog) |
 | `AUDIT_MAX_SOURCE_CHARS` | Audit input cap |
 | `GITHUB_REPO_OWNER`, `GITHUB_REPO_NAME` | Issue target for `/api/report-issue` |

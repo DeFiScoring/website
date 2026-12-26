@@ -159,6 +159,11 @@ Telegram's API does not sign webhook payloads.
   person twice and drop the first out of our records. `/api/billing/checkout`
   answers 409 `already_subscribed` while the recorded subscription is live;
   plan changes go through the billing portal.
+- A Stripe message about one subscription MUST NOT replace a live one of the
+  same person in the `subscriptions` row, unless the reported one is paid
+  itself. Messages about a first try that was never paid, or about a plan that
+  ended, arrive after the next one was paid (`mayReplace` in
+  `worker/handlers/billing.js`).
 - Subscription tier MUST be derived only from the `subscriptions` row
   written by the Stripe webhook flow. The frontend's `auth.js` snapshot
   is for UI rendering only; every paid endpoint MUST re-check via
