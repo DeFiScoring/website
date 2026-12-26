@@ -21,7 +21,7 @@ A 404 counts as "not found" only when the body is `{"error":"not_found"}`. Any o
 |---|---|---|---|---|---|---|
 | `/research/` index | #267 (2c148dc), #339, #403, #435, #445 | #217 | #216 signed-out frames | `assets/fixtures/research/` dated snapshots via `research-source.js` | `GET /api/v1/rankings/{cohort}` (#217, read API #397), switched by `DEFI_RESEARCH_LIVE` | candidate · fixture |
 | `/research/asset/` | #267, #387, #403, #435 | #218 | #216 signed-out frames | fixture via `research-source.js` | `GET /api/v1/assets/{id}` (#397) | candidate · fixture |
-| asset registry panel | #451 (c096b34) | #218 / #397 | none | `test/fixtures/read-api/recorded.json`, 8 responses recorded from #397 f7bd14a | read API #397, switched by `DEFI_REGISTRY_LIVE`, off by default | candidate · fixture |
+| asset registry panel | #451 (c096b34) | #218 / #397 | none | `test/fixtures/read-api/recorded.json`, 8 responses recorded from #397 f7bd14a | read API #397, switched by `DEFI_REGISTRY_LIVE`, off by default (the panel is then hidden and prints nothing) | candidate · fixture |
 | state vocabulary | #372 (a597c1a) | #265 | none | none (copy only) | none | candidate |
 | `/research/compare/` + tray | #323 (219e159), #339 (38cf6b6) | #219 | none | fixture | `GET /api/v1/compare?ids=` (no owner yet) | candidate · fixture |
 | export | #387 (89a59d9) | #222 | none | client-side, from the drawn data | `GET /api/v1/licences` (licence and withholding); cohort export blocked on #157 | candidate · fixture |
