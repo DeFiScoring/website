@@ -94,15 +94,16 @@
   async function fixtureRankings(q) {
     var man = await manifest();
     var cohort = man.cohorts.filter(function (c) { return c.id === q.cohort; })[0];
-    if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'." };
+    var cohorts = man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }); // to pick another one from, also after a miss
+    if (!cohort) return { ok: false, reason: "not-found", message: "No cohort named '" + q.cohort + "'.", cohorts: cohorts };
     // as_of is an observation date: the snapshot in force then is the latest
     // published on or before it, as on the asset and compare pages.
     if (q.as_of && !DAY_RE.test(q.as_of)) {
-      return { ok: false, reason: "not-found", message: "'" + q.as_of + "' is not a date (YYYY-MM-DD).", snapshots: cohort.snapshots };
+      return { ok: false, reason: "not-found", message: "'" + q.as_of + "' is not a date (YYYY-MM-DD).", snapshots: cohort.snapshots, cohorts: cohorts };
     }
     var date = q.as_of ? cohort.snapshots.filter(function (d) { return d <= q.as_of; }).sort().reverse()[0] : cohort.snapshots[0];
     if (!date) {
-      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot was published on or before " + q.as_of + ".", snapshots: cohort.snapshots };
+      return { ok: false, reason: "not-found", message: "No " + cohort.label + " snapshot was published on or before " + q.as_of + ".", snapshots: cohort.snapshots, cohorts: cohorts };
     }
     var data;
     try {
@@ -118,7 +119,7 @@
       ok: true, demo: data.snapshot.demo !== false, snapshot: data.snapshot,
       latest: date === cohort.snapshots[0], snapshots: cohort.snapshots, measure: data.snapshot.measure || null,
       requested_as_of: q.as_of && q.as_of !== date ? q.as_of : null,
-      cohorts: man.cohorts.map(function (c) { return { id: c.id, label: c.label }; }),
+      cohorts: cohorts,
       classes: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.classes); }, [])),
       chains: uniq((data.rows || []).reduce(function (a, r) { return a.concat(r.chains || []); }, [])),
     });

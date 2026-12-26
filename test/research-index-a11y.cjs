@@ -18,6 +18,7 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 const FIX = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/rankings-fungible-2026-12-01.json"), "utf8"));
+const COHORTS = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/index.json"), "utf8")).cohorts.map((c) => c.label);
 const VPS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }];
 
 async function open(browser, base, vp, url, { route, live, init } = {}) {
@@ -600,9 +601,22 @@ async function asOfMismatch(browser, base, vp) {
     const t = await page.$eval("#rs-results", (r) => r.innerText);
     ok(`${vp.name} as_of=${bad}: empty state with a way back, not "did not answer"`, !!(await page.$('#rs-results [data-state="empty"]')) &&
       !/did not answer|unavailable/i.test(t) && !!(await page.$('#rs-results a[href="/research/"]')), t.slice(0, 200));
+    await unfold(page);
+    const days = await page.$$eval("#rs-asof option", (o) => o.map((e) => (e.selected ? "*" : "") + e.text)), cohorts = await page.$$eval("#rs-cohort option", (o) => o.map((e) => e.text));
+    ok(`${vp.name} as_of=${bad}: the filters show the date asked for and offer the published ones`, days.join("|") === `*${bad}|2026-12-01 (most recent)|2026-11-24` && cohorts.length > 1 && cohorts.join() === COHORTS.join(), { days, cohorts });
+    await page.selectOption("#rs-asof", "2026-11-24");
+    await settled(page);
+    ok(`${vp.name} as_of=${bad}: picking one of them opens it`, (await rowIds(page)).length === 25 && /[?&]as_of=2026-11-24(&|$)/.test(page.url()) &&
+      (await page.$$eval("#rs-asof option", (o) => o.map((e) => (e.selected ? "*" : "") + e.text))).join("|") === "2026-12-01 (most recent)|*2026-11-24", page.url());
     ok(`${vp.name} as_of=${bad}: no page errors`, errors.length === 0, errors);
     await ctx.close();
   }
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/?cohort=nosuch"));
+  await settled(page);
+  ok(`${vp.name} a cohort that does not exist: says so, and the way out is a list that does`, /No cohort named 'nosuch'/.test(await page.innerText("#rs-results")) &&
+    (await page.$$eval("#rs-results a", (a) => a.map((x) => x.textContent + " " + x.getAttribute("href")))).join() === "Open the fungible tokens list /research/", await page.innerText("#rs-results"));
+  ok(`${vp.name} a cohort that does not exist: no page errors`, errors.length === 0, errors);
+  await ctx.close();
 }
 
 // N12: one historical snapshot carried list -> detail -> compare -> rating by

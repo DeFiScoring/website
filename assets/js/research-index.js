@@ -277,17 +277,23 @@
       (ans.page < ans.pages ? '<a href="' + esc(hrefWith({ page: ans.page + 1 })) + '" data-page="' + (ans.page + 1) + '">Next page</a>' : "");
   }
 
+  var datesOf = null; // the cohort whose dates the Snapshot list holds
   // Also after an answer with no list: the cohorts it names can be picked, and the
   // filters in the link stay set for the next one.
   function fillControls(ans, q) {
     var opt = function (v, label, sel) { return '<option value="' + esc(v) + '"' + (sel ? " selected" : "") + ">" + esc(label) + "</option>"; };
-    var s = ans.snapshot, cohort = s ? s.cohort : q.cohort || "fungible";
+    var s = ans.snapshot, cohort = s ? s.cohort : q.cohort || "fungible", days = ans.snapshots;
     if (ans.cohorts) $("rs-cohort").innerHTML = ans.cohorts.map(function (c) { return opt(c.id, c.label, c.id === cohort); }).join("");
     // Select the snapshot on screen: an as_of between snapshots resolves to the one in force.
-    if (s) $("rs-asof").innerHTML = (ans.snapshots || []).map(function (d, i) {
-      var now = d === (ans.current || ans.snapshots[0]); // the API's current snapshot is not always the newest
-      return opt(now ? "" : d, d + (!now ? "" : ans.newer_than_current || (ans.current && i > 0) ? " (current)" : " (most recent)"), day(s.as_of) === d);
-    }).join("");
+    // With no list on screen, what was asked for leads. Another cohort's dates never stay:
+    // the next choice would send one along.
+    if (s || days || cohort !== datesOf) {
+      $("rs-asof").innerHTML = (s ? "" : opt(q.as_of || "", q.as_of || (days && !days.length && ans.cohorts ? "None published" : "Most recent"), true)) + (days || []).map(function (d, i) {
+        var now = d === (ans.current || days[0]); // the API's current snapshot is not always the newest
+        return opt(now ? "" : d, d + (!now ? "" : ans.newer_than_current || (ans.current && i > 0) ? " (current)" : " (most recent)"), !!s && day(s.as_of) === d);
+      }).join("");
+      datesOf = cohort;
+    }
     // A class or chain in the link that no asset here has stays selected, so the
     // empty list is explained by a filter the reader can see and clear.
     var fill = function (k, all, values, words) {
