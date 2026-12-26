@@ -134,7 +134,7 @@ check("wilson: no interval for n = 0, k > n or non-integers", wilson(0, 0) === n
   check("independence: changing case or padding does not make an evaluator independent", ["Operator-A", " operator-a "].every((evaluator) => reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator }), "evaluator_not_independent")));
   // The subject under any of its names, and names that only look like someone else's.
   const [kind, rest] = SUBJECT.includes(":") ? [SUBJECT.split(":")[0], SUBJECT.slice(SUBJECT.indexOf(":") + 1)] : ["model", SUBJECT];
-  for (const evaluator of [SUBJECT, SUBJECT.toUpperCase(), rest, rest.replace(/@.*/, ""), `${kind}:${rest.replace(/@.*/, "")}@another`, "operator\u2010a", "\u043eperator-a", "operator-a\u200b", "Evaluation Team"]) {
+  for (const evaluator of [SUBJECT, SUBJECT.toUpperCase(), rest, rest.replace(/@.*/, ""), `${kind}:${rest.replace(/@.*/, "")}@another`, "operator\u2010a", "\u043eperator-a", "operator-a\u200b", "operator-a@v2", "agent:operator-a", "Evaluation Team"]) {
     check(`independence: evaluator ${JSON.stringify(evaluator)} is refused`, reject("benchmark_accuracy", seal({ ...B, digest: undefined, evaluator }), "evaluator_not_independent"));
   }
   check("independence: an operator cannot approve an attestation under another spelling", evaluateGate(gate("licence_qualified"), ev("licence_qualified", { approved: true, approved_by: "OPERATOR-A", reference: "#1" }), { contract: ACCEPTED, subject: SUBJECT, now: NOW, datasets, operators: [] }).reason === "not_approved");

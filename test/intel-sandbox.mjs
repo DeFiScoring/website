@@ -462,14 +462,15 @@ if (!live.available || trial.status !== "completed") {
         check("live: the check needs no extra process", alone.status === "completed" && alone.ok, alone);
         // Credential files below the first level, and local variants of the variable files.
         const secret = (rel) => { fs.mkdirSync(path.dirname(path.join(h.workspace, rel)), { recursive: true }); fs.writeFileSync(path.join(h.workspace, rel), "NESTED-CANARY"); };
-        const hiddenFiles = ["pkg/api/.env", "pkg/.dev.vars", ".env.local", ".dev.vars.production", "a/b/.npmrc", "sub/.git/config", "home/.config/gcloud/creds.json", "x/.aws/credentials"];
-        const openFiles = ["pkg/.env.example", "pkg/environment.txt", "a/.config/other.json"];
+        const hiddenFiles = ["pkg/api/.env", "pkg/.dev.vars", ".env.local", ".dev.vars.production", "a/b/.npmrc", "sub/.git/config", "home/.config/gcloud/creds.json", "x/.aws/credentials",
+          "k/id_rsa", "k/tls.key", "k/server.pem", "k/credentials.json", "k/service-account.json", "k/terraform.tfstate", "k/prod.env", "k/.envrc", "k/.ENV", "k/.env~", "k/.pypirc", "k/secrets.yml", "k/.vault-token"];
+        const openFiles = ["pkg/.env.example", "pkg/environment.txt", "a/.config/other.json", "k/credentials.js", "k/monkey.js", "k/credentials/readme.md"];
         fs.mkdirSync(path.join(h.workspace, "linked")); fs.writeFileSync(path.join(h.workspace, "linked/.env.example"), "A=1\n"); fs.symlinkSync(".env.example", path.join(h.workspace, "linked/.env"));
         for (const f of [...hiddenFiles, ...openFiles]) secret(f);
         const seen = await S.run(cp, [n.node, "-e", `const fs=require("fs");console.log(JSON.stringify(${JSON.stringify([...hiddenFiles, ...openFiles])}.map((f)=>{try{return fs.readFileSync("/work/"+f,"utf8")}catch{return ""}})))`]);
         const got = seen.status === "completed" ? JSON.parse(seen.stdout) : [];
-        check("live: nested credential files are hidden", got.length === 11 && got.slice(0, 8).every((x) => x === ""), seen);
-        check("live control: committed examples and ordinary files stay readable", got.slice(8).every((x) => x === "NESTED-CANARY"), got);
+        check("live: nested credential files are hidden", got.length === hiddenFiles.length + openFiles.length && got.slice(0, hiddenFiles.length).every((x) => x === ""), seen);
+        check("live control: committed examples and ordinary files stay readable", got.length > 0 && got.slice(hiddenFiles.length).every((x) => x === "NESTED-CANARY"), got);
         check("a nested link to an example file is left alone; one to anything else is listed, and so refused", (() => {
           const listed = (to) => { const at = path.join(h.workspace, "linked/.env.local"); fs.symlinkSync(to, at); try { return S.credentialEntries(h.workspace).includes("linked/.env.local"); } finally { fs.rmSync(at); } };
           return !S.credentialEntries(h.workspace).includes("linked/.env") && !listed(".env.example") && listed("../pkg/api/.env") && listed("/etc/hostname") && listed("missing");

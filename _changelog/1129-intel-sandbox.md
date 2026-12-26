@@ -18,3 +18,4 @@
 - A file the caller's own parent left open can no longer be read or written from inside the sandbox.
 - A command that could not be started is reported as `setup-failed`, not as a completed run, and a run ends at its deadline also when its caller was killed.
 - The command is checked inside the sandbox before it runs, so a missing or unusable program is `command-not-started`. Credential files in subfolders are hidden too.
+- The sandbox now hides every file name that the repository index excludes as a secret, in any folder and letter case: private keys, `credentials.json`, `terraform.tfstate`, `.envrc`, `.ENV` and others were still readable.

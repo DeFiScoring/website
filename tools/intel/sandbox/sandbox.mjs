@@ -71,9 +71,13 @@ export const SYSTEM_READONLY = Object.freeze(["/usr", "/bin", "/lib", "/lib64", 
 export const ETC_ALLOWED = Object.freeze(["/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives"]);
 // Workspace entries always hidden: version-control and local secret files.
 export const WORKSPACE_MASK = Object.freeze([".git", ".env", ".dev.vars", ".wrangler", ".npmrc", ".netrc", ".git-credentials", ".aws", ".ssh", ".docker", ".kube", ".config/gcloud"]);
-// The same names, and local variants of the variable files, are hidden in every
-// folder of the workspace. The committed examples of such files stay readable.
-const VARIABLE_FILE = /^\.(?:env|dev\.vars)(?:\.|$)/, EXAMPLE_FILE = /\.(?:example|sample|template|dist)$/;
+// The same names are hidden in every folder of the workspace, and so is every
+// file the repository index keeps out as a secret (keys, credentials, variable
+// files): one list for both. Committed examples stay readable.
+const SECRET_FILES = JSON.parse(fs.readFileSync(new URL("../contracts/repo-index-policy.v1.json", import.meta.url), "utf8"))
+  .paths.filter((r) => r.rule === "secret-file").flatMap((r) => r.patterns.map((p) => new RegExp(p, r.ignore_case ? "i" : "")));
+if (!SECRET_FILES.length) throw new Error("no_secret_file_rule");
+const EXAMPLE_FILE = /\.(?:example|sample|template|dist)$/;
 const MAX_MASKS = 512;
 // A read-only or output mount may not be, contain or sit inside these.
 export const DENIED_PATHS = Object.freeze(["/root", "/home", "/etc", "/run", "/var/run", "/proc", "/sys", "/dev", "/boot", "/tmp", "/var/tmp", "/var/lib/docker", "/var/lib/containerd", "/var/lib/containers", "/var/lib/kubelet", "/mnt", "/media", "/srv"]);
@@ -622,8 +626,8 @@ function specialFile(root, masks = []) {
   return null;
 }
 
-// Credential files and folders below the workspace's first level, and local
-// variants such as .env.local anywhere: [relative path]. Hidden like the masks
+// Credential files and folders below the workspace's first level, and secret
+// files such as .env.local or id_rsa anywhere: [relative path]. Hidden like the masks
 // themselves. An unreadable folder was already refused by specialFile().
 // `.env -> .env.example` shows only what the example shows. Any other link is refused later.
 function linksToExample(root, at, entry) {
@@ -638,7 +642,7 @@ export function credentialEntries(root, masks = []) {
       const at = rel ? `${rel}/${e.name}` : e.name;
       if (masks.includes(at)) continue;
       const parts = at.split("/");
-      if (names.some((n) => n.every((x, i) => parts[parts.length - n.length + i] === x)) || (VARIABLE_FILE.test(e.name) && !EXAMPLE_FILE.test(e.name))) { if (!linksToExample(root, at, e)) found.push(at); }
+      if (names.some((n) => n.every((x, i) => parts[parts.length - n.length + i] === x)) || (!e.isDirectory() && SECRET_FILES.some((re) => re.test(at.replace(/~$/, ""))) && !EXAMPLE_FILE.test(e.name))) { if (!linksToExample(root, at, e)) found.push(at); }
       else if (e.isDirectory()) stack.push(at);
     }
   }

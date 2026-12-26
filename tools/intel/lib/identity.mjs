@@ -10,10 +10,21 @@ const ACTOR = /^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,199}$/;
 export const isName = (x) => typeof x === "string" && NAME.test(x);
 /** The stricter form, one word, for tools that ask for an identifier. */
 export const isActor = (x) => typeof x === "string" && ACTOR.test(x);
-/** True when both are the same identity, and also when either is not a name at all. */
-export const sameActor = (a, b) => !isName(a) || !isName(b) || a.toLowerCase() === b.toLowerCase();
+// What a name says beside who it is: a kind or service in front, a version or
+// mail domain behind, and the mark of an app account.
+const KIND = /^(?:(?:model|specialist|agent|bot|app|user|human|person|github|gh|email|mailto):)+/;
+const bare = (x) => x.toLowerCase().replace(KIND, "").replace(/(?:\+[^@]*)?@.*$/, "").replace(/\[bot\]$/, "");
+/**
+ * True when both may be the same party, and also when either is not a name at
+ * all. `agent@v1` and `agent@v2`, or `jane`, `github:jane` and
+ * `jane@example.com`, are one party. This is for refusing: two people who share
+ * the part before the @ are refused too, and need names that differ there. To
+ * check that two records name one identity, use sameName().
+ */
+export const sameActor = (a, b) => !isName(a) || !isName(b) || !bare(a) || !bare(b) || bare(a) === bare(b);
+/** True when both are names, and the same one apart from case. For binding, never for independence. */
+export const sameName = (a, b) => isName(a) && isName(b) && a.toLowerCase() === b.toLowerCase();
 
-const bare = (x) => x.toLowerCase().replace(/^(model|specialist):/, "").replace(/@.*$/, "");
 /**
  * True when `actor` is the assessed subject under any of its names: with or
  * without its kind, and in any version. `coder`, `coder@v2` and

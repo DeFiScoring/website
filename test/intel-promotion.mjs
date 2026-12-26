@@ -171,7 +171,7 @@ let log = newLog("rehearsal");
   check("a day that does not exist is not a time", promote(newLog("rehearsal"), { ...P(gens[0], BASELINE), now: "2026-11-31T00:00:00Z" }, "2026-11-31T00:00:00Z").refusal === "at_invalid"
     && codes(decideApproved({ ...args1, evidence: evidenceFor(gens[0], BASELINE.digest, { comparison: { produced_at: "2026-11-31T00:00:00Z" } }) })).includes("evidence_stale"));
   check("an approval older than the evidence is refused", codes(decideApproved(args1, { approved_at: "2026-12-19T23:00:00Z" })).includes("approval_before_evidence"));
-  for (const approver of ["Synthetic-Evaluator", "synthetic-evaluator ", "synthetic\u2010evaluator", "\u0455ynthetic-evaluator", { name: "synthetic-owner" }, ["synthetic-owner"], ""]) {
+  for (const approver of ["Synthetic-Evaluator", "synthetic-evaluator ", "synthetic-evaluator@v2", "agent:synthetic-evaluator", "synthetic-evaluator@example.test", "synthetic\u2010evaluator", "\u0455ynthetic-evaluator", { name: "synthetic-owner" }, ["synthetic-owner"], ""]) {
     check(`approver ${JSON.stringify(approver)} is not independent`, codes(decideApproved(args1, { approver })).includes("approver_not_independent"));
   }
   check("promote() refuses a missing or non-ISO time", promote(newLog("effective"), P(gens[0], BASELINE), undefined).refusal === "at_invalid");

@@ -117,6 +117,10 @@ const refusedNoWrite = (name, over, reason) => {
   for (const [name, over] of [["with no schema", { schema: undefined }], ["that did not pass", { status: "failed" }], ["from a test double", { engine: "test-double" }], ["of another submitter's patch", { submitter: "someone-else" }], ["on another base commit", { base_sha: "e".repeat(40) }]]) {
     refusedNoWrite(`a sealed record ${name}`, { world: w, req, verification: verify(req, over) }, "not_verified");
   }
+  for (const alias of [`${SUBMITTER}@v2`, `agent:${SUBMITTER}`]) {
+    refusedNoWrite(`the submitter as verifier under the name ${alias}`, { world: w, req, verification: verify(req, { verifier: alias }) }, "verifier_not_independent");
+    refusedNoWrite(`a verification of the patch of ${alias}, which is not this submitter's name`, { world: w, req, verification: verify(req, { submitter: alias }) }, "not_verified");
+  }
   refusedNoWrite("the submitter as verifier under another spelling", { world: w, req, verification: verify(req, { verifier: " Intel-Agent" }) }, "verifier_not_independent");
   refusedNoWrite("a title changed after approval", { world: w, req: { ...req, title: "Routine cleanup" }, approval: approve(req) }, "approval_mismatch");
   refusedNoWrite("a body changed after approval", { world: w, req: { ...req, body: "Closes #1" }, approval: approve(req) }, "approval_mismatch");

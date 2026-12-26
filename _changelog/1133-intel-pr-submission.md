@@ -9,3 +9,4 @@
 - A file put in place of a protected folder, a mention of a team, and a branch name that leaves `intel/` again are refused. The request is copied before it is checked, so what was approved is what is sent.
 - The author of the test suite is checked for independence as well, under other spellings of the name too.
 - Names made of several words are accepted and compared.
+- A verifier or approver that is the submitter in another version or under a service prefix is refused. The verification must still name the submitter exactly, apart from case.

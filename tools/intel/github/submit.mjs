@@ -15,7 +15,7 @@
 // refused, is appended to a hash-chained audit log.
 
 import crypto from "node:crypto";
-import { isName, sameActor as same } from "../lib/identity.mjs";
+import { sameActor as same, sameName } from "../lib/identity.mjs";
 import { utcMs } from "../lib/utc-time.mjs";
 
 export const AUDIT_SCHEMA = "intel.pr-audit.v1";
@@ -192,7 +192,7 @@ export function submitPullRequest(request, ctx) {
   if (patchDigest(req) !== req.patch_digest) return record("refused", "patch_digest_mismatch");
   if (!verification || verification.verified !== true || verification.patch_digest !== req.patch_digest
     || verification.schema !== VERIFICATION_SCHEMA || verification.status !== "passed" || verification.engine !== "linux-namespaces"
-    || verification.base_sha !== req.base_sha || !isName(submitter) || !isName(verification.submitter) || !same(verification.submitter, submitter)) return record("refused", "not_verified");
+    || verification.base_sha !== req.base_sha || !sameName(verification.submitter, submitter)) return record("refused", "not_verified");
   if (verification.digest !== sha256(canonical({ ...verification, digest: undefined }))) return record("refused", "verification_digest_mismatch");
   if (same(verification.verifier, submitter) || same(verification.suite_author, submitter)) return record("refused", "verifier_not_independent");
   const a = checkApproval(req, approval, { ...ctx, time });
