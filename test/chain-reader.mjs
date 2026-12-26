@@ -195,7 +195,8 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
 /* ---------- shadow ---------- */
 {
   const order = [];
-  const { reader, lines, ends } = await mk({ flags: { CHAIN_READER_MODE: "shadow" } });
+  // This generator leaves the queue in the order it was filled.
+  const { reader, lines, ends } = await mk({ flags: { CHAIN_READER_MODE: "shadow" }, random: () => 0.999 });
   const v = await reader.call("ethereum", TOKEN, BALANCE, async () => { order.push("legacy"); return LEGACY; });
   const before = ends["fx-a:ethereum"]?.stats.requests ?? 0;
   const m = await reader.call("ethereum", TOKEN, BALANCE, legacyOf("0xdead"));

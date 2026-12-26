@@ -124,7 +124,7 @@ export async function shadowCompare(label, legacyFn, readerFn, { defer = null, b
 export async function chainReader(env, {
   family, readClass = "interactive", now = () => Date.now(), record = RECORD, profile = "production",
   isHealthy = () => true, fetch = scoringFetch, buildAdapter = null, limits: limitsIn = {}, log: logIn = writeLog,
-  routingKey = crypto.randomUUID(),
+  routingKey = crypto.randomUUID(), random = Math.random,
 } = {}) {
   const off = (reason) => Object.freeze({ mode: "off", reason });
   const asked = env && env.CHAIN_READER_MODE;
@@ -285,9 +285,14 @@ export async function chainReader(env, {
     callMany: (chainId, calls, legacy) => serve(chainId, `eth_call batch ${calls.length} ${String(calls[0]?.data).slice(0, 10)}`, () => callAll(chainId, calls), legacy),
     sourceOf,
     trace: () => Object.fromEntries([...plans].map(([c, p]) => [c, { mode: p.mode, mode_reason: p.reason, ...(sourceOf(c) || {}), reasons: [...(reasons.get(c) || [])] }])),
-    /** Run the deferred shadow reads, a few at a time, for at most limits.shadowMs together. Never throws. */
+    /**
+     * Run the deferred shadow reads, a few at a time, for at most limits.shadowMs
+     * together. In random order: the limits leave most of them out, and a fixed
+     * order would leave out the same ones each time. Never throws.
+     */
     async settle() {
       const queue = deferred.splice(0), end = now() + limits.shadowMs;
+      for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }
       const lane = async () => { while (queue.length && now() < end && reads < limits.maxShadowReads) await queue.shift()(end - now()); };
       try { await within(Promise.all([lane(), lane(), lane(), lane()]), limits.shadowMs); } catch { /* a comparison never throws */ }
       const skipped = queue.splice(0).length;

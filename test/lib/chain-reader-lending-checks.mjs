@@ -87,6 +87,20 @@ export async function lendingChecks(check) {
     check("/api/defi on, with the committed record (proposed): it runs in shadow, so the bytes still equal the golden", same(proposed, "managed") && proposed.lines.length > 0, proposed.lines.slice(0, 3));
   }
 
+  /* ---------- what a shadow log covers ---------- */
+  {
+    // A seeded generator (mulberry32), so that a run can be repeated.
+    let n = 212;
+    const random = () => { n = (n + 0x6d2b79f5) | 0; let t = Math.imul(n ^ (n >>> 15), 1 | n); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
+    const compared = (r) => r.lines.filter((l) => l.event === "chain_reader_shadow" && l.match !== null).map((l) => `${l.chain} ${l.label}`);
+    const whole = new Set(compared(await ask({ mode: "shadow", options: { record, random, limits: { maxShadowReads: 1000, shadowMs: 20000 } } })));
+    const seen = new Set(), sizes = [];
+    for (let i = 0; i < 40; i++) { const c = compared(await ask({ mode: "shadow", options: { record, random, limits: { shadowMs: 20000 } } })); sizes.push(c.length); c.forEach((x) => seen.add(x)); }
+    const never = [...whole].filter((x) => !seen.has(x));
+    check(`/api/defi shadow: one request compares a sample (at most ${Math.max(...sizes)} of ${whole.size} kinds of read), and forty requests for the same wallet compare every one, health factor inputs included`,
+      Math.max(...sizes) <= 24 && whole.size > 40 && never.length === 0 && ["0x374c49b4", "0x41976e09", "0x2b92a07d", "0x042e02cf"].every((s) => [...whole].some((x) => x.endsWith(s))), [whole.size, never]);
+  }
+
   /* ---------- on ---------- */
   {
     const r = await ask({ mode: "on" });

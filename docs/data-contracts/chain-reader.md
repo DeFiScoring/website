@@ -37,6 +37,15 @@ as `shadow`, with the reason `record_not_approved` or `shadow_only`.
   writes one `chain_reader_shadow` line: `match`, `endpoint_id`, `latency_ms`,
   or a `reason`. The two reads happen at different blocks, so a value that moves
   with each block (accrued interest, a price) can differ without a fault.
+  **One request compares only a sample.** The limits below leave most reads of a
+  five-chain request out, and `chain_reader_shadow_skipped` counts them. The
+  order is random, so over many requests each read is compared. A log without a
+  mismatch is evidence only for the pairs of selector (`label`) and chain that
+  appear in it with `match: true`: check that every pair is there, often enough,
+  before a chain goes to `on`. A setting that the present path takes from its
+  cache is not read, so it is not compared in that request.
+  A batch takes one read per call, so a wallet with many liquidity positions
+  (up to 20 are read) often ends in `read_limit` there: use wallets with few.
 - **on.** The routed value is used. On any failure the legacy value is used and
   the reason is kept and logged once per chain. A batch is routed whole or
   legacy whole.
