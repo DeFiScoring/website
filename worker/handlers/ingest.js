@@ -238,11 +238,17 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
           // A block read now under a new hash replaces the one stored at that height (#197).
           if (w.sink.reconcile) await w.sink.reconcile(env, { source: w.source, observations: page.observations || [], block: page.block, runId, now });
         } catch (e) {
-          // Storage failed after a good page: the source is not at fault, so no
-          // backoff; the checkpoint stays put and the page is read again.
-          console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
-          r.reason = "sink_failed"; r.state = "sink_failed";
-          break;
+          // The evidence store refused the body itself (a credential in it, for
+          // example). Reading the page again at once gives the same answer, so
+          // it backs off like a failed source, and nothing is published.
+          if (typeof e?.refused === "string") { n = 0; page = { ...page, status: "unavailable", reason: e.refused }; }
+          else {
+            // Storage failed after a good page: the source is not at fault, so no
+            // backoff; the checkpoint stays put and the page is read again.
+            console.warn(`[ingest] ${w.key} sink ${w.sink.id} failed:`, e && e.message);
+            r.reason = "sink_failed"; r.state = "sink_failed";
+            break;
+          }
         }
         written += n; r.written += n;
         if (dead) r.dead_letters = (r.dead_letters || 0) + dead;
@@ -251,7 +257,9 @@ export async function runScheduledIngest(env, ctx, opts = {}) {
         // Rows the source returned this cycle (received, not newly written:
         // a replayed page writes nothing but is still not empty).
         const cycleRows = (st.cursor ? st.cycle_rows || 0 : 0) + (page.observations || []).length;
-        if (page.nextCursor == null) {
+        if (page.status === "unavailable") {
+          next = failureState(st, page, now, policy);
+        } else if (page.nextCursor == null) {
           const empty = !pagePartial && cycleRows === 0;
           // A partial cycle is not promoted: its rows are stored, but the
           // partition's complete as-of stays at the last complete cycle, so
