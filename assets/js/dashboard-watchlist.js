@@ -106,8 +106,14 @@
       : q.used.toLocaleString() + " of " + q.limit.toLocaleString() + " watched";
   }
 
-  async function render() {
+  // `quiet`: the list on show may be older than the server's. Only a good
+  // answer changes the page then.
+  var listRead = 0;
+  async function render(quiet) {
+    var read = ++listRead;
     var list = await api("/api/watched-wallets");
+    if (read !== listRead) return; // a later read answers for this one
+    if (quiet && !(list.success && Array.isArray(list.entries))) return;
     if (list.__status === 401) {
       $("#wl-signin-required").style.display = "";
       $("#wl-unavailable").style.display = "none";
@@ -162,6 +168,10 @@
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ wallet: wallet, label: label || null }),
     });
+    // The list may be older than what was just refused. And no answer can also
+    // mean that the wallet was added and only the answer got lost.
+    if (!r.__status || r.error === "already_watching" || r.error === "watchlist_limit_reached") await render(true);
+    if (!r.__status && entries.some(function (e) { return e.wallet === wallet.toLowerCase(); })) r = { success: true };
     button.removeAttribute("aria-disabled");
     button.textContent = "Watch wallet";
 
@@ -177,7 +187,7 @@
       var plans = document.createElement("a");
       plans.href = "/pricing/";
       plans.textContent = "See plans";
-      return addFailed("Your " + tier + "plan includes " + r.limit + " watched wallets and you have " + r.current + ", so nothing was added. Remove one to make room, or choose a larger plan. ", false, plans);
+      return addFailed("Your " + tier + "plan includes " + r.limit + " watched wallets and you have " + r.current + ", so nothing was added. Remove " + (r.current > r.limit ? r.current - r.limit + 1 : "one") + " to make room, or choose a larger plan. ", false, plans);
     }
     addFailed(window.DefiToast.whyNot(r, "the wallet", "added"));
   }
@@ -186,6 +196,13 @@
 
   var removing = false, askedAt = 0;
 
+  // The answer can come while the person is already elsewhere on the page, and
+  // must not take the focus from there. True when it is still in the list, or
+  // went with what was drawn again.
+  function inList() {
+    var a = document.activeElement;
+    return !a || a === document.body || $("#wl-table").contains(a);
+  }
   function cellOf(index) { return $("#wl-table tbody").rows[index].cells[4]; }
   // Back to the single button, in whichever row is asking.
   function stopAsking(focus) {
@@ -211,15 +228,14 @@
     removing = false;
     // Already gone (removed in another tab) is what was asked for.
     if (!r.success && r.__status !== 404) {
-      stopAsking(true);
+      stopAsking(inList());
       return window.DefiToast(window.DefiToast.whyNot(r, name, "removed"), "bad");
     }
     var index = Math.max(0, entries.findIndex(function (e) { return e.id === entry.id; }));
     entries = entries.filter(function (e) { return e.id !== entry.id; });
     paint();
     // The next wallet, the one before it, or the form when none are left.
-    if (entries.length) cellOf(Math.min(index, entries.length - 1)).firstChild.focus();
-    else $("#wl-address").focus();
+    if (inList()) (entries.length ? cellOf(Math.min(index, entries.length - 1)).firstChild : $("#wl-address")).focus();
     window.DefiToast(r.success ? "Stopped watching " + name + "." : name + " was already removed.", "ok");
     showQuota();
   }
@@ -243,10 +259,12 @@
       table.addEventListener("click", function (ev) {
         var b = ev.target.closest("button");
         if (!b || removing) return;
+        // The second half of a double click is not an answer to the question,
+        // whichever button lies under it. From the keyboard, detail is 0.
+        var early = Date.now() - askedAt <= 500;
         if (b.hasAttribute("data-wl-remove")) startAsking(b.closest("tr").sectionRowIndex);
-        // The second half of a double click is not an answer to the question.
-        else if (b.hasAttribute("data-wl-confirm")) { if (Date.now() - askedAt > 500) remove(b); }
-        else if (b.hasAttribute("data-wl-keep")) stopAsking(true);
+        else if (b.hasAttribute("data-wl-confirm")) { if (!early) remove(b); }
+        else if (b.hasAttribute("data-wl-keep")) { if (!early || !ev.detail) stopAsking(true); }
       });
       table.addEventListener("keydown", function (ev) {
         if (!ev.target.closest("[role=group]")) return;
@@ -256,5 +274,21 @@
       });
     }
     render();
+    // Signing in or out, here or in another tab, changes whose list this is.
+    // Other news about the account leaves the page alone: a question may be open.
+    var whose; // the id of the person who is signed in, "" for nobody
+    if (window.DefiAuth) window.DefiAuth.subscribe(function (s) {
+      var before = whose, asked = $("#wl-signin-required").style.display !== "none";
+      whose = s.isSignedIn ? String(s.user.id) : "";
+      if (before === undefined || (before === whose && !(whose && asked))) return;
+      if (before !== whose) { form.reset(); clearError(); }
+      listRead++; quotaRead++; // answers that are still on their way are not about this list
+      entries = [];
+      paint();
+      $("#wl-quota").textContent = "";
+      $("#wl-main").style.display = $("#wl-unavailable").style.display = "none";
+      $("#wl-signin-required").style.display = whose ? "none" : "";
+      if (whose) render();
+    });
   });
 })();
