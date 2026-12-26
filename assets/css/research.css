@@ -24,20 +24,14 @@
   outline: 2px solid var(--ds-cyan); outline-offset: 2px;
 }
 .rs-head h1 { font-size: 28px; margin: 4px 0 8px; }
-/* The view puts focus on its heading so a screen reader starts there. It is not
-   a control: a ring across the page made the title look like a text field. */
+/* Focus starts on the heading for screen readers; it is not a control, so it gets no ring. */
 .rs-page h1[tabindex="-1"]:focus { outline: none; }
 .rs-crumbs { margin: 0; font-size: 12px; color: var(--ds-text-dim); }
 .rs-lede { margin: 0 0 16px; color: var(--ds-text-dim); max-width: 70ch; }
 .rs-lede strong { color: var(--ds-text); }
-#rs-banners { display: grid; gap: 8px; margin-bottom: 8px; }
-#rs-banners:empty { margin: 0; }
-/* Index: the snapshot in one line, its details under it. */
+#rs-banners, #ra-banners { display: grid; gap: 8px; margin-bottom: 8px; }
+#rs-banners:empty, #ra-banners:empty { margin: 0; }
 .rs-snap { margin: 0 0 14px; border: 1px solid var(--ds-border); border-radius: 10px; background: var(--ds-surface); font-size: 13px; }
-.rs-snap dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 6px 0 4px; }
-.rs-snap dt { color: var(--ds-text-dim); }
-.rs-snap dd { margin: 0; max-width: 90ch; }
-@media (max-width: 600px) { .rs-snap dl { grid-template-columns: minmax(0, 1fr); gap: 0; } .rs-snap dt { margin-top: 6px; } }
 
 .rs-strip {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
@@ -74,17 +68,13 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rs-bar .vw-slot { margin: 0; }
 .rs-legend { margin: 0 0 8px; font-size: 12px; color: var(--ds-text-dim); }
 #rs-export { margin: 14px 0; }
-@media (min-width: 1200px) {
-  /* All six lists on one line. */
-  .rs-picks { flex-wrap: nowrap; }
-  .rs-picks .rs-field { flex: 1 1 auto; }
-}
+@media (min-width: 1200px) { .rs-picks { flex-wrap: nowrap; } .rs-picks > * { flex: 1 1 auto; } }
 @media (max-width: 900px) {
   .rs-legend { display: none; }
   .rs-fold { display: inline-block; }
   .rs-clear--idle, .rs-picks:not(.rs-picks--open) { display: none; }
   .rs-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .rs-picks .rs-field:nth-child(-n+2) { grid-column: 1 / -1; }
+  .rs-picks > :nth-child(-n+2) { grid-column: 1 / -1; }
   #rs-filters .rs-btn, #rs-filters input, #rs-filters select { min-height: 44px; }
   #rs-filters .rs-field--grow { flex-basis: 150px; }
   #rs-filters .rs-field--grow label { white-space: nowrap; }
@@ -108,7 +98,7 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
   #rs-table tbody th { min-width: 190px; }
   #rs-table td.num :is(.rs-reason, [data-indicative]) { white-space: normal; max-width: 165px; margin-left: auto; }
 }
-#rs-table .rs-sort { text-align: left; margin: -2px -4px; } /* its padding is for the pointer: the words line up with the plain headers */
+#rs-table .rs-sort { text-align: left; margin: -2px -4px; } /* the words line up with the plain headers */
 .rs-band { display: block; font-size: 11px; }
 .rs-band::before { content: attr(data-mark) " "; }
 .rs-band--low { color: var(--tok-severity-low); } .rs-band--moderate { color: var(--tok-severity-moderate); } .rs-band--elevated { color: var(--tok-severity-elevated); }
@@ -148,27 +138,23 @@ html { scroll-padding-top: 88px; }
   .rs-table td.num { text-align: left; }
   .rs-table [data-label]::before { display: block; content: attr(data-label); color: var(--ds-text-dim); font-size: 11px; text-transform: uppercase; letter-spacing: .3px; font-weight: 600; }
   .rs-table .rs-secondary { display: none; }
-  .rs-table tr > [data-label="Rank"], .rs-table tr > [data-label="Asset"] { display: inline-block; vertical-align: top; }
-  .rs-table tr > [data-label="Rank"] { width: 7em; }
-  .rs-table tr > [data-label="Asset"] { width: calc(100% - 7.5em); }
   .rs-more { display: block; }
-  /* A ranking card: one line each for the name, its identifiers and controls,
-     the capitalization and the severity, so that several fit on a screen. */
+  /* A ranking card: a line each for the name, its identifiers and controls, the
+     capitalization and the severity. No rank: its reason takes the whole width. */
   #rs-table .rs-sort { margin: 0; }
   #rs-table tbody tr { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 12px; }
-  #rs-table tbody tr > * { grid-column: 1 / -1; width: auto; padding: 2px 0; }
-  #rs-table tbody [data-label]::before { display: inline; margin-right: 8px; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
-  #rs-table tbody [data-label="Rank"] { grid-column: 1; min-width: 4em; line-height: 24px; }
-  #rs-table tbody [data-label="Asset"] { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
-  #rs-table tbody [data-label="Asset"]::before { content: none; }
-  #rs-table tbody [data-label="Asset"] > * { order: 2; margin: 0; }
-  #rs-table tbody [data-label="Asset"] > a { order: 0; flex: 1 1 calc(100% - 100px); } /* Compare goes beside it, nothing else */
-  #rs-table tbody [data-label="Asset"] > .rs-pick { order: 1; }
-  #rs-table tbody [data-label="Asset"] > :is(.rs-dup, details[open]) { flex-basis: 100%; }
-  /* No rank: the reason needs the width of the card. */
-  #rs-table tbody tr:has([data-label="Rank"] .defi-state-badge) > * { grid-column: 1 / -1; line-height: inherit; }
-  #rs-table tbody td.num:not(.rs-secondary, [data-label="Rank"]) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
-  #rs-table tbody td.num:not([data-label="Rank"])::before { margin-right: 0; }
+  #rs-table tbody tr > * { grid-column: 1 / -1; padding: 2px 0; }
+  #rs-table [data-label]::before { display: inline; margin-right: 8px; font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+  #rs-table td:first-child { grid-column: 1; min-width: 4em; line-height: 24px; }
+  #rs-table tbody th { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+  #rs-table tbody th::before { content: none; }
+  #rs-table tbody th > * { order: 2; margin: 0; }
+  #rs-table tbody th > a { order: 0; flex: 1 1 calc(100% - 100px); } /* Compare goes beside it, nothing else */
+  #rs-table tbody th > .rs-pick { order: 1; }
+  #rs-table tbody th > :is(.rs-dup, details[open]) { flex-basis: 100%; }
+  #rs-table tr:has(td:first-child .defi-state-badge) > * { grid-column: 1 / -1; line-height: inherit; }
+  #rs-table td.num:not(.rs-secondary, :first-child) { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+  #rs-table td.num:not(:first-child)::before { margin-right: 0; }
   #rs-table .rs-band { display: inline-block; margin-left: 8px; }
   #rs-table .defi-cite { display: flex; }
 }

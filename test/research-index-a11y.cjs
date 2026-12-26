@@ -297,11 +297,12 @@ async function states(browser, base, vp) {
   let release;
   const gate = new Promise((r) => { release = r; });
   let o = await open(browser, base, vp, "/research/", { route: { fixture: async (route) => { await gate; return route.continue(); } } });
-  await o.page.waitForSelector('#rs-results[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
-  ok(`${vp.name} loading: results busy, loading block shown, count hidden`, await o.page.$eval("#rs-count", (el) => el.hidden));
+  await o.page.waitForSelector('#rs-results[aria-busy="true"]', { state: "attached", timeout: 5000 });
+  ok(`${vp.name} loading: results busy, one loading block, count hidden`, await o.page.$eval("#rs-count", (el) => !el.offsetParent) &&
+    (await o.page.$$eval('#research-index [data-state="loading"]', (bs) => bs.map((b) => !!b.offsetParent))).join() === "true");
   release();
   await settled(o.page);
-  ok(`${vp.name} loading → loaded: busy cleared, table present`, !!(await o.page.$("#rs-table")));
+  ok(`${vp.name} loading → loaded: busy cleared, table present, loading block gone`, !!(await o.page.$("#rs-table")) && !(await o.page.$('#research-index [data-state="loading"]')));
   await o.ctx.close();
 
   // Failed snapshot: unavailable, last complete snapshot offered.

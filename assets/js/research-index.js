@@ -89,7 +89,7 @@
     if (c.entities_rated != null) line.push(esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated, " + esc(fmt(c.cap_weighted, "percent") || "n/a") + " of cohort " + (ans.measure ? "value" : "capitalization"));
     line.push(!models ? "ratings are not part of this list" : !models.length ? "no asset here is rated" : (models.length > 1 ? "models " : "model ") + models.map(id).join(", "));
     if (fixes.length) line.push(fixes.length + (fixes.length === 1 ? " correction" : " corrections"));
-    $("rs-strip").innerHTML = '<summary><span class="defi-line__text">' + line.join(" · ") + ' <span class="defi-line__more">Details</span></span></summary><dl>' +
+    $("rs-strip").innerHTML = '<summary><span class="defi-line__text">' + line.join(" · ") + ' <span class="defi-line__more">Details</span></span></summary><dl class="rr-meta">' +
       item("Assets", esc(s.universe_note)) + item("Coverage", esc(c.note)) +
       item("Ties", esc(s.tie_policy) + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
       fixes.map(function (k) { return item("Correction " + k.date, esc(k.note)); }).join("") +
@@ -341,7 +341,9 @@
     var my = ++seq;
     var results = $("rs-results");
     results.setAttribute("aria-busy", "true");
-    results.innerHTML = S.block("loading", { title: "Asset index" });
+    // The first answer fills the page from the top: its loading block stands where
+    // the first notice will, so nothing on screen moves when it lands (#537).
+    ($("rs-bar").hidden ? $("rs-banners") : results).innerHTML = S.block("loading", { title: "Asset index" });
     $("rs-count").hidden = true;
     if ($("rs-export")) {
       $("rs-export").hidden = true;
