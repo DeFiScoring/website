@@ -463,6 +463,59 @@ async function changes(browser, base, vp) {
   await ctx.close();
 }
 
+async function truths(browser, base, vp) {
+  const key = "POST /api/v1/alerts/rules", GET = "GET /api/v1/alerts/rules";
+  const msg = (page) => page.textContent("[data-form-msg]"), said = (page) => page.waitForFunction(() => /not saved|cannot tell/.test(document.querySelector("[data-form-msg]")?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  // A rule like this one, made meanwhile on another asset or with other channels, is not this one.
+  for (const [what, more] of [["another asset", { subject_id: F.ids.CVO || "ast_" + "9".repeat(26) }], ["another clear level", { clear: 1 }], ["other channels", { channels: ["ch_other"] }]]) {
+    const st = stub({ fail: { [key]: { stored: true } } }), answer = st.api;
+    st.api = async (u, route) => { const r = await answer(u, route); const m = st.rules.rules.find((x) => x.id === "rule_stored"); if (m) Object.assign(m, more); return r; };
+    const { ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), st);
+    await page.click(saveBtn); await said(page);
+    ok(`${vp.name} lost answer, a rule on ${what} is in the list: not called saved`, /was not saved/.test(await msg(page)), await msg(page));
+    await ctx.close();
+  }
+  // Deleting without an answer, and a list that is no list: not known, never "deleted".
+  const st = stub({ fail: { "DELETE /api/v1/alerts/rules/rule_armed": {} } });
+  let { ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), st);
+  st.fail[GET] = { status: 200, body: { ok: true } };
+  await page.click('[data-delete-rule="rule_armed"]'); await page.click('[data-delete-rule="rule_armed"]');
+  await page.waitForFunction(() => /cannot tell/.test(document.querySelector('[data-rule-id="rule_armed"] [data-rule-msg]')?.textContent || ""), null, { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} delete, no answer, list without rules in it: cannot tell, the rule stays`, /cannot tell whether the rule was deleted/.test(await page.textContent("#tr-body")), await page.textContent("#tr-body"));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ fail: { [GET]: { status: 200, body: {} } } })));
+  ok(`${vp.name} rules answered without a list: unavailable, never "no rules"`, !!(await page.$('#tr-body [data-state="unavailable"]')) && !(await page.$("#tr-form")));
+  await ctx.close();
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ dry: { ok: true } })));
+  await page.click("[data-dry-run]");
+  await page.waitForSelector("#tr-dry [data-state]", { timeout: 5000 }).catch(() => {});
+  ok(`${vp.name} a replay answered without a result: could not run, never "no alert"`, /could not run just now/.test(await page.textContent("#tr-dry")), await page.textContent("#tr-dry"));
+  await ctx.close();
+  // A channel that was removed, and rules without a name from the service.
+  const rules = clone(F.rulesAnswer);
+  rules.rules.forEach((r) => { delete r.subject_name; });
+  const mine = rules.rules.find((r) => r.subject_id === F.ids.AUR), other = rules.rules.find((r) => r.subject_id !== F.ids.AUR);
+  mine.channels = ["ch_removed"];
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ rules })));
+  const row = await page.innerText(`[data-rule-id="${mine.id}"]`);
+  ok(`${vp.name} a rule whose only channel was removed says that no alert is sent`, /Its channel was removed, so no alert is sent\./.test(row), row);
+  ok(`${vp.name} a rule on this page's asset has the asset's name when the service sends none`, /^Aurelia/.test(row) && !row.includes(F.ids.AUR), row);
+  if (other) ok(`${vp.name} a rule on another asset without a name keeps its identifier, never this asset's name`, (await page.innerText(`[data-rule-id="${other.id}"]`)).startsWith(other.subject_id));
+  await ctx.close();
+}
+
+async function pressedTwice(browser, base, vp) {
+  // Enter again while the first save is on its way: one rule, not two.
+  const st = stub(), answer = st.api;
+  st.api = async (u, route) => { if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 300)); return answer(u, route); };
+  const { ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), st);
+  await page.press(saveBtn, "Enter");
+  await page.press(saveBtn, "Enter");
+  await page.waitForTimeout(800);
+  ok(`${vp.name} Save pressed again while it saves: one rule`, posts(st).length === 1 && (await page.$$("[data-rule-id]")).length === 6, [posts(st).length, (await page.$$("[data-rule-id]")).length]);
+  await ctx.close();
+}
+
 (async () => {
   for (const f of ["research/alerts/rule/index.html", "assets/js/threshold-rule.js"]) H.requireBuilt(f);
   const server = await H.serve();
@@ -473,6 +526,8 @@ async function changes(browser, base, vp) {
       console.log(`\n${vp.name}`);
       await states(browser, base, vp);
       await formFlow(browser, base, vp);
+      await pressedTwice(browser, base, vp);
+      await truths(browser, base, vp);
     }
   } finally {
     await browser.close();

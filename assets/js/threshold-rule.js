@@ -181,6 +181,7 @@
         method: method, credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {} };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
@@ -234,6 +235,19 @@
     return box.innerHTML;
   }
 
+  // The stored rules. An answer without a list is no answer: it must not read as "no rules left".
+  async function rulesNow() {
+    var r = await api("GET", "/rules");
+    if (!Array.isArray(r.body.rules)) r.ok = false;
+    return r;
+  }
+  function nameOf(r) { return r.subject_name || (r.subject_id === subject.id && ctx.subjectName) || r.subject_id; }
+  // Why a rule reaches nobody, or fewer channels than it was given.
+  function lacking(r) {
+    var left = r.channels.filter(function (id) { return ctx.channels.some(function (c) { return c.id === id; }); }).length;
+    if (!r.channels.length) return "No channel chosen, so no alert is sent.";
+    return left === r.channels.length ? "" : left ? "One of its channels was removed." : "Its channel was removed, so no alert is sent.";
+  }
   function when(t) { return '<span class="num">' + esc(day(t)) + "</span>"; }
   function ruleList() {
     var h = '<section aria-labelledby="tr-list-h" data-section="rules"><h2 id="tr-list-h">Your threshold rules</h2>';
@@ -241,13 +255,13 @@
     if (!ctx.rules.length) return h + S.block("empty", { title: "Threshold rules", detail: "No rules yet. Rules you create appear here with their current state." }) + "</section>";
     return h + '<ul class="tr-rules">' + ctx.rules.map(function (r) {
       if (r.legacy) return walletRow(r);
-      return '<li data-rule-id="' + esc(r.id) + '"><strong>' + esc(r.subject_name || r.subject_id) + "</strong> · " + esc(r.metric_label || r.metric) + " " + esc(r.comparator) + " " + esc(fmt(r.trigger, { unit: r.unit })) +
+      return '<li data-rule-id="' + esc(r.id) + '"><strong>' + esc(nameOf(r)) + "</strong> · " + esc(r.metric_label || r.metric) + " " + esc(r.comparator) + " " + esc(fmt(r.trigger, { unit: r.unit })) +
         ", clears at " + esc(fmt(r.clear, { unit: r.unit })) + " " + chipHtml(r) +
         '<span class="rs-sub">' + (r.last_value == null ? "No value yet" : "Last value " + esc(fmt(r.last_value, { unit: r.unit })) + " at " + when(r.last_observed_at)) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + when(r.state_since) : "") + "</span>" +
-        (Array.isArray(r.channels) && !r.channels.length ? '<span class="rs-sub" data-silent>No channel chosen, so no alert is sent.</span>' : "") +
+        (Array.isArray(r.channels) && lacking(r) ? '<span class="rs-sub" data-silent>' + lacking(r) + "</span>" : "") +
         ' <button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-pause="' + esc(r.id) + '" data-paused="' + (r.status === "paused" ? "1" : "0") + '">' + (r.status === "paused" ? "Resume" : "Pause") +
-        '<span class="defi-sr-only"> rule on ' + esc(r.subject_name || r.subject_id) + "</span></button>" +
-        ' <button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-delete-rule="' + esc(r.id) + '">Delete<span class="defi-sr-only"> rule on ' + esc(r.subject_name || r.subject_id) + "</span></button><div data-rule-msg></div></li>";
+        '<span class="defi-sr-only"> rule on ' + esc(nameOf(r)) + "</span></button>" +
+        ' <button type="button" class="rs-btn rs-btn--small rs-btn--ghost" data-delete-rule="' + esc(r.id) + '">Delete<span class="defi-sr-only"> rule on ' + esc(nameOf(r)) + "</span></button><div data-rule-msg></div></li>";
     }).join("") + "</ul></section>";
   }
 
@@ -339,7 +353,7 @@
       return;
     }
     S.render(body, "loading", { title: "Threshold rules", view: view });
-    var parts = await Promise.all([api("GET", "/rules"), api("GET", "/metrics?subject_type=" + encodeURIComponent(subject.type))]);
+    var parts = await Promise.all([rulesNow(), api("GET", "/metrics?subject_type=" + encodeURIComponent(subject.type))]);
     var rr = parts[0], mr = parts[1];
     body.removeAttribute("aria-busy");
     if (rr.status === 401 || rr.status === 402 || mr.status === 401 || mr.status === 402) {
@@ -348,7 +362,7 @@
       say({ sign_in_required: "Sign in to create threshold alerts.", tier_required: "Threshold alerts are not on your plan." }[A.reason(r)] || "Threshold alerts are not available right now.");
       return;
     }
-    if (!rr.ok || !mr.ok) {
+    if (!rr.ok || !mr.ok || !Array.isArray(mr.body.metrics)) {
       var missing = (rr.ok ? mr : rr).status === 404;
       body.innerHTML = S.block("unavailable", { title: "Threshold rules", detail: missing ? "The alert service for assets is not available yet." : "The alert service did not answer, so your rules cannot be shown or changed here.",
         rely: "Existing wallet alerts on the dashboard are not affected.", action: missing ? { label: "Back to the asset index", href: "/research/" } : { label: "Try again", href: root.location.href } });
@@ -418,15 +432,19 @@
     var r = await api("POST", "/rules", payload(v)), unsure = false;
     if (!r.ok && (r.status === 0 || r.status >= 500)) {
       // No answer is not a no: the rule may be there, and saving again would add it twice.
-      var list = await api("GET", "/rules"), known = ctx.rules.map(function (x) { return x.id; });
-      var added = list.ok && (list.body.rules || []).filter(function (x) { return known.indexOf(x.id) < 0 && x.metric === v.metric && Number(x.trigger) === Number(v.trigger); })[0];
+      var list = await rulesNow(), known = ctx.rules.map(function (x) { return x.id; });
+      var sent = payload(v), same = function (x) {
+        return ["subject_type", "subject_id", "metric", "comparator"].every(function (k) { return x[k] === sent[k]; }) && Number(x.trigger) === sent.trigger && Number(x.clear) === sent.clear &&
+          (x.channels || []).slice().sort().join() === sent.channels.slice().sort().join();
+      };
+      var added = list.ok && (list.body.rules || []).filter(function (x) { return known.indexOf(x.id) < 0 && same(x); })[0];
       if (added) r = { ok: true, body: { rule: added } };
       unsure = !list.ok;
     }
     if (r.body.error === "quota_reached") {
       // The places went to rules that the list on this page does not show yet.
-      var full = await api("GET", "/rules");
-      if (full.ok) ctx.rules = full.body.rules || [];
+      var full = await rulesNow();
+      if (full.ok) ctx.rules = full.body.rules;
       ctx.quota = (full.ok && full.body.quota) || r.body.quota || ctx.quota;
       view.querySelector('[data-section="rules"]').outerHTML = ruleList();
     }
@@ -437,6 +455,7 @@
       var li = [].filter.call(rows, function (x) { return x.getAttribute("data-rule-id") === id; })[0] || rows[rows.length - 1];
       say(v.channels.length ? "Rule saved." : "Rule saved. No alert will be sent, because it has no channel.");
       if (li) { li.tabIndex = -1; li.focus(); }
+      else body.insertAdjacentHTML("afterbegin", '<div class="rs-historical" data-banner="saved"><strong>Rule saved.</strong></div>');
       return;
     }
     var msg = view.querySelector("[data-form-msg]");
@@ -467,7 +486,7 @@
       if (r.status === 401 || r.status === 402 || r.status === 429) {
         box.innerHTML = refused(r);
         said = "The replay did not run.";
-      } else if (!r.ok) {
+      } else if (!r.ok || typeof r.body.available !== "boolean") {
         box.innerHTML = S.block("unavailable", { title: "Replay", detail: "The replay could not run just now.", rely: "You can still save the rule." });
         said = "The replay did not run.";
       } else if (r.body.available === false) {
@@ -487,13 +506,15 @@
       var done = rr.ok, unsure = false, gone = false, silent = rr.status === 0 || rr.status >= 500;
       if (silent || rr.status === 404) {
         // No answer is not a no, and the rule may be gone already: the list tells.
-        var now = await api("GET", "/rules"), left = (now.body.rules || []).filter(function (x) { return x.id === id; })[0];
+        var now = await rulesNow(), left = (now.body.rules || []).filter(function (x) { return x.id === id; })[0];
         unsure = !now.ok;
         gone = now.ok && !left;
         done = gone ? del : now.ok && !del && left.status === to;
       }
       if (done) {
         var keep = readForm();
+        // The list may not load now: the deleted rule is gone from it all the same.
+        if (del) { ctx.rules = ctx.rules.filter(function (x) { return x.id !== id; }); }
         await load();
         if (keep.metric) draw(keep, {});
         var b = view.querySelector('[data-rule-id="' + id + '"] [data-pause]') || doc.getElementById("tr-list-h");
