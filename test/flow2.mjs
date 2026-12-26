@@ -342,6 +342,42 @@ function makeCall(env, base = ORIGIN) {
     check("retention prune clears expired sessions", sessions.c === 0, sessions);
   }
 
+  // =========================================================================
+  // 8. Finding the account of a wallet (#1732)
+  // =========================================================================
+  {
+    const env = makeEnv(), db = env.HEALTH_DB;
+    const signIn = async (k) => {
+      const c = makeCall(env), n = await c.call("GET", "/api/auth/nonce?address=" + addrFor(k));
+      const m = siwe({ address: n.json.address_checksum, nonce: n.json.nonce });
+      const run = [], prepare = db.prepare.bind(db);
+      db.prepare = (sql) => { if (/^SELECT id, primary_wallet[^?]* FROM users\s+WHERE primary_wallet/.test(sql)) run.push(sql); return prepare(sql); };
+      const v = await c.call("POST", "/api/auth/verify", { message: m, signature: signRaw(m, k) }).finally(() => { db.prepare = prepare; });
+      return { user: v.json.user, run, me: (await c.call("GET", "/api/auth/me")).json.user };
+    };
+    const scansUsers = (sql) => db.db.prepare("EXPLAIN QUERY PLAN " + sql).all().some((r) => /^SCAN users/.test(r.detail));
+    const users = async () => (await db.prepare("SELECT COUNT(*) AS c FROM users").first()).c;
+
+    const first = await signIn(51), again = await signIn(51);
+    check("a returning account is found by one statement that does not scan users",
+      first.user.is_new && !again.user.is_new && again.user.id === first.user.id && again.run.length === 1 && !scansUsers(again.run[0]), again);
+    check("the check sees the scan of the second statement", first.run.length === 2 && scansUsers(first.run[1]), first.run);
+
+    await db.prepare("UPDATE users SET primary_wallet = ? WHERE id = ?").bind(toChecksumAddress(addrFor(51)), first.user.id).run();
+    await db.prepare("DELETE FROM wallet_connections WHERE user_id = ?").bind(first.user.id).run();
+    const mixed = await signIn(51);
+    check("an account stored in mixed case signs in to the same account, and no second one is made",
+      mixed.user.id === first.user.id && !mixed.user.is_new && mixed.me?.id === first.user.id && mixed.run.length === 2 && (await users()) === 1, mixed);
+
+    await db.prepare("INSERT INTO wallet_connections (user_id, wallet_address, signature, message_hash, is_primary, connected_at, last_seen_at) VALUES (?, ?, '', '', 0, 1, 1)").bind(first.user.id, toChecksumAddress(addrFor(52))).run();
+    const linked = await signIn(52);
+    check("a linked wallet stored in mixed case is found by the first statement", linked.user.id === first.user.id && linked.run.length === 1, linked);
+
+    await db.prepare("UPDATE users SET suspended_at = 1 WHERE id = ?").bind(first.user.id).run();
+    const refused = [await signIn(51), await signIn(52)];
+    check("a suspended account stays refused through both statements", refused.every((r) => !r.user && !r.me) && (await users()) === 1, refused);
+  }
+
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   if (failed.length) process.exitCode = 1;

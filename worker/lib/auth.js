@@ -720,7 +720,15 @@ export async function findOrCreateUser(env, walletAddress) {
   const now = Date.now();
 
   // A linked wallet and an original SIWE wallet both address the same account.
-  const findOwner = () => env.HEALTH_DB.prepare(
+  // Accounts are stored in lower case, so the exact match finds them through the
+  // index. The second statement ignores case and reads all of users (#1732): it
+  // runs only when the first finds nothing, for a row stored in mixed case.
+  const findOwner = async () => (await env.HEALTH_DB.prepare(
+    `SELECT id, primary_wallet, email, display_name, is_admin, created_at, suspended_at FROM users
+      WHERE primary_wallet = ? OR id IN (
+        SELECT user_id FROM wallet_connections WHERE wallet_address = ? COLLATE NOCASE
+      ) LIMIT 1`
+  ).bind(lower, lower).first()) ?? await env.HEALTH_DB.prepare(
     `SELECT id, primary_wallet, email, display_name, is_admin, created_at, suspended_at FROM users
       WHERE primary_wallet = ? COLLATE NOCASE OR id IN (
         SELECT user_id FROM wallet_connections WHERE wallet_address = ? COLLATE NOCASE
