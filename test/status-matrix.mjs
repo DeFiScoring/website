@@ -91,7 +91,8 @@ globalThis.fetch = async (input) => {
     const slug = Object.keys(WALLET_FOR).find((s) => WALLET_FOR[s] === addr);
     if (slug) {   // the exposure scan of a wallet: one tx to its protocol's contract, on Ethereum only
       if (action === "txlist" && q.get("chainid") === "1") {
-        return J({ status: "1", message: "OK", result: [{ to: contractOf(FEEDS[slug].n), timeStamp: String(sec() - 3600) }] });
+        const tx = { to: contractOf(FEEDS[slug].n), timeStamp: String(sec() - 3600) };
+        return J({ status: "1", message: "OK", result: [tx, ...Array.from({ length: olderTxs }, () => ({ to: "0x" + "9".repeat(40), timeStamp: String(sec() - 7200) }))] });
       }
       return J({ status: "0", message: "No transactions found", result: [] });
     }
@@ -103,6 +104,7 @@ globalThis.fetch = async (input) => {
   return J({});
 };
 
+let olderTxs = 0;               // more transactions behind the one to the protocol
 const chainsDown = new Set();   // Etherscan chain ids answering 503
 const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
   ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k", PROTOCOL_CATALOG_URL: "https://catalog.test/protocols.json" };
@@ -330,6 +332,17 @@ async function scanner(body) {
   const NEVER = /safety verified|\ball\b/i;
   const ok = await exposure("m-stale");
   check("scan complete · status observed with as_of, source and coverage 1", ok.body.status === "observed" && ok.body.coverage === 1 && !!ok.body.as_of && ok.body.source === "etherscan", ok.body);
+  olderTxs = 98;
+  check("99 transactions · the whole history was read: still observed", (await exposure("m-stale")).body.status === "observed", null);
+  olderTxs = 99;
+  const lim = await exposure("m-stale"), limUi = await scanner(lim.body);
+  check("100 transactions · older ones may exist: status partial with the chain named, never observed", lim.body.status === "partial" && lim.body.reason === "history_limit_reached" &&
+    lim.body.summary.limited_chains.join() === "1" && lim.body.summary.history_limit === 100 && lim.body.coverage < 1 && !!lim.row, lim.body);
+  check("100 transactions · the page says older ones were not checked and never says all", /On Ethereum we checked only the latest 100/.test(limUi.text) && limUi.kind !== "safe" && !NEVER.test(limUi.text), limUi);
+  chainsDown.add("137");
+  const both = await exposure("m-stale"), bothUi = await scanner(both.body);
+  check("100 transactions and one chain down · the failed chain is the reason, both are said", both.body.reason === "chain_scan_incomplete" && /Polygon could not be read/.test(bothUi.text) && /latest 100/.test(bothUi.text), [both.body, bothUi]);
+  chainsDown.clear(); olderTxs = 0;
   chainsDown.add("137");
   const part = await exposure("m-stale"), partUi = await scanner(part.body);
   check("one chain down · status partial, coverage 2/3, reason stated, the found row kept", part.body.status === "partial" && part.body.reason === "chain_scan_incomplete" &&

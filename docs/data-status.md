@@ -161,7 +161,10 @@ The answer itself also has `status`, `reason`, `as_of`, `source` and `coverage`
 (chains read / chains asked, `worker/lib/exposure-status.js`). One failed chain
 is `partial` (`chain_scan_incomplete`). When every chain fails it is
 `unavailable` (`chain_scan_failed`): the empty list then means "not read", not
-"no interactions". Only a complete scan is cached. The scanner page says a
+"no interactions". A scan reads the newest 100 transactions and 100 token
+transfers on each chain. A chain that fills either list may have older ones, so it
+is in `summary.limited_chains` and the scan is `partial` (`history_limit_reached`).
+A scan with a failed chain is not cached. The scanner page says a
 wallet's protocols are all at 60 or above only when every chain was read and
 every row has a score.
 
