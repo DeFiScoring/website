@@ -289,6 +289,22 @@ async function changes(browser, base, vp) {
   await o.ctx.close();
 }
 
+// A rating served without its dimensions, for a reason that is no reviewer's; and an address with a stray mark.
+async function bare(browser, base, vp) {
+  const over = async (u) => {
+    if (!/\/evidence$/.test(u.pathname)) return null;
+    const r = await answer(world, u.pathname + u.search), b = await r.json(), s = b.data.snapshot;
+    s.dimensions = []; s.rating = { ...s.rating, status: "withheld", value: null, band: null, reasons: ["insufficient_coverage"], withheld_reason: "insufficient_coverage" };
+    return { status: 200, body: JSON.stringify(b) };
+  };
+  const o = await open(browser, base, vp, `/research/asset/?id=${world.rated}.%20`, { over });
+  const part = await o.page.$eval('[aria-labelledby="ra-drivers-h"]', (e) => e.innerText).catch(() => "");
+  ok(`${vp.name} asset: an identifier followed by a full stop and a space still opens the asset`, Boolean(await o.page.$(".ra-rating")), (await text(o.page)).slice(0, 200));
+  ok(`${vp.name} asset without dimensions: not said to be held by a reviewer, nor its evidence to be missing`, /carries no dimensions/.test(part) && !/reviewer/.test(part) && !/reviewer withholds|No evidence has been collected/.test(await text(o.page)), part);
+  await sound(o, vp, "asset without dimensions");
+  await o.ctx.close();
+}
+
 // A rating that was replaced, left out of the newest snapshot, or whose model version was withdrawn.
 async function ended(browser, base, vp) {
   const from = (w) => async (u) => { const r = await answer(w, u.pathname + u.search); return { status: r.status, body: await r.text() }; };
@@ -378,7 +394,7 @@ async function compare(browser, base, vp) {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
     await Promise.all([VPS.slice(0, 2), VPS.slice(2, 4), VPS.slice(4)].map(async (g) => {
-      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); await ended(browser, base, vp); }
+      for (const vp of g) { await journey(browser, base, vp); await asset(browser, base, vp); await states(browser, base, vp); await compare(browser, base, vp); await history(browser, base, vp); await changes(browser, base, vp); await ended(browser, base, vp); await bare(browser, base, vp); }
     }));
   } finally {
     await browser.close();
