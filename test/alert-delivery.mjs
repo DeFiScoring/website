@@ -401,6 +401,7 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     [fired("liquidation_risk", { threshold: 1.1 }, hf(1.05)), "Liquidation risk: health factor was 1.05, below 1.1"],
     [fired("price", { token, chain: "ethereum", threshold: 1800, direction: "below" }, price(1790.5)), "Token price was $1,790.50, below $1,800 (token 0x2222\u20262222)"],
     [fired("price", { token, chain: "ethereum", threshold: 0.00002, direction: "below" }, price(0.00001234)), "Token price was $0.0000123, below $0.00002 (token 0x2222\u20262222)"],
+    [fired("price", { token, chain: "ethereum", threshold: 0.000000002, direction: "below" }, price(0.0000000012)), "Token price was $0.0000000012, below $0.000000002 (token 0x2222\u20262222)"],
     [fired("score_change", { delta: 50, direction: "down" }, { score: { value: 640 } }, { score: 700 }), "Score fell 60 points, from 700 to 640"],
     [fired("score_change", { delta: 1, direction: "up" }, { score: { value: 701 } }, { score: 700 }), "Score rose 1 point, from 700 to 701"],
     [fired("approval_change", {}, approvals(1)), "1 new token approval"],

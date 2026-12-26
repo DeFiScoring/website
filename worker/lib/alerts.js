@@ -14,9 +14,8 @@
  *     cooldown_secs, last_fired_at, last_value
  *   }
  *
- * NOTE: every kind below is accepted at rule creation. UNSUPPORTED_KINDS in
- * handlers/alerts.js is empty since the cron gained a live price feed and the
- * approval scanner; a future kind added before its data source ships goes there.
+ * NOTE: protocol_event has an evaluator but no data source yet, so
+ * UNSUPPORTED_KINDS in handlers/alerts.js refuses it at rule creation.
  *
  * Edge memory here is the single previous snapshot in `last_value`. A tick
  * with no data overwrites it, and there is no hysteresis or coverage-loss
@@ -253,7 +252,8 @@ const LISTED = 5; // approvals or events named one by one
 
 const shortAddress = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 const isNumber = (n) => typeof n === "number" && Number.isFinite(n);
-const number = (n, digits = 8, least = 0) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
+// Without `digits` a limit is shown as it was typed; a reading brings its own.
+const number = (n, digits = 20, least = 0) => n.toLocaleString("en-US", { minimumFractionDigits: least, maximumFractionDigits: digits });
 const dollars = (n, digits) => `$${number(n, digits, n % 1 ? 2 : 0)}`;
 
 // How many decimals a reading needs beside its limit: rounded, but never so
