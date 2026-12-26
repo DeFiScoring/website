@@ -134,6 +134,9 @@
   };
 
   let activeIssuer = null;
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "yield-risk-adjusted", title: "Yield & Risk-Adjusted Performance", table: YIELD_DATA,
+    required: ["yieldScoreBase", "sharpeRatio", "projectedDrawdown", "riskCorrelation", "stressTestResults", "yieldHistory", "correlationHistory"] };
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
 
@@ -291,15 +294,17 @@
 
     inflight = (async () => {
       try {
-        const g = R().gate({ table: YIELD_DATA, chosen: activeIssuer, required: ["yieldScoreBase", "sharpeRatio", "projectedDrawdown", "riskCorrelation", "stressTestResults", "yieldHistory", "correlationHistory"] });
+        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
+        R().publishUsable(PAGE);
         if (!g.ok) {
-          container.innerHTML = R().stateHtml("Yield & Risk-Adjusted Performance", g, YIELD_DATA);
+          container.innerHTML = R().stateHtml(PAGE, g);
           R().bindChooser(container, setIssuer);
           lastResult = R().publish("yieldRiskAdjusted", R().result(g, null));
           return;
         }
         const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true, g);
+        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, result, true, g);
+        R().bindChooser(container, setIssuer);
         lastResult = R().publish("yieldRiskAdjusted", R().result(g, result.score));
         const btn = document.getElementById("yield-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));

@@ -77,7 +77,7 @@ groups:
     # _includes/dashboard/sidebar.html. The grouping already implies the
     # distinction; the caption states it at the moment a reader is choosing a
     # page, rather than leaving it to the provenance banner they meet after.
-    caption: Curated dossiers · not live feeds
+    caption: Curated dossiers · records under review
     items:
       - { id: rwa-asset,     label: RWA Asset Risk Score,    path: /dashboard/rwa-asset-score/,        icon: landmark,  match: rwa-asset }
       - { id: rwa-chatbot,   label: AI RWA Advisor,          path: /dashboard/rwa-chatbot/,            icon: sparkles,  match: rwa-chatbot }
@@ -91,7 +91,7 @@ groups:
       # issuer from the same curated dossiers, and its section tag was already
       # rwa-yield while the sidebar filed it under Risk.
       - { id: yield,         label: Yield & Risk-Adjusted,   path: /dashboard/yield-risk-adjusted/,    icon: bar-chart-2, match: rwa-yield }
-      - { id: audit-toolkit, label: Audit & Export Toolkit,  path: /dashboard/audit-toolkit/,          icon: download,  match: audit-toolkit }
+      - { id: audit-toolkit, label: RWA research export,     path: /dashboard/audit-toolkit/,          icon: download,  match: audit-toolkit }
 
   - id: reference
     label: Reference

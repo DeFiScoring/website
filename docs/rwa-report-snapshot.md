@@ -34,8 +34,29 @@ Module keys: `assetRisk`, `issuerDueDiligence`, `legalCompliance`,
 (`module_not_reported`); a value outside 300–850 or a status outside the
 vocabulary is `unavailable` (`invalid_value` / `invalid_status`).
 
-The export buttons stay disabled until every module has reported or six
-seconds have passed.
+A module that rates a wallet names it in `wallet` (`null` for none). A result
+that names another wallet than the one the page describes is neither used nor
+counted as reported.
+
+## On the page
+
+`/dashboard/audit-toolkit/` ("RWA research export") shows the snapshot as a
+summary above the buttons, and makes the files from the same object.
+`assets/js/rwa-audit-toolkit.js` decides what it can offer:
+
+| The page says | When | Main button |
+|---|---|---|
+| Getting the export ready | The session, the wallet or a module has not answered yet. | Disabled. |
+| Ready to export | A module has a score, or the wallet holds a tracked token. | "Download PDF, CSV and JSON", primary. |
+| Nothing to export yet | No module has a score, and no tracked token was found or the wallet could not be read. | "Download files without results", secondary. |
+| Sample export | The visitor is signed out. | "Download sample files", secondary. The main action is "Sign in". |
+| Nothing to export yet | No wallet is linked, or the visitor signed out while a wallet was shown. | No buttons. The action is "Link a wallet" or "Sign in". |
+| Export not available | The account could not be checked, or a script of the page did not load. | No buttons. |
+
+Getting ready ends when every module has reported, or six seconds after the
+page learned which wallet it describes. A module that has not reported by then
+is listed as "No answer yet". While the wallet itself is still being read the
+page waits for that read, which has its own time limits, for 65 seconds at most.
 
 ## Shape
 
@@ -67,15 +88,19 @@ seconds have passed.
 
 ## Rules
 
+- **Which wallet.** The one the page describes, `DefiWallet.pageWallet()`: signed in, the account's; an address another script left counts only for a visitor who is signed out. Holdings published for a different wallet are not used (`holdings_not_reported`).
+- **Words for people, codes for programs.** The page and the PDF print a status as its label in `docs/state-vocabulary.md` ("Rating withheld"), or as what a known reason means ("No dated record"). JSON and CSV keep `status` and `reason`. The rows of the on-page summary carry the codes in `data-status`, `data-source`, `data-model` and `data-as-of`.
 - **No wallet → demo.** Sample rows, `subject.kind: "demo"`, `wallet: null`,
   watermark in every format, never logged as an export event. Rows a module
   publishes are ignored in demo.
-- **Wallet connected, scan found nothing → `observed_zero`:** an empty report
+- **Wallet known, scan found nothing → `observed_zero`:** an empty report
   with total 0, not a sample.
-- **Wallet connected, scan did not report / failed → `unavailable`:** no rows,
-  total "not available".
+- **Wallet known, scan did not report / failed → `unavailable`:** no rows,
+  total "Not available".
 - **Unpriced** rows are listed, have no share, are excluded from `total_usd`,
   and `unpriced_count` is reported next to the total (`total_status: partial`).
+  When no row has a price, the page and the PDF print "Not available" for the
+  total, not $0.
 - **Composite** = floor of the mean of modules with status `observed`; states
   `included` of `of`. With none observed it is withheld (`insufficient`).
 - **Event hook** (`window.logMarketEvent`, undefined today): only for a wallet

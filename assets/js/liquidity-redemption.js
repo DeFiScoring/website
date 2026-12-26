@@ -116,6 +116,9 @@
   };
 
   let activeIssuer = null;
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "liquidity-redemption", title: "Liquidity & Redemption", table: LIQUIDITY_DATA,
+    required: ["liquidityScoreBase", "fireSaleRisk", "redemptionTimeline", "secondaryMarketVolume", "onChainLiquidity", "redemptionHistory"] };
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
 
@@ -273,15 +276,17 @@
 
     inflight = (async () => {
       try {
-        const g = R().gate({ table: LIQUIDITY_DATA, chosen: activeIssuer, required: ["liquidityScoreBase", "fireSaleRisk", "redemptionTimeline", "secondaryMarketVolume", "onChainLiquidity", "redemptionHistory"] });
+        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
+        R().publishUsable(PAGE);
         if (!g.ok) {
-          container.innerHTML = R().stateHtml("Liquidity & Redemption", g, LIQUIDITY_DATA);
+          container.innerHTML = R().stateHtml(PAGE, g);
           R().bindChooser(container, setIssuer);
           lastResult = R().publish("liquidityRedemption", R().result(g, null));
           return;
         }
         const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, result, true);
+        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, result, true);
+        R().bindChooser(container, setIssuer);
         lastResult = R().publish("liquidityRedemption", R().result(g, result.score));
         const btn = document.getElementById("liquidity-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));

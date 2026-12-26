@@ -137,6 +137,9 @@
   };
 
   let activeIssuer = null;
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "legal-compliance", title: "Regulatory research review", table: REGULATORY_DATA,
+    required: ["complianceScoreBase", "riskMap", "pillars", "trendData"] };
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
 
@@ -315,15 +318,17 @@
 
     inflight = (async () => {
       try {
-        const g = R().gate({ table: REGULATORY_DATA, chosen: activeIssuer, required: ["complianceScoreBase", "riskMap", "pillars", "trendData"] });
+        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
+        R().publishUsable(PAGE);
         if (!g.ok) {
-          container.innerHTML = R().stateHtml("Regulatory research review", g, REGULATORY_DATA);
+          container.innerHTML = R().stateHtml(PAGE, g);
           R().bindChooser(container, setIssuer);
           lastResult = R().publish("legalCompliance", R().result(g, null));
           return;
         }
         const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.key, result, true);
+        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
+        R().bindChooser(container, setIssuer);
         lastResult = R().publish("legalCompliance", R().result(g, result.score));
 
         const btn = document.getElementById("legal-refresh-btn");

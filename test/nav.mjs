@@ -166,7 +166,7 @@ for (const f of fs.readdirSync(dashDir)) {
 // it must render inside `.defi-sidebar__group-items` rather than in the summary
 // row, where it would become a third flex child between label and chevron.
 check("RWA group carries the curated-dossier caption",
-  /^\s*caption:\s*Curated dossiers · not live feeds\s*$/m.test(rwaGroup), null);
+  /^\s*caption:\s*Curated dossiers · records under review\s*$/m.test(rwaGroup), null);
 
 const sidebar = fs.readFileSync(path.join(root, "_includes/dashboard/sidebar.html"), "utf8");
 const iCaption = sidebar.indexOf("defi-sidebar__group-caption");

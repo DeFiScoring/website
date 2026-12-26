@@ -142,7 +142,9 @@
   //   missing   what is missing ("2 of 5 chains unavailable")
   //   since     when it went missing or when the data dates from (ISO/Date)
   //   rely      what the reader can still rely on
-  //   action    { label, href } a useful next step
+  //   action    { label, href } a useful next step; { label, attr } is a button
+  //             that a page script handles by that data attribute. `primary`
+  //             draws either as the main button of the page
   //   detail    replaces the default sentence
   function block(state, opts) {
     var s = get(state);
@@ -162,11 +164,16 @@
         esc(new Date(opts.since).toISOString()) + '">' + esc(when) + '</time></p>');
     }
     if (opts.rely) parts.push('<p class="defi-state__rely"><span class="defi-state__k">Still reliable:</span> ' + esc(opts.rely) + '</p>');
-    if (opts.action && opts.action.href) {
-      parts.push('<p class="defi-state__action"><a href="' + esc(opts.action.href) + '">' + esc(opts.action.label || "Continue") + '</a></p>');
-    }
+    if (opts.action && (opts.action.href || opts.action.attr)) parts.push('<p class="defi-state__action">' + actionHtml(opts.action) + '</p>');
     parts.push('</div></div>');
     return parts.join("");
+  }
+
+  function actionHtml(a) {
+    var label = esc(a.label || "Continue");
+    if (a.href) return '<a href="' + esc(a.href) + '"' + (a.primary ? ' class="defi-btn defi-btn--primary"' : "") + '>' + label + '</a>';
+    if (!/^data-[a-z-]+$/.test(a.attr)) throw new Error("A block action needs an href or a data attribute, got '" + a.attr + "'.");
+    return '<button type="button" class="defi-btn defi-btn--' + (a.primary ? "primary" : "ghost") + '" ' + a.attr + '>' + label + '</button>';
   }
 
   // Inline label for a table cell, chart tooltip or stat card. The visible

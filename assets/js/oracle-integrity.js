@@ -135,6 +135,9 @@
   };
 
   let activeIssuer = null;
+  // What the shared gate needs to know about this page: its banner key, name, table and required fields.
+  const PAGE = { id: "oracle-integrity", title: "Oracle & Data Integrity", table: ORACLE_DATA,
+    required: ["riskScoreBase", "latencyMs", "redemptionRisk", "failurePatterns", "freshnessHours"] };
   let inflight = null;
   let lastResult = null;   // typed result published to DefiRwaReport
 
@@ -292,15 +295,17 @@
 
     inflight = (async () => {
       try {
-        const g = R().gate({ table: ORACLE_DATA, chosen: activeIssuer, required: ["riskScoreBase", "latencyMs", "redemptionRisk", "failurePatterns", "freshnessHours"] });
+        const g = R().gate({ table: PAGE.table, chosen: activeIssuer, required: PAGE.required });
+        R().publishUsable(PAGE);
         if (!g.ok) {
-          container.innerHTML = R().stateHtml("Oracle & Data Integrity", g, ORACLE_DATA);
+          container.innerHTML = R().stateHtml(PAGE, g);
           R().bindChooser(container, setIssuer);
           lastResult = R().publish("oracleIntegrity", R().result(g, null));
           return;
         }
         const result = calculate(g.key);
-        container.innerHTML = R().recordBanner(g) + buildHtml(g.key, g.key, result, true);
+        container.innerHTML = R().recordBanner(g, PAGE) + buildHtml(g.key, g.key, result, true);
+        R().bindChooser(container, setIssuer);
         lastResult = R().publish("oracleIntegrity", R().result(g, result.score));
         const btn = document.getElementById("oracle-refresh-btn");
         if (btn) btn.addEventListener("click", () => render(true));

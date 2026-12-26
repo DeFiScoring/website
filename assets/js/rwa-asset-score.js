@@ -1,8 +1,8 @@
 /* DeFi Scoring – rwa-asset-score.js
  *
- * RWA Asset Risk Score. Pulls the RWA protocol list from DeFiLlama, scans the
- * connected wallet for tracked RWA tokens, and scores an asset 300–850 ONLY
- * from dated evidence records (assets/data/rwa-evidence.json).
+ * RWA Asset Risk Score. Pulls the RWA protocol list from DeFiLlama, reads which
+ * tracked RWA tokens the visitor's wallet holds, and scores an asset 300–850
+ * ONLY from dated evidence records (assets/data/rwa-evidence.json).
  *
  * Evidence rule (#121, docs/rwa-asset-score.md):
  *   • Six factors: TVL & liquidity (from the feed) and issuer, NAV, redemption,
@@ -18,17 +18,29 @@
  *   • No issuer is ever assumed. The active issuer comes from a held token's
  *     registry entry or from an evidence record — never from a hard-coded
  *     leader or a substring of a protocol name. With neither, it is null.
+ *   • With no usable record at all the page says so once, in one block, and
+ *     draws no factor card and no score column.
+ *
+ * Wallet:
+ *   • The wallet is the one DefiWallet.pageWallet() names: the signed-in
+ *     account's, else a browser wallet connected during this visit. While the
+ *     session is being checked the page says that and nothing else.
+ *   • Holdings come from GET /api/portfolio, matched by chain and contract. The
+ *     browser wallet is asked only when that answer is missing or incomplete.
+ *   • A read that failed is never "nothing held", and an unpriced token keeps
+ *     no value: it is never counted as 0.
  *
  * Public API:
- *   window.DefiRWAScore.render() / refresh()
+ *   window.DefiRWAScore.render() / refresh()   refresh reads everything again
  *   window.DefiRWAScore.activeIssuer   string | null
- *   window.DefiRWAScore.walletScan     { status, rows, as_of, source, reason, failed_calls }
+ *   window.DefiRWAScore.walletScan     { status, wallet, rows, as_of, source, reason, failed_calls }
  *   window.DefiRWAScore.walletAssets   walletScan.rows (back-compat)
  *   window.DefiRWAScore.result         the last scored result (or null)
  *   window.DefiRWAScoreLib             pure functions, for tests
  *
  * Publishes module "assetRisk" and the holdings to window.DefiRwaReport when
- * present (#120). Emits `defi:rwa:issuer` with issuer null when unassigned.
+ * present (#120). Emits `defi:rwa:wallet-scan` as soon as the wallet has been
+ * read, and `defi:rwa:issuer` with issuer null when unassigned.
  */
 (function () {
   if (window.DefiRWAScore) return;
@@ -37,6 +49,10 @@
   const EVIDENCE_URL = "/assets/data/rwa-evidence.json";
   const FEED_URL = "https://api.llama.fi/protocols";
   const FEED_SOURCE = "defillama:protocols";
+  // Same origin unless a preview points the dashboard's API client elsewhere (dashboard.js).
+  const API_BASE = (window.DEFI_API_BASE || "").replace(/\/$/, "");
+  const PORTFOLIO_SOURCE = "portfolio-scan";
+  const READ_TIMEOUT_MS = 30000;
 
   // -------- Tracked RWA tokens (lowercase address -> registry entry) -------
   // A curated token registry, keyed by contract address. The issuer here is
@@ -52,6 +68,9 @@
     "0xdb25f211ab05b1c97d595516f45794528a807ad8": { symbol: "EURS",  name: "STASIS EURO",                                     issuer: "STASIS",                category: "Stablecoin",         chain: "ethereum" },
     "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": { symbol: "sUSDS", name: "Sky Savings USDS",                                issuer: "Sky",                   category: "Tokenized Treasury", chain: "ethereum" },
   };
+  const TRACKED_COUNT = Object.keys(RWA_TOKENS).length;
+  // The only chains a wallet has to be read on to answer for these tokens.
+  const TRACKED_CHAINS = Array.from(new Set(Object.values(RWA_TOKENS).map((t) => t.chain)));
 
   // -------- Factor model ----------------------------------------------------
   const BASE = 300;
@@ -178,6 +197,15 @@
     return null;
   }
 
+  /** Assets with at least one dated, sourced factor to show. null: the records could not be read. */
+  function usableRecords(evidence, now) {
+    if (!evidence || evidence.status === "unavailable") return null;
+    return evidence.assets.filter((a) => FACTORS.slice(1).some((d) => {
+      const f = evaluateEvidence(d, (a.factors || {})[d.key], now, evidence.max_age_days);
+      return f.status === "observed" || f.status === "stale";
+    })).length;
+  }
+
   // -------- Feed -------------------------------------------------------------
   const FEED_NAME_RE = /(buidl|ondo|usdy|ousg|backed|hashnote|superstate|franklin|wisdomtree|maple|centrifuge|goldfinch)/;
   /** DeFiLlama /protocols body → RWA rows. Ordering basis: reported TVL desc, unknown TVL last. */
@@ -201,7 +229,65 @@
     return rows.slice(0, 20);
   }
 
-  // -------- Wallet scan -----------------------------------------------------
+  // -------- Wallet holdings -------------------------------------------------
+  function notRead(reason, source) {
+    return { status: "unavailable", reason, rows: [], as_of: null, source: source || null, failed_calls: 0 };
+  }
+
+  // GET /api/portfolio does not say when it shortened a token list: its last
+  // resort reads only recently moved tokens, the others stop at 100 per chain.
+  // In such an answer "not in the list" does not mean "not held".
+  const LIST_LIMIT = 100;
+  function mayBeCut(chain) {
+    const tokens = (chain.tokens || []).filter((t) => t && t.contract !== "native");
+    return tokens.length >= LIST_LIMIT || (chain.sources || []).includes("etherscan");
+  }
+
+  /**
+   * The tracked tokens in a GET /api/portfolio answer, matched by chain and
+   * contract, never by symbol. A chain whose tokens could not be read is
+   * unknown, not empty. A token without a price keeps its amount and no value.
+   */
+  function holdingsFromPortfolio(body) {
+    if (!body || body.success === false || !Array.isArray(body.chains) || !Array.isArray(body.positions)) {
+      return notRead("portfolio_malformed", PORTFOLIO_SOURCE);
+    }
+    const asOf = typeof body.updatedAt === "string" ? body.updatedAt : null;
+    const inUsd = body.fiat == null || body.fiat === "USD";
+    const unread = [];
+    let cut = false;
+    TRACKED_CHAINS.forEach((id) => {
+      const chain = body.chains.find((c) => c && c.chain === id);
+      // A failed read of the chain's own coin says nothing about its tokens.
+      if (!chain || (chain.errors || []).some((e) => e && e.source !== "native")) unread.push(chainName(id, chain));
+      else if (mayBeCut(chain)) cut = true;
+    });
+    const rows = [];
+    body.positions.forEach((p) => {
+      const address = String((p && p.contract) || "").toLowerCase();
+      const meta = /^0x[0-9a-f]{40}$/.test(address) ? RWA_TOKENS[address] : null;
+      if (!meta || meta.chain !== p.chainId) return;
+      const value = inUsd && p.price_status === "priced" && isNum(p.value_usd) && p.value_usd >= 0 ? p.value_usd : null;
+      rows.push(Object.assign({ address }, meta, {
+        amount: isNum(p.amount) ? p.amount : null, value_usd: value,
+        status: value == null ? "unpriced" : value === 0 ? "observed_zero" : "observed",
+        reason: value == null ? "no_price" : null, as_of: asOf, source: PORTFOLIO_SOURCE,
+      }));
+    });
+    rows.sort((a, b) => (b.value_usd == null ? -1 : b.value_usd) - (a.value_usd == null ? -1 : a.value_usd));
+    const base = { rows, as_of: asOf, source: PORTFOLIO_SOURCE, failed_calls: 0, unread_chains: unread };
+    if (unread.length === TRACKED_CHAINS.length && !rows.length) return Object.assign(base, { status: "unavailable", reason: "chains_unread" });
+    if (unread.length) {
+      return Object.assign(base, { status: "partial", reason: "some_chains_unread",
+        coverage: Math.round((1 - unread.length / TRACKED_CHAINS.length) * 1e4) / 1e4 });
+    }
+    if (cut) return Object.assign(base, { status: "partial", reason: "token_list_cut" });
+    return Object.assign(base, { status: rows.length ? "observed" : "observed_zero", reason: rows.length ? null : "no_rwa_holdings" });
+  }
+  function chainName(id, chain) {
+    return chain && chain.chainName ? String(chain.chainName) : id.charAt(0).toUpperCase() + id.slice(1);
+  }
+
   /**
    * Reads balanceOf for every tracked token through the EIP-1193 provider.
    * A rejected call is a failure, not "no balance": all rejected → unavailable;
@@ -209,19 +295,19 @@
    */
   async function scanWallet(addr, provider, nowIso) {
     const asOf = nowIso || new Date().toISOString();
-    if (!addr) return { status: "unavailable", reason: "no_wallet_connected", rows: [], as_of: null, source: null, failed_calls: 0 };
-    if (!provider || typeof provider.request !== "function") {
-      return { status: "unavailable", reason: "no_provider", rows: [], as_of: null, source: null, failed_calls: 0 };
-    }
+    if (!addr) return notRead("no_wallet_connected");
+    if (!provider || typeof provider.request !== "function") return notRead("no_provider");
     const data = "0x70a08231" + String(addr).toLowerCase().replace(/^0x/, "").padStart(64, "0");
     const rows = [];
-    let failed = 0, answered = 0;
+    let failed = 0, answered = 0, noContract = 0;
     for (const [tokenAddr, meta] of Object.entries(RWA_TOKENS)) {
       try {
         const hex = await provider.request({ method: "eth_call", params: [{ to: tokenAddr, data }, "latest"] });
         if (typeof hex !== "string" || !/^0x[0-9a-fA-F]*$/.test(hex)) { failed++; continue; }
+        // "0x" comes from a network where this contract does not exist: no balance was read.
+        if (hex === "0x") { failed++; noContract++; continue; }
         answered++;
-        if (hex !== "0x" && !/^0x0*$/.test(hex)) {
+        if (!/^0x0*$/.test(hex)) {
           rows.push(Object.assign({ address: tokenAddr }, meta, {
             rawBalance: hex, value_usd: null, status: "unpriced", reason: "no_price", as_of: asOf, source: "wallet:eth_call",
           }));
@@ -231,9 +317,33 @@
     // coverage: the share of tracked-token reads that answered (#119: partial states its coverage).
     const coverage = Math.round((answered / (answered + failed)) * 1e4) / 1e4;
     const base = { rows, as_of: asOf, source: "wallet:eth_call", failed_calls: failed, coverage };
-    if (!answered) return Object.assign(base, { status: "unavailable", reason: "all_calls_failed", rows: [] });
+    if (!answered) {
+      const elsewhere = noContract > 0 && await otherNetwork(provider);
+      return Object.assign(base, { status: "unavailable", reason: elsewhere ? "wrong_network" : "all_calls_failed", rows: [] });
+    }
     if (failed) return Object.assign(base, { status: "partial", reason: "some_calls_failed" });
     return Object.assign(base, { status: rows.length ? "observed" : "observed_zero", reason: rows.length ? null : "no_rwa_holdings" });
+  }
+  async function otherNetwork(provider) {
+    try {
+      const id = parseInt(await provider.request({ method: "eth_chainId" }), 16);
+      return id > 0 && id !== 1;
+    } catch (_) { return false; }
+  }
+
+  /**
+   * The browser wallet asks each tracked token directly, so it can settle what
+   * the portfolio scan left open. It knows no prices: a value the scan found is kept.
+   */
+  function completeWith(scan, direct) {
+    if (direct.status === "unavailable") {
+      // Both failed: say what the reader can act on. Waiting a minute helps, "no answer" does not.
+      return scan.status === "unavailable" && (scan.reason !== "rate_limited" || direct.reason === "wrong_network") ? direct : scan;
+    }
+    const known = scan.rows.map((r) => r.address);
+    const rows = scan.rows.concat(direct.rows.filter((r) => !known.includes(r.address)));
+    const status = direct.status === "partial" ? "partial" : rows.length ? "observed" : "observed_zero";
+    return Object.assign({}, direct, { rows, status, reason: status === "observed" ? null : direct.reason });
   }
 
   // -------- Subject selection ----------------------------------------------
@@ -267,6 +377,10 @@
 
   /** The assetRisk result published to the RWA report (#120). */
   function toReportResult(scored, evidence) {
+    if (evidence && evidence.status === "unavailable") {
+      return { status: "unavailable", value: null, as_of: null, source: "rwa-evidence", model_version: MODEL_VERSION,
+        coverage: 0, reason: evidence.reason };
+    }
     if (!scored || scored.status !== "observed") {
       return { status: "insufficient", value: null, as_of: scored ? scored.as_of : null,
         source: "rwa-evidence" + (evidence && evidence.dataset_version ? ":" + evidence.dataset_version : ""),
@@ -278,11 +392,14 @@
       model_version: MODEL_VERSION, coverage: scored.coverage, reason: null };
   }
   function toReportHoldings(scan) {
-    return { status: scan.status, as_of: scan.as_of, source: scan.source, reason: scan.reason,
+    return { wallet: scan.wallet || null, status: scan.status, as_of: scan.as_of, source: scan.source, reason: scan.reason,
       coverage: typeof scan.coverage === "number" ? scan.coverage : null,
-      rows: (scan.rows || []).map((r) => ({ asset: r.symbol, issuer: r.issuer || null, value_usd: null,
-        chain: r.chain || null, contract: r.address || null, rawBalance: r.rawBalance || null,
-        status: "unpriced", reason: "no_price", as_of: r.as_of, source: r.source })) };
+      rows: (scan.rows || []).map((r) => {
+        const priced = isNum(r.value_usd);
+        return { asset: r.symbol, issuer: r.issuer || null, value_usd: priced ? r.value_usd : null,
+          chain: r.chain || null, contract: r.address || null, rawBalance: r.rawBalance || null,
+          status: priced ? r.status : "unpriced", reason: priced ? null : "no_price", as_of: r.as_of, source: r.source };
+      }) };
   }
 
   // ---------------- helpers ---------------------------------------------
@@ -294,6 +411,13 @@
     return "$" + n.toFixed(2);
   }
   function fmtTime(iso) { return String(iso).replace("T", " ").slice(0, 16) + " UTC"; }
+  // What someone holds is shown to the dollar; the feed's billions are not.
+  function fmtValue(n) {
+    if (n > 0 && n < 1) return "<$1";
+    return n >= 1e6 ? fmtUsd(n) : "$" + Math.round(n).toLocaleString("en-US");
+  }
+  function fmtAmount(n) { return n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 6 : 2 }); }
+  function shorten(a) { return String(a).slice(0, 6) + "…" + String(a).slice(-4); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
   function gradeColor(score) { if (score == null) return "var(--defi-text-dim)"; return globalThis.DefiRwaGrades.colorOf(score, ["#2bd4a4", "#5b8cff", "#f5b042", "#fc6464"]); }
   const REASON_TEXT = {
@@ -304,69 +428,184 @@
     tvl_missing: "TVL not reported",
   };
 
-  // ---------------- data fetch ------------------------------------------
-  let cache = null;        // { fetchedAt, rows }
-  let evidenceCache = null;
-  const CACHE_MS = 5 * 60 * 1000;
-
-  async function fetchFeed() {
-    if (cache && (Date.now() - cache.fetchedAt) < CACHE_MS) return cache;
-    const res = await fetch(FEED_URL);
-    if (!res.ok) { const e = new Error("DeFiLlama returned " + res.status); e.reason = "feed_http_" + res.status; throw e; }
-    let body;
-    try { body = await res.json(); } catch (_) { const e = new Error("DeFiLlama returned a non-JSON body"); e.reason = "feed_malformed"; throw e; }
-    cache = { fetchedAt: Date.now(), as_of: new Date().toISOString(), rows: normalizeFeed(body) };
-    return cache;
+  // ---------------- words for the wallet --------------------------------
+  const TRY_AGAIN = { label: "Try again", attr: "data-rwa-refresh" };
+  function signInHref() {
+    const at = window.location;
+    return "/account/" + (at ? "?next=" + encodeURIComponent(at.pathname + at.search + at.hash) : "");
   }
-  async function fetchEvidence() {
-    if (evidenceCache) return evidenceCache;
-    try {
-      const res = await fetch(EVIDENCE_URL, { credentials: "omit" });
-      if (!res.ok) return { status: "unavailable", reason: "evidence_http_" + res.status, assets: [], max_age_days: 365, dataset_version: null };
-      evidenceCache = normEvidence(await res.json());
-      return evidenceCache;
-    } catch (_) {
-      return { status: "unavailable", reason: "evidence_unreachable", assets: [], max_age_days: 365, dataset_version: null };
+
+  /**
+   * What to say when the tracked tokens of a wallet are not known in full, or
+   * there are none: options for DefiStatus.block(), with the state in `state`.
+   * null when they were read in full and there is at least one. The exposure
+   * page uses it too, so one situation has one sentence.
+   */
+  function walletState(page, scan) {
+    const where = TRACKED_CHAINS.map((id) => chainName(id)).join(", ");
+    if (page.status === "checking") return { state: "loading", detail: "Checking whether you are signed in." };
+    if (page.status === "signed-out") {
+      return { state: "signed-out", detail: `Once you are signed in, this page looks for the ${TRACKED_COUNT} tokens it tracks in your wallet.`,
+        action: { label: "Sign in", href: signInHref(), primary: true } };
     }
+    if (page.status === "none-linked") {
+      return { state: "empty", title: "No linked wallet", detail: `Link a wallet to your account to see which of the ${TRACKED_COUNT} tracked tokens it holds.`,
+        action: { label: "Link a wallet", attr: "data-link-wallet", primary: true } };
+    }
+    if (page.status === "unreadable") {
+      return { state: "unavailable", title: "Your account", detail: "We could not check your account, so no wallet was read. That does not mean you hold nothing.", action: TRY_AGAIN };
+    }
+    const who = shorten(page.wallet);
+    if (scan.status === "partial") {
+      const missing = scan.failed_calls ? `${scan.failed_calls} of ${TRACKED_COUNT} token reads failed`
+        : scan.unread_chains && scan.unread_chains.length ? (scan.rows.length ? "Some token balances on " : "Token balances on ") + scan.unread_chains.join(", ")
+        : "Part of this wallet's token list";
+      return { state: "partial", title: who, missing, action: TRY_AGAIN,
+        detail: scan.rows.length ? "We could read some tracked tokens, listed on this page. There may be more." : "No tracked token was found in the part we could read. There may be some in the rest." };
+    }
+    if (scan.status !== "observed" && scan.status !== "observed_zero") {
+      const why = {
+        rate_limited: "There were too many wallet reads in the last minute. Wait a minute, then try again.",
+        wrong_network: "The wallet scan did not answer, and your browser wallet is on another network. Switch it to Ethereum, then try again.",
+      }[scan.reason] || "The wallet scan did not answer.";
+      return { state: "unavailable", title: who, detail: why + " That does not mean the wallet is empty.",
+        missing: "Token balances on " + where, action: TRY_AGAIN };
+    }
+    if (!scan.rows.length) {
+      return { state: "no-holdings", title: "None of the tracked RWA tokens is in this wallet",
+        detail: `We looked for ${TRACKED_COUNT} tokens on ${where} in ${who}.` };
+    }
+    return null;
+  }
+
+  // The same block as a sentence to be heard: a title that is only an address
+  // or the name of a part of the page says nothing by itself.
+  function spoken(said) {
+    if (!said) return "";
+    return said.state === "no-holdings" || said.state === "empty" ? `${said.title}. ${said.detail}` : said.detail;
+  }
+
+  function blockHtml(said) {
+    const S = window.DefiStatus;
+    if (S && typeof S.block === "function") return S.block(said.state, said);
+    return `<div data-state="${esc(said.state)}">${said.title ? `<strong>${esc(said.title)}.</strong> ` : ""}${esc(said.detail)}${said.missing ? ` Missing: ${esc(said.missing)}.` : ""}</div>`;
+  }
+
+  // ---------------- data fetch ------------------------------------------
+  const CACHE_MS = 5 * 60 * 1000;
+  let feedRead = null;       // { at, promise }
+  let evidenceRead = null;
+
+  // `reason` is for the console and the report, never for the page.
+  function failure(reason, status) { return Object.assign(new Error(reason), { reason, status: status || 0 }); }
+  // Our own API is asked the way the other pages ask it, the feed without cookies.
+  async function readJson(url, fresh, name, credentials = "omit") {
+    const init = { credentials };
+    if (fresh) init.cache = "reload";
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) init.signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+    let res, body;
+    try { res = await fetch(url, init); } catch (_) { throw failure(name + "_unreachable"); }
+    if (!res.ok) throw failure(name + "_http_" + res.status, res.status);
+    try { body = await res.json(); } catch (_) { throw failure(name + "_malformed"); }
+    return body;
+  }
+
+  function readFeed(fresh) {
+    if (!fresh && feedRead && Date.now() - feedRead.at < CACHE_MS) return feedRead.promise;
+    const read = { at: Date.now(), promise: readJson(FEED_URL, fresh, "feed").then((body) => ({ rows: normalizeFeed(body), as_of: new Date().toISOString() })) };
+    feedRead = read;
+    read.promise.catch(() => { if (feedRead === read) feedRead = null; });   // ask again next time
+    return read.promise;
+  }
+
+  function readEvidence(fresh) {
+    if (!fresh && evidenceRead) return evidenceRead;
+    const read = readJson(EVIDENCE_URL, fresh, "evidence").then(normEvidence, (err) => {
+      if (evidenceRead === read) evidenceRead = null;
+      return { status: "unavailable", reason: err.reason, assets: [], max_age_days: 365, dataset_version: null };
+    });
+    evidenceRead = read;
+    read.then((evidence) => {
+      const banner = window.DefiRwaProvenance;
+      if (banner && typeof banner.setUsableRecords === "function") banner.setUsableRecords("rwa-asset-score", usableRecords(evidence, Date.now()));
+    });
+    return read;
+  }
+
+  // The wallet this page describes. wallet-connect.js knows it; without that
+  // script there is no account to ask, only an address another script left.
+  function pageWallet() {
+    const dw = window.DefiWallet;
+    if (dw && typeof dw.pageWallet === "function") return dw.pageWallet();
+    const address = (dw && dw.address) || window.userWallet || null;
+    return { status: address ? "wallet" : "signed-out", wallet: address, signedIn: false };
+  }
+  const NO_WALLET = { "signed-out": "no_wallet_connected", "none-linked": "no_linked_wallet", "unreadable": "account_unreadable" };
+
+  async function readHoldings(page, fresh) {
+    if (!page.wallet) return Object.assign(notRead(NO_WALLET[page.status]), { wallet: null });
+    let scan;
+    try {
+      scan = holdingsFromPortfolio(await readJson(API_BASE + "/api/portfolio?wallet=" + encodeURIComponent(page.wallet) +
+        "&fiat=USD&chains=" + TRACKED_CHAINS.join(","), fresh, "portfolio", "same-origin"));
+    } catch (err) {
+      scan = notRead(err.status === 429 ? "rate_limited" : err.reason || "portfolio_malformed", PORTFOLIO_SOURCE);
+    }
+    const provider = (window.DefiWallet && window.DefiWallet.provider) || window.ethereum;
+    if (provider && (scan.status === "unavailable" || scan.status === "partial")) {
+      const direct = await answerWithin(READ_TIMEOUT_MS, scanWallet(page.wallet, provider));
+      if (direct) scan = completeWith(scan, direct);
+    }
+    if (scan.status === "unavailable" || scan.status === "partial") console.warn("[rwa-asset-score] holdings:", scan.status, scan.reason);
+    return Object.assign({}, scan, { wallet: page.wallet });
+  }
+  // A browser wallet that never answers must not leave the page loading.
+  function answerWithin(ms, promise) {
+    if (typeof setTimeout !== "function") return promise;
+    return Promise.race([promise, new Promise((done) => { setTimeout(() => done(null), ms); })]);
   }
 
   // ---------------- rendering -------------------------------------------
-  function renderShell(container) {
-    container.innerHTML = `
-      <div class="defi-card" style="text-align:center;padding:36px 20px">
-        <div class="defi-empty" style="border:none;padding:0">Loading RWA market data…</div>
-      </div>`;
+  const TITLE = "RWA Asset Risk Score";
+  const DIM = "font-size:12px;color:var(--defi-text-dim);line-height:1.5";
+
+  function cardTitle(text) { return `<h2 class="defi-card__title" style="margin-top:0">${esc(text)}</h2>`; }
+  function titleRow(text, buttonId) {
+    return `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px">
+            <h2 class="defi-card__title" style="margin:0">${esc(text)}</h2>
+            <button id="${esc(buttonId)}" class="defi-btn defi-btn--ghost" type="button" style="min-height:36px;padding:6px 14px" data-rwa-refresh>Refresh</button>
+          </div>`;
+  }
+  const topRow = () => titleRow(TITLE, "rwa-refresh-btn");
+
+  function loadingHtml() {
+    return `<div class="defi-card">${blockHtml({ state: "loading", title: TITLE, detail: "Reading your account, your wallet and the market data." })}</div>`;
   }
 
-  function walletHtml(wallet, scan) {
-    if (!wallet) return { chip: `<span class="defi-chip">Market view (no wallet)</span>`, body: "" };
-    if (scan.status === "unavailable") {
-      return { chip: `<span class="defi-chip" data-status="unavailable">Wallet scan unavailable</span>`,
-        body: `<div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim)" data-status="unavailable">Could not read this wallet's token balances (${esc(scan.reason)}). Holdings are unknown, not empty.</div>` };
-    }
-    const chips = scan.rows.length
-      ? `<div style="margin-top:12px">
-           <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--defi-text-dim);margin-bottom:8px">Tracked RWA tokens detected in your wallet</div>
-           <div style="display:flex;flex-wrap:wrap;gap:6px">
-             ${scan.rows.map((a) => `<span class="defi-chip">${esc(a.symbol)} · ${esc(a.issuer)}</span>`).join("")}
-           </div>
-         </div>` : "";
-    if (scan.status === "partial") {
-      return { chip: `<span class="defi-chip" data-status="partial">Wallet partly scanned</span>`,
-        body: chips + `<div style="margin-top:10px;font-size:12px;color:var(--defi-text-dim)" data-status="partial">${scan.failed_calls} of ${Object.keys(RWA_TOKENS).length} token reads failed; holdings may be incomplete.</div>` };
-    }
-    if (scan.status === "observed_zero") {
-      return { chip: `<span class="defi-chip" style="background:rgba(43,212,164,.12);color:#2bd4a4;border-color:rgba(43,212,164,.3)">Wallet scanned</span>`,
-        body: `<div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim)" data-status="observed_zero">No tracked RWA tokens detected in this wallet on Ethereum.</div>` };
-    }
-    return { chip: `<span class="defi-chip" style="background:rgba(43,212,164,.12);color:#2bd4a4;border-color:rgba(43,212,164,.3)">Wallet scanned</span>`, body: chips };
+  /** The first card while no asset can be scored: why, and what is tracked. */
+  function noScoresHtml(unread) {
+    const said = unread
+      ? { state: "unavailable", title: "The research records could not be loaded", action: TRY_AGAIN,
+          detail: "An asset is scored only from its records, so no score is shown." }
+      : { state: "insufficient", title: "No asset has a dated research record yet",
+          detail: "The records for this page are being reviewed. An asset gets a score only when its issuer, NAV, redemption, custody and oracle records all have a review date and a source." };
+    return `
+        <div class="defi-card" style="margin-bottom:18px" data-part="scores" data-status="${esc(said.state)}">
+          ${titleRow("Asset scores", "rwa-refresh-btn")}
+          ${blockHtml(said)}
+          <h3 id="rwa-tracked-tokens" style="margin:18px 0 8px;font-size:13px;font-weight:600">Tokens tracked on this page (${TRACKED_COUNT})</h3>
+          <ul aria-labelledby="rwa-tracked-tokens" data-rwa-tracked style="list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0">
+            ${Object.values(RWA_TOKENS).map((t) => `<li class="defi-chip">${esc(t.symbol)} · ${esc(t.issuer)}</li>`).join("")}
+          </ul>
+        </div>`;
   }
 
   function headlineHtml(primary, scored) {
     if (!primary) {
       return `
         <div style="font-size:40px;font-weight:800;line-height:1;color:var(--defi-text-dim);margin-top:18px" data-status="insufficient">Not scored</div>
-        <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim)" data-issuer="unassigned">No asset selected and no issuer assigned. Connect a wallet holding a tracked RWA token, or see the table below for assets with evidence on file.</div>`;
+        <div style="margin-top:12px;${DIM}" data-issuer="unassigned">No asset is selected and no issuer is assumed. A score appears here for a tracked token in your wallet, or for a protocol in the table below that has records on file.</div>`;
     }
     const who = `<div style="margin-top:10px;font-size:13px">${esc(primary.name)}${primary.issuer ? " · " + esc(primary.issuer) : ""}</div>`;
     if (scored.status !== "observed") {
@@ -374,7 +613,7 @@
         <div style="font-size:40px;font-weight:800;line-height:1;color:var(--defi-text-dim);margin-top:18px" data-status="${esc(scored.status)}">Not scored</div>
         ${who}
         <div style="margin-top:12px;font-size:12px;color:var(--defi-text-dim);text-align:left">Score withheld — missing or unusable evidence:
-          <ul style="margin:6px 0 0 16px;padding:0" data-missing>${scored.missing.map((m) => `<li>${esc(m.label)}: ${esc(REASON_TEXT[m.reason] || m.reason)}</li>`).join("")}</ul>
+          <ul style="margin:6px 0 0 16px;padding:0" data-missing>${scored.missing.map((m) => `<li>${esc(m.label)}: ${esc(REASON_TEXT[m.reason] || "no usable record")}</li>`).join("")}</ul>
         </div>`;
     }
     const color = gradeColor(scored.score);
@@ -403,7 +642,7 @@
       const ok = f.status === "observed" || f.status === "observed_zero";
       const pct = f.points != null ? Math.round((f.points / f.max) * 100) : 0;
       const val = f.points != null ? `${f.points}/${f.max}${ok ? "" : " (not counted)"}` : "no evidence";
-      const meta = f.as_of ? `as of ${esc(f.as_of)}${f.source ? " · " + esc(f.source) : ""}` : esc(REASON_TEXT[f.reason] || f.reason || "");
+      const meta = f.as_of ? `as of ${esc(f.as_of)}${f.source ? " · " + esc(f.source) : ""}` : esc(REASON_TEXT[f.reason] || "");
       return `
         <div style="margin-bottom:10px" data-factor="${esc(f.key)}" data-status="${esc(f.status)}">
           <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--defi-text-dim);margin-bottom:4px">
@@ -417,9 +656,60 @@
     }).join("");
   }
 
-  function buildHtml(payload) {
-    const { wallet, scan, primary, scored, feed } = payload;
-    const w = walletHtml(wallet, scan);
+  function scoreCardsHtml(primary, scored) {
+    return `
+      <div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));margin-bottom:18px">
+        <div class="defi-card" style="min-width:0" data-part="scores">
+          ${topRow()}
+          <div style="text-align:center">${headlineHtml(primary, scored)}</div>
+        </div>
+        <div class="defi-card" style="min-width:0">
+          ${cardTitle("Score breakdown")}
+          <div style="margin-top:14px">${factorsHtml(scored)}</div>
+          <div style="margin-top:14px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">
+            Range 300–850. Each factor is scored only from its own dated, sourced evidence record; a factor without one earns no points,
+            and an overall score is shown only when all six are evidenced. The score describes the documented evidence at the dates
+            shown — it is not a recommendation or an assessment of suitability. Model ${MODEL_VERSION}.
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function holdingHtml(r) {
+    const amount = isNum(r.amount) ? fmtAmount(r.amount) + " " + r.symbol : "";
+    const S = window.DefiStatus;
+    const right = isNum(r.value_usd) ? `<strong>${esc(fmtValue(r.value_usd))}</strong>`
+      : S && typeof S.badge === "function" ? S.badge("unpriced") : "Unpriced";
+    return `
+            <li data-holding="${esc(r.symbol)}" style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(148,163,184,.1)">
+              <span style="min-width:0;overflow-wrap:anywhere"><strong>${esc(r.symbol)}</strong> <span style="${DIM}">${esc(r.issuer || "")}</span></span>
+              <span style="flex:none;text-align:right">${right}${amount ? `<br><span style="${DIM}">${esc(amount)}</span>` : ""}</span>
+            </li>`;
+  }
+
+  function walletCardHtml(page, scan) {
+    const said = walletState(page, scan);
+    const rows = page.wallet ? scan.rows : [];
+    return `
+        <div class="defi-card" style="min-width:0" data-part="wallet" data-wallet-status="${esc(page.wallet ? scan.status : page.status)}">
+          ${cardTitle("Your wallet")}
+          ${rows.length ? `
+          <p style="margin:0;${DIM}">Tracked tokens in ${esc(shorten(page.wallet))}${scan.as_of ? ", read " + esc(fmtTime(scan.as_of)) : ""}</p>
+          <ul style="list-style:none;margin:8px 0 14px;padding:0;font-size:13px">${rows.map(holdingHtml).join("")}</ul>` : ""}
+          ${said ? blockHtml(said) : ""}
+          ${rows.length ? `<p style="margin:14px 0 0;font-size:13px"><a href="/dashboard/portfolio-rwa-exposure/" style="display:inline-flex;align-items:center;min-height:24px;color:var(--defi-accent)">See your RWA exposure</a></p>` : ""}
+        </div>`;
+  }
+
+  function marketCardHtml(feed) {
+    if (!feed) {
+      return `
+        <div class="defi-card" style="min-width:0" data-part="market">
+          ${cardTitle("Top RWA market data")}
+          ${blockHtml({ state: "unavailable", title: "Could not load RWA data", action: TRY_AGAIN,
+            detail: "DeFiLlama did not answer, so the protocols and their TVL are missing. The rest of this page does not depend on it." })}
+        </div>`;
+    }
     const known = feed.rows.filter((r) => r.tvl != null);
     const totalTvl = known.reduce((s, r) => s + r.tvl, 0);
     const unknownTvl = feed.rows.length - known.length;
@@ -430,41 +720,34 @@
          </div>`
       : `<div class="defi-empty" data-status="observed_zero" style="margin-top:12px">No RWA protocols returned.</div>`;
     return `
-      <div class="defi-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;margin-bottom:18px">
-        <div class="defi-card" style="text-align:center">
-          <div class="defi-card__title" style="display:flex;justify-content:space-between;align-items:center">
-            <span>RWA Asset Risk Score</span>
-            <button id="rwa-refresh-btn" class="defi-btn defi-btn--ghost" type="button" style="font-size:12px;padding:4px 10px">Refresh</button>
-          </div>
-          ${headlineHtml(primary, scored)}
-          <div style="margin-top:18px;display:flex;gap:6px;justify-content:center;flex-wrap:wrap">${w.chip}</div>
-          ${w.body}
-        </div>
-
-        <div class="defi-card">
-          <div class="defi-card__title">Score breakdown</div>
-          <div style="margin-top:14px">${factorsHtml(scored)}</div>
-          <div style="margin-top:14px;font-size:11px;color:var(--defi-text-dim);line-height:1.5">
-            Range 300–850. Each factor is scored only from its own dated, sourced evidence record; a factor without one earns no points,
-            and an overall score is shown only when all six are evidenced. The score describes the documented evidence at the dates
-            shown — it is not a recommendation or an assessment of suitability. Model ${MODEL_VERSION}.
-          </div>
-        </div>
-
-        <div class="defi-card">
-          <div class="defi-card__title">Top RWA market data <span style="font-weight:400;font-size:11px;color:var(--defi-text-dim)" data-provenance="live_third_party">live read · DeFiLlama${feed.as_of ? " · " + esc(fmtTime(feed.as_of)) : ""}</span></div>
+        <div class="defi-card" style="min-width:0" data-part="market">
+          <h2 class="defi-card__title" style="margin-top:0">Top RWA market data <span style="font-weight:400;font-size:11px;color:var(--defi-text-dim)" data-provenance="live_third_party">live read · DeFiLlama${feed.as_of ? " · " + esc(fmtTime(feed.as_of)) : ""}</span></h2>
           ${marketBody}
-        </div>
-      </div>
+        </div>`;
+  }
 
+  /** view: { page, scan, feed (null: could not be read), usable, primary, scored } */
+  function buildHtml(view) {
+    const { page, scan, feed, usable, primary, scored } = view;
+    return `
+      ${usable ? scoreCardsHtml(primary, scored) : noScoresHtml(usable === null)}
+
+      <div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));margin-bottom:18px">
+        ${walletCardHtml(page, scan)}
+        ${marketCardHtml(feed)}
+      </div>
+      ${feed ? `
       <div class="defi-card">
-        <div class="defi-card__title">Tokenized RWA protocols · live read from DeFiLlama${feed.as_of ? ", fetched " + esc(fmtTime(feed.as_of)) : ""} · ordered by reported TVL, unknown TVL last</div>
+        ${cardTitle("Tokenized RWA protocols")}
+        <p style="margin:0;${DIM}">A live read from DeFiLlama${feed.as_of ? ", fetched " + esc(fmtTime(feed.as_of)) : ""}, ordered by reported TVL, unknown TVL last.</p>
         <div id="rwa-protocols-list" style="margin-top:12px"></div>
-      </div>`;
+      </div>` : ""}`;
   }
 
   function protocolsListHtml(rows, evidence, now) {
     if (!rows.length) return `<div class="defi-empty" data-status="observed_zero">No RWA protocols returned.</div>`;
+    // Without a usable record every cell of the column would say the same.
+    const rated = usableRecords(evidence, now) > 0;
     const td = "padding:10px;border-bottom:1px solid rgba(148,163,184,.08)";
     const th = "padding:8px 10px;border-bottom:1px solid rgba(148,163,184,.15)";
     return `
@@ -472,8 +755,8 @@
         <table style="width:100%;border-collapse:collapse;font-size:13px">
           <thead>
             <tr style="text-align:left;color:var(--defi-text-dim);font-size:11px;text-transform:uppercase;letter-spacing:.06em">
-              <th style="${th}">Protocol</th><th style="${th}">Category</th>
-              <th style="${th};text-align:right">TVL</th><th style="${th};text-align:right">Risk Score</th>
+              <th scope="col" style="${th}">Protocol</th><th scope="col" style="${th}">Category</th>
+              <th scope="col" style="${th};text-align:right">TVL</th>${rated ? `<th scope="col" style="${th};text-align:right">Risk Score</th>` : ""}
             </tr>
           </thead>
           <tbody>
@@ -486,8 +769,8 @@
                 <tr data-row="${esc(p.slug || p.name)}">
                   <td style="${td};font-weight:600">${esc(p.name)}</td>
                   <td style="${td};color:var(--defi-text-dim)">${esc(p.category || "—")}</td>
-                  <td style="${td};text-align:right"${p.tvl == null ? ' data-status="unavailable"' : ""}>${fmtUsd(p.tvl)}</td>
-                  <td style="${td};text-align:right">${cell}</td>
+                  <td style="${td};text-align:right"${p.tvl == null ? ' data-status="unavailable"' : ""}>${fmtUsd(p.tvl)}</td>${rated ? `
+                  <td style="${td};text-align:right">${cell}</td>` : ""}
                 </tr>`;
             }).join("")}
           </tbody>
@@ -508,102 +791,192 @@
     });
   }
 
+  function send(type, detail) {
+    try { window.dispatchEvent(new CustomEvent(type, { detail })); } catch (_) {}
+  }
+
   function publish(api, state) {
     api.activeIssuer = state.primary ? (state.primary.issuer || null) : null;
-    api.walletScan = state.scan;
-    api.walletAssets = state.scan.rows;
     api.protocols = state.feed ? state.feed.rows : [];
     api.result = state.scored;
     const report = window.DefiRwaReport;
     if (report && typeof report.publishModule === "function") {
-      try { report.publishModule("assetRisk", toReportResult(state.scored, state.evidence)); } catch (_) {}
-      if (state.wallet) { try { report.publishHoldings(toReportHoldings(state.scan)); } catch (_) {} }
+      try { report.publishModule("assetRisk", Object.assign({ wallet: state.page.wallet }, toReportResult(state.scored, state.evidence))); } catch (_) {}
     }
-    try {
-      window.dispatchEvent(new CustomEvent("defi:rwa:issuer", {
-        detail: { issuer: api.activeIssuer, asset: state.primary, status: state.scored ? state.scored.status : "insufficient",
-          wallet: state.wallet, walletAssets: state.scan.rows, walletScan: state.scan, protocols: api.protocols },
-      }));
-    } catch (_) {}
+    send("defi:rwa:issuer", { issuer: api.activeIssuer, asset: state.primary, status: state.scored ? state.scored.status : "insufficient",
+      wallet: state.page.wallet, walletAssets: state.scan.rows, walletScan: state.scan, protocols: api.protocols });
   }
 
   // ---------------- public render ---------------------------------------
-  let inflight = null;
+  const box = () => document.getElementById("rwa-score-container");
+  let running = null;   // the run in progress
+  let wanted = null;    // "again" | "fresh": asked for while it was
+  let view = null;      // what the page shows, null while it loads
 
-  async function render(force) {
-    const container = document.getElementById("rwa-score-container");
-    if (!container) return;
-    if (inflight) return inflight;
-    if (force) { cache = null; evidenceCache = null; }
-    renderShell(container);
+  function setBusy(container, on) {
+    if (typeof container.setAttribute === "function") container.setAttribute("aria-busy", String(on));
+  }
+  function showLoading(container) {
+    view = null;
+    container.innerHTML = loadingHtml();
+    setBusy(container, true);
+  }
 
-    inflight = (async () => {
-      const wallet = (window.DefiWallet && window.DefiWallet.address) || window.userWallet || null;
-      const provider = (window.DefiWallet && window.DefiWallet.provider) || window.ethereum;
-      const [feedR, scan, evidence] = await Promise.all([
-        fetchFeed().then((f) => ({ ok: true, f }), (err) => ({ ok: false, err })),
-        scanWallet(wallet, provider),
-        fetchEvidence(),
-      ]);
+  /**
+   * mode "again" draws anew, "fresh" also reads everything again. Asked for
+   * during a run, it follows that run, which may already have read what changed since.
+   */
+  function render(mode) {
+    if (!box()) return Promise.resolve();
+    if (running) {
+      if (mode && wanted !== "fresh") wanted = mode;
+      return running;
+    }
+    wanted = mode || "again";
+    running = (async () => {
       try {
-        if (!feedR.ok) throw feedR.err;
-        const feed = feedR.f;
-        const now = Date.now();
-        const primary = pickPrimary(scan, feed.rows, evidence);
-        const scored = primary
-          ? scoreAsset({ record: primary.record, tvl: primary.tvl, tvl_as_of: feed.as_of, now, max_age_days: evidence.max_age_days })
-          : null;
-        publish(window.DefiRWAScore, { wallet, scan, feed, evidence, primary, scored });
-
-        container.innerHTML = buildHtml({ wallet, scan, primary, scored, feed });
-        const refreshBtn = document.getElementById("rwa-refresh-btn");
-        if (refreshBtn) refreshBtn.addEventListener("click", () => render(true));
-        renderMarketChart(feed);
-        const list = document.getElementById("rwa-protocols-list");
-        if (list) list.innerHTML = protocolsListHtml(feed.rows, evidence, now);
-      } catch (err) {
-        console.warn("[rwa-asset-score] render failed:", err);
-        publish(window.DefiRWAScore, { wallet, scan, feed: null, evidence, primary: null, scored: null });
-        container.innerHTML = `
-          <div class="defi-card" style="text-align:center;padding:30px 20px" data-status="unavailable">
-            <div style="color:#fca5a5;font-size:14px">Could not load RWA data right now.</div>
-            <div style="font-size:12px;color:var(--defi-text-dim);margin-top:8px">${esc(err && err.message || String(err))}</div>
-            <button class="defi-btn defi-btn--ghost" type="button" style="margin-top:14px" onclick="window.DefiRWAScore.refresh()">Try again</button>
-          </div>`;
-      } finally {
-        inflight = null;
-      }
+        while (wanted) {
+          const fresh = wanted === "fresh";
+          wanted = null;
+          await run(box(), fresh);
+        }
+      } finally { running = null; }
     })();
-    return inflight;
+    return running;
+  }
+
+  async function run(container, fresh) {
+    if (view) setBusy(container, true);
+    if (fresh && pageWallet().status === "unreadable" && window.DefiAuth) {
+      await window.DefiAuth.refresh().catch(() => {});   // the page says so when it still fails
+      wanted = null;                                     // nothing has been read yet, so its news is not missed
+    }
+    const page = pageWallet();
+    if (!view || !sameWallet(page, view.page)) showLoading(container);
+    const feedRequest = readFeed(fresh), evidenceRequest = readEvidence(fresh);
+    if (page.status === "checking") return;   // neither "no wallet" nor "yours" is known, so nothing is reported
+    const api = window.DefiRWAScore;
+    const holdings = readHoldings(page, fresh).then((scan) => {
+      if (!sameWallet(page, pageWallet())) return scan;
+      api.walletScan = scan;
+      api.walletAssets = scan.rows;
+      // The report need not wait for the market data either.
+      if (page.wallet && window.DefiRwaReport) { try { window.DefiRwaReport.publishHoldings(toReportHoldings(scan)); } catch (_) {} }
+      send("defi:rwa:wallet-scan", { wallet: page.wallet, scan });
+      return scan;
+    });
+    const [feed, scan, evidence] = await Promise.all([
+      feedRequest.catch((err) => { console.warn("[rwa-asset-score] market data not read:", err.reason || err); return null; }),
+      holdings, evidenceRequest,
+    ]);
+    if (!sameWallet(page, pageWallet())) { wanted = wanted || "again"; return; }
+    const now = Date.now();
+    const primary = pickPrimary(scan, feed ? feed.rows : [], evidence);
+    const scored = primary
+      ? scoreAsset({ record: primary.record, tvl: primary.tvl, tvl_as_of: feed ? feed.as_of : null, now, max_age_days: evidence.max_age_days })
+      : null;
+    view = { page, scan, feed, evidence, usable: usableRecords(evidence, now), primary, scored };
+    publish(api, view);
+    try {
+      container.innerHTML = buildHtml(view);
+      const list = document.getElementById("rwa-protocols-list");
+      if (feed && list) list.innerHTML = protocolsListHtml(feed.rows, evidence, now);
+      if (feed) renderMarketChart(feed);
+    } catch (err) {
+      console.warn("[rwa-asset-score] render failed:", err);
+      container.innerHTML = `<div class="defi-card" data-part="scores">${topRow()}${blockHtml({ state: "error",
+        detail: "This page could not be drawn. The fault is ours. Nothing in your wallet or account was changed." })}</div>`;
+    }
+    setBusy(container, false);
+  }
+  function sameWallet(a, b) {
+    return a.status === b.status && String(a.wallet).toLowerCase() === String(b.wallet).toLowerCase();
+  }
+
+  // What is heard after a refresh. "Refreshed" is only said of what was read.
+  function refreshedText() {
+    if (!view) return "";
+    const { page, scan, feed } = view;
+    const said = walletState(page, scan), failed = Boolean(said && said.state === "unavailable");
+    return [feed ? (failed ? "Market data refreshed." : "Page refreshed.")
+      : failed ? "The market data could not be loaded." : "Page refreshed, but the market data could not be loaded.",
+      page.wallet && scan.rows.length ? `Tracked tokens found in your wallet: ${scan.rows.length}.` : "",
+      page.status === "signed-out" ? "" : spoken(said)].filter(Boolean).join(" ");
+  }
+
+  // ---------------- refresh by hand -------------------------------------
+  /**
+   * Refresh and Try again in `container`, and Scan in the account bar. The new
+   * answer replaces the button that was pressed, so the reader is kept in the
+   * part of the page (data-part) it was in, and hears `said()` once it is there.
+   * Also used by portfolio-rwa-exposure.js.
+   */
+  function bindRefresh(container, refresh, said) {
+    let busy = false;
+    async function again(pressed) {
+      if (busy) return;
+      busy = true;
+      const part = pressed && pressed.closest("[data-part]");
+      const label = pressed || (container.querySelector && container.querySelector("[data-rwa-refresh]"));
+      if (label) { label.setAttribute("aria-disabled", "true"); label.textContent = "Refreshing…"; }
+      try { await refresh(); } finally { busy = false; }
+      const here = document.activeElement;
+      if (part && (!here || here === document.body)) {
+        const now = container.querySelector(`[data-part="${part.getAttribute("data-part")}"]`);
+        const next = now && (now.querySelector("[data-rwa-refresh]") || now.querySelector("h2"));
+        if (next && next.tagName === "H2") next.tabIndex = -1;
+        if (next) next.focus();
+      }
+      const S = window.DefiStatus, text = said();
+      if (text && S && document.body) S.announce(document.body, text);
+    }
+    container.addEventListener("click", (e) => {
+      const pressed = e.target && e.target.closest ? e.target.closest("[data-rwa-refresh]") : null;
+      if (pressed) again(pressed);
+    });
+    // The same module also runs unseen on pages that only need its result.
+    document.addEventListener("defi:scan", () => { if (container.offsetParent !== null) again(null); });
   }
 
   // ---------------- bootstrap -------------------------------------------
   function init() {
-    if (!document.getElementById("rwa-score-container")) return;
-    render(false);
-    if (window.DefiWallet && typeof window.DefiWallet.on === "function") {
-      window.DefiWallet.on("change", () => render(true));
-    }
+    const container = box();
+    if (!container) return;
+    bindRefresh(container, () => render("fresh"), refreshedText);
+    const dw = window.DefiWallet;
+    if (dw && typeof dw.onPageWallet === "function") { dw.onPageWallet(() => render("again")); return; }
+    render("again");
+    if (dw && typeof dw.on === "function") dw.on("change", () => render("again"));
   }
 
   window.DefiRWAScoreLib = {
     MODEL_VERSION, FACTORS, RATING, RWA_TOKENS,
-    scoreAsset, evaluateEvidence, normEvidence, findEvidence, normalizeFeed, scanWallet, pickPrimary,
-    rowRating, toReportResult, toReportHoldings, protocolsListHtml, buildHtml,
+    scoreAsset, evaluateEvidence, normEvidence, findEvidence, usableRecords, normalizeFeed, holdingsFromPortfolio, scanWallet,
+    completeWith, pickPrimary, rowRating, toReportResult, toReportHoldings, protocolsListHtml, buildHtml,
+    // shared with portfolio-rwa-exposure.js
+    pageWallet, walletState, spoken, blockHtml, titleRow, bindRefresh, fmtValue, fmtAmount, shorten, TRACKED_COUNT,
   };
   window.DefiRWAScore = {
-    render: () => render(false),
-    refresh: () => render(true),
+    render: () => render(),
+    refresh: () => render("fresh"),
     activeIssuer: null,   // null until an issuer is assigned from a held token or an evidence record
-    walletScan: null,     // { status, rows, as_of, source, reason, failed_calls }
+    walletScan: null,     // { status, wallet, rows, as_of, source, reason, failed_calls }
     walletAssets: [],     // walletScan.rows (back-compat)
     protocols: [],
     result: null,
   };
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", init);
-  } else {
+  // The session and wallet scripts of the page come after this one, so the
+  // wallet is read when they are all there. Until then the page says it loads,
+  // and what does not depend on the wallet is already on its way.
+  if (document.readyState === "complete") {
     init();
+  } else {
+    if (box()) {
+      showLoading(box());
+      readEvidence();
+      readFeed();
+    }
+    document.addEventListener("DOMContentLoaded", init);
   }
 })();

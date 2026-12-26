@@ -352,9 +352,6 @@ jobs:
       - name: Chart table equivalents (browser, #137)
         run: node test/chart-tables-a11y.cjs
 
-      - name: Risk profiler and AI advisors (browser)
-        run: node test/advisors-a11y.cjs
-
       - name: Public asset index (browser, #217)
         run: node test/research-index-a11y.cjs
 
@@ -639,6 +636,12 @@ jobs:
 
       - name: Every page fits a phone, 390 and 320 px (browser)
         run: node test/page-width.cjs
+
+      - name: Which wallet a page describes (browser, #265)
+        run: node test/page-wallet-browser.cjs
+
+      - name: Risk profiler and AI advisors (browser)
+        run: node test/advisors-a11y.cjs
 
       # These flags stay off in _config.yml (#809).
       - name: Build the Pro shell copy, flags on

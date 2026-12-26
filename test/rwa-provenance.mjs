@@ -7,10 +7,12 @@
 // is the case a human reviewer is most likely to miss.
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { builtSite } from "./lib/built-site.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const EXPORT_NAME = "RWA research export";
 const results = [];
 function check(name, cond, detail) {
   results.push({ name, ok: !!cond });
@@ -72,6 +74,83 @@ for (const f of rwaPages) {
   }
 }
 
+// --- the banner prints a review date only above dated records ----------------
+// Every issuer record behind these pages is undated, and the banner above them
+// still read "Last reviewed 1 August 2026". The page's module now reports how
+// many records it can show; the manifest keeps its dates for when there are some.
+{
+  const RECORD_PAGES = ["custody-por", "issuer-due-diligence", "legal-compliance", "liquidity-redemption", "oracle-integrity", "yield-risk-adjusted"];
+  for (const k of RECORD_PAGES) {
+    const page = fs.readFileSync(path.join(dashDir, `${k}.html`), "utf8");
+    check(`${k}: the page says its banner waits for the record count`, page.includes(`<div data-rwa-provenance="${k}" data-usable-records=""></div>`));
+    check(`${k}: the page's module reports the count under the page's own banner key`,
+      fs.readFileSync(path.join(root, `assets/js/${k}.js`), "utf8").includes(`const PAGE = { id: "${k}",`));
+  }
+  // The three pages built on those records depend on them as well.
+  for (const [k, js] of [["rwa-asset-score", "rwa-asset-score"], ["portfolio-rwa-exposure", "portfolio-rwa-exposure"], ["audit-toolkit", "rwa-audit-toolkit"]]) {
+    check(`${k}: its banner waits for the record count, and its script reports one`,
+      fs.readFileSync(path.join(dashDir, `${k}.html`), "utf8").includes(`<div data-rwa-provenance="${k}" data-usable-records=""></div>`) &&
+      fs.readFileSync(path.join(root, `assets/js/${js}.js`), "utf8").includes(`setUsableRecords("${k}", `));
+  }
+
+  const SRC = fs.readFileSync(path.join(root, "assets/js/rwa-provenance.js"), "utf8");
+  const mount = async (nodes, { manifestOk = true, readyState = "interactive" } = {}) => {
+    const els = nodes.map(([key, count]) => {
+      const attrs = { "data-rwa-provenance": key, ...(count === undefined ? {} : { "data-usable-records": count }) };
+      return { innerHTML: "", writes: 0, getAttribute: (a) => (a in attrs ? attrs[a] : null), setAttribute: (a, v) => { attrs[a] = v; } };
+    });
+    const ready = [];
+    const w = { document: { readyState, addEventListener: (t, fn) => ready.push(fn),
+      querySelectorAll: () => els, querySelector: (sel) => els.find((e) => sel !== "[data-usable-records]" || e.getAttribute("data-usable-records") !== null) || null },
+      fetch: async () => { if (!manifestOk) throw new Error("down"); return { ok: true, json: async () => manifest }; }, Promise, Array, Date, String, Number, isNaN };
+    w.window = w;
+    vm.runInNewContext(SRC, w);
+    const settle = () => new Promise((r) => setTimeout(r, 5));
+    await settle();
+    return { w, els, settle, domReady: async () => { ready.forEach((fn) => fn()); await settle(); } };
+  };
+  const dated = /Last reviewed 1 August 2026/, none = /No dated record published/, unknown = /Review date unavailable/;
+
+  let t = await mount([["custody-por", ""]]);
+  check("banner: written only once the count is known, so no date is shown and then taken back", t.els[0].innerHTML === "", t.els[0].innerHTML.slice(0, 200));
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
+  let h = t.els[0].innerHTML;
+  check("banner: no dated record → says so, with no review date and no dataset number", none.test(h) && !dated.test(h) && !/dataset|2026/.test(h), h);
+  check("banner: no dated record → still says what kind of data the page holds and where it comes from",
+    h.includes(manifest.modules["custody-por"].summary) && h.includes(manifest.default.detail_without_records) &&
+    /Sources:/.test(h) && !/at the review date/.test(h), h);
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 3); await t.settle();
+  h = t.els[0].innerHTML;
+  check("banner: dated records → review date and dataset again", dated.test(h) && /dataset 2026\.08/.test(h) && !none.test(h), h);
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", null); await t.settle();
+  check("banner: records that could not be read → date unavailable, not 'none published'", unknown.test(t.els[0].innerHTML) && !dated.test(t.els[0].innerHTML) && !none.test(t.els[0].innerHTML), t.els[0].innerHTML);
+
+  t = await mount([["custody-por", ""]]); await t.domReady();
+  check("banner: a module that never reports leaves a banner without a date", unknown.test(t.els[0].innerHTML) && !dated.test(t.els[0].innerHTML), t.els[0].innerHTML);
+
+  t = await mount([["audit-toolkit", ""]]);
+  check("banner: what a page's module reported can be asked for: nothing before, then the count, null when unreadable", (() => {
+    const B = t.w.DefiRwaProvenance, seen = [B.usableRecords("custody-por")];
+    for (const n of [0, 4, null, undefined]) { B.setUsableRecords("custody-por", n); seen.push(B.usableRecords("custody-por")); }
+    return JSON.stringify(seen.map(String)) === '["undefined","0","4","null","null"]';
+  })(), t.w.DefiRwaProvenance.usableRecords("custody-por"));
+  t.w.DefiRwaProvenance.setUsableRecords("audit-toolkit", 0); await t.settle();
+  check("banner: above the export without a dated record: no review date, and the files give no score",
+    none.test(t.els[0].innerHTML) && !dated.test(t.els[0].innerHTML) && /so the files give no score\./.test(t.els[0].innerHTML), t.els[0].innerHTML);
+
+  t = await mount([["rwa-chatbot", undefined]]);
+  check("banner: a page that does not depend on records keeps its review date", dated.test(t.els[0].innerHTML), t.els[0].innerHTML);
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
+  check("banner: a module mounted hidden on another page does not change that page's banner",
+    dated.test(t.els[0].innerHTML) && t.els[0].getAttribute("data-usable-records") === null, t.els[0].innerHTML);
+
+  t = await mount([["custody-por", ""], ["rwa-chatbot", undefined]], { manifestOk: false }); await t.domReady();
+  t.w.DefiRwaProvenance.setUsableRecords("custody-por", 0); await t.settle();
+  check("banner: without the manifest every banner still renders, in the most cautious words and without a date", t.els.every((e) =>
+    /class="defi-provenance"/.test(e.innerHTML) && /treat the figures as indicative/.test(e.innerHTML) && !dated.test(e.innerHTML)) &&
+    none.test(t.els[0].innerHTML) && unknown.test(t.els[1].innerHTML), t.els.map((e) => e.innerHTML));
+}
+
 // --- no page may claim it verified something it only transcribed ------------
 for (const f of rwaPages) {
   const s = fs.readFileSync(path.join(dashDir, f), "utf8");
@@ -93,7 +172,7 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
   const KINDS = new Set(["live_third_party", "live_wallet", "curated", "derived", "demo"]);
   const readRel = (p) => fs.readFileSync(path.join(root, p), "utf8");
   const subtitleOf = (f) => ((readRel(f).match(/dashboard_subtitle:\s*(.*)/) || [])[1] || "");
-  const entryText = (k) => { const e = manifest?.modules?.[k] || {}; return [e.summary, e.detail, ...(e.sources || [])].join(" "); };
+  const entryText = (k) => { const e = manifest?.modules?.[k] || {}; return [e.summary, e.detail_without_records, e.detail, ...(e.sources || [])].filter(Boolean).join(" "); };
   for (const k of ["rwa-asset-score", "portfolio-rwa-exposure", "audit-toolkit"]) {
     const prov = manifest?.modules?.[k]?.provenance;
     check(`${k}: manifest lists a provenance kind per figure`, Array.isArray(prov) && prov.length > 0 &&
@@ -127,19 +206,27 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     check(`${label}: "live" appears only beside a named live source`, bad.length === 0, text.slice(0, 160));
   }
 
-  // Export: neutral name, nothing sent, same name on page, banner, PDF and CSV.
+  // Export: neutral name, nothing sent, one name on the site and one in the files.
   const toolkit = readRel("assets/js/rwa-audit-toolkit.js");
   const snapJs = readRel("assets/js/rwa-report-snapshot.js");
   const exportPage = readRel("dashboard/audit-toolkit.html");
   const exportSurfaces = [exportPage, toolkit, snapJs, entryText("audit-toolkit")].join("\n");
   check("export: not called an audit report or institutional anywhere it is shown",
     !/audit report|institutional|Audit &amp; Export|Audit & Export Toolkit/i.test(exportSurfaces.replace(/This is a research export, not an audit\.|It is a research export, not an audit\./g, "")));
-  check("export: page, card, banner, PDF title and CSV header all say 'RWA Research Export'",
-    /title: RWA Research Export/.test(exportPage) && /RWA Research Export<\/h3>/.test(toolkit) &&
-    /title: "RWA Research Export"/.test(snapJs) && /# RWA Research Export · /.test(snapJs));
-  check("export: page, card and banner say nothing is sent when you export",
-    /Nothing is sent when you export/.test(exportPage) && /nothing is sent\s+when you export/.test(toolkit) &&
-    /nothing is sent when you export/.test(entryText("audit-toolkit")));
+  check(`export: the page, the menu and the home tile all call it '${EXPORT_NAME}'`,
+    exportPage.includes(`\ntitle: ${EXPORT_NAME}\n`) && exportPage.includes(`\ndashboard_title: ${EXPORT_NAME}\n`) &&
+    readRel("_data/nav.yml").includes(`{ id: audit-toolkit, label: ${EXPORT_NAME}, `) &&
+    readRel("dashboard/index.html").includes(`<span class="defi-tile__name">${EXPORT_NAME}</span>`));
+  check("export: the PDF title, the CSV header and the PDF and JSON file names all say 'RWA Research Export'",
+    /title: "RWA Research Export"/.test(snapJs) && /# RWA Research Export · /.test(snapJs) &&
+    (toolkit.match(/"RWA-Research-Export-" \+/g) || []).length === 2);
+  // Said once, in the banner, which stands above everything else on the page.
+  const PROMISE = /built in your browser|nothing is sent|not an audit/i;
+  const exportEntry = manifest?.modules?.["audit-toolkit"] || {};
+  check("export: the banner says that the files are built in the browser, nothing is sent and it is no audit",
+    exportEntry.summary === "The files are built in your browser, and nothing is sent when you export. This is a research export, not an audit.", exportEntry.summary);
+  check("export: and the page says it nowhere else",
+    ![exportPage, toolkit, snapJs, exportEntry.detail, exportEntry.detail_without_records].some((t) => PROMISE.test(t)));
   check("export: no data-resale or Market Intelligence claim", !/resale|Market Intelligence/i.test(exportSurfaces));
 
   // "Nothing is sent" stays true: nothing in the site defines the export event hook.
@@ -156,7 +243,7 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
   // The overview tiles say the same thing.
   const home = readRel("dashboard/index.html");
   check("dashboard home tiles: no FICO claim for RWA, export not called institutional",
-    !/FICO for tokenized/.test(home) && !/institutional reports/.test(home) && /Research Export/.test(home));
+    !/FICO for tokenized/.test(home) && !/institutional reports/.test(home) && home.includes(EXPORT_NAME));
 }
 
 // --- chatbot PDF methodology states the real provenance -------------------------------------
@@ -213,6 +300,10 @@ check("custody PoR badge is labelled as issuer-attested, not platform-verified",
     check("generated: every banner key exists in the manifest", badKey.length === 0, badKey);
     check("generated: every RWA page renders its subtitle (so the next check reads something)", noSubtitle.length === 0, noSubtitle);
     check("generated: no RWA page subtitle claims first-hand verification", claimsVerify.length === 0, claimsVerify);
+    const page = site.read("dashboard/audit-toolkit/index.html");
+    const names = [/<title>([^<]*?) — DeFi Scoring<\/title>/, /<h1>([^<]*)<\/h1>/, /class="defi-breadcrumb__page">([^<]*)</,
+      /<a [^>]*href="[^"]*\/dashboard\/audit-toolkit\/"[^>]*>[\s\S]*?<span>([^<]*)<\/span>/].map((re) => (page.match(re) || [])[1]);
+    check("generated: the export page has one name in the tab, the heading, the breadcrumb and the menu", names.length === 4 && names.every((n) => n === EXPORT_NAME), names);
     check("generated: the provenance manifest is published byte for byte",
       site.exists("assets/data/rwa-provenance.json") && site.read("assets/data/rwa-provenance.json") === raw, null);
   } finally { site.cleanup(); }
