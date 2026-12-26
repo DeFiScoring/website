@@ -198,6 +198,13 @@ function capFields(r, cohort) {
   };
 }
 
+// The cohort's value under a source licence (#114, #195): null, reason
+// licence, on every route that serves it. The rank and row stay.
+function licensed(ctx, cohort, out) {
+  const key = measureKeyFor(cohort);
+  return ctx.withheld.has(key) ? { ...out, [key]: { ...out[key], value: null, reason: 'licence' } } : out;
+}
+
 // #166: each row names the source and observation time of every input it
 // cites, read from the immutable observation rows (bounded IN queries per
 // table for the page, not per row). A cited id with no stored row
@@ -424,7 +431,7 @@ async function rankings(ctx, cohort) {
   if (flt.f) meta.filter = { ...flt.f, matched: rows.length, note: 'ranks and counts are of the whole cohort' };
   meta.coverage_metrics = await coverageRows(ctx.db, h.snapshot_id);
   const body = envelope({
-    data: page.map((x) => rowOut(x.r, { ctx, tieValues, prevRanks, cohort, cited, display })), status,
+    data: page.map((x) => licensed(ctx, cohort, rowOut(x.r, { ctx, tieValues, prevRanks, cohort, cited, display }))), status,
     asOf: ms(h.snapshot_at), knownAt: ms(h.published_at), now: st.now,
     policyVersion: h.inclusion_policy_version,
     coverage: { scope: 'catalogue', ...meta.universe, snapshot: meta, age_seconds: sel.addressed ? null : age },
@@ -601,8 +608,7 @@ async function capitalization(ctx, raw) {
   ]);
   const atMs = ms(r.snapshot_at);
   const div = await divergence(ctx.db, p.id, atMs, ms(r.published_at));
-  const cap = capFields(r, cohort);
-  if (ctx.withheld.has(measureKeyFor(cohort))) { cap.value = null; cap.reason = 'licence'; }
+  const { [measureKeyFor(cohort)]: cap } = licensed(ctx, cohort, { [measureKeyFor(cohort)]: capFields(r, cohort) });
   const detailStatus = r.row_status !== 'ranked' ? 'withheld'
     : r.cap_status === 'observed-zero' ? 'observed-zero'
       : div && div.alternatives > 1 && div.entries.some((e) => e.definition !== supply?.definition) ? 'divergent-definitions'
@@ -712,7 +718,7 @@ async function history(ctx, raw) {
   ).bind(p.id, cohort, K, after, K, limit + 1).all();
   const more = results.length > limit;
   const page = results.slice(0, limit);
-  const data = page.map((x) => ({
+  const data = page.map((x) => licensed(ctx, cohort, {
     snapshot_id: x.snapshot_id, snapshot_at: x.snapshot_at, revision: x.revision,
     rank: x.rank ?? null, rank_status: x.row_status ?? 'not-catalogued',
     [measureKeyFor(cohort)]: { value: x.cap_value ?? null, unit: CAP_UNIT, reason: x.cap_value == null ? (x.reason || (x.row_status ? 'not-computed' : 'not-catalogued')) : null, ...measureTag(cohort) },
