@@ -6,9 +6,10 @@
  * append-only timeline.
  *
  * Rules this page keeps (tested in test/research-asset-a11y.cjs):
+ *   - the rating comes first, and what its number means stays next to it;
+ *     its subject type, date, model version and horizon are one line under it.
+ *     Identifiers, the snapshot and a permalink to it open below that line;
  *   - every number shows its unit and its as-of;
- *   - the rating names its subject type, direction, horizon, model version
- *     and a permalink to this exact snapshot;
  *   - a dimension whose input is unavailable or insufficient shows its status
  *     and no contribution; a withheld rating shows no overall number anywhere,
  *     including the document title;
@@ -28,7 +29,8 @@
   var BAND_LABEL = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   var BAND_MARK = { low: "○", moderate: "◔", elevated: "◑", high: "◕", severe: "●" };
   var AGGREGATION = { weighted_mean: "weighted mean", worst_of: "worst of" };
-  var STATUS_LABEL = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review" };
+  var CONFIDENCE = { high: "High", medium: "Medium", low: "Low" };
+  var SUBJECT = { asset: "Asset", nft_collection: "NFT collection" };
   var REASON = {
     subject_tombstoned: "Asset merged, migrated or removed",
     subject_excluded: "Outside what the class model covers",
@@ -66,6 +68,13 @@
   }
   function horizon(h) { return h === "point_in_time" ? "point in time" : span(h); }
 
+  // A word this page has no label for is for the console, never for the reader.
+  function label(map, code, general) {
+    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+    console.warn("[research] no words for:", code);
+    return general;
+  }
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
@@ -100,21 +109,20 @@
     return t == null ? null : esc(t);
   }
 
-  // ---- Header -----------------------------------------------------------------
-  function header(a, snap, ans) {
+  // ---- Facts ------------------------------------------------------------------
+  function dl(cls, rows) {
+    return '<dl class="' + cls + '">' + rows.map(function (r) { return "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>"; }).join("") + "</dl>";
+  }
+  // Who the asset is to a machine: under "About this rating", or in the facts of
+  // a page that has no rating to open.
+  function identifiers(a) {
+    var id = function (v) { return '<span class="rs-id">' + esc(v) + "</span>"; };
+    return [["Subject", esc(label(SUBJECT, a.subject_type || "asset", "Not described here"))], ["Asset identifier", id(a.asset_id)]]
+      .concat(a.issuer ? [["Issuer identifier", id(a.issuer.entity_id)]] : []);
+  }
+  function facts(a, snap) {
     var rows = [];
-    var item = function (k, v) { rows.push("<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"); };
-    item("Identifier", '<span class="rs-id">' + esc(a.asset_id) + "</span>");
-    item("Subject type", esc(a.subject_type || "asset"));
-    item("Classes", esc((a.classes || []).join(", ") || "Not recorded"));
-    if (a.deployments && a.deployments.length) {
-      item("Deployments", a.deployments.map(function (d) { return esc(d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
-    }
-    if (a.issuer) item("Issuer", esc(a.issuer.name) + '<span class="rs-sub rs-id">' + esc(a.issuer.entity_id) + "</span>");
-    (a.relationships || []).forEach(function (r) {
-      item(r.type === "wraps" ? "Wraps" : r.type === "migrated_from" ? "Migrated from" : esc(r.type),
-        '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
-    });
+    var item = function (k, v) { rows.push([k, v]); };
     if (snap) {
       var other = snap.measure; // NFT collections (#172) and real-world assets (#171) are not ordered by capitalization
       item(other ? "Rank by " + esc(other.noun) : "Rank by capitalization", snap.rank == null
@@ -123,8 +131,16 @@
       item(other ? esc(other.label) : "Circulating cap (USD)", (other ? '<span class="rs-sub" data-indicative>' + esc(other.note) + "</span>" : "") + (snap.cap_usd == null ? S.badge("unavailable", { text: "No value" })
         : "$" + esc(groupDigits(snap.cap_usd)) + '<span class="rs-sub">as of ' + when(snap.cap_as_of) + "</span>" + (snap.cap_status === "stale" ? S.badge("stale") : "")));
     }
-    var tomb = a.lifecycle && a.lifecycle.status === "tombstoned";
-    return '<dl class="rs-strip ra-facts">' + rows.join("") + "</dl>" + (tomb ? "" : (window.DefiWatch ? window.DefiWatch.html({ asset_id: a.asset_id, name: a.name }) : ""));
+    item("Classes", esc((a.classes || []).join(", ") || "Not recorded"));
+    if (a.deployments && a.deployments.length) {
+      item("Deployments", a.deployments.map(function (d) { return esc(d.chain) + '<span class="rs-sub rs-id">' + esc(d.natural_key) + "</span>"; }).join(""));
+    }
+    if (a.issuer) item("Issuer", esc(a.issuer.name));
+    (a.relationships || []).forEach(function (r) {
+      item(r.type === "wraps" ? "Wraps" : r.type === "migrated_from" ? "Migrated from" : esc(r.type),
+        '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
+    });
+    return dl("rs-strip ra-facts", rows.concat(hasRecord(snap) ? [] : identifiers(a)));
   }
 
   // The one way a rating is cited (#220): subject, value or reason, band,
@@ -134,36 +150,41 @@
       band: g.band, status: g.status, withheld_reason: g.withheld_reason, as_of: g.as_of, model_version: g.model_version, horizon: g.horizon,
       snapshot_as_of: snapAsOf, critical_condition: condition }, { name: name }) : "";
   }
+  // Recorded but without a rating that could be read: nothing to describe or cite.
+  function hasRecord(snap) { return !!snap && snap.rating.status !== "not_published" && snap.rating.status !== "unreadable"; }
   function rating(snap, ans) {
     var g = snap.rating;
-    // The asset is recorded but has no readable rating: say which, cite nothing.
-    if (g.status === "not_published" || g.status === "unreadable") {
+    if (!hasRecord(snap)) {
       return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' +
         S.block(g.status === "unreadable" ? "unavailable" : "empty", { title: "Rating", detail: g.status === "unreadable" ? undefined : g.message,
           missing: g.status === "unreadable" ? g.message : undefined, rely: "The registry and capitalization figures on this page do not depend on it." }) + "</section>";
     }
-    var permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(ans.asset.asset_id) + "&as_of=" + day(snap.as_of);
-    var meta = '<dl class="ra-rating__meta">' +
-      "<div><dt>Subject</dt><dd>asset</dd></div>" +
-      "<div><dt>Direction</dt><dd>Higher severity means more risk</dd></div>" +
-      "<div><dt>Horizon</dt><dd>" + esc(horizon(g.horizon)) + "</dd></div>" +
-      "<div><dt>Confidence</dt><dd>" + esc(g.confidence || "Not recorded") + "</dd></div>" +
-      "<div><dt>Coverage</dt><dd>" + esc(pct(g.coverage) || "n/a") + " of required inputs</dd></div>" +
-      // Kept when the score is withheld: the method still applies to this asset.
-      '<div><dt>Model</dt><dd><span class="rs-id">' + esc(snap.model_version) + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a></dd></div>' +
-      "<div><dt>As of</dt><dd>" + when(g.as_of) + "</dd></div>" +
-      '<div><dt>Snapshot</dt><dd><span class="rs-id">' + esc(snap.snapshot_id) + '</span> · <a href="' + esc(permalink) + '" data-permalink>Permalink</a></dd></div></dl>';
+    var a = ans.asset, permalink = location.origin + "/research/asset/?id=" + encodeURIComponent(a.asset_id) + "&as_of=" + day(snap.as_of);
+    var days = /^(\d+) days?$/.exec(horizon(g.horizon)), sub = function (t) { return '<span class="rs-sub">' + t + "</span>"; };
+    // Kept when the score is withheld: date and method still apply to this asset.
+    var line = '<p class="ra-rating__line">' + [esc(label(SUBJECT, a.subject_type || "asset", "Subject")) + " rating", 'as of <time datetime="' + esc(g.as_of) + '">' + esc(day(g.as_of)) + "</time>",
+      'model <span class="rs-id">' + esc(snap.model_version) + "</span>", esc(days ? days[1] + "-day horizon" : "horizon " + horizon(g.horizon))].join(" · ") + "</p>";
+    var sure = dl("ra-rating__meta ra-rating__sure", [
+      ["Confidence", (g.confidence ? esc(label(CONFIDENCE, g.confidence, "Not described here")) : "Not recorded") + sub("How sure the model is")],
+      ["Inputs covered", esc(pct(g.coverage) || "Not recorded") + sub("Share of the model's inputs that were observed")]]);
+    var about = '<details class="ra-about"><summary>About this rating</summary>' + dl("ra-rating__meta", identifiers(a).concat([
+      ["Direction", "Higher severity means more risk"],
+      ["Horizon", esc(horizon(g.horizon))],
+      ["Model", '<span class="rs-id">' + esc(snap.model_version) + '</span> · <a href="/methodology/#model-versioning" data-methodology>Methodology</a>'],
+      ["As of", when(g.as_of)],
+      ["Snapshot", '<span class="rs-id">' + esc(snap.snapshot_id) + '</span> · <a href="' + esc(permalink) + '" data-permalink>Permalink</a>']])) + "</details>";
     var head;
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";
       head = '<p class="ra-rating__value">' + S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed: no overall rating" : "Not scored" }) + "</p>" +
-        '<p class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</p>";
+        (g.withheld_reason ? '<p class="rs-reason">' + esc(label(REASON, g.withheld_reason, "The recorded reason has no description yet")) + "</p>" : "");
     } else {
       head = '<p class="ra-rating__value"><span class="rs-sev ra-big">' + esc(g.value) + '</span> <span class="rs-sub" style="display:inline">/100 risk severity</span>' +
-        '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span></p>";
+        '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span></p>" +
+        '<p class="ra-rating__line">From 0 to 100: higher means more risk.</p>';
     }
-    return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + meta +
-      '<div class="ra-cite">Cite this rating: ' + cite(ans.asset.asset_id, g, ans.asset.name, snap.as_of, snap.critical_condition) + "</div></section>";
+    return '<section class="ra-rating" aria-labelledby="ra-rating-h"><h2 id="ra-rating-h">Rating</h2>' + head + line + sure + about +
+      '<div class="ra-cite">Cite this rating: ' + cite(a.asset_id, g, a.name, snap.as_of, snap.critical_condition) + "</div></section>";
   }
 
   // ---- Drivers ------------------------------------------------------------------
@@ -309,7 +330,7 @@
       h.push('<li data-type="' + esc(e.type) + '">' + when(e.occurred_at) + ' <strong>' + esc(TL_TYPE[e.type] || e.type) + "</strong> " + attributionLabel(e.attribution) +
         '<span class="ra-tl__sum">' + esc(e.summary) + "</span>" +
         (e.amends ? '<span class="rs-sub">Amends an earlier entry; both are kept.</span>' : "") +
-        (e.snapshot_id ? '<a class="rs-sub" href="' + esc(selfHref({ as_of: day(e.occurred_at) })) + '">View snapshot ' + esc(e.snapshot_id) + "</a>" : "") + "</li>");
+        (e.snapshot_id ? '<a class="rs-sub" href="' + esc(selfHref({ as_of: day(e.occurred_at) })) + '">View this asset as of ' + esc(day(e.occurred_at)) + "</a>" : "") + "</li>");
     });
     h.push("</ol></section>");
     return h.join("");
@@ -397,6 +418,7 @@
     S.render(body, "loading", { title: "Asset", view: view });
     if (!id && sym) return symbolList(sym);
     var ans = await SRC.asset(id, asOf);
+    view.toggleAttribute("data-not-found", ans.reason === "not-found"); // nor a registry record under it (research.css)
     if (!ans.ok) {
       body.removeAttribute("aria-busy");
       setTitle(ans.reason === "not-found" ? "Asset not found" : "Asset unavailable");
@@ -418,8 +440,8 @@
     setTitle(a.name + (a.symbol && a.symbol !== a.name ? " (" + a.symbol + ")" : ""));
     var b = [];
     if (ans.demo) {
-      b.push(S.block("demo", { title: "Asset detail", since: snap ? snap.as_of : null,
-        detail: "Invented asset and figures from the research demo fixture, not market data." }));
+      b.push(S.line("demo", { detail: "Invented asset and figures, not market data. Nothing here is a live rating.",
+        more: "This is a sample data set" + (snap ? " dated " + day(snap.as_of) : "") + ". The layout, labels and states are the ones live data will use." }));
     }
     if (a.lifecycle && a.lifecycle.status === "tombstoned") {
       b.push('<div class="rs-historical" data-banner="tombstoned"><strong>This identifier is retired.</strong> ' + esc(a.lifecycle.reason) + " on " + esc(a.lifecycle.date) + ". " +
@@ -432,17 +454,18 @@
     }
     $("ra-banners").innerHTML = b.join("");
     dimsSpec = null;
-    var html = [asOfSelector(ans), header(a, snap, ans)];
+    var html = [asOfSelector(ans)];
+    if (snap) html.push(rating(snap, ans));
+    if (window.DefiWatch && !(a.lifecycle && a.lifecycle.status === "tombstoned")) html.push('<div class="ra-actions">' + window.DefiWatch.html({ asset_id: a.asset_id, name: a.name }) + "</div>");
+    html.push(facts(a, snap));
     if (snap) {
-      var noRecord = snap.rating.status === "not_published" || snap.rating.status === "unreadable";
-      html.push(rating(snap, ans));
-      if (!noRecord) html.push(drivers(snap), evidence(snap));
+      if (hasRecord(snap)) html.push(drivers(snap), evidence(snap));
       // Peers load on their own (#537): on a phone their requests took ~2.5 s
       // after the asset answer, and the whole page waited for them. The section
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (!noRecord) html.push(exportSection(ans));
+      if (hasRecord(snap)) html.push(exportSection(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.removeAttribute("aria-busy");

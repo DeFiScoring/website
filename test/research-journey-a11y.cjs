@@ -124,8 +124,12 @@ async function journey(browser, base, vp) {
   const name = await page.evaluate(() => document.activeElement.textContent.trim());
   await Promise.all([page.waitForURL(/\/research\/asset\//), page.keyboard.press("Enter")]);
   await settled(page, "ra-body");
+  const first = await page.$eval(".ra-rating", (e) => e.innerText);
+  await page.focus(".ra-about > summary");
+  await page.keyboard.press("Enter");
   const rating = await page.$eval(".ra-rating", (e) => e.innerText);
-  ok(`${vp.name} detail (${name}): rating names subject type asset and an as-of`, /SUBJECT\s*asset/i.test(rating) && /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(rating), rating.slice(0, 200));
+  ok(`${vp.name} detail (${name}): rating names its subject and as-of; "About this rating" opens the subject type and the time`,
+    /Asset rating · as of \d{4}-\d\d-\d\d/.test(first) && /SUBJECT\s*asset/i.test(rating) && /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(rating), rating.slice(0, 200));
   ok(`${vp.name} detail: "why this rating" from the explanation fields`, !!(await page.$("[data-lead]")) || /No dimension|not shown while a reviewer/.test(await page.$eval("#ra-body", (b) => b.innerText)));
   ok(`${vp.name} detail: no dialog, no onboarding script`, !(await dialogOpen(page)) && !(await page.$('script[src*="onboarding.js"]')));
 

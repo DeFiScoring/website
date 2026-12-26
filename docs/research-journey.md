@@ -71,9 +71,12 @@ Index       Research › Asset index
                    The header says what the severity number means; a row shows the number, its band and the dated citation
             Pager · downloads · sticky compare tray: picks, Remove, [Compare N assets]
 
-Detail      Research › Aurelia (AUR)                       Snapshot [2026-12-01 ▾]
-            Facts: identifier, classes, deployments, issuer, rank, cap (as-of)
-            Rating: 18 /100 ○ Low risk · subject asset · horizon · model · as-of · permalink
+Detail      Research › Aurelia (AUR)
+            Demo data, one line · Snapshot [2026-12-01 ▾]
+            Rating, first: 18 /100 risk severity ○ Low risk · "From 0 to 100: higher means more risk."
+                   One line: asset rating · as-of · model · horizon. Then Confidence and Inputs covered, each with its meaning
+                   "About this rating" opens the rest: identifiers, direction, snapshot, permalink · citation
+            [Watch] · Facts: rank, cap (as-of), classes, deployments, issuer
             What drives this rating: lead sentence; dimension table → evidence anchors
             Evidence table · Peers (group, definition, Compare per peer) · Timeline (dated list, gaps, filters)
 
@@ -90,7 +93,7 @@ Home        Hamburger nav (Research in the drawer) · H1 · three stacked action
 Index       Search always shows; the filters open under [Filters], which says how many are on ("Filters (2 on)"), two per row
             Table rows become cards: rank and asset, identifiers with Watch and "More", cap on one line, severity on one line, citation
             Sticky compare tray at the bottom, with scroll padding so a focused row is never hidden under it
-Detail      Sections stack · each dimension and evidence item becomes a card (severity, weight, contribution on one line) · peer list as cards
+Detail      The rating box fits the first screen · sections stack · each dimension and evidence item becomes a card (severity, weight, contribution on one line) · peer list as cards
 Compare     Checks and warnings first · the table scrolls in its own region with the first column pinned · no page scroll
 ```
 
@@ -197,7 +200,7 @@ Their fields are in `docs/data-contracts/read-api-v1.md`.
 |---|---|---|
 | Risk severity | "Severity" | 0–100, higher is more risk |
 | Model confidence | "Confidence" | a word, never a percentage |
-| Coverage of one rating | "Inputs covered" on the index, "Coverage, of required inputs" in the comparison | percent of the model's inputs |
+| Coverage of one rating | "Inputs covered" on the index and the asset page, "Coverage, of required inputs" in the comparison | percent of the model's inputs |
 | Market size | "Market cap", or the cohort's own measure | USD |
 | Wallet creditworthiness | "Wallet credit score" | 300–850, higher is better |
 
@@ -235,13 +238,13 @@ The suites are `test/research-{index,asset,compare}-a11y.cjs`.
 
 ## Keyboard and reading order
 
-Read from the built pages in Chromium on 24 December 2026. The order is the same
+Read from the built pages in Chromium on 26 December 2026. The order is the same
 at 1280px and 390px, except that each index row has one more control at 390px ("More about …").
 
 | Screen | Order |
 |---|---|
 | Index | breadcrumb → heading → notices and snapshot line (each opens) → search, Search, Clear filters → cohort, snapshot, class, chain, band, status (at 390px behind Filters) → saved views → link to how ratings work (not at 390px) → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → downloads → compare tray |
-| Asset | breadcrumb → heading → snapshot → watch → **Rating** → **What drives this rating** (table, each driver links to its evidence) → **Evidence** (table) → **Peers** (each with its rating and a compare link) → **Export this snapshot** → **Timeline** → **Registry record** |
+| Asset | breadcrumb → heading → sample-data notice (opens) → snapshot → **Rating** (About this rating, citation, rating record, methodology) → watch → **What drives this rating** (table, each driver links to its evidence) → **Evidence** (table) → **Peers** (each with its rating and a compare link) → **Export this snapshot** → **Timeline** → **Registry record** (only once the registry is live) |
 | Comparison | breadcrumb → heading → saved views → comparability checks and warnings → asset picker → table (each asset: link, watch, remove; then its rating) → link to this view |
 
 - Every list is a table or a list, and every figure is text. No screen depends on a chart.
@@ -268,7 +271,7 @@ Labels never depend on colour, and an outage never reads as a zero.
 | Unavailable | all | "The rankings service did not answer … No ranks or ratings are shown rather than guessed." + last complete snapshot |
 | Not found | detail | "Asset not found" + back to the index; a ticker is not an identifier. A name or ticker in the link adds "Search the index for "{text}"" |
 | Withheld | detail or compare | "Not scored" + "Withheld by a reviewer while evidence is checked"; no number anywhere |
-| Demo | index | "Demo data · Invented assets and figures, not market data. Nothing here is a live rating." Always in view; Details: the date of the sample data set |
+| Demo | index, detail | "Demo data · Invented assets and figures, not market data. Nothing here is a live rating." ("Invented asset" on the detail page.) Always in view; Details: the date of the sample data set |
 | Demo | the other pages | "Demo data · Invented assets and figures from the research demo fixture, not market data." |
 | Historical | all | "Historical view … as published on or before {date}" + link to the latest |
 | Not true peers | compare | "Failed: Same peer group. Not true peers: …" (a visible block, not a tooltip) |

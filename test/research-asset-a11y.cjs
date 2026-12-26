@@ -35,14 +35,34 @@ const fits = (page, vp) => page.evaluate((w) => document.documentElement.scrollW
 async function rated(browser, base, vp) {
   const { ctx, page, errors } = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`);
   await settled(page);
+  // The answer first: the rating stands above everything but the snapshot it is of.
+  const top = await page.evaluate(() => ["#ra-asof", ".ra-rating", ".ra-actions .defi-watch", ".ra-facts", "#ra-drivers-h"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top + scrollY)));
+  ok(`${vp.name} AUR: rating first, then Watch, the facts and the drivers`, top.every((y, i) => i === 0 || top[i - 1] < y), top);
+  const number = await page.$eval(".ra-big", (e) => Math.round(e.getBoundingClientRect().bottom + scrollY));
+  ok(`${vp.name} AUR: the number is on the first screen`, vp.height < 800 || number < vp.height * 0.6, { number, screen: vp.height });
+  const demo = await page.$eval('#ra-banners [data-state="demo"]', (e) => ({ text: e.innerText.replace(/\s+/g, " "), height: Math.round(e.getBoundingClientRect().height) }));
+  ok(`${vp.name} AUR: the sample-data notice is short and says so without being opened`, /Demo data · Invented asset and figures, not market data\. Nothing here is a live rating\./.test(demo.text) && demo.height <= (vp.width < 600 ? 80 : 60), demo);
   const facts = await text(page, ".ra-facts");
-  ok(`${vp.name} AUR: header shows identifier, rank and cap with as-of`, facts.includes(ID.AUR) && /#1/.test(facts) && /\$412,800,000,000/.test(facts) &&
-    (facts.match(/as of 2026-12-01/g) || []).length >= 2, facts);
+  ok(`${vp.name} AUR: facts show rank and cap with as-of`, /#1/.test(facts) && /\$412,800,000,000/.test(facts) && (facts.match(/as of 2026-12-01/g) || []).length >= 2, facts);
+  const closed = (await text(page, ".ra-rating")).replace(/\s+/g, " ");
+  ok(`${vp.name} AUR: the number, what it means and its band are together`, /18 ?\/100 risk severity ?Low risk From 0 to 100: higher means more risk\./.test(closed), closed);
+  ok(`${vp.name} AUR: one line names subject, as-of, model and horizon`, /Asset rating · as of 2026-12-01 · model asset-2026\.12-demo · 30-day horizon/.test(closed), closed);
+  ok(`${vp.name} AUR: confidence and inputs covered, each with its meaning`, /CONFIDENCE High How sure the model is INPUTS COVERED 96% Share of the model's inputs that were observed/i.test(closed), closed);
+  ok(`${vp.name} AUR: no identifier beside the rating until it is asked for`, !/ast_|ds-demo/.test(closed + facts), closed + facts);
+  await page.focus(".ra-about > summary");
+  await page.keyboard.press("Enter");
   const rating = await text(page, ".ra-rating");
-  ok(`${vp.name} AUR: rating names subject, direction, horizon, model, as-of and has a permalink`,
-    /18/.test(rating) && /Low risk/.test(rating) && /SUBJECT\s*asset/i.test(rating) && /Higher severity means more risk/.test(rating) &&
-    /30 days/.test(rating) && /asset-2026\.12-demo/.test(rating) && /2026-12-01 00:00 UTC/.test(rating) &&
-    /as_of=2026-12-01/.test(await page.getAttribute("[data-permalink]", "href")), rating);
+  ok(`${vp.name} AUR: "About this rating" names subject, identifier, direction, horizon, model, as-of and snapshot, with a permalink`,
+    /SUBJECT\s*asset/i.test(rating) && rating.includes(ID.AUR) && /Higher severity means more risk/.test(rating) &&
+    /30 days/.test(rating) && /MODEL\s*asset-2026\.12-demo/i.test(rating) && /2026-12-01 00:00 UTC/.test(rating) && /SNAPSHOT\s*ds-demo-2026-12-01/i.test(rating) &&
+    await page.$eval("[data-permalink]", (a) => !!a.offsetParent && a.href === `${location.origin}/research/asset/?id=${new URLSearchParams(location.search).get("id")}&as_of=2026-12-01`), rating);
+  // The sample snapshot is named by its date. Its own name is where a reader needs it: the record and the file.
+  const named = await page.evaluate(() => {
+    const c = document.getElementById("research-asset").cloneNode(true);
+    c.querySelectorAll('.ra-about, [data-section="export"] .ra-lead .rs-id, [data-defi-live]').forEach((e) => e.remove());
+    return (c.textContent.match(/.{0,40}(ds-demo|fixture|this build).{0,20}/gi) || []);
+  });
+  ok(`${vp.name} AUR: no fixture name or build talk in the text`, named.length === 0, named);
   const lead = await text(page, "[data-lead]");
   ok(`${vp.name} AUR: largest drivers in plain language (tie named together)`, /largest drivers, equal at 6\.0 of 18/.test(lead) && /Custody and control/.test(lead) && /Holder concentration/.test(lead), lead);
   const dims = await page.$$eval("tr[data-dim]", (trs) => trs.map((tr) => ({ ev: [...tr.querySelectorAll('a[href^="#ev_"]')].map((a) => a.getAttribute("href")), contrib: tr.querySelector("[data-contribution]").innerText })));
@@ -53,6 +73,8 @@ async function rated(browser, base, vp) {
   const tl = await page.$$eval(".ra-tl li", (lis) => lis.map((li) => ({ t: li.querySelector("time")?.getAttribute("datetime"), type: li.dataset.type, attr: li.querySelector("[data-attribution]")?.dataset.attribution || null })));
   ok(`${vp.name} AUR: timeline is a dated list in order`, tl.length >= 3 && tl.every((x, i) => x.t && (i === 0 || tl[i - 1].t <= x.t)), tl);
   ok(`${vp.name} AUR: rating change marked model-driven`, tl.some((x) => x.type === "rating_published" && x.attr === "Model-driven"), tl);
+  const dated = await page.$$eval(".ra-tl a", (as) => as.map((a) => [a.textContent, new URL(a.href).searchParams.get("as_of")]));
+  ok(`${vp.name} AUR: each timeline link says the date it opens`, dated.length >= 2 && dated.every(([t, d]) => /^\d{4}-\d\d-\d\d$/.test(d) && t === `View this asset as of ${d}`), dated);
   const heads = await page.$$eval("h1, h2, h3", (hs) => hs.filter((h) => h.closest("#research-asset")).map((h) => h.tagName));
   ok(`${vp.name} AUR: headings form an outline (one h1, then h2s)`, heads[0] === "H1" && heads.filter((h) => h === "H1").length === 1 && heads.includes("H2"), heads);
   ok(`${vp.name} AUR: no horizontal page scroll`, await fits(page, vp));
@@ -144,8 +166,8 @@ async function cases(browser, base, vp) {
   await settled(o.page);
   const body = await text(o.page, "#research-asset");
   const rating = await text(o.page, ".ra-rating");
-  ok(`${vp.name} FLX withheld: no overall number anywhere, title included`,
-    !/\/100/.test(body) && /Not scored/.test(rating) && !/\d/.test((await o.page.title()).replace(/DeFi Scoring/, "")) &&
+  ok(`${vp.name} FLX withheld: no overall number or scale anywhere, title included`,
+    !/\/100|0 to 100/.test(body) && /Not scored/.test(rating) && !/\d/.test((await o.page.title()).replace(/DeFi Scoring/, "")) &&
     !/\d/.test(await o.page.$eval(".ra-rating__value", (e) => e.innerText)), { title: await o.page.title() });
   ok(`${vp.name} FLX withheld: reason given, dimensions and evidence withheld`, /reviewer/.test(rating) && (await o.page.$$("tr[data-dim]")).length === 0 &&
     !!(await o.page.$('#ra-body [data-state="withheld"]')));
@@ -208,6 +230,30 @@ async function cases(browser, base, vp) {
   await settled(o.page);
   ok(`${vp.name} not found: labelled, link back to the index, no rating`, /Asset not found/.test(await o.page.title()) && !!(await o.page.$('#ra-body a[href="/research/"]')) && !(await o.page.$(".ra-rating")));
   await o.ctx.close();
+  // Nor a registry record under "Asset not found", also once the registry is live.
+  {
+    const { ctx, page, errors } = await H.newPage(browser, base, { width: vp.width, height: vp.height });
+    await page.addInitScript(() => { window.DEFI_REGISTRY_LIVE = true; });
+    await page.goto(base + "/research/asset/?id=ast_00000000000000000000000000");
+    await settled(page);
+    await page.waitForLoadState("load");
+    const shown = await text(page, "#research-asset");
+    ok(`${vp.name} not found, registry live: no registry record under it`, /Asset not found/.test(shown) && !/registry/i.test(shown) && !errors.length, { shown, errors });
+    await ctx.close();
+  }
+
+  // A word of the record that this page does not know is never printed.
+  o = await open(browser, base, vp, `/research/asset/?id=${ID.FLX}`, async (route) => {
+    const r = await route.fetch(), d = await r.json();
+    for (const s of Object.values(d.snapshots)) Object.assign(s.rating, { confidence: "very_sure", withheld_reason: "new_code" });
+    d.asset.subject_type = "new_kind";
+    return route.fulfill({ response: r, json: d });
+  });
+  await settled(o.page);
+  await o.page.click(".ra-about > summary");
+  const odd = await text(o.page, ".ra-rating");
+  ok(`${vp.name} codes without words: said in general, never printed`, !/very_sure|new_code|new_kind/.test(odd) && /The recorded reason has no description yet/.test(odd) && /CONFIDENCE\s*Not described here/i.test(odd) && /SUBJECT\s*Not described here/i.test(odd), odd);
+  await o.ctx.close();
 
   // What was typed can be searched for, unless the index search would not cover it.
   const ways = async (id) => {
@@ -237,6 +283,7 @@ async function cases(browser, base, vp) {
   await settled(o.page);
   ok(`${vp.name} tombstoned: notice with a link to the successor, no rating`,
     /retired/.test(await text(o.page, '[data-banner="tombstoned"]')) && !!(await o.page.$(`[data-banner="tombstoned"] a[href*="${tomb.asset.lifecycle.successor_id}"]`)) && !(await o.page.$(".ra-rating")));
+  ok(`${vp.name} tombstoned: its identifier is among the facts, nothing to watch`, (await text(o.page, ".ra-facts")).includes(tomb.asset.asset_id) && !(await o.page.$(".defi-watch")));
   await o.ctx.close();
 
   o = await open(browser, base, vp, `/research/asset/?id=${ID.AUR}`, (route) => route.fulfill({ status: 503, body: "" }));

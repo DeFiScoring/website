@@ -61,8 +61,8 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .rs-count { margin: 0 0 8px; color: var(--ds-text-dim); font-size: 13px; }
 /* Index: search first, then the lists to filter by; count and Views above the table. */
 .rs-fold { display: none; }
-.rs-fold::after { content: " \25BE"; }
-.rs-fold[aria-expanded="true"]::after { content: " \25B4"; }
+.rs-fold::after, .ra-about > summary::after { content: " \25BE"; }
+.rs-fold[aria-expanded="true"]::after, .ra-about[open] > summary::after { content: " \25B4"; }
 .rs-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; margin-bottom: 8px; }
 .rs-bar .rs-count { flex: 1 1 200px; margin: 0; }
 .rs-bar .vw-slot { margin: 0; }
@@ -165,14 +165,27 @@ html { scroll-padding-top: 88px; }
 #ra-body h2 { font-size: 18px; margin: 0 0 8px; }
 .ra-facts { margin-top: 10px; }
 .ra-rating { padding: 14px; border: 1px solid var(--ds-border-hi); border-radius: 10px; }
-.ra-rating__value { margin: 0 0 8px; }
+.ra-rating__value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; }
+.ra-rating__value .rs-sub { margin-right: 6px; font-size: 14px; }
+.ra-rating__value .rs-band { font-size: 16px; }
+.ra-rating__line { margin: 6px 0 12px; color: var(--ds-text-dim); font-size: 13px; }
+.ra-rating__value + .ra-rating__line { margin: 0 0 10px; }
+.ra-rating__line .rs-id { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+.ra-about { margin-top: 12px; font-size: 13px; }
+.ra-about > summary { display: inline-block; padding: 4px 0; color: var(--ds-cyan); cursor: pointer; }
+.ra-actions { margin-top: 12px; }
+.ra-actions .defi-watch { margin: 0; font-size: 14px; }
+.ra-actions .defi-watch > summary { padding: 11px 18px; border-color: var(--ds-border-hi); border-radius: 8px; }
 .ra-big { font-size: 32px; }
 .ra-rating__meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: 8px 16px; margin: 0; }
 .ra-rating__meta dt { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--ds-text-dim); }
 .ra-rating__meta dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.ra-rating__sure { grid-template-columns: repeat(2, minmax(0, 270px)); }
+.ra-about dl { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
 .ra-lead { max-width: 75ch; }
-.ra-scroll { overflow-x: auto; max-width: 100%; }
 .ra-table td, .ra-table th { overflow-wrap: anywhere; min-width: 88px; }
+.ra-table thead th { vertical-align: baseline; }
+#ra-dims-table td:last-child { min-width: 136px; } /* one evidence identifier per line */
 .ra-filter { border: 1px solid var(--ds-border); border-radius: 8px; padding: 8px 12px; margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .ra-filter legend { font-size: 12px; color: var(--ds-text-dim); padding: 0 4px; }
 .ra-tl { list-style: none; padding: 0 0 0 16px; margin: 0; border-left: 2px solid var(--ds-border-hi); }
@@ -181,12 +194,12 @@ html { scroll-padding-top: 88px; }
 .ra-tl__gap { padding: 8px 10px; border: 1px dashed var(--ds-border-hi); border-radius: 8px; }
 .ra-tl li.ra-tl__gap::before { background: transparent; border: 2px dashed var(--tok-status-bad); }
 .ra-tl__sum { display: block; }
-.ra-attr { font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
+.ra-attr { white-space: nowrap; font-size: 11px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 999px; color: var(--ds-purple); }
 .ra-disambig li { margin-bottom: 6px; }
+[data-not-found] #rg-panel { display: none; }
 .ra-asof { max-width: 260px; }
 @media (max-width: 900px) {
-  /* Stacked cards, like the index. The shared table's rules (.dt) come later in
-     this file, so these name both classes to win over them. */
+  /* Stacked cards, like the index. Two classes, to win over the later .dt rules. */
   .rs-table.ra-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
   .rs-table.ra-table th, .rs-table.ra-table td { min-width: 0; padding: 0; border: 0; text-align: left; }
   .rs-table.ra-table tbody th { grid-column: 1 / -1; }
@@ -194,7 +207,7 @@ html { scroll-padding-top: 88px; }
   .ra-table td::before { white-space: normal; }
   .ra-table thead .dt-sort { padding: 2px 8px; border: 1px solid var(--ds-border); border-radius: 6px; }
   .ra-table .defi-state-badge { white-space: normal; }
-  /* The three figures of a dimension are read together: one line. */
+  /* The three figures of a dimension share one line. */
   .rs-table#ra-dims-table tbody tr { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr) minmax(0, 8fr); }
   .rs-table#ra-dims-table tbody th { grid-column: 1 / 3; }
   #ra-dims-table td.num { align-self: end; }
@@ -239,6 +252,7 @@ html { scroll-padding-top: 88px; }
 /* Rating citation (#220): compact summary, full text one activation away. */
 .defi-cite { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; }
 .defi-cite__d { display: inline; }
+.defi-cite__d[open] { flex-basis: 100%; }
 .defi-cite__d > summary { cursor: pointer; color: var(--ds-text-dim); list-style: none; text-decoration: underline dotted; }
 .defi-cite__d > summary::-webkit-details-marker { display: none; }
 .defi-cite__subject { text-transform: capitalize; }
@@ -247,8 +261,8 @@ html { scroll-padding-top: 88px; }
 .defi-cite__link, .defi-cite__tail { white-space: nowrap; }
 /* Touch targets of at least 24 by 24 CSS px (WCAG 2.5.8): inline text links in
    a table cell are otherwise 13 to 16 px high. */
-.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub, .rs-more summary { min-height: 24px; min-width: 24px; }
-.defi-cite__link, .defi-cite__method, .defi-cite__d > summary { display: inline-flex; align-items: center; }
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub, .rs-more summary, .ra-table a { min-height: 24px; min-width: 24px; }
+.defi-cite__link, .defi-cite__method, .defi-cite__d > summary, .ra-table a.rs-id { display: inline-flex; align-items: center; }
 .defi-cite__d > summary { flex-wrap: wrap; column-gap: .3em; }
 a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .rs-more summary { line-height: 24px; }
