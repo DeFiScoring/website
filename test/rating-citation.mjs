@@ -226,7 +226,9 @@ check("watched wallets: a score is dated by its own scored_at", /data-as-of="202
 check("watched wallets: a score without a readable date says 'date unavailable', never today's date or 'Invalid Date'",
   [null, undefined, "garbage"].every((t) => { const h = scoredCell({ score: 640, scored_at: t }); return /date unavailable/.test(h) && noToday(h) && !/Invalid/.test(h); }));
 check("watched wallets: a wallet with no score has no as-of", !/data-as-of/.test(scoredCell({ score: null, scored_at: "2026-12-09T12:00:00.000Z" })));
-check("watched wallets: the scale is stated and links the methodology", /wallet score from 300 to 850/.test(wlSrc) && resolvePublished(root, /METHODOLOGY_URL = "([^"]+)"/.exec(wlSrc)[1])?.anchorOk);
+const wlMethod = /METHODOLOGY_URL = "([^"]+)"/.exec(wlSrc.replace(/"\s*\+\s*"/g, ""))[1]; // joined literals, as published-links.mjs reads them
+check("watched wallets: the scale is stated and links the section of the methodology that explains the score",
+  /wallet score from 300 to 850/.test(wlSrc) && /^\/methodology\/#wallet-score-/.test(wlMethod) && resolvePublished(root, wlMethod)?.anchorOk, wlMethod);
 
 // score-breakdown.js modal citation.
 const sbBox = { window: {}, document: { addEventListener() {} } };
