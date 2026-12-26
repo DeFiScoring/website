@@ -70,10 +70,10 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   // Two saved reports on the analyst's device, one month apart.
   const input = (f) => { const x = JSON.parse(JSON.stringify(SAMPLE_INPUT)); x.notes = [{ id: "n_int", text: "Internal only: call before sending", visibility: "owner" }]; f?.(x); return x; };
   const change = (x) => { const p = x.positions.find((q) => q.status === "assessed" && q.quantity && q.price); p.quantity = "123"; delete p.value; x.cutoff = x.observed_at = "2027-01-01T00:00:00Z"; };
-  const saved = (uid) => {
+  const saved = (uid, list = [["December review", input()], ["January review", input(change)]]) => {
     const st = memoryStorage(), keys = new Map();
     const lib = createLibrary({ storage: { getItem: (k) => st.getItem(k), setItem: (k, v) => { st.setItem(k, v); keys.set(k, v); }, removeItem: (k) => st.removeItem(k) }, accountId: uid });
-    const out = [["December review", input()], ["January review", input(change)]].map(([name, x], i) => {
+    const out = list.map(([name, x], i) => {
       const r = buildRevision(x);
       if (!r.ok) throw new Error(r.error);
       lib.save({ id: `dr_fix${i}`, name, input: x, layout: { sections: x.sections || r.revision.sections }, scenarios: [], scope: { cutoff: x.cutoff, subjects: [] }, status: "previewed", revision_digest: r.revision.digest });
@@ -135,6 +135,12 @@ for (const p of ["dashboard/client-reports", "dashboard/report-periods", "trust/
   const ap = an.page;
   await seen(ap, "Your role: Analyst");
   ok("the analyst sees no people or permissions", !/People|Permissions/.test(await inner(ap, "#cr-book")), await inner(ap, "#cr-book"));
+  {
+    const only = await person("u-analyst", `/dashboard/client-reports/?book=${BOOK}`, { storage: saved("u-analyst", [["Inbox sample", input((x) => { x.book_id = "bk_sample"; })]]).rows });
+    await seen(only.page, "Your role: Analyst");
+    ok("a report made from a sample page is not offered for a client, and the page says why", await only.page.locator("#cr-draft").count() === 0 && /Sample reports cannot be used/.test(await inner(only.page, "#cr-book")), await inner(only.page, "#cr-book"));
+    await only.ctx.close();
+  }
   await ap.selectOption("#cr-draft", "dr_fix0");
   await press(ap, "Start review");
   await seen(ap, "This file is the report under review", "#cr-review");
