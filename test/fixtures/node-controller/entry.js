@@ -34,7 +34,7 @@ export class NodeControllerDO extends Host {
   }
 
   // Operations a deployment does not have.
-  async fetch(request) {
+  async handle(request) {
     const o = await request.clone().json();
     if (o.op === "skew") { this.skew += o.seconds; return Response.json({ ok: true }); }
     if (o.op === "no-store") { this.noStore = true; return Response.json({ ok: true }); }
@@ -50,7 +50,7 @@ export class NodeControllerDO extends Host {
       }
       if (o.op === "commit-twice") { const h = await this.open(CHAIN); await Promise.all([h.durable.commit(h.store), h.durable.commit(h.store)]); return Response.json({ ok: true }); }
     } catch (e) { return Response.json({ ok: false, reason: String(e.code || e.message) }, { status: 500 }); }
-    return super.fetch(request);
+    return super.handle(request);
   }
 }
 
