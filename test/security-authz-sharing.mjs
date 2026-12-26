@@ -27,6 +27,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { D1, KV } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import worker from "../worker/index.js";
 import { createSession, signSessionToken } from "../worker/lib/auth.js";
 import { collectAccountExport, SECTIONS } from "../worker/lib/account-export.js";
@@ -375,7 +376,9 @@ if (pro.missing) {
   const EXP = "2026-12-20T00:00:00Z";
   const db = fresh();
   // Tenant 1 (org-sec-1) and tenant 2 (org-sec-2), each with a client book.
+  paidPlan(db, "own-t1");
   await Bk.createBook(db, { book_id: "bk_sec_t1", org_id: "org-sec-1", owner_user_id: "own-t1", kind: "client", client_alias: "Alias T1", purpose: "client_review", now: NOW });
+  paidPlan(db, "own-t2");
   await Bk.createBook(db, { book_id: "bk_sec_t2", org_id: "org-sec-2", owner_user_id: "own-t2", kind: "client", client_alias: "Alias T2 secret", purpose: "client_review", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t1", book_id: "bk_sec_t1", user_id: "rev-t1", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
   await Bk.grantMandate(db, { mandate_id: "md_rev_t2", book_id: "bk_sec_t2", user_id: "rev-t2", role: "reviewer", purpose: "client_review", expires_at: "2027-01-01T00:00:00Z", now: NOW });
@@ -431,6 +434,7 @@ if (pro.missing) {
   const r2 = { async put(k, bytes, meta) { bucket.set(k, { bytes, sha256: meta.sha256 }); }, async head(k) { const o = bucket.get(k); return o ? { sha256: o.sha256 } : null; }, async get(k) { const o = bucket.get(k); return o ? { bytes: o.bytes } : null; } };
   pro.r2 = r2;
   const signer = I.ed25519Signer("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "sec-test-key"); // RFC 8032 test vector 1
+  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
   const j1 = await I.createIssueJob(db, { org_id: "own-t1", idempotency_key: "idem-sec-t1-0001", book_id: "bk_sec_t1", review_id: rv1, revision_digest: "sha256:rev-t1", formats: ["json", "csv"], archive: true, now: NOW });
   const p1 = await I.processIssueJob(db, j1.job.id, { now: NOW, recheck: async () => ({ ok: true }), render: async (job, f) => new TextEncoder().encode(`{"fixture":"${f}-t1"}`), r2, signer });
   const [artJ, artC] = ["json", "csv"].map((f) => p1.artifacts.find((a) => a.format === f));
@@ -438,7 +442,6 @@ if (pro.missing) {
   const rnd = () => `tok_sec_${(++seq).toString(36)}_${"q".repeat(24)}`;
 
   // [25] consent scoped to recipient and purpose
-  await Bk.recordConsent(db, { receipt_id: "rc_sec_t1_archive", user_id: "own-t1", book_id: "bk_sec_t1", scope: "archive", now: NOW });
   check(25, "consent: archive consent for book T1 does not authorize another book, another purpose or another user",
     await Bk.activeConsent(db, { user_id: "own-t1", scope: "archive", book_id: "bk_sec_t1" }) &&
     !(await Bk.activeConsent(db, { user_id: "own-t1", scope: "archive", book_id: "bk_sec_other" })) &&
