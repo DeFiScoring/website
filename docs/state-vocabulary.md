@@ -105,9 +105,18 @@ DefiStatus.render(el, "partial", {
   rely: "Balances on Ethereum, Base and Polygon are current.",
   action: { label: "Retry the scan", href: "#retry" },
 });
+notices.innerHTML = DefiStatus.line("demo", {
+  detail: "Invented assets and figures, not market data.",
+  more: "This is a sample data set dated 2026-12-01.",
+});
 cell.innerHTML = DefiStatus.badge("unpriced");
 el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
+
+`line` is for a notice above a page's main content. The label and `detail` are
+always in view; `more` and `rely` open under them ("Details"). What a reader
+must know to read the page correctly goes in `detail`, never only in `more`.
+Where the state replaces the content, use `render` or `block`.
 
 ## Tests
 

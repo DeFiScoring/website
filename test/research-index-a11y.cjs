@@ -32,6 +32,8 @@ const settled = (page) => page.waitForFunction(() => {
   const r = document.getElementById("rs-results");
   return r && !r.hasAttribute("aria-busy") && r.innerHTML.trim() !== "";
 }, null, { timeout: 10000 });
+// A narrow screen folds the lists to filter by behind one button.
+const unfold = async (page) => { if (await page.isVisible('#rs-fold[aria-expanded="false"]')) await page.click("#rs-fold"); };
 const rowIds = (page) => page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => tr.dataset.asset));
 const liveText = (page) => page.evaluate(() => (document.querySelector("#research-index [data-defi-live]") || {}).textContent || "");
 const fits = async (page, vp) => {
@@ -46,12 +48,31 @@ async function loaded(browser, base, vp) {
     !(await page.$("#defi-ob:not([hidden])")) && !(await page.isVisible("text=Connect a wallet").catch(() => false)));
   ok(`${vp.name}: default order is the published rank order`,
     JSON.stringify(await rowIds(page)) === JSON.stringify(FIX.rows.slice(0, 25).map((r) => r.asset_id)));
-  const strip = await page.$eval("#rs-strip", (el) => ({ text: el.innerText, visible: el.offsetParent !== null }));
-  ok(`${vp.name}: snapshot date, universe, tie policy and both coverage figures above the table`,
-    strip.visible && /2026-12-01/.test(strip.text) && /30 assets ranked/.test(strip.text) && /27 of 30 rated/.test(strip.text) &&
-    /98\.1% of cohort capitalization/.test(strip.text) && /Ranks are distinct; equal capitalization is ordered by asset ID/.test(strip.text), strip.text);
-  ok(`${vp.name}: demo label and partial-coverage banner present`,
-    !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
+  const read = (sel) => page.$eval(sel, (el) => ({ text: el.innerText.replace(/\s+/g, " "), visible: el.offsetParent !== null, open: el.open, top: Math.round(el.getBoundingClientRect().top + scrollY) }));
+  const strip = await read("#rs-strip"), firstRow = await page.$eval("#rs-table tbody tr", (r) => ({ top: Math.round(r.getBoundingClientRect().top + scrollY), height: Math.round(r.getBoundingClientRect().height) }));
+  ok(`${vp.name}: snapshot date, universe, both coverage figures, model and corrections in one line above the table`,
+    strip.visible && !strip.open && strip.top < firstRow.top &&
+    strip.text.startsWith("Snapshot 2026-12-01 · 30 assets ranked · 27 of 30 rated, 98.1% of cohort capitalization · model asset-2026.12-demo · 1 correction Details"), strip.text);
+  await page.focus("#rs-strip summary");
+  await page.keyboard.press("Enter");
+  const opened = (await read("#rs-strip")).text;
+  ok(`${vp.name}: the snapshot line opens by keyboard to the tie policy, the correction and what the figures cover`,
+    /Ranks are distinct; equal capitalization is ordered by asset ID/.test(opened) && !!(await page.$('#rs-strip a[href="/methodology/#ranking"]')) &&
+    /Correction 2026-12-03 KEL bridge exposure corrected/.test(opened) && opened.includes(FIX.snapshot.universe_note) && opened.includes(FIX.snapshot.coverage.note) && /There is no rating across cohorts/.test(opened), opened);
+  await page.keyboard.press("Enter");
+  const demo = await read('#rs-banners [data-state="demo"]'), partial = await read('#rs-banners [data-state="partial"]');
+  ok(`${vp.name}: the demo label and what it means are in view without opening anything`, demo.visible && !demo.open &&
+    demo.text.includes("Demo data · Invented assets and figures, not market data. Nothing here is a live rating."), demo);
+  ok(`${vp.name}: so is how many assets have no rating`, partial.visible && !partial.open && partial.text.includes("Partial · 3 of 30 assets have no overall rating."), partial);
+  await page.click('#rs-banners [data-state="demo"] summary');
+  const more = (await read('#rs-banners [data-state="demo"]')).text;
+  ok(`${vp.name}: the demo notice opens to the date of the sample data set; no internal data set name in the notices or the snapshot line`,
+    /sample data set dated 2026-12-01/.test(more) && !/ds-demo|fixture/i.test(await page.evaluate(() => document.getElementById("rs-banners").textContent + document.getElementById("rs-strip").textContent)), more);
+  await page.click('#rs-banners [data-state="demo"] summary');
+  ok(`${vp.name}: the list starts on the first screen`, vp.width < 760 ? firstRow.top + 100 <= vp.height : firstRow.top + firstRow.height <= vp.height, firstRow);
+  const tall = await page.$$eval("#rs-table tbody tr", (r) => r.map((x) => Math.round(x.getBoundingClientRect().height)));
+  ok(`${vp.name}: rows stay short enough to compare several at once`, Math.max(...tall) <= (vp.width < 760 ? 260 : 150), tall);
+  ok(`${vp.name}: downloads come after the list and its pages`, await page.evaluate(() => { const y = (id) => document.getElementById(id).getBoundingClientRect(); return y("rs-export").top >= y("rs-pager").bottom && y("rs-export").height > 0; }));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
     const sev = tr.querySelector('[data-label="Risk severity"]'), cap = tr.querySelector('[data-label="Circulating cap"]');
     return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), nameLink: tr.querySelector("th a").getAttribute("href"), links: [...tr.querySelectorAll("a")].map((a) => a.getAttribute("href")), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
@@ -85,7 +106,13 @@ async function loaded(browser, base, vp) {
     const more = page.locator("#rs-table tbody tr").first().locator("details.rs-more summary");
     ok(`${vp.name}: secondary columns are in an expandable row`, await more.isVisible());
     await more.click();
-    ok(`${vp.name}: expanded row shows coverage and identifier`, /Coverage\s*96%/.test(await page.locator("#rs-table tbody tr").first().locator("details.rs-more").innerText()));
+    const about = await page.locator("#rs-table tbody tr").first().locator("details.rs-more").innerText();
+    ok(`${vp.name}: expanded row shows confidence, what the share of inputs is of, and the identifier`, /Confidence\s*High/.test(about) && /Inputs covered\s*96% of the model's inputs/.test(about) && about.includes(FIX.rows[0].asset_id), about);
+  } else {
+    const legend = await page.$eval(".rs-legend", (p) => ({ text: p.innerText, shown: p.offsetParent !== null, href: p.querySelector("a").getAttribute("href") }));
+    const heads = await page.$$eval("#rs-table thead th", (t) => t.map((x) => x.innerText.trim().toLowerCase()));
+    ok(`${vp.name}: the two columns that need a word have it above the table, with the way to the method`, legend.shown && /^Confidence is how sure the model is/.test(legend.text) && /Inputs covered is the share of the model's inputs/.test(legend.text) &&
+      legend.href === "/methodology/#asset-risk" && heads.includes("confidence") && heads.includes("inputs covered") && !heads.includes("coverage"), [legend, heads]);
   }
 
   // Page 2 holds the unranked row with its reason and no number.
@@ -103,6 +130,7 @@ async function loaded(browser, base, vp) {
 async function chainFilter(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   await settled(page);
+  await unfold(page);
   await page.focus("#rs-chain");
   await page.selectOption("#rs-chain", { label: "Demo chain 990002" });
   await settled(page);
@@ -124,8 +152,9 @@ async function filters(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   const params = () => Object.fromEntries(new URL(page.url()).searchParams);
   const count = () => page.$eval("#rs-count", (e) => ({ text: e.innerText.trim(), shown: e.offsetParent !== null }));
-  const pick = async (sel, value) => { await page.focus(sel); await page.selectOption(sel, value); await settled(page); };
+  const pick = async (sel, value) => { await unfold(page); await page.focus(sel); await page.selectOption(sel, value); await settled(page); };
   await settled(page);
+  if (vp.width < 760) await folded(page, vp);
   await pick("#rs-band", "high");
   const bands = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => /High risk/.test(tr.querySelector('[data-label="Risk severity"]').innerText)));
   ok(`${vp.name} filters: a severity band applies as soon as it is chosen, focus stays on it`, params().band === "high" && bands.length > 0 && bands.every(Boolean) &&
@@ -186,9 +215,36 @@ async function filters(browser, base, vp) {
   await ctx.close();
 }
 
+// On a narrow screen the search field is always there and one button holds the rest.
+async function folded(page, vp) {
+  const seen = () => page.evaluate(() => ({ q: document.getElementById("rs-q").offsetParent !== null, band: document.getElementById("rs-band").offsetParent !== null, clear: document.getElementById("rs-clear").offsetParent !== null,
+    label: document.getElementById("rs-fold").textContent, open: document.getElementById("rs-fold").getAttribute("aria-expanded"), focus: document.activeElement.id }));
+  let s = await seen();
+  ok(`${vp.name} fold: the search field shows, the lists to filter by do not, nothing to clear`, s.q && !s.band && !s.clear && s.label === "Filters" && s.open === "false", s);
+  await page.focus("#rs-fold");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  s = await seen();
+  ok(`${vp.name} fold: opens by keyboard, the next stop is the first list`, s.band && s.open === "true" && s.focus === "rs-cohort", s);
+  await page.selectOption("#rs-band", "low");
+  await settled(page);
+  s = await seen();
+  ok(`${vp.name} fold: says how many are on and offers to clear them; stays open`, s.label === "Filters (1 on)" && s.clear && s.open === "true", s);
+  await page.reload();
+  await settled(page);
+  s = await seen();
+  ok(`${vp.name} fold: closed again after a reload, still saying that one is on`, !s.band && s.label === "Filters (1 on)" && s.clear, s);
+  await page.focus("#rs-clear");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement.id === "rs-fold", null, { timeout: 5000 }).catch(() => {});
+  s = await seen();
+  ok(`${vp.name} fold: clearing brings every row back and leaves focus on Filters`, s.label === "Filters" && !s.clear && s.focus === "rs-fold" && (await rowIds(page)).length === 25 && !/(class|chain|band|status|q)=/.test(new URL(page.url()).search), [s, page.url()]);
+}
+
 async function keyboardAndDeepLink(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   await settled(page);
+  await unfold(page);
   // Reach the filters by keyboard and filter by class.
   await page.focus("#rs-class");
   await page.selectOption("#rs-class", "rwa");
@@ -305,7 +361,7 @@ async function states(browser, base, vp) {
 
   o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => route.fulfill({ status: 503, body: "{}" }) } });
   await settled(o.page);
-  ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));
+  ok(`${vp.name} live API down: unavailable, nothing invented, and no empty lists to filter by`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")) && !(await o.page.isVisible("#rs-filters")));
   await o.ctx.close();
 
   // N39: an outage offers "Try again", and it recovers once the source answers.
@@ -323,9 +379,10 @@ async function states(browser, base, vp) {
   // NFT cohort switch.
   o = await open(browser, base, vp, "/research/");
   await settled(o.page);
+  await unfold(o.page);
   await o.page.selectOption("#rs-cohort", "nft");
   await o.page.waitForFunction(() => /NFT collections/.test((document.querySelector("#rs-table caption") || {}).textContent || ""), null, { timeout: 5000 });
-  ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /universe of 4/.test(await o.page.$eval("#rs-table caption", (c) => c.textContent)) && /cohort=nft/.test(o.page.url()));
+  ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /· 4 assets ranked · 3 of 4 rated,/.test(await o.page.innerText("#rs-strip")) && /1 of 4 assets has no overall rating/.test(await o.page.innerText("#rs-banners")) && /cohort=nft/.test(o.page.url()));
   const f = await fits(o.page, vp);
   ok(`${vp.name} NFT cohort: no horizontal page scroll`, f.ok, f.w);
 
@@ -334,7 +391,7 @@ async function states(browser, base, vp) {
   const named = async (label) => o.page.evaluate((l) => {
     const cells = [...document.querySelectorAll("#rs-table tbody tr")].map((tr) => tr.querySelector(`[data-label="${l}"]`));
     return { all: cells.length > 0 && cells.every((c) => c && /not market cap/.test(c.innerText)), n: cells.length, cap: !!document.querySelector('#rs-table [data-label="Circulating cap"]'),
-      text: document.querySelector("#rs-table caption").textContent + " " + document.querySelector("#rs-strip").innerText };
+      text: document.querySelector("#rs-table caption").textContent + " " + document.querySelector("#rs-strip").textContent };
   }, label);
   let m = await named("Indicative value");
   ok(`${vp.name} NFT cohort: every value is labelled indicative, none a capitalization`, m.all && m.n === 4 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
@@ -562,6 +619,7 @@ async function cohortExport(browser, base, vp) {
   fail = await shownFailure();
   ok(`${vp.name} cohort export: a list that cannot be read is said beside the buttons, without the browser's own error text`, fail.length === 1 && /The snapshot could not be loaded\. Nothing was downloaded\./.test(fail[0]) && !/fetch|HTTP/i.test(fail[0] + await liveText(page)), fail);
   await ctx.unroute("**/assets/fixtures/research/rankings-*");
+  await unfold(page);
   await page.selectOption("#rs-band", "low");
   await settled(page);
   ok(`${vp.name} cohort export: a failure is not carried over to another list`, (await shownFailure()).length === 0, await shownFailure());

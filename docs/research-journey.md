@@ -61,13 +61,15 @@ Home        [Logo] Features Methodology Pricing Research | Open App
             Sample gauge — "wallet credit score, not an asset risk rating"
 
 Index       Research › Asset index
-            [Demo data · as of 2026-12-01]  [banners: historical / stale / partial / corrections]
-            Snapshot strip: cohort · as-of · universe · rated share · ties · model
-            Filters: cohort, snapshot, class, chain, band, status (each applies when it is changed), search  [Search] [Clear filters]
-            "30 of 30 assets, page 1 of 2."
-            Table: Rank | Asset (links to the detail page) [Compare ☐] | Classes | Cap (USD, as-of) | Risk severity (0–100, higher = more risk) | Confidence | Coverage | Status
+            Notices, one line each, "Details" opens the rest: demo data · historical · stale · partial
+            Snapshot, one line: date · assets ranked · rated share · model · corrections; "Details": universe, ties, each correction
+            Search  [Search] [Clear filters]
+            Filters: cohort, snapshot, class, chain, band, status (each applies when it is changed)
+            "30 assets, showing 1–25 (page 1 of 2)."                                              [Views]
+            One line on what Confidence and Inputs covered mean
+            Table: Rank | Asset (links to the detail page) [Compare ☐] [Watch] | Classes | Cap (USD, as-of) | Risk severity (0–100, higher = more risk) | Confidence | Inputs covered | Status
                    The header says what the severity number means; a row shows the number, its band and the dated citation
-            Pager · sticky compare tray: picks, Remove, [Compare N assets]
+            Pager · downloads · sticky compare tray: picks, Remove, [Compare N assets]
 
 Detail      Research › Aurelia (AUR)                       Snapshot [2026-12-01 ▾]
             Facts: identifier, classes, deployments, issuer, rank, cap (as-of)
@@ -85,7 +87,8 @@ Compare     Research › Compare
 
 ```
 Home        Hamburger nav (Research in the drawer) · H1 · three stacked actions, one primary · gauge with its subject label
-Index       Filters stack two per row · table rows become cards (asset first, then cap, severity, details under "More")
+Index       Search always shows; the filters open under [Filters], which says how many are on ("Filters (2 on)"), two per row
+            Table rows become cards: rank and asset, identifiers with Watch and "More", cap on one line, severity on one line, citation
             Sticky compare tray at the bottom, with scroll padding so a focused row is never hidden under it
 Detail      Sections stack · each dimension and evidence item becomes a card (severity, weight, contribution on one line) · peer list as cards
 Compare     Checks and warnings first · the table scrolls in its own region with the first column pinned · no page scroll
@@ -194,7 +197,7 @@ Their fields are in `docs/data-contracts/read-api-v1.md`.
 |---|---|---|
 | Risk severity | "Severity" | 0–100, higher is more risk |
 | Model confidence | "Confidence" | a word, never a percentage |
-| Coverage | "Coverage" | percent of the required inputs |
+| Coverage of one rating | "Inputs covered" on the index, "Coverage, of required inputs" in the comparison | percent of the model's inputs |
 | Market size | "Market cap", or the cohort's own measure | USD |
 | Wallet creditworthiness | "Wallet credit score" | 300–850, higher is better |
 
@@ -237,7 +240,7 @@ at 1280px and 390px, except that each index row has one more control at 390px ("
 
 | Screen | Order |
 |---|---|
-| Index | breadcrumb → heading → saved views → cohort, snapshot, class, chain, band, status, search → Search, Clear filters → downloads → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → compare tray |
+| Index | breadcrumb → heading → notices and snapshot line (each opens) → search, Search, Clear filters → cohort, snapshot, class, chain, band, status (at 390px behind Filters) → saved views → link to how ratings work (not at 390px) → table caption → sort buttons → each row: asset link, compare box, watch, rating citation, rating details → pager → downloads → compare tray |
 | Asset | breadcrumb → heading → snapshot → watch → **Rating** → **What drives this rating** (table, each driver links to its evidence) → **Evidence** (table) → **Peers** (each with its rating and a compare link) → **Export this snapshot** → **Timeline** → **Registry record** |
 | Comparison | breadcrumb → heading → saved views → comparability checks and warnings → asset picker → table (each asset: link, watch, remove; then its rating) → link to this view |
 
@@ -259,12 +262,14 @@ Labels never depend on colour, and an outage never reads as a zero.
 | Zero matches | index | "No asset matches "{search}" in {cohort}, snapshot {date}. Search covers name, ticker and ast_ identifier, not contract addresses." Without a search: "No asset matches the filters in …" + Clear filters |
 | Filter cleared | index (another cohort or snapshot) | after the count: "Class filter cleared: not available in this cohort." Band, status and search are kept |
 | Download failed | index, detail | beside the buttons and announced: the reason, "Nothing was downloaded. Press the button to try again." |
-| Partial | index or detail | "Partial … Figures cover only the sources that did" + what is missing |
+| Partial | index | "Partial · 3 of 30 assets have no overall rating." Details: they stay listed, each with its reason |
+| Partial | detail | "Partial … Figures cover only the sources that did" + what is missing |
 | Stale | index, detail or cap | "Stale" badge + "as of" date; banner names the budget |
 | Unavailable | all | "The rankings service did not answer … No ranks or ratings are shown rather than guessed." + last complete snapshot |
 | Not found | detail | "Asset not found" + back to the index; a ticker is not an identifier. A name or ticker in the link adds "Search the index for "{text}"" |
 | Withheld | detail or compare | "Not scored" + "Withheld by a reviewer while evidence is checked"; no number anywhere |
-| Demo | all | "Demo data · Invented assets and figures from the research demo fixture, not market data." |
+| Demo | index | "Demo data · Invented assets and figures, not market data. Nothing here is a live rating." Always in view; Details: the date of the sample data set |
+| Demo | the other pages | "Demo data · Invented assets and figures from the research demo fixture, not market data." |
 | Historical | all | "Historical view … as published on or before {date}" + link to the latest |
 | Not true peers | compare | "Failed: Same peer group. Not true peers: …" (a visible block, not a tooltip) |
 | Too many | compare | "Only 4 assets can be compared. … left out: {id}." |

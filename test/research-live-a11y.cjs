@@ -127,6 +127,7 @@ async function states(browser, base, vp) {
   // The empty cohort is not a dead end: another one can be picked.
   o = await open(browser, base, vp, "/research/?cohort=nft");
   ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa-distributed","rwa-represented","nft"]' && await o.page.inputValue("#rs-cohort") === "nft");
+  if (await o.page.isVisible("#rs-fold")) await o.page.click("#rs-fold"); // the lists are folded on a narrow screen
   await o.page.selectOption("#rs-cohort", "fungible"); await o.page.waitForSelector("#rs-table");
   ok(`${vp.name} index: picking another cohort loads it`, /ranked/.test(await text(o.page)));
   await o.ctx.close();

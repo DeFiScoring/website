@@ -80,31 +80,29 @@
   }
 
   // ---- Rendering ------------------------------------------------------------
+  // Which list this is, in one line. How it was made opens under it.
   function strip(ans) {
-    var s = ans.snapshot, c = s.coverage || {};
-    var el = $("rs-strip"), rated = c.entities_rated != null;
-    var item = function (k, v) { return "<div><dt>" + k + "</dt><dd>" + v + "</dd></div>"; };
-    el.innerHTML =
-      item("Snapshot", '<time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time> <span class=\"rs-sub rs-id\">" + esc(s.id) + "</span>") +
-      item("Universe", esc(s.universe_count) + " assets ranked<span class=\"rs-sub\">" + esc(s.universe_note || "") + "</span>") +
-      item("Coverage", esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated · " + esc(fmt(c.cap_weighted, "percent") || "n/a") +
-        " of cohort " + (ans.measure ? "value" : "capitalization") + "<span class=\"rs-sub\">" + esc(c.note || "") + "</span>") +
-      item("Ties", esc(s.tie_policy || "") + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
-      item("Model", '<span class="rs-id">' + esc(s.model_version) + "</span>");
-    // The read API's ranking carries no ratings: show what the ranking covers.
-    if (!rated) {
-      el.children[2].querySelector("dd").textContent = c.note || "Not recorded";
-      el.children[4].querySelector("dd").textContent = !s.rating_models ? "Ratings are not part of this list" : s.rating_models.join(", ") || "No asset here is rated";
-    }
-    el.hidden = false;
+    var s = ans.snapshot, c = s.coverage || {}, fixes = s.corrections || [], models = s.model_version ? [s.model_version] : s.rating_models;
+    var id = function (v) { return '<span class="rs-id">' + esc(v) + "</span>"; };
+    var item = function (k, v) { return v ? "<dt>" + esc(k) + "</dt><dd>" + v + "</dd>" : ""; };
+    var line = ['Snapshot <time datetime="' + esc(s.as_of) + '">' + esc(day(s.as_of)) + "</time>", esc(s.universe_count) + " assets ranked"];
+    if (c.entities_rated != null) line.push(esc(c.entities_rated) + " of " + esc(c.entities_total) + " rated, " + esc(fmt(c.cap_weighted, "percent") || "n/a") + " of cohort " + (ans.measure ? "value" : "capitalization"));
+    line.push(!models ? "ratings are not part of this list" : !models.length ? "no asset here is rated" : (models.length > 1 ? "models " : "model ") + models.map(id).join(", "));
+    if (fixes.length) line.push(fixes.length + (fixes.length === 1 ? " correction" : " corrections"));
+    $("rs-strip").innerHTML = '<summary><span class="defi-line__text">' + line.join(" · ") + ' <span class="defi-line__more">Details</span></span></summary><dl>' +
+      item("Assets", esc(s.universe_note)) + item("Coverage", esc(c.note)) +
+      item("Ties", esc(s.tie_policy) + (s.tie_policy_url ? ' <a href="' + esc(s.tie_policy_url) + '">Tie policy</a>' : "")) +
+      fixes.map(function (k) { return item("Correction " + k.date, esc(k.note)); }).join("") +
+      item("Cohorts", 'There is no rating across cohorts and no "safest" asset.') +
+      (ans.demo ? "" : item("Snapshot ID", id(s.id))) + "</dl>";
+    $("rs-strip").hidden = false;
   }
 
   function banners(ans) {
     var s = ans.snapshot, out = [];
     if (ans.demo) {
-      out.push(S.block("demo", { title: "Asset index", since: s.as_of,
-        detail: "These are invented assets and figures from fixture " + s.id + ", not market data. Nothing here is a live rating.",
-        rely: "The layout, labels and states are the ones live data will use." }));
+      out.push(S.line("demo", { detail: "Invented assets and figures, not market data. Nothing here is a live rating.",
+        more: "This is a sample data set dated " + day(s.as_of) + ". The layout, labels and states are the ones live data will use." }));
     }
     if (ans.newer_than_current) {
       out.push('<div class="rs-historical" data-banner="set-back"><strong>Earlier snapshot in use.</strong> A snapshot dated ' + esc(ans.newer_than_current) +
@@ -120,19 +118,16 @@
         '<a href="' + esc(hrefWith({ as_of: null, page: null })) + '">Go to the most recent snapshot</a></div>');
     } else if (!ans.demo && ans.status === "stale") {
       // The API holds the freshness budget; without its verdict the date stands alone.
-      out.push(S.block("stale", { title: "Snapshot", since: s.as_of, missing: "No newer snapshot has been published in time",
-        rely: "Every figure below is as of " + day(s.as_of) + "." }));
+      out.push(S.line("stale", { detail: "No newer snapshot has been published in time.", rely: "Every figure below is as of " + day(s.as_of) + "." }));
     }
     var c = s.coverage || {};
     if (c.entities_total && c.entities_rated < c.entities_total) {
-      out.push(S.block("partial", { title: "Coverage",
-        detail: "Not every asset in this universe has an overall rating.",
-        missing: (c.entities_total - c.entities_rated) + " of " + c.entities_total + " assets have no overall rating",
-        rely: "Those assets stay listed with the reason; ranks by capitalization are unaffected." }));
+      var gap = c.entities_total - c.entities_rated;
+      out.push(S.line("partial", { detail: gap + " of " + c.entities_total + " assets " + (gap === 1 ? "has" : "have") + " no overall rating.",
+        more: "They stay listed, each with its reason. Ranks go by size, so they are unaffected." }));
     }
-    (ans.notices || []).forEach(function (n) { out.push(S.block("partial", n)); });
-    (s.corrections || []).forEach(function (k) {
-      out.push('<p class="rs-sub">Correction ' + esc(k.date) + ": " + esc(k.note) + "</p>");
+    (ans.notices || []).forEach(function (n) {
+      out.push(S.line("partial", { title: n.title, rely: n.rely, detail: [n.detail, n.missing && n.missing.replace(/\.$/, "") + "."].filter(Boolean).join(" ") }));
     });
     $("rs-banners").innerHTML = out.join("");
   }
@@ -190,11 +185,12 @@
 
   function assetCell(r, s, shared) {
     var x = secondary(r);
-    return '<a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" + pickBox(r) +
-      '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") +
+    return '<a href="' + esc(detailHref(r, s)) + '">' + esc(r.name) + "</a>" +
+      '<span class="rs-sub">' + esc(r.symbol) + ' · <span class="rs-id" title="' + esc(r.asset_id) + '">' + esc(shortId(r.asset_id)) + "</span></span>" +
       (shared ? '<span class="rs-dup">Ticker ' + esc(r.symbol) + " is shared by another asset; identifiers differ</span>" : "") +
+      pickBox(r) + (window.DefiWatch ? window.DefiWatch.html({ asset_id: r.asset_id, name: r.name }) : "") +
       '<details class="rs-more"><summary>More<span class="defi-sr-only"> about ' + esc(r.name) + "</span></summary><dl>" +
-      "<dt>Classes</dt><dd>" + esc(x.classes) + "</dd><dt>Confidence</dt><dd>" + esc(x.confidence) + "</dd><dt>Coverage</dt><dd>" + esc(x.coverage) +
+      "<dt>Classes</dt><dd>" + esc(x.classes) + "</dd><dt>Confidence</dt><dd>" + esc(x.confidence) + "</dd><dt>Inputs covered</dt><dd>" + esc(x.coverage) + ((r.rating || {}).coverage == null ? "" : " of the model's inputs") +
       "</dd><dt>Status</dt><dd>" + esc(x.status) + "</dd><dt>Identifier</dt><dd class=\"rs-id\">" + esc(r.asset_id) + "</dd></dl></details>";
   }
 
@@ -214,10 +210,10 @@
     dupes[""] = 0; // no recorded ticker is not a shared ticker
     var ordered = function (key, type) { return { sort: type, serverSort: key, headAttrs: { "data-key": key } }; };
     var extra = function (key, label, more) { return Object.assign({ key: key, label: label, className: "rs-secondary", cell: function (r) { return esc(secondary(r)[key]); } }, more); };
-    return window.DefiTable.html({
+    // Two columns whose names do not explain themselves. A narrow screen has them under "More" instead.
+    return '<p class="rs-legend">Confidence is how sure the model is of a rating. Inputs covered is the share of the model\'s inputs that were observed for the asset. <a href="/methodology/#asset-risk">How ratings work</a></p>' + window.DefiTable.html({
       id: "rs-table", className: "rs-table", plain: true, region: false, complete: false, sortClass: "rs-sort",
-      caption: { text: cohortLabel(ans) + " ranked by " + (measure ? measure.noun : "circulating capitalization") + " · snapshot " + day(s.as_of) + " · universe of " + s.universe_count + " assets · showing " +
-        ans.rows.length + " of " + ans.total + (ans.total < ans.unfiltered ? " matching" : "") },
+      caption: { text: cohortLabel(ans) + " ranked by " + (measure ? measure.noun : "circulating capitalization") + ", snapshot " + day(s.as_of) },
       sort: { key: sort.replace(/^-/, ""), dir: sort.charAt(0) === "-" ? "descending" : "ascending", onSort: sortBy },
       rows: ans.rows, rowAttrs: function (r) { return { "data-asset": r.asset_id }; },
       columns: [
@@ -227,7 +223,7 @@
         { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? measure.short : "Circulating cap", quantity: "usd", cell: capCell },
         // What the number means is said once, in the header (on a phone, on the sort button).
         Object.assign({ key: "severity", label: "Risk severity (0–100, higher = more risk)", dataLabel: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
-        extra("confidence", "Confidence"), extra("coverage", "Coverage", { className: "rs-secondary num" }), extra("status", "Status"),
+        extra("confidence", "Confidence"), extra("coverage", "Inputs covered", { className: "rs-secondary num" }), extra("status", "Status"),
       ],
     });
   }
@@ -307,6 +303,9 @@
       $("rs-" + k).disabled = off;
       $("rs-" + k).value = off ? "" : q[k] || ""; // a filter that was not applied is not shown as set
     });
+    var on = ["class", "chain", "band", "status"].filter(function (k) { return $("rs-" + k).value; }).length;
+    $("rs-fold").textContent = "Filters" + (on ? " (" + on + " on)" : "");
+    $("rs-clear").classList.toggle("rs-clear--idle", !on && !q.q);
   }
   // What the reader has chosen and typed, whether or not it has been applied. A
   // control that is off or still empty says nothing: the link keeps its value.
@@ -367,7 +366,9 @@
     // The filters arrive with the first answer (#537): their cohort and snapshot
     // options come from it, and showing them earlier meant the banners and strip
     // pushed them down the screen when the data landed.
-    $("rs-filters").hidden = false;
+    // With no list and no cohort to pick instead there is nothing to filter.
+    $("rs-filters").hidden = !ans.ok && !ans.cohorts && !$("rs-cohort").options.length;
+    $("rs-bar").hidden = false;
     $("rs-pager").hidden = true;
 
     if (!ans.ok) {
@@ -439,7 +440,16 @@
     moved = id === "rs-cohort" ? "cohort" : id === "rs-asof" ? "snapshot" : moved;
     go(q);
   });
-  $("rs-clear").addEventListener("click", function () { go({ class: null, chain: null, band: null, status: null, q: null, page: 1 }); });
+  // A narrow screen keeps the search field and folds the rest away, so that the
+  // list starts on the first screen. On a wide one there is no fold (research.css).
+  $("rs-fold").addEventListener("click", function () {
+    this.setAttribute("aria-expanded", String($("rs-picks").classList.toggle("rs-picks--open")));
+  });
+  $("rs-clear").addEventListener("click", function () {
+    go({ class: null, chain: null, band: null, status: null, q: null, page: 1 }).then(function () {
+      if (!$("rs-clear").offsetParent) $("rs-fold").focus(); // a narrow screen shows Clear only while there is something to clear
+    });
+  });
   $("rs-results").addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest(".rs-sort");
     if (!b) return;

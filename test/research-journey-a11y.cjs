@@ -104,6 +104,7 @@ async function journey(browser, base, vp) {
 
   // Filter by keyboard: a severity band applies when it is chosen; the count changes and is announced.
   const before = await page.$eval("#rs-count", (c) => c.textContent);
+  if (await page.isVisible("#rs-fold")) { await page.focus("#rs-fold"); await page.keyboard.press("Enter"); }
   await page.focus("#rs-band");
   await page.selectOption("#rs-band", "low");
   await page.waitForFunction((b) => document.getElementById("rs-count").textContent !== b, before, { timeout: 5000 });
