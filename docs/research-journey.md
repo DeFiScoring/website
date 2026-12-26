@@ -96,7 +96,7 @@ Index       Search always shows; the filters open under [Filters], which says ho
             Table rows become cards: rank and asset, identifiers with Watch and "More", cap on one line, severity on one line, citation
             Sticky compare tray at the bottom, with scroll padding so a focused row is never hidden under it
 Detail      The rating box fits the first screen · sections stack · each dimension and evidence item becomes a card (severity, weight, contribution on one line) · peer list as cards
-Compare     Checks and warnings first · the table scrolls in its own region with the first column pinned · no page scroll
+Compare     Checks and warnings first · the first column stays and as many whole assets as fit stand beside it (two at 390px, one at 320px) · scrolling sideways stops at whole assets, and a line above the table says there are more · no page scroll
 ```
 
 ## The question each step answers
@@ -264,7 +264,7 @@ Labels never depend on colour, and an outage never reads as a zero.
 |---|---|---|
 | Loading | all | "Loading · Asset index" (region `aria-busy`) |
 | Empty | index (cohort has no assets) | "This snapshot has no assets in the cohort." |
-| Zero matches | index | "No asset matches "{search}" in {cohort}, snapshot {date}. Search covers name, ticker and ast_ identifier, not contract addresses." Without a search: "No asset matches the filters in …" + Clear filters |
+| Zero matches | index | "No asset matches "{search}" in {cohort}, snapshot {date}. Search covers name, ticker and ast_ identifier, not contract addresses." Without a search: "No asset matches the filters in …" + Clear filters. A band or status the lists do not have comes first: "There is no severity band "{word}"."; the list then shows its "all" choice |
 | Filter cleared | index (another cohort or snapshot) | after the count: "Class filter cleared: not available in this cohort." Band, status and search are kept |
 | Download failed | index, detail | beside the buttons and announced: the reason, "Nothing was downloaded. Press the button to try again." |
 | Partial | index | "Partial · 3 of 30 assets have no overall rating." Details: they stay listed, each with its reason |
@@ -276,7 +276,7 @@ Labels never depend on colour, and an outage never reads as a zero.
 | Rating newer than the date | detail | "No rating of this asset was published on or before {date}." + "Open the most recent rating, dated {date}", only when the answer names one |
 | Withheld | detail or compare | "Not scored" + "Withheld by a reviewer while evidence is checked"; no number anywhere |
 | Demo | index, detail | "Demo data · Invented assets and figures, not market data. Nothing here is a live rating." ("Invented asset" on the detail page.) Always in view; Details: the date of the sample data set |
-| Demo | the other pages | "Demo data · Invented assets and figures from the research demo fixture, not market data." |
+| Demo | the other pages | "Demo data · Invented assets and figures, not market data." |
 | Historical | all | "Historical view … as published on or before {date}" + link to the latest |
 | Not true peers | compare | "Failed: Same peer group. Not true peers: …" (a visible block, not a tooltip) |
 | Too many | compare | "Only 4 assets can be compared. … left out: {id}." |
