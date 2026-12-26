@@ -430,7 +430,7 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   const q = rd.duplicates[0], name = (x) => `${x.sheet}/${x.id}`;
   check("duplicates: two rows with the same content are listed by sheet and row id, and stay separate", rd.duplicates.length === 1 && q.reason === "same_content_other_source" && [name(q.a), name(q.b)].sort().join() === "Evidence Log/EL-001,Evidence Log/EL-009" && d.merged_into.size === 0, rd.duplicates);
   const ids = ["EL-001", "EL-009"].map((id) => rowIdentity(d, CONTRACT, "Evidence Log", id).canonical_id);
-  const who = (decision, reviewer, at) => decide(d, { candidate_id: q.candidate_id, decision, survivor: ids[0], reviewer, reason: "synthetic review", at }, allow);
+  const who = (decision, reviewer, at) => decide(d, { candidate_id: q.candidate_id, decision, survivor: ids[0], reviewer, reason: "synthetic review", at, ...(decision === "split" && { evidence: ids }) }, allow);
   check("duplicates: the register cannot approve its own duplicate", who("merge", "master-register", "2027-01-01T00:00:00Z").rejection?.code === "reviewer_is_proposer");
   const same = () => rowIdentity(d, CONTRACT, "Evidence Log", "EL-009").canonical_id === ids[0];
   const merged = who("merge", "reviewer-1", "2027-01-01T00:00:00Z").ok && same() && registerDuplicates(d, CONTRACT.register_id).length === 0;
@@ -456,6 +456,46 @@ const r1 = await importSnapshot({ db, cas, bundle: v1, contract: CONTRACT, now: 
   const r = await importSnapshot({ db: e.db, cas: e.cas, bundle: await load("v1"), contract: { ...CONTRACT, export: { ...CONTRACT.export, max_rows_per_sheet: 1 } }, now: () => T });
   check("a sheet over the row limit is reported and none of its rows are imported", (await count(e.db, "ei_register_deviations", "WHERE code = 'row-count-mismatch'")) > 0 && (await count(e.db, "ei_register_rows")) < (await count(db, "ei_register_rows")), r);
 }
+// Ids are taken exactly as written, a broken row still holds its id, and headings of any script are names.
+{
+  const EV = REAL_HEADERS["Evidence Log"], file = JSON.parse(new TextDecoder().decode(readDir(path.join(FIX, "v1")).manifestBytes)).sheets.find((s) => s.name === "Evidence Log").file;
+  const sheet = async (header, rows, over = () => {}) => loadExport(rebundle(readDir(path.join(FIX, "v1")), (m) => { m.sheets.find((s) => s.name === "Evidence Log").rows = rows.length; over(m); }, (f) => f.set(file, enc([header, ...rows].map((r) => r.join(",")).join("\n") + "\n"))), CONTRACT);
+  const row = (id, claim = "c") => [id, "agent-1", "2026-12-01", claim, "https://example.org/a", "q", "r", "ok", "none", "next"];
+  const plan = async (...a) => { const p = planImport(await sheet(...a), CONTRACT); return { ...p, s: p.sheets.find((s) => s.name === "Evidence Log"), codes: p.deviations.filter((d) => d.sheet === "Evidence Log").map((d) => d.code) }; };
+
+  const ragged = await plan(EV, [row("EL-1", "first"), row("EL-1").slice(0, 4), row("EL-2")]);
+  check("ids: a ragged row that repeats an id refuses both rows", ragged.s.accepted.map((r) => r.id).join() === "EL-2" && ragged.codes.includes("duplicate-id") && ragged.s.rejected === 2 && ragged.s.rejectedIds.has("EL-1"), ragged.codes);
+  const spaced = await plan(EV, [row(" EL-1"), row("EL-2"), row("EL-3 "), row("EL-3")]);
+  check("ids: an id with spaces around it is refused and reported, never trimmed", spaced.s.accepted.map((r) => r.id).join() === "EL-2" && spaced.codes.filter((c) => c === "id-whitespace").length === 2 && spaced.codes.includes("duplicate-id") && spaced.s.rejected === 3, spaced.codes);
+
+  const more = (extra) => plan([...EV, ...extra], [[...row("EL-1"), ...extra.map((_, i) => `x${i}`)]]);
+  const names = ["\u5907\u6ce8", "\u6765\u6e90", "?", "!", "Cost $", "Cost %"], foreign = await more(names);
+  check("columns: headings of another script or of signs only are extra columns, all kept", foreign.s.status === "imported" && foreign.codes.filter((c) => c === "extra-column").length === names.length && names.every((n, i) => foreign.s.accepted[0].data[n] === `x${i}`), foreign.codes);
+  check("columns: a repeated heading, or a second spelling of a contracted one, still blocks the sheet", (await more(["Note", "Note"])).s.status === "blocked" && (await more(["entry_id"])).s.status === "blocked");
+
+  const secrets = { "model-provider-key": `sk-ant-api03-${"A".repeat(24)}`, "aws-access-key": `ASIA${"B".repeat(16)}`, "json-web-token": `eyJ${"a".repeat(12)}.eyJ${"b".repeat(12)}.${"c".repeat(12)}` };
+  for (const [kind, value] of Object.entries(secrets)) {
+    const p = planImport(await sheet(EV, [row("EL-1", value)]), CONTRACT);
+    check(`secrets: a ${kind} refuses the snapshot, and the report withholds it`, p.refused && !JSON.stringify(p.deviations).includes(value) && p.deviations.some((d) => d.detail.includes(kind)), p.deviations);
+  }
+  check("secrets: ordinary words that start alike are not secrets", [`task-ant-${"a".repeat(20)}`, "sk-project notes", "eyJ is a prefix"].every((v) => secretKind(v) === null));
+  await rejects("export: exported_at on a day that does not exist is refused", () => sheet(EV, [row("EL-1")], (m) => { m.exported_at = "2026-02-30T00:00:00Z"; }), "manifest-invalid");
+
+  const at = (day, claim, header = EV) => sheet(header, [row("EL-1", claim), row("EL-2", "other")], (m) => { m.exported_at = `2026-12-${day}T00:00:00Z`; });
+  const link = (store, b) => linkRegister(store, { plan: planImport(b, CONTRACT), manifest: b.manifest, contract: CONTRACT });
+  const latest = (store) => { const c = store.canonicals.get(rowIdentity(store, CONTRACT, "Evidence Log", "EL-1").canonical_id); return c.revisions.reduce((a, b) => (b.observed_at > a.observed_at ? b : a)); };
+  const back = createStore(), days = [];
+  for (const [d, claim] of [["10", "A"], ["11", "B"], ["12", "A"], ["13", "A"]]) { link(back, await at(d, claim)); days.push(latest(back)); }
+  check("link: a row that returns to its earlier text is a new revision", days[2].content_digest === days[0].content_digest && days[2].observed_at.startsWith("2026-12-12"), days);
+  const size = back.log.length;
+  link(back, await at("13", "A")); link(back, await at("12", "A"));
+  check("link: the unchanged row in later, repeated or older exports adds nothing", days[3].observed_at === days[2].observed_at && back.log.length === size && registerDuplicates(back, CONTRACT.register_id).length === 0, back.log.slice(size));
+
+  const twin = createStore();
+  link(twin, await sheet(["entry_id", ...EV.slice(1)], [row("EL-1", "same"), row("EL-2", "same")]));
+  check("link: copies are found when the export spells the id column differently", registerDuplicates(twin, CONTRACT.register_id).length === 1);
+}
+
 const nfail = results.filter((x) => !x.ok).length;
 console.log(`\n${results.length - nfail}/${results.length} passed`);
 process.exit(nfail ? 1 : 0);

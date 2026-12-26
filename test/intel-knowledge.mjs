@@ -102,8 +102,10 @@ console.log("identity questions");
   check("a reviewer who only revokes cannot merge", (await s.decide("reviewer-b", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "reviewer_not_authorized");
   check("a reviewer merges", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "merge", survivor: a, reason: "same" })).code === "ok");
   check("the reviewer who merged cannot split it", (await s.decide("reviewer-a", { command: "crosswalk", candidate_id: id, decision: "split", reason: "wrong" })).code === "reviewer_is_merge_reviewer");
-  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" });
+  check("a split without evidence is refused", (await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ" })).code === "missing_evidence");
+  const sp = await s.decide("reviewer-f", { command: "crosswalk", candidate_id: id, decision: "split", reason: "they differ", evidence: [dg("diff")] });
   check("another one splits it, and is told what to look at again", sp.status === 200 && sp.body.recheck.canonical_ids.length === 2, sp);
+  check("open also lists merges that a split left without support", (await s.open()).body.crosswalk.unsupported_merges.length === 0);
 }
 
 console.log("decisions made at the same moment");

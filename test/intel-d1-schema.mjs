@@ -322,6 +322,12 @@ function seedCore(db, tag = "x") {
   const all = await loadLog(many, "rights", { expect: h });
   check("event log: a log longer than one page loads whole and in order", all.log.length === 1200 && all.log.every((e, i) => e.i === i));
 
+  // One register export is about 4,700 events, all in one save.
+  const whole = Array.from({ length: 4716 }, (_, i) => ({ i, note: i % 7 ? 'q"\\ \u00e9' : "n".repeat(3000) })), wide = new D1(DIR), calls = [];
+  const send = wide.batch.bind(wide); wide.batch = (st) => { calls.push(st.length); return send(st); };
+  const wideHead = await saveLog(wide, "crosswalk", { seq: 0, hash: "0".repeat(64) }, whole);
+  check("event log: a whole register is one save in few statements, and reads back the same", JSON.stringify((await loadLog(wide, "crosswalk", { expect: wideHead })).log) === JSON.stringify(whole) && calls.length === 1 && calls[0] < 40, calls);
+
   const ins = (seq, prev) => `INSERT OR REPLACE INTO ei_event_log (stream, seq, event_json, prev_hash, hash, recorded_at) VALUES ('rights', ${seq}, '{}', '${prev}', '${"a".repeat(64)}', 1)`;
   refuses("event log: INSERT OR REPLACE cannot rewrite an event", () => many.db.exec(ins(3, h.hash)), /not the next event/);
   refuses("event log: a gap is refused", () => many.db.exec(ins(1202, h.hash)), /not the next event/);
