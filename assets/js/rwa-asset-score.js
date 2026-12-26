@@ -61,12 +61,12 @@
   const RWA_TOKENS = {
     "0x7712c34205737192402172409a8f7ccef8aa2aec": { symbol: "BUIDL", name: "BlackRock USD Institutional Digital Liquidity", issuer: "BlackRock / Securitize", category: "Tokenized Treasury", chain: "ethereum" },
     "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c": { symbol: "EURC",  name: "Euro Coin",                                       issuer: "Circle",                category: "Stablecoin",         chain: "ethereum" },
-    "0x83f20f44975d03b1b09e64809b757c47f942beea": { symbol: "sDAI",  name: "Savings DAI",                                     issuer: "MakerDAO / Sky",        category: "Stablecoin / Yield", chain: "ethereum" },
+    "0x83f20f44975d03b1b09e64809b757c47f942beea": { symbol: "sDAI",  name: "Savings DAI",                                     issuer: "MakerDAO / Sky",        category: "Stablecoin / Yield", chain: "ethereum" /* identity-hygiene: public-contract */ },
     "0x96f6ef951840721adbf46ac996b59e0235cb985c": { symbol: "USDY",  name: "Ondo USDY",                                       issuer: "Ondo Finance",          category: "Tokenized Treasury", chain: "ethereum" },
     "0x1b19c19393e2d034d8ff31ff34c81252fcbbee92": { symbol: "OUSG",  name: "Ondo Short-Term U.S. Government Bond Fund",       issuer: "Ondo Finance",          category: "Tokenized Treasury", chain: "ethereum" /* identity-hygiene: public-contract */ },
     "0x0000206329b97db379d5e1bf586bbdb969c63274": { symbol: "USDA",  name: "Angle USDA",                                      issuer: "Angle Labs",            category: "Stablecoin",         chain: "ethereum" /* identity-hygiene: public-contract */ },
     "0xdb25f211ab05b1c97d595516f45794528a807ad8": { symbol: "EURS",  name: "STASIS EURO",                                     issuer: "STASIS",                category: "Stablecoin",         chain: "ethereum" },
-    "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": { symbol: "sUSDS", name: "Sky Savings USDS",                                issuer: "MakerDAO / Sky",        category: "Stablecoin / Yield", chain: "ethereum" },
+    "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": { symbol: "sUSDS", name: "Sky Savings USDS",                                issuer: "MakerDAO / Sky",        category: "Stablecoin / Yield", chain: "ethereum" /* identity-hygiene: public-contract */ },
   };
   const TRACKED_COUNT = Object.keys(RWA_TOKENS).length;
   // The only chains a wallet has to be read on to answer for these tokens.
