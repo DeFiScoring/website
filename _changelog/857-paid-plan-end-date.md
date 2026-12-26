@@ -7,3 +7,7 @@ amount back. Before, this needed a separate message saying the plan had ended.
 
 A new check tests each safeguard that keeps AI from being charged. Hosted AI is
 still off, and nobody can be charged.
+
+A plan that is ending is now over at the exact end of its paid period, in the
+account check and in the AI budget service alike. The two differed by one
+millisecond.

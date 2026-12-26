@@ -8,7 +8,8 @@ import { API_VARIANT, AGREEMENT_STATUS, runAttempt } from "../worker/lib/ai-adap
 import { PayerLedger } from "../worker/lib/usage-ledger.js";
 import { buildStatement, collect, topUp } from "../worker/lib/usage-statement.js";
 import { decide, ACCOUNT_KINDS } from "../worker/lib/plan-rights.js";
-import { TIERS } from "../worker/lib/tiers.js";
+import { TIERS, getSubscription } from "../worker/lib/tiers.js";
+import { PayerLedgerDO } from "../worker/do/payer-ledger-do.js";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "PASS" : "FAIL"}  ${n}${ok ? "" : "  → " + JSON.stringify(d, (_, v) => (typeof v === "bigint" ? String(v) : v))}`); };
@@ -56,6 +57,15 @@ console.log("lock 4: a run needs a paid plan now, the switch, the member's opt-i
   const each = Object.keys(open).map((k) => ACCOUNT_KINDS.map((a) => decide(a, "hosted_specialist_run", { ...open, [k]: undefined }).allowed));
   check("without any one of them no kind of account is allowed", each.flat().every((x) => x === false), each);
   check("an expired or restricted account is refused with all three", ["expired", "restricted", "unknown"].every((k) => !decide(k, "hosted_specialist_run", open).allowed), null);
+  // The last instant of a paid period is already outside it, for the member's plan and for the ledger's own record.
+  const end = Date.parse("2026-12-31T00:00:00Z"), realNow = Date.now, sql = { exec: () => ({ toArray: () => [] }) };
+  const ledger = new PayerLedgerDO({ storage: { sql, transactionSync: (f) => f() } }, {});
+  ledger.hostedRecord = () => ({ account_kind: "pro", plan_ends_at: end, version: 1 });
+  const at = async (ms, row) => { Date.now = () => ms; try { return [(await getSubscription({ HEALTH_DB: { prepare: () => ({ bind: () => ({ first: async () => ({ tier: "pro", current_period_end: end, ...row }) }) }) } }, "u")).tier, ledger.readHostedAuthority({ member_id: "m", book_id: "b" }).account_kind].join(); } finally { Date.now = realNow; } };
+  const rows = [{ status: "active", cancel_at_period_end: 1 }, { status: "past_due", cancel_at_period_end: 0 }];
+  const edge = [];
+  for (const r of rows) for (const ms of [end - 1, end, end + 1]) edge.push(await at(ms, r));
+  check("a plan that is ending is paid one millisecond before the end and over at the end", edge.join(" ") === "pro,pro free,expired free,expired pro,pro free,expired free,expired", edge);
   const limits = Object.fromEntries(Object.entries(TIERS).map(([k, t]) => [k, Object.keys(t.limits).filter((l) => /token|hosted|specialist|nano/.test(l))]));
   check("no plan includes hosted AI or a token balance", Object.values(limits).every((l) => l.length === 0), limits);
 }
