@@ -496,7 +496,7 @@
     if (!window.DefiTourRule) {
       if (btn.getAttribute("aria-busy")) return;
       var label = btn.textContent, result = document.getElementById("ob-alert-result");
-      result.textContent = "";
+      if (result.firstChild) result.firstChild.style.visibility = "hidden"; // keeps its room, so nothing moves
       btn.setAttribute("aria-busy", "true"); // not disabled: disabling would drop keyboard focus
       btn.textContent = "Creating…";
       await loadRuleFile();
@@ -504,6 +504,7 @@
       btn.textContent = label;
       if (!window.DefiTourRule) {
         result.innerHTML = '<span style="color:var(--defi-bad)">Part of this page did not load, so no rule was made. Check your connection and try again.</span>';
+        btn.scrollIntoView({ block: "center" }); // the message can push it out of a low dialog
         return;
       }
     }

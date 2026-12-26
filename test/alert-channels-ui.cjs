@@ -366,18 +366,20 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     let go, asked = 0, file = (route) => route.abort();
     const held = new Promise((r) => { go = r; }), w = await world({ proven: "me@example.test" });
     w.answer = (u) => { if (u.pathname === "/api/alerts/channels") asked++; return null; };
-    const x = await open(w, { width: 390, height: 844, tour: "/dashboard/", file: (route) => file(route) }), { page } = x;
+    const x = await open(w, { width: 320, height: 568, tour: "/dashboard/", file: (route) => file(route) }), { page } = x;
+    const height = () => page.evaluate(() => document.getElementById("defi-ob-body").offsetHeight);
     await page.focus("#ob-create-rule");
     for (const time of ["", " again"]) {
       await page.keyboard.press("Enter");
-      ok("tour: when a part of the page does not load it says so" + time + ", and the button keeps the focus", await x.says("status", "Part of this page did not load, so no rule was made. Check your connection and try again.") && await x.at("button", CREATE) && !x.now.busy && asked === 0, [x.heard, x.now, asked]);
+      ok("tour: when a part of the page does not load it says so" + time + ", and the button keeps the focus and stays in view", await x.says("status", "Part of this page did not load, so no rule was made. Check your connection and try again.") && await x.at("button", CREATE) && !x.now.busy && await x.clear() && asked === 0, [x.heard, x.now, asked]);
     }
     file = async (route) => { await held; return route.continue(); };
+    const before = await height();
     await page.keyboard.press("Enter");
-    const waits = await x.at("button", "Creating\u2026") && x.now.busy;
+    const waits = await x.at("button", "Creating\u2026") && x.now.busy && await height() === before;
     await page.keyboard.press("Enter");
     go();
-    ok("tour: a press before that part is there waits for it, and counts once", waits && await x.says("status", NO_ADDRESS + "We can use the one you sign in with, or you can add another on the Alerts page.") && await x.at("button", "Send alerts to me@example.test") && asked === 1, [waits, x.heard, x.now, asked]);
+    ok("tour: a press before that part is there waits for it without moving anything, and counts once", waits && await x.says("status", NO_ADDRESS + "We can use the one you sign in with, or you can add another on the Alerts page.") && await x.at("button", "Send alerts to me@example.test") && asked === 1, [waits, x.heard, x.now, asked]);
     ok("tour: no page errors when a part of the page is lost or slow", x.errors.length === 0, x.errors);
     await x.ctx.close();
   }
