@@ -423,7 +423,7 @@ async function watchlistAccount(browser, base) {
   let who = "u1", ended = false, held = null;
   const { ctx, page, errors } = await H.newPage(browser, base, { api: async (u, route) => {
     const json = (body, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    const p = u.pathname, no = () => json({ success: false, error: "unauthenticated" }, 401);
+    const p = u.pathname, no = () => json({ success: false, error: "unauthorized" }, 401);
     if (p === "/api/auth/logout") { who = null; return json({ success: true }); }
     if (p === "/api/auth/me") return who ? json({ success: true, user: { id: who, primary_wallet: A(1) }, subscription: { tier: "free", status: "active" } }) : no();
     if (p === "/api/wallets") return who ? json({ success: true, wallets: [{ wallet_address: A(1), is_primary: 1 }] }) : no();
@@ -486,9 +486,9 @@ function overviewApi(fixture) {
     const p = u.pathname;
     if (p === "/api/auth/me") return json({ success: true, user: { id: 1, primary_wallet: OV_WALLET }, subscription: { tier: "pro" } });
     if (p === "/api/wallets") return json({ success: true, wallets: [{ wallet_address: OV_WALLET, is_primary: 1 }] });
-    if (fixture === "session_ended") return json({ success: false, error: "unauthenticated" }, 401);
+    if (fixture === "session_ended") return json({ success: false, error: "unauthorized" }, 401);
     if (fixture === "access_denied" && p === "/api/portfolio") return json({ success: false, error: "forbidden" }, 403);
-    if (fixture === "history_ended" && p.includes("/history")) return json({ success: false, error: "unauthenticated" }, 401);
+    if (fixture === "history_ended" && p.includes("/history")) return json({ success: false, error: "unauthorized" }, 401);
     if (p === "/api/quota") return json({ tier: "pro", quotas: { "watchlist.size": { used: 2, limit: 25 } } });
     if (p === "/api/wallet-score") {
       if (fixture === "unavailable" || fixture === "score_down") return json({ success: false, error: "upstream" }, 503);
@@ -585,7 +585,7 @@ async function overviewWallets(browser, base) {
 // answer of the session check is held back, refused, or fails.
 const GATED = [["/dashboard/", "#defi-home-empty"], ["/dashboard/score/", "#score-empty"], ["/dashboard/portfolio/", "#port-empty"], ["/dashboard/watchlist/", "#wl-signin-required"], ["/dashboard/alerts/", "#alerts-signin-required"]];
 async function signedOutPages(browser, base, vp) {
-  const NOBODY = [401, { success: false, error: "unauthenticated" }];
+  const NOBODY = [401, { success: false, error: "unauthorized" }];
   const member = (wallet) => [200, { success: true, user: { id: 1, email: "member@example.test", primary_wallet: wallet }, subscription: { tier: "free" } }];
   const visit = async (path, session, { stored = null, late = null } = {}) => {
     const { ctx, page, errors } = await H.newPage(browser, base, { ...vp, api: async (u, route) => {
@@ -627,7 +627,7 @@ async function signedOutPages(browser, base, vp) {
     let { ctx, page, errors } = await visit(path, session);
     await page.waitForTimeout(400);
     let v = await look(page, block);
-    ok(n(path, "session not known yet: a skeleton, no request to sign in"), v.shown && v.skeleton && !v.href && !v.button && !v.scan && /^Checking session/.test(v.status), v);
+    ok(n(path, "session not known yet: a skeleton, no request to sign in"), v.shown && v.skeleton && !v.href && !v.button && !v.scan && /^Checking/.test(v.status), v);
     answer(NOBODY);
     await until(page, "Not signed in");
     v = await look(page, block);

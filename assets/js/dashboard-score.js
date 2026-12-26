@@ -438,7 +438,7 @@
       drawTrend(wallet);
     } catch (e) {
       console.error(e);
-      setNotice("score-notice", "Your score could not be shown. Press Scan to try again.");
+      setNotice("score-notice", "Your score could not be shown. Press Refresh to try again.");
     }
   }
 

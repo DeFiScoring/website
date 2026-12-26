@@ -117,6 +117,8 @@ check("partial names the count: '2 of 5 chains unavailable'", partial.missing ==
 
 const allFailed = S.fromScan({ chains: chains(5), total_value_usd: 0, positions: [] });
 check("every chain failing maps to unavailable, not no-holdings", allFailed.state === "unavailable", allFailed);
+const inPart = S.fromScan({ chains: chains(5), positions: [{}, {}] });
+check("every chain failing in part, with tokens found, is partial and not unavailable", inPart.state === "partial" && inPart.missing === "No chain could be read in full", inPart);
 const html = S.block(allFailed.state, { title: "Portfolio value", missing: allFailed.missing, since: "2026-12-01T09:00:00Z" });
 check("unavailable block contains no $0", !html.includes("$0"), html);
 check("unavailable block contains no monetary figure", !/\$\s?\d/.test(html), html);

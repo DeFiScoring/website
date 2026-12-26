@@ -171,7 +171,7 @@
     const lent = [...loans].map(([where, names]) => list(names) + " loans" + where);
     const all = lent.concat(parts, others);
     // A part that is a list itself needs a clearer break than a comma.
-    return all.some((part) => / and |, /.test(part)) && all.length > 1 ? all.slice(0, -1).join("; ") + "; and " + all[all.length - 1] : list(all);
+    return all.some((part) => / and |, /.test(part)) && all.length > 1 ? all.slice(0, -1).join("; ") + "; and " + all[all.length - 1] : all.length < 2 ? all.join("") : list(all);
   }
 
   // Map the /api/wallet-score payload (5 pillars, weights 35/25/15/10/15)

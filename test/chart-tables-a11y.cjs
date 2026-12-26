@@ -54,6 +54,7 @@ function apiFor(history) { return function api(u, route) {
       chains: [{ chainName: "Ethereum", tokens: [{}] }, { chainName: "Base", tokens: [{}] }],
     });
   }
+  if (p === "/api/quota" && history === "down") return json({ success: true, tier: "pro", status: "active", complete: false, quotas: { "ai.explain.day": { kind: "rolling", used: null, limit: 20, remaining: null, reset_at: null, status: "unknown", reason: "read_failed" } } });
   if (p === "/api/alerts") return json({ wallet: WALLET, items: [] });
   if (p === `/api/health-score/${WALLET}/history` && history === "down") return json({ success: false, error: "history_unavailable" }, 503);
   if (p === `/api/health-score/${WALLET}/history`) return json({ success: true, history, tier: "pro", days_applied: 365 });
@@ -480,6 +481,14 @@ async function historyDown(browser, base, vp) {
       await page.waitForFunction(() => document.getElementById("score-trend-note")?.style.display === "" && document.getElementById("score-trend-note").textContent.trim().length > 20, null, { timeout: 10000 });
       const text = await page.$eval("#score-trend-note", (n) => n.textContent);
       ok(`${vp.name} home: a history that ${history === "down" ? "could not be read says so" : "is empty says it will appear"}`, want.test(text) && !not.test(text) && errors.length === 0, [text, errors]);
+      if (history === "down") {
+        ok(`${vp.name} home: it does not point at the empty table`, /Your score above does not depend on it\./.test(text) && !/the table has the same values/.test(text), text);
+        // The same visit has a usage count that the service could not read.
+        const asked = await page.waitForFunction(() => performance.getEntriesByName(location.origin + "/api/quota").length > 0, null, { timeout: 5000 }).then(() => true, () => false);
+        await page.waitForTimeout(200);
+        const bar = await page.evaluate(() => { const w = document.getElementById("defi-quota-widget"); return w.getClientRects().length ? w.innerText : ""; });
+        ok(`${vp.name} home: an unread usage count is not shown as none used`, asked && bar === "", [bar, asked]);
+      }
     } finally { await ctx.close(); }
   }
 }

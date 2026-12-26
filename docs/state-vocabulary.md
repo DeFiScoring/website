@@ -95,7 +95,8 @@ Until #119 puts a status on the wire, `DefiStatus.fromScan(portfolio)` and
 | Response | State |
 |---|---|
 | No chain summaries at all | `unavailable` |
-| Every chain has `error` or a non-empty `errors[]` | `unavailable` ("All N chains unavailable") |
+| Every chain has `error` or a non-empty `errors[]`, and nothing was found | `unavailable` ("All N chains unavailable") |
+| Every chain has one, but tokens were found (a chain can answer for its native coin only) | `partial` ("No chain could be read in full") |
 | Some chains failed | `partial` ("F of N chains unavailable") |
 | All chains answered, no positions | `no-holdings` |
 | Score answer with `scored: false` or `score: null` | `insufficient` |
