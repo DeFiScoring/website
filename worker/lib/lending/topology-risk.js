@@ -51,6 +51,7 @@ export function spokeHeadroom(f, spokeId) {
 
 /** Apply a draw by a spoke; refuses past its cap or the hub's shared liquidity. */
 export function draw(f, spokeId, amount) {
+  if (BigInt(amount) <= 0n) return { ok: false, reason: "invalid_amount" };
   const h = spokeHeadroom(f, spokeId);
   if (BigInt(amount) > BigInt(h.headroom)) return { ok: false, reason: h.binding === "spoke_cap" ? "spoke_cap_exceeded" : "shared_liquidity_exhausted", headroom: h.headroom };
   f.spokes[spokeId].drawn = (BigInt(f.spokes[spokeId].drawn) + BigInt(amount)).toString();
@@ -67,8 +68,20 @@ export function bookDeficit(f, reports) {
   const byEvent = new Map();
   for (const r of reports) {
     const prev = byEvent.get(r.event_id);
-    if (prev && prev.amount !== r.amount) return { ok: false, reason: "conflicting_deficit_reports", event_id: r.event_id };
+    if (prev && (prev.amount !== r.amount || prev.spoke !== r.spoke)) return { ok: false, reason: "conflicting_deficit_reports", event_id: r.event_id };
     byEvent.set(r.event_id, r);
+  }
+  // Everything is checked before anything is written. An event already booked
+  // must come back unchanged, and a spoke cannot lose more than it has drawn.
+  const loss = {};
+  for (const r of byEvent.values()) {
+    const was = f.booked_reports?.[r.event_id];
+    if (was && (was.amount !== r.amount || was.spoke !== r.spoke)) return { ok: false, reason: "conflicting_deficit_reports", event_id: r.event_id };
+    if (f.booked?.includes(r.event_id)) continue;
+    if (!f.spokes[r.spoke]) return { ok: false, reason: "unknown_spoke", event_id: r.event_id };
+    if (BigInt(r.amount) <= 0n) return { ok: false, reason: "invalid_amount", event_id: r.event_id };
+    loss[r.spoke] = (loss[r.spoke] ?? 0n) + BigInt(r.amount);
+    if (loss[r.spoke] > BigInt(f.spokes[r.spoke].drawn)) return { ok: false, reason: "deficit_exceeds_draw", event_id: r.event_id };
   }
   const booked = [];
   for (const r of byEvent.values()) {
@@ -82,6 +95,7 @@ export function bookDeficit(f, reports) {
     f.hub.deficit = (BigInt(f.hub.deficit ?? 0) + amt).toString();
     f.spokes[r.spoke].drawn = (BigInt(f.spokes[r.spoke].drawn) - amt).toString();   // written off against the spoke's draw
     (f.booked ??= []).push(r.event_id);
+    (f.booked_reports ??= {})[r.event_id] = { spoke: r.spoke, amount: r.amount };
     booked.push({ event_id: r.event_id, spoke: r.spoke, amount: amt.toString(), reporters: reports.filter((x) => x.event_id === r.event_id).map((x) => x.reporter).sort(),
       attributed_to: Object.fromEntries(Object.entries(parts).map(([k, v]) => [`supplier:${k}`, v.toString()])),
       not_attributed_to: Object.keys(f.spokes).filter((s) => s !== r.spoke).map((s) => `borrowers:${s}`) });
@@ -98,6 +112,7 @@ export function bookDeficit(f, reports) {
  */
 export function hookedMetric(pool, { observation, cache = null }) {
   const revs = [...pool.hook_revisions].sort((a, b) => a.effective_at - b.effective_at);
+  if (!/^\d+$/.test(String(observation.price ?? "")) || BigInt(observation.price) === 0n) return { withheld: true, reason: "missing_price" };
   const inForce = revs.filter((r) => r.effective_at <= observation.observed_at).at(-1);
   if (!inForce) return { withheld: true, reason: "no_hook_revision_in_force" };
   if (observation.block_time != null && observation.block_time !== observation.observed_at) return { withheld: true, reason: "inconsistent_timestamps" };
@@ -115,10 +130,11 @@ export function hookedMetric(pool, { observation, cache = null }) {
 // ---- admission ----
 /**
  * A deployment is enabled only by its own admitted record, newest first; a
- * rollback record returns it to the record it names (or to disabled).
+ * rollback record returns it to the record it names (or to disabled). At the
+ * same time as an admission, the rollback is in force.
  */
 export function deploymentEnabled(deploymentId, records = []) {
-  const own = records.filter((r) => r.deployment === deploymentId).sort((a, b) => b.effective_at - a.effective_at);
+  const own = records.filter((r) => r.deployment === deploymentId).sort((a, b) => b.effective_at - a.effective_at || (b.kind === "rollback") - (a.kind === "rollback"));
   if (!own.length) {
     const generic = records.some((r) => r.scope === "protocol");
     return { enabled: false, reason: generic ? "protocol_approval_does_not_enable_deployments" : "no_deployment_record" };
