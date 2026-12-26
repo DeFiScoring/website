@@ -375,6 +375,7 @@
   }
 
   function channelRow(c) {
+    var off = inPlan(c.kind) ? "" : '<div style="margin-top:4px;font-size:12px;color:var(--defi-warn)">Nothing is sent there, because webhooks are part of the Plus plan.</div>';
     return (
       '<tr role="row">' +
         '<td role="cell" data-label="Type" style="white-space:nowrap"><span aria-hidden="true">' + channelIcon(c.kind) + "</span> " + escapeHtml(channelName(c.kind)) + "</td>" +
@@ -382,7 +383,7 @@
         (c.label ? ' <span style="color:var(--defi-text-dim);font-size:12px">· ' + escapeHtml(c.label) + "</span>" : "") + "</td>" +
         '<td role="cell" data-label="Status">' + (c.is_verified
           ? '<span data-channel-status tabindex="-1" style="color:var(--defi-good);white-space:nowrap"><span aria-hidden="true">✓</span> Confirmed</span>'
-          : '<span data-channel-status tabindex="-1" style="color:var(--defi-warn)">Not confirmed</span>' + codeFormHtml(c)) + "</td>" +
+          : '<span data-channel-status tabindex="-1" style="color:var(--defi-warn)">Not confirmed</span>' + codeFormHtml(c)) + off + "</td>" +
         '<td role="cell" data-label="Added" style="color:var(--defi-text-dim);font-size:12px">' + fmtDate(c.created_at) + "</td>" +
         '<td role="cell">' + removeCell("channel", c) + "</td>" +
       "</tr>"
@@ -419,6 +420,13 @@
     var at = c.destination.lastIndexOf("@");
     // The word joiner (2060) keeps a line from ending between the dots and the @.
     return at > 1 ? Array.from(c.destination)[0] + "…\u2060" + c.destination.slice(at) : c.destination;
+  }
+  // The destination in the rule form and in the list of triggers. An endpoint
+  // with a key in its path can be hundreds of characters long, and its own row
+  // shows all of them.
+  function shortPlace(c) {
+    var to = c.destination;
+    return to.length > 60 ? to.slice(0, 40) + "…" + to.slice(-10) : to;
   }
   // Where the code went and how long it is valid, or how to get one.
   function showCodeNote(c) {
@@ -485,10 +493,16 @@
     if (!c) return;
     c.is_verified = 1;
     c.code_expires_at = null;
+    if (asking && asking.kind === "channel" && asking.id === id) stopAsking(); // or its row would stay as it is
     showChannels();
     $("[data-channel-status]", rowOf("channel", id)).focus();
-    var used = !rules || rules.some(function (rl) { return sentTo(rl, [c]); });
-    toast(channelName(c.kind) + " channel confirmed. " + (used ? "Alerts can be sent there now." : "Add a rule to get alerts there."), "ok");
+    var using = (rules || []).filter(function (rl) { return rl.channels.indexOf(c.kind) >= 0; });
+    toast(channelName(c.kind) + " channel confirmed. " + (!inPlan(c.kind) ? "Nothing is sent there, because webhooks are part of the Plus plan."
+      : !rules || using.some(function (rl) { return rl.is_active; }) ? "Alerts can be sent there now."
+      : using.length ? "Turn a rule on to get alerts there." : "Add a rule to get alerts there."), "ok");
+    // A rule that fired before this waited for a confirmed channel, and is due
+    // again now (worker/lib/channel-code.js). A failed read leaves the list.
+    readList("rules", "/api/alerts/rules").then(function (r) { if (r.success) useRules(r); });
   }
   function channelGone(id) {
     var index = (channels || []).indexOf(byId(channels, id));
@@ -568,7 +582,7 @@
   }
   // What removing a channel means for the rules.
   function withoutChannel(c) {
-    if (!c.is_verified) return ""; // nothing is sent there
+    if (!reachable(c)) return ""; // nothing is sent there
     var gone = "Alerts will no longer be sent there";
     if (!rules) return gone + ". A rule that is sent nowhere else stays on, but you will not hear from it.";
     var others = without(channels, String(c.id));
@@ -583,6 +597,8 @@
     if (!row) return;
     row.lastElementChild.innerHTML = removeCell(was.kind, byId(was.kind === "channel" ? channels : rules, was.id));
     if (focus) row.lastElementChild.firstChild.focus();
+    // The row was left as it was while the question stood in it (showRows).
+    if (was.kind === "channel") showChannels(); else showRules();
   }
   function startAsking(kind, id) {
     stopAsking();
@@ -649,28 +665,33 @@
     updateRuleThresholdHint();
   }
 
-  // The channels to choose from: only a confirmed one can be ticked. What is
-  // ticked stays ticked; the first time there is a choice, its first one is.
+  // The channels to choose from. A rule names kinds of channel, and goes to every
+  // confirmed one of them (sentTo), so there is one box for a kind, with all the
+  // addresses it stands for. What is ticked stays ticked; the first time there is
+  // a choice, its first one is.
   function showRuleChannels(list) {
-    var box = $("#rule-channels"), before = $$("input:enabled", box);
-    var focused = box.contains(document.activeElement) && document.activeElement.dataset.channelId;
-    var ticked = before.filter(function (i) { return i.checked; }).map(function (i) { return i.dataset.channelId; });
-    var ready = list.filter(function (c) { return c.is_verified; });
-    if (!before.length && ready.length) ticked = [String(ready[0].id)];
-    var note = !list.length ? "Add a delivery channel above first." : !ready.length ? "Confirm a delivery channel above first." : "";
-    box.innerHTML = list.map(function (c) {
+    var box = $("#rule-channels"), before = $$("input:enabled", box), aside = '<span style="font-size:12px;color:var(--defi-warn)">';
+    var focused = box.contains(document.activeElement) && document.activeElement.dataset.channelKind;
+    var ticked = before.filter(function (i) { return i.checked; }).map(function (i) { return i.dataset.channelKind; });
+    var kinds = Object.keys(CHANNEL_NAME).filter(function (k) { return list.some(function (c) { return c.kind === k; }); });
+    var ready = kinds.filter(function (k) { return list.some(function (c) { return c.kind === k && reachable(c); }); });
+    if (!before.length) ticked = ready.slice(0, 1);
+    var waits = list.some(function (c) { return !c.is_verified && inPlan(c.kind); });
+    var note = ready.length ? "" : (waits ? "Confirm" : "Add") + " a delivery channel above first.";
+    box.innerHTML = kinds.map(function (k) {
+      var on = ready.indexOf(k) >= 0;
       return (
-        // A destination is shown as it was typed, and a long URL wraps.
+        // A destination is shown as it was typed, and can wrap.
         '<label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;text-transform:none;letter-spacing:normal;overflow-wrap:anywhere;color:' +
-        (c.is_verified ? "var(--defi-text)" : "var(--defi-text-muted)") + '">' +
-          '<input type="checkbox" data-channel-kind="' + escapeHtml(c.kind) + '" data-channel-id="' + escapeHtml(c.id) + '"' +
-            (c.is_verified ? "" : " disabled") + (c.is_verified && ticked.indexOf(String(c.id)) >= 0 ? " checked" : "") + ">" +
-          '<span><span aria-hidden="true">' + channelIcon(c.kind) + "</span> " + escapeHtml(c.destination) +
-          (c.is_verified ? "" : ' <span style="font-size:12px;color:var(--defi-warn)">(not confirmed)</span>') +
+        (on ? "var(--defi-text)" : "var(--defi-text-muted)") + '">' +
+          '<input type="checkbox" data-channel-kind="' + k + '"' + (on ? "" : " disabled") + (on && ticked.indexOf(k) >= 0 ? " checked" : "") + ">" +
+          '<span><span aria-hidden="true">' + channelIcon(k) + "</span> " + channelName(k) + ": " + list.filter(function (c) { return c.kind === k; }).map(function (c) {
+            return escapeHtml(shortPlace(c)) + (c.is_verified ? "" : " " + aside + "(not confirmed)</span>");
+          }).join(", ") + (inPlan(k) ? "" : " " + aside + "(part of the Plus plan)</span>") +
         "</span></label>"
       );
     }).join("") + (note && '<span style="flex:1 1 100%;color:var(--defi-text-dim);font-size:12px">' + note + "</span>");
-    var again = focused && $$("input", box).find(function (i) { return i.dataset.channelId === focused; });
+    var again = focused && $$("input", box).find(function (i) { return i.dataset.channelKind === focused; });
     if (again) again.focus();
   }
 
@@ -714,11 +735,8 @@
       return c.dataset.channelKind;
     });
     if (!channels.length) {
-      var unread = $("#rule-channels [role=status]"); // still loading, or not readable
-      toast(unread ? unread.textContent
-        : $("#rule-channels input:enabled") ? "Pick at least one delivery channel."
-        : $("#rule-channels input") ? "Confirm a delivery channel first, then add the rule."
-        : "Add and confirm a delivery channel first, then add the rule.", "warn");
+      var note = $("#rule-channels > span"); // still loading, not readable, or none that can be used
+      toast(note ? note.textContent : "Pick at least one delivery channel.", "warn");
       return;
     }
 
@@ -825,25 +843,31 @@
     return null;
   }
 
-  // Whether a rule has a confirmed channel in `list`. A rule names kinds of
-  // channel, and goes to every confirmed one of them (dispatchRule() in
-  // worker/handlers/cron.js).
+  // Alerts go to confirmed channels, and to webhooks only from Plus on. A rule
+  // names kinds of channel, and while it is on it goes to every such channel of
+  // them (dispatchRule() in worker/handlers/cron.js).
+  function inPlan(kind) { return kind !== "webhook" || window.DefiAuth.snapshot().tier !== "pro"; }
+  function reachable(c) { return !!c.is_verified && inPlan(c.kind); }
   function sentTo(rl, list) {
-    return list.some(function (c) { return c.is_verified && (rl.channels || []).indexOf(c.kind) >= 0; });
+    return rl.is_active && list.some(function (c) { return reachable(c) && rl.channels.indexOf(c.kind) >= 0; });
   }
-  // What is missing before a rule can send anything, or "". Nothing is said
-  // when the channels could not be read.
+  // What is missing before a rule that is on can send anything, or "". Nothing
+  // is said when the channels could not be read.
   function whySilent(rl) {
-    if (!channels || sentTo(rl, channels)) return "";
-    var kinds = rl.channels || [], name = function (k) { return k === "telegram" ? "Telegram" : k; };
+    if (!channels || !rl.is_active || sentTo(rl, channels)) return "";
+    var kinds = rl.channels, name = function (k) { return k === "telegram" ? "Telegram" : k; };
     var mine = kinds.filter(function (k) { return channels.some(function (c) { return c.kind === k; }); });
-    return mine.length ? "Nothing is sent until your " + mine.map(name).join(" or ") + " channel is confirmed."
+    var waiting = mine.filter(inPlan);
+    return waiting.length ? "Nothing is sent until your " + waiting.map(name).join(" or ") + " channel is confirmed."
+      : mine.length ? "Nothing is sent, because webhooks are part of the Plus plan."
       : "Nothing is sent, because you have no " + kinds.map(name).join(" or ") + " channel.";
   }
 
-  async function renderRules() {
-    var r = await readList("rules", "/api/alerts/rules");
+  async function renderRules() { useRules(await readList("rules", "/api/alerts/rules")); }
+  function useRules(r) {
     rules = showLoadFailure("rules", r) ? null : r.rules || [];
+    // Each kind of channel once: older rules can name one twice.
+    (rules || []).forEach(function (rl) { rl.channels = (rl.channels || []).filter(function (k, i, all) { return all.indexOf(k) === i; }); });
     showRules();
   }
 
@@ -866,8 +890,8 @@
           '<td role="cell" data-label="Threshold">' + escapeHtml(describeParams(rl.kind, rl.params)) + "</td>" +
           '<td role="cell" data-label="Now" style="font-family:var(--defi-font-mono);font-size:12px;color:' +
             (reading ? "var(--defi-good)" : "var(--defi-text-muted)") + '">' +
-            (reading ? escapeHtml(reading) : "not evaluated yet") + "</td>" +
-          '<td role="cell" data-label="Channels">' + escapeHtml((rl.channels || []).map(channelName).join(", ")) +
+            (reading ? escapeHtml(reading) : "no reading yet") + "</td>" +
+          '<td role="cell" data-label="Channels">' + escapeHtml(rl.channels.map(channelName).join(", ")) +
             (silent && '<div style="margin-top:4px;font-size:12px;color:var(--defi-warn)">' + escapeHtml(silent) + "</div>") + "</td>" +
           '<td role="cell" data-label="Active"><label class="defi-switch"><input type="checkbox" role="switch" data-rule-toggle="' + escapeHtml(rl.id) + '" ' +
             'aria-label="Rule active: ' + name + '"' + (rl.is_active ? " checked" : "") + '><span aria-hidden="true"></span></label>' + cooling + "</td>" +
@@ -892,6 +916,7 @@
     input.removeAttribute("aria-disabled");
     if (r.success) {
       rl.is_active = on;
+      showRules(); // what is missing before it can send anything
       toast("Rule turned " + (on ? "on" : "off") + ": " + ruleName(rl) + ".", "ok");
       return;
     }
@@ -910,6 +935,15 @@
 
   /* ---------- deliveries ---------- */
 
+  // Where a line of the list was sent, or "" when that is not known. Removing a
+  // channel takes it off its lines. Only a rule without a confirmed channel
+  // writes a line that never had one.
+  function wentTo(d) {
+    if (!channels || (d.reason || d.error_message) === "no_verified_channel") return "";
+    var c = byId(channels, String(d.channel_id));
+    return (c ? channelName(c.kind) + " " + shortPlace(c) : "Removed channel") + " · ";
+  }
+
   async function renderDeliveries() {
     var r = await readList("deliveries", "/api/alerts/deliveries?limit=25");
     if (showLoadFailure("deliveries", r)) return;
@@ -926,8 +960,8 @@
           '<span class="defi-alert-item__dot" style="background:' + v.color + '" aria-hidden="true"></span>' +
           '<div class="defi-alert-item__body">' +
             '<div class="defi-alert-item__title">' + escapeHtml(v.summary) + "</div>" +
-            '<div class="defi-alert-item__meta">' +
-              fmtDate(d.fired_at) + " · " + escapeHtml(v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
+            '<div class="defi-alert-item__meta" style="overflow-wrap:anywhere">' +
+              fmtDate(d.fired_at) + " · " + escapeHtml(wentTo(d) + v.label) + (v.reason ? " · " + escapeHtml(v.reason) : "") +
             "</div>" +
           "</div>" +
         "</div>"
@@ -949,6 +983,9 @@
     }
     signinReq.style.display = "none";
     if (s.tier === "free") {
+      // Someone who had a paid plan can still have rules and channels.
+      var sub = s.subscription || {};
+      $("#alerts-plan-ended").style.display = sub.status === "canceled" || sub.status === "past_due" || sub.cancel_at_period_end ? "" : "none";
       paywall.style.display = "";
       app.style.display = "none";
       return;

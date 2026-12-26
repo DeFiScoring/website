@@ -18,6 +18,11 @@ sitemap: false
     <span>Alerts are a Pro feature</span>
     <a href="/pricing/" class="defi-btn defi-btn--primary" style="text-decoration:none">Upgrade →</a>
   </div>
+  <!-- For someone who had a paid plan: worker/handlers/cron.js sends nothing without one. -->
+  <p id="alerts-plan-ended" style="display:none;margin:8px 0 0;font-size:13px">
+    Your paid plan has ended. Alerts you set up are paused: your rules and channels are kept, and start again when
+    you have a paid plan.
+  </p>
   <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:13px">
     The Free tier includes the score and history. Upgrade to Pro ($15/mo) to receive
     email + Telegram alerts, evaluated on a 5-minute schedule, when your health factor drops, score moves,

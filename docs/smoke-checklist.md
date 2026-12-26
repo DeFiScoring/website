@@ -122,7 +122,13 @@ regressed.
   that was sent to it. Someone who signs in by email can add that address
   without a code: it reads **Confirmed** at once. Google sign-in stores no
   address, so there a code is sent.
+- The rule form has one box for each kind of channel, with every destination of
+  that kind in it: a rule stores the kind and goes to all of them. On Pro a
+  webhook from an earlier Plus plan is named there and cannot be chosen.
 - Remove asks first, in the row, for a channel and for a rule.
+- After a paid plan has ended, the page says that the alerts are paused. The
+  rules and channels are kept, and nothing is sent until there is a paid plan
+  again.
 
 **With real receivers (owner).** The tests stand in for mail, Telegram and the
 endpoint, so only this shows that messages arrive. Use a Plus account, a
@@ -139,7 +145,8 @@ and an endpoint that logs its requests and answers 200.
 3. Add a token price rule for all three channels, with a limit far above the
    price. It fires at its first reading, so after the next scheduled run (every
    5 minutes) the alert is in the mailbox, in the chat and in the endpoint's
-   log, and **Recent triggers** lists it three times as **Sent**.
+   log, and **Recent triggers** lists it three times as **Sent**, each time with
+   the channel it went to.
 4. Remove the rule and the channels.
 
 `/dashboard/watchlist/`:
