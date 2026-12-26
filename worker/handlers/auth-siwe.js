@@ -75,7 +75,7 @@ export async function handleAuthVerify(request, env) {
   const expectedDomains = siweDomainsFor(request, allowedDomains(env));
   if (!expectedDomains) return json({ success: false, error: "domain_mismatch" }, 401);
   const result = await verifySiwe(env, { message, signature, expectedDomains });
-  if (!result.ok) return json({ success: false, error: result.error }, 401);
+  if (!result.ok) return json({ success: false, error: result.error }, result.error === "nonce_lookup_failed" ? 503 : 401);
 
   let user, session;
   try {
