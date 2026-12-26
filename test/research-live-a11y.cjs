@@ -51,7 +51,7 @@ async function sound(o, vp, what) {
   ok(`${vp.name} ${what}: no sideways page scroll`, !wide, wide);
   ok(`${vp.name} ${what}: no script error, no demo fixture read, no demo label`, !o.errors.length && !o.fixtures.length && !(await o.page.$('[data-state="demo"]')), { e: o.errors, f: o.fixtures });
   const t = await text(o.page);
-  ok(`${vp.name} ${what}: no undefined, null, NaN or "[object" on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b).{10}/));
+  ok(`${vp.name} ${what}: no undefined, null, NaN, "[object" or raw status code on the page`, !/\bundefined\b|\bNaN\b|\[object|\bnull\b|HTTP \d/.test(t), t.match(/.{30}(undefined|NaN|\[object|\bnull\b|HTTP \d).{0,10}/));
 }
 
 async function journey(browser, base, vp) {
@@ -59,7 +59,11 @@ async function journey(browser, base, vp) {
   await sound(o, vp, "index");
   const t = await text(page);
   const row = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (e) => e.innerText);
-  ok(`${vp.name} index: a rated row shows its figure, direction, band and date; an unrated one says "Not scored"`, /\/100, higher = more risk/.test(row) && /(Low|Moderate|Elevated|High|Severe) risk/.test(row) && row.includes(world.riskDay) && /Not scored/.test(t) && !/(^|\s)0%/.test(t), row);
+  ok(`${vp.name} index: a rated row shows its figure, band and date; an unrated one says "Not scored"`, /\d+\/100/.test(row) && /(Low|Moderate|Elevated|High|Severe) risk/.test(row) && row.includes(world.riskDay) && /Not scored/.test(t) && !/(^|\s)0%/.test(t), row);
+  // The class of this asset was recorded after the ranking was published.
+  const cls = await page.$eval(`#rs-table tr[data-asset="${world.rated}"]`, (tr) => [tr.querySelector('[data-label="Classes"]').textContent, [...tr.querySelectorAll(".rs-more dt")].find((d) => d.textContent === "Classes").nextElementSibling.textContent]);
+  ok(`${vp.name} index: an asset without a recorded class says so, not an empty cell`, cls.every((c) => c === "Not recorded"), cls);
+  ok(`${vp.name} index: the severity header says what the figure means`, (await page.locator('#rs-table th[data-key="severity"]').getByRole("button", { name: "Risk severity (0–100, higher = more risk)", exact: true }).count()) === 1);
   ok(`${vp.name} index: the summary names the model behind the ratings`, /protocol-token-risk@/.test(await page.innerText("#rs-strip")) && !/not part of this list/.test(t));
   ok(`${vp.name} index: severity can be filtered and sorted`, !(await page.isDisabled("#rs-band")) && !(await page.isDisabled("#rs-status")) && !!(await page.$('#rs-table th[data-key="severity"] button')));
   const overlap = await page.evaluate(() => [...document.querySelectorAll("#rs-table tbody tr")].filter((tr) => {
@@ -93,6 +97,8 @@ async function asset(browser, base, vp) {
   await sound(o, vp, "asset");
   const t = await text(page);
   ok(`${vp.name} asset: the lead names the dimensions that set the rating`, /The worst dimension sets this rating: /.test(t) && !/No dimension has enough evidence/.test(t));
+  const facts = await page.innerText(".ra-facts");
+  ok(`${vp.name} asset: its class reads as words`, /Classes\s+Protocol token/i.test(facts) && !/protocol_token/.test(facts), facts);
   ok(`${vp.name} asset: every part is served`, !/not served by the read API/.test(t), t.match(/not served.{0,20}/g));
   const peer = await page.waitForSelector(`[data-section="peers"] [data-peer="${world.stale}"]`, { timeout: 8000 }).then((e) => e.innerText(), () => "");
   ok(`${vp.name} asset: names its peer group and its one peer, with the peer's rating state`, /Protocol tokens: governance/.test(await text(page)) && /PL2/.test(peer) && !/null|undefined|\bNaN\b/.test(peer) && (await page.$$('[data-section="peers"] [data-peer]')).length === 1, peer);
@@ -100,6 +106,8 @@ async function asset(browser, base, vp) {
   ok(`${vp.name} asset: both downloads are links to this snapshot, with readable text`, dl.length === 2 && dl.every((d) => d.h.endsWith(world.riskSnapshot) && d.c !== d.b), dl);
   const thin = await page.$$eval("#ra-dims-table td, #ra-evidence-table td, #ra-evidence-table th", (c) => c.filter((e) => e.offsetParent && e.getBoundingClientRect().width < 60).length);
   ok(`${vp.name} asset: no table cell is squeezed below 60px`, thin === 0, thin);
+  const beyond = await page.$$eval("#ra-dims-table, #ra-evidence-table", (t) => t.map((e) => e.closest(".dt-scroll")).map((e) => e.scrollWidth - e.clientWidth));
+  ok(`${vp.name} asset: both tables fit without sideways scrolling`, beyond.length === 2 && beyond.every((n) => n <= 0), beyond);
   const [link] = await page.$$eval("a.defi-cite__link", (a) => a.map((x) => x.getAttribute("href")));
   await page.goto(base + link);
   await settled(page);
@@ -124,8 +132,15 @@ async function states(browser, base, vp) {
   // The empty cohort is not a dead end: another one can be picked.
   o = await open(browser, base, vp, "/research/?cohort=nft");
   ok(`${vp.name} index with no published ranking: the cohort list is filled and set`, JSON.stringify(await o.page.$$eval("#rs-cohort option", (x) => x.map((e) => e.value))) === '["fungible","rwa-distributed","rwa-represented","nft"]' && await o.page.inputValue("#rs-cohort") === "nft");
+  const days = () => o.page.$$eval("#rs-asof option", (x) => x.map((e) => (e.selected ? "*" : "") + e.text + "=" + e.value).join("|"));
+  ok(`${vp.name} index with no published ranking: the snapshot list says so`, await days() === "*None published=", await days());
+  if (await o.page.isVisible("#rs-fold")) await o.page.click("#rs-fold"); // the lists are folded on a narrow screen
   await o.page.selectOption("#rs-cohort", "fungible"); await o.page.waitForSelector("#rs-table");
   ok(`${vp.name} index: picking another cohort loads it`, /ranked/.test(await text(o.page)));
+  // Another cohort's dates are not offered here, where choosing one would lead nowhere.
+  const listed = await days();
+  await o.page.selectOption("#rs-cohort", "nft"); await o.page.waitForSelector('#rs-results [data-state="empty"]');
+  ok(`${vp.name} index, back to the cohort without a ranking: the dates of the other one are gone`, listed === "*2026-11-02 (most recent)=" && await days() === "*None published=", { listed, now: await days() });
   await o.ctx.close();
 
   o = await open(browser, base, vp, "/research/?status=rated&sort=-severity");

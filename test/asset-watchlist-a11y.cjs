@@ -114,10 +114,11 @@ async function pageStates(browser, base, vp) {
   const lists = await page.$$eval(".aw-list h2", (h) => h.map((x) => x.textContent));
   ok(`${vp.name} loaded: two lists with counts and the quota line`, lists.length === 2 && /Core holdings\s*4 assets/.test(lists[0]) && /7 of 50 assets watched/.test(await page.textContent("[data-quota]")), lists);
   const rows = await page.$$eval(".aw-table tbody tr", (trs) => trs.map((tr) => ({ id: tr.dataset.item, text: tr.innerText,
-    cite: !!tr.querySelector("[data-citation] a.defi-cite__link"), succ: tr.querySelector("[data-successor] a")?.getAttribute("href") || null, rule: !!tr.querySelector("[data-rule]") })));
+    since: [...tr.querySelectorAll("[data-since]")].map((s) => s.innerText), cite: !!tr.querySelector("[data-citation] a.defi-cite__link"), succ: tr.querySelector("[data-successor] a")?.getAttribute("href") || null, rule: !!tr.querySelector("[data-rule]") })));
   const row = (id) => rows.find((r) => r.id === id) || {};
   ok(`${vp.name} loaded: 7 rows; every rated or unscored item carries the rating citation`, rows.length === 7 && rows.filter((r) => r.id !== F.ids.KELOLD).every((r) => r.cite), rows.map((r) => [r.id.slice(0, 8), r.cite]));
-  ok(`${vp.name} item rated: change since added and since last visit, dated`, /since added 2026-11-24/.test(row(F.ids.AUR).text) && /since last visit 2026-11-24/.test(row(F.ids.AUR).text) && /Note: Reference asset/.test(row(F.ids.AUR).text));
+  ok(`${vp.name} item rated: change since added and since last visit, dated, said once when both are the same rating`,
+    row(F.ids.AUR).since.length === 1 && /^\d+ → \d+ \(.+\) since added and last visit 2026-11-24/.test(row(F.ids.AUR).since[0]) && /Note: Reference asset/.test(row(F.ids.AUR).text), row(F.ids.AUR).since);
   ok(`${vp.name} item withheld: Not scored, no number`, /Not scored/.test(row(F.ids.FLX).text) && !/\d+\s*\/100/.test(row(F.ids.FLX).text), row(F.ids.FLX).text);
   ok(`${vp.name} item stale: Cap stale`, /Cap stale/.test(row(F.ids.TWC).text));
   ok(`${vp.name} item unranked: says why`, /Unranked/.test(row(F.ids.MIN).text));

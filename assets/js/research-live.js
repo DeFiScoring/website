@@ -88,8 +88,8 @@
     if (e.kind === "aborted") return what + " request was interrupted.";
     if (e.kind === "schema") return what + " answered in a form this page cannot read.";
     if (e.kind === "unserved") return "This part of the read API is not available yet.";
-    if (e.httpStatus === 401 || e.httpStatus === 403) return what + " refused this request (HTTP " + e.httpStatus + ").";
-    return what + " did not answer" + (e.httpStatus ? " (HTTP " + e.httpStatus + ")." : ".");
+    if (e.httpStatus) console.warn("[research] " + what + ": HTTP " + e.httpStatus);
+    return what + (e.httpStatus === 401 || e.httpStatus === 403 ? " refused this request." : " did not answer.");
   }
   function down(what, e, more) { return Object.assign({ ok: false, reason: "unavailable", message: why(what, e) }, more || {}); }
   function gone(message, more) { return Object.assign({ ok: false, reason: "not-found", message: message }, more || {}); }
@@ -199,7 +199,7 @@
       if (!rated && /severity$/.test(q.sort || "")) notices.push({ title: "Sort", detail: "This link sorts by risk severity. That order was not applied, so the list is in rank order.", rely: "Ranks are as published." });
       if (measure === AT_NAV) notices.push({ title: "Value at issuer NAV", detail: "These assets are ordered by supply × the net asset value per token that the issuer reports. That is not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens. Each value shows its date." });
       if (measure === INDICATIVE) notices.push({ title: "Indicative value", detail: "NFT collections are ordered by floor price × eligible supply. That is an indicative value, not a market capitalization.", rely: "It is never added to, or ranked with, the capitalization of tokens or real-world assets." });
-      if (rk.status === "partial") notices.push({ title: "Ranking", detail: "Part of this cohort is ranked.", missing: c.withheld + " of " + c.catalogued + " assets have no published rank", rely: "They stay listed with the reason." });
+      if (rk.status === "partial") notices.push({ title: "Ranking", detail: "Part of this cohort is ranked.", missing: c.withheld + " of " + c.catalogued + " assets " + (c.withheld === 1 ? "has" : "have") + " no published rank", rely: "They stay listed with the reason." });
       if (unnamed) notices.push({ title: "Names", missing: dir.ok ? unnamed + " assets have no directory record at this date" : why("The asset directory", dir.error),
         rely: "Those assets are shown by identifier, and a search finds them only by identifier." });
 

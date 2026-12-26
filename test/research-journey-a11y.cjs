@@ -93,7 +93,7 @@ async function journey(browser, base, vp) {
   ok(`${vp.name} home: the sample score is labelled as a wallet score, not an asset rating`, /wallet credit score/i.test(subject) && /not an asset risk rating/i.test(subject));
 
   // One activation from home, keyboard only.
-  ok(`${vp.name} home → index: reachable by Tab`, await tabTo(page, focusedIs('a[href="/research/"]', "asset index")));
+  ok(`${vp.name} home → index: reachable by Tab`, await tabTo(page, focusedIs('a[href="/research/"]', "preview the asset risk index \\(sample data\\)")));
   await Promise.all([page.waitForURL(/\/research\/$/), page.keyboard.press("Enter")]);
   await settled(page, "rs-results");
   ok(`${vp.name} index: loaded with no wallet prompt or dialog`, !(await dialogOpen(page)) && !(await page.$('script[src*="onboarding.js"]')));
@@ -102,13 +102,13 @@ async function journey(browser, base, vp) {
   ok(`${vp.name} index: the score column names its subject and direction`, /severity/i.test(sev), sev);
   ok(`${vp.name} index: snapshot as-of shown`, /2026-12-01/.test(await page.$eval("#rs-table caption", (c) => c.innerText)));
 
-  // Filter by keyboard: severity band → Apply; the count changes and is announced.
+  // Filter by keyboard: a severity band applies when it is chosen; the count changes and is announced.
   const before = await page.$eval("#rs-count", (c) => c.textContent);
+  if (await page.isVisible("#rs-fold")) { await page.focus("#rs-fold"); await page.keyboard.press("Enter"); }
   await page.focus("#rs-band");
   await page.selectOption("#rs-band", "low");
-  ok(`${vp.name} index filter: Apply reachable by Tab`, await tabTo(page, focusedIs("#rs-filters button[type=submit]"), 20));
-  await page.keyboard.press("Enter");
   await page.waitForFunction((b) => document.getElementById("rs-count").textContent !== b, before, { timeout: 5000 });
+  ok(`${vp.name} index filter: the band is in the address without another press, focus stays on it`, new URL(page.url()).searchParams.get("band") === "low" && await page.evaluate(() => document.activeElement.id) === "rs-band", page.url());
   const after = await page.$eval("#rs-count", (c) => c.textContent);
   ok(`${vp.name} index filter: visible count changes and is announced`, after !== before && await H.heard(page, "research-index", new RegExp(after.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\.$/, ""))), { before, after });
 
@@ -124,8 +124,12 @@ async function journey(browser, base, vp) {
   const name = await page.evaluate(() => document.activeElement.textContent.trim());
   await Promise.all([page.waitForURL(/\/research\/asset\//), page.keyboard.press("Enter")]);
   await settled(page, "ra-body");
+  const first = await page.$eval(".ra-rating", (e) => e.innerText);
+  await page.focus(".ra-about > summary");
+  await page.keyboard.press("Enter");
   const rating = await page.$eval(".ra-rating", (e) => e.innerText);
-  ok(`${vp.name} detail (${name}): rating names subject type asset and an as-of`, /SUBJECT\s*asset/i.test(rating) && /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(rating), rating.slice(0, 200));
+  ok(`${vp.name} detail (${name}): rating names its subject and as-of; "About this rating" opens the subject type and the time`,
+    /Asset rating · as of \d{4}-\d\d-\d\d/.test(first) && /SUBJECT\s*asset/i.test(rating) && /\d{4}-\d\d-\d\d \d\d:\d\d UTC/.test(rating), rating.slice(0, 200));
   ok(`${vp.name} detail: "why this rating" from the explanation fields`, !!(await page.$("[data-lead]")) || /No dimension|not shown while a reviewer/.test(await page.$eval("#ra-body", (b) => b.innerText)));
   ok(`${vp.name} detail: no dialog, no onboarding script`, !(await dialogOpen(page)) && !(await page.$('script[src*="onboarding.js"]')));
 

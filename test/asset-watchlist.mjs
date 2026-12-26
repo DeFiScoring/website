@@ -46,6 +46,15 @@ const flags = (id) => v(id).flags.map((f) => f.state + ":" + f.text);
 const aur = v(F.ids.AUR);
 check("rated: rank, cap and a dated change since added and since last visit", /^#\d+$/.test(aur.rank) && /^\$[\d,]+$/.test(aur.cap) &&
   /^\d+ → \d+ \([+−±]\d+\) since added 2026-11-24/.test(aur.sinceAdded) && /since last visit 2026-11-24/.test(aur.sinceVisit) && !aur.flags.length, aur);
+{
+  const both = aur.sinceBoth || "", item = items.find((i) => i.asset_id === F.ids.AUR);
+  const last = (change) => W.itemView({ ...item, rating_at_last_visit: { ...item.rating_at_last_visit, ...change } });
+  check("added and last visit compare with the same published rating: one dated sentence for both",
+    /^\d+ → \d+ \([+−±]\d+\) since added and last visit 2026-11-24/.test(both) && both === aur.sinceAdded.replace("since added ", "since added and last visit "), aur);
+  check("another date, figure or band at the last visit: two sentences, none dropped",
+    [{ as_of: "2026-11-30T00:00:00Z" }, { value: item.rating_at_last_visit.value + 1 }, { band: "severe" }].every((c) => { const x = last(c); return x.sinceBoth === null && x.sinceAdded && x.sinceVisit; }) &&
+    W.itemView({ ...item, rating_at_last_visit: null }).sinceBoth === null && W.itemView({ ...item, rating_at_added: null }).sinceBoth === null, null);
+}
 check("withheld (reviewer): flagged withheld, change says not scored", flags(F.ids.FLX).includes("withheld:Not scored") && v(F.ids.FLX).sinceAdded === "not scored now; rated at added 2026-11-24" && !/\d+\/100/.test(v(F.ids.FLX).sinceAdded), [flags(F.ids.FLX), v(F.ids.FLX).sinceAdded]);
 check("stale: cap stale flagged", flags(F.ids.TWC).includes("stale:Cap stale"), flags(F.ids.TWC));
 check("partially assessed: flagged partial", flags(F.ids.TBL).includes("partial:Partially assessed"), flags(F.ids.TBL));

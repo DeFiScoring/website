@@ -18,6 +18,7 @@ const H = require("./browser-harness.cjs");
 const T = H.counter();
 const ok = T.check;
 const FIX = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/rankings-fungible-2026-12-01.json"), "utf8"));
+const COHORTS = JSON.parse(fs.readFileSync(path.join(H.SITE, "assets/fixtures/research/index.json"), "utf8")).cohorts.map((c) => c.label);
 const VPS = [{ name: "1280px", width: 1280, height: 900 }, { name: "390px", width: 390, height: 844 }];
 
 async function open(browser, base, vp, url, { route, live, init } = {}) {
@@ -32,6 +33,8 @@ const settled = (page) => page.waitForFunction(() => {
   const r = document.getElementById("rs-results");
   return r && !r.hasAttribute("aria-busy") && r.innerHTML.trim() !== "";
 }, null, { timeout: 10000 });
+// A narrow screen folds the lists to filter by behind one button.
+const unfold = async (page) => { if (await page.isVisible('#rs-fold[aria-expanded="false"]')) await page.click("#rs-fold"); };
 const rowIds = (page) => page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => tr.dataset.asset));
 const liveText = (page) => page.evaluate(() => (document.querySelector("#research-index [data-defi-live]") || {}).textContent || "");
 const fits = async (page, vp) => {
@@ -46,18 +49,53 @@ async function loaded(browser, base, vp) {
     !(await page.$("#defi-ob:not([hidden])")) && !(await page.isVisible("text=Connect a wallet").catch(() => false)));
   ok(`${vp.name}: default order is the published rank order`,
     JSON.stringify(await rowIds(page)) === JSON.stringify(FIX.rows.slice(0, 25).map((r) => r.asset_id)));
-  const strip = await page.$eval("#rs-strip", (el) => ({ text: el.innerText, visible: el.offsetParent !== null }));
-  ok(`${vp.name}: snapshot date, universe, tie policy and both coverage figures above the table`,
-    strip.visible && /2026-12-01/.test(strip.text) && /30 assets ranked/.test(strip.text) && /27 of 30 rated/.test(strip.text) &&
-    /98\.1% of cohort capitalization/.test(strip.text) && /Ranks are distinct; equal capitalization is ordered by asset ID/.test(strip.text), strip.text);
-  ok(`${vp.name}: demo label and partial-coverage banner present`,
-    !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
+  const read = (sel) => page.$eval(sel, (el) => ({ text: el.innerText.replace(/\s+/g, " "), visible: el.offsetParent !== null, open: el.open, top: Math.round(el.getBoundingClientRect().top + scrollY) }));
+  const strip = await read("#rs-strip"), firstRow = await page.$eval("#rs-table tbody tr", (r) => ({ top: Math.round(r.getBoundingClientRect().top + scrollY), height: Math.round(r.getBoundingClientRect().height),
+    rating: Math.round(r.querySelector('[data-label="Risk severity"] .rs-band').getBoundingClientRect().bottom + scrollY) }));
+  ok(`${vp.name}: snapshot date, universe, both coverage figures, model and corrections in one line above the table`,
+    strip.visible && !strip.open && strip.top < firstRow.top &&
+    strip.text.startsWith("Snapshot 2026-12-01 · 30 assets ranked · 27 of 30 rated, 98.1% of cohort capitalization · model asset-2026.12-demo · 1 correction Details"), strip.text);
+  await page.focus("#rs-strip summary");
+  await page.keyboard.press("Enter");
+  const opened = (await read("#rs-strip")).text;
+  ok(`${vp.name}: the snapshot line opens by keyboard to the tie policy, the correction and what the figures cover`,
+    /Ranks are distinct; equal capitalization is ordered by asset ID/.test(opened) && !!(await page.$('#rs-strip a[href="/methodology/#ranking"]')) &&
+    /Correction 2026-12-03 KEL bridge exposure corrected/.test(opened) && opened.includes(FIX.snapshot.universe_note) && opened.includes(FIX.snapshot.coverage.note) && /There is no rating across cohorts/.test(opened), opened);
+  await page.keyboard.press("Enter");
+  const demo = await read('#rs-banners [data-state="demo"]'), partial = await read('#rs-banners [data-state="partial"]');
+  ok(`${vp.name}: the demo label and what it means are in view without opening anything`, demo.visible && !demo.open &&
+    demo.text.includes("Demo data · Invented assets and figures, not market data. Nothing here is a live rating."), demo);
+  ok(`${vp.name}: so is how many assets have no rating`, partial.visible && !partial.open && partial.text.includes("Partial · 3 of 30 assets have no overall rating."), partial);
+  await page.click('#rs-banners [data-state="demo"] summary');
+  const more = (await read('#rs-banners [data-state="demo"]')).text;
+  ok(`${vp.name}: the demo notice opens to the date of the sample data set; no internal data set name in the notices or the snapshot line`,
+    /sample data set dated 2026-12-01/.test(more) && !/ds-demo|fixture/i.test(await page.evaluate(() => document.getElementById("rs-banners").textContent + document.getElementById("rs-strip").textContent)), more);
+  await page.click('#rs-banners [data-state="demo"] summary');
+  ok(`${vp.name}: the list starts on the first screen, with the first rating in it`, firstRow.rating > firstRow.top + 30 && (vp.width < 760 ? firstRow.rating : firstRow.top + firstRow.height) <= vp.height, firstRow);
+  const tall = await page.$$eval("#rs-table tbody tr", (r) => r.map((x) => Math.round(x.getBoundingClientRect().height)));
+  ok(`${vp.name}: rows stay short enough to compare several at once`, Math.max(...tall) <= (vp.width < 760 ? 260 : 150), tall);
+  ok(`${vp.name}: downloads come after the list and its pages`, await page.evaluate(() => { const y = (id) => document.getElementById(id).getBoundingClientRect(); return y("rs-export").top >= y("rs-pager").bottom && y("rs-export").height > 0; }));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
     const sev = tr.querySelector('[data-label="Risk severity"]'), cap = tr.querySelector('[data-label="Circulating cap"]');
-    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: [...sev.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" "), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
+    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), nameLink: tr.querySelector("th a").getAttribute("href"), links: [...tr.querySelectorAll("a")].map((a) => a.getAttribute("href")), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
       capText: cap.innerText, capTime: !!cap.querySelector("time"), rank: tr.querySelector('[data-label="Rank"]').innerText, asset: tr.querySelector("th").innerText };
   }));
-  ok(`${vp.name}: every rating cell is dated, cited (#220) and links to the rating details`, cells.every((c) => c.sevTime && c.cite && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
+  ok(`${vp.name}: every rating cell is dated and cited (#220); the asset page is linked once per row, from the name`,
+    cells.every((c) => c.sevTime && c.cite && c.nameLink === `/research/asset/?id=${c.id}&as_of=2026-12-01` && c.links.filter((h) => h.startsWith("/research/asset/")).length === 1), cells[0]);
+  const sevHead = await page.$eval('#rs-table th[data-key="severity"]', (th) => ({ shown: th.offsetParent !== null, scale: th.querySelector(".rs-scale").getBoundingClientRect().width }));
+  sevHead.named = await page.locator('#rs-table th[data-key="severity"]').getByRole("button", { name: "Risk severity (0–100, higher = more risk)", exact: true }).count();
+  const intro = await page.$eval(".rs-lede", (p) => ({ text: p.innerText, bottom: p.getBoundingClientRect().bottom + scrollY }));
+  ok(`${vp.name}: what the number means is said in the intro and once in the table: ${vp.width < 760 ? "in the full name of a short sort button" : "in the visible severity header"}; each rated row keeps its /100`,
+    /risk severity from 0 to 100: higher means more risk/i.test(intro.text) && intro.bottom < vp.height && (vp.width < 760 ? sevHead.scale <= 1 : sevHead.scale > 60) &&
+    sevHead.shown && sevHead.named === 1 && cells.every((c) => !/more risk/i.test(c.sevText)) &&
+    cells.filter((c) => /^(Risk severity\s+)?\d+\/100/i.test(c.sevText)).length === 23, [sevHead, intro, cells[0].sevText]);
+  if (vp.width < 760) {
+    const sorts = await page.$$eval("#rs-table thead .rs-sort", (l) => l.map((b) => Math.round(b.getBoundingClientRect().top)));
+    ok(`${vp.name}: the sort buttons share one line`, sorts.length === 3 && new Set(sorts).size === 1, sorts);
+  }
+  const lines = await page.$$eval("#rs-table .defi-cite__links", (l) => l.map((e) => ({ text: e.innerText.replace(/\s+/g, " "), tops: [...e.querySelectorAll("a, .defi-cite__tail")].map((x) => Math.round(x.getBoundingClientRect().bottom)) })));
+  ok(`${vp.name}: a citation's two links and the dot between them share one line`, lines.length === cells.length &&
+    lines.every((l) => /^Rating record.* · Methodology/.test(l.text) && l.tops.length === 3 && Math.max(...l.tops) - Math.min(...l.tops) <= 1), lines.slice(0, 3));
   ok(`${vp.name}: every priced cap cell exposes its as-of`, cells.filter((c) => /\$/.test(c.capText)).every((c) => c.capTime));
   const flx = cells.find((c) => /Fluxion/.test(c.asset));
   ok(`${vp.name}: withheld row shows a reason and no severity number`,
@@ -77,7 +115,13 @@ async function loaded(browser, base, vp) {
     const more = page.locator("#rs-table tbody tr").first().locator("details.rs-more summary");
     ok(`${vp.name}: secondary columns are in an expandable row`, await more.isVisible());
     await more.click();
-    ok(`${vp.name}: expanded row shows coverage and identifier`, /Coverage\s*96%/.test(await page.locator("#rs-table tbody tr").first().locator("details.rs-more").innerText()));
+    const about = await page.locator("#rs-table tbody tr").first().locator("details.rs-more").innerText();
+    ok(`${vp.name}: expanded row shows confidence, what the share of inputs is of, and the identifier`, /Confidence\s*High/.test(about) && /Inputs covered\s*96% of the model's inputs/.test(about) && about.includes(FIX.rows[0].asset_id), about);
+  } else {
+    const legend = await page.$eval(".rs-legend", (p) => ({ text: p.innerText, shown: p.offsetParent !== null, href: p.querySelector("a").getAttribute("href") }));
+    const heads = await page.$$eval("#rs-table thead th", (t) => t.map((x) => x.innerText.trim().toLowerCase()));
+    ok(`${vp.name}: the two columns that need a word have it above the table, with the way to the method`, legend.shown && /^Confidence is how sure the model is/.test(legend.text) && /Inputs covered is the share of the model's inputs/.test(legend.text) &&
+      legend.href === "/methodology/#asset-risk" && heads.includes("confidence") && heads.includes("inputs covered") && !heads.includes("coverage"), [legend, heads]);
   }
 
   // Page 2 holds the unranked row with its reason and no number.
@@ -95,13 +139,12 @@ async function loaded(browser, base, vp) {
 async function chainFilter(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   await settled(page);
+  await unfold(page);
   await page.focus("#rs-chain");
   await page.selectOption("#rs-chain", { label: "Demo chain 990002" });
-  await page.focus("#rs-q");
-  await page.keyboard.press("Enter");
   await settled(page);
   const ids = await rowIds(page), f = await fits(page, vp);
-  ok(`${vp.name}: the chain filter narrows the rows, is in the address and the page still fits`, ids.length === 3 && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await H.heard(page, "research-index", /3 of 30 assets match/) && f.ok, { ids, url: page.url(), f });
+  ok(`${vp.name}: choosing a chain narrows the rows at once, is in the address and the page still fits`, ids.length === 3 && await page.evaluate(() => document.activeElement.id) === "rs-chain" && new URL(page.url()).searchParams.get("chain") === "eip155:990002" && await H.heard(page, "research-index", /3 of 30 assets match/) && f.ok, { ids, url: page.url(), f });
   await page.reload();
   await settled(page);
   ok(`${vp.name}: reload keeps the chain filter`, (await rowIds(page)).join() === ids.join() && await page.inputValue("#rs-chain") === "eip155:990002", page.url());
@@ -111,12 +154,170 @@ async function chainFilter(browser, base, vp) {
   await ctx.close();
 }
 
+// Every select applies when it changes, and nothing chosen or typed is lost on
+// the way; the button is for the typed text. A class or chain that the next list
+// does not have is cleared, and the count line says so.
+async function filters(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/");
+  const params = () => Object.fromEntries(new URL(page.url()).searchParams);
+  const count = () => page.$eval("#rs-count", (e) => ({ text: e.innerText.trim(), shown: e.offsetParent !== null }));
+  const pick = async (sel, value) => { await unfold(page); await page.focus(sel); await page.selectOption(sel, value); await settled(page); };
+  await settled(page);
+  if (vp.width < 760) await folded(page, vp);
+  await pick("#rs-band", "high");
+  const bands = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => /High risk/.test(tr.querySelector('[data-label="Risk severity"]').innerText)));
+  ok(`${vp.name} filters: a severity band applies as soon as it is chosen, focus stays on it`, params().band === "high" && bands.length > 0 && bands.every(Boolean) &&
+    await page.evaluate(() => document.activeElement.id) === "rs-band" && /^\d+ of 30 assets match\.$/.test((await count()).text), { params: params(), bands, count: await count() });
+  await page.focus("#rs-q");
+  await page.keyboard.type("a");
+  await pick("#rs-status", "rated");
+  ok(`${vp.name} filters: typed text not yet searched for is applied with the next choice, not dropped`, params().q === "a" && params().status === "rated" && params().band === "high" &&
+    await page.inputValue("#rs-q") === "a", params());
+  await pick("#rs-asof", "2026-11-24");
+  ok(`${vp.name} filters: another date keeps band, status and text`, JSON.stringify(params()) === JSON.stringify({ cohort: "fungible", as_of: "2026-11-24", band: "high", status: "rated", q: "a" }), params());
+
+  await page.goto(base + "/research/?class=bridged&chain=eip155:990002&band=low&status=rated");
+  await settled(page);
+  await pick("#rs-cohort", "rwa");
+  let c = await count();
+  ok(`${vp.name} filters: another cohort keeps band and status, clears a class and chain it does not have, and says so`,
+    JSON.stringify(params()) === JSON.stringify({ cohort: "rwa", band: "low", status: "rated" }) && c.shown && c.text.endsWith("Class and chain filters cleared: not available in this cohort.") &&
+    await H.heard(page, "research-index", /Class and chain filters cleared: not available in this cohort\./), [params(), c]);
+  await pick("#rs-band", "");
+  c = await count();
+  ok(`${vp.name} filters: the note goes with the next choice`, /assets?( match)?\.$/.test(c.text) && !/cleared/.test(c.text), c);
+  await page.goto(base + "/research/?class=defi-token");
+  await settled(page);
+  await pick("#rs-cohort", "rwa");
+  c = await count();
+  ok(`${vp.name} filters: a class the other cohort has is kept`, params().class === "defi-token" && (await rowIds(page)).length === 1 && await page.inputValue("#rs-class") === "defi-token" && !/cleared/.test(c.text), [params(), c]);
+
+  await page.goto(base + "/research/");
+  await settled(page);
+  await page.fill("#rs-q", "aur");
+  ok(`${vp.name} search: the button for the typed text says Search`, (await page.innerText('#rs-filters button[type="submit"]')).trim() === "Search");
+  await page.click('#rs-filters button[type="submit"]');
+  await settled(page);
+  await page.click('#rs-filters button[type="submit"]');
+  await settled(page);
+  const searched = params().q;
+  await page.goBack();
+  await settled(page);
+  ok(`${vp.name} search: pressing Search again does not add a step to go back over`, searched === "aur" && !new URL(page.url()).search && await page.inputValue("#rs-q") === "", page.url());
+
+  // A miss says what was looked for, where, and what the search covers.
+  const miss = async (url) => { await page.goto(base + url); await settled(page); return (await page.innerText("#rs-results")).replace(/\s+/g, " "); };
+  const address = "0x1111111111111111111111111111111111111111";
+  let m = await miss(`/research/?q=${address}`);
+  ok(`${vp.name} no match: names the search, the list and its date, and says addresses are not covered`,
+    m.includes(`No asset matches "${address}" in Fungible tokens, snapshot 2026-12-01. Search covers name, ticker and ast_ identifier, not contract addresses.`), m);
+  m = await miss("/research/?cohort=nft&q=zzzz&band=severe");
+  ok(`${vp.name} no match: names the other filters and the identifiers of that list`, /No asset matches "zzzz" and the other filters in NFT collections .*Search covers name, ticker and col_ identifier/.test(m), m);
+  m = await miss("/research/?band=severe&class=native");
+  ok(`${vp.name} no match: without a search it speaks of the filters only`, /No asset matches the filters in Fungible tokens, snapshot 2026-12-01\./.test(m) && !/Search covers/.test(m), m);
+  m = await miss(`/research/?q=${encodeURIComponent("<img src=x>")}`);
+  ok(`${vp.name} no match: a search is shown as text`, m.includes('No asset matches "<img src=x>"') && !(await page.$("#rs-results img")), m);
+  await miss("/research/?q=zzzz&chain=eip155:1");
+  await page.click('#rs-results a:has-text("Clear filters")');
+  await settled(page);
+  ok(`${vp.name} no match: Clear filters clears the chain too`, !new URL(page.url()).search && (await rowIds(page)).length === 25, page.url());
+  await ctx.close();
+}
+
+// On a narrow screen the search field is always there and one button holds the rest.
+async function folded(page, vp) {
+  const seen = () => page.evaluate(() => ({ q: document.getElementById("rs-q").offsetParent !== null, band: document.getElementById("rs-band").offsetParent !== null, clear: document.getElementById("rs-clear").offsetParent !== null,
+    label: document.getElementById("rs-fold").textContent, open: document.getElementById("rs-fold").getAttribute("aria-expanded"), focus: document.activeElement.id }));
+  let s = await seen();
+  ok(`${vp.name} fold: the search field shows, the lists to filter by do not, nothing to clear`, s.q && !s.band && !s.clear && s.label === "Filters" && s.open === "false", s);
+  await page.focus("#rs-fold");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  s = await seen();
+  ok(`${vp.name} fold: opens by keyboard, the next stop is the first list`, s.band && s.open === "true" && s.focus === "rs-cohort", s);
+  await page.selectOption("#rs-band", "low");
+  await settled(page);
+  s = await seen();
+  ok(`${vp.name} fold: says how many are on and offers to clear them; stays open`, s.label === "Filters (1 on)" && s.clear && s.open === "true", s);
+  await page.reload();
+  await settled(page);
+  s = await seen();
+  ok(`${vp.name} fold: closed again after a reload, still saying that one is on`, !s.band && s.label === "Filters (1 on)" && s.clear, s);
+  await page.focus("#rs-clear");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => document.activeElement.id === "rs-fold", null, { timeout: 5000 }).catch(() => {});
+  s = await seen();
+  ok(`${vp.name} fold: clearing brings every row back and leaves focus on Filters`, s.label === "Filters" && !s.clear && s.focus === "rs-fold" && (await rowIds(page)).length === 25 && !/(class|chain|band|status|q)=/.test(new URL(page.url()).search), [s, page.url()]);
+}
+
+async function touch(browser, base, vp) {
+  const { ctx, page } = await open(H.touchScreen(browser), base, vp, "/research/");
+  await settled(page);
+  const least = vp.width < 900 ? 44 : 24, name = await H.reach(page, "#rs-table tbody th > a");
+  ok(`${vp.name}, touch screen: an asset's name, the row's only link to it, is a ${least}px target`, name.length === 25 && name.every((n) => n >= least), name);
+  const covered = await page.$$eval("#rs-table tbody :is(input, summary)", (all) => all.filter((e) => e.checkVisibility()).filter((e) => {
+    e.scrollIntoView({ block: "center", behavior: "instant" });
+    const r = e.getBoundingClientRect();
+    return [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 3, r.top + 3], [r.right - 3, r.top + 3]].some(([x, y]) => { const hit = document.elementFromPoint(x, y); return !(hit && (hit === e || e.contains(hit))); });
+  }).map((e) => e.textContent.trim() || e.id));
+  ok(`${vp.name}, touch screen: and it covers none of the row's other controls`, covered.length === 0, covered);
+  await ctx.close();
+}
+
+// Whatever is chosen in a list of the filters can be read in full, last digit included: a list
+// is measured against a copy of itself that holds one option and takes the width it needs.
+const cutOptions = (page) => page.$$eval("#rs-picks select", (lists) => lists.flatMap((list) => [...list.options].filter((o) => {
+  const copy = list.cloneNode(false);
+  copy.appendChild(o.cloneNode(true));
+  copy.style.cssText = "position: absolute; visibility: hidden; width: auto; max-width: none;";
+  list.parentNode.appendChild(copy);
+  const needs = copy.getBoundingClientRect().width;
+  copy.remove();
+  return needs > list.getBoundingClientRect().width + 0.5;
+}).map((o) => `${list.id}: ${o.text}`)));
+async function readable(browser, base) {
+  const holds = { fungible: "Demo chain 990002", nft: "NFT collection", rwa: "Real-world asset" };
+  for (const width of [1440, 1200, 1024, 768, 390, 360, 320]) {
+    const { ctx, page } = await open(browser, base, { width, height: 900 }, "/research/");
+    for (const [cohort, name] of Object.entries(holds)) {
+      await page.goto(`${base}/research/?cohort=${cohort}`);
+      await settled(page);
+      await unfold(page);
+      const at = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, lines: new Set([...document.querySelectorAll("#rs-picks select")].map((l) => Math.round(l.getBoundingClientRect().top))).size,
+        names: [...document.querySelectorAll("#rs-picks option")].map((o) => o.text) }));
+      const cut = await cutOptions(page);
+      ok(`${width}px ${cohort}: every choice of every filter fits its list${width < 1200 ? "" : ", and the lists fit one line"}`,
+        cut.length === 0 && at.names.includes(name) && at.wide <= width && (width < 1200 || at.lines === 1), [cut, at]);
+    }
+    await ctx.close();
+  }
+}
+
+// Nothing on screen moves when the list arrives, nor when the next one does (#537).
+async function steady(browser, base, vp) {
+  const { ctx, page } = await open(browser, base, vp, "/research/", { init: H.recordMoves });
+  await settled(page);
+  const arrive = await H.moves(page);
+  await page.evaluate(() => document.querySelector('#rs-table th[data-key="severity"] .rs-sort').click());
+  await page.waitForSelector('#rs-table th[data-key="severity"][aria-sort]', { timeout: 5000 });
+  const sort = { moves: await H.moves(page), pager: await page.isVisible("#rs-pager a[data-page]") };
+  ok(`${vp.name}: nothing moves when the list arrives`, arrive.length === 0, arrive);
+  ok(`${vp.name}: nor when it is sorted: the pager leaves with the old list and is back with the new one`, sort.moves.length === 0 && sort.pager, sort);
+  await ctx.close();
+}
+
 async function keyboardAndDeepLink(browser, base, vp) {
   const { ctx, page } = await open(browser, base, vp, "/research/");
   await settled(page);
+  await unfold(page);
   // Reach the filters by keyboard and filter by class.
   await page.focus("#rs-class");
   await page.selectOption("#rs-class", "rwa");
+  await settled(page);
+  const cls = await page.evaluate(() => ({ options: [...document.querySelectorAll("#rs-class option")].map((o) => o.textContent), chosen: document.querySelector("#rs-class").selectedOptions[0].textContent,
+    rows: [...document.querySelectorAll("#rs-table tbody tr")].map((tr) => [...tr.querySelectorAll(".rs-more dt")].filter((d) => d.textContent === "Classes").map((d) => d.nextElementSibling.textContent).concat(tr.querySelector('[data-label="Classes"]').textContent)) }));
+  ok(`${vp.name}: classes read as words in the filter and in every row; the address keeps the code`, cls.chosen === "Real-world asset" && cls.options.length > 3 && cls.options.every((t) => /^[A-Z][A-Za-z -]+$/.test(t)) &&
+    cls.rows.length > 0 && cls.rows.every((r) => r.length === 2 && r.every((t) => /^([A-Z][A-Za-z -]+)(, [A-Z][A-Za-z -]+)*$/.test(t) && t.includes("Real-world asset"))) && /class=rwa/.test(page.url()), cls);
   await page.focus("#rs-q");
   await page.keyboard.type("t");
   await page.keyboard.press("Enter");
@@ -166,11 +367,12 @@ async function states(browser, base, vp) {
   let release;
   const gate = new Promise((r) => { release = r; });
   let o = await open(browser, base, vp, "/research/", { route: { fixture: async (route) => { await gate; return route.continue(); } } });
-  await o.page.waitForSelector('#rs-results[aria-busy="true"] [data-state="loading"]', { timeout: 5000 });
-  ok(`${vp.name} loading: results busy, loading block shown, count hidden`, await o.page.$eval("#rs-count", (el) => el.hidden));
+  await o.page.waitForSelector('#rs-results[aria-busy="true"]', { state: "attached", timeout: 5000 });
+  ok(`${vp.name} loading: results busy, one loading block, count hidden`, await o.page.$eval("#rs-count", (el) => !el.offsetParent) &&
+    (await o.page.$$eval('#research-index [data-state="loading"]', (bs) => bs.map((b) => !!b.offsetParent))).join() === "true");
   release();
   await settled(o.page);
-  ok(`${vp.name} loading → loaded: busy cleared, table present`, !!(await o.page.$("#rs-table")));
+  ok(`${vp.name} loading → loaded: busy cleared, table present, loading block gone`, !!(await o.page.$("#rs-table")) && !(await o.page.$('#research-index [data-state="loading"]')));
   await o.ctx.close();
 
   // Failed snapshot: unavailable, last complete snapshot offered.
@@ -230,7 +432,7 @@ async function states(browser, base, vp) {
 
   o = await open(browser, base, vp, "/research/", { live: true, route: { api: (u, route) => route.fulfill({ status: 503, body: "{}" }) } });
   await settled(o.page);
-  ok(`${vp.name} live API down: unavailable, nothing invented`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")));
+  ok(`${vp.name} live API down: unavailable, nothing invented, and no empty lists to filter by`, !!(await o.page.$('#rs-results [data-state="unavailable"]')) && !(await o.page.$("#rs-table")) && !(await o.page.isVisible("#rs-filters")));
   await o.ctx.close();
 
   // N39: an outage offers "Try again", and it recovers once the source answers.
@@ -248,9 +450,10 @@ async function states(browser, base, vp) {
   // NFT cohort switch.
   o = await open(browser, base, vp, "/research/");
   await settled(o.page);
+  await unfold(o.page);
   await o.page.selectOption("#rs-cohort", "nft");
   await o.page.waitForFunction(() => /NFT collections/.test((document.querySelector("#rs-table caption") || {}).textContent || ""), null, { timeout: 5000 });
-  ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /universe of 4/.test(await o.page.$eval("#rs-table caption", (c) => c.textContent)) && /cohort=nft/.test(o.page.url()));
+  ok(`${vp.name} cohort switch: NFT cohort with its own universe`, /· 4 assets ranked · 3 of 4 rated,/.test(await o.page.innerText("#rs-strip")) && /1 of 4 assets has no overall rating/.test(await o.page.innerText("#rs-banners")) && /cohort=nft/.test(o.page.url()));
   const f = await fits(o.page, vp);
   ok(`${vp.name} NFT cohort: no horizontal page scroll`, f.ok, f.w);
 
@@ -259,14 +462,14 @@ async function states(browser, base, vp) {
   const named = async (label) => o.page.evaluate((l) => {
     const cells = [...document.querySelectorAll("#rs-table tbody tr")].map((tr) => tr.querySelector(`[data-label="${l}"]`));
     return { all: cells.length > 0 && cells.every((c) => c && /not market cap/.test(c.innerText)), n: cells.length, cap: !!document.querySelector('#rs-table [data-label="Circulating cap"]'),
-      text: document.querySelector("#rs-table caption").textContent + " " + document.querySelector("#rs-strip").innerText };
+      text: document.querySelector("#rs-table caption").textContent + " " + document.querySelector("#rs-strip").textContent };
   }, label);
   let m = await named("Indicative value");
-  ok(`${vp.name} NFT cohort: every value is labelled indicative, none a capitalization`, m.all && m.n === 4 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
+  ok(`${vp.name} NFT cohort: every value is labelled indicative, none a capitalization`, m.all && m.n === 4 && !m.cap && !/capitali[sz]ation|circulating cap/i.test(m.text), m);
   await o.page.selectOption("#rs-cohort", "rwa");
   await o.page.waitForFunction(() => /Real-world assets/.test((document.querySelector("#rs-table caption") || {}).textContent || ""), null, { timeout: 5000 });
   m = await named("Value at issuer NAV");
-  ok(`${vp.name} real-world assets: own list, every value labelled as value at issuer NAV, none a capitalization`, m.all && m.n === 3 && !m.cap && !/capitali[sz]ation/i.test(m.text), m);
+  ok(`${vp.name} real-world assets: own list, every value labelled as value at issuer NAV, none a capitalization`, m.all && m.n === 3 && !m.cap && !/capitali[sz]ation|circulating cap/i.test(m.text), m);
   const fr = await fits(o.page, vp);
   ok(`${vp.name} real-world assets: no horizontal page scroll`, fr.ok, fr.w);
   await o.ctx.close();
@@ -398,9 +601,22 @@ async function asOfMismatch(browser, base, vp) {
     const t = await page.$eval("#rs-results", (r) => r.innerText);
     ok(`${vp.name} as_of=${bad}: empty state with a way back, not "did not answer"`, !!(await page.$('#rs-results [data-state="empty"]')) &&
       !/did not answer|unavailable/i.test(t) && !!(await page.$('#rs-results a[href="/research/"]')), t.slice(0, 200));
+    await unfold(page);
+    const days = await page.$$eval("#rs-asof option", (o) => o.map((e) => (e.selected ? "*" : "") + e.text)), cohorts = await page.$$eval("#rs-cohort option", (o) => o.map((e) => e.text));
+    ok(`${vp.name} as_of=${bad}: the filters show the date asked for and offer the published ones`, days.join("|") === `*${bad}|2026-12-01 (most recent)|2026-11-24` && cohorts.length > 1 && cohorts.join() === COHORTS.join(), { days, cohorts });
+    await page.selectOption("#rs-asof", "2026-11-24");
+    await settled(page);
+    ok(`${vp.name} as_of=${bad}: picking one of them opens it`, (await rowIds(page)).length === 25 && /[?&]as_of=2026-11-24(&|$)/.test(page.url()) &&
+      (await page.$$eval("#rs-asof option", (o) => o.map((e) => (e.selected ? "*" : "") + e.text))).join("|") === "2026-12-01 (most recent)|*2026-11-24", page.url());
     ok(`${vp.name} as_of=${bad}: no page errors`, errors.length === 0, errors);
     await ctx.close();
   }
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/?cohort=nosuch"));
+  await settled(page);
+  ok(`${vp.name} a cohort that does not exist: says so, and the way out is a list that does`, /No cohort named 'nosuch'/.test(await page.innerText("#rs-results")) &&
+    (await page.$$eval("#rs-results a", (a) => a.map((x) => x.textContent + " " + x.getAttribute("href")))).join() === "Open the fungible tokens list /research/", await page.innerText("#rs-results"));
+  ok(`${vp.name} a cohort that does not exist: no page errors`, errors.length === 0, errors);
+  await ctx.close();
 }
 
 // N12: one historical snapshot carried list -> detail -> compare -> rating by
@@ -442,18 +658,34 @@ async function cohortExport(browser, base, vp) {
   const onEarly = () => { early = true; };
   page.on("download", onEarly);
   await page.click("#rs-export [data-cohort-export='csv']");
-  await page.waitForFunction(() => /export code did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
-  ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: the export code did not load/.test(await liveText(page)) && !early, await liveText(page));
+  await page.waitForFunction(() => /part of this page did not load/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: export code blocked, announced and nothing downloaded`, /Export failed: part of this page did not load\./.test(await liveText(page)) && !early, await liveText(page));
+  const shownFailure = () => page.$$eval('#rs-export [data-state="error"]', (es) => es.map((e) => (e.offsetParent !== null ? "" : "hidden: ") + e.innerText.replace(/\s+/g, " ")));
+  let fail = await shownFailure();
+  ok(`${vp.name} cohort export: the failure is shown beside the buttons, with what to do`, fail.length === 1 && /^\S+ Something went wrong · Export Part of this page did not load\. Nothing was downloaded\. Press the button to try again\.$/.test(fail[0]), fail);
   page.off("download", onEarly);
   await ctx.unroute("**/research-export.js");
+  // A file that takes a while: the button says so, and a second press starts nothing more.
+  await ctx.route("**/research-export.js", async (r) => { await new Promise((done) => setTimeout(done, 900)); return r.continue(); });
   await page.focus("#rs-export [data-cohort-export='csv']");
-  const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.keyboard.press("Enter")]);
+  const label = () => page.$eval("#rs-export [data-cohort-export='csv']", (b) => b.textContent);
+  let files = 0;
+  page.on("download", () => { files++; });
+  const coming = page.waitForEvent("download", { timeout: 5000 });
+  await page.keyboard.press("Enter");
+  const preparing = await page.waitForFunction(() => /^Preparing…/.test(document.querySelector("#rs-export [data-cohort-export='csv']").textContent), null, { timeout: 3000 }).then(() => true, () => false);
+  await page.keyboard.press("Enter");
+  const dl = await coming;
+  await page.waitForFunction(() => /^Download CSV/.test(document.querySelector("#rs-export [data-cohort-export='csv']").textContent), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: a slow file shows Preparing… on its button, then the name again, and is saved once`, preparing && await label() === "Download CSV of this ranking snapshot" && files === 1, [preparing, await label(), files]);
+  await ctx.unroute("**/research-export.js");
   const text = fs.readFileSync(await dl.path(), "utf8");
   const lines = text.trim().split("\r\n");
   ok(`${vp.name} cohort export CSV: named by cohort and snapshot, every row of the snapshot (both pages), each with the snapshot id`,
     dl.suggestedFilename() === "ranking_fungible_ds-demo-2026-12-01.csv" && lines.length === FIX.rows.length + 1 &&
     lines.slice(1).every((l) => l.startsWith('"ds-demo-2026-12-01","fungible","2026-12-01T00:00:00Z"')), [dl.suggestedFilename(), lines.length]);
   await page.waitForFunction(() => /Exported 30 rows of snapshot 2026-12-01 as CSV/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
+  ok(`${vp.name} cohort export: the shown failure is gone after a download that worked`, (await shownFailure()).length === 0, await shownFailure());
   ok(`${vp.name} cohort export: completion announced`, await H.heard(page, "research-index", /Exported 30 rows of snapshot 2026-12-01 as CSV\./), await liveText(page));
   const [dj] = await Promise.all([page.waitForEvent("download", { timeout: 5000 }), page.click("#rs-export [data-cohort-export='json']")]);
   const j = JSON.parse(fs.readFileSync(await dj.path(), "utf8"));
@@ -468,6 +700,13 @@ async function cohortExport(browser, base, vp) {
   await page.click("#rs-export [data-cohort-export='csv']");
   await page.waitForFunction(() => /Export failed/.test((document.querySelector("#research-index [data-defi-live]") || {}).textContent || ""), null, { timeout: 3000 }).catch(() => {});
   ok(`${vp.name} cohort export: failure announced, nothing downloaded`, await H.heard(page, "research-index", /Export failed/) && !downloaded, await liveText(page));
+  fail = await shownFailure();
+  ok(`${vp.name} cohort export: a list that cannot be read is said beside the buttons, without the browser's own error text`, fail.length === 1 && /The snapshot could not be loaded\. Nothing was downloaded\./.test(fail[0]) && !/fetch|HTTP/i.test(fail[0] + await liveText(page)), fail);
+  await ctx.unroute("**/assets/fixtures/research/rankings-*");
+  await unfold(page);
+  await page.selectOption("#rs-band", "low");
+  await settled(page);
+  ok(`${vp.name} cohort export: a failure is not carried over to another list`, (await shownFailure()).length === 0, await shownFailure());
   ok(`${vp.name} cohort export: no page errors`, errors.length === 0, errors);
   await ctx.close();
 }
@@ -483,13 +722,18 @@ async function cohortExport(browser, base, vp) {
       await loaded(browser, base, vp);
       await subjectSearch(browser, base, vp);
       await chainFilter(browser, base, vp);
-    await keyboardAndDeepLink(browser, base, vp);
+      await filters(browser, base, vp);
+      await keyboardAndDeepLink(browser, base, vp);
+      await touch(browser, base, vp);
+      await steady(browser, base, vp);
       await states(browser, base, vp);
       await compareTray(browser, base, vp);
       await snapshotJourney(browser, base, vp);
       await asOfMismatch(browser, base, vp);
       await cohortExport(browser, base, vp);
     }
+    console.log("\nfilter lists, wide to narrow");
+    await readable(browser, base);
     console.log("\n200% zoom");
     await zoom(browser, base);
   } finally {

@@ -143,8 +143,8 @@ async function menu(browser, base, vp) {
   ok(`${vp.name} applied: name in the menu, announced`, (await page.textContent("[data-vw-name]")) === "Low risk by name" && await page.waitForFunction(() => /View Low risk by name applied\. \S/.test(document.querySelector("#research-index [data-defi-live]").textContent)).then(() => true, () => false));
   const opens = () => writes(st).filter((c) => c.method === "PATCH");
   ok(`${vp.name} open live view: the server is told once, for this view only`, opens().length === 1 && opens()[0].path === "/api/v1/views/vw_low" && JSON.stringify(opens()[0].body) === '{"opened":true}', opens());
+  if (await page.isVisible("#rs-fold")) await page.click("#rs-fold"); // the lists are folded on a narrow screen
   await page.selectOption("#rs-band", "moderate");
-  await page.click('#rs-filters button[type="submit"]');
   await page.waitForSelector("[data-vw-modified]");
   ok(`${vp.name} modified: marker appears when filters differ; view marker kept in the URL`, /modified/.test(await page.textContent("[data-vw-modified]")) && new URL(page.url()).searchParams.get("view") === "vw_low");
   ok(`${vp.name} menu: no horizontal scroll, no console errors`, (await H.horizontalOverflow(page)) <= 0 && !errors.length, [await H.horizontalOverflow(page), errors]);

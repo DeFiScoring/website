@@ -168,6 +168,18 @@ check("badge has visible text, not only a colour", />\s*Unpriced<\/span>$/.test(
 check("badge carries its sentence as a title", badge.includes('title="The quantity is known'), badge);
 check("an invalid since is dropped rather than printed as Invalid Date", !S.block("stale", { since: "nope" }).includes("Invalid"));
 
+// One line: what a reader must know is in the summary, which is always in view.
+const l = S.line("partial", { title: "<b>Names</b>", detail: "3 of 30 <i>assets</i> have no rating.", more: "They stay <u>listed</u>.", rely: "Ranks & sizes." });
+const [head, rest] = l.split("</summary>");
+check("line: label, symbol, title and detail stand in the summary, the rest opens under it", l.startsWith("<details ") && l.includes('data-state="partial"') && head.includes("<strong>Partial</strong>") && head.includes("◐") &&
+  head.includes("3 of 30") && !head.includes("Ranks") && !head.includes("They stay") && rest.includes("They stay") && rest.includes("Still reliable:"), l);
+check("line escapes caller text", !/<[biu]>/.test(l) && l.includes("&lt;i&gt;assets") && l.includes("Ranks &amp; sizes."), l);
+const plainLine = S.line("demo", {});
+check("line with nothing more to say is not something to open, and falls back to the state's sentence", plainLine.startsWith("<div ") && !/details|summary/.test(plainLine) && plainLine.includes(S.STATES.demo.sentence), plainLine);
+let badLine = false;
+try { S.line("made-up", {}); } catch { badLine = true; }
+check("line: an unknown state throws", badLine);
+
 // The wallet overview's on-chain fallback (assets/js/defi-onchain.js) when
 // every upstream fails: it must answer a partial snapshot, not throw. It used
 // to return an undefined `prices` binding, so the fallback threw a

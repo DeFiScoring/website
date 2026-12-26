@@ -99,10 +99,12 @@
       '<span class="defi-cite__full">' + esc(text(r, opts).replace(/; \/research\/rating\/.*$/, "")) + "</span></details> " +
       (hasCondition(r) ? '<strong class="defi-cite__condition" data-critical-condition="' + esc(r.critical_condition.codes.join(" ")) + '">' +
         esc(condition(r).charAt(0).toUpperCase() + condition(r).slice(1)) + "</strong> " : "") +
-      '<a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
-      ", " + esc(day(r.as_of)) + "</span></a> · " +
-      '<a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
-      (opts.name ? " of " + esc(opts.name) : "") + "</span></a></span>";
+      // The two links move to the next line together, and the dot goes with the
+      // link after it: a line never ends on a separator.
+      '<span class="defi-cite__links"><a class="defi-cite__link" href="' + esc(href(r)) + '">Rating record<span class="defi-sr-only">' + (opts.name ? " for " + esc(opts.name) : "") +
+      ", " + esc(day(r.as_of)) + "</span></a> " +
+      '<span class="defi-cite__tail">· <a class="defi-cite__method" data-methodology href="' + esc(methodology(r)) + '">Methodology<span class="defi-sr-only"> behind this rating' +
+      (opts.name ? " of " + esc(opts.name) : "") + "</span></a></span></span></span>";
   }
 
   root.DefiCitation = { html: html, text: text, href: href, methodology: methodology };

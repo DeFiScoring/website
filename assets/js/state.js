@@ -22,6 +22,8 @@
  *   STATES                       the vocabulary, keyed by state name
  *   block(state, opts)  -> html  the state-block: a card-sized explanation
  *   badge(state, opts)  -> html  the state-badge: an inline label for a cell
+ *   line(state, opts)   -> html  the state-line: a notice above a page's main
+ *                                content, one line that opens to the rest
  *   figure(value, state, fmt)    the formatted value, or the state label when
  *                                the state forbids showing a figure
  *   fromStatus(status|valueObj)  display state for a #119 status (null for
@@ -187,6 +189,21 @@
       '" title="' + esc(title) + '"><span aria-hidden="true">' + esc(s.icon) + '</span> ' + esc(text) + '</span>';
   }
 
+  // A notice that must not push the page's own content down: the label and what
+  // it means are always in view, the rest opens under them.
+  // opts: title and detail as in block(); more, rely: what opens
+  function line(state, opts) {
+    var s = get(state);
+    opts = opts || {};
+    var head = '<span class="defi-state__icon" aria-hidden="true">' + esc(s.icon) + '</span><span class="defi-line__text"><strong>' + esc(s.label) + '</strong> · ' +
+      (opts.title ? esc(opts.title) + ': ' : "") + esc(opts.detail || s.sentence);
+    var rest = (opts.more ? '<p>' + esc(opts.more) + '</p>' : "") +
+      (opts.rely ? '<p><span class="defi-state__k">Still reliable:</span> ' + esc(opts.rely) + '</p>' : "");
+    var tag = rest ? "details" : "div", name = 'defi-state defi-line defi-state--' + esc(state) + ' defi-state--' + s.tone;
+    return '<' + tag + ' class="' + name + '" data-state="' + esc(state) + '">' +
+      (rest ? '<summary>' + head + ' <span class="defi-line__more">Details</span></span></summary><div class="defi-line__rest">' + rest + '</div>' : head + '</span>') + '</' + tag + '>';
+  }
+
   // The figure, or the state's label when the state forbids a figure. Use it
   // wherever a number is written so that "unavailable" can never become "$0".
   // Returns plain text; callers that need markup use badge().
@@ -293,7 +310,7 @@
   }
 
   var api = {
-    STATES: STATES, block: block, badge: badge, figure: figure,
+    STATES: STATES, block: block, badge: badge, line: line, figure: figure,
     fromScan: fromScan, fromScore: fromScore, freshness: freshness,
     fromStatus: fromStatus, isUsable: isUsable,
     STATUS_VERSION: STATUS_VERSION, DATA_STATUSES: DATA_STATUSES, USABLE: USABLE,

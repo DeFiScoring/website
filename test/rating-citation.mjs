@@ -51,9 +51,11 @@ const h1 = C.html(rated, { name: "Aurelia" });
 check("rated html: data-citation with subject, as-of, model attributes",
   /data-citation data-subject="asset" data-as-of="2026-12-01T00:00:00Z" data-model="asset-2026.12-demo"/.test(h1), h1);
 check("rated html: summary is subject · band · date (the 390px form)", /<summary>.*asset<\/span> · Moderate risk · <time datetime="2026-12-01T00:00:00Z">2026-12-01<\/time>/.test(h1), h1);
-check("rated html: record link is outside <details>, always visible", /<\/details> <a class="defi-cite__link" href="\/research\/rating\/\?id=ast_x&amp;snapshot=ds-demo-2026-12-01">/.test(h1), h1);
+check("rated html: record link is outside <details>, always visible", /<\/details> <span class="defi-cite__links"><a class="defi-cite__link" href="\/research\/rating\/\?id=ast_x&amp;snapshot=ds-demo-2026-12-01">/.test(h1), h1);
 check("#220 A3: rated html links the methodology beside the record link, outside <details>",
-  /<\/details> <a class="defi-cite__link"[^>]*>.*?<\/a> · <a class="defi-cite__method" data-methodology href="\/methodology\/#asset-risk">Methodology/.test(h1), h1);
+  /<\/details> <span class="defi-cite__links"><a class="defi-cite__link"[^>]*>.*?<\/a> <span class="defi-cite__tail">· <a class="defi-cite__method" data-methodology href="\/methodology\/#asset-risk">Methodology/.test(h1), h1);
+check("the separator before Methodology is in one unbreakable piece with it, so it never ends a line", !/<\/a> ·/.test(h1) &&
+  /\.defi-cite__tail \{ white-space: nowrap; \}/.test(fs.readFileSync(path.join(root, "assets/css/research.css"), "utf8")), h1);
 check("#220 A3: methodology_url is honoured when it is a /methodology/ path, and ignored otherwise",
   C.methodology({ ...rated, methodology_url: "/methodology/#ranking" }) === "/methodology/#ranking" &&
   C.methodology({ ...rated, methodology_url: "javascript:alert(1)" }) === "/methodology/#asset-risk" &&

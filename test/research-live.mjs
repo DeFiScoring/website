@@ -96,7 +96,7 @@ const RANK = "/api/v1/rankings/fungible";
   check("index: a past list shows the ratings of that day, not today's", past.ok && past.rows.every((r) => r.rating.value === null), past.rows && past.rows.map((r) => r.rating));
   const down = load({ over: async (p) => (p === "/api/v1/ratings" ? json(503, { data: { error: { code: "registry_unavailable", message: "x" } }, meta: {}, status: "error", links: {} }) : null) }).S;
   const asked = await down.rankings({ cohort: "fungible", band: "high", status: "rated", sort: "-severity" });
-  check("index, ratings down: ranks stand, no rating is shown as missing, and the page says why", asked.ok && asked.rows.every((r) => r.rating.status === "not_listed") && asked.notices.some((n) => n.title === "Ratings" && /503/.test(n.detail)), asked.notices);
+  check("index, ratings down: ranks stand, no rating is shown as missing, and the page says why", asked.ok && asked.rows.every((r) => r.rating.status === "not_listed") && asked.notices.some((n) => n.title === "Ratings" && /^The rating service did not answer\. No rating is shown here/.test(n.detail) && !/503|HTTP/.test(n.detail)), asked.notices);
   check("index, ratings down: band, status and severity sort in a link are named as not applied, and every row stays", asked.total === a.total &&
     asked.notices.some((n) => n.title === "Filters" && /risk band and one rating status/.test(n.detail)) && asked.notices.some((n) => n.title === "Sort"), asked.notices);
 }
