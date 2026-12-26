@@ -116,7 +116,7 @@
     var dupRow = {};
     dups.forEach(function (d) { d.rows.forEach(function (r) { dupRow[r] = d; }); });
     var h = '<section aria-labelledby="pi-sum-h" data-section="summary"><h2 id="pi-sum-h">What we read</h2><p data-summary>' +
-      esc(pv.rows) + " rows read: " + esc(pv.positions) + " position" + (pv.positions === 1 ? "" : "s") + " recognised or kept" +
+      esc(count(pv.rows, "row", "rows")) + " read: " + esc(pv.positions) + " position" + (pv.positions === 1 ? "" : "s") + " recognised or kept" +
       (pv.needs_choice ? ", " + esc(pv.needs_choice) + " need" + (pv.needs_choice === 1 ? "s" : "") + " your choice" : "") +
       (dups.length ? ", " + dups.length + " asset" + (dups.length === 1 ? "" : "s") + " on more than one row" : "") +
       (unknown.length ? ", " + unknown.length + " unrecognised contract" + (unknown.length === 1 ? "" : "s") : "") + ".</p>" +

@@ -38,6 +38,13 @@ ok("fixture: recorded cases present with the contract's statuses", C.clean.resul
 
 const m = C.mixed.result, h = I.preview(m, L, none), t = text(h);
 ok("summary: rows, positions, choices, duplicates and unknown counted", /5 rows read: 4 positions recognised or kept, 1 needs your choice, 1 asset on more than one row, 1 unrecognised contract\./.test(t), t.slice(0, 300));
+{
+  const one = structuredClone(C.clean.result);
+  one.positions = one.positions.slice(0, 1);
+  one.provenance.rows = one.provenance.positions = 1;
+  const s = text(I.preview(one, L, none));
+  ok("summary: one row is \"1 row read\"", /\b1 row read: 1 position recognised or kept\./.test(s), s.slice(0, 200));
+}
 ok("summary: file fingerprint shown", h.includes(m.provenance.file_sha256));
 ok("quantities shown exactly as read", m.positions.every((p) => h.includes(`data-quantity="${p.quantity}"`)));
 const cl = I.preview(C.clean.result, L, none);
