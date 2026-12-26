@@ -172,7 +172,7 @@ const less = (a, b) => a[0] * b[1] < b[0] * a[1], same = (a, b) => a[0] === b[0]
 
 /* ---------- random portfolios against a direct sum ---------- */
 {
-  let state = 827, bad = null;
+  let state = 827, bad = null, certain = 0;
   const rnd = (n) => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 65536) % n; };
   const seen = { clear: 0, breach: 0, indeterminate: 0 };
   for (let i = 0; i < 1500 && !bad; i++) {
@@ -188,12 +188,17 @@ const less = (a, b) => a[0] * b[1] < b[0] * a[1], same = (a, b) => a[0] === b[0]
     for (const d of got.decisions) {
       const mine = sum(priced.filter((r) => r.b.issuer === d.key).map(through)), limit = fr(BigInt(percent), 100n), open = add(total, mul(named, [-1n, 1n]));
       const over = (x) => less(limit, div(x, total));
-      const want = missing || total[0] === 0n ? "indeterminate" : over(mine) ? "breach" : over(add(mine, open)) ? "indeterminate" : "clear";
+      // Try the ends of what each unpriced part may be worth: nothing, or far more than all the rest. The limit sees the part that
+      // cannot be looked through on its own, and it may be anyone's. A breach in every case is a breach.
+      const HUGE = fr(10n ** 12n, 1n), lost = rows.filter((r) => r.value === null), sure = total[0] !== 0n && over(mine)
+        && lost.every((r) => { const into = r.b.issuer === d.key && (r.w?.share ?? "1") === "1" ? [1n, 1n] : [0n, 1n]; return less(limit, div(add(mine, mul(HUGE, into)), add(total, HUGE))); });
+      if (missing && sure) certain++;
+      const want = total[0] === 0n || (missing && !sure) ? "indeterminate" : missing ? "breach" : over(mine) ? "breach" : over(add(mine, open)) ? "indeterminate" : "clear";
       seen[want]++;
       if (d.state !== want || (d.share && !same(Q(d.share), div(mine, total)))) bad = { i, d, want, rows, percent };
     }
   }
-  check(`holdings keep the exact total and give the limit of a direct sum, on 1500 random portfolios (${Object.entries(seen).map(([k, n]) => `${n} ${k}`).join(", ")})`, !bad && Object.values(seen).every((n) => n > 100), bad);
+  check(`holdings keep the exact total and give the limit of a direct sum, on 1500 random portfolios (${Object.entries(seen).map(([k, n]) => `${n} ${k}`).join(", ")})`, !bad && Object.values(seen).every((n) => n > 100) && certain > 20, bad ?? certain);
 }
 
 const failed = results.filter((x) => !x).length;
