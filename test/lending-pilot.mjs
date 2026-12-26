@@ -14,6 +14,7 @@ import * as MO from "../worker/lib/lending/morpho-lookthrough.js";
 import * as TP from "../worker/lib/lending/topology-risk.js";
 import { healthFactorFor } from "../worker/lib/morpho.js";
 import { lendingPositionChecks } from "./lib/lending-position-checks.mjs";
+import { lendingAdversarialChecks } from "./lib/lending-adversarial-checks.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fx = (f) => JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/lending-pilot", f), "utf8"));
@@ -103,6 +104,7 @@ const throws = (fn, re) => { try { fn(); return false; } catch (e) { return re ?
 
 // ═════════ C6 + C7: fail-closed inputs, the exact position, an independent oracle ═════════
 lendingPositionChecks({ check, root, raw: fx("aave-market.json"), morpho: fx("morpho-inputs.json") });
+lendingAdversarialChecks({ check, fx });
 
 // ═════════ C8 #792 shared repricing vs periodic ═════════
 {

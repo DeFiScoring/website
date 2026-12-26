@@ -97,6 +97,23 @@ function check(name, cond, detail) {
   check("a path that ends without repeating is complete", lin.complete === true && lin.unresolved === null && lin.net === "50", lin);
 }
 
+// Inputs nobody knows, or that cannot be right (#771): no figure, and the reason.
+{
+  const acct = (o) => transferCeiling({ balances: [{ id: "a", amount: "100" }], initial_margin: "10", notional: "500", retention_rate: "0.1", rules_version: "v1", ...o });
+  const none = (r, f) => r.state === "invalid_input" && r.transfer_ceiling === null && r.fields.join() === f;
+  check("a short position's notional is a size: a negative one gives no ceiling instead of a higher one", acct({}).transfer_ceiling === "50" && none(acct({ notional: "-500" }), "notional"), acct({ notional: "-500" }));
+  check("an unknown margin, balance or rules version gives no ceiling, so the whole bill is unmet", none(acct({ initial_margin: null }), "initial_margin") && none(acct({ balances: [{ id: "a", amount: null }] }), "balance:a") && none(acct({ rules_version: undefined }), "rules_version") && billShortfall({ ceiling: acct({ initial_margin: null }).transfer_ceiling, bill: "7" }).at_least === "7");
+  const buf = (o) => retentionBuffer({ notional: "500", retention_rate: "0.1", remaining_margin: "-10", ...o });
+  check("the same for the buffer, whose margin may be below zero", buf({}).buffer === "-60" && buf({ notional: "-500" }).buffer === null && buf({ retention_rate: null }).fields[0] === "retention_rate" && buf({ rebates: [{ id: "r", amount: "-5", reconciled_receipt: true }] }).fields[0] === "rebate:r");
+  const e = (from, to, kind, amount) => ({ from, to, kind, amount }), loop = (o) => tracePtLoop({ edges: [e("a", "b", "buy", "100")], discount: "0.1", expired: false, start: "a", ...o });
+  const sold = loop({ edges: [e("a", "b", "buy", "100"), e("b", "c", "sell", "60")] });
+  check("a step of an unknown kind is not passed over", sold.complete === false && sold.unresolved.reason === "unknown_edge_kind" && sold.unresolved.at_edge === "b->c#sell", sold);
+  const apart = loop({ edges: [e("a", "b", "buy", "100"), e("x", "y", "borrow", "90")] }), nowhere = loop({ start: "z" });
+  check("debt the walk never reaches leaves the trace incomplete, and so does a start nobody listed", apart.complete === false && apart.unresolved.edges.join() === "x->y#borrow" && nowhere.unresolved?.reason === "edges_not_reached", [apart, nowhere]);
+  const v = [loop({ expired: undefined }), loop({ discount: null }), loop({ discount: "2" }), loop({ discount: "-0.1" })];
+  check("without a known expiry or a discount from 0 to 1 there is no value", v.every((x) => x.pt_value === null && x.net === null && x.pt_units === "100") && v.map((x) => x.value_state).join() === "unresolved_expiry_unknown,unresolved_discount,unresolved_discount,unresolved_discount" && loop({ discount: "1" }).net === "0", v);
+}
+
 // S09 independent Python Fraction oracle; frozen so this runner needs no Python.
 {
   const cases = JSON.parse(readFileSync(new URL("./fixtures/risk-pt-loop-oracle.json", import.meta.url), "utf8"));
@@ -164,6 +181,18 @@ function check(name, cond, detail) {
   const row = { id: "r1", amount: "50", reconciled_receipt: "rcpt_test_1" };
   check("one rebate listed twice counts once", reb([row, { ...row }]).buffer === "0" && reb([row, { ...row, id: "r2" }]).buffer === "50");
   check("one rebate id with two amounts, or two receipt states, is refused in either order", [[row, { ...row, amount: "51" }], [{ ...row, amount: "51" }, row], [row, { ...row, reconciled_receipt: false }]].every((x) => reb(x).state === "conflicting_rebate" && reb(x).buffer === null));
+}
+{
+  const base = { underlying_qty: "1", price: "100", funding_rate_per_day: "0.01", days: 1, margin: "10", custodian_claim: "5", release_delay_days: 1, settlement_due_days: 2 };
+  const bad = [["price", "abc"], ["funding_rate_per_day", "x"], ["margin", "1e3"], ["days", 1e-9]].map(([k, v]) => [k, stressMatched({ ...base, [k]: v })]);
+  check("a stress input that is not a number is named, never a crash", bad.every(([k, r]) => r.state === "invalid_input" && r.fields.join() === k && r.margin_after_funding === null), bad);
+  check("part of a day accrues part of the funding: 100 × 1% × 1.5 = 1.5; a negative rate is still allowed", stressMatched({ ...base, days: 1.5 }).funding_cost === "3/2" && stressMatched({ ...base, funding_rate_per_day: "-0.01" }).funding_credit_unreconciled === "1");
+  const loop = (edges, o = {}) => tracePtLoop({ edges, discount: "0.1", expired: false, start: "a", ...o });
+  const buy = { from: "a", to: "b", kind: "buy", amount: "10" };
+  const odd = [null, undefined, "-5", "lots"].map((amount) => loop([buy, { from: "b", to: "c", kind: "borrow", amount }]));
+  check("a loan whose amount is unknown or negative stops the trace; it is not a debt of zero, nor below it", odd.every((r) => !r.complete && r.unresolved.reason === "unusable_amount" && r.unresolved.at_edge === "b->c#borrow" && r.debt === "0"), odd);
+  const face = ["-1", null, "par"].map((face_per_pt) => loop([buy], { face_per_pt }));
+  check("without a usable face value there is no value", face.every((r) => r.pt_value === null && r.net === null && r.underlying_at_face === null && r.value_state === "unresolved_face"), face);
 }
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

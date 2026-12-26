@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { D1 } from "./d1.mjs";
+import { paidPlan } from "./lib/paid-plan.mjs";
 import * as B from "../worker/lib/pro/books.js";
 import { createIssueJob, processIssueJob, ed25519Signer, approvalRecheck } from "../worker/lib/pro/issuance.js";
 import {
@@ -70,6 +71,7 @@ async function world(db) {
   const tenants = {};
   for (const [t, org] of [["a", "org_a"], ["b", "org_b"]]) {
     const book = `bk_${t}`, owner = `own_${t}`, rev = `rev_${t}`;
+    paidPlan(db, owner);
     await B.createBook(db, { book_id: book, org_id: org, owner_user_id: owner, kind: "client", client_alias: `Synthetic client ${t.toUpperCase()}`, purpose: "client_review", now: T0 });
     await B.grantMandate(db, { mandate_id: `md_${t}`, book_id: book, user_id: rev, role: "reviewer", purpose: "client_review", expires_at: EXP, now: T0 });
     await B.recordConsent(db, { receipt_id: `cr_arch_${t}`, user_id: owner, book_id: book, scope: "archive", now: T0 });
@@ -276,9 +278,9 @@ const R = {};
   const text = JSON.stringify(rep);
   check("report carries no token, recipient, owner or client alias", !/tok_|rcp_|own_a|own_b|Synthetic client/.test(text), text.slice(0, 200));
 
-  // A log missing the consent entry: nothing looks open (the link is not even "affected"), so only the attestation catches it.
+  // A log missing the consent entry (and the reviewer's removal, which would close the link too): nothing looks open (the link is not even "affected"), so only the attestation catches it.
   const dbMiss = restore(file);
-  const missing = log.filter((r) => r.kind !== "consent" && !(r.kind === "grant" && r.ref_id === R.gShare.grant_id));
+  const missing = log.filter((r) => !["consent", "mandate"].includes(r.kind) && !(r.kind === "grant" && r.ref_id === R.gShare.grant_id));
   const repMiss = await restoreReport(dbMiss, missing, { attested: head, now: T3, clock });
   check("a log that lost the consent withdrawal: resume refused by the attestation although no affected read looks open",
     repMiss.resume_allowed === false && repMiss.reads.unauthorized_open === 0 && repMiss.log.verified === false, repMiss.log);

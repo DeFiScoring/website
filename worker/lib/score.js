@@ -35,6 +35,7 @@ import { ethCall, abiEncodeSingleAddr, abiHexWord, getFirstTxTimestamps, isTxTim
 // modules load, so the cycle is safe.
 import { excludeExpiredInputs } from './score-freshness.js';
 import { failedInputs } from './score-inputs.js';
+import { healthText } from './health-text.js';
 
 // =============================================================================
 // Score bands — the single source of truth for the 300–850 → label mapping.
@@ -296,7 +297,7 @@ export function pillarLoanReliability(defiByChain) {
   else if (lowestHf < 3)     value = 85;
   else                        value = 95;
 
-  let rationale = `Lowest health factor across ${named}: ${lowestHf.toFixed(2)}`;
+  let rationale = `Lowest health factor across ${named}: ${healthText(lowestHf)}`;
   rationale += lowestHfProtocol ? ` (${lowestHfProtocol}).` : '.';
   if (unassessableDebt > 0) {
     rationale += ` $${Math.round(unassessableDebt).toLocaleString()} of Compound debt had unreadable collateral and is excluded from the health factor.`;
@@ -867,7 +868,7 @@ export async function computeWalletScore(env, wallet, { portfolio, defiByChain, 
   }
   if (Lr.lowestHealthFactor != null && Lr.lowestHealthFactor < 1.0) {
     baseScore -= 150;
-    adjustments.push({ name: 'liquidation_risk', delta: -150, reason: `HF < 1.0 (${Lr.lowestHealthFactor.toFixed(2)})` });
+    adjustments.push({ name: 'liquidation_risk', delta: -150, reason: `HF < 1.0 (${healthText(Lr.lowestHealthFactor)})` });
   }
   if (OVER_CONCENTRATED[model](Ph)) {
     baseScore -= 50;
