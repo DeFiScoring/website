@@ -402,6 +402,7 @@ const SUITES = [
   ["risk-reconstruction", "Validation S3 (#803): two independent consumers reconstruct the same review and corrections."],
   ["s18-pro-report-oracle", "Independent oracle (#871, S18): exact-rational HF, buffer, LTV, subtotals, look-through and flows against JSON, CSV and print; transformed-leak probes."],
   ["s18-assurance-probes", "Independent probes (#821, #823, #808, S18): evidence-register, permitted-use and diligence-annex controls, with a strict known-defect list."],
+  ["s18-launch-matrix", "Independent #873 launch-matrix check (S18-F15): a row per named product, the seven fields, no self-approval, and reconciliation with the model and billing routes in the code, with a strict known-gap list."],
   ["s18-independent-reconstruction", "Independent verification (#803, S18): consumer C from the contract alone; differential cases against A and B with strict known-defect list."],
   ["risk-release-gates", "Release decisions (#832, #833, #834): Ethereum pilot record, UI release gate and per-product matrix on fixtures."],
   ["research-assistant-page", "Research assistant page (#806): cited fixed-wording answers over the real scenario handler, gaps, refusals, off by default."],

@@ -544,7 +544,8 @@ async function runToolkit({ wallet, publish, proseInContainers, format = "json" 
   vm.runInNewContext(TOOLKIT_SRC, window);
   // Force "settled" without waiting six seconds: publish every module.
   const snapOut = await window.DefiAuditToolkit.generate(format);
-  return { snap: snapOut, downloads, names, pdfText, logged: window.logged, status: el("audit-toolkit-status").textContent };
+  return { snap: snapOut, downloads, names, pdfText, logged: window.logged, status: el("audit-toolkit-status").textContent,
+    html: el("audit-toolkit-status").innerHTML + el("audit-toolkit-summary").innerHTML };
 }
 // The advisor's page: its banner, and the names and the values in its PDF.
 {
@@ -584,6 +585,10 @@ const publishAll = (mods, holdings) => (reg) => {
   check("toolkit: connected wallet with empty scan exports zero holdings and total 0",
     j.holdings.rows.length === 0 && j.holdings.total_usd === 0 && j.subject.wallet === WALLET);
   check("toolkit: status line repeats no invented figures, and says that the file holds no results", r.status === "Downloaded JSON. It holds no results.", r.status);
+  // The summary shows no generation time, whose milliseconds could be 346 by chance.
+  const invented = (html) => /346|\b5 holdings/.test(html);
+  check("toolkit: status line and summary repeat no invented figures", !invented(r.html) && !/generated_at/.test(r.html), r.html);
+  check("control: $346,000 in the summary is an invented figure", invented(r.html.replace(">$0<", ">$346,000<")));
 }
 {
   const r = await runToolkit({ wallet: null, publish: publishAll({}), format: "all" });

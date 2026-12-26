@@ -2,6 +2,7 @@
 // Synthetic; mock hosted model; no live host. `--write` records the evidence JSON under docs/rehearsals/.
 import { rehearse, CHANNELS, FACTS } from "./fixtures/portfolio/rehearsal.mjs";
 import { writeFileSync } from "node:fs";
+import { sharedChannelCases } from "./fixtures/portfolio/shared-channel-cases.mjs";
 
 let pass = 0, fail = 0;
 const check = (n, ok, d) => { ok ? pass++ : fail++; console.log(`${ok ? "  ✓" : "  ✗"} ${n}${ok ? "" : "  → " + JSON.stringify(d, (_, v) => (typeof v === "bigint" ? String(v) : v))}`); };
@@ -45,6 +46,15 @@ check("restore without the revocation journal is refused", r.restore.without_jou
 
 console.log("sign-off");
 check("one reviewer sign-off slot per channel, all pending; mock host coverage labelled", CHANNELS.every((c) => r.signoff[c].status === "pending") && r.signoff.host_claude.note.includes("not live host compatibility"), r.signoff);
+
+console.log("\nshared #871 portfolio specimen");
+const shared = await sharedChannelCases(check);
+
+if (process.argv.includes("--write-shared") && !fail) {
+  const target = new URL("../docs/rehearsals/2026-12-22-shared-cross-channel.json", import.meta.url);
+  writeFileSync(target, JSON.stringify(shared, null, 2) + "\n");
+  console.log("wrote docs/rehearsals/2026-12-22-shared-cross-channel.json");
+}
 
 if (process.argv.includes("--write")) {
   const out = { rehearsal: "#872", date: "2026-12-16", synthetic: true, manifest: r.manifest, channels: CHANNELS, facts: FACTS, digests: r.digests, cases: r.cases,
