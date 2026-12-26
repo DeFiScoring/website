@@ -27,6 +27,7 @@ import { ChainError, defineAdapter } from "../interface.js";
 export const READ_METHODS = Object.freeze([
   "eth_chainId", "eth_blockNumber", "eth_getBlockByNumber", "eth_getBlockByHash",
   "eth_getBalance", "eth_getTransactionCount", "eth_call", "eth_getLogs",
+  "eth_getTransactionReceipt",   // owner decision D08 (#787): receipts yes, eth_getProof no
 ]);
 
 export const ENDPOINT_STATES = Object.freeze([
@@ -222,6 +223,13 @@ export function createHttpsRpcAdapter({
     return blk;
   }
 
+  // A node also answers by hash for a block that a reorg replaced, but state is
+  // read by number. The block at that height must be the one the answer names.
+  async function stillAt(b, detail) {
+    const now = await call("eth_getBlockByNumber", [hexN(b.number), false]);
+    if (!now || lower(blockOf(now).hash) !== lower(b.hash)) throw new ChainError("unavailable", detail);
+  }
+
   /** Resolve { block } | { blockHash } to a canonical block, then apply read-class pinning. */
   async function resolve(req, { state: isState = false } = {}) {
     let b;
@@ -237,12 +245,21 @@ export function createHttpsRpcAdapter({
     if (readClass === "published") {
       if (knownFinal == null || b.number > knownFinal) await headOf("finalized").catch((e) => { if (e.code !== "unsupported") throw e; });
       if (knownFinal == null || b.number > knownFinal) throw new ChainError("unavailable", "beyond_finalized");
+      if (req.blockHash) await stillAt(b, "not_canonical");
     }
     if (isState && caps.archive === false) {
       if (knownHead == null) await headOf("latest");
       if (b.number < knownHead - recentWindow) throw new ChainError("unavailable", "no_archive");
     }
     return b;
+  }
+
+  /** One state read at the resolved block. A final block cannot change; any other is checked again after the read. */
+  async function stateAt(req, method, params) {
+    const b = await resolve(req, { state: true });
+    const v = await call(method, [...params, hexN(b.number)]);
+    if (readClass !== "published") await stillAt(b, req.blockHash ? "not_canonical" : "reorged_during_read");
+    return { v, block: pin(b) };
   }
 
   const operations = {
@@ -263,22 +280,21 @@ export function createHttpsRpcAdapter({
     async getBalanceAt(req) {
       await gate();
       if (!isAddr(req.address)) throw new ChainError("malformed", "address");
-      const b = await resolve(req, { state: true });
-      return { value: dec(await call("eth_getBalance", [lower(req.address), hexN(b.number)])), block: pin(b), finality: "at_block" };
+      const { v, block } = await stateAt(req, "eth_getBalance", [lower(req.address)]);
+      return { value: dec(v), block, finality: "at_block" };
     },
     async getNonceAt(req) {
       await gate();
       if (!isAddr(req.address)) throw new ChainError("malformed", "address");
-      const b = await resolve(req, { state: true });
-      return { value: num(await call("eth_getTransactionCount", [lower(req.address), hexN(b.number)])), block: pin(b), finality: "at_block" };
+      const { v, block } = await stateAt(req, "eth_getTransactionCount", [lower(req.address)]);
+      return { value: num(v), block, finality: "at_block" };
     },
     async callAt(req) {
       await gate();
       if (!isAddr(req.to) || !/^0x([0-9a-f]{2})*$/i.test(req.data)) throw new ChainError("malformed", "call");
-      const b = await resolve(req, { state: true });
-      const v = await call("eth_call", [{ to: lower(req.to), data: req.data }, hexN(b.number)]);
+      const { v, block } = await stateAt(req, "eth_call", [{ to: lower(req.to), data: req.data }]);
       if (typeof v !== "string" || !/^0x[0-9a-f]*$/i.test(v)) throw new ChainError("malformed", "call_result");
-      return { value: v, block: pin(b), finality: "at_block" };
+      return { value: v, block, finality: "at_block" };
     },
     async getLogs(req) {
       await gate();
@@ -290,6 +306,8 @@ export function createHttpsRpcAdapter({
       const value = raw.map((l) => {
         if (!l || !isHash(l.blockHash) || !Array.isArray(l.topics)) throw new ChainError("malformed", "log");
         const out = { blockNumber: num(l.blockNumber), blockHash: l.blockHash, logIndex: num(l.logIndex), address: lower(l.address) };
+        if (out.blockNumber < req.fromBlock || out.blockNumber > req.toBlock || (req.address && out.address !== lower(req.address))) throw new ChainError("malformed", "log_outside_request");
+        if (out.blockNumber === to.number && lower(out.blockHash) !== lower(to.hash)) throw new ChainError("unavailable", "reorged_during_read");
         if (l.topics[0] === TRANSFER_TOPIC && l.topics.length === 3) {
           Object.assign(out, { event: "Transfer", from: "0x" + lower(l.topics[1]).slice(-40), to: "0x" + lower(l.topics[2]).slice(-40), amount: dec(l.data) });
         } else {

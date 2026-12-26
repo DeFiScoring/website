@@ -55,6 +55,7 @@ function apiFor(history) { return function api(u, route) {
     });
   }
   if (p === "/api/alerts") return json({ wallet: WALLET, items: [] });
+  if (p === `/api/health-score/${WALLET}/history` && history === "down") return json({ success: false, error: "history_unavailable" }, 503);
   if (p === `/api/health-score/${WALLET}/history`) return json({ success: true, history, tier: "pro", days_applied: 365 });
   return json({ success: false, error: "stubbed" }, 404);
 }; }
@@ -460,6 +461,18 @@ async function scorePage(browser, base, vp) {
   } finally { await ctx.close(); }
 }
 
+// A history that could not be read is not "no snapshots yet".
+async function historyDown(browser, base, vp) {
+  for (const [history, want, not] of [["down", /could not be read/, /will appear here once/], [[], /will appear here once/, /could not be read/]]) {
+    const { ctx, page, errors } = await open(browser, base, "/dashboard/", { fakeChart: true, vp, history });
+    try {
+      await page.waitForFunction(() => document.getElementById("score-trend-note")?.style.display === "" && document.getElementById("score-trend-note").textContent.trim().length > 20, null, { timeout: 10000 });
+      const text = await page.$eval("#score-trend-note", (n) => n.textContent);
+      ok(`${vp.name} home: a history that ${history === "down" ? "could not be read says so" : "is empty says it will appear"}`, want.test(text) && !not.test(text) && errors.length === 0, [text, errors]);
+    } finally { await ctx.close(); }
+  }
+}
+
 // Run up to n page checks at a time.
 async function pool(n, jobs) {
   const queue = jobs.slice();
@@ -476,6 +489,7 @@ async function pool(n, jobs) {
       console.log(`\n${vp.name}`);
       await trend(browser, base, vp);
       await timeGap(browser, base, vp);
+      await historyDown(browser, base, vp);
       await risk(browser, base, vp);
       await allNamed(browser, base, vp);
       await portfolio(browser, base, vp);

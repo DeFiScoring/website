@@ -119,7 +119,7 @@ export async function handleWalletLink(request, env) {
     message, signature,
     expectedDomains, linkSessionId: auth.session.id,
   });
-  if (!result.ok) return json({ success: false, error: result.error }, 401);
+  if (!result.ok) return json({ success: false, error: result.error }, result.error === "nonce_lookup_failed" ? 503 : 401);
 
   const newWallet = result.address.toLowerCase();
 

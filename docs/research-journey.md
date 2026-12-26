@@ -171,7 +171,7 @@ Their fields are in `docs/data-contracts/read-api-v1.md`.
 | `events[].attribution` | object | yes: no cause was stored | true or false for `model_change`, `input_change`, `coverage_change` | #112 |
 | `events[].evidence_ids[]` | text | no, may be empty | | #112 |
 | `events[].status` | text | no | `recorded` is the only value today | #112 |
-| `coverage.from`, `.to` | ISO time | yes: no rating is published | | #112 |
+| `coverage.from`, `.to` | ISO time | yes: the asset is in no published snapshot | | #112 |
 | `coverage.gaps[]` | object | no, may be empty | | #112 |
 
 ### Peers and comparison: `GET /api/v1/assets/{id}/peers`, `GET /api/v1/compare`
