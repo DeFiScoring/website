@@ -1,0 +1,23 @@
+---
+layout: dashboard
+title: Compare and repeat reports – DeFi Scoring
+permalink: /dashboard/report-periods/
+dashboard_section: reports
+dashboard_title: Compare and repeat reports
+dashboard_subtitle: See what changed between two saved reports, and set when to review your book again.
+description: "Compare two saved risk reports and plan recurring reviews."
+sitemap: false
+noindex: true
+---
+<!-- Period comparison and recurring reviews (#782). Comparison and reminders stay
+     on this device; server schedules need report_sync and the saved-drafts consent. -->
+{% include dashboard/pro-styles.html %}
+<div id="pro-live" class="sr-only" aria-live="polite"></div>
+<div class="pw" id="rp-root">
+  <section class="pr-card" id="rp-due" aria-label="Review due" hidden></section>
+  <section class="pr-card" id="rp-compare" aria-labelledby="rp-compare-h"><p class="pr-muted">Loading saved reports…</p></section>
+  <section class="pr-card" id="rp-remind" aria-labelledby="rp-remind-h"></section>
+  <section class="pr-card" id="rp-server" aria-labelledby="rp-server-h"></section>
+</div>
+<noscript><p>Comparisons are made in your browser and need JavaScript. Nothing was sent.</p></noscript>
+<script type="module" src="{{ '/assets/js/pro/report-periods-app.js' | relative_url }}"></script>

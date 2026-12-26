@@ -47,8 +47,9 @@ export async function createGrant(db, { artifact_id, book_id, recipient_ref, exp
   const grant_id = grantIdOf(tok);
   await db.prepare(`INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?,?,?,?,?,?)`)
     .bind(grant_id, artifact_id, book_id, recipient_ref, exp, now).run();
-  // The link carries only the random token: no book, client, address or name.
-  return { ok: true, grant_id, token: tok, link_path: `/r/${tok}`, expires_at: exp };
+  // The link carries only the random token: no book, client, address or name. The token follows "#",
+  // which a browser never sends, so it reaches no server log, proxy or referrer.
+  return { ok: true, grant_id, token: tok, link_path: `/trust/shared-report/#${tok}`, expires_at: exp };
 }
 
 export async function revokeGrant(db, { grant_id, now }) {
@@ -60,7 +61,7 @@ export async function revokeGrant(db, { grant_id, now }) {
 
 // One query decides every condition, so a stale row in one table cannot
 // re-open access that another table has closed.
-const GRANT_SQL = `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.format, i.issued_at, i.replaced_by, i.revision_digest,
+const GRANT_SQL = `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.manifest_json, i.signature, i.format, i.issued_at, i.replaced_by, i.revision_digest,
          i.book_id AS artifact_book_id, b.owner_user_id AS book_owner,
          (SELECT COUNT(*) FROM pro_consent_receipts c
            WHERE c.user_id = b.owner_user_id AND c.scope = 'client_share' AND c.book_id = g.book_id AND c.revoked_at IS NULL) AS share_consents
@@ -104,7 +105,7 @@ export async function retrieve(db, r2, { token, format, if_none_match, now }) {
     return { status: 304, headers: { ...NO_STORE, etag }, body: null };
   }
   if (!g.object_key) return { status: 410, headers: { ...NO_STORE }, body: { error: "not_archived" } };
-  const obj = await r2.get(g.object_key);
+  const obj = await r2?.get(g.object_key);
   if (!obj) return { status: 503, headers: { ...NO_STORE }, body: { error: "object_unavailable" } };
   if (sha256Hex(obj.bytes) !== g.sha256) return { status: 503, headers: { ...NO_STORE }, body: { error: "checksum_mismatch" } };
   await receipt(db, g.grant_id, now, "served");
@@ -122,17 +123,21 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
   if (kind === "correction" && !replacement_id) return { ok: false, reason: "replacement_required" };
   const orig = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(artifact_id).first();
   if (!orig) return { ok: false, reason: "not_found" };
+  if (orig.status === "withdrawn") return { ok: false, reason: "already_withdrawn" };
+  if (kind === "correction" && orig.status === "superseded") return { ok: false, reason: "already_replaced" };
   if (kind === "correction") {
     // A correction links to a real, live copy of the same book, never to itself.
     const rep = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(replacement_id).first();
     if (!rep || replacement_id === artifact_id) return { ok: false, reason: "replacement_not_found" };
     if (rep.book_id !== orig.book_id) return { ok: false, reason: "replacement_other_book" };
     if (rep.status === "withdrawn") return { ok: false, reason: "replacement_withdrawn" };
+    // Otherwise two copies could each name the other as the current one.
+    if (rep.status !== "issued") return { ok: false, reason: "replacement_not_current" };
   }
   const grants = (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE artifact_id = ? AND revoked_at IS NULL`).bind(artifact_id).all()).results;
   const stmts = [
     db.prepare(`INSERT INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?,?,?,?)`).bind(correction_id, artifact_id, replacement_id, kind, reason, now),
-    db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = ? WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
+    db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = COALESCE(?, replaced_by) WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
     ...grants.map((g) => db.prepare(`INSERT OR IGNORE INTO pro_notices (notice_id, correction_id, grant_id, state) VALUES (?,?,?, 'pending')`).bind(`nt_${correction_id}_${g.grant_id}`, correction_id, g.grant_id)),
   ];
   if (kind === "withdrawal") stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('artifact', ?, ?)`).bind(artifact_id, now));
@@ -143,7 +148,7 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
 }
 
 /** The authorized reader's view: original timestamp, superseded status and the replacement. */
-export async function history(db, { token, now }) {
+export async function history(db, { token, now, keyring = {} }) {
   const g = await checkGrant(db, token, now);
   if (!g) return DENIED;
   const corr = (await db.prepare(`SELECT kind, reason, replacement_id, at FROM pro_corrections WHERE artifact_id = ? ORDER BY at`).bind(g.artifact_id).all()).results;
@@ -152,9 +157,13 @@ export async function history(db, { token, now }) {
   const supersedes = (await db.prepare(
     `SELECT c.artifact_id, i.revision_digest, i.issued_at, c.reason, c.at FROM pro_corrections c JOIN pro_issued i ON i.artifact_id = c.artifact_id
       WHERE c.replacement_id = ? AND c.kind = 'correction' AND i.book_id = ? ORDER BY c.at`).bind(g.artifact_id, g.book_id).all()).results;
+  const manifest = JSON.parse(g.manifest_json);
   return {
     status: 200, headers: { ...NO_STORE },
     body: {
+      format: g.format, stored: !!g.object_key,
+      // What the reader's own device needs to check the file. A key this server no longer knows stays unknown.
+      manifest, signature: g.signature, public_key: Object.hasOwn(keyring, manifest.key_id) ? keyring[manifest.key_id] : null,
       issued_at: g.issued_at, status: g.artifact_status, revision_digest: g.revision_digest, sha256: g.sha256,
       replaced_by: g.replaced_by, supersedes, corrections: corr, pending_notices: notices.filter((n) => n.state === "pending").length,
       limitation: corr.length ? DOWNLOADED_COPY_LIMITATION : null, expires_at: g.expires_at,

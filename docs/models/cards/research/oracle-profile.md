@@ -60,6 +60,17 @@ Divergence is computed only against a **corroborated** market price. Otherwise i
 - A step from 0 to 0.01 at index 10 is flagged at index 11 (S⁺ = 0.008, then 0.016).
 - A step down to −0.02 is flagged at its first point (S⁻ = 0.018).
 
+## Failure paths, in words
+
+`oracleProfile()` takes `failure_paths` under the same rules as the [bridge card](bridge-profile.md#failure-paths-in-words): evidence or `not evidenced`, no probability, and manipulation cost only as a tagged note.
+
+Paths every oracle profile is expected to state. This card describes no particular feed, so all are `not evidenced` here; a profile replaces the mark with its own evidence item:
+1. The feed stops updating and the consumer keeps reading the last answer. What limits the damage: the consumer's own age check, and a fallback feed. *(not evidenced)*
+2. The feed or the consumer's oracle configuration is changed. What limits the damage: the delay and who holds the configuration authority. *(not evidenced)*
+3. The feed answers outside what the market supports. What limits the damage: the consumer's circuit breaker. *(not evidenced)*
+4. The rollup's sequencer stops while positions stay open. What limits the damage: a sequencer uptime check. *(not evidenced)*
+5. Feasibility note, `later-first-party`: what moving the underlying venues would cost. It is not a finding. *(not evidenced)*
+
 ## Critical findings
 
 A feed stale beyond its own update rule (`feed_stale_beyond_own_rule`, with the overdue seconds) **qualifies dependents' status rather than being blended** into a number. The mechanism is owned by #178 and #184. This module only reports the finding, with `blended: false`.
@@ -89,3 +100,4 @@ Edge storage (#517), collectors (#182, #115), monitoring the platform's own sour
 ## Change history
 
 - 0.1.0-draft (2026-12-15): per-consumer facts from stored feeds, feed age, divergence, CUSUM change detection and critical findings. Reference functions and synthetic fixtures only.
+- 2026-12-25: failure paths, each with its evidence mark, and no probability in a path's words or inside a fact (#521).
