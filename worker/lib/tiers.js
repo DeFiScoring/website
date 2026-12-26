@@ -117,6 +117,17 @@ export async function getSubscription(env, userId) {
 }
 
 /**
+ * The same rule in SQL, for a query over many accounts: true when `user`, a
+ * column of that query, has at least the plan `minTier` now. The two are
+ * compared in test/alert-claim-cron.mjs.
+ */
+export function onPlanSql(user, minTier, now = Date.now()) {
+  const tiers = Object.keys(TIER_RANK).filter((t) => TIER_RANK[t] >= TIER_RANK[minTier]).map((t) => `'${t}'`);
+  return `EXISTS (SELECT 1 FROM subscriptions WHERE subscriptions.user_id = ${user} AND tier IN (${tiers}) AND status <> 'canceled'
+    AND NOT ((status = 'past_due' OR cancel_at_period_end) AND COALESCE(NULLIF(current_period_end, 0), ${now}) < ${now}))`;
+}
+
+/**
  * requireTier(minTier) — returns a middleware function that enforces a
  * minimum subscription tier. Pairs with requireSession from auth.js:
  *

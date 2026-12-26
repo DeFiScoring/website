@@ -22,6 +22,7 @@ async function scenario(rows, lastValue = { score: 700 }) {
   const db = new D1(path.join(root, "migrations"));
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV() };
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind("u1", WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'pro', 'active', ?, ?)").bind(NOW, NOW).run();
   await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, last_value, created_at, updated_at)
     VALUES (?, ?, ?, 'score_change', ?, '[]', 60, ?, ?, ?)`).bind("r1", "u1", WALLET, JSON.stringify({ delta: 50, direction: "either" }),
     lastValue == null ? null : JSON.stringify(lastValue), NOW, NOW).run();

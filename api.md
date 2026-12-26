@@ -820,6 +820,10 @@ failed delivery. No response within 5 seconds is recorded as not confirmed,
 because your endpoint may have received the event. Deliveries are not retried
 automatically.
 
+**When your plan changes.** Without a paid plan your rules are not checked and
+nothing is sent. Below Plus nothing is sent to a webhook. Your rules and
+channels are kept, and go on when your plan includes them again.
+
 ## 7. Versioning and legacy scales
 
 The score endpoints on this page are a frozen legacy surface. Their paths, field names, types, scales (300–850 for the wallet, where higher means more creditworthy; 0–100 for protocols, where higher means safer), band keys and status codes will not change. New fields may be added, so ignore keys you do not recognise. Asset risk ratings are a different quantity, served only under the versioned `/api/v1` namespace. They are not comparable with either score here, and there is no conversion between them. See the [API migration notes](/api/migration/) for each field's meaning and for the versioning rules.

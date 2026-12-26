@@ -28,6 +28,7 @@ import { send as sendWebhook, validateWebhookUrl } from "../lib/webhook.js";
 import { newId } from "../lib/auth.js";
 import { sha256Hex } from "../lib/audit.js";
 import { DEFAULT_POLICY } from "../lib/alert-delivery.js";
+import { onPlanSql } from "../lib/tiers.js";
 import { readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { walletRef, redactAddresses } from "../lib/log-redact.js";
 
@@ -136,6 +137,9 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   // Shared across every wallet in this tick: one fetch budget, one price map
   // (prices are global, not per-wallet), one block-tip cache per chain.
   const shared = { budget: makeBudget(env), prices: {}, blockNums: new Map() };
+  // Alerts belong to the paid plans. Without one, like during a suspension,
+  // rules are neither checked nor sent, and go on when there is a plan again.
+  const served = `${NOT_SUSPENDED} AND ${onPlanSql("alert_rules.user_id", "pro")}`;
 
   let budgetStop = false;
   for (const pass of passes) {
@@ -148,7 +152,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
       const { results } = await env.HEALTH_DB.prepare(
         `SELECT id, user_id, wallet_address, kind, params_json, channels_json,
                 cooldown_secs, last_fired_at, last_value
-         FROM alert_rules WHERE is_active = 1 AND ${NOT_SUSPENDED} AND id > ? AND (? IS NULL OR id <= ?)
+         FROM alert_rules WHERE is_active = 1 AND ${served} AND id > ? AND (? IS NULL OR id <= ?)
          ORDER BY id ASC LIMIT ?`
       ).bind(String(cursor), pass.upTo, pass.upTo, pageLimit).all();
 
@@ -266,7 +270,7 @@ export async function scanAlertRules(rawEnv, ctx, opts = {}) {
   let waiting = null;
   try {
     const w = await env.HEALTH_DB.prepare(
-      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND " + NOT_SUSPENDED + " AND updated_at < ?"
+      "SELECT COUNT(*) AS n, MIN(updated_at) AS t FROM alert_rules WHERE is_active = 1 AND " + served + " AND updated_at < ?"
     ).bind(tickStart).first();
     waiting = { not_evaluated_this_tick: Number(w?.n || 0), oldest_waiting_ms: w?.t != null ? Math.max(0, Date.now() - Number(w.t)) : null };
   } catch (e) {
@@ -304,7 +308,7 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
   // Load this user's verified channels matching the rule's channel kinds
   const placeholders = rule.channels.map(() => "?").join(",");
   const { results } = await env.HEALTH_DB.prepare(
-    `SELECT id, kind, destination, secret FROM alert_channels
+    `SELECT id, kind, destination, secret, (kind <> 'webhook' OR ${onPlanSql("alert_channels.user_id", "plus")}) AS in_plan FROM alert_channels
      WHERE user_id = ? AND ${NOT_SUSPENDED} AND is_verified = 1 AND kind IN (${placeholders})`
   ).bind(rule.user_id, ...rule.channels).all();
 
@@ -354,6 +358,11 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
         deliveryId = claim.id;
         delivery = await sendTelegram(env, { chatId: ch.destination, text: tgMsg });
       } else if (ch.kind === "webhook") {
+        if (!ch.in_plan) {
+          await logDelivery(env, rule, ch, "suppressed", evalRes, "webhook_not_in_plan");
+          out.skipped.push(ch.id);
+          continue;
+        }
         // Re-validate at send time: the row could predate the creation-time
         // guard, and a stored URL is still attacker-supplied input.
         const guard = validateWebhookUrl(ch.destination);

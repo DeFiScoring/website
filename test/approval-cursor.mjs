@@ -65,6 +65,7 @@ const kvKey = `apprcur:v1:ethereum:${W.toLowerCase()}`;
   const wallet = "0x" + "ef".repeat(20);
   const now = Date.now();
   await env.HEALTH_DB.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u-e2e', ?, ?, ?)").bind(wallet, now, now).run();
+  await env.HEALTH_DB.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u-e2e', 'pro', 'active', ?, ?)").bind(now, now).run();
   await env.HEALTH_DB.prepare(
     "INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at) VALUES ('r-e2e','u-e2e',?,'approval_change','{}','[]',?,?)",
   ).bind(wallet, now, now).run();

@@ -11,6 +11,8 @@ import { scanAlertRules, claimKey, knownRejection, d1Meter } from "../worker/han
 import { send as sendEmail } from "../worker/lib/email.js";
 import { send as sendTelegram } from "../worker/lib/telegram.js";
 import { MAIL_SETTINGS } from "./lib/mailbox.mjs";
+import { REASON } from "../worker/lib/alert-delivery.js";
+import { TIER_RANK, getSubscription, onPlanSql } from "../worker/lib/tiers.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -24,10 +26,11 @@ const HOOK = "https://hooks.example.com/alerts";
 const NOW = Date.now();
 
 /** A rule that fires: last reference 700, newest versioned score 800. */
-async function world({ rules = ["r1"], channels = ["webhook", "telegram"] } = {}) {
+async function world({ rules = ["r1"], channels = ["webhook", "telegram"], tier = "plus" } = {}) {
   const db = new D1(path.join(root, "migrations"));
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV(), TELEGRAM_BOT_TOKEN: "synthetic-bot-token" };
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind("u1", WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', ?, 'active', ?, ?)").bind(tier, NOW, NOW).run();
   const kinds = [];
   for (const kind of channels) {
     const id = "ch_" + kind;
@@ -277,6 +280,7 @@ function failing(db, match) {
   const db = new D1(path.join(root, "migrations"));
   const env = { HEALTH_DB: db, DEFI_CACHE: new KV() };
   await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u1', ?, ?, ?)").bind(WALLET, NOW, NOW).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u1', 'plus', 'active', ?, ?)").bind(NOW, NOW).run();
   await db.prepare(`INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at)
     VALUES ('ch_webhook', 'u1', 'webhook', ?, 'synthetic-signing-secret', 1, ?)`).bind(HOOK, NOW).run();
   const RULES = 1099, WALLETS = 100;
@@ -347,6 +351,59 @@ function failing(db, match) {
     a.d1_calls <= 14 && a.deferred === 1 && total >= 1, { a, sent: t.sent });
   check("budget edge: the next tick finishes the deferred channel; three channels, three sends, no repeat",
     total === 3 && (await deliveries(db)).filter((r) => r.status === "sent").length === 3 && b.deferred === 0, { b, sent: t.sent });
+}
+
+// 14. a rule needs a paid plan and a webhook Plus. The query that asks for many
+//     accounts at once gives the same answer as the lookup for one account.
+{
+  const { db, env } = await world({ rules: [] });
+  const realNow = Date.now, wrong = [];
+  let on = 0, off = 0;
+  const compare = async (state) => {
+    const rank = TIER_RANK[(await getSubscription(env, "u1")).tier];
+    for (const min of ["pro", "plus"]) {
+      const { ok } = await db.prepare(`SELECT ${onPlanSql("users.id", min)} AS ok FROM users`).first();
+      if (!!ok !== rank >= TIER_RANK[min]) wrong.push([state, min, ok]);
+      if (ok) on++; else off++;
+    }
+  };
+  Date.now = () => NOW;
+  try {
+    for (const tier of Object.keys(TIER_RANK)) for (const status of ["active", "past_due", "canceled", "trialing", "incomplete"])
+      for (const end of [null, 0, NOW - 1, NOW, NOW + 1]) for (const cancel of [0, 1]) {
+        await db.prepare("UPDATE subscriptions SET tier = ?, status = ?, current_period_end = ?, cancel_at_period_end = ?").bind(tier, status, end, cancel).run();
+        await compare([tier, status, end && end - NOW, cancel]);
+      }
+    await db.prepare("DELETE FROM subscriptions").run();
+    await compare("no row");
+  } finally { Date.now = realNow; }
+  check("plan: the query and getSubscription agree on every state of a subscription", on > 50 && off > 50 && on + off === 402 && !wrong.length, { on, off, wrong });
+}
+
+// 15. a plan that is over: the rules wait, and go on when there is a plan again
+{
+  const { db, env } = await world();
+  const t = transports();
+  const state = () => db.prepare("SELECT last_value, last_fired_at, updated_at FROM alert_rules").first().then(JSON.stringify);
+  const before = await state();
+  await db.prepare("UPDATE subscriptions SET status = 'canceled'").run();
+  const scan = await tick(env, t);
+  check("plan over: nothing is checked, sent or recorded, and the rule stays as it was",
+    scan.processed === 0 && t.sent.webhook + t.sent.telegram === 0 && (await deliveries(db)).length === 0 && (await state()) === before, { scan, sent: t.sent });
+  check("plan over: its rules are not counted as waiting", scan.waiting.not_evaluated_this_tick === 0, scan.waiting);
+  await db.prepare("UPDATE subscriptions SET status = 'active'").run();
+  await tick(env, t);
+  check("plan over: with a plan again the rule sends to each channel once", t.sent.webhook === 1 && t.sent.telegram === 1, t.sent);
+}
+
+// 16. from Plus to Pro: a webhook that is still there gets no alerts, and the list says why
+{
+  const { db, env } = await world({ tier: "pro" });
+  const t = transports();
+  const scan = await tick(env, t);
+  const hook = (await deliveries(db)).find((r) => r.channel_id === "ch_webhook");
+  check("webhook without Plus: no request, and a row with its reason", t.sent.webhook === 0 && hook?.status === "suppressed" && hook.error_message === REASON.WEBHOOK_NOT_IN_PLAN, { sent: t.sent, hook });
+  check("webhook without Plus: the other channel is sent, and the cooldown starts", t.sent.telegram === 1 && scan.deferred === 0 && (await rule(db)).last_fired_at != null, { scan, sent: t.sent });
 }
 
 const failed = results.filter((r) => !r.ok).length;

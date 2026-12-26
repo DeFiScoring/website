@@ -31,6 +31,7 @@ Statuses: `queued`, `sending`, `sent`, `retry_scheduled`, `failed`,
 subset and the 0040 CHECK values are exactly this list; the test reads both.
 
 Reasons: `quiet_period`, `rate_limited`, `no_verified_channel`,
+`webhook_not_in_plan`,
 `send_error`, `max_attempts`, `outcome_unknown`, `already_delivered`,
 `digest`, `digest_overflow`, `grouped`, `confirmed_delivered`,
 `confirmed_not_delivered`.
@@ -166,6 +167,11 @@ rule (no send without a claim) using its own claim row:
   either, so an account suspended in the middle of a tick receives nothing.
   `waiting` does not count them. They are checked again when the suspension
   ends.
+- The same goes for the rules of an account without a paid plan now
+  (`onPlanSql` in `worker/lib/tiers.js`, which gives the same answer as
+  `getSubscription`). Its rules and channels are kept and go on when there is a
+  plan again. A webhook needs Plus: below it the channel gets a `suppressed:
+  webhook_not_in_plan` row and no request.
 - **D1 call budget.** `scanAlertRules(env, ctx, { d1Budget })`, or the
   optional `ALERT_SCAN_D1_BUDGET` variable (unset = unbounded, as before),
   meters every D1 call in the tick. Each page is sized to the allowance left
