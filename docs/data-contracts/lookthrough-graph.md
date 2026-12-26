@@ -61,7 +61,7 @@ Claim kinds and states:
 
 If the share is marked above what the conversion pays, the gap becomes an unresolved residual (`unexplained_at_common_state`). If a mapping pays out more than went in, it has created value, which means principal was duplicated. The view is then `usable: false` with `blocked_reason: conservation_failed`. `compareViews` reports it blocked and unscored, with the duplicated value.
 
-**Shares.** When an asset has a followed claim beside a disputed or masked one to another target, the followed claim must state its `share`. Without it the split is unknown, and the whole amount is unresolved (`share_not_stated`). A chain is followed through nine claims; the value beyond that is unresolved (`depth_limit`).
+**Shares.** When an asset has a followed claim beside a disputed or masked one to another target, the followed claim must state its `share`. Without it the split is unknown, and the whole amount is unresolved (`share_not_stated`). A followed claim with no `rate` leaves the amount unresolved too (`rate_not_stated`): it is not one to one. A chain is followed through nine claims; the value beyond that is unresolved (`depth_limit`).
 
 **Facilities.** Requests are filled pro rata up to capacity, rounded toward zero at 12 places, so the total never exceeds capacity. The shortfall is reported.
 

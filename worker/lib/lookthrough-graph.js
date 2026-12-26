@@ -163,6 +163,12 @@ export function evaluate(rev, view, { scenario = null } = {}) {
       unresolved.push({ holding: h.id, at: assetId, value, reason: `share_not_stated:${open.map((c) => `${c.id}:${c.state}`).join(",")}`, path });
       return;
     }
+    // Nobody stated what one unit converts to: that is not one to one.
+    const unrated = taken.filter((c) => c.rate == null);
+    if (unrated.length) {
+      unresolved.push({ holding: h.id, at: assetId, value, reason: `rate_not_stated:${unrated.map((c) => c.id).join(",")}`, path });
+      return;
+    }
     if (depth > MAX_DEPTH) {
       unresolved.push({ holding: h.id, at: assetId, value, reason: "depth_limit", path });
       return;
@@ -178,12 +184,12 @@ export function evaluate(rev, view, { scenario = null } = {}) {
       const inValue = D.mul(value, share);
       // Conversion at the common state: out = in × rate − fee, rounded down to
       // the claim's decimals; the rounding residual is kept, never lost.
-      const gross = D.mul(inQty, c.rate ?? "1");
+      const gross = D.mul(inQty, c.rate);
       const fee = c.fee_rate ? D.mul(gross, c.fee_rate) : "0";
       const net = D.sub(gross, fee);
       const outQty = c.decimals == null ? net : floorTo(net, c.decimals);
       const residualQty = D.sub(net, outQty);
-      const targetUnit = unitValueOf(rev, c.to, assetId, c.rate ?? "1", h);
+      const targetUnit = unitValueOf(rev, c.to, assetId, c.rate, h);
       const outValue = D.mul(D.mul(outQty, targetUnit), h.kind === "debt" ? "-1" : "1");
       const feeValue = D.mul(D.mul(fee, targetUnit), h.kind === "debt" ? "-1" : "1");
       const residualValue = D.mul(D.mul(residualQty, targetUnit), h.kind === "debt" ? "-1" : "1");

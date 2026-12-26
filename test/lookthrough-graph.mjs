@@ -173,7 +173,7 @@ check("removing the custody edge leaves every asset total unchanged",
 // ── a split nobody stated, shares outside [0, 1], and chains too long to follow ──
 {
   const base = { ...clone(rev1), facilities: [], dependencies: [], unit_values: { ast_p: "1", ast_q: "1", ast_r: "1" }, holdings: [{ id: "pos_p", holder: "hld_a", asset_id: "ast_p", quantity: "100", unit_value: "1" }] };
-  const cl = (id, to, state, x = {}) => ({ id, from: "ast_p", to, kind: "backing", state, evidence: "synthetic", ...x });
+  const cl = (id, to, state, x = {}) => ({ id, from: "ast_p", to, kind: "backing", state, rate: "1", evidence: "synthetic", ...x });
   const ev = (claims, view = "verified", o) => G.evaluate({ ...clone(base), claims }, view, o);
   const mixed = ev([cl("clm_a", "ast_q", "verified"), cl("clm_b", "ast_r", "disputed")]);
   check("a verified and a disputed claim with no stated share: all 100 stays unresolved, none goes to the verified asset",
@@ -182,6 +182,8 @@ check("removing the custody edge leaves every asset total unchanged",
   check("…with stated shares: 60 to the verified asset, 40 unresolved", split.totals.by_asset.ast_q === "60" && split.totals.unresolved === "40", split.totals);
   const covered = ev([cl("clm_a", "ast_q", "disputed"), cl("clm_h", "ast_q", "scenario", { scenario: "s" })], "scenario", { scenario: "s" });
   check("…a scenario claim to the same target covers the disputed one", covered.totals.by_asset.ast_q === "100" && covered.totals.unresolved === "0", covered.totals);
+  const unrated = ev([cl("clm_a", "ast_q", "verified", { rate: undefined })]);
+  check("a followed claim with no conversion rate is not one to one: the amount is unresolved", unrated.totals.unresolved === "100" && unrated.unresolved[0].reason === "rate_not_stated:clm_a" && !unrated.totals.by_asset.ast_q, unrated);
   for (const share of ["1.5", "-0.5", 0.5, "x"]) check(`a share of ${JSON.stringify(share)} is refused`, ev([cl("clm_a", "ast_q", "verified", { share })]).usable === false);
   check("shares of 0 and 1 are allowed", ev([cl("clm_a", "ast_q", "verified", { share: "1" }), cl("clm_b", "ast_r", "verified", { share: "0" })]).totals.by_asset.ast_q === "100");
   const chain = (n) => { const id = (i) => `ast_c${i}`; return G.evaluate({ ...clone(base), unit_values: Object.fromEntries(Array.from({ length: n + 1 }, (_, i) => [id(i), "1"])), holdings: [{ ...base.holdings[0], asset_id: id(0) }], claims: Array.from({ length: n }, (_, i) => ({ ...cl(`clm_c${i}`, id(i + 1), "verified"), from: id(i) })) }, "verified"); };
