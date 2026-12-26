@@ -98,6 +98,7 @@ Opened without a subject, these pages name only a way on that exists:
 | Page | What it says without a subject |
 |---|---|
 | `portfolio/`, `portfolio/import/` | `portfolios_page` off: portfolios are not available yet, and a link to the asset index. On: no portfolio chosen, and a link to "Your portfolios" (`/dashboard/portfolios/`). |
+| `alerts/rule/` | nothing is chosen to watch. Asset watchlists served: open one, with a link to them. Not served yet (404): that they are not available yet, and a link to the asset index. |
 | `review/incident/`, `review/report/` | that the page opens from a link to one incident or report. No queue or notification is named, because none sends that link yet. |
 
 ## Section nav

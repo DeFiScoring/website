@@ -109,6 +109,13 @@ async function pageStates(browser, base, vp) {
   ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", null));
   ok(`${vp.name} unavailable: says so, nothing stored in the browser`, !!(await page.$('#aw-body [data-state="unavailable"]')) && /Nothing is stored in this browser/.test(await page.$eval("#aw-body", (b) => b.innerText)) &&
     (await page.evaluate(() => localStorage.length)) === 0);
+  const ways = () => page.$$eval("#aw-body a", (l) => l.map((a) => a.textContent + " " + a.getAttribute("href")).join());
+  ok(`${vp.name} not served yet (404): says so, not that the source did not answer, and leads to the index`, /Asset watchlists are not available yet\./.test(await page.textContent("#aw-body")) &&
+    !/did not answer|Try again/.test(await page.textContent("#aw-body")) && await ways() === "Open the asset index /research/", await page.textContent("#aw-body"));
+  await ctx.close();
+  ({ ctx, page, errors } = await open(browser, base, vp, "/research/watchlists/", stub(null, { status: 503, body: { error: "server_error" } })));
+  ok(`${vp.name} service down (503): did not answer, never "not available yet", no status number, and can be tried again`, /The watchlist service did not answer\./.test(await page.textContent("#aw-body")) &&
+    !/not available yet|503/.test(await page.textContent("#aw-body")) && /^Try again \S+\/research\/watchlists\/$/.test(await ways()), await page.textContent("#aw-body"));
   await ctx.close();
 
   // Loaded: two lists, every state of item.

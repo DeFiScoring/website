@@ -188,9 +188,9 @@
         }).join("") + "</ul>" : "") + '<p class="rs-sub">Past values do not tell you what will happen next.</p></section>' };
   }
 
-  async function api(method, path, body) {
+  async function api(method, path, body, service) {
     try {
-      var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + "/api/v1/alerts" + path, {
+      var res = await root.fetch((root.DEFI_API_BASE || "").replace(/\/$/, "") + (service || "/api/v1/alerts") + path, {
         method: method, credentials: "include", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
@@ -360,8 +360,13 @@
 
   async function load() {
     if (!subject.type || !subject.id) {
+      S.render(body, "loading", { title: "Threshold rules", view: view });
+      // An alert starts from a watchlist. Where that service is not there yet
+      // (404), its page is no way on.
+      var lists = await api("GET", "", null, "/api/v1/watchlists/assets");
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Threshold rule", detail: "Nothing chosen to watch. Open one of your asset watchlists and choose “Create a threshold alert” beside an asset.", action: { label: "Your asset watchlists", href: "/research/watchlists/" } });
+      body.innerHTML = S.block("empty", { title: "Threshold rule", detail: "Nothing chosen to watch. " + (lists.status === 404 ? "Alerts are created from an asset watchlist, and asset watchlists are not available yet." : "Open one of your asset watchlists and choose “Create a threshold alert” beside an asset."),
+        action: lists.status === 404 ? { label: "Open the asset index", href: "/research/" } : { label: "Your asset watchlists", href: "/research/watchlists/" } });
       say("Nothing chosen to watch.");
       return;
     }
