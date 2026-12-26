@@ -65,7 +65,8 @@ sitemap: false
   }
   function write(t, on) {
     try { localStorage.setItem(t.key, on ? t.yes : t.no); }
-    catch (_) { /* private mode etc. — silently ignore */ }
+    // A full store can refuse a write and still allow a removal: "no choice" is off too.
+    catch (_) { if (!on) try { localStorage.removeItem(t.key); } catch (_) { /* paint() shows what is in force */ } }
   }
   function paint(t) {
     var input  = document.getElementById("toggle-" + t.id);
@@ -84,13 +85,20 @@ sitemap: false
     setTimeout(function () { el.classList.remove("show"); }, 1200);
   }
 
+  // Changed in another tab, or the page came back from the browser's cache.
+  ["storage", "pageshow"].forEach(function (type) {
+    window.addEventListener(type, function () { TOGGLES.forEach(paint); });
+  });
+
   TOGGLES.forEach(function (t) {
     paint(t);
     var input = document.getElementById("toggle-" + t.id);
     if (!input) return;
     input.addEventListener("change", function () {
       write(t, input.checked);
+      var wanted = input.checked;
       paint(t);
+      if (input.checked !== wanted) return; // not stored, so not "saved"
       flash(t.id);
       try { window.dispatchEvent(new CustomEvent(t.eventName, { detail: { granted: input.checked } })); } catch (_) {}
     });

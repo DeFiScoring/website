@@ -176,8 +176,10 @@
     const span = "the last ~" + ctx.totalBlocks.toLocaleString() + " blocks";
     const gaps = [];
     if (ctx.failedRanges) gaps.push(ctx.failedRanges + " of " + ctx.ranges + " block ranges could not be read");
+    if (ctx.unread) gaps.push(ctx.unread + " of " + ctx.eventCount + " approval events could not be read as a token allowance");
     if (ctx.failedProbes) gaps.push(ctx.failedProbes + " of " + ctx.pairs + " allowances could not be read");
-    const older = "Approvals granted before that are not checked here. " +
+    const older = (ctx.nft ? ctx.nft + (ctx.nft === 1 ? " NFT approval was" : " NFT approvals were") + " seen and not checked: this page reads token allowances only. " : "") +
+      "Approvals granted before that are not checked here. " +
       '<a target="_blank" rel="noopener" href="https://revoke.cash/address/' + owner + "?chainId=" + ctx.revokeId + '">See older approvals on revoke.cash</a>.';
     const warning = gaps.length
       ? '<div class="defi-card" data-incomplete style="margin-bottom:18px"><div class="defi-card__title">This scan is incomplete</div>' +
@@ -190,11 +192,11 @@
     if (!rows.length) {
       container.innerHTML =
         '<div class="defi-card">' +
-          '<div class="defi-card__title">No live approvals from recent activity</div>' +
+          '<div class="defi-card__title">' + (ctx.nft ? "No live token allowances from recent activity" : "No live approvals from recent activity") + "</div>" +
           '<p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:13px">' +
             "Indexed " + ctx.eventCount + " Approval event" + (ctx.eventCount === 1 ? "" : "s") +
             " for <code>" + shorten(owner) + "</code> on " + ctx.chainName +
-            " over " + span + ". None of them still allows spending. " + older +
+            " over " + span + ". " + (ctx.nft ? "No token allowance is still open. " : "None of them still allows spending. ") + older +
           "</p>" +
         "</div>";
       return;
@@ -270,6 +272,7 @@
     "function decimals() view returns (uint8)",
   ];
   const UNLIMITED_THRESHOLD = (1n << 255n);
+  const MAX_UINT96 = (1n << 96n) - 1n; // what UNI, COMP and similar tokens store for "unlimited"
 
   // Pad 20-byte address into 32-byte topic (0x + 64 hex chars).
   function addrToTopic(addr) {
@@ -332,7 +335,9 @@
     const mine = ++current;
     const container = { set innerHTML(html) { if (mine === current) root.innerHTML = html; } };
 
-    if (!window.ethereum) {
+    // The wallet the person connected, which is not always the browser's default one.
+    const wallet = (window.DefiWallet && window.DefiWallet.selectedProvider) || window.ethereum;
+    if (!wallet) {
       renderError(container, "No EVM provider detected in this browser. Connect a wallet first.");
       return;
     }
@@ -346,7 +351,7 @@
 
     let provider, chainId;
     try {
-      provider = new ethers.BrowserProvider(window.ethereum);
+      provider = new ethers.BrowserProvider(wallet);
       const net = await provider.getNetwork();
       chainId = Number(net.chainId);
     } catch (e) {
@@ -380,8 +385,11 @@
     // probe per pair — the actual current allowance is what matters, not
     // historical values.
     const pairMap = new Map();
+    let nft = 0, unread = 0;
     logs.forEach(function (log) {
-      if (!log.topics || log.topics.length !== 3) return; // four topics: an NFT approval, which has no allowance
+      const topics = (log.topics || []).length;
+      if (topics === 4) { nft++; return; } // an NFT approval has no allowance to ask for
+      if (topics !== 3) { unread++; return; }
       const tokenAddr   = log.address.toLowerCase();
       const spenderAddr = topicToAddr(log.topics[2]);
       const key = tokenAddr + "|" + spenderAddr;
@@ -399,7 +407,7 @@
         scannedAt: new Date().toLocaleString(),
         eventCount: logs.length,
         totalBlocks: totalBlocks,
-        ranges: read.ranges, failedRanges: read.failedRanges,
+        ranges: read.ranges, failedRanges: read.failedRanges, nft: nft, unread: unread,
       });
       return;
     }
@@ -437,7 +445,7 @@
         spenderAddr: r.spenderAddr,
         spender: spenderInfo,
         allowance: r.allowance,
-        isUnlimited: r.allowance >= UNLIMITED_THRESHOLD,
+        isUnlimited: r.allowance >= UNLIMITED_THRESHOLD || r.allowance === MAX_UINT96,
       });
     });
 
@@ -455,12 +463,12 @@
       scannedAt: new Date().toLocaleString(),
       eventCount: logs.length,
       totalBlocks: totalBlocks,
-      ranges: read.ranges, failedRanges: read.failedRanges,
+      ranges: read.ranges, failedRanges: read.failedRanges, nft: nft, unread: unread,
       pairs: results.length, failedProbes: failedProbes,
     });
 
     // Anonymized telemetry: count of unlimited-grant rows for the daily aggregate.
-    if (window.DefiIntel && mine === current && !read.failedRanges && !failedProbes) {
+    if (window.DefiIntel && mine === current && !read.failedRanges && !failedProbes && !unread) {
       const unlimitedCount = rows.reduce(function (n, r) { return n + (r.isUnlimited ? 1 : 0); }, 0);
       window.DefiIntel.log("approvals_scan", {
         metadata: { chainId: chainId, unlimitedApprovals: unlimitedCount, totalRows: rows.length },

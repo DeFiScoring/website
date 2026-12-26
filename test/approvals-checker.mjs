@@ -11,17 +11,17 @@ const OWNER = "0x" + "a".repeat(40), OTHER = "0x" + "b".repeat(40), TOKEN = "0x"
 const topic = (a) => "0x" + "0".repeat(24) + a.slice(2);
 const approval = { address: TOKEN, topics: ["0xt", topic(OWNER), topic(SPENDER)], blockNumber: 199_000 };
 
-async function page({ getLogs = async () => [], allowance = async () => 5_000_000n, decimals = async () => 6n } = {}) {
-  const root = { innerHTML: "" }, on = {}, sent = [];
+async function page({ selected, getLogs = async () => [], allowance = async () => 5_000_000n, decimals = async () => 6n } = {}) {
+  const root = { innerHTML: "" }, on = {}, sent = [], asked = [];
   const document = { readyState: "complete", getElementById: (id) => (id === "approvals-checker-container" ? root : null), addEventListener: (t, f) => { on[t] = f; } };
-  const window = { ethereum: {}, DefiWallet: { address: OWNER }, DefiIntel: { log: (...a) => sent.push(a) }, ethers: {
-    BrowserProvider: class { getNetwork = async () => ({ chainId: 1n }); getBlockNumber = async () => 200_000; getLogs = getLogs; },
+  const window = { ethereum: {}, DefiWallet: { address: OWNER, selectedProvider: selected }, DefiIntel: { log: (...a) => sent.push(a) }, ethers: {
+    BrowserProvider: class { constructor(w) { asked.push(w); } getNetwork = async () => ({ chainId: 1n }); getBlockNumber = async () => 200_000; getLogs = getLogs; },
     Contract: class { symbol = async () => "TST"; name = async () => "Test token"; decimals = decimals; allowance = allowance; },
   } };
   vm.runInNewContext(src, { window, document, console: { warn() {} } });
   const settle = async () => { for (let i = 0; i < 200; i++) await new Promise((r) => setImmediate(r)); };
   await settle();
-  return { root, on, window, sent, settle, text: () => root.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
+  return { root, on, window, sent, asked, settle, text: () => root.innerHTML.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
 }
 const fail = async () => { throw new Error("rpc down"); };
 const CLEAR = /no live approvals|all current allowances|no active approvals/i;
@@ -46,6 +46,12 @@ p = await page({ getLogs: firstOnly(), decimals: fail });
 check("unknown decimals: no guessed amount", /Amount not readable/.test(p.text()) && !/0\.0001/.test(p.text()), p.text());
 p = await page({ getLogs: async () => [{ ...approval, topics: [...approval.topics, "0x1"] }], allowance: fail });
 check("an NFT approval is not reported as a failed allowance", !/incomplete/.test(p.text()), p.text());
+check("an NFT approval is said to be unchecked, never cleared", /10 NFT approvals were seen and not checked/.test(p.text()) && !/None of them still allows spending/.test(p.text()) && !CLEAR.test(p.text()), p.text());
+p = await page({ getLogs: async () => [{ ...approval, topics: approval.topics.slice(0, 2) }] });
+check("an approval event in a form this page cannot read makes the scan incomplete", /10 of 10 approval events could not be read/.test(p.text()) && /incomplete/.test(p.text()) && !CLEAR.test(p.text()) && p.sent.length === 0, p.text());
+p = await page({ getLogs: firstOnly(), allowance: async () => (1n << 96n) - 1n });
+check("the largest amount a 96-bit token can store is unlimited", /∞/.test(p.text()) && p.sent[0][1].metadata.unlimitedApprovals === 1, p.text());
+{ const mine = { mine: true }; p = await page({ selected: mine }); check("the scan reads through the wallet the person connected", p.asked.length > 0 && p.asked.every((w) => w === mine), p.asked); }
 {
   let release; const gate = new Promise((r) => { release = r; });
   let slow = true;
