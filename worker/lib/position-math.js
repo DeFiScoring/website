@@ -7,9 +7,10 @@
 // fractions and given two roundings:
 //   - protocol: Aave V3 style, base currency at 8 decimals, threshold in basis
 //     points (percentMul, half up) and the health factor in WAD (wadDiv, half up)
-//   - display: two places, half even
+//   - display: two places, half even; a health factor below 1 shows at most
+//     0.99, because that position can already be liquidated
 // The position's relation to the threshold (below / at / above) is decided
-// from the exact values, never from a rounded one, so three positions that all
+// from the exact values, never from a rounded one, so two positions that both
 // display 1.00 still classify differently.
 //
 // Shocks to price, debt and threshold are independent. Observed, hypothetical
@@ -50,6 +51,10 @@ export function fixed(decimal, places) {
   const [i, f = ""] = round(decimal, places).split(".");
   return places ? `${i}.${f.padEnd(places, "0")}` : i;
 }
+
+// Rounded once, from the exact ratio. Rounding to 8 places first and to 2
+// afterwards showed a health factor of 1.01499999999 as 1.02.
+const percent = (a, b) => fixed(div(mul(a, "100"), b, 2), 2);
 
 /** Aave V3 PercentageMath.percentMul: (value × bps + 5000) / 10000. */
 export function percentMul(value, bps) { return (value * bps + PERCENT / 2n) / PERCENT; }
@@ -113,10 +118,10 @@ export function positionMeasures({ legs = [], shocks = {}, basis = "observed", a
   };
   out.weighted_threshold = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 4), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(weighted_collateral, eligible_collateral)), display_pct: percent(weighted_collateral, eligible_collateral) };
   out.ltv = isZero(eligible_collateral)
     ? { defined: false, reason: "no_eligible_collateral" }
-    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: fixed(mul(div(debt, eligible_collateral, 4), "100"), 2) };
+    : { defined: true, exact: fracString(ratio(debt, eligible_collateral)), display_pct: percent(debt, eligible_collateral) };
   if (isZero(debt)) {
     out.health_factor = { defined: false, reason: "no_debt" };
     out.relation = "no_debt";

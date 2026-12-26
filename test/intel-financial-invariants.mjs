@@ -50,7 +50,7 @@ const syntheticFixtures = Object.freeze({
     { legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000")] },                        // exactly at
     { legs: [leg("c", "collateral", "10000"), leg("d", "debt", "8000.0001")] },                   // just below, displays 0.99
     { legs: [leg("c", "collateral", "10000.0002"), leg("d", "debt", "8000")] },                   // just above, displays 1.00
-    { legs: [leg("c", "collateral", "1243.749999995"), leg("d", "debt", "1000")] },               // was DIV-001: double rounded to 1.00
+    { legs: [leg("c", "collateral", "1243.749999995"), leg("d", "debt", "1000")] },               // CX-001: was DIV-001
     { legs: [leg("c", "collateral", "1" + "0".repeat(30), "100000000"), leg("d", "debt", "1")] }, // huge
     { legs: [leg("c", "collateral", "0.000000000000000001", "0.00000001"), leg("d", "debt", "0.00000001")] }, // dust, scale 18
     { legs: [leg("c", "collateral", "5"), leg("x", "collateral", "5", "1", { collateral_enabled: false })] },  // zero debt
@@ -82,6 +82,7 @@ const MUTANTS = [
   { id: "FM15", area: "Applicability", file: PM_FILE, before: 'if (l.price_status === "stale") return', after: 'if (l.price_status === "stale-x") return' },
   { id: "FM16", area: "Applicability", file: LH_FILE, before: "if (missingCol || missingDebt) state = 'unknown';", after: "if (missingCol) state = 'unknown';" },
   { id: "FM17", area: "Decimal rounding", file: DEC_FILE, before: "if (twice > den || (twice === den && (q % 2n !== 0n)))", after: "if (twice >= den)" },
+  { id: "FM18", area: "Display rounding", file: PM_FILE, before: "display: fixed(divBelowOne(weighted_collateral, debt, 2), 2)", after: "display: fixed(div(weighted_collateral, debt, 2), 2)" },
   // R01–R31: the independent review of e554e5f4 (scratchpad review1114/my-mutants*.mjs), kept verbatim as suite mutants.
   { id: "R01", area: "Shock", file: PM_FILE, before: 'add("1", div(shocks.collateral_pct, "100", 18))', after: 'add("1", div(shocks.collateral_pct, "1000", 18))' },
   { id: "R02", area: "Shock", file: PM_FILE, before: 'add("1", div(shocks.collateral_pct, "100", 18))', after: 'add("1", div(shocks.collateral_pct, "100", 2))' },
@@ -92,8 +93,8 @@ const MUTANTS = [
   { id: "R07", area: "Bounds", file: PM_FILE, before: 'cmp(l.amount, "0") < 0)', after: 'cmp(l.amount, "0") <= 0)' },
   { id: "R08", area: "Protocol rounding", file: PM_FILE, before: "return (value * bps + PERCENT / 2n) / PERCENT;", after: "return (value * bps) / PERCENT;" },
   { id: "R09", area: "Protocol rounding", file: PM_FILE, before: "wBase / cBase;", after: "(wBase + cBase - 1n) / cBase;" },
-  { id: "R10", area: "Display rounding", file: PM_FILE, before: "display: fixed(divBelowOne(weighted_collateral, debt, 2), 2)", after: "display: fixed(div(weighted_collateral, debt, 2), 2)" },
-  { id: "R11", area: "Display rounding", file: PM_FILE, before: 'display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 4), "100"), 2)', after: 'display_pct: fixed(mul(div(weighted_collateral, eligible_collateral, 5), "100"), 2)' },
+  { id: "R10", area: "Display rounding", file: PM_FILE, before: "display: fixed(divBelowOne(weighted_collateral, debt, 2), 2)", after: "display: fixed(div(weighted_collateral, debt, 8), 2)" },
+  { id: "R11", area: "Display rounding", file: PM_FILE, before: 'fixed(div(mul(a, "100"), b, 2), 2)', after: 'fixed(div(mul(a, "100"), b, 3), 2)' },
   { id: "R12", area: "Liquidation boundary", file: PM_FILE, before: "const c = cmp(weighted_collateral, debt);", after: "const c = cmp(round(weighted_collateral, 8), round(debt, 8));" },
   { id: "R13", area: "Scaling", file: PM_FILE, before: "return { n: n / g, d: d / g };", after: "return { n, d };" },
   { id: "R14", area: "Scope netting", file: LH_FILE, before: "      g.repeats++;", after: "      g.repeats++; kept.push({ ...p });" },
@@ -271,7 +272,7 @@ async function fullSuite() {
     check("harness: tags from passing cases are counted (boundary reach)", tg.ok && tg.tags.zero > 0);
     const bad = { schema: P.REGISTER_SCHEMA, entries: [
       { id: "X1", property: "NO-SUCH", status: "known_divergence", divergence_id: "DIV-999", reason: "r", input: 1, source: "bogus", seed: "abc" },
-      { id: "X2", property: "PM-04", status: "fixed", divergence_id: "DIV-001", reason: "r", input: null },
+      { id: "X2", property: "PM-04", status: "fixed", divergence_id: "DIV-002", reason: "r", input: null },
       { id: "X3", property: "PM-04", status: "known_divergence", divergence_id: "DIV-002", reason: "r", input: null, case_index: -1 },
     ] };
     const probs = validateRegisterEntries(bad);
@@ -361,8 +362,9 @@ async function fullSuite() {
     check("adversarial: loan-health 1e30 values reach at_threshold exactly", lhHuge.state === "at_threshold" && lhHuge.health_factor === "1.0000", lhHuge);
     let rejected = 0; for (const v of [1, 1e21, "1e3", "0x10"]) { try { decimal.add(v, "1"); } catch { rejected++; } }
     check("adversarial: decimal.js refuses numbers and exponent/hex strings", rejected === 4);
-    const once = pm([leg("c", "collateral", "1243.749999995"), leg("d", "debt", "1000")]);
-    check("adversarial: an exact HF of 0.994999999996 is rounded once and displays 0.99", once.health_factor.display === "0.99" && once.relation === "below", once.health_factor);
+    const pm8 = reports.find((x) => x.spec.id === "PM-08").r;
+    check("adversarial: PM-08 accepts no display divergence, and the exact 0.994999999996 example displays 0.99", pm8.ok && Object.keys(pm8.known_divergences).length === 0
+      && positionMeasures({ legs: [leg("c", "collateral", "1243.749999995"), leg("d", "debt", "1000")] }).health_factor.display === "0.99", pm8.known_divergences);
   }
   // ---- isolation: tools/intel/finance imports nothing outside tools/intel ----
   {

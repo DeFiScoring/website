@@ -406,10 +406,11 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const withAmounts = (legs, f) => legs.map((l) => ({ ...l, amount: f(l.amount, l) }));
 const scaleStr = (s, k) => qToDecimal(qMul(qDec(s), qPow10(k)));
 
-/** Exact display under the module's documented rule. A health factor below 1 never displays as 1 (`belowOne`). */
+/** Exact display under the module's documented rule. Rounding twice (to 8 places, then 2) fails: it was DIV-001. An HF below 1 never displays as 1 (`belowOne`). */
 function displayCheck(label, shown, exact, factor, belowOne = false) {
   const rounded = qFixed(qMul(exact, factor), 2), want = belowOne && qCmp(exact, q(1n)) < 0 && rounded === "1.00" ? "0.99" : rounded;
-  return shown === want ? null : { fail: { label, shown, want, exact: qStr(exact) } };
+  if (shown === want) return null;
+  return { fail: { label, shown, want, exact: qStr(exact) } };
 }
 
 /** Compare a reported loan-health state with the exact relation; DIV-002/003 inside the documented resolution. */
@@ -612,8 +613,8 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-08", area: "Display rounding", sut: "position-math",
-    statement: "Displays are the exact value rounded half even once, to two places (HF) or two places of percent (LTV, threshold); an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
-    applicability: [...PM_APPLIES],
+    statement: "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
+    applicability: PM_APPLIES,
     units: "HF dimensionless; LTV and threshold in percent", rounding: "half even, 2 places", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
     check(x, sut, { reference: ref }) {

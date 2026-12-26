@@ -224,7 +224,7 @@
       "id": "PM-08",
       "area": "Display rounding",
       "sut": "position-math",
-      "statement": "Displays are the exact value rounded half even once, to two places (HF) or two places of percent (LTV, threshold); an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
+      "statement": "Displays are the exact value rounded half even to two places (HF) or two places of percent (LTV, threshold), rounded once; an HF below 1 never displays as 1.00, it displays as 0.99; display rounding never decides the relation, which follows the exact comparison.",
       "applicability": [
         "outcome is computed: every leg observed, prices positive, ids unique (unknown_price, stale_input, invalid_input, duplicate_input and no_position cases are discarded, but only when expectedOutcome agrees the input is not valid: a valid input that is not computed FAILS)",
         "shock percentages have at most 16 decimal places (the module rounds the shock factor to 18 places)"

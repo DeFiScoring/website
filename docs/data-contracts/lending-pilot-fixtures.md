@@ -10,7 +10,7 @@ Pilot #712, delivery #715. These are the five qualification items that PR #884 d
 | C11 Morpho market and vault | #795 | `worker/lib/lending/morpho-lookthrough.js` | `test/fixtures/lending-pilot/morpho-inputs.json`, plus the `morpho-reference.py` reference |
 | C12 Hub/spoke and hooks | #796 | `worker/lib/lending/topology-risk.js` | `test/fixtures/lending-pilot/topology.json` |
 
-**Suite:** `test/lending-pilot.mjs`, 111 checks.
+**Suite:** `test/lending-pilot.mjs`, 187 checks. `test/lib/lending-adversarial-checks.mjs` holds the cases that once gave a wrong answer quietly.
 
 All five modules share `worker/lib/lending/fixed.js`, which holds the integer ray/wad math and the canonical digest. They are pure. They make no source call, read no binding and no clock, and nothing is wired into a handler. Every input is synthetic: identifiers, hashes, balances and prices are invented. A fixture that names a market (for example `aave-v3-ethereum-core`) uses that name only as a label. Its contents are not on-chain values.
 
@@ -68,6 +68,9 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | an index that falls | `index_decreased` | the reserve is withheld |
 | a liquidation without `receive_a_token` | `liquidation_mode_unstated` | the collateral reserve is withheld |
 | two executed changes of one reserve at the same block and log index | `ambiguous_rule_order` | the reserve is withheld; otherwise the later log is in force |
+| no pool, addresses provider, implementation code hash or ABI digest | `unpinned_input` | everything is withheld |
+| an executed change with no threshold from 0 to 10,000 bps | `rule_value_missing` | the reserve is withheld |
+| a price round with no block | `missing_reserve_price` | the reserve and its holders are withheld |
 | an index or price older than a limit in the manifest's `limits` | `stale_index`, `stale_price` | the reserve is withheld |
 
 **Age of inputs.** Interest accrued after the last index event is not in the balances, so a debt is understated by that much. `freshness` reports how many blocks old each reserve's index and price are at the cutoff. The manifest may set `limits.index_lag_blocks` and `limits.oracle_lag_blocks`. Without them nothing is refused for age, because no limit has been approved.
@@ -83,7 +86,7 @@ All 18 reads in the fixture are exact. The tests show a 1-unit residual being ex
 | Code | Scope |
 |---|---|
 | `mixed_block_hash` | the affected reserve (global when the start or cutoff hash differs) |
-| `unknown_upgrade` | global: an upgrade to an unpinned code hash, or a cutoff outside the valid range |
+| `unknown_upgrade` | global: an upgrade to an unpinned code hash, or a valid range that does not hold every replayed block |
 | `missing_reserve_price` | the reserve and its holders |
 | `pruned_starting_state` | global |
 | `unsupported_asset_mode` | the reserve and its holders (`standard` in eMode category 0 is the only supported mode) |
@@ -129,6 +132,8 @@ Both evaluate actual HF < 1 (eligible) and stressed HF < 1.10 (warn), with BigIn
 - A miss is *unavoidable* when the update that made a position eligible was also its first below 1.10.
 - `denominators()` freezes the positions, wallets, initial debt, horizon and the update digest. `compare()` refuses two runs with different digests or different delays.
 
+**Which warning counts.** Lead time runs from the earliest warning that was still standing when the position became eligible. A warning that had cleared by then counts as none, so a later miss stays a miss.
+
 **Reported metrics.**
 - usable coverage;
 - missed stressed debt;
@@ -156,7 +161,7 @@ On this fixture, shared repricing does more evaluations (4,152 vs 876), because 
 - Each alert carries `observation_at`, `evaluation_at`, `enqueue_at`, `receipt_at` and `ack_at`.
 - A stale feed opens an interruption and never clears an open event.
 - Duplicates are dropped by (oracle, round).
-- A retracted round withdraws the incident it opened.
+- A retracted round withdraws the incident it opened. A later round stays in force.
 - Dropped rounds delay detection but converge to the same final state.
 - Shared and periodic agree on every final classification.
 
@@ -175,9 +180,9 @@ Every comparison states that a monitoring cadence does not prevent liquidation.
 
 | Outcome | Note |
 |---|---|
-| `liquidated` | carries `residual_debt` |
-| `rescued` | distress, then a top-up or full repayment |
-| `repaid` | |
+| `liquidated` | dated by the first liquidation; carries the `residual_debt` that the last one left, or `null` when that is missing or disputed |
+| `rescued` | the last distress, then a full repayment, or a top-up with no unexplained exit after it |
+| `repaid` | no later distress |
 | `migrated` | only with a known destination |
 | `economic_distress` | |
 | `censored` | the label is not yet mature |
@@ -189,6 +194,8 @@ Disappearance is never read as default. `unresolved` and `censored` are never su
 - Events after the cutoff are excluded, and so is anything that became available after it (c11, c12).
 - A label revision is kept in two forms: the historical choice as known at the cutoff, and the restated one.
 - When reviewers disagree on the latest revision, the label is `disputed`.
+
+**One position, one member.** A record listed twice counts once (`duplicate_position`). Two records of one id that differ are both left out (`conflicting_duplicate`).
 
 **The manifest.** It holds the population, counts, reasoned exclusions, timestamp bounds, coverage, gaps, label revisions, restated differences, reviewer disagreements and per-partition digests. `reproduce` lets a second reader rebuild the manifest and compare digests.
 
@@ -251,6 +258,7 @@ The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
 
 **Withholding.**
 - A missing quote withholds collateral value and health.
+- A quote of zero or below is a failed feed (`invalid_quote`) and withholds the same two.
 - A quote for another market is refused (`quote_for_other_market`).
 - A vault allocation to an unknown market withholds the look-through.
 
@@ -258,7 +266,7 @@ The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
 
 **Exclusions.** No adaptive IRM curve (the fixture rate is fixed), no fee shares, no bad-debt realisation and no vault queue logic.
 
-**Refused inputs.** Accruing to an earlier time throws `accrual_out_of_order`, so no interval is charged twice. A withheld market, or a holder with more shares than the vault has issued (`vault_shares_inconsistent`), withholds the look-through.
+**Refused inputs.** Accruing to an earlier time throws `accrual_out_of_order`, so no interval is charged twice. A withheld market, holders with more shares than the vault has issued (`vault_shares_inconsistent`), or a vault allocation above the market's own supply (`allocation_exceeds_market_supply`), withholds the look-through.
 
 ## C12 #796: hub/spoke and hooked pools
 
@@ -268,10 +276,12 @@ The 1-unit supply mints 996,523 shares, worth 0 assets. Zero shares are zero.
 - A draw by one spoke reduces the other's headroom.
 - A deficit reported by both the spoke and the hub is booked once, by event id.
 - The deficit is attributed pro rata to hub suppliers, with the remainder to the largest, so the parts sum exactly. It is never attributed to the other spoke's borrowers.
-- Conflicting amounts for one event are refused.
+- Conflicting amounts or spokes for one event are refused, also when the event is already booked.
+- A deficit above the spoke's draw is refused, and nothing is booked.
 
 **Hooked pool.** A derived pool price is published only when:
 - the hook version in force at the observation has reviewed semantics;
+- the observation carries a positive price;
 - the timestamps are consistent;
 - the hook does not return deltas;
 - the cached assumption (pool, version, code hash, config digest) still matches.
@@ -280,7 +290,7 @@ A hook revision or a configuration change invalidates the cache. Missing semanti
 
 **Admission.**
 - `deploymentEnabled` looks only at that deployment's own records, newest first.
-- A rollback restores the record it names, or disables the deployment.
+- A rollback restores the record it names, or disables the deployment. It wins over an admission of the same time.
 - A protocol-level approval enables nothing, and no record at all means off.
 
 **Evidence still required (task 19).** `EVIDENCE_REQUIRED` and `missingEvidence` name what each deployment kind still needs:

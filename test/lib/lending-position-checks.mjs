@@ -22,7 +22,7 @@ function flat({ supply, debt, lt = 8000, coll = {}, events = [] }) {
   const reserve = (decimals, lt_bps) => ({ decimals, asset_mode: "standard", emode_category: 0, ltv_bps: Math.max(0, lt_bps - 500), lt_bps, metadata_observation: "obs:meta" });
   const one = { liquidity_index: String(RAY), variable_borrow_index: String(RAY) };
   return {
-    schema: AR.MANIFEST_SCHEMA, chain_id: 1, market: "fx-flat",
+    schema: AR.MANIFEST_SCHEMA, chain_id: 1, market: "fx-flat", pool: "fx-pool", addresses_provider: "fx-provider", abi: { id: "fx-abi", digest: "fx-abi-1" },
     implementation: { id: "fx-impl", code_hash: "fx-code", valid_from_block: 0, valid_to_block: 1000 },
     cutoff: { block: 100, hash: hashAt(100) }, headers: Object.fromEntries([0, 50, 100].map((b) => [b, hashAt(b)])), ranges: [[1, 100]],
     reserves: { COL: reserve(6, lt), DBT: reserve(6, 7500) },
