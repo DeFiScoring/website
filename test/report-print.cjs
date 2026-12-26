@@ -40,17 +40,19 @@ function measure(width) {
   const models = [...allCases(loadFixture()).filter((c) => c.ok).map((c) => [c.key, c.model]), ["two wallets", wallets], ["very long names", long], ["long symbols and figures", wideBook]];
   const browser = await chromium.launch(H.chromiumLaunchOptions());
   try {
-    for (const [paper, mm] of [["A4", 210], ["Letter", 215.9], [320], [390], [420], [701], [900]]) {
+    // A wide font too: the report uses the reader's own, and a table that just fits in a narrow one runs off the page in another.
+    const sizes = [["A4", 210], ["Letter", 215.9], [320], [390], [420], [701], [900]];
+    for (const [paper, mm, font] of [...sizes, ["A4", 210, "DejaVu Sans"], ["Letter", 215.9, "DejaVu Sans"], [701, , "DejaVu Sans"]]) {
       const print = mm > 0, width = print ? Math.floor((mm - 28) / 25.4 * 96) : paper, page = await browser.newPage({ viewport: { width, height: 900 } });
       await page.emulateMedia({ media: print ? "print" : "screen" });
       const broken = [], wide = []; let words = 0;
       for (const [name, model] of models) {
-        await page.setContent(toPrintHTML(print ? { ...model, paper } : model));
+        await page.setContent(toPrintHTML(print ? { ...model, paper } : model).replaceAll("system-ui", font ? `"${font}"` : "system-ui"));
         const m = await page.evaluate(measure, width); words += m.words;
         if (m.broken.length) broken.push([name, m.broken]);
         if (m.wide.length) wide.push([name, m.wide]);
       }
-      const at = print ? paper : `screen ${paper}px`;
+      const at = (print ? paper : `screen ${paper}px`) + (font ? `, ${font}` : "");
       check(`${at}: no heading, label or figure is broken inside a word (${models.length} reports)`, words > 1000 && broken.length === 0, broken);
       check(`${at}: no table is wider than the page and no title is squeezed, very long names included`, wide.length === 0, wide);
       await page.close();
