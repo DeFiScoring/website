@@ -228,6 +228,8 @@ const ROUTES = {
     if (typeof book_id !== "string" || typeof tz !== "string") return refuse("invalid_schedule", 400);
     const p = await schedulePermission(c, { book_id, owner_user_id: c.user.id });
     if (!p.ok) return refuse(p.reason, 403);
+    // The same request again, for example after a lost answer, must not give two drafts per period.
+    if (await count(c, "SELECT COUNT(*) AS n FROM pro_schedules WHERE owner_user_id = ? AND book_id = ? AND cadence = ? AND tz = ? AND template_id = ? AND state <> 'cancelled'", c.user.id, book_id, cadence, tz, template_id)) return refuse("already_scheduled", 409);
     if (await count(c, "SELECT COUNT(*) AS n FROM pro_schedules WHERE owner_user_id = ? AND state <> 'cancelled'", c.user.id) >= LIMITS.schedules) return refuse("limit_reached", 409);
     const schedule_id = id("sc");
     const r = await schedules.createSchedule(c.db, { schedule_id, book_id, owner_user_id: c.user.id, cadence, tz, template_id, now: c.now });

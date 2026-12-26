@@ -116,16 +116,18 @@ export async function setState(db, { schedule_id, owner_user_id, action, period_
 
 /** Missed periods named in one answer; older ones are only counted. */
 export const MISSED_SHOWN = 6;
+const RUN_EVERY_MS = 864e5;
 
 export async function status(db, { schedule_id, owner_user_id, now }) {
   const s = await db.prepare(`SELECT * FROM pro_schedules WHERE schedule_id = ? AND owner_user_id = ?`).bind(schedule_id, owner_user_id).first();
   if (!s) return null;
   const periods = (await db.prepare(`SELECT period_key, state, cutoff, draft_id FROM pro_schedule_periods WHERE schedule_id = ? ORDER BY period_key`).bind(schedule_id).all()).results;
   const settled = new Set(periods.filter((p) => p.state !== "draft_created" || p.draft_id != null).map((p) => p.period_key));
-  // A stopped schedule is judged up to the moment it stopped. The first run also prepares the period that closed before the schedule was made.
+  // A stopped schedule is judged up to the moment it stopped. The first run also prepares the period that closed before the
+  // schedule was made; that one is missed only once the daily run has had its turn.
   const active = s.state === "active";
   const closed = closedPeriods(s.created_at, active ? now : s.updated_at, s.cadence, s.tz).map((p) => p.key);
-  if (active && !closed.length) closed.push(periodOf(now, s.cadence, s.tz).key);
+  if (active && !closed.length && Date.parse(now) - Date.parse(s.created_at) >= RUN_EVERY_MS) closed.push(periodOf(now, s.cadence, s.tz).key);
   const missed = closed.filter((key) => !settled.has(key));
   return {
     schedule_id, state: s.state, paused_reason: s.paused_reason, cadence: s.cadence, tz: s.tz, version: s.version, template_id: s.template_id,

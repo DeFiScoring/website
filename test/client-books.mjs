@@ -179,6 +179,18 @@ check("a Free member, an unknown template, cadence or zone, and another's book a
 const s1 = await sched("u-analyst", plan), s2 = await sched("u-analyst", { ...plan, book_id: BOOK, cadence: "weekly" });
 const SID = s1.body.schedule.schedule_id;
 check("a Pro member schedules a personal and a client draft", s1.status === 201 && s2.status === 201 && (await call("u-analyst", "GET", "/schedules")).body.schedules.length === 2, [s1.body, s2.body]);
+{
+  // The answer to "Add schedule" can be lost: the same request again must not lead to two drafts per period.
+  const again = await sched("u-analyst", plan), n = one("SELECT COUNT(*) AS n FROM pro_schedules").n;
+  check("the same schedule a second time is refused in plain words and nothing is added", again.status === 409 && again.body.error === "already_scheduled" && n === 2, { again, n });
+  const differs = await Promise.all([{ tz: "UTC" }, { cadence: "quarterly" }, { template_id: "blank" }].map((x) => sched("u-analyst", { ...plan, ...x })));
+  for (const r of differs.slice(0, 2)) run("DELETE FROM pro_schedules WHERE schedule_id = ?", r.body.schedule.schedule_id);
+  const blank = differs[2].body.schedule.schedule_id;
+  await call("u-analyst", "POST", `/schedules/${blank}/state`, { action: "cancel" });
+  const back = await sched("u-analyst", { ...plan, template_id: "blank" });
+  check("another zone, rhythm or template is a different schedule, and a cancelled one can be added again", differs.every((r) => r.status === 201) && back.status === 201, [differs, back]);
+  for (const s of [blank, back.body.schedule.schedule_id]) run("DELETE FROM pro_schedules WHERE schedule_id = ?", s);
+}
 const act = (action, extra = {}, uid = "u-analyst") => call(uid, "POST", `/schedules/${SID}/state`, { action, ...extra });
 const ticks = [await runSchedules(env, iso(T)), await runSchedules(env, iso(T)), await runSchedules(env, iso(T + 60e3))];
 check("three runs in one period make one draft each", ticks[0].created === 2 && ticks[1].created === 0 && ticks[2].created === 0 && one("SELECT COUNT(*) AS n FROM pro_schedule_periods").n === 2, ticks);

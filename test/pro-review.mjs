@@ -335,7 +335,7 @@ check("review: a reviewer can withdraw an approved review (approved>withdrawn re
 
 // Schedules: a failed draft creation is retried, and a stale claim is recovered.
 const db5 = freshDb();
-await createSchedule(db5, { schedule_id: "sr1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+await createSchedule(db5, { schedule_id: "sr1", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: "2026-11-10T00:00:00Z" });
 const T1 = "2026-12-01T06:00:00Z";
 const f1 = await tick(db5, { now: T1, permitted: async () => ({ ok: true }), createDraft: async () => { throw new Error("draft store down"); } });
 const sf = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: T1 });
@@ -343,7 +343,7 @@ check("schedules: a draft-creation failure leaves no claimed period and is repor
 const f2 = await tick(db5, { now: "2026-12-01T07:00:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_retry" });
 const sr = await status(db5, { schedule_id: "sr1", owner_user_id: "solo", now: "2026-12-01T07:00:00Z" });
 check("schedules: the next tick retries the period and records the draft", f2.created === 1 && sr.periods[0].draft_id === "dr_retry" && sr.missed.length === 0, { f2, sr });
-await createSchedule(db5, { schedule_id: "sr2", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: NOW });
+await createSchedule(db5, { schedule_id: "sr2", book_id: "bk_p", owner_user_id: "solo", cadence: "monthly", tz: "UTC", template_id: "personal_risk_review", now: "2026-11-10T00:00:00Z" });
 await db5.prepare("UPDATE pro_schedules SET state = 'paused' WHERE schedule_id = 'sr1'").run();
 await db5.prepare("INSERT INTO pro_schedule_periods (schedule_id, schedule_version, book_id, period_key, cutoff, state, created_at) VALUES ('sr2', 1, 'bk_p', '2026-11', '2026-12-01T00:00:00.000Z', 'draft_created', '2026-12-01T06:00:00Z')").run();
 const fresh = await tick(db5, { now: "2026-12-01T06:05:00Z", permitted: async () => ({ ok: true }), createDraft: async () => "dr_dup" });
@@ -369,6 +369,11 @@ check("schedules: a stale claim (run died before recording its draft) is retried
     jan.created === 0 && made === 1 && st6.version === 3 && st6.missed.length === 0 && st6.periods.map((p) => `${p.period_key} ${p.state}`).join() === "2026-11 draft_created,2026-12 skipped", { jan, st6 });
   const late = await set("skip", "2027-01-02T00:00:00Z", "2026-11");
   check("schedules: a period that already has its draft is not reported as skipped", late.status === 409 && late.reason === "already_prepared" && (await at("2027-01-02T00:00:00Z")).periods[0].draft_id === "dr_v1", late);
+  // The period that closed before the schedule was made is for the first daily run, so it is not missed before that run was due.
+  await createSchedule(db6, { schedule_id: "sn", owner_user_id: "new", book_id: "personal", cadence: "monthly", tz: "UTC", template_id: "blank", now: "2026-12-26T12:00:00Z" });
+  const seenAt = async (now) => (await status(db6, { schedule_id: "sn", owner_user_id: "new", now })).missed.join();
+  check("schedules: a new schedule has missed nothing until the daily run was due", await seenAt("2026-12-26T12:00:00Z") === "" && await seenAt("2026-12-27T11:59:00Z") === "" && await seenAt("2026-12-27T12:00:00Z") === "2026-11" && await seenAt("2027-01-01T01:00:00Z") === "2026-12", null);
+  await db6.prepare("DELETE FROM pro_schedules WHERE schedule_id = 'sn'").run();
   // No run in January and February; the March run prepares February only.
   await run("2027-03-02T03:17:00Z");
   const mar = await at("2027-03-02T04:00:00Z");
