@@ -16,10 +16,9 @@
 // independent writes (account deletion), so they can refuse before the first.
 //
 // Recovery (lost key, compromised key, unavailable owner) is below. It is
-// built and tested but cannot run anywhere yet, for two reasons. The waiting
-// period is an owner decision with no default, and recovery refuses every
-// step while it is unset. The request table is proposed SQL, not a
-// migration (test/fixtures/owner/proposed-owner-recovery.sql).
+// built and tested but cannot run anywhere yet: the waiting period is an owner
+// decision with no default, and recovery refuses every step but cancel while
+// it is unset. The request table is migration 0080.
 // ----------------------------------------------------------------------------
 
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -82,6 +81,8 @@ export async function accountDeletionRefusal(env, { user, request, now = Date.no
     // the row of anyone who ever held a role, revoked ones included. Whether
     // those records may be erased is an owner decision (#243).
     else if (await db.prepare("SELECT 1 AS x FROM role_assignments WHERE principal_id = ?1 UNION ALL SELECT 1 FROM owner_bootstrap WHERE principal_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
+    // A recovery request names its beneficiary and is never deleted, even when it was cancelled.
+    else if (await storeReady(db) && await db.prepare("SELECT 1 AS x FROM owner_recovery_requests WHERE beneficiary_id = ?1 OR subject_owner_id = ?1 LIMIT 1").bind(user.id).first()) code = "role_records_retained";
     else return null;
   } catch {
     return { status: 503, body: { success: false, error: "owner_check_unavailable", message: "Your account could not be checked, so nothing was deleted. Try again later." } };
@@ -92,7 +93,7 @@ export async function accountDeletionRefusal(env, { user, request, now = Date.no
   }), []).catch(() => {});   // the refusal stands whether or not it could be recorded
   return { status: 409, body: { success: false, error: code, message: code === "last_owner"
     ? "This account is the only owner, so nothing was deleted. Add another owner first."
-    : "This account has held an administrator role, and its role records cannot be erased here. Nothing was deleted. Contact support to request deletion." } };
+    : "This account has held or asked for an administrator role, and its role records cannot be erased here. Nothing was deleted. Contact support to request deletion." } };
 }
 
 /** Is `user` the nominee, and may the ceremony run here now? */
@@ -326,8 +327,11 @@ export async function requestRecovery(env, { user, kind, subjectOwnerId, recordR
   const subjectOwns = await db.prepare(`SELECT 1 AS x FROM role_assignments WHERE principal_id = ? AND role_id = 'owner' AND status = 'active'`).bind(String(subjectOwnerId)).first();
   if (!subjectOwns) throw new OwnerError("subject_not_owner", 409);
   if (await db.prepare(ACTIVE_OWNER).bind(user.id, now).first()) throw new OwnerError("already_owner", 409);
-  const open = await db.prepare(`SELECT id FROM ${RECOVERY_TABLE} WHERE env = ? AND status IN ('requested','verified')`).bind(env.AUDIT_ENV).first();
-  if (open) throw new OwnerError("recovery_already_open", 409);
+  // One person's request never keeps out another's until a second person has verified it. After an
+  // owner cancelled a request, the same person waits one waiting period before asking again.
+  const mine = await db.prepare(`SELECT status, cancelled_at FROM ${RECOVERY_TABLE} WHERE env = ? AND beneficiary_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 1`).bind(env.AUDIT_ENV, user.id).first();
+  if (["requested", "verified"].includes(mine?.status)) throw new OwnerError("recovery_already_open", 409);
+  if (mine?.status === "cancelled" && now < mine.cancelled_at + r.waitMs) throw new OwnerError("recovery_recently_cancelled", 409);
   const id = "rcv_" + newId();
   const earliest = now + r.waitMs;
   const recipients = await privilegedPrincipals(db, now);
@@ -348,12 +352,22 @@ export async function requestRecovery(env, { user, kind, subjectOwnerId, recordR
     ]);
   } catch (e) {
     if (e instanceof AuditError && e.code === "audit_unavailable" &&
-        await db.prepare(`SELECT id FROM ${RECOVERY_TABLE} WHERE env = ? AND status IN ('requested','verified')`).bind(env.AUDIT_ENV).first()) {
+        await db.prepare(`SELECT id FROM ${RECOVERY_TABLE} WHERE env = ? AND beneficiary_id = ? AND status IN ('requested','verified')`).bind(env.AUDIT_ENV, user.id).first()) {
       throw new OwnerError("recovery_already_open", 409);
     }
     throw e;
   }
   return { request_id: id, status: "requested", earliest_completion_at: earliest, notified: recipients.length };
+}
+
+/** The recovery notices addressed to this person, newest first. Works while the waiting period is unset. */
+export async function recoveryNotices(env, principalId) {
+  const db = env.HEALTH_DB;
+  if (!(await storeReady(db))) throw new OwnerError("recovery_store_unavailable", 503);
+  return (await db.prepare(
+    `SELECT n.request_id, r.status, n.body, n.created_at FROM owner_recovery_notices n
+       JOIN ${RECOVERY_TABLE} r ON r.id = n.request_id WHERE n.principal_id = ? ORDER BY n.created_at DESC, n.id LIMIT 50`
+  ).bind(String(principalId)).all()).results || [];
 }
 
 /** A second person records the private-record check. Never an email message. */
@@ -373,6 +387,8 @@ export async function verifyRecovery(env, { actor, requestId, recordRef, method,
   if (typeof method === "string" && /mail/i.test(method)) return refuse("email_only_not_sufficient", 403);
   if (!RECOVERY_VERIFICATION_METHODS.includes(method)) return refuse("verification_method_not_accepted", 403);
   if (!validRecordRef(recordRef) || refDigest(recordRef) !== req.record_ref_digest) return refuse("private_record_mismatch", 403);
+  const other = () => db.prepare(`SELECT 1 AS x FROM ${RECOVERY_TABLE} WHERE env = ? AND status = 'verified' AND id <> ?`).bind(req.env, req.id).first();
+  if (await other()) return refuse("recovery_already_verified", 409);
   const row = recoveryAuditRow(env, {
     actor, action: "owner.recovery_verify", targetId: req.id, before: { status: req.status },
     after: { status: "verified", method, verified_by: String(actor.id) }, reason: why, request, now,
@@ -381,7 +397,7 @@ export async function verifyRecovery(env, { actor, requestId, recordRef, method,
     db.prepare(`UPDATE ${RECOVERY_TABLE} SET status = 'verified', verified_by = ?, verified_at = ?, verification_method = ? WHERE id = ? AND status = 'requested'`)
       .bind(String(actor.id), now, method, req.id),
     casGuard(db),
-  ], req.id);
+  ], req.id).catch(async (e) => { throw e.code === "recovery_requested" && await other() ? new OwnerError("recovery_already_verified", 409) : e; });
   return { request_id: req.id, status: "verified" };
 }
 

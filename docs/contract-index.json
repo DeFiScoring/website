@@ -623,6 +623,14 @@
    "sha256": "77633f64cff8fdd3dc36443d67a5f8d2c6e6c39f6f46683ef1e443797b31a90f"
   },
   {
+   "slot": "0080",
+   "file": "0080_owner_recovery.sql",
+   "status": "main",
+   "owner_issue": 243,
+   "note": "confirmed for DFS-20261223-S02N by session 03 on #200 (issuecomment-8032275680); owner recovery requests and notices; additive, enables nothing: the waiting period is unset",
+   "sha256": "290a81dcd24d81b28a37eac5eed7dc8097b89f884321d4b1006257c2229fb39a"
+    },
+    {
    "slot": "0089",
    "file": "0089_endpoint_health.sql",
    "status": "main",
@@ -1748,6 +1756,18 @@
    "owner_issue": 164,
    "migration": "0074",
    "status": "implemented"
+  },
+  {
+   "name": "owner_recovery_notices",
+   "owner_issue": 243,
+   "migration": "0080",
+   "status": "implemented"
+  },
+  {
+   "name": "owner_recovery_requests",
+   "owner_issue": 243,
+   "migration": "0080",
+   "status": "implemented"
   }
  ],
  "routes": [
@@ -2505,6 +2525,13 @@
    "owner_issue": 243,
    "status": "planned",
    "note": "the nominee, once, step-up always; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
+  },
+  {
+   "route": "/api/admin/owner/recovery",
+   "method": "GET",
+   "owner_issue": 243,
+   "status": "planned",
+   "note": "signed in; the notices addressed to the caller; dispatched by worker/handlers/admin/governance.js only when ADMIN_ROLES_API_ENABLED is \"true\"; off by default"
   },
   {
    "route": "/api/admin/owner/recovery",
