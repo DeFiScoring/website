@@ -61,12 +61,12 @@
   const RWA_TOKENS = {
     "0x7712c34205737192402172409a8f7ccef8aa2aec": { symbol: "BUIDL", name: "BlackRock USD Institutional Digital Liquidity", issuer: "BlackRock / Securitize", category: "Tokenized Treasury", chain: "ethereum" },
     "0x1abaea1f7c830bd89acc67ec4af516284b1bc33c": { symbol: "EURC",  name: "Euro Coin",                                       issuer: "Circle",                category: "Stablecoin",         chain: "ethereum" },
-    "0x83f20f44975d03b1b09e64809b757c47f942beea": { symbol: "sDAI",  name: "Savings DAI",                                     issuer: "MakerDAO / Sky",        category: "Tokenized Treasury", chain: "ethereum" },
+    "0x83f20f44975d03b1b09e64809b757c47f942beea": { symbol: "sDAI",  name: "Savings DAI",                                     issuer: "MakerDAO / Sky",        category: "Stablecoin / Yield", chain: "ethereum" },
     "0x96f6ef951840721adbf46ac996b59e0235cb985c": { symbol: "USDY",  name: "Ondo USDY",                                       issuer: "Ondo Finance",          category: "Tokenized Treasury", chain: "ethereum" },
     "0x1b19c19393e2d034d8ff31ff34c81252fcbbee92": { symbol: "OUSG",  name: "Ondo Short-Term U.S. Government Bond Fund",       issuer: "Ondo Finance",          category: "Tokenized Treasury", chain: "ethereum" /* identity-hygiene: public-contract */ },
     "0x0000206329b97db379d5e1bf586bbdb969c63274": { symbol: "USDA",  name: "Angle USDA",                                      issuer: "Angle Labs",            category: "Stablecoin",         chain: "ethereum" /* identity-hygiene: public-contract */ },
     "0xdb25f211ab05b1c97d595516f45794528a807ad8": { symbol: "EURS",  name: "STASIS EURO",                                     issuer: "STASIS",                category: "Stablecoin",         chain: "ethereum" },
-    "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": { symbol: "sUSDS", name: "Sky Savings USDS",                                issuer: "Sky",                   category: "Tokenized Treasury", chain: "ethereum" },
+    "0xa3931d71877c0e7a3148cb7eb4463524fec27fbd": { symbol: "sUSDS", name: "Sky Savings USDS",                                issuer: "MakerDAO / Sky",        category: "Stablecoin / Yield", chain: "ethereum" },
   };
   const TRACKED_COUNT = Object.keys(RWA_TOKENS).length;
   // The only chains a wallet has to be read on to answer for these tokens.
@@ -234,13 +234,13 @@
     return { status: "unavailable", reason, rows: [], as_of: null, source: source || null, failed_calls: 0 };
   }
 
-  // GET /api/portfolio does not say when it shortened a token list: its last
-  // resort reads only recently moved tokens, the others stop at 100 per chain.
-  // In such an answer "not in the list" does not mean "not held".
+  // The last resort of GET /api/portfolio reads only recently moved tokens
+  // (token_list "recent_only"), the others stop at 100 per chain without saying
+  // so. In such an answer "not in the list" does not mean "not held".
   const LIST_LIMIT = 100;
   function mayBeCut(chain) {
     const tokens = (chain.tokens || []).filter((t) => t && t.contract !== "native");
-    return tokens.length >= LIST_LIMIT || (chain.sources || []).includes("etherscan");
+    return chain.token_list === "recent_only" || tokens.length >= LIST_LIMIT || (chain.sources || []).includes("etherscan");
   }
 
   /**
@@ -456,6 +456,7 @@
       return { state: "unavailable", title: "Your account", detail: "We could not check your account, so no wallet was read. That does not mean you hold nothing.", action: TRY_AGAIN };
     }
     const who = shorten(page.wallet);
+    if (!scan) return { state: "loading", title: who, detail: "Reading the tokens in this wallet." };
     if (scan.status === "partial") {
       const missing = scan.failed_calls ? `${scan.failed_calls} of ${TRACKED_COUNT} token reads failed`
         : scan.unread_chains && scan.unread_chains.length ? (scan.rows.length ? "Some token balances on " : "Token balances on ") + scan.unread_chains.join(", ")
@@ -689,9 +690,9 @@
 
   function walletCardHtml(page, scan) {
     const said = walletState(page, scan);
-    const rows = page.wallet ? scan.rows : [];
+    const rows = page.wallet && scan ? scan.rows : [];
     return `
-        <div class="defi-card" style="min-width:0" data-part="wallet" data-wallet-status="${esc(page.wallet ? scan.status : page.status)}">
+        <div class="defi-card" style="min-width:0" data-part="wallet" data-wallet-status="${esc(!page.wallet ? page.status : scan ? scan.status : "loading")}">
           ${cardTitle("Your wallet")}
           ${rows.length ? `
           <p style="margin:0;${DIM}">Tracked tokens in ${esc(shorten(page.wallet))}${scan.as_of ? ", read " + esc(fmtTime(scan.as_of)) : ""}</p>
@@ -726,11 +727,12 @@
         </div>`;
   }
 
-  /** view: { page, scan, feed (null: could not be read), usable, primary, scored } */
+  /** view: { page, scan (null: not read yet), feed (null: could not be read), usable, primary, scored } */
   function buildHtml(view) {
     const { page, scan, feed, usable, primary, scored } = view;
     return `
-      ${usable ? scoreCardsHtml(primary, scored) : noScoresHtml(usable === null)}
+      ${!usable ? noScoresHtml(usable === null) : scan ? scoreCardsHtml(primary, scored)
+        : `<div class="defi-card" style="margin-bottom:18px" data-part="scores">${blockHtml({ state: "loading", title: TITLE, detail: "Looking for a tracked token in your wallet." })}</div>`}
 
       <div class="defi-grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));margin-bottom:18px">
         ${walletCardHtml(page, scan)}
@@ -808,10 +810,12 @@
   }
 
   // ---------------- public render ---------------------------------------
+  const SESSION_TIMEOUT_MS = 10000;   // as long as wallet-connect.js waits for the first check
   const box = () => document.getElementById("rwa-score-container");
-  let running = null;   // the run in progress
-  let wanted = null;    // "again" | "fresh": asked for while it was
-  let view = null;      // what the page shows, null while it loads
+  // The runs for one wallet, one after another: { page, wanted, fresh, promise }. `wanted`
+  // is "again" or "fresh": asked for while a run was on its way.
+  let current = null;
+  let view = null;      // what the page shows, null while it loads; `view.scan` is null while the wallet is read
 
   function setBusy(container, on) {
     if (typeof container.setAttribute === "function") container.setAttribute("aria-busy", String(on));
@@ -824,64 +828,89 @@
 
   /**
    * mode "again" draws anew, "fresh" also reads everything again. Asked for
-   * during a run, it follows that run, which may already have read what changed since.
+   * during a run, it follows that run, which may already have read what changed
+   * since. Another wallet does not wait for the answers about the one before it.
    */
   function render(mode) {
     if (!box()) return Promise.resolve();
-    if (running) {
-      if (mode && wanted !== "fresh") wanted = mode;
-      return running;
+    const page = pageWallet();
+    if (current && sameWallet(page, current.page)) {
+      if (mode && current.wanted !== "fresh") current.wanted = mode;
+      return current.promise;
     }
-    wanted = mode || "again";
-    running = (async () => {
+    const fresh = current && (current.fresh || current.wanted === "fresh");
+    const mine = current = { page, wanted: fresh ? "fresh" : mode || "again", fresh: false };
+    mine.promise = (async () => {
       try {
-        while (wanted) {
-          const fresh = wanted === "fresh";
-          wanted = null;
-          await run(box(), fresh);
+        while (mine.wanted && mine === current) {
+          mine.fresh = mine.wanted === "fresh";
+          mine.wanted = null;
+          await run(box(), mine);
         }
-      } finally { running = null; }
+      } finally { if (mine === current) current = null; }
+      if (current) await current.promise;
     })();
-    return running;
+    return mine.promise;
   }
 
-  async function run(container, fresh) {
+  async function run(container, mine) {
+    const fresh = mine.fresh;
     if (view) setBusy(container, true);
     if (fresh && pageWallet().status === "unreadable" && window.DefiAuth) {
-      await window.DefiAuth.refresh().catch(() => {});   // the page says so when it still fails
-      wanted = null;                                     // nothing has been read yet, so its news is not missed
+      // The page says so when it still fails, or does not answer.
+      await answerWithin(SESSION_TIMEOUT_MS, window.DefiAuth.refresh().catch(() => {}));
+      if (mine !== current) return;
     }
-    const page = pageWallet();
-    if (!view || !sameWallet(page, view.page)) showLoading(container);
+    const page = mine.page = pageWallet();
+    if (!view) showLoading(container);
+    else if (!sameWallet(page, view.page)) draw(container, Object.assign({}, view, { page, scan: null, primary: null, scored: null }), fresh);
     const feedRequest = readFeed(fresh), evidenceRequest = readEvidence(fresh);
-    if (page.status === "checking") return;   // neither "no wallet" nor "yours" is known, so nothing is reported
     const api = window.DefiRWAScore;
-    const holdings = readHoldings(page, fresh).then((scan) => {
-      if (!sameWallet(page, pageWallet())) return scan;
+    let scan = null;
+    // While the session is checked neither "no wallet" nor "yours" is known, so nothing is reported.
+    const holdings = page.status === "checking" ? null : readHoldings(page, fresh).then((read) => {
+      scan = read;
+      if (mine !== current || !sameWallet(page, pageWallet())) return;
       api.walletScan = scan;
       api.walletAssets = scan.rows;
       // The report need not wait for the market data either.
       if (page.wallet && window.DefiRwaReport) { try { window.DefiRwaReport.publishHoldings(toReportHoldings(scan)); } catch (_) {} }
       send("defi:rwa:wallet-scan", { wallet: page.wallet, scan });
-      return scan;
     });
-    const [feed, scan, evidence] = await Promise.all([
+    const [feed, evidence] = await Promise.all([
       feedRequest.catch((err) => { console.warn("[rwa-asset-score] market data not read:", err.reason || err); return null; }),
-      holdings, evidenceRequest,
+      evidenceRequest,
     ]);
-    if (!sameWallet(page, pageWallet())) { wanted = wanted || "again"; return; }
-    const now = Date.now();
+    if (mine !== current) return;
+    const usable = usableRecords(evidence, Date.now());
+    // The market does not depend on the wallet, and reading that can take half a minute.
+    if (!scan && !(view && view.scan)) draw(container, { page, scan: null, feed, evidence, usable, primary: null, scored: null }, fresh);
+    if (!holdings) return;
+    await holdings;
+    if (mine !== current) return;
+    if (!sameWallet(page, pageWallet())) { mine.wanted = mine.wanted || "again"; return; }
     const primary = pickPrimary(scan, feed ? feed.rows : [], evidence);
     const scored = primary
-      ? scoreAsset({ record: primary.record, tvl: primary.tvl, tvl_as_of: feed ? feed.as_of : null, now, max_age_days: evidence.max_age_days })
+      ? scoreAsset({ record: primary.record, tvl: primary.tvl, tvl_as_of: feed ? feed.as_of : null, now: Date.now(), max_age_days: evidence.max_age_days })
       : null;
-    view = { page, scan, feed, evidence, usable: usableRecords(evidence, now), primary, scored };
-    publish(api, view);
+    const next = { page, scan, feed, evidence, usable, primary, scored };
+    publish(api, next);
+    draw(container, next, fresh);
+  }
+
+  function draw(container, next, fresh) {
+    // Only the wallet's part is new: the rest stays, with the chart and the reader's place in it.
+    const same = view && !fresh && !next.usable && view.usable === next.usable && view.feed === next.feed;
+    const card = same && container.querySelector && container.querySelector('[data-part="wallet"]');
+    view = next;
     try {
-      container.innerHTML = buildHtml(view);
-      const list = document.getElementById("rwa-protocols-list");
-      if (feed && list) list.innerHTML = protocolsListHtml(feed.rows, evidence, now);
-      if (feed) renderMarketChart(feed);
+      if (card) card.outerHTML = walletCardHtml(next.page, next.scan);
+      else {
+        container.innerHTML = buildHtml(next);
+        const list = document.getElementById("rwa-protocols-list");
+        if (next.feed && list) list.innerHTML = protocolsListHtml(next.feed.rows, next.evidence, Date.now());
+        if (next.feed) renderMarketChart(next.feed);
+      }
     } catch (err) {
       console.warn("[rwa-asset-score] render failed:", err);
       container.innerHTML = `<div class="defi-card" data-part="scores">${topRow()}${blockHtml({ state: "error",
@@ -895,7 +924,7 @@
 
   // What is heard after a refresh. "Refreshed" is only said of what was read.
   function refreshedText() {
-    if (!view) return "";
+    if (!view || !view.scan) return "";
     const { page, scan, feed } = view;
     const said = walletState(page, scan), failed = Boolean(said && said.state === "unavailable");
     return [feed ? (failed ? "Market data refreshed." : "Page refreshed.")

@@ -88,6 +88,15 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("A: published as observed_zero with no value", snap.modules.portfolioAggregate.status === "observed_zero" &&
     snap.modules.portfolioAggregate.value === null, snap.modules.portfolioAggregate);
 }
+// The registry and the issuer table speak of the same issuers and classes.
+{
+  const { window } = await run({ wallet: WALLET, walletAssets: [] });
+  const tokens = Object.values(window.DefiRWAScoreLib.RWA_TOKENS), profiles = window.DefiPortfolioRWA.profiles;
+  const without = [...new Set(tokens.filter((t) => !profiles[t.issuer]).map((t) => t.issuer))].sort();
+  check("every issuer in the token registry has a profile, except the two known ones without", without.join() === "Angle Labs,STASIS", without);
+  const differ = tokens.filter((t) => profiles[t.issuer] && profiles[t.issuer].assetClass !== t.category).map((t) => [t.symbol, t.category, profiles[t.issuer].assetClass]);
+  check("a token's class is the class of its issuer's profile", differ.length === 0, differ);
+}
 // B: one holding, no value, unknown issuer
 {
   const { r, html } = await run({ dated: true, wallet: WALLET, walletAssets: [{ symbol: "TKN", issuer: "Fixture Unknown Fund" }] });
@@ -104,6 +113,11 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("C: known issuer but unpriced → withheld (was 762 A on an invented $100k)",
     r.score === null && r.reason === "all_holdings_unpriced" && !/\$100k/.test(html), r);
   check("C: wallet chip, not a live-value claim", /Your wallet · 0x0000…0001/.test(html) && !/Live wallet/.test(html));
+}
+// one priced holding of three
+{
+  const { r, html } = await run({ wallet: WALLET, walletAssets: [{ symbol: "BUIDL", issuer: "BlackRock / Securitize", value: 3000 }, { symbol: "USDC", issuer: "Circle" }, { symbol: "OUSG", issuer: "Ondo Finance" }] });
+  check("spread over issuers: withheld when fewer than half of the holdings are priced", r.hhi === null && /Withheld/.test(html), { hhi: r.hhi });
 }
 // mixed priced and unpriced
 {

@@ -57,13 +57,13 @@ Grades (A+ 800 · A 750 · A- 700 · B 650 · B- 600 · C 550 · C- 500 · D) an
 
 | Status | When | What this page shows |
 |---|---|---|
-| `checking` | The session check has not answered | A loading block. Never the market view, never the sample portfolio of the exposure page |
+| `checking` | The session check has not answered | "Checking whether you are signed in" in the wallet card, next to the market data. Never the sample portfolio of the exposure page |
 | `wallet` | Signed in: the linked wallet chosen in the account bar, else the primary one. Signed out: a browser wallet connected during this visit | The tracked tokens of that wallet |
 | `none-linked` | Signed in, no wallet linked | "Link a wallet" |
 | `unreadable` | The session or the linked wallets could not be read, or the session check gave no answer within 10 seconds | "We could not check your account", with a way to try again |
 | `signed-out` | Not signed in, no browser wallet connected | "Sign in" |
 
-`DefiWallet.onPageWallet(cb)` calls `cb` with that answer now and whenever it changes. `test/page-wallet.mjs` pins the table. The RWA exposure page, the RWA export and the community votes use the same answer.
+`DefiWallet.onPageWallet(cb)` calls `cb` with that answer now and whenever it changes. A session answer that arrives after the answer to a later check is dropped. `test/page-wallet.mjs` pins the table. The RWA exposure page, the RWA export and the community votes use the same answer.
 
 ## Wallet scan
 
@@ -76,7 +76,7 @@ Holdings come from `GET /api/portfolio` for that wallet, in USD and only for the
 | `unavailable` | There is no wallet to read | `no_wallet_connected`, `no_linked_wallet`, `account_unreadable` |
 | `unavailable` | The scan did not answer, and no browser wallet could replace it | `portfolio_unreachable`, `portfolio_http_<status>`, `portfolio_malformed`, `rate_limited` (429), `chains_unread`; with a browser wallet `all_calls_failed` or `wrong_network` |
 | `partial` | Some chains could not be read | `some_chains_unread`, with their names in `unread_chains` |
-| `partial` | The token list of a chain may have been shortened: 100 tokens, or the reader that only sees recently moved ones | `token_list_cut` |
+| `partial` | The token list of a chain may have been shortened: 100 tokens, or the reader that only sees recently moved ones (`token_list: "recent_only"` on the chain row, also when it found no token) | `token_list_cut` |
 | `partial` | The browser wallet answered some of the reads | `some_calls_failed`, with `failed_calls` set |
 | `observed_zero` | Everything was read and no tracked token is held | `no_rwa_holdings` |
 | `observed` | Everything was read and at least one tracked token is held | — |
@@ -87,7 +87,7 @@ The reasons are for the console and the report. The page says the same in a sent
 
 **Events.** `defi:rwa:wallet-scan` (`{ wallet, scan }`) as soon as the wallet has answered, which is what the exposure page waits for. `defi:rwa:issuer` when the page is complete.
 
-**Refresh**, "Try again" and Scan in the account bar read the wallet, the feed and the records again past the browser's cache. A request to draw that arrives during a run is carried out after it.
+**Refresh**, "Try again" and Scan in the account bar read the wallet, the feed and the records again past the browser's cache. A request to draw that arrives during a run is carried out after it. Another wallet does not wait: its run starts at once, and what the run before it still brings is dropped. The market data is drawn as soon as the feed and the records have answered, and the wallet card follows. A session check that does not answer is given up after 10 seconds.
 
 ## Report publication (#120)
 
