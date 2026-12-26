@@ -296,6 +296,30 @@ async function caseStepChange(browser, base, vp) {
   await ctx.close();
 }
 
+const ringAround = (page) => page.evaluate(() => getComputedStyle(document.getElementById("ob-score-area"), "::before").animationName);
+
+// A withheld score: the dialog passes on the answer's own explanation, which
+// names chains that were not read. It is text: markup in it is not run.
+async function caseWithheldScore(browser, base, vp) {
+  const explanation = "No on-chain footprint was found for this wallet. Its transaction history on <b>Base</b> was not read.";
+  const score = { success: true, scored: false, score: null, reason: "no_onchain_history", explanation };
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, score });
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  await page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+  const shown = await page.locator("#ob-score-area").textContent();
+  check(`${vp.name}: a withheld score shows the answer's own explanation, as text`, shown === explanation + " You can still continue.", shown);
+  check(`${vp.name}: ...and the loading ring beside it is gone`, await ringAround(page) === "none", await ringAround(page));
+  await ctx.close();
+  // The same for an answer without a score or a reason.
+  const failed = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, score: { success: false, error: "stubbed" } });
+  await failed.page.goto(base + "/dashboard/");
+  await waitOpen(failed.page);
+  await failed.page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+  check(`${vp.name}: no score at all: the loading ring is gone as well`, await ringAround(failed.page) === "none", await ringAround(failed.page));
+  await failed.ctx.close();
+}
+
 // #537: step 1 is the first thing a new visitor reads, so it opens without
 // waiting for the page's later scripts. Those scripts are held back here:
 // controls that need them must wait, and closing the dialog cancels the wait.
@@ -466,6 +490,7 @@ async function caseDrawer(browser, base, vp) {
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);
     }
+    await caseWithheldScore(browser, base, VIEWPORTS[1]);
     await require("./account-login-ui.cjs")(browser, base);
     await caseNoNumber(browser, base, VIEWPORTS[1]);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {

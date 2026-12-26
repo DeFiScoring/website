@@ -183,6 +183,7 @@
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
         ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
+        ' data-factor-bound="'  + esc(f.bound || "") + '"' +
         ' role="button" tabindex="0" title="Click for breakdown">' +
         '<div class="defi-contrib__row">' +
           '<span class="defi-contrib__name">' +

@@ -84,7 +84,7 @@
       var src = B.sourceFor(f.real, f.value != null, f.failed);
       var tier = B.pillarTier(f.value);
       var improve = window.DefiScoreBreakdown
-        ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.failed)
+        ? window.DefiScoreBreakdown.improveFor(f.name, f.real, f.value != null, f.failed, f.bound)
         : "";
       var fill = f.value == null ? 0 : Math.max(0, Math.min(100, Number(f.value) || 0));
       return '<div class="defi-factor' + (src.key === "observed" ? "" : " is-" + src.key) + '"' +
@@ -95,6 +95,7 @@
         ' data-factor-detail="' + esc(f.detail || "") + '"' +
         ' data-factor-real="'   + (f.real ? "true" : "false") + '"' +
         ' data-factor-failed="' + (f.failed === false ? "false" : "true") + '"' +
+        ' data-factor-bound="'  + esc(f.bound || "") + '"' +
         ' data-factor-as-of="'  + esc(asOf) + '"' +
         ' data-factor-model="'  + esc(model) + '"' +
         ' title="Click for breakdown">' +
