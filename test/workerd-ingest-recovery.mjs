@@ -167,14 +167,31 @@ try {
     }
     check("two runs at the same time store each observation once", bad.length === 0, bad);
 
-    // The same time, two different values. Page 1 is written by both: both
-    // values are kept, the second as a restatement of the first. The run that
-    // loses the checkpoint then stops, so page 2 may hold one value only.
+    // The same time, two different values. Whichever response was asked for
+    // before the other's rows were stored writes nothing, and its page is read
+    // again: no value is replaced by one that may be older.
     const id = "src:overlap-differs", src = [source(id, ["price"])], alt = (t) => Object.assign(async (r) => { const x = await t(r); return { ...x, text: x.text.replaceAll(".25", ".75") }; }, { calls: t.calls });
     await Promise.all([tick(faulty(rt), src, transport(), NOW), tick(faulty(rt), src, alt(transport()), NOW)]);
     const { rows } = await rowsOf(rt, id), heads = rows.filter((r) => !rows.some((x) => x.supersedes === r.obs_id));
     const both = rows.filter((r) => r.supersedes).length;
-    check("two runs with different values: a second value restates the first, and each subject has one current row", heads.length === N && new Set(heads.map((r) => r.subject_id)).size === N && both >= 2 && rows.length === N + both, rows.map((r) => [r.subject_id.slice(-1), r.price, r.supersedes]));
+    check("two runs with different values: a second value restates the first, and each subject has one current row", heads.length === N && new Set(heads.map((r) => r.subject_id)).size === N && rows.length === N + both, rows.map((r) => [r.subject_id.slice(-1), r.price, r.supersedes]));
+
+    // The run that asked first is answered with .25, then held. The source corrects
+    // itself to .75, and a second run stores that. The first must not undo it.
+    {
+      const id = "src:overtaken", src = [source(id, ["price"])], heads = async () => { const { rows } = await rowsOf(rt, id); return rows.filter((r) => !rows.some((x) => x.supersedes === r.obs_id)).map((r) => r.price).sort().join(); };
+      const old = [1, 2, 3, 4].map((n) => `${n}.25`).join(), now75 = old.replaceAll(".25", ".75");
+      let release, asked; const held = new Promise((r) => { release = r; }), reached = new Promise((r) => { asked = r; });
+      const slowTr = transport(), slow = Object.assign(async (r) => { const x = await slowTr(r); asked(); await held; return x; }, { calls: slowTr.calls });
+      const first = tick(faulty(rt), src, slow, NOW);
+      await reached;
+      await tick(faulty(rt), src, alt(transport()), NOW + 1000);
+      release();
+      const r = await first;
+      check("a response overtaken by a correction does not replace it, and its run says so", await heads() === now75 && r.partitions?.[0]?.reason === "overtaken" && (await rowsOf(rt, id)).rows.length === N, [await heads(), r]);
+      await tick(faulty(rt), src, transport(), NOW + 3600e3);
+      check("…while a later response that goes back to the old value restates it", await heads() === old && (await rowsOf(rt, id)).rows.length === 2 * N, await heads());
+    }
 
     // No source time: the response's own hash is the key.
     const nid = "src:overlap-notime", nsrc = [source(nid, ["price"])], noTime = () => { const t = transport(); return Object.assign(async (r) => { const x = await t(r); return { ...x, text: x.text.replace(/,"ts":\d+/g, "") }; }, { calls: t.calls }); };

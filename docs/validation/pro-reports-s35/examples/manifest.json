@@ -30,8 +30,8 @@
         },
         "html": {
           "name": "personal_risk_review--complete--owner--usd_units.html",
-          "sha256": "18bdaad72de5250ca19f1d716b42605a4ffd760a7dc5e79321bb572188e773ec",
-          "bytes": 6032
+          "sha256": "65ff95aa4dbbd568f614a51b1677a91b4173951c3bc625f552a1d83bde705833",
+          "bytes": 7472
         }
       }
     },
@@ -61,8 +61,8 @@
         },
         "html": {
           "name": "personal_risk_review--exceptions--owner--usd_units.html",
-          "sha256": "1f2ca03c8c1c8002fd8386e900373b5db0224ef325a7ad775176ffc9cc41cff6",
-          "bytes": 6646
+          "sha256": "1bf141319c2d5483692bb553f6139e86641988083f6ea3bbd42821ea7d058423",
+          "bytes": 8260
         }
       }
     },
@@ -92,8 +92,8 @@
         },
         "html": {
           "name": "personal_risk_review--exceptions--recipient--eur_thousands.html",
-          "sha256": "ff7d058a3a98a15bdfea99c57c352092f5c551cc1b9aecff24c0c970d1af2350",
-          "bytes": 6809
+          "sha256": "1a70f3fd452b37e93813cfcd20e5e517984c671b8f3288fb3e20bbaf9331de6e",
+          "bytes": 8311
         }
       }
     },
@@ -123,8 +123,8 @@
         },
         "html": {
           "name": "personal_risk_review--historical--owner--usd_units.html",
-          "sha256": "cb9d87712d223d4c24a8308fd353f1771d7f21719935ab3f2af6539b263e5c11",
-          "bytes": 6637
+          "sha256": "4f7d9345b160b3896dca72d341f8f7dd03df265ebc1654fcb82fd71d59774a5c",
+          "bytes": 8251
         }
       }
     },
@@ -154,8 +154,8 @@
         },
         "html": {
           "name": "personal_risk_review--withheld--owner--usd_units.html",
-          "sha256": "c91e3e25be955615a96998cbae4a7e0a56c9aa077301b78c1e67d8294698f843",
-          "bytes": 3469
+          "sha256": "9ae9e8a22216fd93fb4769d24069b97dd75e3fa5789bf0331923b0699d89fc16",
+          "bytes": 4416
         }
       }
     },
@@ -185,8 +185,8 @@
         },
         "html": {
           "name": "lending_stress--exceptions--owner--usd_units.html",
-          "sha256": "a3e167e9982faf0e91c4fbd3d1f1329b742990dad5f52201427a2776a8586f89",
-          "bytes": 5374
+          "sha256": "c787f978b5a359f474f2803f4a9f261d788e05b264fa06b55958bd1a2f48ed43",
+          "bytes": 6624
         }
       }
     },
@@ -216,8 +216,8 @@
         },
         "html": {
           "name": "multi_asset_exposure--complete--owner--usd_units.html",
-          "sha256": "22f5d2367477417dcd24f4bfd098e16148fec34170f2bafe8e2c4aa2678c4d85",
-          "bytes": 5406
+          "sha256": "a413ed2aecd58939655160418d56fbaa230c06945ee4ae4db120839aeee92980",
+          "bytes": 6645
         }
       }
     },
@@ -247,8 +247,8 @@
         },
         "html": {
           "name": "exceptions--exceptions--owner--usd_units.html",
-          "sha256": "19ac318cec2694fa93eba46b10475da4e110f0d2142b4f390208ea4e533e9bb9",
-          "bytes": 4450
+          "sha256": "d3e5c2da2c5540aaa14944cabea78220048c22fcf53a4af5dcb4d16cb234fffd",
+          "bytes": 5452
         }
       }
     },
@@ -278,8 +278,8 @@
         },
         "html": {
           "name": "blank--complete--owner--usd_units.html",
-          "sha256": "e9fa9ea0b6202663c37e0edc54ebbb2b29e63b4b07391d4b15ec55547865d949",
-          "bytes": 4138
+          "sha256": "34510b2d07c02562e41c09934f24aab1d4aaa40c552d5cd88d50f8af63d56159",
+          "bytes": 5085
         }
       }
     }

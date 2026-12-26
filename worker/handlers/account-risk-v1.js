@@ -36,6 +36,7 @@
 import { requireSession, newId as authNewId } from "../lib/auth.js";
 import { getSubscription, tierLimit, TIERS } from "../lib/tiers.js";
 import { D1AssetWatchlistStore, QUOTA_KEY as AWL_QUOTA_KEY } from "../lib/asset-watchlist-store-d1.js";
+import { withRatings } from "../lib/asset-watchlist-read.js";
 import { prefetchAssetResolver } from "../lib/asset-registry-resolver.js";
 import { alertRulesService, availabilityFrom } from "../lib/alert-rules-v1.js";
 import { D1RuleRepo } from "../lib/alert-rules-store-d1.js";
@@ -126,7 +127,12 @@ async function publishedSnapshotCount(db) {
   try {
     const r = await db.prepare("SELECT COUNT(*) AS n FROM risk_snapshots WHERE state = 'published'").first();
     return Number(r?.n ?? 0);
-  } catch { return 0; }
+  } catch (e) {
+    // Before the snapshot tables exist there is nothing published. Any other
+    // failure is unknown, not zero: "no published snapshot" would be false.
+    if (/no such table/i.test(String(e?.message))) return 0;
+    throw e;
+  }
 }
 
 // The asset_watchlist.size value from the tier table, or undefined when the
@@ -177,8 +183,10 @@ async function assetWatchlists(request, env, auth, match, opts) {
   switch (match.route) {
     case "awl":
       if (method === "GET") {
-        const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit), store.recordVisit(user.id)]);
-        return json({ ok: true, lists, quota, last_visit_at: visit.last_visit_at });
+        const [lists, quota, visit] = await Promise.all([store.listLists(user.id), store.quota(user.id, limit),
+          // A page that only asks which lists exist (the Watch control) is not a visit to the lists.
+          new URL(request.url).searchParams.get("visit") === "0" ? store.lastVisit(user.id) : store.recordVisit(user.id)]);
+        return json({ ok: true, lists: await withRatings(db, lists, { now: (opts.now || Date.now)(), lastVisitAt: visit.last_visit_at }), quota, last_visit_at: visit.last_visit_at });
       }
       if (method === "POST") return out(await store.createList(user.id, { name: body.name }), 201);
       return methodNotAllowed(["GET", "POST"]);

@@ -22,7 +22,7 @@ import { isConfigured as emailConfigured } from "../../lib/email.js";
 import { isConfigured as telegramConfigured } from "../../lib/telegram.js";
 import { sanctionsStatus } from "../../lib/sanctions.js";
 import { allJobLag, parseDisabledJobs, slotReport } from "../../lib/job-lag.js";
-import { disabledJobs, weekBaseline } from "../../lib/health-baseline.js";
+import { JOB_SWITCH, disabledJobs, weekBaseline } from "../../lib/health-baseline.js";
 import { freshnessReport } from "../../lib/freshness.js";
 import { ingestLagQueue } from "../ingest.js";
 import { queueMetrics, STATE } from "../../lib/review-queue.js";
@@ -147,10 +147,10 @@ async function datasetAsOf(env) {
   return out;
 }
 
-// Jobs that are off on purpose: DISABLED_JOBS, and ingestion while INGEST_ENABLED is not "1" (#753).
+// Jobs that are off on purpose: DISABLED_JOBS, and those whose own switch is not "1" (#753, #165).
 function jobsOff(env) {
   const off = parseDisabledJobs(env.DISABLED_JOBS);
-  for (const job of disabledJobs(env)) off[job] ??= { reason: "INGEST_ENABLED is not 1" };
+  for (const job of disabledJobs(env)) off[job] ??= { reason: `${JOB_SWITCH[job]} is not 1` };
   return off;
 }
 

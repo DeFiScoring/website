@@ -12,9 +12,9 @@ import {
   pinnedSnapshot, indexCommit, manifestOf, verifyManifest, validateManifest, compilePolicy, isSafePath,
   listCommit, main as cli, DEFAULT_POLICY, SCHEMA,
 } from "../tools/intel/code/repo-index.mjs";
-import { makeScope, gitChangedPaths } from "../tools/intel/code/snapshot.mjs";
-import { build, update, digest, validateIndex, canonical, sha256 } from "../tools/intel/code/index.mjs";
-import { HELDOUT_PATHS } from "../tools/intel/lib/heldout-policy.js";
+import { makeScope, gitChangedPaths, gitSnapshot } from "../tools/intel/code/snapshot.mjs";
+import { build, update, digest, digest as codeDigest, findSymbol, validateIndex, canonical, sha256 } from "../tools/intel/code/index.mjs";
+import { HELDOUT_PATHS, isHeldoutPath } from "../tools/intel/lib/heldout-policy.js";
 import { DETECTORS } from "../tools/intel/lib/redaction.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -68,6 +68,9 @@ const EXCLUDED_BY = {
   "config/prod-credentials.yaml": "secret-file",
   "keys/id_ed25519": "secret-file",
   "certs/server.pem": "secret-file",
+  ...Object.fromEntries(["up/.ENV", "up/.Env.production", "up/.DEV.VARS", "up/.NPMRC", "up/ID_RSA", "up/Server.PEM", "up/server.KEY", "up/Credentials.json", "up/SECRETS.yaml",
+    "more/.envrc", "more/prod.env", "more/env.production", "more/.git-credentials", "more/.aws/credentials", "more/credentials", "more/.pypirc", "more/.docker/config.json", "more/.vault-token",
+    "more/id_rsa.bak", "more/deploy_id_rsa", "more/server.pem.bak", "more/secrets.json.old", "more/prod.tfvars", "more/secrets.properties", "more/terraform.tfstate"].map((p) => [p, "secret-file"])),
   "eval/heldout/answers.json": "restricted-heldout",
   "tools/intel/bench/task.json": "restricted-heldout",
   "dist/index.html": "generated",
@@ -84,6 +87,7 @@ const EXCLUDED_BY = {
 };
 write(repo, SOURCE);
 write(repo, {
+  ...Object.fromEntries(Object.keys(EXCLUDED_BY).filter((p) => /^(up|more)\//.test(p)).map((p) => [p, "API_KEY=synthetic\n"])),
   ".env": "API_KEY=synthetic\n", "deploy/.env.production": "X=1\n", ".dev.vars": "X=1\n", ".npmrc": "registry=https://registry.example.invalid/\n",
   "config/service-account.json": "{}\n", "config/prod-credentials.yaml": "a: b\n", "keys/id_ed25519": "not a real key\n", "certs/server.pem": "not a real cert\n",
   "eval/heldout/answers.json": '{"answer": 42}\n', "tools/intel/bench/task.json": '{"q": 1}\n',
@@ -207,16 +211,26 @@ let B;
 // ---------------- policy ----------------
 {
   const heldRule = DEFAULT_POLICY.paths.find((r) => r.rule === "restricted-heldout");
-  check("policy: held-out patterns are exactly tools/intel/lib/heldout-policy.js HELDOUT_PATHS (INT-062)", eq(heldRule.patterns.map((p) => new RegExp(p).source).sort(), HELDOUT_PATHS.map((r) => r.source).sort()), { policy: heldRule.patterns, heldout: HELDOUT_PATHS.map((r) => r.source) });
+  check("policy: held-out patterns are exactly tools/intel/lib/heldout-policy.js HELDOUT_PATHS (INT-062)", eq(heldRule.patterns.map((p) => String(new RegExp(p, heldRule.ignore_case ? "i" : ""))).sort(), HELDOUT_PATHS.map((r) => (r.flags.includes("i") ? String(r) : String(new RegExp(r.source, "i")))).sort()), { policy: heldRule.patterns, heldout: HELDOUT_PATHS.map((r) => r.source) });
+  const heldRe = compilePolicy().pathRules.find((r) => r.rule === "restricted-heldout").res;
+  check("policy: held-out paths are excluded in any letter case", ["test/HeldOut/a.js", "test/Answer-Key.json", "tools/intel/bench/x.json"].every((p) => heldRe.some((r) => r.test(p))) && !heldRe.some((r) => r.test("test/a.js")));
   const ids = new Set(DETECTORS.filter((d) => d.class === "restricted").map((d) => d.id));
   check("policy: every content detector is a restricted-class detector of intel-redaction/1 (INT-015)", DEFAULT_POLICY.content.detectors.every((d) => ids.has(d)));
   check("policy: an unknown detector, a bad schema and a bad size are refused", throws(() => compilePolicy({ ...DEFAULT_POLICY, content: { detectors: ["nope"] } })) && throws(() => compilePolicy({ ...DEFAULT_POLICY, schema: "x" })) && throws(() => compilePolicy({ ...DEFAULT_POLICY, max_bytes: 0 })));
-  check("policy: digest changes with any edit", compilePolicy().ref.sha256 !== compilePolicy({ ...DEFAULT_POLICY, version: "2" }).ref.sha256);
+  check("policy: digest changes with any edit", compilePolicy().ref.sha256 !== compilePolicy({ ...DEFAULT_POLICY, version: DEFAULT_POLICY.version + ".1" }).ref.sha256);
   const small = { ...structuredClone(DEFAULT_POLICY), max_bytes: 30 };
   const ms = pinnedSnapshot(repo, A, { policy: small }).manifest();
   check("policy: max_bytes excludes larger files as oversize, before they are read", ms.excluded.some((x) => x.path === "src/a.js" && x.rule === "oversize") && !ms.files.some((f) => f.bytes > 30));
   const safeAgree = ["src/a.js", "a b/c.js", "../x", "/abs", "a//b", "-x", "x\ny", "a/./b", "ok@1.js"].every((p) => isSafePath(p) === makeScope({ include: [""] }).accepts(p));
   check("policy: the safe-path rule agrees with the INT-035 snapshot scope on edge cases", safeAgree);
+  {
+    const r2 = mkRepo("r-joined");
+    write(r2, { "a.js": `const x = "PREFIX_${CANARY_AWS}";\n`, "b.js": `const y = "prod_${["gh", "p_"].join("")}${"a1B2".repeat(9)}";\n`, "bom.js": "\ufeffexport function alpha() { return 1; }\n" });
+    const c = commit(r2, "x"), pinned = pinnedSnapshot(r2, c), plain = gitSnapshot(r2, c);
+    check("content: a token joined to a name is seen", pinned.excluded().map((x) => `${x.path}=${x.rule}`).join() === "a.js=content:aws_access_key_id,b.js=content:github_token", pinned.excluded());
+    const i1 = build(pinned), i2 = build({ ...plain, paths: () => ["bom.js"] });
+    check("a byte order mark: both snapshots read the same text, and the first symbol is found", pinned.read("bom.js") === plain.read("bom.js") && codeDigest({ ...i1, policy_sha256: null }) === codeDigest({ ...i2, policy_sha256: null }) && i1.policy_sha256 !== i2.policy_sha256 && findSymbol(i1, "alpha").length === 1);
+  }
   // A reviewed waiver is pinned to one blob: it admits that exact file and nothing after a change.
   const blob = g(repo, "rev-parse", `${A}:docs/howto.md`);
   const waived = structuredClone(DEFAULT_POLICY);
@@ -253,8 +267,28 @@ let B;
   const tracked = new Set(listCommit(root, m.commit).map((e) => e.path));
   const bad = m.files.filter((f) => /(^|\/)(node_modules|dist|heldout|held-out|eval-answers)\//.test(f.path) || /^tools\/intel\/bench\//.test(f.path) || /\.min\.js$|(^|\/)\.env/.test(f.path));
   check("this repository: no dependency, build output, held-out or secret-named path is indexed", bad.length === 0, bad.slice(0, 5));
+  // Not by path: the replay canary is written only in its answer key, so finding it in served text means the answers are served.
+  const canary = JSON.parse(fs.readFileSync(path.join(root, "tools/intel/replay/data/answer-key.json"), "utf8")).canary;
+  const keys = [...tracked].filter((p) => /answer-key/i.test(path.posix.basename(p)));
+  check(`this repository: no answer key is indexed (${keys.length} tracked), and the replay canary is in no indexed file`, keys.length >= 4 && keys.every((p) => m.excluded.some((x) => x.path === p && x.rule === "restricted-heldout")) && snap.paths().every((p) => !snap.read(p).includes(canary)), keys);
+  check("this repository: the replay's held-out cases and fixing commits are not indexed", !snap.paths().some((p) => p.startsWith("tools/intel/replay/data/")) && snap.paths().includes("tools/intel/replay/retrieve.mjs"));
   check("this repository: .npmrc is excluded as a secret file, tracked files only", m.excluded.some((x) => x.path === ".npmrc" && x.rule === "secret-file") && m.files.every((f) => tracked.has(f.path)));
   check("this repository: this test file itself is indexed (it holds no credential-shaped text)", m.files.some((f) => f.path === "test/intel-repo-index.mjs") || !g(root, "ls-files", "test/intel-repo-index.mjs"));
+}
+
+{
+  // Generators and copies of held-out material.
+  const snap = pinnedSnapshot(root, "HEAD");
+  check("this repository: the script that writes the explanation answer key is not indexed", listCommit(root, snap.commit).some((e) => e.path === "scripts/validation/build-explanation-corpus.mjs") && !snap.paths().includes("scripts/validation/build-explanation-corpus.mjs"));
+  const repo = path.join(tmp, "copies"); fs.mkdirSync(path.join(repo, "eval/heldout"), { recursive: true }); fs.mkdirSync(path.join(repo, "docs"));
+  g(repo, "init", "-q");
+  const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), t); };
+  w("eval/heldout/answers.json", '{"a":"COPY-CANARY"}'); w("docs/copy.json", '{"a":"COPY-CANARY"}'); w("Tools/Intel/Bench/a.json", "{}\n"); w("eval/heldout/empty", ""); w("eval/heldout/package.json", '{"type":"module"}'); w("package.json", '{"type":"module"}'); w("eval/heldout/LICENSE", "MIT\n"); w("LICENSE", "MIT\n"); w("src/empty.js", ""); w("src/a.js", "export const a = 1;\n");
+  g(repo, "add", "-A"); g(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "x");
+  const s = pinnedSnapshot(repo, "HEAD");
+  check("an exact copy of a held-out file is excluded with it", s.excluded().some((x) => x.path === "docs/copy.json" && x.rule === "restricted-heldout") && s.paths().join() === "LICENSE,package.json,src/a.js,src/empty.js", [s.paths(), s.excluded()]);
+  check("a manifest with copies excluded still verifies", verifyManifest(repo, s.manifest()).ok);
+  check("held-out folders are recognised in any letter case", ["Tools/Intel/Bench/a.json", "tools/intel/Replay/data/x.json", "EVAL/HELDOUT/a"].every(isHeldoutPath));
 }
 
 // ---------------- contract and docs ----------------
