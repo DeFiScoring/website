@@ -41,7 +41,7 @@ export function scanCoverage(p) {
   const balances = some([p.ALCHEMY_KEY, p.MORALIS_KEY]);
   const lending = some([p.ALCHEMY_KEY, nodes]);
   const age = p.ETHERSCAN_API_KEY;
-  return { balances, lending, age, ageOnOptimismAndBase: every([age, p.ALCHEMY_KEY]), 
+  return { balances, lending, age, ageOnOptimismAndBase: every([age, p.ALCHEMY_KEY]),
     // Without the explorer key a score is still stored, but with a neutral age that nobody read. That is not a whole one.
     stored: every([balances, lending, age]) };
 }
