@@ -205,8 +205,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     const form = fs.readFileSync(new URL("../dashboard/alerts.html", import.meta.url), "utf8");
     const fed = !/protocol_events:\s*\[\]/.test(cron) || /protocolEventsForAlerts\s*\(/.test(cron);
     check("the alerts form offers protocol_event only once the scan feeds it", fed || !/<option value="protocol_event"/.test(form));
+    const shown = (html) => html.split("<!--").map((part, i) => (i ? part.split("-->").slice(1).join("-->") : part)).join("");
     const promised = ["api.md", "pricing/index.html", "dashboard/alerts.html", "assets/js/onboarding-rule.js"]
-      .filter((f) => /protocol[- ]events?\b/i.test(fs.readFileSync(new URL("../" + f, import.meta.url), "utf8").replace(/<!--[^]*?-->/g, "")));
+      .filter((f) => /protocol[- ]events?\b/i.test(shown(fs.readFileSync(new URL("../" + f, import.meta.url), "utf8"))));
     check("and no page or document for readers promises it before that", fed || !promised.length, promised);
   }
 
