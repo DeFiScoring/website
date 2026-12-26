@@ -107,7 +107,6 @@
   {"path":"worker/lib/reliability/publication-authority.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #754."},
   {"path":"worker/lib/reliability/ranking-journey.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #759."},
   {"path":"worker/lib/reliability/release-gate.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #759."},
-  {"path":"worker/lib/reliability/restore-fencing.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #755."},
   {"path":"worker/lib/reliability/slo-budget.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #753."},
   {"path":"worker/lib/reliability/slot-coverage.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #753."},
   {"path":"worker/lib/reliability/version-compat.js","owner_issue":"unassigned","reason":"Not imported when first listed, 2026-12-26. The first issue its header names is #756."},

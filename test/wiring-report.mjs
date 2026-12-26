@@ -10,7 +10,7 @@ import { wiring, listProblems, entryPoints, perFolder, unassigned, LIST } from "
 
 // The number of entries without an owning issue may fall, never rise. Lower it
 // when you assign some.
-const MAX_UNASSIGNED = 138;
+const MAX_UNASSIGNED = 137;
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let pass = 0, fail = 0;
