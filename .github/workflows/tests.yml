@@ -259,7 +259,9 @@ jobs:
     # Same pinned image as deploy.yml's browser job (#579); test/browser-env.mjs
     # fails if the two differ.
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Green runs took 13 to 19 minutes. deploy.yml waits for this job too, so a
+    # slow runner must not cancel a release: the limit is for a hang.
+    timeout-minutes: 30
     outputs:
       evidence_digest: ${{ steps.evidence.outputs.digest }}
       evidence_attempt: ${{ steps.evidence.outputs.attempt }}
@@ -620,14 +622,36 @@ jobs:
       - name: "Client reports, recipient page and recurring reviews (browser, #779)"
         run: node test/client-reports.cjs
 
-      # pro_shell and pro_reports stay off in _config.yml (#809).
-      - name: Build the Pro shell copy, flag on
+      - name: "Research export of tokenized assets (browser, #814)"
+        run: node test/rwa-export-browser.cjs
+
+      - name: "Design tokens on built pages (browser)"
+        run: SITE_DIR=_site node test/design-tokens-browser.cjs
+
+      # These flags stay off in _config.yml (#809).
+      - name: Build the Pro shell copy, flags on
         run: |
-          printf 'pro_shell: true\npro_reports: true\n' > "$RUNNER_TEMP/pro-flags.yml"
+          printf 'pro_shell: true\npro_reports: true\nportfolios_page: true\nstress_lab: true\n' > "$RUNNER_TEMP/pro-flags.yml"
           SITE_OUT="$RUNNER_TEMP/site-pro" SITE_CONFIG=_config.yml,"$RUNNER_TEMP/pro-flags.yml" node scripts/build-site.mjs --target worker
 
       - name: "Pro usage page, flag on (browser, #856, #860, #861)"
         run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/pro-usage.cjs
+
+      - name: "Portfolios page, flag on (browser, #1024)"
+        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/portfolios-browser.mjs
+
+      - name: "Stress lab, flag on (browser, #200)"
+        run: SITE_DIR="$RUNNER_TEMP/site-pro" node test/stress-lab-browser.mjs
+
+      # Here and not in the worker suite, which uses 10 of its 15 minutes.
+      - name: "Intel repair retrieval at a past cutoff (#200)"
+        run: node test/intel-repair-replay.mjs
+
+      - name: "Intel financial invariants (#1114)"
+        run: node test/intel-financial-invariants.mjs
+
+      - name: "Intel stress benchmarks (#1115)"
+        run: node test/intel-stress-benchmarks.mjs
 
       # Replays past failures from their own commits, so it needs the history.
       # A step here, not a job, because runners are scarce.

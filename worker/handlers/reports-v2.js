@@ -26,8 +26,12 @@ import { authorizeBook, transition, activeConsent, recordConsent, revokeConsent,
 import { approvalRecheck, consumeIssueQueue, createIssueJob, ed25519Signer, publicJob } from "../lib/pro/issuance.js";
 import { reportStore } from "../lib/pro/report-store.js";
 import { retrieve, history } from "../lib/pro/distribution.js";
+import { accountFor } from "../lib/pro/account.js";
+import { approvalRefusal } from "../lib/pro/release-gate.js";
 import { opaqueRef } from "../lib/pi-hash.js";
 import { CLIENT_ROUTES, handleClientBooks, runReportSchedules } from "./client-books.js";
+
+export { accountFor };
 
 const NO_STORE = { "content-type": "application/json", "cache-control": "no-store, private" };
 const json = (body, status = 200, extra = {}) => new Response(JSON.stringify(body), { status, headers: { ...NO_STORE, ...extra } });
@@ -49,24 +53,6 @@ async function commentaryCapability(provider, user, digest, now) {
 export function flagsOf(env) {
   try { return { ...DEFAULT_FLAGS, ...(env.PRO_REPORT_FLAGS ? JSON.parse(env.PRO_REPORT_FLAGS) : {}) }; }
   catch { return { ...DEFAULT_FLAGS }; }
-}
-
-/**
- * Plan and status from the subscription row; a read failure is "unknown", never "free".
- * Same paid-period cutoff as getSubscription() in worker/lib/tiers.js: a past_due
- * or cancel-at-period-end plan whose current_period_end (epoch ms) has passed is
- * "expired" (lapsed: new work denied, local reopen/export of authorized work kept).
- */
-export async function accountFor(env, user, nowMs = Date.now()) {
-  try {
-    const row = await env.HEALTH_DB.prepare("SELECT tier, status, current_period_end, cancel_at_period_end FROM subscriptions WHERE user_id = ?").bind(user.id).first();
-    if (!row) return { id: user.id, plan: "free", plan_status: "active" };
-    const ended = row.current_period_end != null && Number(row.current_period_end) < nowMs;
-    if (ended && (row.status === "past_due" || row.cancel_at_period_end)) return { id: user.id, plan: row.tier, plan_status: "expired" };
-    return { id: user.id, plan: row.tier, plan_status: row.status };
-  } catch {
-    return { id: user.id, plan: null, plan_status: null };
-  }
 }
 
 /**
@@ -158,7 +144,8 @@ export function issuerKeys(env) {
 export async function handleReportsV2(request, env, deps) {
   const url = new URL(request.url);
   const parts = url.pathname.replace(/\/+$/, "").split("/").slice(4); // after /api/v2/reports
-  const now = (deps.now || (() => new Date().toISOString()))();
+  const clock = deps.now || (() => new Date().toISOString());
+  const now = clock();
   const flags = flagsOf(env);
 
   // Recipient routes authenticate by bearer token, not by session.
@@ -167,10 +154,10 @@ export async function handleReportsV2(request, env, deps) {
     const auth = request.headers.get("authorization") || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7) : null;
     if (parts[1] === "history") {
-      const r = await history(env.HEALTH_DB, { token, now, keyring: issuerKeys(env) });
+      const r = await history(env.HEALTH_DB, { token, now: clock, keyring: issuerKeys(env) });
       return json(r.body, r.status, r.headers);
     }
-    const r = await retrieve(env.HEALTH_DB, reportStore(deps.r2 || env.PRO_REPORTS_R2), { token, format: parts[2], if_none_match: request.headers.get("if-none-match"), now });
+    const r = await retrieve(env.HEALTH_DB, reportStore(deps.r2 || env.PRO_REPORTS_R2), { token, format: parts[2], if_none_match: request.headers.get("if-none-match"), now: clock, keyring: issuerKeys(env) });
     if (r.status === 200) return new Response(r.body, { status: 200, headers: r.headers });
     return new Response(r.body ? JSON.stringify(r.body) : null, { status: r.status, headers: r.headers });
   }
@@ -213,6 +200,8 @@ export async function handleReportsV2(request, env, deps) {
     const rv = await env.HEALTH_DB.prepare("SELECT * FROM pro_reviews WHERE review_id = ? AND book_id = ?").bind(body.review_id, body.book_id).first();
     if (!rv) return json({ error: "not_found" }, 404);
     if (rv.state !== "approved") return json({ error: "approval_required", state: rv.state }, 409);
+    const lapsed = await approvalRefusal(env.HEALTH_DB, { review_id: rv.review_id, book_id: rv.book_id, revision_digest: rv.revision_digest, now });
+    if (lapsed) return json({ error: lapsed }, 409);
     // Grants come from server-side records; `archive: true` in the body is a request, not consent.
     const g = await grantsFor(env, s.user, body.book_id);
     const ctx = { account, flags, grants: g, quota: deps.quota || {} };
@@ -257,14 +246,16 @@ export const runSchedules = (env, now = new Date().toISOString()) => runReportSc
 });
 
 /**
- * What a queued job must still pass: the review and consent (approvalRecheck),
- * then the requester's role on the book, plan and issuance grant. The allowance
- * was checked when the request was accepted.
+ * What a queued job must still pass: the review, its reviewer and the consent
+ * (approvalRecheck), then the requester's role on the book, plan and issuance
+ * grant. The allowance was checked when the request was accepted.
  */
 const ACCEPTED = { "issued.reports": { remaining: 1 }, "archive.bytes": { remaining: 1 } };
 export function issueRecheck(env, now) {
-  const approved = approvalRecheck(env.HEALTH_DB);
+  const clock = typeof now === "function" ? now : () => now;
+  const approved = approvalRecheck(env.HEALTH_DB, clock);
   return async (job) => {
+    const now = clock();
     const r = await approved(job);
     if (!r.ok) return r;
     const user = { id: job.org_id };
@@ -286,7 +277,7 @@ export function issueRecheck(env, now) {
  */
 export const runIssueQueue = (batch, env, opts = {}) => consumeIssueQueue(batch, env.HEALTH_DB, async () => {
   if (!flagsOf(env).report_issuance) return null;
-  const now = opts.now || new Date().toISOString();
+  const now = opts.now || (() => new Date().toISOString());
   const key = env.PRO_REPORTS_SIGNING_KEY, key_id = env.PRO_REPORTS_SIGNING_KEY_ID;
   return {
     now, recheck: issueRecheck(env, now), r2: reportStore(env.PRO_REPORTS_R2),
