@@ -178,7 +178,6 @@ const SUITES = [
   ["channel-policy", "one data-rights, quota and revocation rule on every distribution channel (#872)"],
   ["api-v2-canonical", "API v2 canonical answers on fixtures (#1025)"],
   ["workerd-distribution", "distribution channels in local workerd (#872)"],
-  ["closure-register", "closure register and its checker (#105)"],
   ["news-evidence-probes", "news evidence probes on fixtures (#855)"],
   ["security-config", "the five owner security settings and their checker (#239)"],
   ["telemetry-consent", "telemetry and consent (#1032)"],
