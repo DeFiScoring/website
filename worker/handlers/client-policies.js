@@ -60,17 +60,17 @@ export function policyRoutes({ member, denied, refuse, ok, line, id, count, text
     "GET books/:id/policies/:ref": async (c) => answer(await P.policyInForce(c.db, { book_id: c.ref, policy_id: c.subRef, actor: c.user.id, now: c.now })),
 
     // preview: the dry run of a proposed version. accept: put it in force, naming that dry run.
-    // review: the policy in force on this portfolio, with its exceptions.
+    // review: the policy in force on this portfolio, with its exceptions. With known_at, as it stood on that day.
     "POST books/:id/policies/:ref": async (c) => {
       const a = await member(c, c.ref, "read");
       if (!a.ok) return denied(a);
-      const { action, version, positions, at, dry_run_digest } = c.body;
+      const { action, version, positions, at, dry_run_digest, known_at } = c.body;
       if (!["preview", "accept", "review"].includes(action)) return refuse("invalid_action", 400);
       if (action !== "review" && !Number.isSafeInteger(version)) return refuse("version_required", 400);
       const bad = badPortfolio(c.body, c.now);
       if (bad) return refuse(bad[0], 400, bad[1]);
       const q = { book_id: c.ref, policy_id: c.subRef, version, actor: c.user.id, positions, at, now: c.now };
-      if (action === "review") return answer(await P.reviewPolicy(c.db, q));
+      if (action === "review") return answer(await P.reviewPolicy(c.db, { ...q, known_at }));
       return answer(await (action === "accept" ? P.acceptRevision(c.db, { ...q, dry_run_digest }) : P.previewRevision(c.db, q)));
     },
 

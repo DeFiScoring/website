@@ -121,7 +121,11 @@ const row = async (share = 81) => (await act("u-owner", "review", undefined, sha
   check("two decisions on one version: one wins", same(race.map((r) => r.status).sort(), [200, 409]), race.map((r) => r.body));
   const d = await row();
   check("approved: the breach is still shown, marked as excepted", d.state === "breach" && d.excepted === true && d.exception.id === EX, d);
+  const approvedAt = d.exception.trace.at(-1).at;
   check("withdrawn: the breach stands alone again and the history is kept", (await decide("u-owner", EX, "withdrawn", 2)).status === 200 && (await row()).exception === null && same((await call("u-owner", "GET", EXS)).body.exceptions[0].trace.map((t) => t.action), ["proposed", "approved", "withdrawn"]), null);
+  const asOf = (known_at) => act("u-owner", "review", undefined, 81, { known_at });
+  const past = await asOf(approvedAt), odd = await said([asOf(iso(T + 5 * DAY)), asOf("soon"), asOf(null).then((r) => ({ status: r.status, body: { error: r.body.decisions?.length } }))]);
+  check("the review as it stood when it was approved still shows the exception; a later day or a broken date is refused", past.body.known_at === approvedAt && past.body.decisions.find((x) => x.key === "issuer-x").excepted === true && same(odd, ["400 invalid_known_at", "400 invalid_known_at", "200 2"]), [past.body, odd]);
 }
 
 // ── what is kept, limits and failures ───────────────────────────────────────

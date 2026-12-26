@@ -13,7 +13,7 @@
 //   listExceptions(db, { book_id, actor, now })                      every request with its trace
 //   requestException(db, { exception_id, book_id, policy_id, group_key, actor, assigned_to, expires_at, reason, evidence_ids, positions, at, now })
 //   decideException(db, { exception_id, to, actor, reason, expected_version, now })
-//   reviewPolicy(db, { book_id, policy_id, actor, positions, at, now })   decisions with their exceptions
+//   reviewPolicy(db, { book_id, policy_id, actor, positions, at, known_at?, now })   decisions with their exceptions
 //
 // Positions are passed in and never stored; their digest is. A person never
 // accepts a revision or approves an exception of their own.
@@ -223,30 +223,39 @@ export async function listExceptions(db, { book_id, actor, now }) {
 }
 const trace = (events, exception_id) => events.filter((e) => e.exception_id === exception_id).map((e) => ({ at: e.at, by: e.actor_user_id, role: e.role, action: e.action, reason: e.reason }));
 
-/** Exceptions of one policy version, in the shape withExceptions() reads. A withdrawn one is history, not a pending or refused excuse. */
-async function exceptionsOf(db, book_id, policy_id, version) {
-  const rows = (await db.prepare("SELECT * FROM pro_policy_exceptions WHERE book_id = ? AND policy_id = ? AND policy_version = ? AND state <> 'withdrawn' ORDER BY exception_id").bind(book_id, policy_id, version).all()).results;
+/**
+ * Exceptions of one policy version as they stood at `known`, in the shape
+ * withExceptions() reads. The state is the last entry of the trace by then, so
+ * a later decision never changes an earlier answer. One not requested yet, or
+ * withdrawn by then, is left out: it is history, not a pending or refused excuse.
+ */
+async function exceptionsOf(db, book_id, policy_id, version, known) {
+  const rows = (await db.prepare("SELECT * FROM pro_policy_exceptions WHERE book_id = ? AND policy_id = ? AND policy_version = ? ORDER BY exception_id").bind(book_id, policy_id, version).all()).results;
   const events = (await db.prepare(`SELECT v.* FROM pro_policy_exception_events v JOIN pro_policy_exceptions e ON e.exception_id = v.exception_id
     WHERE e.book_id = ? AND e.policy_id = ? AND e.policy_version = ? ORDER BY v.exception_id, v.row_version`).bind(book_id, policy_id, version).all()).results;
-  return rows.map((r) => ({ id: r.exception_id, key: r.group_key, policy_id, policy_version: version, assigned_to: r.assigned_to, state: r.state, expires_at: r.expires_at,
-    evidence_ids: JSON.parse(r.evidence_json), trace: trace(events, r.exception_id) }));
+  const by = events.filter((e) => Date.parse(e.at) <= Date.parse(known));
+  return rows.map((r) => ({ id: r.exception_id, key: r.group_key, policy_id, policy_version: version, assigned_to: r.assigned_to, state: by.findLast((e) => e.exception_id === r.exception_id)?.action,
+    expires_at: r.expires_at, evidence_ids: JSON.parse(r.evidence_json), trace: trace(by, r.exception_id) })).filter((e) => e.state && e.state !== "withdrawn");
 }
 
 /**
  * A frozen portfolio tested by the version that applied on the portfolio's own
  * date `at`, with the exceptions of that version as they stand at `now`. A
- * breach stays a breach.
+ * breach stays a breach. `known_at` asks what this review said on an earlier
+ * day: only versions accepted and decisions made by then count.
  */
-export async function reviewPolicy(db, { book_id, policy_id, actor, positions, at, now }) {
+export async function reviewPolicy(db, { book_id, policy_id, actor, positions, at, known_at = null, now }) {
   const time = instant(now);
   if (!time) return no(400, "invalid_clock");
   const auth = await authorizeBook(db, { user_id: actor, book_id, action: "read", now: time });
   if (!auth.ok) return auth;
   if (!frozen(positions)) return no(400, "positions_required");
   if (!instant(at)) return no(400, "invalid_cutoff");
-  const list = await accepted(db, book_id, policy_id), p = inForceAt(list, at);
+  const known = known_at === null ? time : instant(known_at);
+  if (!known || Date.parse(known) > Date.parse(time) || Date.parse(known) < Date.parse(at)) return no(400, "invalid_known_at");
+  const list = (await accepted(db, book_id, policy_id)).filter((r) => Date.parse(r.accepted_at) <= Date.parse(known)), p = inForceAt(list, at);
   if (!p) return none(list, at);
   const evaluation = evaluatePolicy(p.policy, positions, { at });
   // A limit accepted after the portfolio's date was not the limit people had then: the answer says so.
-  return { ok: true, policy_digest: p.policy_digest, accepted_at: p.accepted_at, accepted_after_cutoff: Date.parse(p.accepted_at) > Date.parse(at), positions_digest: digestOf(positions), ...withExceptions(evaluation, await exceptionsOf(db, book_id, policy_id, p.version), { now: time }) };
+  return { ok: true, known_at: known, policy_digest: p.policy_digest, accepted_at: p.accepted_at, accepted_after_cutoff: Date.parse(p.accepted_at) > Date.parse(at), positions_digest: digestOf(positions), ...withExceptions(evaluation, await exceptionsOf(db, book_id, policy_id, p.version, known), { now: known }) };
 }

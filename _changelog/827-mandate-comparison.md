@@ -9,4 +9,5 @@ The investment policy prototype can review local positions, compare a draft with
 - The database itself refuses to edit, replace or invent history. Holdings are never stored, only their digest.
 - Account export and deletion cover the new tables.
 - A review says when its limit was accepted only after the portfolio's date. A policy whose owner has lost access cannot come into force.
+- A review can be repeated as it stood on an earlier day. Later decisions and new policy versions do not change that answer.
 - A version that starts later leaves today's limit and its exceptions in place until its start date. A review of an older portfolio uses the limit that applied on that date.
