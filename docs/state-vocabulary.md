@@ -154,6 +154,9 @@ cell.innerHTML = DefiStatus.badge("unpriced");
 el.textContent = DefiStatus.figure(value, state, fmtUsd);
 ```
 
+`line` is one line that opens. Its styles are in `assets/css/research.css`: only
+the research pages use it, and every other page would carry them for nothing.
+
 `action` is a link (`href`) or, when a page script does the work, a button that
 carries a data attribute: `{ label: "Try again", attr: "data-rwa-refresh" }`.
 Add `primary: true` when it is the main thing to do on the page. The words for
