@@ -17,6 +17,7 @@
 
 import { lendingMetrics, scopedLabel, SECTION_IDS, usableRate } from "./revision.js";
 import { dec, fixed, fixedHealth } from "./canon.js";
+import { attachmentFor } from "./attachments.js";
 
 export const PREVIEW_SCHEMA = "report-preview/1";
 
@@ -283,7 +284,7 @@ export function previewModel(revision, layout, opts = {}) {
     } } : {}),
     // Attached sections render only inside a section this layout shows.
     attachments: (revision.attachments || []).filter((a) => sections.some((s) => s.id === a.section))
-      .map((a) => (restricted.has("value") ? { ...a, notes: [], rows: a.rows.map((r) => ({ ...r, value: null, reason: "restricted" })) } : a)),
+      .map((a) => attachmentFor(a, { audience, restricted, hideValues, redactions })),
     // Attached rows are frozen text: never converted or scaled. They keep the
     // revision's own currency at unit 1, whatever display currency or unit the
     // layout picked, and every output says so (#783, #784).
