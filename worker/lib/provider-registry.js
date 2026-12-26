@@ -3,8 +3,8 @@
 // Chain and provider registry (#204). Contract: docs/data-contracts/provider-registry.md
 //
 // Pure rules (no I/O) plus a thin D1 layer for reading the registry and for
-// versioned, attributed writes. Nothing in the request path routes from this
-// module yet: the typed adapter (#205) is its first consumer.
+// versioned, attributed writes. In the request path it is read only by the
+// chain reader (lib/chain/reader.js, #212), which is off by default.
 //
 // Rules this module owns:
 //   * routability — an endpoint carries scoring traffic only when its chain

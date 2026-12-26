@@ -50,8 +50,8 @@ async function fill(env, job, from, to, outcome = "ok") {
   check("empty job_runs → every job-day is no_instrument, never 'absent' or a zero 'full'",
     empty.available && allDays.length === 7 * Object.keys(JOB_CATALOG).length && allDays.every((d) => d.coverage === "no_instrument"),
     allDays.map((d) => d.coverage));
-  check("empty job_runs → complete false and all 49 job-days listed as absent coverage",
-    empty.complete === false && empty.absent.length === 49 && empty.absent.every((a) => a.reason === "no_instrument"), empty.absent.length);
+  check("empty job_runs → complete false and all 63 job-days listed as absent coverage",
+    empty.complete === false && empty.absent.length === 63 && empty.absent.every((a) => a.reason === "no_instrument"), empty.absent.length);
   check("empty job_runs → observations are null, not 0",
     Object.values(empty.jobs).every((j) => j.observed.max_gap_ms === null && j.observed.max_consecutive_failures === null && j.observed.runs === 0),
     Object.values(empty.jobs).map((j) => j.observed));
@@ -115,6 +115,8 @@ async function fill(env, job, from, to, outcome = "ok") {
   await fill(env, "retention-prune", started, TODAY);
   await fill(env, "sanctions-refresh", started, TODAY);
   await fill(env, "review-queue", started, TODAY);
+  await fill(env, "report-drafts", started, TODAY);
+  await fill(env, "report-retention", started, TODAY);
   // One day of alert-scan has half its runs missing.
   await env.HEALTH_DB.prepare("DELETE FROM job_runs WHERE job = 'alert-scan' AND started_at >= ? AND started_at < ? AND (started_at / 300000) % 2 = 1")
     .bind(FROM + 5 * DAY, FROM + 6 * DAY).run();
@@ -138,7 +140,7 @@ async function fill(env, job, from, to, outcome = "ok") {
     (await weekBaseline({ ...env, RANK_SNAPSHOT_JOB_ENABLED: "1" }, { now: NOW })).jobs["build-snapshot"].enabled === true, cov("build-snapshot"));
   check("the absent list names each gap: 3 rescore days plus no_instrument days",
     b.absent.filter((a) => a.reason === "absent").map((a) => `${a.job}@${a.day}`).join(",") === "rescore@2026-12-10,rescore@2026-12-11,rescore@2026-12-12" &&
-    b.absent.filter((a) => a.reason === "no_instrument").length === 14, b.absent);
+    b.absent.filter((a) => a.reason === "no_instrument").length === 18, b.absent);
   check("a silence at the end of the window has no later run, so max gap stays at the interval and the absent days carry the signal",
     b.jobs.rescore.observed.max_gap_ms === 15 * MIN, b.jobs.rescore.observed);
   check("alert-scan max gap shows the missing runs: 10 min against a 15 min not-firing threshold",

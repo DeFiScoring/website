@@ -1,0 +1,114 @@
+{
+  "issue": 869,
+  "release_gate": 833,
+  "coverage": [
+    "U089",
+    "U090",
+    "U091",
+    "U092"
+  ],
+  "route": "/connections/own-agent/",
+  "entry": "/connections/",
+  "return": "/connections/",
+  "entitlement": "synthetic Pro owner; strict organization; independent file permission",
+  "engine": "Chromium 156.0.8078.79",
+  "tested_on": "2026-12-22",
+  "frames": [
+    {
+      "file": "desktop-consent-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "path": "/connections/own-agent/"
+    },
+    {
+      "file": "desktop-read-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "path": "/connections/own-agent/"
+    },
+    {
+      "file": "desktop-result-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "path": "/connections/own-agent/"
+    },
+    {
+      "file": "desktop-network-loss-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "path": "/connections/own-agent/"
+    },
+    {
+      "file": "phone-reflow-320.png",
+      "viewport": {
+        "width": 320,
+        "height": 568
+      },
+      "path": "/connections/own-agent/"
+    },
+    {
+      "file": "phone-setup-390.png",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "path": "/connections/own-agent/"
+    },
+    {
+      "file": "desktop-strict-1440.png",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "path": "/connections/own-agent/?scenario=strict_no_export"
+    }
+  ],
+  "checks": [
+    "The Connections page enters the desktop-agent route",
+    "First focus is a keyboard skip link",
+    "Focus moves to approval with a visible ring",
+    "Consent names North, its pinned revision and explicit flow fields",
+    "Keyboard cancellation returns focus and leaves history empty",
+    "Compatibility check returns one alias, five flows and the expected stress result",
+    "The four reads used six data units and zero hosted tokens",
+    "Desktop axe WCAG A/AA scan returned no violations []",
+    "A different book records zero fields in its history entry",
+    "Network loss removes the previous numeric results and offers recovery",
+    "Downloaded offline file verifies without network or an assistant grant read",
+    "Next read after revoke discloses zero fields",
+    "Return goes back to Connections without an uncaught page error",
+    "Reflow and visible setup at 320×568",
+    "320 CSS px with 200% text still reflows",
+    "Reflow and visible setup at 360×800",
+    "Reflow and visible setup at 375×812",
+    "Reflow and visible setup at 390×844",
+    "Phone axe WCAG A/AA scan returned no violations []",
+    "Reflow and visible setup at 430×932",
+    "Reflow and visible setup at 768×1024",
+    "Reflow and visible setup at 1440×900",
+    "strict suppresses the grant action and obeys the separate file entitlement",
+    "strict_no_export suppresses the grant action and obeys the separate file entitlement",
+    "unsupported shows a recoverable state without numeric portfolio results",
+    "stale shows a recoverable state without numeric portfolio results",
+    "evidence_missing shows a recoverable state without numeric portfolio results",
+    "No external browser requests were attempted"
+  ],
+  "reviewer": null,
+  "released": false,
+  "unrun": [
+    "Real iOS Safari",
+    "Real Android Chrome",
+    "Assistive-technology session",
+    "LM Studio and native OAuth",
+    "Local inference",
+    "Reviewer sign-off"
+  ]
+}

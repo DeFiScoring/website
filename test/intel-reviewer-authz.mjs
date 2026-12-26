@@ -114,6 +114,15 @@ check("contract: carries no person, token or secret", !/@|token\s*[:=]|sk_live|B
   const mine = item("repair-pattern", "knowledge-candidate", { submitter: { role: "reviewer", id: "eng-1" } });
   for (const cmd of R.DECISION_COMMANDS.filter((c) => c !== "revoke")) check(`self-approval: the submitter cannot ${cmd} their own item`, ask("eng-1", cmd, mine).reason === "self-approval");
   check("self-approval: the check ignores case (ENG-1 is eng-1)", ask("eng-1", "approve", item("repair-pattern", "knowledge-candidate", { submitter: { role: "collector", id: "ENG-1" } })).reason === "self-approval");
+  check("self-approval: a second name of the same party does not help", ["eng-1@v2", "agent:eng-1", "github:ENG-1"].every((id) => ask("eng-1", "approve", item("repair-pattern", "knowledge-candidate", { submitter: { role: "collector", id } })).reason === "self-approval"));
+  check("separation: nor for a processor or an excluded person", ask("eng-2", "approve", item("repair-pattern", "knowledge-candidate", { processors: ["eng-2@v3"] })).reason === "separation-of-duties" && ask("eng-2", "approve", item("repair-pattern", "knowledge-candidate", { reviewer_must_not_be: ["agent:eng-2"] })).reason === "separation-of-duties");
+  {
+    const g = (id, o = {}) => ({ id, roles: ["engineering-reviewer"], granted_by: "owner-designate", granted_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-31T00:00:00Z", ...o });
+    const errs = (...grants) => R.validateRegistry(C, { version: 1, grants }).errors.join("; ");
+    check("registry: two different people are fine", errs(g("jane"), g("joan")) === "");
+    check("registry: one person under two names cannot hold duties that exclude each other", /another name of a person/.test(errs(g("jane"), g("github:jane", { roles: [], duties: ["release-signer"] }))));
+    check("registry: a self-grant or a reviewer's grant under a second name is refused", /self-grant/.test(errs(g("jane", { granted_by: "github:jane" }))) && /granted by a reviewer/.test(errs(g("joan"), g("jane", { granted_by: "joan@v2" }))));
+  }
   check("separation: a processor of the item cannot decide on it", ask("eng-2", "approve", item("repair-pattern", "knowledge-candidate", { processors: ["intel-processor", "eng-2"] })).reason === "separation-of-duties");
   check("separation: a person in reviewer_must_not_be cannot decide", ask("eng-2", "approve", item("repair-pattern", "knowledge-candidate", { reviewer_must_not_be: ["eng-2"] })).reason === "separation-of-duties");
   check("separation: a release signer cannot review (conflicting-duties, before scope is even looked at)", ask("signer-1", "approve").reason === "conflicting-duties");

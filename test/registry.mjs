@@ -12,6 +12,7 @@ import {
   addMapping, closeRow, resolveDeployment, listDeployments, relationshipsAsOf,
   isDecimalString, validateProvenance,
 } from "../worker/lib/registry.js";
+import { ATTRIBUTION_TABLES } from "../worker/lib/attributions-d1.js";
 import { resolveContract, publishedDeployments, resolveTicker, nameAt, resolveAsset } from "../worker/lib/registry-lifecycle.js";
 import { crosswalkLegacy } from "../worker/lib/registry-seed.js";
 
@@ -45,7 +46,9 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
   // ---- schema shape -------------------------------------------------------
   check("registry tables exist after the migration", await registryAvailable(db));
   const tables = raw.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'registry_%' ORDER BY name").all().map((r) => r.name);
-  check("the library's table list matches the migration", tables.join() === [...REGISTRY_TABLES].sort().join(), tables);
+  // The attribution tables (0068) are a separate list: registryAvailable() needs every table in
+  // REGISTRY_TABLES, so adding them there would switch the registry off until 0068 is applied.
+  check("the libraries' table lists match the migrations", tables.join() === [...REGISTRY_TABLES, ...ATTRIBUTION_TABLES].sort().join(), tables);
   for (const t of tables) {
     const cols = raw.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
     const missing = PROVENANCE_COLUMNS.filter((c) => !cols.includes(c));
@@ -279,7 +282,7 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
   check("migration is idempotent (IF NOT EXISTS)", await registryAvailable(pop));
 
   // ---- contract document ----------------------------------------------------
-  const doc = readFileSync("docs/data-contracts/registry.md", "utf8");
+  const doc = readFileSync("docs/data-contracts/registry.md", "utf8") + readFileSync("docs/data-contracts/attribution.md", "utf8");
   const docMissing = [];
   for (const t of tables) {
     if (!doc.includes(`\`${t}\``)) docMissing.push(t);
@@ -290,7 +293,7 @@ const CHAIN_A = "990001", CHAIN_B = "990002", CHAIN_C = "990003";
   }
   const indexes = raw.prepare("SELECT name FROM sqlite_master WHERE type='index' AND substr(tbl_name, 1, 9) = 'registry_' AND name NOT LIKE 'sqlite_autoindex_%'").all().map((r) => r.name);
   for (const i of indexes) if (!doc.includes(i)) docMissing.push(i);
-  check("contract doc names every table, column and index", docMissing.length === 0, docMissing);
+  check("the contract docs (registry, attribution) name every table, column and index", docMissing.length === 0, docMissing);
   check("contract doc states what existed before", /What existed before/.test(doc) && doc.includes("migrations/0002_watchlists.sql"));
 
   const failed = results.filter((r) => !r.ok).length;

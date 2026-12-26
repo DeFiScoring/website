@@ -366,7 +366,9 @@ export function revocationHooks({ keyring, channel, root, policy }) {
       }
       const succ = checkSuccession(prev?.notice, prev?.sha, n, v.payload_sha256);
       if (!succ.ok) return { ok: false, reason: succ.reason };
-      if (succ.same) return { ok: true };
+      // Stored is not applied: a client killed before state.json was written has the file but no
+      // record of it. Without one the same notice is applied again, against the active release too.
+      if (succ.same && s.revocation) return { ok: true };
 
       step("apply-revocation");
       writeNoticeFile(noticeDir, v.payload_sha256, r.bytes);
