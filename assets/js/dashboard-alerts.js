@@ -81,18 +81,20 @@
   function toast(msg, kind) { window.DefiToast(msg, kind); }
   function capitalise(s) { return s ? s[0].toUpperCase() + s.slice(1) : ""; }
 
-  // Never rejects: no answer at all is __status 0.
+  // Never rejects: no answer at all, or not within half a minute, is __status 0.
   var changes = 0; // requests that may have changed something, once answered
   function api(path, opts) {
     opts = opts || {};
     return fetch(WORKER + path, Object.assign({
       credentials: "include",
       headers: Object.assign({ "content-type": "application/json" }, opts.headers || {}),
+      signal: AbortSignal.timeout && AbortSignal.timeout(30000),
     }, opts)).then(function (r) {
-      return r.json().then(function (j) { j.__status = r.status; return j; }).catch(function () {
+      return r.json().then(function (j) { j.__status = r.status; return j; }, function (e) {
+        if (!(e instanceof SyntaxError)) throw e; // it broke off
         return { success: false, error: "non_json_response", __status: r.status };
       });
-    }, function () { return { success: false, error: "no_answer", __status: 0 }; }).then(function (r) {
+    }).catch(function () { return { success: false, error: "no_answer", __status: 0 }; }).then(function (r) {
       if (opts.method) changes++;
       return r;
     });
@@ -206,11 +208,18 @@
   }
 
   // No answer can also mean that something was added and only the answer got
-  // lost. Then the list has an item that was not there before, and a second try
-  // would only add it again. Returns it, or nothing when that is not known.
+  // lost. Then the list has an item that was not there before and is the `same`
+  // as what was sent, and a second try would only add it again. Returns it, or
+  // nothing when that is not known.
   async function addedUnheard(list, before, same) {
     var r = before && await readList(list, "/api/alerts/" + list);
     return r && r.success && (r[list] || []).find(function (item) { return !byId(before, String(item.id)) && same(item); });
+  }
+
+  // One spelling of a destination, as the server stores it.
+  function oneSpelling(kind, text) {
+    if (kind === "webhook") { try { return new URL(text).href; } catch (e) { return text; } }
+    return kind === "email" ? text.toLowerCase() : text;
   }
 
   async function submitChannel(ev) {
@@ -228,7 +237,9 @@
       method: "POST",
       body: JSON.stringify({ kind: kind, destination: destination, label: label || null }),
     });
-    var found = !r.__status && await addedUnheard("channels", before, function (c) { return c.kind === kind; });
+    var found = !r.__status && await addedUnheard("channels", before, function (c) {
+      return c.kind === kind && oneSpelling(kind, c.destination) === oneSpelling(kind, destination);
+    });
     if (found) r = { success: true, unheard: true, id: String(found.id), confirmed: !!found.is_verified, code_expires_at: found.code_expires_at };
     if (!r.success) {
       ready();
@@ -247,15 +258,18 @@
     if (r.secret) showWebhookSecret(r.id, destination, r.secret, r.secret_notice);
     if (r.code_sent) justSent[r.id] = "first";
     await renderChannels(!r.already_added && "The new channel was added." + (r.code_expires_at ? " Try again, then enter the code we sent to confirm it." : ""));
+    // Someone who went on to another part of the page stays there.
+    var at = document.activeElement, stay = at !== document.body && at !== $("#channel-new-btn") && !$("#channel-form").contains(at);
     ready(); // not before: another Enter would add the channel a second time
     showChannelForm(false);
     // To the code field, or to the button for another code when none was sent.
     var c = byId(channels, r.id), form = c && codeForm(c.id);
-    if (form) focusCode(form, r.code_expires_at);
+    if (stay) at.focus();
+    else if (form) focusCode(form, r.code_expires_at);
     else (channels ? $("#channel-new-btn") : $("#channels-error").querySelector("a, button")).focus();
     toast(addedText(kind, r), r.unheard && kind === "webhook" ? "warn" : "ok");
     if (form && r.reason) sayCode(form, whyNotSent(r, c));
-    if (r.secret) focusSecret(r.id); // last: it has to be copied first, and nothing may scroll it away
+    if (r.secret && !stay) focusSecret(r.id); // last: it has to be copied first, and nothing may scroll it away
   }
   // What to say about a channel that is in the list now, and what comes next.
   function addedText(kind, r) {
@@ -483,15 +497,17 @@
   }
   // Where the code went and how long it is valid, or how to get one.
   function showCodeNote(c) {
+    var form = codeForm(String(c.id));
+    if (!form) return; // its row still asks whether to remove it, from before a plan came back
     var text = "To confirm this channel, send a new code and enter it here.";
     if (c.code_expires_at) {
       var by = new Date(c.code_expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
       var again = justSent[c.id] === "again", a = again ? "a new" : "an";
       text = (c.kind === "webhook" ? "We sent a test event with " + a + " 8-digit code to " : "We sent " + a + " 8-digit code to ") + placeName(c) + ". " +
-        (c.kind === "webhook" ? "Enter the code here " : "Enter it here ") + (justSent[c.id] ? "within " + CODE_MINUTES + " minutes, " : "") + "by " + by + "." +
+        (c.kind === "webhook" ? "Enter the code here " : "Enter it here ") + (justSent[c.id] ? "within " + CODE_MINUTES + " minutes, " : "") + "by " + by.replace(/\.$/, "") + "." + // "3:00 p.m." has its own
         (again ? " Older codes no longer work." : "");
     }
-    var note = codeForm(String(c.id)).querySelector("p");
+    var note = form.querySelector("p");
     if (note.textContent !== text) note.textContent = text;
   }
 
@@ -829,7 +845,7 @@
 
     var btn = $("#rule-form button[type=submit]");
     btn.disabled = true;
-    var before = rules;
+    var before = rules, sent = JSON.stringify([kind, wallet.toLowerCase(), params, channels, cooldown * 60]);
     var r = await api("/api/alerts/rules", {
       method: "POST",
       body: JSON.stringify({
@@ -838,7 +854,7 @@
       }),
     });
     if (!r.__status && await addedUnheard("rules", before, function (rl) {
-      return rl.kind === kind && rl.wallet_address === wallet.toLowerCase();
+      return JSON.stringify([rl.kind, rl.wallet_address, rl.params, rl.channels, rl.cooldown_secs]) === sent;
     })) r = { success: true };
     btn.disabled = false;
     if (!r.success) {
@@ -1068,11 +1084,19 @@
     var free = s.tier === "free", sub = s.subscription || {}, before = ended;
     ended = free && (sub.status === "canceled" || sub.status === "past_due" || !!sub.cancel_at_period_end);
     paywall.style.display = free ? "" : "none";
+    // A last payment that did not go through, or a plan that was ended.
+    var unpaid = ended && sub.status === "past_due" && !sub.cancel_at_period_end;
+    $("#alerts-plan-canceled").hidden = unpaid;
+    $("#alerts-plan-unpaid").hidden = !unpaid;
+    paywall.querySelector("a").textContent = unpaid ? "Update payment" : "Upgrade →";
     if (!ended || !before) {
-      $("#alerts-plan-ended").style.display = "none";
-      app.style.display = free ? "none" : "";
+      // A plan that ends while the lists are on the page leaves them there.
+      var note = $("#alerts-plan-ended"), at = document.activeElement, open = ended && app.style.display !== "none";
+      note.style.display = open ? "" : "none";
+      app.style.display = free && !open ? "none" : "";
       $$("[data-needs-plan]").forEach(function (el) { el.style.display = ended ? "none" : ""; });
-      if (ended) { showChannelForm(false); showRuleForm(false); }
+      if (ended) { showChannelForm(false); showRuleForm(false); $$(".defi-code").forEach(function (form) { form.remove(); }); }
+      if (open && at !== document.body && !at.getClientRects().length) note.focus();
     }
     if (free && !ended) return;
     // Hydrate everything
@@ -1080,7 +1104,7 @@
       // After a plan has ended, the lists are for someone who has set something
       // up, or when that is not known.
       var none = channels && !channels.length && rules && !rules.length;
-      if (ended && !none) $("#alerts-plan-ended").style.display = app.style.display = "";
+      if (ended && !(none && before)) $("#alerts-plan-ended").style.display = app.style.display = none ? "none" : "";
       return renderDeliveries();
     });
   }

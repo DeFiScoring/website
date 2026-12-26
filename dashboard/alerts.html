@@ -19,9 +19,11 @@ sitemap: false
     <a href="/pricing/" class="defi-btn defi-btn--primary" style="text-decoration:none">Upgrade →</a>
   </div>
   <!-- For someone who had a paid plan: worker/handlers/cron.js sends nothing without one. -->
-  <p id="alerts-plan-ended" style="display:none;margin:8px 0 0;font-size:13px">
-    Your paid plan has ended, so your alerts are paused. Your rules and channels are kept below. They start again when
-    you have a paid plan, and you can remove them at any time.
+  <p id="alerts-plan-ended" tabindex="-1" style="display:none;margin:8px 0 0;font-size:13px">
+    <span id="alerts-plan-canceled">Your paid plan has ended, so your alerts are paused. Your rules and channels are kept
+    below. They start again when you have a paid plan, and you can remove them at any time.</span>
+    <span id="alerts-plan-unpaid" hidden>Your last payment did not go through, so your alerts are paused. Your rules and
+    channels are kept below. They start again once your payment is updated, and you can remove them at any time.</span>
   </p>
   <p style="margin:8px 0 0;color:var(--defi-text-dim);font-size:13px">
     The Free tier includes the score and history. Upgrade to Pro ($15/mo) to receive

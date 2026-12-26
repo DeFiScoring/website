@@ -331,8 +331,9 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.locator(".defi-code input").focus();
     await x.type(first);
     ok("code: then not even the right code works", await x.says("alert", "There were too many wrong tries with that code. Send a new code.") && await x.at("button", AGAIN), x.heard);
+    await page.evaluate(() => { const own = Date.prototype.toLocaleTimeString; Date.prototype.toLocaleTimeString = () => { Date.prototype.toLocaleTimeString = own; return "3:00 p.m."; }; });
     await resend();
-    ok("code: a new one is sent, and the older one is said to be void", await x.says("status", "New code sent.") && /Older codes no longer work\.$/.test(await note()) && await page.inputValue(".defi-code input") === "" && w.sent.length === 2, await note());
+    ok("code: a new one is sent, and the older one is said to be void", await x.says("status", "New code sent.") && / by 3:00 p\.m\. Older codes no longer work\.$/.test(await note()) && await page.inputValue(".defi-code input") === "" && w.sent.length === 2, await note());
 
     w.answer = (u) => (u.pathname.endsWith("/verify") ? "drop" : null);
     await x.type(w.code());
@@ -449,6 +450,43 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await x.add("webhook", HOOK);
     ok("adding a webhook that is there: and what to do without its secret", await x.says("status", "That webhook is already in the list. Enter the code we sent to confirm it. If you no longer have its signing secret, remove it and add it again.") && await rows() === 2 && w.sent.length === 2, x.heard);
 
+    // Another tab adds one of the same kind, and this request never arrives.
+    w.channel("other", "email", "other@example.test", 1);
+    post("drop");
+    await x.add("email", "mine@example.test");
+    ok("adding, no answer: a channel that another tab added is not taken for this one", await x.says("alert", /^No answer from DeFi Scoring, so we can't tell whether the channel was added\./) && await page.inputValue("#channel-destination") === "mine@example.test" && await x.at("button", "Add"), [x.heard, x.now]);
+    // Half a minute, a hundred times as fast.
+    await page.evaluate(() => { const wait = AbortSignal.timeout; AbortSignal.timeout = (ms) => { AbortSignal.timeout = wait; return wait.call(AbortSignal, ms / 100); }; });
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/channels" ? new Promise(() => {}) : null);
+    await page.keyboard.press("Enter");
+    ok("adding, an answer that never comes: the form can be used again", await until(() => page.getAttribute("#channel-form [type=submit]", "aria-disabled"), (v) => v === null) === null && await x.says("alert", /^No answer from DeFi Scoring/), x.heard);
+    w.answer = null;
+    await page.click("#channel-cancel");
+    w.run("DELETE FROM alert_channels WHERE id = 'other'");
+
+    // Someone goes on to the rule form while the channel is still being added.
+    let go;
+    const held = new Promise((r) => { go = r; });
+    w.answer = async (u, method) => { if (method === "POST" && u.pathname === "/api/alerts/channels") await held; return null; };
+    await page.click("#channel-new-btn");
+    await page.selectOption("#channel-kind", "webhook");
+    await page.fill("#channel-destination", HOOK + "/3");
+    await page.keyboard.press("Enter");
+    await page.click("#rule-new-btn");
+    await page.waitForSelector("#rule-channels input");
+    await page.focus("#rule-threshold");
+    await page.keyboard.type("1.");
+    go();
+    await page.waitForSelector("[data-secret-of]");
+    await x.idle();
+    await page.keyboard.type("25");
+    ok("adding takes long: what is typed elsewhere meanwhile stays there, and the secret is still shown", await page.inputValue("#rule-threshold") === "1.25" && await page.locator("[data-secret-of]").count() === 1 && await x.says("status", /^Webhook channel added\. Copy its signing secret now/), [await page.inputValue("#rule-threshold"), x.heard]);
+    w.answer = null;
+    await page.click("#rule-cancel");
+    w.run("DELETE FROM alert_channels WHERE destination = ?", HOOK + "/3");
+    w.run("DELETE FROM auth_email_throttles");
+    await x.reread();
+
     w.answer = (u, method) => (method === "GET" && u.pathname === "/api/alerts/channels" ? [503, { success: false, error: "unavailable" }] : null);
     await x.add("email", "second@example.test");
     ok("added, but the list cannot be read: both sentences agree, and focus is on the way on", await x.says("status", "Email channel added.") && await page.innerText("#channels-error p") === "Your delivery channels could not be loaded just now. The new channel was added. Try again, then enter the code we sent to confirm it." && await x.at("button", "Try again"), [x.heard, x.now, await page.innerText("#channels-error")]);
@@ -523,6 +561,11 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     const before = made().length;
     await add("health_factor", "1.2");
     ok("rule form, only the answer got lost: the page finds the new rule, and there is one", await until(() => page.isHidden("#rule-form"), (v) => v) && await x.says("status", "Rule added and turned on.") && made().length === before + 1, [x.heard, made()]);
+    // Another tab adds a rule of that kind for that wallet, and this one never arrives.
+    w.rule("other", "health_factor", { threshold: 1.05, direction: "below" }, ["email"]);
+    w.answer = (u, method) => (method === "POST" && u.pathname === "/api/alerts/rules" ? "drop" : null);
+    await add("health_factor", "1.6");
+    ok("rule form, no answer: a rule that another tab added is not taken for this one", await x.says("alert", /^No answer from DeFi Scoring, so we can't tell whether the rule was added\./) && await page.isVisible("#rule-form"), x.heard);
     w.answer = null;
     ok("rule form: no page errors", x.errors.length === 0, x.errors);
     await x.ctx.close();
@@ -591,14 +634,43 @@ const until = async (read, right) => { let v; for (let i = 0; i < 80; i++) { v =
     await page.waitForSelector("#alerts-paywall");
     ok("a plan that ended, and nothing stored: only the plans are offered", await page.isHidden("#alerts-app") && await page.isHidden("#alerts-plan-ended"), await page.innerText("#alerts-paywall"));
 
+    // The other two ways a paid plan can be over.
     w.channel("c3", "email", MAIL, 0);
+    const past = Date.now() - MIN, note = () => page.innerText("#alerts-plan-ended"), link = () => page.locator("#alerts-paywall a").innerText();
+    w.run("UPDATE subscriptions SET status = 'active', cancel_at_period_end = 1, current_period_end = ?", past);
+    await x.reread();
+    ok("a plan that was ended for the end of the month: the same", /^Your paid plan has ended, /.test(await note()) && await page.isVisible("#channels-table") && await app.locator(more).count() === 0, await note());
+    w.run("UPDATE subscriptions SET status = 'past_due', cancel_at_period_end = 0");
+    await x.reread();
+    ok("a payment that did not go through: the page says that, and where to update it", await note() === "Your last payment did not go through, so your alerts are paused. Your rules and channels are kept below. They start again once your payment is updated, and you can remove them at any time." && /^update payment$/i.test(await link()) && await page.isVisible("#channels-table") && await app.locator(more).count() === 0, [await note(), await link()]);
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    await x.reread();
+
     w.answer = (u) => (u.pathname === "/api/alerts/rules" ? [503, { success: false, error: "down" }] : null);
     await x.reread();
     ok("a plan that ended, and a list that cannot be read: it says so", await page.isVisible("#alerts-plan-ended") && /Your alert rules could not be loaded just now\./.test(await page.innerText("#rules-error")), await page.innerText("#alerts-app"));
     w.answer = null;
+    await page.click("[data-channel-del=c3]");
     w.run("UPDATE subscriptions SET status = 'active'");
     await x.reread();
+    ok("a paid plan again while a row asks whether to remove it: the question stays, and the code comes after it", await page.locator("[data-remove-yes]").count() === 1 && await page.isHidden("#alerts-paywall") && (await page.keyboard.press("Escape"), await page.locator(".defi-code").count()) === 1);
     ok("a paid plan again: channels and rules can be added and confirmed", await page.isHidden("#alerts-paywall") && await app.locator(more).count() === 4 && await page.isVisible("#channel-new-btn") && await page.isVisible("#rule-new-btn"), await app.locator(more).allInnerTexts());
+    // The plan ends while a code is being typed. What the page shows does not blink.
+    await page.focus(".defi-code input");
+    await page.keyboard.type("1234");
+    let hidden = 0;
+    await page.exposeFunction("wasHidden", () => { hidden++; });
+    await page.evaluate(() => { const el = document.getElementById("alerts-app"); new MutationObserver(() => { if (el.style.display === "none") window.wasHidden(); }).observe(el, { attributes: true }); });
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    await x.reread();
+    ok("the plan ends while a code is being typed: the lists stay, and the focus goes to what happened", hidden === 0 && await page.evaluate(() => document.activeElement.id) === "alerts-plan-ended" && await x.clear() && await page.locator(".defi-code").count() === 0, [hidden, await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80))]);
+    w.run("UPDATE subscriptions SET status = 'active'");
+    await x.reread();
+    ok("a plan that ended, and a new one: the page offers plans no longer", await page.isHidden("#alerts-paywall") && await page.isHidden("#alerts-plan-ended"));
+    await page.click("[data-channel-del=c3]");
+    w.run("UPDATE subscriptions SET status = 'canceled'");
+    await x.reread();
+    ok("the plan ends while a row asks whether to remove it: the question stays, without the code", await page.locator("[data-remove-yes]").count() === 1 && await page.locator(".defi-code").count() === 0);
     ok("a plan that ended: no page errors", x.errors.filter((e) => !/503/.test(String(e))).length === 0, x.errors);
     await x.ctx.close();
   }
