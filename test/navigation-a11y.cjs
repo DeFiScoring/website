@@ -129,6 +129,7 @@ async function sectionNav(browser, base, vp) {
     await t.ctx.close();
   }
   const plain = await browser.newContext({ viewport: vp, javaScriptEnabled: false }), still = await plain.newPage();
+  await plain.route("**/*", (r) => (new URL(r.request().url()).origin === base ? r.continue() : r.abort())); // as in H.newPage: nothing outside this server
   await still.goto(`${base}/research/asset/`);
   const links = await still.locator(NAV + " a:visible").evaluateAll((l) => l.map((a) => a.getAttribute("href")));
   ok(`${vp.name}: without JavaScript the section nav still links to the index and the changelog`, links.join() === "/research/,/research/changelog/", links);
