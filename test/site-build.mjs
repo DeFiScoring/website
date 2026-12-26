@@ -379,6 +379,24 @@ const FILES = ["404.html", "robots.txt", "sitemap.xml", "feed.xml", "release.jso
     check(`${f}: every table is in a box, and no two boxes share a name`, names.length > 0 && names.length === (html.match(/<table/g) || []).length && new Set(names).size === names.length, names);
   }
 
+  // ---- the contents list of a long document
+  for (const [f, crumbs, current] of [["methodology/index.html", ["/"], "page"], ["api/index.html", ["/"], null], ["api/migration/index.html", ["/", "/api/"], null],
+    ["methodology/capitalization/index.html", ["/", "/methodology/"], "true"], ["methodology/corrections/index.html", ["/", "/methodology/"], "true"], ["methodology/inclusion-policy/index.html", ["/", "/methodology/"], "true"]]) {
+    const html = read(f), part = (a, b) => html.slice(html.indexOf(a), html.indexOf(b, html.indexOf(a)));
+    const ids = (s, re) => [...s.matchAll(re)].map((m) => m[1]);
+    const body = html.slice(html.indexOf("</nav>", html.indexOf('class="doc-toc"')));
+    const wanted = ids(body, /<h[23] id="([^"]+)"/g), fold = ids(part('<details class="doc-toc__fold">', "</details>"), /href="#([^"]+)"/g), rail = ids(part('<div class="doc-toc__rail">', "</nav>"), /href="#([^"]+)"/g);
+    check(`${f}: the contents list names every section and sub-section in order, in the fold and in the rail`,
+      wanted.length > 2 && fold.join() === wanted.join() && rail.join() === wanted.join() && (html.match(/id="contents"/g) || []).length === 1 && html.indexOf("</h1>") < html.indexOf('id="contents"'), { wanted, fold, rail });
+    check(`${f}: the fold is closed without a script, and the lists are balanced`, html.includes('<details class="doc-toc__fold"><summary id="contents">') &&
+      ["ul", "li"].every((t) => { const s = part('<nav class="doc-toc"', "</nav>"); return (s.match(new RegExp(`<${t}>`, "g")) || []).length === (s.match(new RegExp(`</${t}>`, "g")) || []).length; }));
+    const trail = part('<nav class="rs-crumbs"', "</nav>");
+    check(`${f}: the breadcrumb leads back up and ends on this page`, ids(trail, /<a href="([^"]+)"/g).join() === crumbs.join() && /<span aria-current="page">[^<]+<\/span>$/.test(trail.trim()), trail);
+    const mark = /<a href="\/methodology\/"(?: aria-current="(\w+)")?>Methodology<\/a>/.exec(html);
+    check(`${f}: the header marks Methodology only inside that section`, !!mark && (mark[1] || null) === current, mark && mark[0]);
+  }
+  check("a page that does not ask for a contents list has none", !read("privacy/index.html").includes("doc-toc") && !read("privacy/index.html").includes("doc-back"));
+
   // ---- what a page loads only when it has a use for it
   // Every dashboard page used to load the score pill and the AI review of a
   // contract, and the home page the styles of the legal and account pages.

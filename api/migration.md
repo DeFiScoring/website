@@ -3,6 +3,9 @@ layout: default
 title: API migration notes
 permalink: /api/migration/
 description: "Legacy score endpoints, their frozen fields and the versioning rules for /api/v1."
+toc: true
+crumb: Migration notes
+crumb_parent: { title: API reference, url: /api/ }
 ---
 <!-- Published copy of docs/api-migration.md (#555): docs/ is never published.
      test/site-build.mjs holds this body equal to that file; edit both. -->

@@ -194,7 +194,7 @@ code {
 }
 .ds-nav__links a { color: var(--ds-text-dim); transition: color 140ms ease; }
 .ds-nav__links a:hover { color: var(--ds-text); }
-.ds-nav__links a[aria-current="page"] { color: var(--ds-text); text-decoration: underline; text-underline-offset: 6px; }
+.ds-nav__links a:is([aria-current="page"], [aria-current="true"]) { color: var(--ds-text); text-decoration: underline; text-underline-offset: 6px; }
 .ds-nav__links .ds-btn { color: var(--ds-text); }
 /* Just above the 720px collapse the full link row is wider than the viewport
    at the 28px gap; tighten it so the row fits without a horizontal scroll

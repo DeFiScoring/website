@@ -3,6 +3,8 @@ layout: default
 title: API Documentation
 permalink: /api/
 description: "Programmatic access to the DeFi Scoring Protocol Safety Score and the multi-chain wallet credit score."
+toc: true
+crumb: API reference
 ---
 
 
@@ -14,14 +16,19 @@ description: "Programmatic access to the DeFi Scoring Protocol Safety Score and 
 
 The DeFi Scoring API provides programmatic access to two scores: a 0–100 Protocol Safety Score for a DeFi protocol, where higher means safer, and a 300–850 credit score for a wallet, where higher means more creditworthy. The two are different quantities on different scales and are not comparable with each other. Our backend runs on Cloudflare Workers, so endpoints are served from the network edge with low latency worldwide.
 
-Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative. The `/api/v1` examples in §9 are replayed against a synthetic registry, at a fixed time.
+Every request shown in a `http` block on this page, and the response beneath it, is replayed against the API router by our test suite, so the paths, status codes and field names here are the ones the API serves. Values are illustrative. The `/api/v1` examples in [§9](#directory-and-capitalization-reads-apiv1-beta) are replayed against a synthetic registry, at a fixed time.
+
+**Related documents**
+
+- [Scoring methodology](/methodology/): how both scores are computed, and when there is none.
+- [API migration notes](/api/migration/): the frozen score fields and the versioning rules.
 
 ## 1. General Information
 
 - **Base URL:** `https://defiscoring.com`
 - **Format:** All responses are returned in `application/json`.
-- **Rate limits:** without a key, `GET /api/wallet-score` is served under a shared limit of **30 requests/minute per IP** and **10 requests/minute per wallet address**. Presenting a key replaces the shared limit with your account's metered daily budget (§2). `GET /api/score/{slug}` has no per-request limit; it is cached instead (§3A).
-- **Errors:** on the routes in §3, every error is JSON of the form `{ "success": false, "error": "…" }`. Branch on the HTTP status and the `error` string. `/api/v1` errors use the envelope described in §9.
+- **Rate limits:** without a key, `GET /api/wallet-score` is served under a shared limit of **30 requests/minute per IP** and **10 requests/minute per wallet address**. Presenting a key replaces the shared limit with your account's metered daily budget ([§2](#authentication)). `GET /api/score/{slug}` has no per-request limit; it is cached instead ([§3 A](#a-protocol-safety-score)).
+- **Errors:** on the routes in [§3](#endpoints), every error is JSON of the form `{ "success": false, "error": "…" }`. Branch on the HTTP status and the `error` string. `/api/v1` errors use the envelope described in [§9](#directory-and-capitalization-reads-apiv1-beta).
 
 ## 2. Authentication
 
@@ -261,7 +268,7 @@ Pass the wallet as `?address=` or, equivalently, `?wallet=`.
 | `chains` | no | Comma-separated chain ids (`ethereum,base`) to scan instead. |
 | `fiat` | no | Display currency for portfolio figures. Defaults to `USD`. |
 
-No key is needed (§2). A key changes the budget you spend, not the response.
+No key is needed ([§2](#authentication)). A key changes the budget you spend, not the response.
 
 ```http
 GET /api/wallet-score?address=0x71c7656ec7ab88b098defb751b7401b5f6d8976f
@@ -435,7 +442,7 @@ GET /api/wallet-score?wallet=0x1234
 { "success": false, "error": "invalid wallet address" }
 ```
 
-**With a key.** Send it as a bearer token (§2). A key that is well-formed but
+**With a key.** Send it as a bearer token ([§2](#authentication)). A key that is well-formed but
 unknown or revoked is refused rather than downgraded to anonymous access:
 
 ```http
@@ -450,7 +457,7 @@ Authorization: Bearer dfs_live_0000000000000000000000000000000000000000
 
 A revoked key answers `401` with `api_key_revoked`; a key whose account's plan
 no longer includes API access answers `402` with `api_access_not_in_plan`; a
-spent daily budget answers `429` with `api_quota_exceeded` (§2).
+spent daily budget answers `429` with `api_quota_exceeded` ([§2](#authentication)).
 
 Without a key, two shared limits apply: 30 requests a minute from one IP, and
 10 requests a minute for one wallet address from any number of IPs. Either
@@ -844,7 +851,7 @@ There is no separate status page yet. If you suspect a degradation, email `admin
 
 ## 9. Directory and capitalization reads (`/api/v1`, beta)
 
-The `/api/v1` namespace serves the asset directory (#157), corrections (#158), capitalization, rankings and snapshot history (#166), and coverage (#167). It is marked **beta** until the M1 release gate. After that gate, a breaking change needs `/api/v2`. The routes in §3 are unchanged.
+The `/api/v1` namespace serves the asset directory (#157), corrections (#158), capitalization, rankings and snapshot history (#166), and coverage (#167). It is marked **beta** until the M1 release gate. After that gate, a breaking change needs `/api/v2`. The routes in [§3](#endpoints) are unchanged.
 
 **No key, cookie or wallet is needed.** Every `/api/v1` read is public.
 

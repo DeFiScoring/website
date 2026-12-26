@@ -53,7 +53,8 @@
         {%- assign url_head = page.url | slice: 0, 10 %}
         <a href="/research/"{% if url_head == '/research/' %} aria-current="page"{% endif %}>Research</a>
         {%- endif %}
-        <a href="/methodology/">Methodology</a>
+        {%- assign section_head = page.url | slice: 0, 13 %}
+        <a href="/methodology/"{% if page.url == '/methodology/' %} aria-current="page"{% elsif section_head == '/methodology/' %} aria-current="true"{% endif %}>Methodology</a>
         <a href="/pricing/">Pricing</a>
         <a href="/account/">Account / Sign in</a>
         <a class="ds-btn ds-btn--ghost-sm" href="/dashboard/">Open App →</a>
@@ -65,7 +66,22 @@
   </header>
   {%- include subject-search.html %}
   <main id="main" class="ds-container ds-page">
+    {%- if page.toc %}
+    {%- comment -%}
+      The long documents. scripts/build-site.mjs puts the list of sections
+      under the title; `crumb` in the front matter names the page and
+      `crumb_parent` the document it belongs to. The bar at the end stays at
+      the bottom of a narrow screen once the reader is past the first screens.
+    {%- endcomment %}
+    <div class="doc-layout">
+      <nav class="rs-crumbs" aria-label="Breadcrumb"><a href="/">Home</a> <span aria-hidden="true">›</span>
+        {%- if page.crumb_parent %} <a href="{{ page.crumb_parent.url }}">{{ page.crumb_parent.title }}</a> <span aria-hidden="true">›</span>{% endif %} <span aria-current="page">{{ page.crumb | default: page.title }}</span></nav>
+      {{ content }}
+      <div class="doc-back"><div class="doc-back__bar"><a class="ds-btn ds-btn--ghost-sm" href="#contents" data-doc-contents>Contents</a><span class="doc-back__here" data-doc-here></span></div></div>
+    </div>
+    {%- else %}
     {{ content }}
+    {%- endif %}
   </main>
   {% include site-footer.html %}
   {% include dashboard/intel-consent.html %}

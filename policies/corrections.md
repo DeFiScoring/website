@@ -5,6 +5,9 @@ permalink: /methodology/corrections/
 description: How to report an error in the asset directory or capitalization data, what evidence is needed, how a report is handled and what is published.
 noindex: true
 sitemap: false
+toc: true
+crumb: Corrections policy
+crumb_parent: { title: Methodology, url: /methodology/ }
 ---
 {%- comment -%}
   Published copy of the corrections policy (#158). The API links here
