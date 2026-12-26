@@ -29,6 +29,7 @@
 import { RECONCILE_VERSION, FINDING_TYPES, RUN_STATUS } from './reconcile.js';
 import { listingEvidence } from './crosswalk-apply.js';
 import { _internals as R } from './registry.js';
+import { freshness, FRESHNESS } from './freshness.js';
 
 export const CROSSWALK_STORE_VERSION = '1.0.0';
 export const FINDING_STATES = Object.freeze(['open', 'cleared', 'accepted', 'dismissed']);
@@ -214,6 +215,31 @@ export async function priorFor(db, providers) {
 }
 
 /**
+ * { provider: unix ms or null }: when each provider's newest compared listing
+ * was observed. Only a complete run was compared (#154).
+ */
+export async function lastCompleteAt(db, providers) {
+  const out = {};
+  for (const p of [...new Set(providers)].sort()) {
+    const row = await db.prepare("SELECT MAX(observed_at) AS at FROM crosswalk_runs WHERE provider = ? AND status = 'complete'").bind(p).first();
+    out[p] = row?.at ?? null;
+  }
+  return out;
+}
+
+/**
+ * Why a complete listing may not be compared, or null when it may:
+ *   'stale'     its observation is past the provider_listing budget, or dated ahead
+ *   'repeated'  it is no newer than one already compared
+ * Either way it says nothing about the provider today. Counting it would let
+ * one cached answer, served twice, pass for two listings without an asset.
+ */
+export function listingAge(observedAt, lastAt, now) {
+  if (freshness('provider_listing', observedAt, now).freshness !== FRESHNESS.FRESH) return 'stale';
+  return lastAt != null && observedAt <= lastAt ? 'repeated' : null;
+}
+
+/**
  * A steward accepts or dismisses one open finding. Changes no mapping: a
  * delisting accepted here is closed in the registry with closeRow().
  */
@@ -260,6 +286,13 @@ export async function blockedSubjects(db, { knownAt } = {}) {
   return { status: 'ok', subjects: [...new Set(open.findings.filter((f) => f.type === 'mapping-conflict').flatMap((f) => f.subjects))].sort() };
 }
 
+// The age of the newest compared listing, judged at the time asked about.
+function comparedAge(at, asOf) {
+  if (at == null) return null;
+  const f = freshness('provider_listing', at, asOf);
+  return { observed_at: at, freshness: f.freshness, budget: f.budget };
+}
+
 /**
  * Coverage per provider and chain as of `asOf` (valid time), as recorded by
  * `knownAt`. Every registry deployment valid then is counted exactly once per
@@ -283,6 +316,9 @@ export async function coverageSummary(db, opts = {}) {
         AND NOT EXISTS (SELECT 1 FROM crosswalk_runs n WHERE n.provider = r.provider AND n.recorded_at <= ? AND n.observed_at <= ?
                           AND (n.recorded_at > r.recorded_at OR (n.recorded_at = r.recorded_at AND n.run_id > r.run_id)))
       ORDER BY r.provider`).bind(knownAt, asOf, knownAt, asOf).all()).results : [];
+  const compared = store ? (await db.prepare(
+    `SELECT provider, MAX(observed_at) AS at FROM crosswalk_runs
+      WHERE status = 'complete' AND recorded_at <= ? AND observed_at <= ? GROUP BY provider`).bind(knownAt, asOf).all()).results : [];
   const findings = store ? (await openFindings(db, { knownAt })).findings : [];
 
   const registryByChain = {};
@@ -305,6 +341,7 @@ export async function coverageSummary(db, opts = {}) {
     for (const f of findings) if (providersOf(f).includes(p)) open[f.type] = (open[f.type] || 0) + 1;
     out[p] = {
       last_run: run && { run_id: run.run_id, status: run.status, observed_at: run.observed_at, recorded_at: run.recorded_at },
+      last_complete: comparedAge(compared.find((r) => r.provider === p)?.at ?? null, asOf),
       totals, by_chain: byChain, open_findings: open,
     };
   }

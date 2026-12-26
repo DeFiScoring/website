@@ -99,6 +99,8 @@ import {
 import { scanAlertRules } from "./handlers/cron.js";
 import { runScheduledIngest } from "./handlers/ingest.js";
 import { runSnapshotBuild } from "./handlers/build-snapshot.js";
+import { runRegistryReconciliation } from "./handlers/reconcile-registry.js";
+import { runInclusionEvaluation } from "./handlers/evaluate-inclusion.js";
 import { runScheduledJob } from "./lib/scheduled-run.js";
 import { runReviewQueueProducers } from "./lib/review-queue-producers.js";
 import { runRetentionPrune } from "./lib/retention-prune.js";
@@ -350,7 +352,8 @@ export default {
     }
   },
   // Cron Trigger handler. Configured in wrangler.jsonc `triggers.crons`:
-  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235)
+  //   "17 3 * * *"    — daily 03:17 UTC: runRetentionPrune (Phase 4), sanctions refresh, review-queue producers (#235),
+  //                     registry reconciliation (#154) and inclusion decisions (#153), both off by default
   //   "*/5 * * * *"   — every 5 min: scanAlertRules (T6)
   //   "*/15 * * * *"  — every 15 min: runScheduledRescore (watched-wallet re-score)
   //   "*/30 * * * *"  — every 30 min: runScheduledIngest (asset ingestion, #144; off by default)
@@ -391,6 +394,12 @@ export default {
       // Recurring report drafts (#782) and removal of saved reports past their date (#234). Each is skipped while its switch is off.
       track("report-drafts", () => runSchedules(env).then((r) => ({ ...r, ok: !r.failed })));
       track("report-retention", () => purgeReportRecords(env));
+      // Provider crosswalk (#154) and inclusion decisions (#153). Off unless
+      // RECONCILE_ENABLED=1 / INCLUSION_JOB_ENABLED=1 (recorded as `skipped`),
+      // and still skipped then: no live source is registered (#195). They run
+      // side by side, so a conflict found today counts in tomorrow's decisions.
+      track("reconcile-registry", (run) => runRegistryReconciliation(env, { run }));
+      track("evaluate-inclusion", (run) => runInclusionEvaluation(env, { run }));
       return;
     }
     if (event.cron === "*/5 * * * *") {
