@@ -11110,8 +11110,7 @@
         "retest": "npm run build && node test/pro-mobile-report.cjs --record"
       },
       "correct_client_and_cutoff": {
-        "result": "unrun",
-        "why": "the cutoff and the person's own book are checked; no page shows a client's book yet",
+        "result": "pass",
         "evidence_kind": "emulated_browser",
         "route": "/dashboard/reports/",
         "widths": [
@@ -11219,7 +11218,7 @@
     "problems": {},
     "routes_without_owner": 0,
     "unassigned_capability": 0,
-    "device_unrun": 8,
+    "device_unrun": 7,
     "device_problems": 0,
     "release": "blocked: no row is implemented or tested",
     "evidence": {

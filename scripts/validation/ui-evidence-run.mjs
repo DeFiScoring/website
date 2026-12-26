@@ -61,6 +61,7 @@ try {
       const guard = m.lane === "runner" ? ["--import", "./test/lib/net-guard.mjs"] : [];
       results.set(id, await node(["--no-warnings", ...guard, m.file], env[id]));
       console.log(`${results.get(id).code === 0 ? "ok    " : "FAILED"}  ${id}`);
+      if (results.get(id).code !== 0) console.log(results.get(id).text.trimEnd().split("\n").slice(-12).map((l) => `        ${l.slice(0, 300)}`).join("\n"));
     }
   }));
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
