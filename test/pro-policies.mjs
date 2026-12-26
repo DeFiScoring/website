@@ -236,6 +236,31 @@ console.log("while a proposal waits, and limits that start in the past");
   check("a limit accepted after the portfolio's date says so; one accepted by then does not", old.accepted_after_cutoff === true && old.accepted_at === NOW && today.accepted_after_cutoff === false, [old, today]);
 }
 
+console.log("what a review said on an earlier day");
+{
+  const { db, book_id } = await setup();
+  const at = (known_at, now, more = {}) => P.reviewPolicy(db, { book_id, policy_id: POLICY.id, actor: "u-owner", positions: book(81), at: AT, known_at, now, ...more });
+  const version = async (n, k, more) => { await P.proposeRevision(db, { book_id, actor: "u-owner", policy: { ...POLICY, ...more }, now: day(k) }); return accept(db, book_id, n, book(81), "u-reviewer", day(k)); };
+  const say = (exception_id, to, k) => P.decideException(db, { exception_id, to, actor: "u-reviewer", reason: "Seen.", now: day(k) });
+  const steps = [
+    [0, () => version(1, 0)], [1, () => ask(db, book_id, { expires_at: day(12), now: day(1) })], [2, () => say("ex1", "approved", 2)], [4, () => say("ex1", "withdrawn", 4)],
+    [5, () => ask(db, book_id, { exception_id: "ex2", expires_at: day(7), now: day(5) })], [6, () => say("ex2", "approved", 6)], [7, null], [8, () => version(2, 8, { effective_from: day(9), threshold: { percent: "90", op: "gt" } })],
+    [10, () => version(3, 10, { effective_from: day(-30), threshold: { percent: "95", op: "gt" } })]];
+  const then = [], done = [];
+  for (const [k, step] of steps) { if (step) done.push(await step()); then.push([k, await review(db, book_id, book(81), day(k))]); }
+  check("the days differ: waiting, excused, withdrawn, excused again, expired on its last instant, then a new limit", done.every((r) => r.ok) &&
+    JSON.stringify(then.map(([, r]) => [r.policy_version, row(r).state, row(r).exception?.state ?? null])) === JSON.stringify([[1, "breach", null], [1, "breach", "proposed"], [1, "breach", "approved"], [1, "breach", null], [1, "breach", "proposed"], [1, "breach", "approved"], [1, "breach", "expired"], [1, "breach", "expired"], [3, "clear", null]]), [done, then.map(([, r]) => [r.policy_version, row(r)])]);
+  const again = []; for (const [k, was] of then) again.push(JSON.stringify(await at(day(k), day(40))) === JSON.stringify(was));
+  check("asked again a month later, every earlier day gives the same answer, whatever was decided since", again.every(Boolean), again);
+  const between = await at(day(3), day(40));
+  check("a day between two decisions has the state left by the first", row(between).excepted === true && row(between).exception.trace.length === 2 && between.known_at === day(3), row(between));
+  const before = await at(AT, day(40)), odd = [];
+  for (const k of [day(41), day(-2), "soon", 5, ""]) odd.push((await at(k, day(40))).reason);
+  check("before any limit was accepted there was none; a day still to come, before the portfolio, or unreadable is refused", before.reason === "no_policy_in_force" && odd.every((r) => r === "invalid_known_at"), [before, odd]);
+  const was = JSON.stringify(TABLES.map((t) => rows(db, t))); await at(day(2), day(40));
+  check("asking changes nothing that is stored", JSON.stringify(TABLES.map((t) => rows(db, t))) === was);
+}
+
 console.log("one book never reads another, and holdings are not stored");
 {
   const { db, book_id } = await setup();

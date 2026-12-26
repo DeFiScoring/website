@@ -5506,7 +5506,7 @@
    "file": "test/run.mjs",
    "entry": "intel-infra",
    "test": "test/intel-infra.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "Intel infrastructure checks, deploy gate and offline dry-run (#1073)",
    "pr": 1153
   },
@@ -5538,7 +5538,7 @@
    "file": "test/run.mjs",
    "entry": "intel-numref",
    "test": "test/intel-numref.mjs",
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261219-INT-S15: requested on #200; anchor after intel-finmath",
    "pr": 1192
   },
@@ -6179,7 +6179,7 @@
    "entry": "pro-storage",
    "test": "test/pro-storage.mjs",
    "pr": 1467,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite; migration 0070, account export and deletion for client report tables (#779)"
   },
   {
@@ -6187,7 +6187,7 @@
    "entry": "pro-e2e",
    "test": "test/pro-e2e.mjs",
    "pr": 1472,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite and workerd; the whole Pro path with synthetic accounts, prices and model answers (#743)"
   },
   {
@@ -6195,15 +6195,23 @@
    "entry": "issue-queue",
    "test": "test/issue-queue.mjs",
    "pr": 1478,
-   "status": "requested",
+   "status": "main",
    "note": "DFS-20261223-S07N: requested on #200; anchor after client-books"
+  },
+  {
+   "file": "test/run.mjs",
+   "entry": "client-policies",
+   "test": "test/client-policies.mjs",
+   "pr": 827,
+   "status": "requested",
+   "note": "needs node:sqlite; policies and limit exceptions through the real router (#827); anchor after client-books"
   },
   {
    "file": "test/run.mjs",
    "entry": "client-books",
    "test": "test/client-books.mjs",
    "pr": 1478,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite; the client report workflow through the real router (#779)"
   },
   {
@@ -6219,7 +6227,7 @@
    "entry": "report-records-route",
    "test": "test/report-records-route.mjs",
    "pr": 1482,
-   "status": "requested",
+   "status": "main",
    "note": "needs node:sqlite; stored reports through the /api/v1 dispatcher (#234)"
   },
   {
@@ -6235,7 +6243,7 @@
    "entry": "report-entitlement",
    "test": "test/report-entitlement.mjs",
    "pr": 1342,
-   "status": "requested",
+   "status": "main",
    "note": "pure Node, no build and no network; the shared report entitlement across pricing, API and UI (#1019)"
   }
  ]
