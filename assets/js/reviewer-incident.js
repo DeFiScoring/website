@@ -294,6 +294,7 @@
         headers: Object.assign(bodyObj ? { "content-type": "application/json" } : {}, headers || {}), body: bodyObj ? JSON.stringify(bodyObj) : undefined });
       var j = null;
       try { j = await res.json(); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {} };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" } }; }
   }
@@ -410,15 +411,18 @@
     if (JSON.stringify(r.body.incident.attribution) !== JSON.stringify(state.inc.attribution)) state.replay = null;
     state.inc = r.body.incident;
     await loadHistory();
-    banners.innerHTML = "";
-    draw(kept, {});
+    // What was typed for one form means something else in the other one.
+    var closed = state.inc.status === "dispositioned", fits = kept.type === (closed ? "reopen" : "disposition"), d = (state.inc.dispositions || []).slice(-1)[0] || {};
+    var mine = kept.type === "reopen" ? state.inc.status === "reopened" : closed && d.code === kept.code && d.reason === kept.reason.trim();
+    banners.innerHTML = fits || mine ? "" : '<div class="rs-historical" data-banner="other" role="status"><strong>Your entry was not saved.</strong> The incident was changed in the meantime.' + (kept.reason ? " You had written: “" + esc(kept.reason) + "”" : "") + "</div>";
+    draw(fits ? kept : {}, {});
     toDecision();
-    say("Incident is now " + (words(STATUS_LABEL, state.inc.status) || "in a status this page does not recognise") + ", version " + state.inc.version + ".");
+    say((!fits && mine ? "Your decision was saved. " : "") + "Incident is now " + (words(STATUS_LABEL, state.inc.status) || "in a status this page does not recognise") + ", version " + state.inc.version + ".");
   }
 
   async function loadHistory() {
     var h = await call("GET", "/history?ref=" + encodeURIComponent("incident:" + id));
-    state.hist = h.ok ? h.body : null;
+    state.hist = h.ok && Array.isArray(h.body.entries) && h.body.chain ? h.body : null;
   }
 
   async function load() {

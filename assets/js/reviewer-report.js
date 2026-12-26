@@ -203,6 +203,7 @@
       var res = await root.fetch(base() + path, { method: method, credentials: "include" });
       var text = await res.text(), j = null;
       try { j = JSON.parse(text); } catch (e) { j = null; }
+      if (!j && res.ok && res.status !== 204) throw new Error("unreadable answer");
       return { ok: res.ok, status: res.status, body: j || {}, raw: text };
     } catch (e) { return { ok: false, status: 0, body: { error: "network" }, raw: "" }; }
   }
@@ -263,6 +264,7 @@
         var g = await call("POST", "/api/v1/reports/" + encodeURIComponent(id) + "/regenerate");
         rb.removeAttribute("aria-busy");
         var out = doc.getElementById("rr-regen");
+        if (g.ok && typeof g.body.matches !== "boolean") g = { ok: false, status: 0, body: {} };
         if (!g.ok) {
           out.innerHTML = '<p data-regen-result="' + (g.body.error === "inputs_not_retained" ? "not-retained" : "error") + '">' + notRebuilt(g) + "</p>";
           say(out.textContent);
@@ -296,6 +298,7 @@
       out.setAttribute("aria-busy", "true");
       var r = await call("GET", "/api/v1/reports/verify?id=" + encodeURIComponent(idv) + "&hash=" + encodeURIComponent(hv));
       out.removeAttribute("aria-busy");
+      if (typeof r.body.known !== "boolean") r.ok = false;
       out.innerHTML = r.ok ? verifyText(r.body) : '<p data-verify="unavailable">Verification is not available right now. This says nothing about the report.</p>';
       S.announce(vv, r.ok ? (r.body.known ? "Recognised." : "Not recognised.") : "Verification not available.");
     });
