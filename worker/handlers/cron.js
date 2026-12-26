@@ -566,8 +566,11 @@ async function readAaveHealth(chain, env, wallet) {
  * Live lowest health factor across Aave V3 and Compound V3 on the Tier-1
  * chains. Returns { source, healthFactor }:
  *   'live'             — the chain answered; healthFactor may be null
- *                        (positions exist but carry no debt, or none exist)
- *   'unknown'          — nothing answered; caller should use the snapshot
+ *                        (positions exist but carry no debt, or none exist).
+ *                        `partial` says that another position was not read,
+ *                        so the lowest factor may be lower than this one
+ *   'unknown'          — no factor, and a read failed: that is not "no debt";
+ *                        caller should use the snapshot
  *   'budget_exhausted' — tick ran out of fetch allowance; ditto
  */
 async function liveLendingHealth(env, wallet, budget) {
@@ -608,6 +611,9 @@ async function liveLendingHealth(env, wallet, budget) {
       try {
         const rows = await getCompoundV3Positions(t.chain, env, wallet);
         for (const c of rows) {
+          // A failed read comes back as a row without a position, and a debt whose collateral or
+          // price was not read as a position without a factor. Neither says that nothing is at risk.
+          if (c.readFailed || c.collateralRead === false || (c.priced === false && c.borrowAmount > 0)) sawUnknown = true;
           if (!c.hasPosition) continue;
           found.push({ chain: t.chain.id, protocol: "compound-v3" });
           if (typeof c.healthFactor === "number" && Number.isFinite(c.healthFactor)) {
@@ -620,18 +626,19 @@ async function liveLendingHealth(env, wallet, budget) {
     }
   }
 
-  // Found nothing AND at least one read failed: we cannot distinguish "no
-  // positions" from "couldn't look", so report unknown and cache nothing.
-  if (!found.length && sawUnknown) return { source: "unknown" };
+  // No factor AND at least one read failed: we cannot distinguish "nothing at
+  // risk" from "couldn't look", so report unknown. The list is kept only when
+  // everything answered: a later tick looks at nothing that is not on it.
+  if (lowest == null && sawUnknown) return { source: "unknown" };
 
-  if (!cached && kv) {
+  if (!cached && !sawUnknown && kv) {
     await kv
       .put(key, JSON.stringify({ positions: found }), {
         expirationTtl: found.length ? HF_POS_TTL : HF_POS_EMPTY_TTL,
       })
       .catch(() => {});
   }
-  return { source: "live", healthFactor: lowest };
+  return { source: "live", healthFactor: lowest, partial: sawUnknown };
 }
 
 /**
@@ -758,12 +765,15 @@ async function fetchWalletState(env, wallet, kinds, shared) {
 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
     const live = await liveLendingHealth(env, wallet, shared.budget);
-    if (live.source === "live") {
+    const snap = src.health_factor ?? src.healthFactor;
+    if (live.partial && snap != null && Number(snap) < live.healthFactor) {
+      // The position behind the stored factor may be the one that was not read.
+      state.health = { healthFactor: Number(snap), source: "snapshot" };
+    } else if (live.source === "live") {
       state.health = live.healthFactor != null
         ? { healthFactor: live.healthFactor, source: "live" }
         : null; // no leveraged positions — nothing to alert on, honestly
     } else {
-      const snap = src.health_factor ?? src.healthFactor;
       if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot" };
       console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +
         (snap != null ? "using persisted snapshot" : "no snapshot either — rules stay quiet"));
