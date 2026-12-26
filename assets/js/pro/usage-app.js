@@ -455,7 +455,8 @@ function confirmDialog({ title, body, ok, then }) {
 }
 $("#pu-dlg-ok").addEventListener("click", () => { dlg.close(); const f = onOk; onOk = null; f && f(); });
 $("#pu-dlg-cancel").addEventListener("click", () => dlg.close());
-dlg.addEventListener("close", () => { if (onOk) { onOk = null; opener?.focus?.(); } });
+// "close" arrives late: if the dialog is open again by then, its new action stays.
+dlg.addEventListener("close", () => { if (onOk && !dlg.open) { onOk = null; opener?.focus?.(); } });
 
 /* ---------------- state table ---------------- */
 $("#pu-states tbody").innerHTML = STATE_TABLE.map((r) => `<tr><th scope="row" data-label="State">${esc(r.state)}</th><td data-label="Shown as">${esc(r.shown)}</td><td data-label="In totals">${esc(r.total)}</td></tr>`).join("");

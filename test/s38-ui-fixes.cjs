@@ -7,7 +7,8 @@
 //
 // Then what a phone or a small window changes on every kind of page: the score
 // first on the Overview, the audit directory, the sticky headers, the scroll
-// boxes of the reading pages, and last, every built page at 390 and 320px.
+// boxes of the reading pages. Whether every page fits a phone is
+// test/page-width.cjs.
 //
 //   SITE_DIR=dist node test/s38-ui-fixes.cjs     (after npm run build)
 //
@@ -43,27 +44,6 @@ function contrastOf(sel) {
   bg = bg || [255, 255, 255];
   const a = lum(rgb(getComputedStyle(el).color)), b = lum(bg);
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-}
-
-// What a phone visitor loses: the width the page needs, and every line of text
-// that runs past the right edge of the screen. Below 720px <body> hides what is
-// too wide, so <html> alone reports a good width. Not counted: a line in a box
-// that scrolls, and the 1px boxes that hold text for screen readers.
-function pastTheEdge() {
-  const root = document.documentElement, vw = root.clientWidth, line = document.createRange(), cut = [];
-  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  for (let n; (n = texts.nextNode());) {
-    const el = n.parentElement;
-    if (!n.data.trim() || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-    line.selectNodeContents(n);
-    const right = Math.max(0, ...[...line.getClientRects()].filter((r) => r.width > 1 && r.height > 1).map((r) => r.right));
-    if (right <= vw + 1) continue;
-    let lost = true;
-    for (let p = el; lost && p !== document.body; p = p.parentElement)
-      lost = p.offsetWidth > 1 && !(p.scrollWidth > p.clientWidth && /auto|scroll/.test(getComputedStyle(p).overflowX));
-    if (lost) cut.push(`"${n.data.trim().replace(/\s+/g, " ").slice(0, 40)}" to ${Math.round(right)}px`);
-  }
-  return { needs: Math.max(root.scrollWidth, document.body.scrollWidth), vw, cut };
 }
 
 (async () => {
@@ -906,56 +886,6 @@ function pastTheEdge() {
     });
 
     await Promise.all([0, 1].map(async () => { let j; while ((j = jobs.shift())) await j(); }));
-  }
-
-  // Every built page on a phone, two at a time: none is wider than the screen
-  // and no text runs past its right edge. The pages with the dashboard's top bar
-  // are opened signed in as well, because the bar then holds more.
-  {
-    // Boards of the research prototype (#713) whose tab bar is drawn 390px wide,
-    // so that its last tab is lost at 320px. The list is exact: a board that is
-    // redrawn has to leave it.
-    const BOARDS = ["Alerts", "Evidence", "More", "Overview", "Report", "Stress"].map((b) => `/prototype/713/pass1/${b}.html`);
-    const fs = require("fs"), path = require("path");
-    const files = fs.readdirSync(H.SITE, { recursive: true }).map((f) => f.split(path.sep).join("/")).filter((f) => f.endsWith(".html")).sort();
-    const route = (f) => "/" + f.replace(/(^|\/)index\.html$/, "$1");
-    const jobs = [...files.map((f) => [route(f), null]), ...files.filter((f) => fs.readFileSync(path.join(H.SITE, f), "utf8").includes('class="defi-topbar"')).map((f) => [route(f), "member"])];
-    const bad = {}, seen = { 390: 0, 320: 0 };
-    const all = jobs.length;
-    let probe = null;
-    await Promise.all([0, 1].map(async () => {
-      const tabs = {};
-      for (let j; (j = jobs.shift());) {
-        const [where, who] = j;
-        const { page } = tabs[who] ||= await open("/404.html", { me: ME[who], width: 390, height: 844 });
-        await page.setViewportSize({ width: 390, height: 844 });
-        await page.goto(base + where);
-        await page.waitForTimeout(where.startsWith("/prototype/") ? 50 : 250);
-        for (const width of [390, 320]) {
-          if (width === 320) { await page.setViewportSize({ width, height: 640 }); await page.waitForTimeout(50); }
-          const m = await page.evaluate(pastTheEdge);
-          seen[width]++;
-          if (m.needs > m.vw + 1 || m.cut.length) (bad[width] ||= {})[where + (who ? " signed in" : "")] = m.needs > m.vw + 1 ? `needs ${m.needs}px` : m.cut.slice(0, 2).join(", ");
-        }
-      }
-      // The probe itself, on a page that loses both ways.
-      if (!probe) {
-        probe = {};
-        const { page } = Object.values(tabs)[0];
-        await page.setContent('<body style="overflow-x:hidden;margin:0"><p style="width:500px">too wide</p></body>');
-        probe.wide = await page.evaluate(pastTheEdge);
-        await page.setContent('<body style="margin:0"><p style="overflow:hidden;white-space:nowrap">' + "cut off ".repeat(20) + '</p><p style="overflow:auto;white-space:nowrap">' + "scrolls ".repeat(20) + "</p></body>");
-        probe.text = await page.evaluate(pastTheEdge);
-      }
-      for (const t of Object.values(tabs)) await t.ctx.close();
-    }));
-    ok("page width: the probe finds a page that is too wide and a line that is cut, and passes one in a scroll box",
-      probe.wide.needs === 500 && probe.text.needs === probe.text.vw && probe.text.cut.length === 1 && /cut off/.test(probe.text.cut[0]), probe);
-    for (const [width, listed] of [[390, []], [320, BOARDS]]) {
-      const found = bad[width] || {}, more = Object.entries(found).filter(([w]) => !listed.includes(w)), gone = listed.filter((b) => !found[b]);
-      ok(`page width: ${all} loads of ${files.length} pages fit a ${width}px screen and cut no text${listed.length ? `, except the ${listed.length} listed boards` : ""}`,
-        seen[width] === all && more.length === 0 && gone.length === 0, { loads: seen[width], more: more.slice(0, 8), gone });
-    }
   }
 
   await browser.close();
