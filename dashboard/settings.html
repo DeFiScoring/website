@@ -82,8 +82,8 @@ sitemap: false
     <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="wallet"></i></span>
     <h2 class="ds-settings__title">Linked wallets</h2>
     <p class="ds-settings__desc">
-      Add or remove wallets linked to your account. Each wallet you add must
-      sign a fresh SIWE message to prove ownership.
+      Add or remove wallets linked to your account. You sign one
+      message to prove that a wallet is yours. It costs no gas.
     </p>
     <button type="button" class="ds-settings__action" data-action="open-wallet-picker">
       Manage wallets
@@ -135,6 +135,16 @@ sitemap: false
   </div>
 
   <div class="ds-settings__card">
+    <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="compass"></i></span>
+    <h2 class="ds-settings__title">Dashboard tour</h2>
+    <p class="ds-settings__desc">
+      Four short steps: signing in, your score, a first alert and what each
+      plan adds.
+    </p>
+    <button type="button" class="ds-settings__action" id="ds-tour-btn">Replay the tour</button>
+  </div>
+
+  <div class="ds-settings__card">
     <span class="ds-settings__icon" aria-hidden="true"><i data-lucide="log-out"></i></span>
     <h2 class="ds-settings__title">Sign out</h2>
     <p class="ds-settings__desc">
@@ -176,6 +186,12 @@ sitemap: false
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindAuth);
     else bindAuth();
 
+    function sayNotOpened(status, error) {
+      console.warn('[settings] billing portal not opened:', status, error);
+      window.DefiToast(status ? 'The billing portal did not open because of a problem on our side. Nothing was changed. Try again in a few minutes.'
+        : 'No answer from DeFi Scoring, so the billing portal did not open. Nothing was changed. Check your connection and try again.', 'bad');
+    }
+
     // Open Stripe billing portal
     if (portalBtn) {
       portalBtn.addEventListener('click', async function () {
@@ -198,8 +214,8 @@ sitemap: false
             window.location.href = '/pricing/';
             return;
           }
-          alert(data && data.error ? data.error : 'Could not open billing portal.');
-        } catch (e) { alert('Network error opening billing portal.'); }
+          sayNotOpened(res.status, data && data.error);
+        } catch (e) { sayNotOpened(0, e); }
         finally { portalBtn.textContent = prevText; syncAuthState(); }
       });
     }
@@ -214,13 +230,19 @@ sitemap: false
       });
     }
 
+    document.getElementById('ds-tour-btn').addEventListener('click', function () {
+      if (!window.DefiOnboarding) return;
+      window.DefiOnboarding.reset();
+      window.DefiOnboarding.open();
+    });
+
     // Scroll to wallet picker when "Manage wallets" is clicked
     var manageBtn = document.querySelector('[data-action="open-wallet-picker"]');
     if (manageBtn) {
       manageBtn.addEventListener('click', function () {
         var toggle = document.getElementById('defi-wallet-picker-toggle');
         if (toggle) {
-          toggle.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          toggle.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
           setTimeout(function () { toggle.click(); }, 350);
         }
       });

@@ -379,14 +379,22 @@ check("no assets/js file bails when the worker URL is the empty same origin",
     ["wallets.linked", /(\d+) wallets?/],
     ["alerts.rules", /(\d+) (?:alert|active) rules?/],
   ];
-  for (const [where, text, keys] of [["the nudge", sub, claims], ["the tour's third step", step3, [claims[0], claims[2]]], ["the tour's last step", step4, claims]]) for (const [key, re] of keys) {
+  // "1-year history" is the same figure as 365 days.
+  const inDays = (text) => text.replace(/(\d+)-year/, (_, n) => `${n * 365}-day`);
+  for (const [where, text, keys, plan] of [["the nudge", sub, claims, "pro"], ["the tour's third step", step3, [claims[0], claims[2]], "pro"], ["the tour's last step", step4, claims, "pro"], ["the tour's last step, on Plus,", inDays(plus), claims, "plus"]]) for (const [key, re] of keys) {
     const m = text.match(re);
     check(`${where} names a ${key} figure`, !!m, { text });
     if (!m) continue;
-    check(`${where}'s ${key} figure is what TIERS.pro enforces`,
-      Number(m[1]) === TIERS.pro.limits[key],
-      { claimed: Number(m[1]), enforced: TIERS.pro.limits[key] });
+    check(`${where}'s ${key} figure is what TIERS.${plan} enforces`,
+      Number(m[1]) === TIERS[plan].limits[key],
+      { claimed: Number(m[1]), enforced: TIERS[plan].limits[key] });
   }
+  // Every price and every plan name with figures is in one of the places above.
+  const prices = [...onboarding.matchAll(/(Pro|Plus)[ (]+\$(\d+)\/mo/g)];
+  check("the tour's prices are the ones charged", prices.length === 3 && prices.every(([, plan, usd]) => Number(usd) === TIERS[plan.toLowerCase()].price_usd_month), prices.map((m) => m[0]));
+  const figures = onboarding.match(/\d+(?:-(?:day|year)[a-z ]* history| wallets| (?:alert|active) rules)/g) || [];
+  check("no other line of the tour states a plan figure", figures.length === 11, figures);
+  check("the tour says what a rule does in words, not in code", !/health_factor\s*(?:&lt;|<)/.test(onboarding), null);
   check("the tour sells webhooks with the plan that has them, and not what Pro has too", webhookTier === "plus" && /webhook/i.test(plus) && !/webhook/i.test(step3 + step4) && !/telegram|email/i.test(plus), { plus, step4 });
 }
 
