@@ -109,6 +109,21 @@ const unscored = (wallet, reason) => scored(wallet, { scored: false, score: null
     await ctx.close();
   }
 
+  {
+    // The first loan is a debt whose cover did not answer, the second was read on some chains only.
+    const answer = (w) => [200, scored(w, w === OTHER
+      ? { pillars: { ...PILLARS, loan_reliability: { weight: 0.35, real: true, value: 50, lowestHealthFactor: null, rationale: "Compound V3 borrower, but the collateral backing the debt could not be read." } }, inputs_failed: [{ input: "defi", chain: "ethereum", source: "compound-v3:collateral" }] }
+      : { inputs_failed: [{ input: "defi", chain: "base", source: "aave-v3:read" }] })];
+    const { ctx, page } = await open(at(OTHER), { answer });
+    const loan = async () => { await shows(page, "#score-public-body", /694/); return text(page, "#score-public .defi-factor >> nth=0"); };
+    const debt = await loan(), live = await text(page, "#score-public-body");
+    ok("public view: a debt whose cover did not answer is not called live data", /50 \/ 100 35% weight Could not be read, so this is estimated at a neutral 50\.$/.test(debt) && /40% live data/i.test(live), [debt, live.slice(0, 200)]);
+    await page.fill("#score-lookup-address", THIRD); await page.keyboard.press("Enter"); await shows(page, "h1", /2222/);
+    const half = await loan();
+    ok("public view: a loan that was read on some chains only says so", /85 \/ 100 35% weight Partly read: some sources did not answer, so the real value can differ\.$/.test(half), half);
+    await ctx.close();
+  }
+
   // ---- not an address, or none -------------------------------------------------------------
   for (const [name, value, message] of [["a short address", "0x1234", /^That is not a wallet address\. An address is 0x followed by 40 characters/], ["an ENS name", "name.eth", /^ENS names are not supported\. Paste the 0x address instead\.$/],
     ["markup", "%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", /^That is not a wallet address\./], ["an empty parameter", "", /^$/]]) {

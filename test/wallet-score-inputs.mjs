@@ -16,6 +16,7 @@ import { D1 } from "./d1.mjs";
 import worker from "../worker/index.js";
 import { evaluateRule } from "../worker/lib/alerts.js";
 import { failedInputs, markFailedInputs, hasFailedInputs, unreadInputs } from "../worker/lib/score-inputs.js";
+import { pillarLoanReliability } from "../worker/lib/score.js";
 import { findVocabularyViolations } from "../worker/lib/data-status.js";
 
 const results = [];
@@ -274,6 +275,19 @@ check("failed lending read: the note, the notice, the legend and the advice agre
   /loan reliability could not be read and is estimated/.test(lend.legend) && /^Nothing on your side/.test(lend.loan.next), lend);
 check("the state changes no number", lend.data.score === quiet.data.score && lend.data.coverage === quiet.data.coverage && lend.loan.value === quiet.loan.value && lend.loan.weight === quiet.loan.weight, null);
 
+// A loan that was found but not read to the end. The engine calls both of these a reading.
+const loanPillar = (chain, protocol) => ({ weight: 0.35, ...pillarLoanReliability([{ chain, protocols: [{ hasPosition: true, healthFactor: null, ...protocol }] }]) });
+const borrower = loanPillar("ethereum", { protocol: "compound-v3", borrowUsd: 4000, borrowAmount: 4000, collateralRead: false });
+const debt = await page({ ...s3, status: "partial", coverage: 0.85, inputs_failed: failedRead("compound-v3:collateral"), pillars: { ...s3.pillars, loan_reliability: borrower } });
+check("a debt whose cover could not be read is not a reading: the pillar says so and leaves the live data", borrower.real === true && borrower.value === 50 &&
+  debt.states === [UNREAD, READ, NONE, READ, READ].join(" | ") && debt.data.coverage === quiet.data.coverage && /^50% live data .*loan reliability could not be read and is estimated/.test(debt.legend) &&
+  /Could not be read: loan reliability\./.test(debt.data.notice) && !/Partly read/.test(debt.data.notice) && debt.loan.detail === "Compound V3 borrower, but the collateral backing the debt could not be read.", debt);
+const supplier = loanPillar("ethereum", { protocol: "aave-v3", collateralUsd: 5000, debtUsd: 0 });
+const half = await page({ ...s3, status: "partial", coverage: 0.85, inputs_failed: [{ input: "defi", chain: "base", source: "aave-v3:read" }], pillars: { ...s3.pillars, loan_reliability: supplier } });
+check("a loan read on one chain and not on another is a reading, and the notice says that it is not all of it", supplier.value === 80 &&
+  half.states === [READ, READ, NONE, READ, READ].join(" | ") && half.data.coverage === 0.85 && half.data.factors.map((f) => f.partly).join() === "true,false,false,false,false" &&
+  /Partly read: loan reliability\. Some sources did not answer, so the real value can differ\./.test(half.data.notice) && !/Partly read/.test(quiet.data.notice + lend.data.notice), half);
+
 // The other reads, each against its own pillar.
 const states = async (extra) => (await page({ ...s3, ...extra })).states;
 check("failed liquidity positions mark liquidity provision only", await states({ inputs_failed: failedRead("uniswap-v3-lp:positions") }) === [NONE, READ, UNREAD, READ, READ].join(" | "));
@@ -312,6 +326,7 @@ const outage = await page({ ...unscored, reason: "data_unavailable", explanation
 check("unscored because nothing answered: every pillar is unread and the headline blames the sources", outage.states === Array(5).fill(UNREAD).join(" | ") &&
   /our sources did not answer/.test(outage.headline) && /0 of 5 pillars read/.test(outage.legend) && !/to measure/.test(outage.legend), outage);
 
+
 // ---- the public score of any address (/dashboard/score/?wallet=0x…) --------------------------
 // The same route through score-lookup.js: what the public view gets to show, and every
 // way of not getting a score kept apart, because each needs its own next step.
@@ -327,7 +342,7 @@ check("public score: the number, its date and model, and each pillar's value, we
   pub.state === "scored" && pub.score === gov.data.score && pub.coverage === gov.data.coverage && pub.model === s3.model && pub.updated_at === s3.timestamp &&
   JSON.stringify(pub.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])) === JSON.stringify(gov.data.factors.map((f) => [f.name, f.value, f.weight, f.real, f.failed])), pub);
 check("public score: nothing that quotes the wallet's holdings is handed on (engine sentences, bonuses, notices)",
-  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,real,short,value,weight") &&
+  Object.keys(pub).sort().join() === "asked,coverage,factors,model,reason,score,state,updated_at" && pub.factors.every((f) => Object.keys(f).sort().join() === "failed,name,partly,real,short,value,weight") &&
   !Object.values(partial.pillars).some((p) => JSON.stringify(pub).includes(p.rationale)) && !/2\.41/.test(JSON.stringify(pub)), pub);
 check("public score: one request to the public route, with no session of its own", pub.asked.length === 1 && pub.asked[0].url === "/api/wallet-score?wallet=" + W && pub.asked[0].credentials === undefined && pub.asked[0].cache === "default", pub.asked);
 check("public score: asking again skips the copy the browser keeps", (await publicScore(says(s3), { fresh: true })).asked[0].cache === "reload");

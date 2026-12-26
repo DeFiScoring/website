@@ -153,16 +153,21 @@
     const unread = new Set([].concat(data.inputs_failed || [], data.inputs_unread || []).flatMap(pillarsOf));
     // The engine's own verdict that no source answered covers every pillar.
     const outage = data.scored === false && data.reason === "data_unavailable";
+    // A borrower whose cover could not be read has no health factor. The engine
+    // counts that pillar as read, at the same 50 a failed read gets. It is not a reading.
+    const loans = p.loan_reliability;
+    const unassessed = !!loans && loans.real !== false && loans.value === 50 && loans.lowestHealthFactor === null;
     const pct = (pl) => (pl && pl.value != null) ? Math.max(0, Math.min(100, Math.round(pl.value))) : null;
     const mk = (key, name, short) => {
       const pl = p[key];
-      const real = pl ? pl.real !== false : false;
+      const held = unassessed && pl === loans;
+      const real = pl ? pl.real !== false && !held : false;
       // For governance and account age nothing found is a reading too (`real`
       // stays true), so there a neutral value means a failed read, named or not.
-      const failed = !real && (!pl || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
+      const failed = !real && (!pl || held || !!pl.excluded || outage || key === "governance" || key === "account_age" || unread.has(key));
       // The engine words an unread pillar like an empty one, so its sentence is
       // only passed on as a finding. Its "neutral score" ending repeats our note.
-      let detail = failed || !pl ? "" : String(pl.rationale || pl.finding || "");
+      let detail = (failed && !held) || !pl ? "" : String(pl.rationale || pl.finding || "");
       if (!real) detail = detail.replace(/ \u2014 neutral score\.$/, ".");
       return {
         name,
@@ -171,6 +176,7 @@
         weight: pl && pl.weight != null ? Math.round(pl.weight * 100) : 0,
         real,
         failed,
+        partly: real && unread.has(key), // a reading, but not every source answered
         detail,
       };
     };
@@ -193,7 +199,7 @@
     // but derive it from the factor weights when it's absent so an older
     // worker (or the legacy endpoint) still gets an honest badge instead of
     // silently claiming full coverage.
-    const coverage = typeof data.coverage === "number"
+    const coverage = typeof data.coverage === "number" && !unassessed
       ? data.coverage
       : factors.reduce(function (sum, f) { return sum + (f.real ? f.weight : 0); }, 0) / 100;
     const inactive = factors.filter(function (f) { return !f.real && !f.failed; });
@@ -221,6 +227,10 @@
     }
     if (data.scored !== false && unreadable.length) {
       notes.push("Could not be read: " + window.DefiBands.nameList(unreadable) + ". Estimated at a neutral 50 and not counted as live data.");
+    }
+    const partly = factors.filter(function (f) { return f.partly; });
+    if (data.scored !== false && partly.length) {
+      notes.push("Partly read: " + window.DefiBands.nameList(partly) + ". Some sources did not answer, so the real value can differ.");
     }
     return {
       wallet,
