@@ -94,8 +94,10 @@
   }
   function hasCondition(r) { return !!(r.critical_condition && r.critical_condition.codes && r.critical_condition.codes.length); }
 
+  // The citation is a sentence of its own, on screen and when copied.
+  function kind(r) { var t = String(r.subject_type || "asset").replace(/_/g, " ").replace(/^nft\b/, "NFT"); return t.charAt(0).toUpperCase() + t.slice(1); }
   function text(r, opts) {
-    return (r.subject_type || "asset") + " rating" + (opts && opts.name ? " of " + opts.name : "") + ": " + outcome(r) +
+    return kind(r) + " rating" + (opts && opts.name ? " of " + opts.name : "") + ": " + outcome(r) +
       "; as of " + day(r.as_of) + (stale(r, opts) ? " (older than its snapshot)" : "") + "; " + model(r) +
       horizon(r.horizon) + (condition(r) ? "; " + condition(r) : "") + "; " + href(r) + "; methodology " + methodology(r);
   }
