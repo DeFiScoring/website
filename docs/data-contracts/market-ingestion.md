@@ -111,7 +111,8 @@ requested.
     and `raw_stored`.
 
   The shared scheduler (`runScheduledIngest`) writes the same record. A sink
-  that does not count its reads leaves `rows_read` as `null`.
+  that does not count its reads leaves `rows_read` as `null`. The record covers
+  forward and backfill work together, and the rows a page stored before it failed.
 - **Separate failure domain.** `scheduledMarketIngest()` never throws. A
   programming error inside the run is recorded as a `failed` run and logged,
   and the caller continues with re-scoring and alert scanning.

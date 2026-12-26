@@ -286,6 +286,9 @@ a.rs-sub { display: flex; align-items: center; width: fit-content; }
 .pf-paths summary { font-weight: 400; font-size: .8125rem; cursor: pointer; }
 .pf-paths ul { margin: .25rem 0 0; padding-left: 1rem; font-weight: 400; font-size: .8125rem; }
 .pf-disclaimer { border-left: 4px solid var(--defi-border-strong, #64748b); padding: .5rem .75rem; background: var(--defi-surface-2, #f4f6f9); font-weight: 600; }
+.pf-runs { margin: 14px 0; }
+.pf-runs > summary { cursor: pointer; min-height: 24px; line-height: 24px; }
+.pf-runs li a { display: inline-block; min-height: 24px; line-height: 24px; }
 .pf-unc li { margin: .2rem 0; overflow-wrap: anywhere; }
 .pf-rules { list-style: none; padding: 0; }
 .pf-rules li { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .3rem 0; }
