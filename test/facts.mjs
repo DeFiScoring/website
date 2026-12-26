@@ -20,9 +20,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as yaml from "js-yaml";
 import {
   SCORE_MODEL_VERSION, BANDS, bandForScore, PILLAR_WEIGHTS, coverageOf,
 } from "../worker/lib/score.js";
+import { INTEL_RISK_PROFILES } from "../worker/handlers/intel-telemetry.js";
 import { CHAINS } from "../worker/lib/chains.js";
 import { BAND_META, UNKNOWN_BAND, MARK_PATHS, fractionOf } from "../worker/lib/bands.js";
 import { builtSite, BUILT_SITE_TIME } from "./lib/built-site.mjs";
@@ -667,6 +669,16 @@ for (const page of ["_layouts/dashboard.html", "_layouts/default.html", "index.h
   const header = live.split("\n").find((l) => /^\|\s*#\s*\|\s*Item/.test(l)) || "";
   check("#543 checklist asks for outcomes only: no value, hostname, key, secret or ID column",
     /Outcome/.test(header) && !/\b(?:value|hostname|host|key|secret|token|id|price id|client id)\b/i.test(header.replace(/Issue if it differs/i, "")), header);
+}
+
+/* ---------- the risk profiles that usage reports may name ----------
+ * The risk profiler sends the name of the selected profile. The Worker drops a
+ * name it does not know and keeps the rest of the report, so nothing fails when
+ * the two lists differ: the profile is only missing. */
+{
+  const offered = yaml.load(read("_data/risk_profiles.yml")).profiles.map((p) => p.name);
+  check("every risk profile the site offers is accepted in a usage report, and only Moderate is kept from older pages",
+    offered.length > 1 && JSON.stringify([...INTEL_RISK_PROFILES].sort()) === JSON.stringify([...offered, "Moderate"].sort()), { offered, INTEL_RISK_PROFILES });
 }
 
 const failed = results.filter((r) => !r.ok).length;
