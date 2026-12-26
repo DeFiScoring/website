@@ -15,3 +15,12 @@
   longer holds up the alerts of other accounts.
 - **Rules.** The page says when a rule reaches nobody, and why. A threshold that
   can mean two things is refused at its field.
+- **No alert is lost to a short failure.** When the mail provider or an endpoint
+  only says "not now" and nobody has the alert, the next runs try again, for
+  about an hour. An approval is no longer missed when the stored score could not
+  be read, or when many other events came before it.
+- **Checked at the moment of sending.** A rule that was switched off, an account
+  that was suspended or a plan that ended stops a message also when a run had
+  already begun.
+- **Webhook addresses** that differ only after a `#`, or by a dot at the end of
+  the host, count as one.

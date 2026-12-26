@@ -147,12 +147,19 @@ rule (no send without a claim) using its own claim row:
 - When the key is held by a finished claim (`sent` or `failed`), the event
   already has its outcome on that channel. Nothing is resent, and the claim is
   not a deferral.
+- The claim's INSERT asks again whether the alert may be sent: the rule is on
+  and names this kind, the channel is confirmed, and the account has its plan
+  and is not suspended. If not, nothing is sent and the rule stays due.
+- When nobody has the alert and the only answer was "not now" (HTTP 429 or 503,
+  or no access to the mail provider), the rule stays due and the next tick tries
+  again. Each try keeps its own `failed` row. After 12 tries it is given up.
 - A transport result with an HTTP status, a provider error or a pre-send
-  refusal is a **known** outcome, recorded as `sent` or `failed`. A timeout,
+  refusal is a **known** outcome, recorded as `sent` or `failed`. A gateway
+  that got no answer in time (502, 504, 520, 522, 524), a timeout,
   reset or thrown send after the claim is **outcome unknown**: the row stays in
   `sending` with `error_message = outcome_unknown:…`, and its key prevents an
   automatic resend. A failed completion write also leaves the row in
-  `sending`.
+  `sending`; the owner's list shows it as `outcome_unknown` after the lease.
 - A fired rule that is deferred keeps its previous `last_value` reference,
   so the next tick sees the same change and fires again; the event is not
   lost. After a recovery the reference is different, so a later event is not
@@ -165,8 +172,10 @@ rule (no send without a claim) using its own claim row:
   recognised (`told` in its `last_value`) and not sent again. Of several events
   for one token and spender in the blocks read, only the last one counts: an
   approval that is granted and revoked between two ticks is not reported. An
+  answer of the explorer that is full (1,000 events) moves the cursor only to the
+  last block it holds in full. An
   approval found during the cooldown waits in the rule's `last_value`
-  (`waiting`, the newest 100) and is sent when the cooldown is over, unless it
+  (`waiting`, the newest 100, and `dropped`, how many more there were) and is sent when the cooldown is over, unless it
   has been revoked by then. Still open: a tick that stops early moves the cursors
   of the wallets it has read, so another account's rule for the same wallet that
   comes after the stop does not see those approvals.
@@ -178,6 +187,16 @@ rule (no send without a claim) using its own claim row:
   only the cooldown ends, because they are read once: the approvals in the log
   stay there as not sent. A tick that read the rule before the
   confirmation does not write over it.
+- An event during a rule's cooldown is not sent, and the reference does not
+  move: a limit still crossed when the cooldown ends is sent then.
+- A health factor read while one chain failed is `partial`. It can prove that a
+  "below" limit is crossed. It never counts as healthy, never moves the
+  reference, and the list of positions found is not cached.
+- Webhooks get 20 seconds of a tick per account and host, and 60 seconds per
+  account. One account cannot use up the share of another.
+- Live reads have an allowance per tick (`ALERT_LIVE_BUDGET`). The next tick
+  starts at the first rule that was refused one, and `live_read_refused`
+  counts them.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.
   `waiting` does not count them. They are checked again when the suspension

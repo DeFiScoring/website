@@ -826,8 +826,27 @@ for (const [kind, destination] of [["email", MAIL], ["telegram", "424242"], ["we
   const unlucky = await person(env), missed = await rule(unlucky, "liquidation_risk", { threshold: 1.1 });
   reading(unlucky, 700, 1.05);
   let end;
-  const [, status] = await confirm(unlucky, "email", "unlucky@example.test", async () => { await run(); end = justBefore(env, /UPDATE alert_rules SET/, () => { throw new Error("D1_ERROR: synthetic"); }); });
+  const [unluckyId, status] = await confirm(unlucky, "email", "unlucky@example.test", async () => { await run(); end = justBefore(env, /UPDATE alert_rules SET/, () => { throw new Error("D1_ERROR: synthetic"); }); });
   check("when the rules cannot be set back the channel is confirmed all the same", end() && status === 200 && state(missed).last_fired_at > 0 && logged.some((l) => /could not be set back/.test(l)), status);
+  const repeat = await unlucky.call("POST", `/api/alerts/channels/${unluckyId}/verify`, { code: "00000000" });
+  check("sending the code again sets them back, and the alert goes out", repeat.status === 200 && (await run()).map((m) => m.to).join() === "unlucky@example.test", repeat);
+
+  // The rule named a kind of channel that nobody had confirmed, and is then given one that is.
+  const editor = await person(env), edited = await rule(editor, "liquidation_risk", { threshold: 1.1 }, ["telegram"]);
+  await confirm(editor, "email", "editor@example.test");
+  reading(editor, 700, 1.05);
+  const unheard = await run();
+  await editor.call("PUT", "/api/alerts/rules/" + edited, { channels: ["telegram", "email"] });
+  const heard = await run();
+  await editor.call("PUT", "/api/alerts/rules/" + edited, { channels: ["email"] });
+  check("a rule that is edited to use a confirmed channel sends what it could not, once", unheard.length === 0 && heard.map((m) => m.to).join() === "editor@example.test" && (await run()).length === 0, [unheard.length, heard.map((m) => m.to)]);
+
+  // The result of a send was never stored.
+  sql("UPDATE alert_deliveries SET status = 'sending' WHERE rule_id = ?", edited);
+  const shown = async () => (await editor.call("GET", "/api/alerts/deliveries")).json.deliveries.find((d) => d.status === "sending").reason;
+  const early = await shown();
+  ahead += 11 * MIN;
+  check("a send whose result was not stored is shown as not confirmed once it cannot be running any more", [early, await shown()].join() === ",outcome_unknown", early);
 }
 
 /* ============================================================
