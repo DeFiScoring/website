@@ -532,6 +532,139 @@ const answer = () => new Response(JSON.stringify({ ok: true, result: { message_i
   check("no reading in between: each channel has the event once", refused && first.deferred === 1 && chats.sort().join() === "424242,434343", { first, chats });
 }
 
+/* ---------- new token approvals ----------
+ * They are read from the chain once, so each one has to survive a cooldown, a
+ * stop, a lost write and a second rule for the same wallet. */
+const TOKEN = "0x" + "aa".repeat(20), SPENDER = (n) => "0x" + String(n).repeat(40);
+const word = (a) => "0x" + a.slice(2).padStart(64, "0");
+/** A wallet with approval rules for Telegram; `chain` answers what `approve` wrote. */
+async function approvalWorld({ owners = 1, between = 0 } = {}) {
+  const { db, env } = await world({ rules: [] });
+  env.ETHERSCAN_API_KEY = "synthetic";
+  await db.prepare("DELETE FROM alert_channels").run();
+  const rules = [];
+  const add = async (id, user, kind, params, last) => {
+    await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, cooldown_secs, last_value, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, '["telegram"]', 3600, ?, ?, ?)`).bind(id, user, WALLET, kind, JSON.stringify(params), last, NOW, NOW).run();
+  };
+  for (let i = 1; i <= owners; i++) {
+    const user = "u" + i;
+    if (i > 1) {
+      await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES (?, ?, ?, ?)").bind(user, "0x" + String(i).repeat(40), NOW, NOW).run();
+      await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES (?, 'plus', 'active', ?, ?)").bind(user, NOW, NOW).run();
+    }
+    await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES (?, ?, 'telegram', ?, 1, ?)").bind("ch" + i, user, String(i), NOW).run();
+    rules.push(`a${i}`);
+    await add(`a${i}`, user, "approval_change", {}, '{"approvals":[]}');
+  }
+  // Rules in between that never fire: the reading is the one they have.
+  for (let i = 0; i < between; i++) await add("a1x" + String(i).padStart(3, "0"), "u1", "score_change", { delta: 50 }, JSON.stringify({ score: 800 }));
+  await writeApprovalCursor(env, "ethereum", WALLET, 100);
+  const logs = [], sent = [];
+  let tip = 100, reads = 0;
+  const w = {
+    db, env, sent,
+    approve: (n, amount = "f") => { tip += 10; logs.push({ block: tip, address: TOKEN, topics: ["0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925", word(WALLET), word(SPENDER(n))], data: "0x" + amount.repeat(64), blockNumber: "0x" + tip.toString(16) }); },
+    reads: () => reads,
+    // Who was told of which spenders, as "chat:spenders".
+    said: () => sent.splice(0).map((m) => m.chat_id + ":" + [...new Set((m.text.match(/0x(\d)\1{39}(?= may spend)/g) || []).map((a) => a[2]))].join("")).join(" "),
+    later: (ms) => db.prepare("UPDATE alert_rules SET last_fired_at = last_fired_at - ?").bind(ms).run(),
+    onSend: null,
+  };
+  w.run = () => tick(env, { fetch: async (url, init) => {
+    const u = new URL(String(url)), q = u.searchParams;
+    if (u.hostname === "api.telegram.org") { sent.push(JSON.parse(init.body)); w.onSend?.(); return answer(); }
+    if (u.hostname !== "api.etherscan.io") throw new Error("no network in this test");
+    if (q.get("action") === "eth_blockNumber") return Response.json({ jsonrpc: "2.0", id: 1, result: "0x" + tip.toString(16) });
+    reads++;
+    const found = q.get("chainid") === "1" ? logs.filter((l) => l.block >= Number(q.get("fromBlock")) && l.block <= Number(q.get("toBlock"))) : [];
+    return Response.json({ status: "1", message: "OK", result: found });
+  } });
+  return w;
+}
+const HOUR = 3600_000;
+
+// 21. an approval found during the cooldown is sent when it is over
+{
+  const w = await approvalWorld();
+  w.approve(1); await w.run();
+  const first = w.said();
+  w.approve(2); await w.run();
+  w.approve(3); await w.run();
+  const quiet = w.said();
+  w.approve(3, "0"); await w.run(); // taken back while it waits
+  await w.later(HOUR); await w.run();
+  const then = w.said();
+  await w.later(HOUR); await w.run();
+  check("approvals: one found during the cooldown is sent after it, one that is gone by then is not, and nothing twice",
+    first === "1:1" && quiet === "" && then === "1:2" && w.said() === "", { first, quiet, then });
+}
+
+// 22. two accounts watch one wallet, with more than a page of rules in between
+{
+  const w = await approvalWorld({ owners: 2, between: 120 });
+  w.approve(1); await w.run();
+  check("approvals: everybody who watches the wallet is told, from one read of the chain", w.said() === "1:1 2:1" && w.reads() === 1, w.reads());
+  w.approve(2);
+  await w.later(HOUR); await w.run();
+  check("approvals: and the next one is read from where the last one ended", w.said() === "1:2 2:2");
+}
+
+// 23. a run that ends on time before the rule for approvals had its turn
+{
+  const w = await approvalWorld();
+  await w.db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, last_value, created_at, updated_at)
+    VALUES ('a0', 'u1', ?, 'score_change', '{"delta":50}', '["telegram"]', '{"score":700}', ?, ?)`).bind(WALLET, NOW, NOW).run();
+  const realNow = Date.now;
+  let ahead = 0;
+  Date.now = () => realNow() + ahead;
+  w.onSend = () => { ahead += 5 * 60_000; w.onSend = null; };
+  w.approve(1);
+  let first, second, stopped;
+  try { stopped = await w.run(); first = w.said(); await w.run(); second = w.said(); } finally { Date.now = realNow; }
+  check("approvals: a run that stops before their rule leaves them for the next one", stopped.stopped_on === "time" && first === "1:" && second === "1:1", { stopped, first, second });
+}
+
+// 24. lost writes: the approval is sent once, and so is the next one
+{
+  const w = await approvalWorld({ owners: 2 }), prepare = w.db.prepare.bind(w.db);
+  failing(w.db, (sql) => /UPDATE alert_rules SET[^;]*last_fired_at = \?/.test(sql));
+  w.approve(1); await w.run();
+  w.db.prepare = prepare;
+  const first = w.said();
+  await w.run();
+  const again = w.said();
+  w.approve(2); await w.run();
+  check("approvals: after a lost cooldown write the next approval is sent too", first === "1:1 2:1" && again === "" && w.said() === "1:2 2:2", { first, again });
+}
+{
+  const w = await approvalWorld({ owners: 2 }), prepare = w.db.prepare.bind(w.db);
+  let refused = 0;
+  w.db.prepare = (sql) => {
+    const st = prepare(sql);
+    if (!/INSERT INTO alert_deliveries[\s\S]*'sending'/.test(sql)) return st;
+    return { bind: (...a) => (a[1] === "a1" && !refused++ ? { run: async () => { throw new Error("synthetic D1 failure"); } } : st.bind(...a)) };
+  };
+  w.approve(1); const scan = await w.run();
+  const first = w.said();
+  await w.db.prepare("UPDATE alert_rules SET last_fired_at = last_fired_at - ? WHERE id = 'a2'").bind(HOUR).run(); // its cooldown is over
+  await w.run();
+  const second = w.said();
+  await w.later(HOUR); await w.run();
+  check("approvals: one that could not be claimed is read again, and the other account is not told twice",
+    scan.deferred === 1 && first === "2:1" && second === "1:1" && w.said() === "", { scan, first, second });
+}
+
+// 25. a budget of database calls holds for approvals as well
+{
+  const w = await approvalWorld({ owners: 2 });
+  w.approve(1);
+  const scans = [], run = w.run;
+  for (const budget of [14, 14, 14, 30, 30, 60]) { w.env.ALERT_SCAN_D1_BUDGET = budget; scans.push(await run()); }
+  check("approvals: every run stays within its budget, and each account is told once",
+    scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", scans.map((s) => [s.d1_calls, s.processed]));
+}
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 if (failed) process.exit(1);

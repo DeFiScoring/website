@@ -136,9 +136,10 @@ rule (no send without a claim) using its own claim row:
 
 - Before each channel's network call it inserts an `alert_deliveries` row in
   `sending`, with `claimed_at` and `event_id = <rule>:<cooldown anchor>`. The
-  primary key is `claimKey(rule, channel)`: `alc_` + sha256 of (rule id, channel
-  id, the `last_fired_at` and the `last_value` the tick read). Overlapping ticks and retries compute
-  the same key, so only one INSERT can win.
+  primary key is `claimKey(rule, channel, approvals)`: `alc_` + sha256 of (rule
+  id, channel id, the `last_fired_at` and the `last_value` the tick read, and for
+  `approval_change` the approvals the alert is about). Overlapping ticks and
+  retries compute the same key, so only one INSERT can win.
 - When the insert fails, or the key is held by a claim in `sending`, that
   channel is **deferred**. Nothing is sent, and the rule's `last_fired_at`
   (its cooldown) does not advance, so the rule stays due. Other channels and
@@ -154,17 +155,28 @@ rule (no send without a claim) using its own claim row:
   `sending`.
 - A fired rule that is deferred keeps its previous `last_value` reference,
   so the next tick sees the same change and fires again; the event is not
-  lost. (Exception, not yet handled: `approval_change` rules read past a
-  per-wallet block cursor that has already advanced.) After a recovery the
-  reference is different, so a later event is not taken for the one already
-  claimed.
+  lost. After a recovery the reference is different, so a later event is not
+  taken for the one already claimed.
+- **Approvals are read once**, behind a block cursor per wallet and chain. The
+  first `approval_change` rule of a wallet reads them, and every other one in the
+  same tick uses that reading. The cursors advance only after the last rule of
+  the tick, and not when a rule about that wallet was deferred or failed, so the
+  next tick reads the same blocks again. What a rule has already reported is then
+  recognised (`told` in its `last_value`) and not sent again. Of several events
+  for one token and spender in the blocks read, only the last one counts: an
+  approval that is granted and revoked between two ticks is not reported. An
+  approval found during the cooldown waits in the rule's `last_value`
+  (`waiting`, the newest 100) and is sent when the cooldown is over, unless it
+  has been revoked by then. Still open: a tick that stops early moves the cursors
+  of the wallets it has read, so another account's rule for the same wallet that
+  comes after the stop does not see those approvals.
 - A rule that fires while none of its channels is confirmed gets one
   `suppressed: no_verified_channel` row, and its reference and cooldown advance
   as if it had been sent. When a channel of one of its kinds is confirmed,
   `worker/lib/channel-code.js` sets that rule back to where it was before the
   event, once. The next tick then sends what still holds. For `approval_change`
-  only the cooldown ends, because of the exception above: the approvals found
-  before stay in the log as not sent. A tick that read the rule before the
+  only the cooldown ends, because they are read once: the approvals in the log
+  stay there as not sent. A tick that read the rule before the
   confirmation does not write over it.
 - The rules of a suspended account are not read, and its channels are not
   either, so an account suspended in the middle of a tick receives nothing.

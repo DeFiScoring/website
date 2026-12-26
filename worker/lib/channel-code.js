@@ -239,8 +239,8 @@ async function saveContactEmail(env, channel) {
 // starts the cooldown. Once a channel is confirmed, such a rule is set back to
 // where it was before the event, and the next run sends what still holds. A
 // level then counts as newly crossed, and a score is compared with the one
-// before the change. For approvals only the cooldown ends: what was found
-// earlier is not read again, and the log keeps it as not sent.
+// before the change. For approvals only the cooldown ends: what is in the log
+// is not read again and stays there as not sent.
 //
 // This is done once per event. The cooldown that is running must be that
 // event's own, and an earlier one is at least 60 seconds older, the shortest
