@@ -867,6 +867,7 @@ const currentSection = () => mandateSection;
       if (cells.length > header.length) row._shape = "too_many_cells";
       const at = header.indexOf("quantity"), parts = cells.slice(at, at + 1 + cells.length - header.length);
       if (row._shape && parts.every((v) => /^\s*\d+(\.\d+)?\s*$/.test(v))) row._shape = "has_comma";
+      if (!row._shape && header[at + 1] === "label" && /^\d+$/.test(row.quantity || "") && /^\d+(\.\d+)?$/.test(row.label || "")) row._shape = "has_comma";
       return row;
     });
     return { ok: true, rows };
