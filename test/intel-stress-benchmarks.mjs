@@ -35,8 +35,12 @@ import { q, qAdd, qSub, qMul, qDiv, qCmp, qSum } from "../tools/intel/finance/in
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CORE = process.argv.includes("--core");
 const NO_MUTANTS = process.argv.includes("--no-mutants");
+/** Set by the mutant runner: only this area counts for the mutant, so only it runs. */
+const ONLY_AREA = process.argv.includes("--core") ? process.env.INTEL_ONLY_AREA || null : null;
+const inArea = (area) => !ONLY_AREA || area === ONLY_AREA;
 const results = [];
 function check(name, cond, detail) {
+  if (ONLY_AREA && !name.startsWith(`${ONLY_AREA}: `)) return;
   results.push({ name, ok: !!cond });
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail, (_, v) => (typeof v === "bigint" ? v.toString() : v))?.slice(0, 900)));
 }
@@ -58,6 +62,7 @@ const BENCH = "tools/intel/finance/stress-benchmarks.v1.json";
 const bench = readJson(BENCH);
 const FAM_AREA = { contagion: "Contagion", liquidity: "Liquidity", solvency: "Solvency" };
 const prop = (area, name, args) => {
+  if (!inArea(area)) return null;
   const r = checkProperty({ name, seed, runs: RUNS, ...args });
   check(`${area}: ${name}`, r.ok, r.failure === "counterexample" ? { reproduce: reproduce(), counterexample: r.counterexample } : { failure: r.failure, passed: r.passed, discard_ratio: r.discard_ratio, reasons: r.discard_reasons });
   info(`${name}: ${r.passed} passed (${r.examples_checked} examples), ${r.discarded} discarded (${(r.discard_ratio * 100).toFixed(1)}%), seed ${seed}`);
@@ -80,6 +85,7 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
     /zero-liabilities/.test(edgeIds) && /everyone/.test(edgeIds) && /nobody/.test(edgeIds) && /exactly-at-threshold|at-level-boundary/.test(edgeIds));
   for (const c of bench.hand_cases) {
     const area = FAM_AREA[c.family];
+    if (!inArea(area)) continue;
     const probs = S.validateScenario(c);
     check(`${area}: hand ${c.id} is a valid synthetic scenario with hand provenance`, probs.length === 0 && c.seed === null && c.provenance.derivation === "hand", probs);
     const r = safe(() => S.checkScenario(c));
@@ -89,6 +95,7 @@ const valid = (family) => (p) => O.validateParams(family, p).length === 0;
   check("Benchmarks: seeded cases regenerate from the recorded seed", Array.isArray(regen) && regen.length === bench.generated_cases.length, regen.error ?? regen.length);
   for (const [i, c] of bench.generated_cases.entries()) {
     const area = FAM_AREA[c.family];
+    if (!inArea(area)) continue;
     const probs = S.validateScenario(c);
     check(`${area}: generated ${c.id} is valid, oracle-derived and hash-pinned`, probs.length === 0 && c.provenance.derivation === "oracle" && Number.isInteger(c.seed), probs);
     const g = Array.isArray(regen) ? regen[i] : null;
@@ -290,6 +297,11 @@ const sumMap = (m) => qSum(Object.values(m).map(V));
       return subset(m.breach_set, a.breach_set) || fail("breach set grew", { a: a.breach_set, m: m.breach_set });
     },
   });
+  {
+    const z = { nodes: ["A", "B", "C"], assets: ["X"], prices: ["1"], holdings: [["10"], ["0"], ["1"]], liabilities: ["0", "0", "0"], shock: ["0"], threshold: "0.1" };
+    check("Solvency: solvencyCriticalShock is never for a node without liabilities, with or without assets, and the oracle agrees at a full shock",
+      O.solvencyCriticalShock(z, 0).kind === "never" && O.solvencyCriticalShock(z, 1).kind === "never" && O.solvencyOracle({ ...z, shock: ["1"] }).breach_set.length === 0);
+  }
   // Node k's liabilities are set to a share (1–99%) of (1 − τ)·V_k, so a critical uniform shock exists for it.
   const uniform = G.chain(G.record({ p: sGen, s: G.int(0, 100), k: G.int(0, 7), f: G.int(1, 99) }), ({ p, s, k, f }) => () => {
     const kk = k % p.nodes.length, sys = O.solvencySystem(p);
@@ -767,11 +779,17 @@ async function fullSuite() {
       unk.ok === false && /family/.test(unk.problems?.[0]) && safe(() => S.checkScenario({ ...bench.hand_cases[0], expected: null })).ok === false
       && safe(() => S.checkScenario(bench.hand_cases[0], { ...S.defaultReference, contagion: () => { throw new Error("x"); } })).problems?.[0]?.includes("threw"), unk);
     // ---- benchmark-file integrity: tampered copies ----
+    const bomb = { ...bench.hand_cases[0] };
+    Object.defineProperty(bomb, "params", { get() { throw new Error("x"); }, enumerable: true });
+    check("Adversarial: a scenario or a file with a throwing getter is refused without throwing", /could not be read/.test(safe(() => S.validateScenario(bomb))?.[0]) && /could not be read/.test(safe(() => S.validateBenchmarkFile({ ...bench, get hand_cases() { throw new Error("x"); } }))?.[0]));
     const tamper = (f) => { const b = clone(bench); f(b); return S.validateBenchmarkFile(b); };
     check("Adversarial: benchmark file with a duplicate id is refused", tamper((b) => { b.hand_cases[1].id = b.hand_cases[0].id; b.hand_cases[1].expected_sha256 = S.scenarioHash(b.hand_cases[1]); }).some((x) => /duplicate id/.test(x)));
     check("Adversarial: benchmark file with a duplicate id across hand and generated cases is refused", tamper((b) => { b.generated_cases[0].id = b.hand_cases[0].id; }).some((x) => /duplicate id/.test(x)));
     check("Adversarial: a hand case carrying a seed is refused", tamper((b) => { b.hand_cases[0].seed = 5; }).some((x) => /hand.*seed null/.test(x))
       && S.validateScenario({ ...bench.hand_cases[0], seed: 5 }).some((x) => /seed null/.test(x)));
+    check("Adversarial: a hand case with a wrong expected value that was hashed again is refused by the file validator", tamper((b) => { const c = b.hand_cases[0]; c.expected[Object.keys(c.expected).find((k) => /total|price|rounds/.test(k))] = "12345"; c.expected_sha256 = S.scenarioHash(c); }).some((x) => /expected differs from the reference/.test(x)));
+    check("Adversarial: a benchmark file with an empty case list is refused", ["hand_cases", "generated_cases"].every((k) => tamper((b) => { b[k] = []; }).includes(`${k} must not be empty`)));
+    check("Adversarial: the same case under a second id is refused", tamper((b) => { b.generated_cases.push({ ...b.generated_cases[0], id: "another-id" }); }).some((x) => /same family and params as generated_cases\[0\]/.test(x)));
     check("Adversarial: a generated case whose seed no longer replays to its hash is refused (hash itself still matches its params)", tamper((b) => { b.generated_cases[0].seed = 1; }).some((x) => /does not replay from seed 1/.test(x)));
     check("Adversarial: a generated case whose params were edited and rehashed is refused (does not replay)", tamper((b) => {
       const c = b.generated_cases[3]; c.params.external_assets[0] = "1"; c.expected = S.expectedOf(c.family, O.runOracle(c.family, c.params)); c.expected_sha256 = S.scenarioHash(c);
@@ -912,10 +930,10 @@ async function fullSuite() {
     const t0 = Date.now();
     let report;
     try {
-      report = M.runMutants({
+      report = await M.runMutants({
         root, mutants: MUT,
         copy: ["package.json", "tools/intel/finance", "validation/lib", "scripts/validation/stress-propagation.mjs", "worker/lib", "test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs"],
-        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs", "--core"], env: { DEFI_NET_GUARD: "enforce" }, timeoutMs: 120_000 },
+        command: { args: ["--no-warnings", "--import", "./test/lib/net-guard.mjs", "test/intel-stress-benchmarks.mjs", "--core"], env: { DEFI_NET_GUARD: "enforce" }, areaEnv: "INTEL_ONLY_AREA", timeoutMs: 120_000 },
       });
     } catch (e) { report = { setup_error: e.message, results: [] }; }
     for (const line of M.formatResults(report).split("\n")) info(`mutants: ${line}`);
@@ -947,6 +965,7 @@ function mutantsList() {
     // Survivors of the independent review of #1115 (reviewer ids kept), now killed.
     { id: "RM08", area: "Contagion", file: OR, before: "if (!ok) return \"not_guaranteed\";", after: "if (!ok && i === 0) return \"not_guaranteed\";" },
     { id: "RM16", area: "Solvency", file: OR, before: "  if (!isPos(cap) || qCmp(l[i], cap) > 0) return { kind: \"always\" };", after: "  if (!isPos(cap) || qCmp(l[i], cap) >= 0) return { kind: \"always\" };" },
+    { id: "VM22", area: "Solvency", file: OR, before: "  if (!isPos(l[i])) return { kind: \"never\" };\n", after: "" },
     { id: "RM17", area: "Cross-check", file: CA, before: "if (cmp(mul(mul(x.coll, o), LT), x.debt) < 0) queue.push", after: "if (cmp(mul(mul(x.coll, o), LT), x.debt) <= 0) queue.push" },
     { id: "RM19", area: "Conservation", file: CA, before: "for (const [i, take] of fills) { a.levels[i].left = sub(a.levels[i].left, take);", after: "for (const [i, take] of fills) { a.levels[i].left = a.levels[i].left;" },
     { id: "RM20", area: "Conservation", file: CA, before: "const j = rat(joint.markets[id][f]), d = rat(solo.markets[id][f]);", after: "const j = rat(joint.markets[id][f]), d = rat(joint.markets[id][f]);" },

@@ -57,6 +57,8 @@ const WAD = 10n ** 18n;
 // budget on one chain.
 const MAX_MARKETS = 8;
 
+const DISCOVERY_RETRY_MS = 1100;
+
 /**
  * Which chains we spend a discovery call on.
  *
@@ -99,13 +101,33 @@ export async function discoverMarkets(chain, env, wallet) {
 
   // Borrow indexes (id, onBehalf, receiver) → topic1 = id, topic2 = onBehalf.
   const topic2 = '0x' + '0'.repeat(24) + wallet.toLowerCase().slice(2);
+  const ask = () => etherscanCall(chain, env, {
+    module: 'logs', action: 'getLogs',
+    fromBlock: 0, toBlock: 'latest',
+    address: morpho,
+    topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
+  });
+  // The same logs from a node. On a plan that limits the block range it refuses, and that is a failed
+  // read like any other.
+  const askNode = async () => {
+    const [logs] = await alchemyRpcBatch(chain, env, [{ method: 'eth_getLogs', params: [{
+      fromBlock: '0x0', toBlock: 'latest', address: morpho, topics: [BORROW_TOPIC, null, topic2],
+    }] }]);
+    if (!Array.isArray(logs)) throw new Error('alchemy: no log list');
+    return logs;
+  };
   try {
-    const r = await etherscanCall(chain, env, {
-      module: 'logs', action: 'getLogs',
-      fromBlock: 0, toBlock: 'latest',
-      address: morpho,
-      topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
-    });
+    // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
+    // node is asked next. If it cannot answer, a refusal is asked once more, in the next second. An
+    // outage is not.
+    const r = await ask().then((logs) => {
+      if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
+      return logs;
+    }).catch((e) => askNode().catch(async () => {
+      if (!/^etherscan: /.test(e?.message || '')) throw e;
+      await new Promise((done) => setTimeout(done, DISCOVERY_RETRY_MS));
+      return ask();
+    }));
     if (!Array.isArray(r)) return { ok: false, ids: [], deployed: true };
     const seen = new Set();
     // Newest first: if a wallet exceeds MAX_MARKETS we want its current
@@ -128,17 +150,17 @@ export async function discoverMarkets(chain, env, wallet) {
 }
 
 /** Batch helper that degrades to serial ethCall when no batch endpoint exists. */
-async function readMany(chain, env, calls) {
+async function readMany(chain, env, calls, ctx) {
   if (chain.alchemy && env.ALCHEMY_KEY) {
     return alchemyRpcBatch(chain, env, calls.map((c) => ({
       method: 'eth_call', params: [{ to: c.to, data: c.data }, 'latest'],
-    }))).catch(() => []);
+    })), ctx).catch(() => []);
   }
   // Without batching each read is its own subrequest, so this path is only
   // affordable because MAX_MARKETS is small.
   const out = [];
   for (const c of calls) {
-    out.push(await ethCall(chain, env, c.to, c.data).catch(() => null));
+    out.push(await ethCall(chain, env, c.to, c.data, ctx).catch(() => null));
   }
   return out;
 }
@@ -174,7 +196,7 @@ export function healthFactorFor({ collateral, borrowShares, totalBorrowAssets, t
  * Shape matches the other protocol readers in lib/defi.js so the pillar can
  * treat it uniformly: { protocol, hasPosition, healthFactor, ... }.
  */
-export async function getMorphoPosition(chain, env, wallet) {
+export async function getMorphoPosition(chain, env, wallet, ctx = {}) {
   const morpho = MORPHO_BLUE[chain.id];
   const base = { protocol: 'morpho-blue', category: 'lending', chain: chain.id,
                  chainName: chain.name, chainId: chain.chainId };
@@ -192,16 +214,16 @@ export async function getMorphoPosition(chain, env, wallet) {
   if (!found.ok) {
     // Could not scan. Say so — do not imply the wallet has no Morpho debt.
     return { ...base, deployed: true, hasPosition: false, unknown: true,
-             reason: 'market_discovery_failed' };
+             readFailed: true, reason: 'market_discovery_failed' };
   }
   if (!found.ids.length) return { ...base, deployed: true, hasPosition: false };
 
   const ids = found.ids;
   const [positions, markets, params] = await Promise.all([
     readMany(chain, env, ids.map((id) => ({
-      to: morpho, data: SEL_POSITION + pad32(id) + pad32(wallet) }))),
-    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_MARKET + pad32(id) }))),
-    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_ID_TO_MARKET_PARAMS + pad32(id) }))),
+      to: morpho, data: SEL_POSITION + pad32(id) + pad32(wallet) })), ctx),
+    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_MARKET + pad32(id) })), ctx),
+    readMany(chain, env, ids.map((id) => ({ to: morpho, data: SEL_ID_TO_MARKET_PARAMS + pad32(id) })), ctx),
   ]);
 
   // Oracles differ per market, so their prices are a second round.
@@ -212,7 +234,7 @@ export async function getMorphoPosition(chain, env, wallet) {
     return /^0x0+$/.test(addr) ? null : addr;
   });
   const priceCalls = oracles.filter(Boolean).map((o) => ({ to: o, data: SEL_ORACLE_PRICE }));
-  const priceResults = priceCalls.length ? await readMany(chain, env, priceCalls) : [];
+  const priceResults = priceCalls.length ? await readMany(chain, env, priceCalls, ctx) : [];
   const priceByOracle = {};
   let pi = 0;
   for (const o of oracles) {
@@ -221,12 +243,15 @@ export async function getMorphoPosition(chain, env, wallet) {
     if (typeof hex === 'string' && hex !== '0x') priceByOracle[o] = abiHexWord(hex, 0);
   }
 
+  const words = (hex, n) => typeof hex === 'string' && hex.length >= 2 + n * 64;
   let lowestHf = null;
+  let unassessed = 0;   // markets with a debt whose health could not be derived
   let read = 0;
   let withDebt = 0;
   for (let i = 0; i < ids.length; i++) {
     const pos = positions[i], mkt = markets[i], par = params[i];
-    if ([pos, mkt, par].some((x) => typeof x !== 'string' || x === '0x')) continue;
+    // A short answer decodes to zeros, so a debt would read as no debt.
+    if (!words(pos, 3) || !words(mkt, 4) || !words(par, 5)) continue;
     read += 1;
     // position: supplyShares, borrowShares, collateral
     const borrowShares = abiHexWord(pos, 1);
@@ -242,20 +267,23 @@ export async function getMorphoPosition(chain, env, wallet) {
 
     const hf = healthFactorFor({ collateral, borrowShares, totalBorrowAssets,
                                  totalBorrowShares, lltv, price });
-    if (hf == null) continue;
+    if (hf == null) { unassessed += 1; continue; }
     if (lowestHf == null || hf < lowestHf) lowestHf = hf;
   }
 
   if (!read) {
     return { ...base, deployed: true, hasPosition: false, unknown: true,
-             reason: 'market_reads_failed', marketsFound: ids.length };
+             readFailed: true, reason: 'market_reads_failed', marketsFound: ids.length };
   }
 
   return {
     ...base,
     deployed: true,
-    hasPosition: withDebt > 0 && lowestHf != null,
+    // A debt is a position even when its health cannot be derived.
+    hasPosition: withDebt > 0,
     healthFactor: lowestHf,
+    // Some markets were not read, or hold a debt with no price: the lowest health factor may be another one.
+    ...(read < ids.length || unassessed ? { readFailed: true, marketsUnread: ids.length - read, marketsUnassessed: unassessed } : {}),
     marketsFound: ids.length,
     marketsWithDebt: withDebt,
     // The wallet borrows in more markets than we read; the lowest HF we

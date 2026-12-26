@@ -20,7 +20,7 @@ noindex: true
     #pro-reports.has-draft #pro-library,#pro-reports.has-draft #pro-caps{display:none}
     #pro-reports.has-draft #pro-composer{order:-2}#pro-reports.has-draft #pro-preview{order:-1}}
   .pr-card{background:rgba(255,255,255,.03);border:1px solid rgba(0,245,255,.14);border-radius:12px;padding:14px;min-width:0}
-  .pr-h{font-size:17px;margin:0 0 8px;color:#f5f9ff}.pr-h3{font-size:14px;margin:12px 0 6px;color:#f5f9ff}
+  .pr-h{scroll-margin-top:110px;font-size:17px;margin:0 0 8px;color:#f5f9ff}.pr-h3{font-size:14px;margin:12px 0 6px;color:#f5f9ff}
   .pr-muted{color:var(--defi-text-dim,#a9b4c6);font-size:13px;margin:4px 0}
   .pr-warn{border-left:3px solid #f5a524;padding:6px 10px;background:rgba(245,165,36,.08);color:#ffe2a8;margin:8px 0}
   .pr-empty{padding:10px;border:1px dashed rgba(255,255,255,.2);border-radius:8px}
@@ -41,9 +41,13 @@ noindex: true
   .pr-table{width:100%;border-collapse:collapse;font-size:13px}.pr-table th,.pr-table td{border-bottom:1px solid rgba(255,255,255,.08);padding:6px 4px;text-align:left;vertical-align:top}
   .pr-doc{width:100%;min-height:70vh;border:1px solid rgba(255,255,255,.2);border-radius:8px;background:#fff}
   .pr-actions{display:flex;flex-wrap:wrap}
+  .pr-scope{margin-block:10px;border-block:1px solid rgba(255,255,255,.16)}
+  .pr-wallets{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0;list-style:none;font-size:14px}
+  #pr-prior-ai:focus-visible{outline:3px solid #ffd166;outline-offset:3px}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 </style>
 <div id="pro-live" class="sr-only" aria-live="polite"></div>
+<nav class="pr-actions" aria-label="More for reports"><a class="pr-link" style="margin-right:20px" href="/dashboard/report-periods/">Compare and repeat reports</a>{% if site.client_books %}<a class="pr-link" href="/dashboard/client-reports/">Client reports</a>{% endif %}</nav>
 <div id="pro-reports">
   <section id="pro-composer" class="pr-card" aria-labelledby="pr-comp-h" hidden></section>
   <section id="pro-preview" class="pr-card" tabindex="-1" aria-label="Report preview"></section>

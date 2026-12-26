@@ -133,6 +133,7 @@
       ]
     },
     "top25_reconciliation": {
+      "eligible_rows": 3,
       "rows": [
         {
           "rank": 1,

@@ -111,7 +111,8 @@ export function createQueue({ settings = SETTINGS, clock }) {
     },
     batch() { return q.splice(0, settings.batch_size); },
     retry(m) {
-      if (m.attempts >= settings.max_retries) { dlq.push(m); metrics.dead += 1; return "dead_letter"; }
+      // Cloudflare Queues counts retries after the first delivery: 5 retries is 6 deliveries.
+      if (m.attempts > settings.max_retries) { dlq.push(m); metrics.dead += 1; return "dead_letter"; }
       q.push(m); return "retry";
     },
     get depth() { return q.length; },
@@ -246,7 +247,12 @@ export function consumeBatch({ stores, queue, coord, apply = () => {}, fail = ()
       continue;
     }
     if (stores.d1.effects.has(op_id)) { out.duplicates += 1; queue.metrics.acked += 1; continue; }
-    apply(m.body);
+    // An effect that throws fails its own message. The rest of the batch still
+    // runs: a message lost here would stop the partition with nothing to show it.
+    try { apply(m.body); } catch {
+      if (queue.retry(m) === "dead_letter") out.dead += 1; else out.retried += 1;
+      continue;
+    }
     stores.d1.effects.set(op_id, { applied_at_attempt: m.attempts });
     for (const x of stores.d1.manifests.values()) if (x.op_id === op_id && x.stage === "decoded") x.stage = "reconciled";
     if (crashAt === "after_effect_before_ack") { out.crashed += 1; queue.retry(m); continue; }
@@ -328,11 +334,28 @@ export function missingRanges(stores, partition, { start = 0, through } = {}) {
 /** The name S14's probe suggested (docs/verification/2026-12-16-qualification.md, task 8). */
 export const gaps = missingRanges;
 
-/** Move reconciled windows at or below the chain's finalized height to finalized. */
-export function markFinalized(stores, partition, finalizedHeight) {
+/**
+ * Move reconciled windows at or below the chain's finalized height to finalized.
+ * A height alone does not say which branch became final, so `hashAt(height)`,
+ * the source's final hash there, is compared with the hash the window holds. A
+ * window that differs, or that the source has no hash for, stays reconciled,
+ * and a difference is recorded as a fork signal. Without `hashAt` only the
+ * height is checked: for callers that have just compared the branch themselves.
+ */
+export function markFinalized(stores, partition, finalizedHeight, { hashAt = null } = {}) {
   let n = 0;
   for (const m of stores.d1.manifests.values()) {
-    if (m.partition === partition && m.stage === "reconciled" && m.to <= finalizedHeight) { m.stage = "finalized"; n += 1; }
+    if (m.partition !== partition || m.stage !== "reconciled" || m.to > finalizedHeight) continue;
+    if (hashAt) {
+      const final = hashAt(m.to) ?? null;
+      if (final !== m.block_hash) {
+        if (final && !stores.d1.fork_signals.some((s) => s.kind === "final_hash_mismatch" && s.held_hash === m.block_hash && s.incoming_hash === final)) {
+          stores.d1.fork_signals.push({ kind: "final_hash_mismatch", partition, range: [m.from, m.to], held_hash: m.block_hash, incoming_hash: final, route: "fork-recovery.classifyFork" });
+        }
+        continue;
+      }
+    }
+    m.stage = "finalized"; n += 1;
   }
   return n;
 }

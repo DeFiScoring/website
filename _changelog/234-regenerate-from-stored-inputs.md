@@ -5,3 +5,10 @@
 - `test/report-regenerate.mjs` (41 checks, offline, on the committed Aurelia research fixture): two regenerations byte-identical with the stored hash; pruned snapshot or register gives `input_missing`; a changed register version or register content, a tampered artifact and an altered stored record give a mismatch with the differences listed. Runner line requested on #200.
 - "Verify a report": both fields and the button are 32 px high. They were under
   the 24 px minimum for a touch target.
+- Reports can be made from a member's own stored look-through and scenario runs.
+  Every figure is computed again from what the run stored; a run that no longer
+  gives the same figures makes no report. Off by default.
+- Reports can be made on a published asset rating, and on a comparison of two to
+  four assets. The figures are the ones on the public pages, and the saved
+  history says when a rating was later corrected, withdrawn or replaced. Off by
+  default.

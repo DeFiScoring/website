@@ -80,7 +80,7 @@ export function classify(primary, secondary = []) {
 
 /* ---------- worked example: health factor ---------- */
 
-/** HF = collateral × liquidation threshold / debt, 4 dp half-even. A missing debt withholds HF; it is never 0 or infinity. */
+/** HF = collateral × liquidation threshold / debt, 4 dp half-even; below 1 it never shows as 1. A missing debt withholds HF; it is never 0 or infinity. */
 export function healthFactor({ collateral, threshold, debt }) {
   if (debt == null) return { status: 'withheld', value: null, reason: 'debt_missing' };
   if (!D.isDecimal(collateral) || !D.isDecimal(threshold) || !D.isDecimal(debt)) throw new TypeError('decimal strings required');
@@ -91,7 +91,7 @@ export function healthFactor({ collateral, threshold, debt }) {
   if (debt.startsWith('-')) return { status: 'withheld', value: null, reason: 'invalid_debt' };
   if (collateral.startsWith('-')) return { status: 'withheld', value: null, reason: 'invalid_collateral' };
   if (threshold.startsWith('-') || D.isZero(threshold) || D.cmp(threshold, '1') > 0) return { status: 'withheld', value: null, reason: 'invalid_threshold' };
-  return { status: 'observed', value: D.div(D.mul(collateral, threshold), debt, 4) };
+  return { status: 'observed', value: D.divBelowOne(D.mul(collateral, threshold), debt, 4) };
 }
 
 /**

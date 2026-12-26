@@ -20,3 +20,6 @@ today. The two watched-wallet fixes at the end are live once released.
 - In portfolios (not yet reachable): after a downgrade, a wallet the owner kept
   can join another portfolio or chain. A wallet the plan paused resumes after
   an upgrade, even if the owner edited something else about it meanwhile.
+- Fix: editing a portfolio member while the account is over its plan no longer
+  resumes watching wallets that are on hold, and no longer drops the portfolio
+  out of the alert lane.

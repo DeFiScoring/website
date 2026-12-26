@@ -29,6 +29,9 @@
  *    an identical incident record counts once.
  */
 
+import { CONTROL_FACETS } from './common-dimensions.js';
+import { incompleteRecords, listOf, hasDate, nonNegative, share as isShare, usableStep } from './class-records.js';
+
 export const FACTOR_GROUPS = Object.freeze(['supply_unlocks', 'governance_controls', 'treasury', 'exploit_history', 'realizable_liquidity']);
 export const FACTOR_STATES = Object.freeze(['assessed', 'observed_none', 'insufficient', 'stale', 'conflicting']);
 export const COMMON_KEY_OF = Object.freeze({
@@ -125,19 +128,22 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   const sup = d.supply || {};
   // S05-045: nothing learned after the evaluation cutoff is read.
   const cut = ms(as_of);
-  const obs = (sup.observations || []).filter((o) => dated(o) && fin(o.circulating) && o.circulating > 0 && ms(o.as_of) <= cut);
+  const obs = listOf(sup.observations).filter((o) => dated(o) && fin(o.circulating) && o.circulating > 0 && ms(o.as_of) <= cut);
   const un = sup.unlocks;
   const tranches = un?.state === 'scheduled' ? unlockTranches(un.schedule) : { items: [], malformed: 0 };
   if (!obs.length || !un || !dated(un) || !['scheduled', 'none_verified'].includes(un.state) || !sup.mint || !dated(sup.mint)) {
     push('supply_unlocks', 'insufficient', null, { reason: !obs.length ? 'circulating_supply_missing' : !un || !un.state ? 'unlock_schedule_unavailable' : 'mint_authority_unknown' });
   } else if (ms(un.as_of) > cut || ms(sup.mint.as_of) > cut) {
     push('supply_unlocks', 'insufficient', null, { reason: 'unlock_schedule_after_cutoff', as_of: un.as_of });
+  } else if (un.state === 'scheduled' && !(Array.isArray(un.schedule) && un.schedule.length)) {
+    // "Scheduled" with no schedule is an unknown unlock, not a zero one.
+    push('supply_unlocks', 'insufficient', null, { reason: 'unlock_schedule_missing', as_of: un.as_of });
   } else if (tranches.malformed) {
     push('supply_unlocks', 'insufficient', null, { reason: 'unlock_schedule_malformed', malformed_items: tranches.malformed });
   } else {
     const circ = obs.map((o) => o.circulating), lo = Math.min(...circ), hi = Math.max(...circ);
     if (new Set(obs.map((o) => o.source)).size > 1 && (hi - lo) / lo > P.supply.max_source_disagreement) {
-      push('supply_unlocks', 'conflicting', null, { reason: 'circulating_supply_disagreement', route: '#111', spread: (hi - lo) / lo });
+      push('supply_unlocks', 'conflicting', null, { reason: 'circulating_supply_disagreement', route: '#111', spread: fin((hi - lo) / lo) ? (hi - lo) / lo : null });
     } else {
       if (new Set(obs.map((o) => o.source)).size < 2) { lower++; notes.push('single_supply_source'); }
       // Latest reading; a tie on the date resolves to the smallest circulating figure (most dilutive), then source (#621).
@@ -161,8 +167,11 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   const c = d.controls;
   if (!c || !known(c) || !['assessed', 'not_applicable'].includes(c.state)) push('governance_controls', 'insufficient', null, { reason: 'controls_unknown_or_unsourced' });
   else if (c.state === 'not_applicable') push('governance_controls', 'observed_none', P.controls.immutable_severity, { reason: 'verified_immutable', as_of: c.as_of, source: c.source });
-  else {
-    const eoaUpgrade = (c.eoa_controlled_facets || []).includes('upgrade');
+  // The governanceFacets output always states both; without them, who can upgrade and how fast is unknown.
+  else if (!Array.isArray(c.eoa_controlled_facets) || c.eoa_controlled_facets.some((x) => !CONTROL_FACETS.includes(x)) || !nonNegative(c.min_change_delay_seconds)) {
+    push('governance_controls', 'insufficient', null, { reason: !nonNegative(c.min_change_delay_seconds) ? 'change_delay_unknown' : 'control_holders_unknown', as_of: c.as_of, source: c.source });
+  } else {
+    const eoaUpgrade = c.eoa_controlled_facets.includes('upgrade');
     const sev = eoaUpgrade ? P.controls.eoa_upgrade_severity : c.min_change_delay_seconds < P.controls.timelock_min_seconds ? P.controls.below_timelock_severity : P.controls.timelocked_severity;
     push('governance_controls', 'assessed', sev, { eoa_upgrade: eoaUpgrade, min_change_delay_seconds: c.min_change_delay_seconds, as_of: c.as_of, source: c.source });
   }
@@ -170,6 +179,7 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   // 3. Treasury: undisclosed is missing, not zero.
   const t = d.treasury;
   if (!t || !known(t) || t.disclosed !== true || !fin(t.own_token_share)) push('treasury', 'insufficient', null, { reason: 'treasury_undisclosed' });
+  else if (!isShare(t.own_token_share)) push('treasury', 'insufficient', null, { reason: 'own_token_share_invalid', as_of: t.as_of, source: t.source });
   else push('treasury', 'assessed', t.own_token_share * P.treasury.own_token_scale, { own_token_share: t.own_token_share, as_of: t.as_of, source: t.source });
 
   // 4. Exploit history: a reviewed, dated list. None recorded is dated, never "safe".
@@ -177,15 +187,18 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   if (!inc || !inc.source || !inc.reviewed_as_of || Number.isNaN(ms(inc.reviewed_as_of))) push('exploit_history', 'insufficient', null, { reason: 'incident_review_missing' });
   else if (ms(inc.reviewed_as_of) > cut) push('exploit_history', 'insufficient', null, { reason: 'incident_review_after_cutoff' });
   else if ((ms(as_of) - ms(inc.reviewed_as_of)) / DAY > P.incidents.review_max_age_days) push('exploit_history', 'stale', null, { reason: 'incident_review_stale', as_of: inc.reviewed_as_of });
-  else {
+  // An incident without a date or source is still a reported incident: it must not turn into "none recorded".
+  else if (incompleteRecords(inc.items, (i) => hasDate(i.date) && i.source) !== 0) {
+    push('exploit_history', 'insufficient', null, { reason: Array.isArray(inc.items) ? 'incident_record_incomplete' : 'incident_list_missing', as_of: inc.reviewed_as_of });
+  } else {
     // An incident dated after the cutoff is not known yet; an identical record delivered twice is one incident.
     const seen = new Set();
-    const recent = (inc.items || []).filter((i) => i && i.date && i.source && ms(i.date) <= cut && (ms(as_of) - ms(i.date)) / DAY <= P.incidents.lookback_days)
+    const recent = inc.items.filter((i) => ms(i.date) <= cut && (ms(as_of) - ms(i.date)) / DAY <= P.incidents.lookback_days)
       .filter((i) => { const k = stable(i); if (seen.has(k)) return false; seen.add(k); return true; });
     if (!recent.length) {
       push('exploit_history', 'observed_none', P.incidents.none_recorded_severity, { statement: `No incident recorded as of ${inc.reviewed_as_of.slice(0, 10)}.`, as_of, source: inc.source });
     } else {
-      const unrem = recent.some((i) => !i.remediated);
+      const unrem = recent.some((i) => i.remediated !== true);
       // S05-048: only an item marked confirmed is a confirmed incident. Unlabelled items still count
       // toward severity (conservatively) but are published as unconfirmed and lower confidence.
       const confirmed = recent.filter((i) => i.confirmed === true).length;
@@ -199,8 +212,9 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   const L = d.liquidity;
   if (!L || !known(L) || L.state !== 'assessed' || !Array.isArray(L.steps)) push('realizable_liquidity', 'insufficient', null, { reason: 'depth_not_measured' });
   else {
-    const step = L.steps.find((s) => s.notional === P.liquidity.reference_notional);
+    const step = L.steps.find((s) => s?.notional === P.liquidity.reference_notional);
     if (!step) push('realizable_liquidity', 'insufficient', null, { reason: 'reference_size_not_on_ladder' });
+    else if (!usableStep(step)) push('realizable_liquidity', 'insufficient', null, { reason: 'reference_step_unreadable', as_of: L.as_of, source: L.source });
     else {
       const costSev = step.state === 'insufficient_depth' ? 100 : step.best_cost_bps / P.liquidity.full_severity_bps * 100;
       const polSev = fin(L.protocol_owned_share) && L.protocol_owned_share > P.liquidity.pol_share_limit ? P.liquidity.pol_severity : 0;
@@ -214,7 +228,7 @@ export function evaluateProtocolToken(d, P, { as_of }) {
   const levels = ['Low confidence', 'Medium confidence', 'High confidence'];
   return {
     ...ids, subject_state: 'assessable', dimensions: dims, factors, notes, confidence_level: levels[Math.max(0, 2 - lower)],
-    display: { market_cap_usd: d.market_cap_usd ?? null },
+    display: { market_cap_usd: fin(d.market_cap_usd) ? d.market_cap_usd : null },
   };
 }
 

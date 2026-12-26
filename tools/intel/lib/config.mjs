@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 export const INTEL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const REPO_ROOT = path.resolve(INTEL_ROOT, "..", "..");
 export const CONFIG_PATH = path.join(INTEL_ROOT, "infra", "wrangler.jsonc");
+/** The ingest Worker's own config (T17). */
+export const INGEST_CONFIG_PATH = path.join(INTEL_ROOT, "infra", "wrangler.ingest.jsonc");
 export const BINDINGS_PATH = path.join(INTEL_ROOT, "contracts", "bindings.v1.json");
 
 // JSONC: strip // and /* */ comments outside strings, then trailing commas.
@@ -59,12 +61,13 @@ export function configBindings(cfg) {
 // than copied, so the smoke test exercises the same binding set. No
 // persistence; every outbound fetch is refused. Emulation always reports the
 // INT-004 local environment, never the deployed one it was derived from.
-export function miniflareOptions(cfg, { configPath = CONFIG_PATH, localEnvironment = "intel-local" } = {}) {
+export function miniflareOptions(cfg, { configPath = CONFIG_PATH, localEnvironment = "intel-local", scriptPath } = {}) {
   const dir = path.dirname(configPath);
   const opts = {
     name: cfg.name,
     modules: true,
-    scriptPath: path.resolve(dir, cfg.main),
+    scriptPath: scriptPath ?? path.resolve(dir, cfg.main),
+    ...(scriptPath ? { modulesRoot: path.dirname(scriptPath) } : {}),
     compatibilityDate: cfg.compatibility_date,
     compatibilityFlags: cfg.compatibility_flags || [],
     bindings: { ...(cfg.vars || {}) },

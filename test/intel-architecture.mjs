@@ -140,12 +140,12 @@ check("record: pins the audited commit, and both contracts pin the same one",
 const mermaid = (doc.match(/```mermaid\n([\s\S]*?)```/) || [])[1] || "";
 const STAGES = ["GitHub Actions", "Collector", "Ingest Worker", "R2 quarantine", "Queue processing", "processing-dlq", "D1 intelligence", "R2 evidence", "Independent admission", "R2 releases", "Local sync client"];
 check("record: the data-flow diagram has every stage from Actions to local sync", STAGES.every((s) => mermaid.includes(s)), STAGES.filter((s) => !mermaid.includes(s)));
-for (const h of ["Trust zones and identities", "Data classes", "Resource isolation", "Owner decision: account (decided: separate account)", "Failure modes", "Ownership", "Interfaces and dependencies", "Negative isolation tests (specified)", "Limitations"]) {
+for (const h of ["Trust zones and identities", "Data classes", "Resource isolation", "Owner decision: account (decided: shared account)", "Failure modes", "Ownership", "Interfaces and dependencies", "Negative isolation tests (specified)", "Limitations"]) {
   check(`record: has the section "${h}"`, doc.includes(`## ${h}`) || doc.includes(`### ${h}`));
 }
-check("record: the account decision is recorded as decided for option A, with a date, and the inventory agrees",
-  /Status: \*\*decided, option A \(separate Cloudflare account\)\*\*, by the designated owner on \d{4}-\d{2}-\d{2}/.test(doc)
-  && JSON.parse(read("tools/intel/contracts/bindings.v1.json")).account.mode === "separate");
+check("record: the account decision is recorded as decided for option B, with a date, and the inventory agrees",
+  /Status: \*\*decided, option B \(shared account\)\*\*, by the designated owner on \d{4}-\d{2}-\d{2}/.test(doc)
+  && JSON.parse(read("tools/intel/contracts/bindings.v1.json")).account.mode === "shared");
 check("record: every identity named by INT-004 appears in the trust-zone table", ["collector", "processor", "reviewer", "release", "sync"].every((i) => doc.includes(`\`${i}\``)));
 
 // ---------------------------------------------------------------- no production identifiers

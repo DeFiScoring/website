@@ -15,13 +15,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateRejected, evaluateRejection, sha256Hex } from "./negative-knowledge.mjs";
+import { GIT_ENV } from "../code/snapshot.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(HERE, "../../..");
 export const RECORD_DIR = path.join(HERE, "rejected");
 
 function gitShow(rev, p, repo) {
-  const r = spawnSync("git", ["-C", repo, "show", `${rev}:${p}`], { encoding: "buffer", maxBuffer: 256 << 20 });
+  const r = spawnSync("git", ["-C", repo, "show", `${rev}:${p}`], { encoding: "buffer", maxBuffer: 256 << 20, env: { ...process.env, ...GIT_ENV } });
   return r.status === 0 ? r.stdout : null;
 }
 export function fileDigestAt(rev, p, repo = REPO_ROOT) {
@@ -34,11 +35,11 @@ export function dependencyVersionAt(rev, name, repo = REPO_ROOT) {
   try { return JSON.parse(b.toString("utf8")).packages?.["node_modules/" + name]?.version; } catch { return undefined; }
 }
 export function resolveRev(rev, repo = REPO_ROOT) {
-  const r = spawnSync("git", ["-C", repo, "rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { encoding: "utf8" });
+  const r = spawnSync("git", ["-C", repo, "rev-parse", "--verify", "--quiet", `${rev}^{commit}`], { encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
   return r.status === 0 ? r.stdout.trim() : null;
 }
 export function contextAt(records, { at = "HEAD", now, reversed = [], fixtures = {}, repo = REPO_ROOT } = {}) {
-  const files = {}, dependencies = {};
+  const files = Object.create(null), dependencies = Object.create(null);
   // A revision that is not in the local history (or a shallow clone) leaves
   // the context unknown, which evaluates as stale; never as "deleted".
   if (!resolveRev(at, repo)) return { files, dependencies, reversed, fixtures, now, revision: null };

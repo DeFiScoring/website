@@ -29,6 +29,7 @@ require(path.join(H.SITE, "assets/js/subject-search-demo-data.js"));
 const DIR = globalThis.DefiSearchDirectory;
 const byName = (n) => DIR.subjects.find((s) => s.name === n);
 const AUR = byName("Aurelia"), KEL = byName("Kelvin Bridged AUR"), OLD = DIR.subjects.find((s) => s.tombstone);
+const ISSUER = DIR.issuers[0];
 const STEPS = 3; // the recorded baseline, docs/navigation-map.md
 
 const ROUTES = ["/research/", "/research/asset/", "/research/compare/", "/research/dependencies/", "/research/rating/", "/research/changelog/", "/research/watchlists/", "/research/views/",
@@ -192,6 +193,8 @@ async function search(browser, base, vp) {
     ok(`${at}: an unresolvable identifier is "nothing matches"`, r.state === "none" && /Nothing in the directory matches/.test(await status()), r);
     r = await go("0x" + "ab".repeat(20));
     ok(`${at}: an address no asset uses is offered as a wallet`, r.items.length === 1 && r.items[0].type === "Wallet reference" && r.items[0].href.startsWith("/dashboard/score/?wallet=0x"), r);
+    r = await go(ISSUER.name.toUpperCase());
+    ok(`${at}: an issuer is found by its name, with its asset`, r.items.length === 1 + ISSUER.assets.length && r.items[0].id === ISSUER.id && r.items[0].type === "Issuer or custodian" && r.items[0].href === null, r);
     r = await go("Aurelia");
     await page.keyboard.press("Tab"); await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");

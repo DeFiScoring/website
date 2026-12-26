@@ -59,14 +59,14 @@ Each fact is read from dated observations `{ key, value, as_of, source, evidence
 
 `failurePaths()` holds the paths as data: `{ condition, limits_damage, recovery_depends_on, evidence_id }`.
 - Each path cites an evidence item or is marked `not evidenced`.
-- A path may not carry a field naming a probability, likelihood, chance, score or rating; such a path is refused.
+- A path may not carry a field naming a probability, likelihood, chance, score or rating, or state a probability in its words; such a path is refused. The same fields are refused inside an observed fact.
 - Manipulation-cost analysis appears only as a feasibility note tagged `later-first-party`. An untagged path about manipulation is refused.
 
-Paths every bridge profile is expected to state, each tied to evidence or marked `not evidenced`:
-1. The signing threshold of the verifier set signs a forged message. What limits the damage: rate limits and withdrawal delay. What recovery depends on: the operator's or governance's discretion.
-2. An upgrade replaces the escrow or minting logic. What limits the damage: the upgrade delay and who holds the upgrade authority.
-3. The source network reorganises past the bridge's finality assumption.
-4. A pause freezes funds in transit. What recovery depends on: who holds the pause authority.
+Paths every bridge profile is expected to state. This card describes no particular bridge, so all four are `not evidenced` here; a profile replaces the mark with its own evidence item:
+1. The signing threshold of the verifier set signs a forged message. What limits the damage: rate limits and withdrawal delay. What recovery depends on: the operator's or governance's discretion. *(not evidenced)*
+2. An upgrade replaces the escrow or minting logic. What limits the damage: the upgrade delay and who holds the upgrade authority. *(not evidenced)*
+3. The source network reorganises past the bridge's finality assumption. *(not evidenced)*
+4. A pause freezes funds in transit. What recovery depends on: who holds the pause authority. *(not evidenced)*
 
 ## Critical findings
 
@@ -100,3 +100,4 @@ Edge storage (#517), collectors (#182, #115), monitoring the platform's own sour
 
 - 0.1.0-draft (2026-12-15): facts, exposure, backing reconciliation, failure paths and critical findings. Reference functions and synthetic fixtures only.
 - 2026-12-23: two values for one date no longer depend on the order they arrive in, an observation without a value is ignored instead of failing, and a negative supply is `unknown` (#521).
+- 2026-12-25: the listed failure paths carry their evidence mark, and no probability may be stated in a path's words or inside a fact (#521).

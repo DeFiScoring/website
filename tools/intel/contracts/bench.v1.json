@@ -46,9 +46,9 @@
   },
   "provenance": {
     "fields": ["measured", "runtime_kind", "authorization", "authorization_verified", "clock", "generated_at", "qualification_eligible", "evidence_status", "notice"],
-    "measured": "requires the built-in monotonic clock, collected hardware metadata and a runtime kind outside the non-evidence kinds and unknown",
+    "measured": "requires the built-in monotonic clock, collected hardware metadata a runtime kind in evidence_runtime_kinds and the sha256 digest of the model",
     "clock": "monotonic for the built-in clock, fake for an injected clock marked fake, otherwise injected",
-    "non_evidence_runtime_kinds": ["mock", "test-double", "replay"],
+    "evidence_runtime_kinds": ["local-http", "local-process"],
     "qualification_eligible": "measured AND authorization_verified; runtime_kind is self-declared and can only remove eligibility",
     "evidence_status": ["not_capability_evidence", "candidate_pending_independent_review"],
     "never": "the harness never sets qualified, never writes a model registry and never creates an evidence_ref"

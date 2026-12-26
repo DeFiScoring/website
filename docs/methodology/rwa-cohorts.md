@@ -62,6 +62,10 @@ Rules 2.1.0 keep every value above and add one rule: a snapshot uses only stewar
 
 Rules 1.0.0 ranked three separate measures (`rwa_distributed` = supply × market price, `rwa_represented` = an issuer-stated amount, and `rwa_nav` = fund NAV). Those cohorts and measure names are retired.
 
+### Where the cohorts are served
+
+`GET /api/v1/rankings/rwa-distributed` and `GET /api/v1/rankings/rwa-represented`. The value is `rwa_nav_value`, never a capitalization key. A snapshot stores each row's NAV evidence (`inputs.rwa`, built by `navEvidence()`), and the answer serves it as `valuation`. No snapshot of either cohort is published.
+
 ## 3. Still open (the owner's, not set here)
 
 1. **The Represented boundary.** RWA.xyz's eligibility rules exclude assets that "only reference blockchain for recordkeeping", but where Represented ends is not defined ([coverage](https://docs.rwa.xyz/methodology/coverage)). Reclassification history (backfilled or preserved) was not found.

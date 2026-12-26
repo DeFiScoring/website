@@ -23,6 +23,8 @@ Each factor group is one dimension. It is assessed only from dated evidence item
 
 Factor states: `evidenced`, `evidenced_with_counterevidence`, `undocumented`, `stale`. Size measures (`distributed`, `represented`, `nav_total`, #111) are shown and are never read for severity.
 
+- **Incomplete records:** a missing list of gate events, a gate event without a time, or a custodian without an id makes the factor `insufficient`. Counterevidence that cannot be read (no id, date, reference or source) stays unresolved, so the factor is `conflicting`. An attestation whose period ends after the evaluation time is `insufficient`; it never reads as fresh.
+
 ## Required and optional inputs
 All six factor groups are required, and each needs at least one dated evidence item. A factor without one is `undocumented` and the overall rating is withheld (`required_dimension_insufficient`); assessed factors can still be shown. The following are not usable as evidence:
 - an item dated after the as-of;
@@ -47,7 +49,7 @@ Reading the dated, reviewed documents behind each factor of a tokenized fund, no
 - `structure_not_researched`: tokenized equity and real estate, until researched (`subject_excluded`).
 - `structure_unknown`: any other structure label (`subject_excluded`).
 - `routed_to_stablecoin_model`: stablecoins filed under RWA, which go to #189 (`subject_model_mismatch`).
-- `issuer_unidentified`: no issuer entity id; the subject stays unassigned and is not rated (`required_dimension_insufficient`).
+- `issuer_unidentified`: no issuer entity id; the subject stays unassigned and is not rated (`subject_excluded`).
 
 ## Known limitations and failure modes
 The model is only as current as its last review. Between reviews, a change in the documents is not seen until counterevidence is filed. Reviewer findings are judgements recorded against documents; the second-reviewer rule covers material findings only. An on-chain NAV feed and a published report can disagree; both are recorded and the higher-ranked source is used. Secondary-market liquidity is not yet a dimension; items show "primary redemption only" until the trade-size ladder is wired. Severity mappings are fixture values until baseline measurement (#118/#247). Importing `assets/data/rwa-provenance.json` as curated-review evidence (#184) is not part of this slice.
@@ -77,3 +79,4 @@ Implementation check, not validation: NAV valuation age (the current NAV documen
 - 2026-12-18 (0.1.0-draft, behaviour fix, DFS-20261218-S13, #190): NAV age is compared with the confidence limit, the abstention limit and the disclosed frequency + lag at full precision. Before, it was rounded to 2 dp first, so a NAV up to about 7 minutes past a limit passed. `nav_age_days` is still published rounded to 2 dp. Limits stay null; no output was published.
 - 2026-12-23 (0.1.0-draft, behaviour fix, #190): the legal dimension names position, instrument and structure; an unstated instrument or custodian is `insufficient`; an instrument that differs from the structure is `conflicting`; a finding with no reviewer is not read; the attestation type is shown and an unstated period is noted. Limits stay null; no output was published.
 - 2026-12-23 (0.1.0-draft, owner decision, #190): a NAV valued after the evaluation time is `insufficient`, and a conflicting NAV withholds `nav_total`. A valuation time that is not a date is also `insufficient`. Limits stay null; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix, #190): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.

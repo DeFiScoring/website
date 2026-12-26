@@ -39,6 +39,10 @@ Each event's key is `chain_id:block_hash:log_index`.
 
 A log delivered twice, in one response or across runs, is stored once and counted in the run's `duplicates`.
 
+A block that a reorganisation removed can return. Its event then reads `observed` again, without `superseded_at`, and is counted in the run's `restored`.
+
+A contract is read for one catalogue entry only. A second entry with the same chain and address is `not_monitored` (`contract_listed_as:<first id>`), because its events are stored under the first.
+
 ## Checkpoint and reorganisations (#142, #197)
 
 Each deployment has a cursor `{ block, hash, recent[] }`.
@@ -57,16 +61,17 @@ Each deployment has a cursor `{ block, hash, recent[] }`.
 | `monitored` | the cursor reached `head − confirmations` |
 | `lagging` | the run stopped at its range cap. `lag_blocks` says how far behind it is. |
 | `not_monitored` | the deployment is catalogued with `monitored: false` and a reason, or no adapter serves its chain |
-| `source_unavailable` | the head, a block or the logs could not be read. The reason is given, for example `logs:rate_limited`, and the cursor stays where it was. It is never read as "no events". |
+| `source_unavailable` | the head, a block or the logs could not be read. The reason is given, for example `logs:rate_limited`, or `head:threw` when the adapter threw instead of answering, and the cursor stays where it was. It is never read as "no events". |
 
 `protocolCoverage(store, protocol, deployments)` answers for rule creation (#227):
 - `monitored` or `lagging` if at least one deployment is;
+- with `checked_at`, the oldest check among those deployments. A stored state is only what the last run saw, so a stopped collector still reads `monitored`. A caller that passes `max_age_ms` gets `source_unavailable` (`coverage_stale`) past that age. The limit is **to be set after baseline measurement**; without one, show `checked_at`;
 - otherwise `source_unavailable` or `not_monitored`, with a reason. A protocol with no catalogued deployment is `not_monitored` (`no_deployment_in_catalog`).
 
 ## Run record
 
 Every run stores:
-- `deployments`, `new_events`, `duplicates`, `superseded` and `unclassified_logs`;
+- `deployments`, `new_events`, `duplicates`, `superseded`, `restored` and `unclassified_logs`;
 - coverage per deployment;
 - `delay_ms { count, median, max }`: the source-to-observation delay, block time to ingestion.
 
@@ -74,7 +79,7 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 
 ## Store interface
 
-`getCursor`, `setCursor`, `hasEvent`, `putEvent`, `supersedeAbove`, `putCoverage`, `getCoverage`, `putRun`, `listEvents`, `listRuns` and `takeNew`. There are two implementations: `createMemoryControlEventStore` (tests) and `d1ControlEventStore` (D1). `test/control-events-d1.mjs` runs one scenario against both, covering collect, replay, reorg, fault and two consumers, and requires identical results.
+`getCursor`, `setCursor`, `hasEvent`, `putEvent`, `restoreEvent`, `supersedeAbove`, `putCoverage`, `getCoverage`, `putRun`, `listEvents`, `listRuns` and `takeNew`. There are two implementations: `createMemoryControlEventStore` (tests) and `d1ControlEventStore` (D1). `test/control-events-d1.mjs` runs one scenario against both, covering collect, replay, reorg, a returning block, fault and two consumers, and requires identical results.
 
 - **Events are create-only.** `putEvent` is `INSERT OR IGNORE` on the event key, so a second write with that key returns `false` and changes nothing. A reorg sets `superseded_by_reorg`; no row is deleted.
 - **Hand-off is claimed by compare-and-set.** `takeNew(consumer)` moves the consumer's high-water mark on the insertion sequence before it reads. Two runs racing for one consumer deliver each event once in total.
@@ -84,7 +89,8 @@ Alert-latency and precision targets are **to be set after baseline measurement**
 
 `protocolEventsForAlerts(store, consumer)` returns new observed events in the shape `evalProtocolEvent` in `worker/lib/alerts.js` reads: `{ protocol, kind, class, severity, evidence_ref, chain_id, block_number, tx_hash, observed_at }`.
 
-- Each consumer receives an event once, so a pass with nothing new hands over nothing and an armed rule does not fire twice on one event.
+- A restored event is handed over again, with the same `evidence_ref`. A consumer may have missed it while it was superseded, and a repeat can be recognised where a missed pause cannot.
+- Otherwise each consumer receives an event once, so a pass with nothing new hands over nothing and an armed rule does not fire twice on one event.
 - A superseded event is never handed over.
 - Wiring this into the alert-scan state in `worker/handlers/cron.js` replaces `protocol_events: []` there. That is a one-line integration owned by the alert pipeline (S14). It is requested on #200 and not made in this change.
 

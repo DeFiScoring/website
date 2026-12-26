@@ -116,7 +116,7 @@
         '<a href="' + esc(selfHref({ id: r.asset_id })) + '">' + esc(r.name) + "</a>" + (r.via ? '<span class="rs-sub">via ' + esc(r.via) + "</span>" : ""));
     });
     if (snap) {
-      var other = snap.measure; // an NFT collection has an indicative value, never a capitalization (#172)
+      var other = snap.measure; // NFT collections (#172) and real-world assets (#171) are not ordered by capitalization
       item(other ? "Rank by " + esc(other.noun) : "Rank by capitalization", snap.rank == null
         ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[snap.rank_reason] || snap.rank_reason || "") + "</span>"
         : "#" + esc(snap.rank) + (snap.rank_status === "tied" ? " (tied)" : "") + '<span class="rs-sub">in cohort, as of ' + when(snap.rank_as_of || snap.as_of) + "</span>");
@@ -367,14 +367,16 @@
     }).join("") + "</select></div>";
   }
 
-  async function symbolList(sym) {
+  async function symbolList(sym, my) {
     setTitle("Ticker " + sym);
     var body = $("ra-body"), list;
     try { list = await SRC.bySymbol(sym); } catch (e) {
+      if (my !== seq) return false;
       body.removeAttribute("aria-busy");
       S.render(body, "unavailable", { title: "Ticker " + sym, missing: "The ticker could not be looked up.", rely: "This does not mean no asset carries it.", view: view, action: { label: "Try again", href: location.href } });
       return;
     }
+    if (my !== seq) return false; // a newer load owns the page
     body.removeAttribute("aria-busy");
     if (!list.length) {
       S.render(body, "empty", { title: "Ticker " + sym, detail: "No asset in the dataset carries this ticker.", action: { label: "Search the index", href: "/research/?q=" + encodeURIComponent(sym) }, view: view });
@@ -388,14 +390,16 @@
   }
 
   var tlFilter = null, last = null, dimsSpec = null;
-  var peersSeq = 0;
+  var seq = 0; // the newest load; an answer for an older address is dropped
   async function load() {
+    var my = ++seq;
     var p = qs(), id = p.get("id"), asOf = p.get("as_of"), sym = p.get("symbol");
     var body = $("ra-body");
     $("ra-banners").innerHTML = "";
     S.render(body, "loading", { title: "Asset", view: view });
-    if (!id && sym) return symbolList(sym);
+    if (!id && sym) return symbolList(sym, my);
     var ans = await SRC.asset(id, asOf);
+    if (my !== seq) return false; // a newer load owns the page
     if (!ans.ok) {
       body.removeAttribute("aria-busy");
       setTitle(ans.reason === "not-found" ? "Asset not found" : "Asset unavailable");
@@ -435,20 +439,19 @@
       // is busy in place until they land; nothing above it moves.
       html.push('<section aria-labelledby="ra-peers-h" data-section="peers" id="ra-peers" aria-busy="true"><h2 id="ra-peers-h">Peers</h2>' +
         S.block("loading", { title: "Peers" }) + "</section>");
-      if (window.DefiResearchExport && !noRecord) html.push(window.DefiResearchExport.section(ans));
+      if (!noRecord) html.push(exportSection(ans));
     }
     html.push(timeline(ans.timeline, tlFilter));
     body.removeAttribute("aria-busy");
     body.innerHTML = html.join("");
     if (snap) {
-      var mine = ++peersSeq;
       peersSection(a, asOf).then(function (out) {
         var host = $("ra-peers");
-        if (mine !== peersSeq || !host) return; // a newer load owns the page
+        if (my !== seq || !host) return; // a newer load owns the page
         host.outerHTML = out;
       }).catch(function (e) {
         var host = $("ra-peers");
-        if (mine !== peersSeq || !host) return;
+        if (my !== seq || !host) return;
         host.removeAttribute("aria-busy");
         host.innerHTML = '<h2 id="ra-peers-h">Peers</h2>' + S.block("unavailable", { title: "Peers", missing: "Peers could not be shown (" + e.message + ").", rely: "The rest of this page does not depend on it." });
       });
@@ -458,10 +461,25 @@
     S.announce(view, a.name + " loaded" + (snap ? ", snapshot " + day(snap.as_of) : "") + ".");
   }
 
+  function exportSection(ans) {
+    var s = ans.snapshot;
+    return '<section aria-labelledby="ra-export-h" data-section="export"><h2 id="ra-export-h">Export this snapshot</h2>' +
+      '<p class="ra-lead">The evidence behind snapshot <span class="rs-id">' + esc(s.snapshot_id) + "</span> (" + esc(String(s.as_of).slice(0, 10)) + ", model " + esc(s.model_version) + ")" +
+      " as JSON or CSV. Every value carries its unit, observation time, source and status. Sources whose licence forbids redistribution are left out and named." +
+      (ans.superseded_by ? " <strong>This snapshot has been superseded</strong>; the export is of this snapshot as published." : "") +
+      (ans.demo ? " Demo data: the export says so." : "") + "</p>" +
+      // Live: the API's own file, built by this module on the server with the licence register applied.
+      (ans.downloads ? '<p class="rc-picker">' + ["json", "csv"].map(function (f) {
+        return '<a class="rs-btn' + (f === "csv" ? " rs-btn--ghost" : "") + '" download href="' + esc(ans.downloads[f]) + '">Download ' + f.toUpperCase() + '<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></a>";
+      }).join(" ") + "</p></section>" :
+      '<p class="rc-picker"><button type="button" class="rs-btn" data-export="json">Download JSON<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button> " +
+      '<button type="button" class="rs-btn rs-btn--ghost" data-export="csv">Download CSV<span class="defi-sr-only"> for ' + esc(ans.asset.name) + "</span></button></p></section>");
+  }
+
   view.addEventListener("change", function (e) {
     if (e.target && e.target.id === "ra-asof") {
       history.pushState(null, "", selfHref({ as_of: e.target.value }));
-      load().then(function () { var s = $("ra-asof"); if (s) s.focus(); });
+      load().then(function (r) { var s = r !== false && $("ra-asof"); if (s) s.focus(); });
     } else if (e.target && e.target.name === "tl-type") {
       tlFilter = [].map.call(view.querySelectorAll('input[name="tl-type"]:checked'), function (i) { return i.value; });
       var sec = $("ra-tl-h").parentNode;
@@ -471,8 +489,15 @@
       S.announce(view, view.querySelectorAll(".ra-tl li[data-type]").length + " events shown.");
     }
   });
-  if (window.DefiResearchExport) window.DefiResearchExport.wire(view);
+  // The export code loads on the first press (as on the index), so a page view does not carry it.
+  view.addEventListener("click", async function (e) {
+    var b = e.target.closest && e.target.closest("[data-export]");
+    if (!b) return;
+    var X = await SRC.exporter();
+    if (X) X.run(view, b.getAttribute("data-export"));
+    else S.announce(view, "Export failed: the export code did not load. Nothing was exported; press the button to try again.");
+  });
   if (window.DefiWatch) window.DefiWatch.wire(view);
-  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  window.addEventListener("popstate", function () { load().then(function (r) { if (r !== false) SRC.focusHeading(true); }); });
   load().then(function () { SRC.focusHeading(); });
 })();

@@ -117,6 +117,21 @@ const restated = [...entries, { ...entries.find((e) => e.subject_id === "ast_s01
 check("a later restatement does not change what a decision before it saw",
   createView(restated, day(51)).series("ast_s01", "price_usd", { since: day(50) })[0].value !== 0.5 &&
   createView(restated, day(101)).series("ast_s01", "price_usd", { since: day(50) })[0].value === 0.5);
+{
+  const one = { kind: "observation", subject_id: "ast_x", source: "s", dataset: "price_usd", observed_at: day(1), ingested_at: day(1), value: 1, status: "observed" };
+  const codeOf = (f) => { try { return f(); } catch (e) { return e.code; } };
+  check("an entry whose recorded time cannot be read is refused by the look-ahead guard",
+    codeOf(() => createView([{ ...one, ingested_at: "unknown" }], day(9)).entry(0)) === "look_ahead" && codeOf(() => createView([{ ...one, observed_at: "unknown" }], day(9)).entry(0)) === "look_ahead");
+  const two = [one, { ...one, value: 2 }];
+  check("two values recorded for one point at the same moment are refused, whichever is listed first; a redelivery is not",
+    [two, [...two].reverse()].every((l) => codeOf(() => createView(l, day(9)).series("ast_x", "price_usd")) === "ambiguous_restatement")
+      && createView([one, { ...one }], day(9)).series("ast_x", "price_usd").length === 1);
+  // Times are parsed once per text: neither a second read nor a changed entry may get past the guard.
+  const moving = { ...one }, view = createView([moving, { ...one, ingested_at: "unknown" }], day(9));
+  view.entry(0); moving.ingested_at = day(10);
+  check("a time that changes after a first read is checked again, and an unreadable one is refused every time",
+    codeOf(() => view.entry(0)) === "look_ahead" && [1, 1, 1].every((n) => codeOf(() => view.entry(n)) === "look_ahead"));
+}
 
 // ── survivorship ────────────────────────────────────────────────────────────
 check("fold 1 includes the subjects that were later delisted, and counts them", r1.folds[0].counts.subjects_later_ended === BAD.length);
@@ -151,9 +166,10 @@ check("the harness makes no network calls", !/\bfetch\(|https?:\/\//.test(src));
 
 // ── tail-risk / exceedance block (#511), all data SYNTHETIC ─────────────────
 // Pinned before the tail block existed: with the option off the report bytes are unchanged.
+// Pinned again for outcomes 0.1.3-draft; with the version string put back, the earlier hashes return.
 check("option off: harness v0.2.0 has pinned hashes and no tail block",
-  r1.content_hash === "sha256:32362bae467635dbb0b285d43caff043d04903bacd65ce3696043af634d0725f" &&
-  r1.report_version === "sha256:d154b3fd917d904701fb5eade5bcd76fb3bc617fda1f9cee5b3c8c7e510a1d30" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
+  r1.content_hash === "sha256:ccdec3dae8b703c5a71922698fffe0d1e3121f5af09f58eb1bff46b4f24b7b08" &&
+  r1.report_version === "sha256:2c1778707dbe5204e98ebdefd0e71efe9bbc7b6ed913f6ea8f5207a7d1a0fab0" && !Object.keys(r1).includes("tail_risk") && r1.folds.every((f) => !Object.keys(f).includes("tail_risk")),
   { content_hash: r1.content_hash, report_version: r1.report_version });
 // Synthetic GARCH series (seeded) ending on the last fixture day, long enough for the historical method's 250-return minimum.
 // Observed at 12:00 so each decision (00:00) has a distinct realized next-day loss to score.
@@ -190,7 +206,7 @@ check("option on: a rerun, and a reversed delivery order, reproduce the report b
 {
   const last = synthTail().find((e) => e.observed_at === day(60, 12));
   const late = [...tailEntries, { ...last, value: last.value * 0.2, ingested_at: day(80) }];                       // restated after fold 1's as-of
-  const after = [...tailEntries, { ...last, observed_at: day(76, 12), ingested_at: day(76, 13), value: last.value * 0.2 }]; // observed after fold 1's as-of
+  const after = [...tailEntries.filter((e) => !(e.subject_id === "syn_tail_1" && e.observed_at === day(76, 12))), { ...last, observed_at: day(76, 12), ingested_at: day(76, 13), value: last.value * 0.2 }]; // observed after fold 1's as-of
   const f1 = (r) => canonical(r.folds[0].tail_risk);
   check("point in time: data ingested or observed after a fold's as-of (its test end) does not change that fold's tail block",
     f1(runWalkForward(late, tailSpec())) === f1(rt) && f1(runWalkForward(after, tailSpec())) === f1(rt));

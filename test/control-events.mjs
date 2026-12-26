@@ -156,6 +156,34 @@ check("topics: each family's signatures hash to their keccak topic (Upgraded = 0
     (await store.getCursor("dep:aave-pool")).block === before.block, { before, r });
 }
 
+/* ---------- an adapter that throws, one contract listed twice, old coverage ---------- */
+{
+  const c = chain();
+  c.empty(1);
+  c.add([ev("Paused(address)")]);
+  const store = createMemoryControlEventStore(), at = (T0 + 100) * 1000;
+  const deps = [...DEPLOY, { id: "dep:other", protocol: "other", chain_id: 1, address: OTHER, start_block: 1 }];
+  await collectControlEvents({ deployments: deps, adapter: c.adapter, store, now: at, ...OPTS });
+  for (const op of ["getHead", "getBlock", "getLogs"]) {
+    c.empty(1);
+    let calls = 0;
+    const broken = { ...c.adapter, [op]: async (q) => { if (calls++ === 0) throw new Error("socket"); return c.adapter[op](q); } };
+    const r = await collectControlEvents({ deployments: deps, adapter: broken, store, now: at + 1000, ...OPTS });
+    check(`a thrown ${op} is source_unavailable for that deployment, and the next one is still read`, r.coverage["dep:aave-pool"] === "source_unavailable" && r.coverage["dep:other"] === "monitored"
+      && /:threw$/.test((await store.getCoverage("dep:aave-pool")).reason), r.coverage);
+  }
+  const twice = createMemoryControlEventStore();
+  const r = await collectControlEvents({ deployments: [...DEPLOY, { ...DEPLOY[0], id: "dep:again", protocol: "other", address: PROXY.toUpperCase().replace("0X", "0x") }], adapter: c.adapter, store: twice, now: at, ...OPTS });
+  check("one contract listed twice: the second entry says so, never monitored with no events", r.coverage["dep:again"] === "not_monitored" && (await twice.getCoverage("dep:again")).reason === "contract_listed_as:dep:aave-pool"
+    && r.duplicates === 0 && r.new_events === 1 && (await protocolCoverage(twice, "other", [{ id: "dep:again", protocol: "other" }])).state === "not_monitored", r);
+  const age = (o) => protocolCoverage(twice, "aave-v3", DEPLOY, o);
+  const plain = await age(), fresh = await age({ now: at + 5000, max_age_ms: 5000 }), old = await age({ now: at + 5001, max_age_ms: 5000 });
+  check("coverage says when it was checked, and past a stated age it is not monitored any more", plain.state === "monitored" && plain.checked_at === new Date(at).toISOString() && fresh.state === "monitored"
+    && old.state === "source_unavailable" && old.reason === "coverage_stale" && (await twice.getCoverage("dep:aave-pool")).state === "monitored", { plain, fresh, old });
+  let refused = false; try { await age({ max_age_ms: 0 }); } catch (e) { refused = e instanceof TypeError; }
+  check("an age limit that is not a positive number is refused", refused);
+}
+
 /* ---------- provider failure mid-range ---------- */
 {
   const c = chain();

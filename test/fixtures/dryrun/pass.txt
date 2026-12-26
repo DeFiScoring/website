@@ -30,6 +30,7 @@ env.DEFI_CACHE (c2559e9a326f458591367b20d0457cf7)                               
 env.HEALTH_DB (defi_health)                                                        D1 Database
 env.AI                                                                             AI
 env.ASSETS                                                                         Assets
+env.CF_VERSION_METADATA                                                            Worker Version Metadata
 
 --dry-run: exiting now.
 ▲ [WARNING] USE `cf`, THE CLOUDFLARE CLI

@@ -34,7 +34,7 @@ A gated risk-severity version's parameter document must carry: `direction: "high
 | One row per (family, version) | `UNIQUE (family_id, version)`; the library refuses first with `version_exists` |
 | Version format | library: `bad_version` (semver for gated families, legacy label pattern otherwise) |
 | A new version changes something | library: `duplicate_parameters` when the parameter hash equals another version of the same family and class. A live legacy family may repeat its document only with a different `code_revision` (legacy documents describe code). Synthetic outside-gate families are not checked |
-| Actors are roles, reasons carry no contact details | library: `bad_role` for `actor_role`, `author_role`, `reviewer_role`; `reason_contains_contact` for an email or link in a transition reason (reasons are public). No DB CHECK yet |
+| Actors are roles, reasons carry no contact details | library: `bad_role` for `actor_role`, `author_role`, `reviewer_role`; `reason_contains_contact` for an email or link in a transition reason (reasons are public), `reason_contains_credential` for a key or token, `reason_contains_internal_host` for an internal host name or IP address. A person's name cannot be recognised, so the reviewer checks for that. No DB CHECK yet |
 | A later version of a live legacy family is a change | library: `change_control_required` (below). Schema: 0046, see below |
 
 Allowed edges: `draft→shadow`, `draft→retired`, `shadow→canary`, `shadow→draft`, `shadow→retired`, `canary→active`, `canary→rolled_back`, `canary→retired`, `active→retired`, `active→rolled_back`. Legacy families (`outside_gate = 1`) may also go `draft→active`, for attribution only.

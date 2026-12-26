@@ -206,6 +206,23 @@ for (const outcome of ['cancelled', 'halted']) {
     && s.snapshot().running === 0 && s.snapshot().stats.completed === 0, during);
 }
 {
+  // A runtime that blocks the thread answers before the timer can fire.
+  const block = (ms) => { const end = performance.now() + ms; while (performance.now() < end); };
+  for (const [name, generate] of [
+    ['at once', async () => { block(60); return { text: 'LATE', tokens_in: 1, tokens_out: 1 }; }],
+    ['after a wait', async () => { await new Promise((r) => setTimeout(r, 1)); block(60); return { text: 'LATE', tokens_in: 1, tokens_out: 1 }; }],
+    ['with an error', async () => { block(60); throw new Error('late'); }],
+  ]) {
+    const b = createScheduler({ registry: REGISTRY, hardware: HW, runtime: { generate } });
+    const r = await b.submit(T({ task_id: 'late-1', timeout_ms: 20 }));
+    await b.idle();
+    check(`a late answer that blocked the thread (${name}) is a timeout, not a result`, r.outcome === 'timeout' && r.text === undefined && b.snapshot().running === 0 && b.snapshot().stats.completed === 0, r);
+  }
+  const odd = createScheduler({ registry: REGISTRY, hardware: HW, runtime: createMockRuntime() });
+  const said = await Promise.all([[T({ task_id: 'od-1' }), null], [T({ task_id: 'od-2' }), { signal: {} }], [T({ task_id: 'od-3' }), { signal: 'x' }]].map(([t, o]) => { try { return odd.submit(t, o).catch(() => 'rejected'); } catch { return 'threw'; } }));
+  check('null options and an unusable signal resolve, never throw', said[0].outcome === 'completed' && said[1].code === 'invalid_signal' && said[2].code === 'invalid_signal', said);
+}
+{
   const rt = createMockRuntime({ latency_ms: 200 });
   const s = createScheduler({ registry: REGISTRY, hardware: HW, runtime: rt, limits: { max_concurrent: 1, max_queue: 2 } });
   const r = await s.submit(T({ task_id: 'to-1', timeout_ms: 20 }));

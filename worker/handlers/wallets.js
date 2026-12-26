@@ -13,6 +13,7 @@
 import { requireSession, verifySiwe, siweDomainsFor } from "../lib/auth.js";
 import { RECENT_FACTOR_MS, RECENT_FACTOR_SESSION_SQL } from "../lib/identity-session.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
+import { syncPlanMembership } from "../lib/plan-membership-sync.js";
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -118,7 +119,7 @@ export async function handleWalletLink(request, env) {
     message, signature,
     expectedDomains, linkSessionId: auth.session.id,
   });
-  if (!result.ok) return json({ success: false, error: result.error }, 401);
+  if (!result.ok) return json({ success: false, error: result.error }, result.error === "nonce_lookup_failed" ? 503 : 401);
 
   const newWallet = result.address.toLowerCase();
 
@@ -158,6 +159,8 @@ export async function handleWalletLink(request, env) {
       current: state.count, limit: cap, current_tier: sub.tier, upgrade_url: "/pricing/" }, 402);
   }
 
+  // A wallet put back on the account may be in portfolios that paused it when it left.
+  await syncPlanMembership(env, auth.user.id);
   return json({ success: true, wallet: { wallet_address: newWallet, label: label || null } });
 }
 
@@ -200,5 +203,6 @@ export async function handleWalletUnlink(request, env, walletAddress) {
     if (!row.recent) return recentSignInRequired();
     if (row.linked) return json({ success: false, error: "last_signin_method" }, 409);
   }
+  await syncPlanMembership(env, user);
   return json({ success: true, removed: removed.meta.changes, deactivated_alert_rules: rules.meta.changes });
 }

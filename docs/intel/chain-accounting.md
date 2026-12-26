@@ -16,7 +16,7 @@ node --import ./test/lib/net-guard.mjs test/intel-chainacct.mjs
 |---|---|
 | Amounts | BigInt base units, or a canonical decimal integer string (`^(0\|[1-9][0-9]{0,77})$`). The module refuses JS numbers, decimal points, exponents, hex, leading zeros and negatives. The range is [0, 2²⁵⁶ − 1]. |
 | Decimals | An integer in [0, 36], the same bound as `worker/lib/cap-math.js`. |
-| Rescaling | `rescaleRaw(raw, from, to, mode)` takes `floor`, `ceil` or `exact` and has no default. Scaling up is exact. Scaling down returns `{raw, dust}` with `raw·10^k + dust = input`; `exact` refuses any remainder. The rounding is INT-043's `divRound`. |
+| Rescaling | `rescaleRaw(raw, from, to, mode)` takes `floor`, `ceil` or `exact` and has no default. Scaling up is exact, and refused if the result does not fit a uint256. Scaling down returns `{raw, dust}` with `raw·10^k + dust = input`; `exact` refuses any remainder. The rounding is INT-043's `divRound`. |
 | Errors | `ChainAcctError {code, detail}`. The codes are listed in `ERROR_CODES` and in the contract. |
 
 ## Invariants and their two checkers
@@ -38,11 +38,11 @@ The pool is synthetic and compound-style, holding one underlying token. Rounding
 - The first deposit must mint at least `minShares` shares (default 1000).
 - A deposit is refused with `rounding_loss` when rounding would cost the depositor more than `maxRoundingLossBps` (default 10 bps).
 
-Bad debt is absorbed by reserves first, then by depositors through a lower rate. Interest accrues only on outstanding borrows. The interest amount is an input: no rate model is implemented.
+Bad debt is absorbed by reserves first, then by what nobody owns, then by depositors through a lower rate. Interest accrues only on outstanding borrows. A loan can outlive the last share. Reserves then take their factor of any interest, and the rest stays in the pool, owned by nobody (`unowned`, part of the dust). It never raises the rate for a later depositor. `accrue` needs an explicit `reserveFactorBps`. After a total loss a share is worth zero, so new deposits are refused (`insolvent`). The interest amount is an input: no rate model is implemented.
 
 ### Finality
 
-The canonical chain is the ancestry of `latest`. Both `safe` and `finalized` must lie on it, with `safe` at or above `finalized`. `acceptHead` refuses any new head whose ancestry drops the previously finalized block, and refuses a finalized block that moves backwards (`reorg_below_finalized`). An observation is usable at a tag only if its block is canonical and at or below that tag. The fixture shows a value read at `latest` (m9) disappearing in an accepted reorg while the finalized value (m6) survives.
+The canonical chain is the ancestry of `latest`. Both `safe` and `finalized` must lie on it, with `safe` at or above `finalized`. `acceptHead` refuses any new head whose ancestry drops the previously finalized block, and refuses a finalized block that moves backwards (`reorg_below_finalized`). `observationsAt` puts every observation in exactly one list: `ok` (canonical, at or below the tag), `pending` (canonical, above the tag) or `stale` (not canonical). One hash listed with two different contents is refused (`broken_chain`). The fixture shows a value read at `latest` (m9) disappearing in an accepted reorg while the finalized value (m6) survives.
 
 ### Cross-chain
 

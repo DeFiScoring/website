@@ -76,7 +76,7 @@ async function release(w, { generation = 1, previous = null, at = T0 + DAY, item
   return M.signManifest(b.manifest, signer);
 }
 const notice = (o = {}) => V.buildNotice({ channel: CHANNEL, issuedAt: T0 + DAY, ttlS: 2 * 86400, ...o });
-const publish = (w, rel, o = {}) => P.publishChannel({ release: rel, verify: { trustedKeys, current: null }, log: w.adm.log, getObject, channel: { name: CHANNEL, previous: null }, notice: notice(), evidence, signer, now: iso(T0 + DAY), ...o });
+const publish = (w, rel, o = {}) => P.publishChannel({ release: rel, verify: { trustedKeys, current: null }, log: w.adm.log, getObject, rightsPermit, channel: { name: CHANNEL, previous: null }, notice: notice(), evidence, signer, now: iso(T0 + DAY), ...o });
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "intel-e2e-"));
 let clients = 0;
@@ -105,6 +105,9 @@ try {
   check("injected text in an evidence quote needs the reviewer's acknowledgement; no files until then", unacked.reason === "flags-unacknowledged" && unacked.files === undefined && unacked.findings.length > 0, unacked);
   const acks = unacked.findings.map((f) => ({ ...f, reviewer_id: "Eng-1" }));
   check("an acknowledgement by someone else does not count", (await publish(w, rel1, { acks: acks.map((a) => ({ ...a, reviewer_id: "rev-1" })) })).reason === "flags-unacknowledged");
+  for (const [name, permit] of [["withdrawn since the build", (s, uses, at) => ({ permitted: at < iso(T0 + DAY) })], ["that cannot be read", () => { throw new Error("ledger"); }]]) check(`rights ${name} stop the publication`, (await publish(w, rel1, { acks, rightsPermit: permit })).reason === "rights-not-permitted");
+  let asked; await publish(w, rel1, { acks, rightsPermit: (s, uses, at) => { asked = [s, uses, at]; return { permitted: true }; } });
+  check("rights are asked for the release's uses, now; without a check nothing is published", JSON.stringify(asked[1]) === JSON.stringify(rel1.manifest.release_uses) && asked[2] === iso(T0 + DAY) && asked[0].digest.startsWith("sha256:") && (await publish(w, rel1, { acks, rightsPermit: undefined })).reason === "malformed-input");
   const pub1 = await publish(w, rel1, { acks });
   check("the acknowledged release publishes 3 objects and a manifest", pub1.ok && pub1.files.size === 4 && pub1.manifest.generation === 1 && pub1.manifest.release_id === rel1.manifest.release_id, pub1);
   const again = await publish(w, rel1, { acks });

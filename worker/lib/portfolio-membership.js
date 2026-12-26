@@ -80,7 +80,8 @@ export function applyChange(book, change, { tenant_id, expected_version, recover
   if (change.op !== 'remove' && !SOURCES.includes(change.source)) return refuse('invalid_source');
   if (!Number.isFinite(change.effective_at) || !Number.isFinite(change.known_at)) return refuse('invalid_time');
   if (change.op === 'remove') {
-    const cur = currentMember(book, account_id);
+    // Left out of the totals is still a member: the role holds either way.
+    const cur = stateOf(book, account_id);
     if (cur?.role === 'primary_login' && !recovery_path) return refuse('primary_login_requires_recovery');
   }
   const purpose = change.purpose ?? 'monitor';
@@ -161,7 +162,7 @@ export function reconcileAfterRestore(book, removals, { tenant_id } = {}) {
   for (const r of [...removals].sort((a, b) => a.known_at - b.known_at)) {
     if (r.book_id !== book.book_id) continue;
     const held = cur.events.some((e) => e.op === 'remove' && e.account_id === r.account_id && e.known_at >= r.known_at);
-    if (held || !currentMember(cur, r.account_id)) continue;
+    if (held || !stateOf(cur, r.account_id)) continue;
     const res = applyChange(cur, { op: 'remove', account_id: r.account_id, effective_at: r.effective_at, known_at: r.known_at, actor: 'restore-reconcile' }, { tenant_id, expected_version: cur.version, recovery_path: true });
     if (!res.ok) return { ok: false, code: res.code, applied };
     cur = res.book; applied++;
@@ -195,11 +196,6 @@ function proofFor(book, account_id, change, purpose) {
   const fresh = change.proof;
   if (fresh && fresh.account_id === account_id && fresh.purpose === purpose) return { account_id, purpose, since_seq: seq };
   return null;
-}
-
-function currentMember(book, account_id) {
-  const m = membersAt(book, Infinity, Infinity);
-  return m.find((x) => x.account_id === account_id) || null;
 }
 
 /**

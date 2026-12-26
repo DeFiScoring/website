@@ -22,6 +22,14 @@ function check(name, cond, detail) {
 }
 const js = (f) => fs.readFileSync(path.join(root, "assets/js", f), "utf8");
 const w = await buildLiveWorld();
+{ // One ranked asset is deployed on Ethereum, recorded before the snapshot was published.
+  const { addDeployment } = await import("../worker/lib/registry.js");
+  const { mintId } = await import("../worker/lib/registry-lifecycle.js");
+  const at = Date.UTC(2026, 9, 25);
+  const d = await addDeployment(w.db, { id: mintId("deployment"), assetId: w.ranked, chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + "d".repeat(40), tokenStandard: "erc20", decimals: 18, validFrom: at },
+    { sourceRef: "steward", observedAt: at, recordedAt: at, recordedBy: "steward:fixture", evidenceLocator: "fixture://live" }, { reason: "fixture", eventKey: "live:deployment" });
+  if (d.status !== "applied") throw new Error(JSON.stringify(d));
+}
 
 // over(path, search) may return a Response, throw, or return null to let the real handler answer.
 // `bare` removes the names #1423 puts on ranking rows, so both forms of the API are covered.
@@ -34,7 +42,7 @@ function load({ over = () => null, cleared = true, preload = true, bare = false 
     const r = (await over(x.pathname, x.searchParams)) || await answer(w, x.pathname + x.search, { cleared });
     if (!bare || !/^\/api\/v1\/rankings\/[a-z]+$/.test(x.pathname) || r.status !== 200) return r;
     const b = await r.json();
-    b.data.forEach((d) => { for (const k of ["ticker", "display_name", "class", "null_reasons"]) delete d[k]; });
+    b.data.forEach((d) => { for (const k of ["ticker", "display_name", "class", "chains", "null_reasons"]) delete d[k]; });
     return json(200, b);
   };
   const scripts = [];
@@ -58,21 +66,38 @@ const RANK = "/api/v1/rankings/fungible";
     w.ranks.filter((r) => r.rank != null).every((r) => Number(r.circulating_market_cap.value) === Number(a.rows.find((x) => x.asset_id === r.subject.subject_id).cap_usd)), a.rows);
   const held = a.rows.find((r) => r.asset_id === w.withheld);
   check("index: a withheld row keeps its reason and has no figure", held && held.rank === null && held.cap_usd === null && held.cap_status === "unavailable" && /disagree/.test(held.rank_reason), held);
-  check("index: no rating is invented, and the page is told it cannot filter by one", a.rows.every((r) => r.rating.status === "not_listed" && r.rating.value === null) &&
-    a.unsupported.includes("band") && a.notices.some((n) => n.title === "Ratings"), a.unsupported);
-  check("index: only served routes are asked, with parameters they accept", calls.length === 3 && calls.every((c) => !/[?&](sort|page|band|status|class|q)=/.test(c)), calls);
+  const ev = (await (await answer(w, `/api/v1/assets/${w.rated}/evidence`)).json()).data.snapshot, mine = a.rows.find((r) => r.asset_id === w.rated).rating;
+  check("index: a row's rating is the one on the asset's own record, with its date and model", ev.rating.value != null && mine.value === ev.rating.value && mine.band === ev.rating.band && mine.as_of === ev.rating.as_of && mine.model_version === ev.model_version && mine.snapshot_id === ev.snapshot_id, mine);
+  check("index: an asset never rated says so, with no figure, and no filter is off", a.rows.filter((r) => ![w.rated, w.stale].includes(r.asset_id)).every((r) => r.rating.status === "not_published" && r.rating.value === null) &&
+    !a.unsupported.some((k) => ["band", "status", "severity"].includes(k)) && !a.notices.some((n) => n.title === "Ratings"), a.unsupported);
+  check("index: only served routes are asked, with parameters they accept", calls.length === 4 && calls.every((c) => !/[?&](sort|page|band|status|class|q)=/.test(c)), calls);
   check("index: search and sort work on the whole snapshot", (await S.rankings({ cohort: "fungible", q: a.rows[1].symbol })).total === 1 &&
     (await S.rankings({ cohort: "fungible", sort: "-rank" })).rows[0].rank === Math.max(...w.ranks.map((r) => r.rank || 0)));
-  const none = await S.rankings({ cohort: "rwa" });
+  const on = a.rows.filter((r) => r.chains.includes("eip155:1")), chained = await S.rankings({ cohort: "fungible", chain: "eip155:1" });
+  check("index: the chain filter keeps ranks as published and lists the chains there are", a.chains.includes("eip155:1") && on.length > 0 && chained.total === on.length && chained.unfiltered === a.total &&
+    chained.rows.every((r) => r.rank === a.rows.find((x) => x.asset_id === r.asset_id).rank), [a.chains, chained.total]);
+  const old = await load({ over: async (p, q) => { // rows with names, from an API that does not serve chains yet
+    if (p !== RANK) return null;
+    const b = await (await answer(w, p + "?" + q, { cleared: true })).json(); b.data.forEach((d) => { delete d.chains; }); return json(200, b);
+  } }).S.rankings({ cohort: "fungible", chain: "eip155:1" });
+  check("index: when rows do not state their chains the filter is off and says so, and no asset is hidden", old.ok && old.total === a.total && old.unsupported.includes("chain") && old.notices.some((n) => n.title === "Filters" && /chain/.test(n.detail)), old);
+  const none = await S.rankings({ cohort: "nft" });
   check("index: a cohort with no snapshot says so", !none.ok && none.reason === "not-found" && /No ranking has been published/.test(none.message), none);
   const early = await S.rankings({ cohort: "fungible", as_of: "2025-01-01" });
   check("index: a date before the first snapshot is not-found and offers the dates that exist", !early.ok && early.reason === "not-found" && early.snapshots.length > 0, early);
-  check("index: with nothing published the reader is still offered every cohort", ["fungible", "rwa", "nft"].every((c) => none.cohorts.some((x) => x.id === c)), none);
+  check("index: with nothing published the reader is still offered every cohort", ["fungible", "rwa-distributed", "rwa-represented", "nft"].every((c) => none.cohorts.some((x) => x.id === c)), none);
   check("index: from the current list an asset opens as it is now, from a dated one at that date", a.snapshot.current === true && (await S.rankings({ cohort: "fungible", as_of: "2026-11-03" })).snapshot.current === false);
   const quiet = await S.rankings({ cohort: "fungible", sort: "name" });
   check("index: a link with filters that cannot be applied says which, and only then", !quiet.notices.some((n) => /^(Filters|Sort)$/.test(n.title)));
-  const asked = await S.rankings({ cohort: "fungible", band: "high", status: "rated", sort: "-severity" });
-  check("index: band, status and severity sort in a link are named as not applied, and every row stays", asked.total === a.total &&
+  const bySev = await S.rankings({ cohort: "fungible", sort: "-severity" }), only = await S.rankings({ cohort: "fungible", band: mine.band, status: "rated" });
+  check("index: sorting by severity puts rated assets first and keeps every row", bySev.total === a.total && bySev.rows[0].rating.value != null && bySev.rows.at(-1).rating.value === null, bySev.rows.map((r) => r.rating.value));
+  check("index: a band and status filter keeps only rows that have them", only.total > 0 && only.total < a.total && only.rows.every((r) => r.rating.band === mine.band && r.rating.status === "rated"), only.total);
+  const past = await S.rankings({ cohort: "fungible", as_of: "2026-11-03" });
+  check("index: a past list shows the ratings of that day, not today's", past.ok && past.rows.every((r) => r.rating.value === null), past.rows && past.rows.map((r) => r.rating));
+  const down = load({ over: async (p) => (p === "/api/v1/ratings" ? json(503, { data: { error: { code: "registry_unavailable", message: "x" } }, meta: {}, status: "error", links: {} }) : null) }).S;
+  const asked = await down.rankings({ cohort: "fungible", band: "high", status: "rated", sort: "-severity" });
+  check("index, ratings down: ranks stand, no rating is shown as missing, and the page says why", asked.ok && asked.rows.every((r) => r.rating.status === "not_listed") && asked.notices.some((n) => n.title === "Ratings" && /503/.test(n.detail)), asked.notices);
+  check("index, ratings down: band, status and severity sort in a link are named as not applied, and every row stays", asked.total === a.total &&
     asked.notices.some((n) => n.title === "Filters" && /risk band and one rating status/.test(n.detail)) && asked.notices.some((n) => n.title === "Sort"), asked.notices);
 }
 // The current snapshot is the API's answer, not the newest date (#170 rollback alias).
@@ -118,6 +143,26 @@ const RANK = "/api/v1/rankings/fungible";
   const head = X.cohortCSV(n).split("\r\n")[0], row = JSON.parse(X.cohortJSON(n)).rows[0];
   check("export, NFT: no column is called a capitalization", !/cap_/.test(head) && /indicative_value_usd/.test(head) && !Object.keys(row).some((k) => /^cap_/.test(k)) && row.indicative_value_usd !== "", head);
   check("export, tokens: columns are unchanged", /cap_usd.*cap_unit.*cap_as_of/.test(X.cohortCSV(await S.rankings({ cohort: "fungible" })).split("\r\n")[0]));
+}
+// Real-world assets: value at issuer NAV, in the cohort of the asset's type (#171).
+{
+  const RW = "/api/v1/rankings/rwa-represented", CAP = `/api/v1/assets/${w.rated}/capitalization`;
+  const nav = (d) => { d.rwa_nav_value = { ...d.circulating_market_cap, measure: "supply-at-nav" }; delete d.circulating_market_cap; };
+  const nowhere = async () => { const b = await (await answer(w, CAP)).json(); nav(b.data); Object.assign(b.data, { rank: null, rank_status: "not-catalogued", rwa_nav_value: { value: null, unit: "USD", reason: "not-in-this-snapshot", cap_status: null } }); return json(200, b); };
+  const world = (listed) => load({ over: async (p) => {
+    if (p === RW) { const b = await (await answer(w, RANK + "?include=all")).json(); b.meta.coverage.snapshot.cohort = "rwa-represented"; b.data.forEach(nav); return json(200, b); }
+    if (p === `/api/v1/assets/${w.rated}`) { const b = await (await answer(w, p)).json(); b.data.class = "rwa"; return json(200, b); }
+    if (p.startsWith(CAP) && !p.endsWith("/history")) { const b = await (await answer(w, CAP)).json(); nav(b.data); return listed ? json(200, b) : nowhere(); }
+    return null;
+  } });
+  const x = world(true), n = await x.S.rankings({ cohort: "rwa-represented" });
+  check("index, real-world assets: valued at issuer NAV, and never called a market cap", n.ok && n.measure.key === "rwa_nav_value" && /not market cap/.test(n.measure.note) && Number(n.rows[0].cap_usd) > 0 && n.notices.some((y) => y.title === "Value at issuer NAV") && !n.notices.some((y) => y.title === "Indicative value"), n);
+  const one = await x.S.asset(w.rated);
+  check("asset, real-world: read from its own cohorts, with the NAV label", one.snapshot.measure?.key === "rwa_nav_value" && Number(one.snapshot.cap_usd) > 0 && ["rwa-distributed", "rwa-represented"].every((c) => x.calls.some((u) => u.includes("/capitalization?") && u.includes("cohort=" + c))), x.calls);
+  const off = await world(false).S.asset(w.rated);
+  check("asset, real-world, in neither cohort: no figure and a reason", off.ok && off.snapshot.cap_usd === null && !!off.snapshot.rank_reason, off.snapshot);
+  const plainCalls = load({}); await plainCalls.S.asset(w.rated);
+  check("asset, any other class: the real-world cohorts are not read", !plainCalls.calls.some((u) => u.includes("cohort=rwa")), plainCalls.calls);
 }
 // A list longer than one read, walked by cursor.
 {

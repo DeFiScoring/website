@@ -196,11 +196,9 @@ verifications of the same request therefore produce one success and one
 `replay` (tested with 25 concurrent calls). Only the literal `true` accepts.
 
 `memoryNonceStore()` provides this within one process and is for tests and
-local emulation only. Production needs a shared store with an atomic insert —
-a D1 table with the reservation id as primary key (`INSERT` fails on
-conflict), or a Durable Object per key id. Choosing and provisioning that store
-belongs to INT-019 (DeFiScoring/website#1087) and an owner decision; nothing is
-provisioned by this change.
+local emulation only. The ingest Worker uses `r2NonceStore()`
+(`tools/intel/lib/r2-intake.mjs`): one create-only object per request id,
+shared by every instance. Nothing is provisioned.
 
 Reservations are kept until `timestamp + 1800` s — the contract ceilings
 (`max_age_s` ≤ 900 plus `skew_s` ≤ 900), **not** the local verifier's window.
@@ -305,8 +303,7 @@ window). An invalid entry is never classified as `signing`.
 - Signatures authenticate the hop, not the content's truth: quarantine and
   review still apply to everything a valid identity sends.
 - Replay protection is only as strong as the nonce store. The in-memory store
-  is per process; a multi-instance Worker needs the shared atomic store from
-  DeFiScoring/website#1087 before this is relied on.
+  is per process; the Worker uses the shared D1 store.
 - Response signing and release-artefact signing are not covered by this
   request contract.
 - The identity list follows the INT-004 claim (DeFiScoring/website#1072),

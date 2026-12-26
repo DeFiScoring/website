@@ -43,6 +43,12 @@ screen reader runs by people. A link walk shows every phone screen can be reache
 hub and back. Frame cells marked `P4 · Board` and `P5 · Board` cite boards in `pass4/` and `pass5/`;
 the register resolves them against those folders.
 
+For each entry the register also holds the way back and the empty, failure and recovery states that
+`Coverage3` records. Where the board records none, the field is `null` and the entry lists it under
+`open`: 0 entries have no way back, 0 no empty state, 0 no failure state and 0 no recovery state.
+The board has no column for the feature flag, so the register has none; `pass5/README.md` lists the
+flags by path.
+
 ### Way back, empty, failure and recovery for prompts 01 to 11 (24 Dec 2026)
 
 57 entries (prompts 01 to 11) had no recorded way back, empty, failure or recovery state. Each of the
@@ -153,8 +159,8 @@ Known limits:
 - Some phone body text is 15 px where the rule is 16 px.
 
 Review of the prompt 12 to 26 boards, 24 Dec 2026 (prompt 15 was reviewed earlier): 79 distinct
-problems, 21 high, 55 medium and 3 low. The high and medium ones are fixed and have cases in
-`test/prototype-713-states.cjs` or `test/prototype-713-focus.cjs`. The 3 low ones are open.
+problems, 21 high, 55 medium and 3 low. All are fixed and have cases in
+`test/prototype-713-states.cjs` or `test/prototype-713-focus.cjs`.
 
 - Decided by the owner, 24 Dec 2026: Member 3 does not see reserve and custody figures. Document IDs
   and dates stay listed (`K4DResearchDesk`, `S17Dossier`, `S17Phone`).

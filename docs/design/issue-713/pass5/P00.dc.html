@@ -60,6 +60,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
         <section aria-labelledby="tot-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
           <h2 id="tot-h" style="margin: 0; font-size: 18px; font-weight: 700">Book North · client C-017 · totals</h2>
           <p style="margin: 0; font-weight: 600">1 assessed · 1 missing price · 1 unsupported</p>
+          <p style="margin: 0; font-size: 14px; color: #FDE68A">{{ totAsOf }}</p>
           <div style="display: grid; grid-template-columns: {{ totCols }}; gap: 10px">
             <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 2px"><span style="font-size: 14px; color: #A3A3B2">Known debt (P-01 only)</span><span style="font-size: 22px; font-weight: 700">$8,000.00</span><span style="font-size: 14px; color: #A3A3B2">1 of 3 positions assessed</span></div>
             <div style="display: flex; flex-direction: column; gap: 8px; min-width: 0; gap: 2px"><span style="font-size: 14px; color: #A3A3B2">Eligible collateral (P-01 only)</span><span style="font-size: 22px; font-weight: 700">$12,500.00</span><span style="font-size: 14px; color: #A3A3B2">1 of 3 positions assessed</span></div>
@@ -91,7 +92,7 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
               <caption style="text-align: left; margin: 0; font-size: 14px; color: #A3A3B2; padding-bottom: 6px">Positions in Book North (simulated)</caption>
               <thead><tr><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Position</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Status</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Collateral</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">Debt</th><th scope="col" style="text-align: left; font-weight: 600; color: #A3A3B2; padding: 8px 6px; border-bottom: 1px solid #3A3A46; vertical-align: bottom">HF</th></tr></thead>
               <tbody>
-                <tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left">P-01</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">◔ Observed · provisional</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">$12,500.00</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">$8,000.00</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">1.25</td></tr>
+                <tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left">P-01</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">◔ Observed · provisional</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">$12,500.00</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">$8,000.00</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">{{ hfRow }}</td></tr>
                 <tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left">P-02</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">✕ Unavailable · price missing since 11:58:00 UTC</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">Unknown</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">Unknown</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">Not computed</td></tr>
                 <tr><th scope="row" style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top; text-align: left">P-03</th><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">⊖ Unsupported · Base</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">Not assessed</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">Not assessed</td><td style="padding: 8px 6px; border-bottom: 1px solid #26262E; vertical-align: top">Not assessed</td></tr>
               </tbody>
@@ -141,6 +142,16 @@ a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible,te
             </ul>
           </section>
         </div>
+
+        <section aria-labelledby="lg-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+          <h2 id="lg-h" style="margin: 0; font-size: 18px; font-weight: 700">Score scales, kept separate</h2>
+          <ul style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px">
+            <li>Wallet score: 300 to 850. Higher is better.</li>
+            <li>Protocol safety: 0 to 100. Higher is safer.</li>
+            <li>Asset risk severity (demo): 0 to 100. Higher is riskier.</li>
+          </ul>
+          <p style="margin: 0; font-size: 14px; color: #A3A3B2">They measure different things. They are never added, averaged or converted, and none of them is a health factor.</p>
+        </section>
 
         <section aria-labelledby="fv-h" style="background: #0F0F14; border: 1px solid #26262E; border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
           <h2 id="fv-h" style="margin: 0; font-size: 18px; font-weight: 700">Full values on demand</h2>
@@ -211,7 +222,9 @@ class Component extends DCLogic {
     const b = this.baseVals('P00');
     const s = this.state;
     const clocks = ['12:00:18', '12:01:00', '12:02:00'].map((t) => { const on = s.clock === t; return { label: t, on: on ? 'true' : 'false', fg: on ? '#0A0A0A' : '#E8E8F0', bg: on ? '#E8E8F0' : 'transparent', bd: on ? '#E8E8F0' : '#3A3A46', pick: () => this.setState({ clock: t }) }; });
-    const hidden = s.clock === '12:02:00';
+    // The stale and retried states are both after 12:02:00 UTC, whatever the clock buttons say.
+    const late = b.sc === 'stale' ? '12:02:00' : (b.sc === 'retry' ? '12:03:40' : '');
+    const hidden = !!late || s.clock === '12:02:00';
     const V = {
       provisional: { sym: '◔', label: 'Observed · provisional', fg: '#E8E8F0', bg: '#0F0F14', bd: '#3A3A46', fig: '1.25', note: 'Read from block 24,000,000 at 12:00:18 UTC. The block can still be replaced.', shows: 'yes', counts: 'yes, marked provisional' },
       finalized: { sym: '✓', label: 'Finalized', fg: '#2BD4A4', bg: '#0F0F14', bd: '#2B5A4E', fig: '1.25', note: 'Block 24,000,000 is final from 12:21:40 UTC. After that EX-104 no longer changes.', shows: 'yes', counts: 'yes' },
@@ -225,7 +238,7 @@ class Component extends DCLogic {
     const pairs = P.map(([name, fg, bg, need]) => { const r = this.ratio(fg, bg); return { name, fg, bg, ratio: r.toFixed(2) + ':1', verdict: need + ':1 · ' + (r >= need ? 'passes' : 'fails') }; });
     const full = '0x7a3d5e2b9c41f08d6a7e3b1c2d4f5a6b7c8d91f2';
     return Object.assign(b, {
-      clocks, hfNow: hidden ? '—' : '1.25', hfNote: hidden ? 'Current result hidden. No observation newer than 12:00:00 UTC exists at 12:02:00 UTC.' : (s.clock === '12:00:18' ? 'Observed · provisional, read at 12:00:18 UTC.' : 'Current. Last observation 12:00:00 UTC, within its 2-minute budget.'),
+      clocks, hfRow: hidden ? '— · was 1.25 at 12:00:00 UTC' : '1.25', totAsOf: hidden ? 'Totals as of 12:00:00 UTC. They are not current.' : 'Totals at 12:00:00 UTC.', hfNow: hidden ? '—' : '1.25', hfNote: hidden ? 'Current result hidden. No observation newer than 12:00:00 UTC exists at ' + (late || '12:02:00') + ' UTC.' : (s.clock === '12:00:18' ? 'Observed · provisional, read at 12:00:18 UTC.' : 'Current. Last observation 12:00:00 UTC, within its 2-minute budget.'),
       vocab, cur: V[s.voc], pairs,
       totCols: b.wide ? 'repeat(4, minmax(0, 1fr))' : (b.vw >= 600 ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)'),
       vocCols: b.vw >= 600 ? 'repeat(3, minmax(0, 1fr))' : 'repeat(2, minmax(0, 1fr))',

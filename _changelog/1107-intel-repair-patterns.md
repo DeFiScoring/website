@@ -9,3 +9,9 @@
   - links that mix repositories or failure kinds.
 - Candidates are handed to independent admission (INT-025) in quarantine, in the shape its validator accepts. The caller must name the submitter, and an excluded reviewer who cannot be named is refused, not dropped. Nothing is admitted here.
 - Fixture-only, offline; nothing runs in CI yet. Status: provisional until INT-001 (#1069) is accepted.
+- A test change with only a document or changelog note beside it is refused as a test-only repair.
+- A "repair" that changes no code (only documents, comments beside tests, or test helpers) is refused as `no_code_change`.
+- More test files are recognised (`e2e/`, `spec/`, `*.snap`, `*_test.*` and others, in any letter case), so changing only those is not a repair.
+- Code whose name resembles a test or a document, such as `product-spec.ts`, `license.ts` or `requirements.txt`, counts as code again. Python, Go, Ruby and Java test files are recognised.
+- Data, scripts and pages that share a name with a document (`news.json`, `bin/install`) count as code. Test tool settings do not.
+- Measured on 285 paths of real public packages, labelled blind: 272 are read correctly, against 236 before. Test files rise from 64 to 75 of 77; 9 metadata and example files are now misread.

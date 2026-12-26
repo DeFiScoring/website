@@ -90,6 +90,14 @@ const g1 = base().generation;
   const g = build({ lessons: [L.inclusive, far], admissions: [admit(L.inclusive), admit(far)], rights: granted, built_at: AT }).generation;
   check("no conflict when scopes do not overlap", g.conflicts.length === 0);
   check("pathsOverlap: prefix and glob overlap, siblings do not", pathsOverlap(["worker/lib/"], ["worker/lib/x.js"]) && pathsOverlap(["worker/*"], ["worker/lib/x.js"]) && !pathsOverlap(["worker/lib/a.js"], ["worker/lib/b.js"]) && !pathsOverlap(["worker/li"], ["worker/lib/x.js"]));
+  const pairs = [["worker/*.js", "worker/fee.js", true], ["worker/fee*", "worker/fee.js", true], ["worker/*/x.js", "worker/a/x.js", true], ["./worker/fee.js", "worker/fee.js", true], ["worker/**/x.js", "worker/a/b/x.js", true],
+    ["worker/f*.js", "worker/*e.js", true], ["worker/fee.{js,mjs}", "worker/fee.js", true], ["worker/fee?.js", "worker/fee1.js", true], ["*", "worker/fee.js", true], ["worker/*/", "worker/a/x.js", true],
+    ["worker/*.js", "worker/fee.mjs", false], ["worker/*.js", "test/fee.js", false], ["worker/a*.js", "worker/b*.js", false], ["worker/*.js", "worker/*.mjs", false], ["worker/fee.js", "worker/feexjs", false], ["worker/*/x.js", "worker/a/y.js", false]];
+  const wrong = pairs.filter(([a, b, want]) => pathsOverlap([a], [b]) !== want || pathsOverlap([b], [a]) !== want);
+  check("pathsOverlap: patterns inside a path, ./ and extensions, both ways round", wrong.length === 0, wrong);
+  const glob = makeLesson({ kind: "guidance", claim: { subject: "freshness.stale_after boundary", polarity: "avoid", statement: "Contrary." }, scope: S(["worker/lib/*.js"]), provenance: P(["x"]) });
+  const gg = build({ lessons: [L.inclusive, glob], admissions: [admit(L.inclusive), admit(glob)], rights: granted, built_at: AT }).generation;
+  check("a contradiction between a file and a *.js scope is contested, not served", gg.conflicts.length === 1 && gg.conflicts[0].kind === "contradiction", gg.conflicts);
   const ge = build({ lessons: [L.inclusive, old], admissions: [admit(L.inclusive), admit(old)], rights: granted, built_at: AT }).generation;
   check("an expired lesson is excluded as expired, not left as a conflict", ge.conflicts.length === 0 && ge.excluded.some((e) => e.id === old.id && e.reason === "expired"));
   const t = clone(g1); t.lessons.find((e) => e.id === L.inclusive.id).status = "consolidated"; t.digest = digestOf(t);

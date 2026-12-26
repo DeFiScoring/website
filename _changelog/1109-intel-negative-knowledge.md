@@ -11,3 +11,5 @@
   The boundary-table record is stale at current HEAD, because
   `test/score-boundaries.mjs` changed after the revision the record names.
 - Internal tooling only; nothing is deployed or published.
+- A review date that does not exist, which would have kept a rejection active for ever, is refused. The suite no longer depends on which cited files have changed at HEAD.
+- Text from a rejected solution that has not been admitted is labelled as a candidate, not as guidance.

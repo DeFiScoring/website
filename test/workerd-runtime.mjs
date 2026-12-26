@@ -214,6 +214,8 @@ function lowTtlPuts(files) {
 //   retention-prune    ok       needs only D1.
 //   sanctions-refresh  skipped  no feed URL is configured without secrets.
 //   review-queue       ok       needs only D1 (0053); no record is due, so nothing is created.
+//   report-drafts      skipped  the report_sync switch is off.
+//   report-retention   skipped  REPORT_RECORDS_ENABLED is not set.
 //   alert-scan         ok       the scan completes; no rule fires from missing data.
 //   rescore            failed, then skipped. The first tick claims the one due
 //                      watched wallet; with every provider down its score is
@@ -221,15 +223,16 @@ function lowTtlPuts(files) {
 //                      a failed attempt and backs off (15 minutes by default),
 //                      so the replay finds nothing due (all_fresh).
 //   ingest             skipped  INGEST_ENABLED is not set.
+//   build-snapshot     skipped  RANK_SNAPSHOT_JOB_ENABLED is not set.
 // This is what main does today, pinned so a change is seen. Whether `failed`
 // then `skipped` is the intended record for the re-score job with every
 // provider down is the Runtime owner's to confirm (#557); if that changes,
 // change this table with it.
 const CRON_RUNS = {
-  "17 3 * * *": { "retention-prune": ["ok", "ok"], "sanctions-refresh": ["skipped", "skipped"], "review-queue": ["ok", "ok"] },
+  "17 3 * * *": { "retention-prune": ["ok", "ok"], "sanctions-refresh": ["skipped", "skipped"], "review-queue": ["ok", "ok"], "report-drafts": ["skipped", "skipped"], "report-retention": ["skipped", "skipped"] },
   "*/5 * * * *": { "alert-scan": ["ok", "ok"] },
   "*/15 * * * *": { rescore: ["failed", "skipped"] },
-  "*/30 * * * *": { ingest: ["skipped", "skipped"] },
+  "*/30 * * * *": { ingest: ["skipped", "skipped"], "build-snapshot": ["skipped", "skipped"] },
 };
 const expectedRuns = (cron, pass) => Object.entries(CRON_RUNS[cron] || {}).map(([job, o]) => `${job} cron ${o[pass]}`);
 // The scheduled time group C gives every cron: the latest 03:17 UTC (the
@@ -531,6 +534,9 @@ await group("B", "static responses vs API fallback (assets binding, run_worker_f
       check(`${method} ${p} → 404, not the home page (#555)`, x.res.status === 404 && !isSpaHtml(x.type, x.body), [x.res.status, x.type]);
     }
   }
+  // #585: the version_metadata binding exists in the runtime and /health names it.
+  const health = await get("/health");
+  check("GET /health → the version_metadata id as `version`, a well-formed version id", health.res.status === 200 && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(JSON.parse(health.body).version), health.body.slice(0, 200));
   const api = await get("/api/auth/methods");
   const apiOk = api.res.status === 200 && /application\/json/.test(api.type) && !isSpaHtml(api.type, api.body);
   check("GET /api/auth/methods → JSON from the Worker, never the static page", apiOk, [api.res.status, api.type]); if (!apiOk) await capture("B_api_methods", api.res, api.body);
@@ -617,7 +623,15 @@ await group("C", "every cron, then a replay of the same tick: no secrets, every 
   const table2 = runsDiff([...SEEDED_RUNS_KEPT, ...stated(0), ...stated(1)], await runRows());
   check("job_runs after the replay: the first tick's rows unchanged plus the replay's; no run is open", table2.same && (await openRuns()) === 0, { ...table2, open: await openRuns() });
   const unknownCron = await r.scheduled("1 2 3 4 5", T);
-  check("an unknown cron pattern is logged and does nothing (no table changes, job_runs included)", unknownCron.outcome === "ok" && r.logs.some((l) => /unknown cron pattern/.test(l.message)) && diffCounts(snap2, await tableCounts(db)).length === 0);
+  // Log lines arrive over a pipe, not with the result of scheduled(): wait for this one.
+  const unknownLogged = () => r.logs.some((l) => /unknown cron pattern/.test(l.message));
+  for (let i = 0; i < 200 && !unknownLogged(); i++) await new Promise((res) => setTimeout(res, 50));
+  const unknownChanged = diffCounts(snap2, await tableCounts(db));
+  check("an unknown cron pattern is logged and does nothing (no table changes, job_runs included)", unknownCron.outcome === "ok" && unknownLogged() && unknownChanged.length === 0,
+    { outcome: unknownCron.outcome, logged: unknownLogged(), changed: unknownChanged, last_logs: r.logs.slice(-3).map((l) => l.message.slice(0, 200)) });
+  // The pipe keeps the order, so every line of both ticks has arrived by now.
+  const threwLate = r.logs.filter((l) => /\[scheduled:[\w-]+\] threw/.test(l.message));
+  check("no job threw in either tick, read once every log line has arrived", unknownLogged() && threwLate.length === 0, threwLate.map((l) => l.message.slice(0, 200)));
   const recorded = (t) => runsOf(t).map((x) => ({ job: x.job, outcome: x.outcome, attempted: x.items_attempted, failed: x.items_failed, error_class: x.error_class, detail: x.detail }));
   findings.push({ group: "C", name: "job_runs per tick with no secrets and every provider unreachable", detail: { first_tick: recorded(t1), replay: recorded(t2) } });
   findings.push({ group: "C", name: "outbound per cron with no secrets", detail: Object.fromEntries(crons.map((c) => [c, t1[c].outbound])) });

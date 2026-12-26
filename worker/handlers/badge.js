@@ -19,6 +19,7 @@
 import { bandMeta, markSvg, UNKNOWN_BAND } from "../lib/bands.js";
 import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import { STATUS } from "../lib/data-status.js";
+import { currentScoreHold } from "../lib/public-status.js";
 
 // How a monitor tells "the score could not be read" from "this wallet has no
 // history" without parsing a picture: scripts/smoke.mjs fails its badge check
@@ -26,6 +27,8 @@ import { STATUS } from "../lib/data-status.js";
 // the wallet — a shared cache replaying it would keep an outage on screen
 // after the database is back. Spread last, so it replaces the cache lifetime.
 export const DATA_STATUS_HEADER = "x-defiscoring-data-status";
+/** A held score (#820): dated, not current. Not cached, so it returns when the feed does. */
+export const HELD_HEADERS = Object.freeze({ "cache-control": "no-store", [DATA_STATUS_HEADER]: STATUS.STALE });
 export const UNAVAILABLE_HEADERS = Object.freeze({
   "cache-control": "no-store",
   [DATA_STATUS_HEADER]: STATUS.UNAVAILABLE,
@@ -86,7 +89,7 @@ function svg({ score, meta, label, sublabel }) {
 </svg>`;
 }
 
-function badgeResponse(body, { cacheSecs = 300, status = 200, unavailable = false } = {}) {
+function badgeResponse(body, { cacheSecs = 300, status = 200, unavailable = false, held = false } = {}) {
   return new Response(body, {
     status,
     headers: {
@@ -95,7 +98,7 @@ function badgeResponse(body, { cacheSecs = 300, status = 200, unavailable = fals
       "access-control-allow-origin": "*",
       // Hint Discord/Slack/etc. to render via the unfurler without redirect chains
       "x-content-type-options": "nosniff",
-      ...(unavailable ? UNAVAILABLE_HEADERS : {}),
+      ...(unavailable ? UNAVAILABLE_HEADERS : held ? HELD_HEADERS : {}),
     },
   });
 }
@@ -162,14 +165,25 @@ export async function latestScoreFor(env, addr) {
  *                                     the wallet has no history
  *   { row: null, unavailable: true }  no binding, or the query failed; this
  *                                     says nothing about the wallet
+ *
+ * `hold` is set when a row exists but the price feed or scoring is confirmed
+ * stopped (#820, off unless PUBLIC_STATUS_ENABLED): the row is dated, so no
+ * public surface may draw it as the current score.
  */
 export async function readLatestScore(env, addr) {
   try {
-    return { row: await latestScoreFor(env, addr), unavailable: false };
+    const row = await latestScoreFor(env, addr);
+    return { row, unavailable: false, hold: row ? await currentScoreHold(env) : null };
   } catch (e) {
     console.warn("[badge] score history could not be read:", e && e.message);
-    return { row: null, unavailable: true };
+    return { row: null, unavailable: true, hold: null };
   }
+}
+
+/** The day a stored score describes, for a surface that may not call it current. */
+export function scoreDate(ms) {
+  const d = new Date(Number.isFinite(ms) ? ms : NaN);
+  return isNaN(d.getTime()) ? "date unknown" : d.toISOString().slice(0, 10);
 }
 
 export async function handleScoreBadge(request, env, walletPath) {
@@ -183,7 +197,7 @@ export async function handleScoreBadge(request, env, walletPath) {
   }
   const addr = m[1].toLowerCase();
 
-  const { row, unavailable } = await readLatestScore(env, addr);
+  const { row, unavailable, hold } = await readLatestScore(env, addr);
   if (unavailable) {
     // Owner decision (#591): HTTP 200 keeps embeds rendering; the label,
     // status header and no-store distinguish an unavailable score.
@@ -196,6 +210,13 @@ export async function handleScoreBadge(request, env, walletPath) {
     return badgeResponse(
       svg({ score: "—", meta: UNKNOWN_BAND, label: "DeFi Score", sublabel: "no scan yet" }),
       { cacheSecs: 60 },
+    );
+  }
+
+  if (hold) {
+    return badgeResponse(
+      svg({ score: "Paused", meta: UNKNOWN_BAND, label: "DeFi Score", sublabel: `last ${scoreDate(row.computed_at)}` }),
+      { held: true },
     );
   }
 

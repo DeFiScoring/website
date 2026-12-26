@@ -135,6 +135,7 @@ function eventStmt(db, { op, subjectId, table, rowRef, reason, before = null, af
 
 function classify(err) {
   const m = String(err && err.message || err);
+  if (/cas_conflict/.test(m)) return { status: 'rejected-conflict', error: 'the registry changed while this was prepared; nothing was stored; read again and retry' };
   if (/UNIQUE|constraint|CHECK|FOREIGN KEY|immutable|never deleted|append-only/i.test(m)) {
     return { status: 'rejected-conflict', error: m };
   }

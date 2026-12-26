@@ -3,7 +3,7 @@
 Status: draft. Functions and descriptors only.
 - **Session 05 (#248 runner):** runs the baselines side by side with each class model and computes the paired comparison and its uncertainty interval.
 - **#252:** publishes the results.
-- **#176:** registry rows.
+- **Register and cards:** `validation/baselines/registry.json` lists every version. Each current version has a card in `docs/models/cards/baselines/`. A baseline is offline only, so it has no row in the model registry (#176) and is never served.
 
 Implementation: `validation/lib/baselines.js`. Pinned descriptors: `validation/baselines/descriptors.json`. Tests: `test/validation-baselines.mjs`.
 
@@ -13,18 +13,20 @@ Implementation: `validation/lib/baselines.js`. Pinned descriptors: `validation/b
 
 A multi-factor rating earns its complexity only if it beats a single obvious number on the same universe, dates, outcomes and horizon. Each baseline is a registered, versioned "model" with the same abstention rules as a class model.
 
-## Definitions (version 1)
+## Definitions (version 2)
 
 | Baseline | Input (as of decision time) | Ordering, rank 1 = riskiest | Abstains when |
 |---|---|---|---|
-| `baseline.liquidity@1` | `depth_usd_2pct`: executable depth within 2% of mid, USD; freshness budget 2 days | lower depth is riskier | no record, gap (`unavailable`), stale, value not stored (hash-only licence), non-numeric |
-| `baseline.volatility@1` | `price_usd`: sample s.d. of daily log returns over 30 days ending at decision time; a return needs two consecutive daily observations, and gaps are not bridged | higher is riskier | latest price stale or missing; fewer than 80% of the window's returns |
-| `baseline.market_cap@1` | `circulating_market_cap_usd`: exact decimal string from cap-math (#163, session 04/09), `circulating_market_cap` measure only, never `par_value` | lower cap is riskier | no record (missing supply), any cap-math status other than `computed` / `observed-zero` (e.g. `missing-fx`), stale, value not stored |
+| `baseline.liquidity@2` | `depth_usd_2pct`: executable depth within 2% of mid, USD; freshness budget 2 days | lower depth is riskier | no record, gap (`unavailable`), stale, value not stored (hash-only licence), non-numeric, negative |
+| `baseline.volatility@2` | `price_usd`: sample s.d. of daily log returns over 30 days ending at decision time; a return needs two consecutive daily observations, and gaps are not bridged | higher is riskier | latest price stale or missing; fewer than 80% of the window's returns |
+| `baseline.market_cap@2` | `circulating_market_cap_usd`: exact decimal string from cap-math (#163, session 04/09), `circulating_market_cap` measure only, never `par_value` | lower cap is riskier | no record (missing supply), any cap-math status other than `computed` / `observed-zero` (e.g. `missing-fx`), stale, value not stored |
 
 The window, trade size, budget and thresholds above are **fixture parameters pending baseline measurement**. They are not recommendations.
 
 ### Rules common to all three
 
+- **Unit:** a value in another unit than the descriptor's is not used (`unit_mismatch`).
+- **Several sources:** the latest time decides. If two sources give different values for that time, the baseline abstains (`conflicting_sources`). A gap from one source does not hide a value from another. For volatility the rule covers every day in the window, and each return uses two prices from one source.
 - **Universe:** the archived membership on the decision date, via `cohortAsOf` (#245). It includes subjects that later delist. Subjects already ended are not in it.
 - **As-of reads only:** reads go through `valueAt` / `observationsAsOf` with the caller's `onRead`, so the #248 look-ahead guard applies unchanged.
 - **Abstention:** an abstaining subject is listed with its reason and is never ranked last. The output reports `counts.ranked + counts.abstained = counts.universe`.
@@ -40,6 +42,8 @@ The window, trade size, budget and thresholds above are **fixture parameters pen
 ```
 
 ## Versioning
+
+Version 2 (December 2026) adds the unit and source rules above and refuses a negative depth. Version 1 ranked a negative depth as the riskiest. It also used one of two disagreeing sources without saying so. No report on real data used version 1.
 
 `descriptor_hash` is the canonical hash of the descriptor. `descriptors.json` pins one hash per `id@version`, and the test fails if a descriptor changes without a new version. Changing a window, trade size, dataset or budget therefore creates a new baseline version. Earlier reports keep the version they used.
 

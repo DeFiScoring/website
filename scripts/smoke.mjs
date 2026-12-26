@@ -193,6 +193,12 @@ export const CHECKS = [
         if (rest === "no scan yet") return `unscored: "${label}"` + settledNote;
         throw new Error(`aria-label states neither a 300–850 score nor "no scan yet": "${label}"`);
       }
+      // Held (#820): current scores are paused, so the badge gives only the date
+      // of the last one. The header and the date must both be there.
+      if (token === "Paused") {
+        if (status === "stale" && /^last \d{4}-\d{2}-\d{2}$/.test(rest)) return `held: "${label}"` + settledNote;
+        throw new Error(`a paused badge needs ${STATUS_HEADER}: stale and the date of the last score: "${label}"` + (status ? `, ${STATUS_HEADER}: ${status}` : ""));
+      }
       if (!/^[1-9]\d{2}$/.test(token) || Number(token) < 300 || Number(token) > 850) {
         throw new Error(`score token "${token}" is not an integer from 300 through 850: "${label}"`);
       }

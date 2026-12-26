@@ -19,6 +19,8 @@ Each factor group is one dimension, mapped to the #177 common keys. Factor state
 - **exploit_history** (#177 `operational_dependencies`). A reviewed, dated incident list within the lookback window, with remediation status. With no incident in the window, the output is the dated statement "No incident recorded as of <date>." It is never "safe". A review older than its maximum age is `stale`. Only an incident marked `confirmed` counts as a confirmed incident: an unlabelled item still raises severity (conservatively) but is published as unconfirmed (`unconfirmed_incidents`) and lowers confidence (`incident_unconfirmed`). No loss amount is published from an unlabelled item.
 - **realizable_liquidity** (#177 `liquidity`). Exit cost at the reference ladder size, using the `liquidityAtLadder` output. A size beyond depth is maximum severity. A protocol-owned liquidity share above the limit adds its own severity. An unknown protocol-owned share lowers confidence and is named as `protocol_owned_share_unknown`. It is never read as zero. Capitalization is shown and never read for severity.
 
+- **Incomplete records:** these make the factor `insufficient` instead of reading as the favourable case: an incident without a date or source, a missing incident list, a "scheduled" unlock with no schedule, an unknown change delay or list of single-key controls, a treasury share outside 0 to 1, and a reference step without a cost.
+
 ## Required and optional inputs
 All five factor groups are required. Unknown unlock, control, treasury or incident data is `insufficient` and withholds the overall rating (`required_dimension_insufficient`); it is never a neutral or favourable default. Stale inputs withhold with `input_stale`. A supply conflict withholds with `sources_in_conflict`. Optional inputs: none in this version.
 
@@ -70,3 +72,4 @@ Implementation check, not validation: `unlockedBetween` are recomputed by an ind
 ## Change history
 - 0.1.0-draft (2026-12-10): first draft for #188. Thresholds null, gate not passed, no reviewer sign-off.
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
+- 2026-12-24 (0.1.0-draft, defect fix, #188): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.

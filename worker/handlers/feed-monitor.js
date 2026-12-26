@@ -20,7 +20,7 @@ const FAIL_AFTER = 3;
 const RETENTION_DAYS = 30;
 
 /**
- * { sources: [{ source_id, daily_budget, credential?, licence_class?, corroborated_by? }],
+ * { sources: [{ source_id, daily_budget, credential?, licence_class?, corroborated_by?, component? }],
  *   probes:  [{ source_id, probe_id, interval_ms, retries?, request, shape, … }] }
  * `request` may be a function of the source's credential. The other probe
  * fields are probeOnce()'s. Empty until the source registers (#195, #204) set it.

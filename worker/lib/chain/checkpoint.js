@@ -153,7 +153,15 @@ export function createCheckpointer(opts) {
     if (h.value.number < cp.number) return { ok: false, reason: "lagging_behind_checkpoint" };
     const b = await a.getBlock({ block: cp.number });
     if (!b.ok) return { ok: false, reason: b.error.code };
-    if (b.value.hash !== cp.hash) return { ok: false, reason: "checkpoint_hash_mismatch", refuse: true };
+    if (b.value.hash !== cp.hash) {
+      // An interactive checkpoint is not final: the chain may have moved while
+      // the serving source was down. A source that still agrees with everything
+      // this follower knows to be final is honest, and is not refused for it.
+      const floor = readClass === "interactive" ? store.blocks.get(st.finalizedFloor) : null;
+      const f = floor && await a.getBlock({ block: floor.number });
+      if (f && !f.ok) return { ok: false, reason: f.error.code };
+      return { ok: false, reason: "checkpoint_hash_mismatch", refuse: !f || f.value.hash !== floor.hash };
+    }
     return { ok: true };
   }
 
@@ -178,13 +186,17 @@ export function createCheckpointer(opts) {
   }
 
   async function failover(reason) {
+    let moved = -1;   // the first honest source on another branch, used only when none agrees
     for (let k = 1; k < sources.length; k++) {
       const i = (st.serving + k) % sources.length;
       if (st.refused.has(i)) continue;
       const e = await eligible(i);
       if (e.ok) { switchTo(i, reason); return true; }
       if (e.refuse) { st.refused.set(i, e.reason); ev("source_refused", { source: src(i).id, reason: e.reason, at: { ...store.checkpoint } }); }
+      else if (e.reason === "checkpoint_hash_mismatch" && moved < 0) moved = i;
     }
+    // The next rounds find the common ancestor and rewind within the policy's depth.
+    if (moved >= 0) { switchTo(moved, reason); return true; }
     halt("no_eligible_endpoint", { cause: reason, from: src(st.serving).id });
     alert("no_eligible_endpoint@" + store.checkpoint.number, { cause: reason });
     return false;
@@ -224,6 +236,31 @@ export function createCheckpointer(opts) {
     }
     const anc = store.blocks.get(ancestor);
     store.checkpoint = { number: ancestor, hash: anc.hash };
+  }
+
+  // The floor rises only over blocks this follower holds on the final branch.
+  // After a reorg the final height can pass the checkpoint while the follower
+  // still holds the replaced branch: those blocks were never final, and calling
+  // them so would refuse the rewind that has to follow.
+  async function raiseFloor(a, final) {
+    const n = Math.min(final.number, store.checkpoint.number);
+    if (n <= st.finalizedFloor) return;
+    const mine = n === store.checkpoint.number ? store.checkpoint : store.blocks.get(n);
+    const b = n === final.number ? { ok: true, value: final } : await a.getBlock({ block: n });
+    if (mine && b.ok && b.value.hash === mine.hash) { st.finalizedFloor = n; noteFloor(mine); }
+  }
+
+  // The floor is saved with the store, as an event: another instance that opens
+  // the same store must not rewind a block this one knew to be final. Without
+  // the record, a source that now calls another block final would look like a
+  // reorganisation below the policy's depth.
+  const noteFloor = (b) => ev("final_floor", { number: st.finalizedFloor, hash: b.hash });
+  function restoreFloor() {
+    st.floorRestored = true;
+    const e = store.events.findLast((x) => x.type === "final_floor");
+    // Rewinds never cross the floor, so the block is still held, unless this is
+    // a rebuild that copied only part of the store.
+    if (e && (store.blocks.get(e.number)?.hash === e.hash || (store.checkpoint?.number === e.number && store.checkpoint.hash === e.hash))) st.finalizedFloor = Math.max(st.finalizedFloor, e.number);
   }
 
   // Mismatch between the next block's parent and the checkpoint.
@@ -290,6 +327,7 @@ export function createCheckpointer(opts) {
       const pub = publishable(policy);
       if (!pub.ok) { if (st.status !== "halted") halt("policy_not_approved", { reason: pub.reason }); return status(); }
     }
+    if (!st.floorRestored && readClass === "interactive") restoreFloor();
     if (!(await anchor())) return status();
     // A restarted follower (stored checkpoint, fresh instance) re-verifies the
     // serving source's network identity before using it. Only identity: a
@@ -327,10 +365,11 @@ export function createCheckpointer(opts) {
     let a = src(st.serving).adapter;
     const t = await targetPointer(a, policy, readClass);
     if (!t.ok) { if (!(await failover(t.error.code))) return status(); a = src(st.serving).adapter; return status(); }
+    let final = null;                                    // interactive: never rewind across a block the policy calls final
     if (readClass === "published") st.finalizedFloor = Math.max(st.finalizedFloor, Math.min(t.number, store.checkpoint.number));
-    else if (policy) {                                   // interactive: never rewind across a block the policy calls final
+    else if (policy) {
       const f = await targetPointer(a, policy, "published");
-      if (f.ok) st.finalizedFloor = Math.max(st.finalizedFloor, Math.min(f.number, store.checkpoint.number));
+      if (f.ok) { final = f; await raiseFloor(a, final); }
     }
 
     let advanced = 0;
@@ -345,6 +384,13 @@ export function createCheckpointer(opts) {
       advanced++;
     }
     if (readClass === "published") st.finalizedFloor = Math.max(st.finalizedFloor, store.checkpoint.number);
+    else if (final && advanced) await raiseFloor(a, final);   // blocks just applied may already be final
+    // Published blocks are final. If the source now calls another block final at
+    // a height held here, nothing new arrives to show it, so compare here too.
+    if (readClass === "published" && advanced === 0 && t.hash) {
+      const mine = t.number === store.checkpoint.number ? store.checkpoint : store.blocks.get(t.number);
+      if (mine && mine.hash !== t.hash) { await onMismatch(a); return status(); }
+    }
     // In interactive mode, a reorg can also replace the checkpoint itself.
     if (readClass === "interactive" && advanced === 0) {
       if (t.number < store.checkpoint.number) {

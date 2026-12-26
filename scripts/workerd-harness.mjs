@@ -60,7 +60,7 @@ export function parseJsonc(text) {
  */
 export function localConfig(prod, { siteDir, migrationsDir }) {
   const known = new Set(["$schema", "name", "main", "compatibility_date", "compatibility_flags", "account_id", "workers_dev", "routes",
-    "assets", "build", "ai", "kv_namespaces", "d1_databases", "vars", "triggers", "observability", "placement", "limits", "upload_source_maps"]);
+    "assets", "build", "ai", "kv_namespaces", "d1_databases", "vars", "triggers", "observability", "placement", "limits", "upload_source_maps", "version_metadata"]);
   const unknown = Object.keys(prod).filter((k) => !known.has(k));
   if (unknown.length) throw new Error(`workerd-harness: unknown wrangler.jsonc keys ${unknown.join(", ")}: decide how to make them local`);
   return {
@@ -72,6 +72,7 @@ export function localConfig(prod, { siteDir, migrationsDir }) {
     kv_namespaces: (prod.kv_namespaces || []).map((k) => ({ binding: k.binding, id: `local-${k.binding.toLowerCase()}` })),
     d1_databases: (prod.d1_databases || []).map((d) => ({ binding: d.binding, database_name: `local_${d.binding.toLowerCase()}`, database_id: `local-${d.binding.toLowerCase()}`, migrations_dir: migrationsDir })),
     vars: prod.vars || {},
+    ...(prod.version_metadata ? { version_metadata: { ...prod.version_metadata } } : {}),
     ...(prod.triggers ? { triggers: prod.triggers } : {}),
   };
 }
@@ -91,6 +92,7 @@ export function bindingContract(prod, cfg) {
   const want = [
     ...(prod.assets?.binding ? [["assets", prod.assets.binding]] : []),
     ...(prod.ai?.binding ? [["ai", prod.ai.binding]] : []),
+    ...(prod.version_metadata?.binding ? [["version", prod.version_metadata.binding]] : []),
     ...(prod.kv_namespaces || []).map((k) => ["kv", k.binding]),
     ...(prod.d1_databases || []).map((d) => ["d1", d.binding]),
     ...Object.keys(prod.vars || {}).map((v) => ["var", v]),
@@ -98,6 +100,7 @@ export function bindingContract(prod, cfg) {
   const have = new Set([
     ...(cfg.assets?.binding ? [`assets:${cfg.assets.binding}`] : []),
     ...(cfg.ai?.binding ? [`ai:${cfg.ai.binding}`] : []),
+    ...(cfg.version_metadata?.binding ? [`version:${cfg.version_metadata.binding}`] : []),
     ...(cfg.kv_namespaces || []).map((k) => `kv:${k.binding}`),
     ...(cfg.d1_databases || []).map((d) => `d1:${d.binding}`),
     ...Object.keys(cfg.vars || {}).map((v) => `var:${v}`),
@@ -289,6 +292,7 @@ export async function start(wd, opts = {}) {
     },
     kvNamespaces: cfg.kv_namespaces.map((k) => k.binding),
     d1Databases: Object.fromEntries(cfg.d1_databases.map((d) => [d.binding, d.database_id])),
+    ...(cfg.version_metadata ? { versionMetadata: cfg.version_metadata.binding } : {}),
     bindings: { ...cfg.vars, ...(opts.vars || {}) },
     // Worker console output, kept for assertions (e.g. "[scheduled:x] threw").
     handleStructuredLogs: (l) => { logs.push({ level: l.level, message: l.message }); if (opts.echo) console.log(`[workerd ${l.level}] ${l.message}`); },

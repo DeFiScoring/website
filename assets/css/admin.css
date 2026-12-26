@@ -407,3 +407,11 @@ h1.ds-admin__brand-text { margin: 0; font-size: inherit; line-height: inherit; }
 .ds-stepup pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--ds-border); border-radius: 6px; background: var(--ds-surface-2); font-size: 12px; }
 .ds-stepup__row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
 .ds-stepup__row .ds-admin__btn { min-height: 44px; }
+
+/* Read-only console pages (#244, #241) */
+a.ds-admin__tab { display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; text-decoration: none; }
+.ds-admin-read > section { margin: 0 0 24px; }
+.ds-admin-read p, .ds-admin-read dd { overflow-wrap: anywhere; }
+.ds-admin-read__scroll:focus-visible { outline: 2px solid var(--ds-cyan); outline-offset: 2px; }
+.ds-admin__table th[scope="row"] { text-align: left; padding: 10px 12px; }
+.ds-admin__table caption { text-align: left; padding: 10px 12px; }

@@ -51,8 +51,10 @@ Refusal reasons: `malformed-request`, `unknown-identity`, `object-too-large`,
 `store-unavailable` (the counter store failed: **refuse**, never admit blind).
 
 The counter store is injected. `memoryCounterStore()` serves tests and local
-emulation; the durable store (a Durable Object or a D1 row with an atomic
-update) comes with the resources of INT-002.
+emulation. Reviewers' requests use `d1CounterStore()`
+(`tools/intel/lib/d1-stores.mjs`): one atomic D1 row per window. The ingest Worker
+has no database, so `r2CounterStore()` (`tools/intel/lib/r2-intake.mjs`) writes one
+object per request and counts them. Backpressure reads the queue's own `metrics()`.
 
 ## 2. Retention classes
 
@@ -77,6 +79,10 @@ update) comes with the resources of INT-002.
   missing or not a boolean (`unknown-admitted`, `unknown-cited`). An unknown
   citation is not "not cited". Such a record is **never deleted**; an operator
   classifies it.
+
+The processor applies the `quarantine` class to the bucket
+(`tools/intel/lib/upkeep.mjs`, [pipeline.md](pipeline.md)). Nothing applies the
+other classes yet.
 
 `sweepPlan` groups a batch into those four lists. Deleting is the caller's job,
 and only for `delete`.
@@ -165,10 +171,9 @@ provisions it; it is not configured here.
 
 ## Dependencies and limits of this change
 
-- INT-002 (#1070) provides the durable counter store, the switch storage and
-  the queue metrics; until then the module runs on fixtures.
+- INT-002 (#1070) provides the switch storage and the queue metrics.
 - INT-004 (#1072) supplies the identity names; the validator cross-checks them.
 - INT-013 and INT-017 (#1081, #1085) call `admitRequest`, `backpressure` and
-  `operationAllowed` at the route and consumer. Nothing calls them yet.
+  `operationAllowed` at the route and consumer.
 - The figures are unmeasured proposals. #1069 (INT-001) and the owner set the
   final values.

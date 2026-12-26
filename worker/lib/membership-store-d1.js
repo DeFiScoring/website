@@ -82,10 +82,10 @@ export function carriesSecretMaterial(value, depth = 0) {
   return false;
 }
 
-// Every member present now, whether or not it is included in totals.
-function heldMembers(book) {
+/** Every member present at t (default now), whether or not it is included in totals. */
+export function heldMembers(book, t = Infinity) {
   const state = new Map();
-  for (const e of [...book.events].sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
+  for (const e of book.events.filter((x) => x.effective_at <= t).sort((a, b) => a.effective_at - b.effective_at || a.seq - b.seq)) {
     if (e.op === "remove") state.delete(e.account_id); else state.set(e.account_id, e);
   }
   return [...state.values()];
@@ -267,16 +267,34 @@ export class D1MembershipStore {
    * What does not fit, or is no longer on the account, stops being monitored
    * and keeps its place and history. What this method paused resumes once it
    * fits again; a member the user paused stays paused.
+   * Without a selection, one applied earlier still stands: when the linked
+   * wallets now monitored fit the plan, they are kept and no other resumes.
    * Safe to repeat. Books are written one at a time, so a stale_version from
    * a concurrent edit leaves earlier books applied: run it again.
    */
   async applyPlanCapacity(userId, { selection = null } = {}) {
     const account = await accountWallets(this.db, userId);
-    const chosen = Array.isArray(selection) ? selection.map((w) => String(w).toLowerCase()) : null;
+    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    let chosen = Array.isArray(selection) ? selection.map((w) => String(w).toLowerCase()) : null;
+    const { wallets, used, limit } = account.linked;
+    let standing = null;
+    if (!chosen && used > limit) {
+      const on = new Set();
+      for (const { id } of results) {
+        for (const m of heldMembers((await this.loadBook(userId, id)).book)) {
+          if (m.source !== "linked" || !wallets.includes(walletOf(m.account_id))) continue;
+          if (m.flags.monitor) on.add(walletOf(m.account_id));
+        }
+      }
+      if (on.size <= limit) {
+        standing = on;
+        chosen = [...on, ...wallets.filter((w) => !on.has(w))].slice(0, limit);
+      }
+    }
     const plan = capacityChange({ linked: account.linked.wallets, watched: account.watched.wallets, scheduled: [] }, account.kind, { selection: chosen });
     if (!plan.ok) return fail(plan.code, plan.code === "selection_required" ? 409 : 400, { quota_key: account.linked.key, keep: plan.keep, have: account.linked.used });
-    const active = { linked: new Set(plan.linked.active), watched: new Set(plan.watched.active) };
-    const { results } = await this.db.prepare(`SELECT id FROM portfolios WHERE user_id = ? ORDER BY id`).bind(userId).all();
+    const linked = standing ? { active: [...standing], inactive_history_kept: wallets.filter((w) => !standing.has(w)) } : plan.linked;
+    const active = { linked: new Set(linked.active), watched: new Set(plan.watched.active) };
     const now = this.clock(), paused = [], resumed = [];
     for (const { id } of results) {
       const { book } = await this.loadBook(userId, id);
@@ -298,7 +316,7 @@ export class D1MembershipStore {
       if (!out.ok) return out;
       paused.push(...moved.paused); resumed.push(...moved.resumed);
     }
-    return { ok: true, linked: plan.linked, watched: plan.watched, paused, resumed, deleted: [] };
+    return { ok: true, linked, watched: plan.watched, paused, resumed, deleted: [] };
   }
 
   /** Every removal recorded for this book, from the log kept outside it. */

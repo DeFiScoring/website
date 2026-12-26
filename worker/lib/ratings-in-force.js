@@ -13,12 +13,16 @@ import { currentPointer, getSnapshot } from './snapshot.js';
 
 const ORDER = 's.as_of DESC, s.published_at DESC, s.snapshot_id';
 
-/** The rating fields of one public snapshot item. A figure and a band only when it is rated. */
+/**
+ * The rating fields of one public snapshot item. A figure and a band only when it is rated.
+ * `overridden` is there, and true, when an override applies (#184). Which one, and why, is on the asset's own page.
+ */
 export function ratingOf(i) {
   const rated = i.state === 'rated' && i.overall?.severity != null;
   return { status: i.state, value: rated ? i.overall.severity : null, band: rated ? i.overall.band : null, withheld_reason: i.reasons?.[0] ?? null,
-    confidence: i.overall?.confidence ?? null, coverage: i.coverage?.value ?? null, horizon: i.overall?.horizon ?? null,
-    as_of: i.as_of, model_version: i.model_version, snapshot_id: i.snapshot_id };
+    confidence: i.overall?.confidence ?? null, coverage: i.coverage?.value ?? null, horizon: rated ? i.overall.horizon ?? null : null,
+    as_of: i.as_of, model_version: i.model_version, snapshot_id: i.snapshot_id,
+    ...(i.overrides?.length ? { overridden: true } : {}) };
 }
 
 /** Map of asset id → public snapshot item. `atMs` null means now, by each cohort's pointer. */

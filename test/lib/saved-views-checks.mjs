@@ -20,7 +20,7 @@ const T = (s) => Date.parse(s);
 export async function savedViewChecks(check, ROOT) {
   const FIX = path.join(ROOT, "assets/fixtures/research");
   const F = require("../fixtures/saved-views/build.cjs").build(FIX);
-  const rows = (d) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-fungible-${d}.json`), "utf8")).rows;
+  const rows = (d) => ["fungible", "rwa"].flatMap((c) => JSON.parse(fs.readFileSync(path.join(FIX, `rankings-${c}-${d}.json`), "utf8")).rows);
 
 
   const fresh = () => {

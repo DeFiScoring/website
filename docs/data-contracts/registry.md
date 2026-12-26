@@ -216,6 +216,7 @@ An empty registry (fresh database) is a valid state: reads return `ok` with empt
 
 - needs a reason, an evidence locator and an `eventKey`;
 - writes all of its row changes and their events in one batch, which is one D1 transaction;
+- checks in that same batch that the rows it decided from are still as it read them. When two changes overlap, the later one is a `rejected-conflict` and stores nothing; read again and retry with the same `eventKey` (needs `batch_guards`, migration 0035);
 - turns a replayed `eventKey` into a `no-op`;
 - never deletes a row or edits an identity column.
 

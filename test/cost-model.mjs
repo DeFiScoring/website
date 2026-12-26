@@ -144,6 +144,15 @@ for (const id of PROFILES) {
   check("pause and shard thresholds are proposals with a rollback condition", doc.thresholds.status === "proposed" && doc.thresholds.rollback_when.length > 0);
 }
 
+// ---- impossible inputs ----
+{
+  const plan = { plan: prices.plan, units: { rpc_calls: { usd_per_million: "1", read_on: "2026-01-01", source_url: "https://example.com" } } };
+  const run = (o) => { try { return projection({ prices: plan, profile: { id: "initial", usage: {}, ...o.profile }, grant: o.grant }); } catch (e) { return String(e.message); } };
+  const spent = run({ grant: { amount_usd: "100", expires_after_month: 0 } });
+  check("a grant that expired before month 1 gives no credit and is reported unused", spent.total?.credit === "0" && spent.grant.unused_at_expiry === "100", spent.grant ?? spent);
+  check("negative usage is refused, also where replay usage would cancel it", run({ profile: { usage: { rpc_calls: "-5000000" }, replay_usage: { rpc_calls: "5000000" } } }) === "negative_usage:rpc_calls" && run({ profile: { replay_usage: { rpc_calls: "-1" } } }) === "negative_usage:rpc_calls");
+}
+
 const failed = results.filter((x) => !x).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);
 process.exit(failed ? 1 : 0);

@@ -16,6 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { hashOf } from './pi-hash.js';
+import { consentEndsAt, validateConsent } from './recurring-review.js';
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
@@ -23,6 +24,7 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 export function quoteDigest(q) {
   return hashOf({
     payer_id: q.payer_id, book_id: q.book_id, rate_revision: q.rate_revision, tariff_multiplier: String(q.tariff_multiplier),
+    plan_hash: q.plan_hash,
     lines: (q.lines || []).map((l) => ({ task: l.task, model: l.model, rates: l.rates_usd_per_m, max: l.maximum?.nano, est: l.estimate?.nano })),
     estimate: q.estimate?.nano, maximum: q.maximum?.nano, expires_at: q.expires_at,
   });
@@ -45,6 +47,7 @@ export function acceptQuote(quote, { member_id, tariff_revision, now, confirmed,
     ok: true,
     acceptance: Object.freeze({
       kind: 'quote', ref: digest, member_id, payer_id: quote.payer_id, book_id: quote.book_id,
+      ...(quote.plan_hash && { plan_hash: quote.plan_hash }),
       max_nano: String(quote.maximum.nano), rate_revision: quote.rate_revision, tariff_revision,
       accepted_at: now, expires_at: exp,
     }),
@@ -52,16 +55,24 @@ export function acceptQuote(quote, { member_id, tariff_revision, now, confirmed,
 }
 
 /** acceptRecurring(consent, { member_id, tariff_revision, now, confirmed }) — one consent version. */
-export function acceptRecurring(c, { member_id, tariff_revision, now, confirmed }) {
+export function recurringDigest(c) {
+  return hashOf({ consent_id: c.consent_id, version: c.version, payer_id: c.payer_id, book_id: c.book_id, book_version: c.book_version,
+    models: [...c.models].sort(), data_categories: [...c.data_categories].sort(), rate_revision: c.rate_revision, max_per_run_nano: String(c.max_per_run_nano),
+    period_ceiling_nano: String(c.period_ceiling_nano), weekday: c.weekday, local_time: c.local_time, timezone: c.timezone, end_date: c.end_date });
+}
+
+export function acceptRecurring(c, { member_id, tariff_revision, now, confirmed, shown_digest }) {
   if (confirmed !== true) return fail('not_confirmed');
-  if (!c || c.max_per_run_nano == null || c.period_ceiling_nano == null || !c.rate_revision) return fail('incomplete_consent');
-  if (BigInt(c.max_per_run_nano) > BigInt(c.period_ceiling_nano)) return fail('run_max_above_ceiling');
-  const end = Date.parse(c.end_date + 'T23:59:59Z');
+  const validation = validateConsent(c);
+  if (!validation.ok) return validation;
+  const digest = recurringDigest(c);
+  if (shown_digest != null && shown_digest !== digest) return fail('consent_changed_since_shown');
+  const end = consentEndsAt(c);
   if (!Number.isFinite(end) || !(now < end)) return fail('consent_ended');
   return {
     ok: true,
     acceptance: Object.freeze({
-      kind: 'recurring_consent', ref: `${c.consent_id}:v${c.version}`, member_id, payer_id: c.payer_id, book_id: c.book_id,
+      kind: 'recurring_consent', ref: `${c.consent_id}:v${c.version}`, consent_digest: digest, member_id, payer_id: c.payer_id, book_id: c.book_id,
       max_nano: String(c.max_per_run_nano), ceiling_id: ceilingIdFor(c), ceiling_nano: String(c.period_ceiling_nano),
       rate_revision: c.rate_revision, tariff_revision, accepted_at: now, expires_at: end,
     }),
@@ -80,8 +91,10 @@ export function acceptanceProblem(a, scope, now) {
   if (a.kind !== 'quote' && a.kind !== 'recurring_consent') return 'price_not_accepted';
   if (a.member_id !== scope.member_id) return 'acceptance_other_member';
   if (a.book_id !== undefined && scope.book_id !== undefined && a.book_id !== scope.book_id) return 'acceptance_other_book';
+  if (a.payer_id !== undefined && scope.payer_id !== undefined && a.payer_id !== scope.payer_id) return 'acceptance_other_payer';
   if (a.rate_revision !== scope.rate_revision) return 'acceptance_other_revision';
   if (a.tariff_revision !== undefined && a.tariff_revision !== scope.tariff_revision) return 'acceptance_other_tariff';
+  if (a.plan_hash !== undefined && a.plan_hash !== scope.plan_hash) return 'acceptance_other_plan';
   let max;
   try { max = BigInt(scope.max_nano); } catch { return 'invalid_max'; }
   if (max > BigInt(a.max_nano)) return 'above_accepted_maximum';

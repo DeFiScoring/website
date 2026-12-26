@@ -18,7 +18,14 @@ import { runMarketIngest } from "../worker/handlers/ingest-market.js";
 import { jsonFeedAdapter } from "../worker/lib/sources/json-feed.js";
 import { marketAdapter, marketSink, marketRegistrations } from "../worker/lib/ingest-market-sink.js";
 import { ADAPTERS } from "../worker/lib/ingest-adapters.js";
+import { latestPrice } from "../worker/lib/observations.js";
 import { readCheckpoint } from "../worker/lib/jobs.js";
+import { registrySubjects } from "../worker/lib/ingest-subjects.js";
+import { createAsset, addMapping, closeRow } from "../worker/lib/registry.js";
+import { mintRegistryId } from "../worker/lib/registry-lifecycle.js";
+import { recordDecision } from "../worker/lib/inclusion.js";
+import { d1LedgerStore, policy as lanePolicy } from "../worker/lib/workload-isolation.js";
+import { runScheduledJob } from "../worker/lib/scheduled-run.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const FX = JSON.parse(fs.readFileSync(path.join(root, "test/fixtures/ingest-market/run-25.json"), "utf8"));
@@ -262,6 +269,137 @@ const rB = await tick(dbB, reg);
   const st3 = await partState(db, "src:feed-b:price");
   check("three budget-1 ticks finish the cycle: 25 rows, each batch requested once", st3.state === "fresh" && st3.cursor == null &&
     one(db, "SELECT COUNT(*) n FROM price_observations").n === 25 && new Set(tr.calls).size === 3 && tr.calls.length === 3, { st3, calls: tr.calls.length });
+}
+
+/* ---------- what a run cost is on its job_runs row (#162, #114) ---------- */
+{
+  const db = freshDb(), env = envFor(db);
+  const r = marketRegistrations(srcs(), { evidence: memStore(), subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  let t = NOW;
+  const run = (reg) => quiet(() => runScheduledJob(env, "ingest", () => runScheduledIngest(env, {}, { ...reg, now: NOW, clock: () => (t += 250) })));
+  const last = () => one(db, "SELECT outcome, subrequests_used, detail FROM job_runs ORDER BY id DESC LIMIT 1");
+  await run(r);
+  const first = last(), d = JSON.parse(first.detail);
+  const rows = one(db, "SELECT (SELECT COUNT(*) FROM price_observations) + (SELECT COUNT(*) FROM supply_observations) n").n;
+  check("cost record: requests, rows read, rows written, wall time and bodies stored are on the run's row",
+    first.outcome === "ok" && first.subrequests_used > 0 && d.rows_written === rows && rows === 100 && d.rows_read >= rows && d.wall_ms === 250 && d.raw_stored > 0, first);
+  await run(r);
+  const again = JSON.parse(last().detail);
+  check("cost record: a replay reads rows and writes none", again.rows_written === 0 && again.rows_read > 0, again);
+  // The evidence store fails at the second body of a source: the first page's rows are already in.
+  const broken = freshDb(), mem = memStore();
+  let bodies = 0;
+  const failing = new Proxy(mem, { get: (o, k) => (k === "put" ? async (...a) => { if (++bodies === 2) throw new Error("r2 unavailable"); return o.put(...a); } : typeof o[k] === "function" ? o[k].bind(o) : o[k]) });
+  const part = marketRegistrations(srcs(), { evidence: failing, subjects: FX.subjects, allowRecorded: true, transport: recordedTransport() });
+  await quiet(() => runScheduledJob(envFor(broken), "ingest", () => runScheduledIngest(envFor(broken), {}, { ...part, now: NOW, clock: () => (t += 250) })));
+  const row = one(broken, "SELECT outcome, detail FROM job_runs ORDER BY id DESC LIMIT 1");
+  const inDb = one(broken, "SELECT (SELECT COUNT(*) FROM price_observations) + (SELECT COUNT(*) FROM supply_observations) n").n;
+  check("cost record: a run in which one page failed still counts every row it stored, and is not ok",
+    bodies >= 2 && row.outcome !== "ok" && inDb > 0 && JSON.parse(row.detail).rows_written === inDb, { row, inDb, bodies });
+  const other = freshDb();
+  const res = await tick(other, { sources: [{ source_id: "s", adapter: "a", sink: "plain", partitions: ["p"] }],
+    adapters: { a: { id: "a", costPerPage: 1, fetchObservations: async () => ({ observations: [{}], nextCursor: null, asOf: NOW, status: "ok", subrequests: 1 }) } }, sinks: { plain: { id: "plain", write: async () => ({ written: 1 }) } } });
+  check("cost record: a sink that does not count its reads leaves them null, not 0", JSON.parse(res.detail).rows_read === null && JSON.parse(res.detail).rows_written === 1, res);
+}
+
+/* ---------- which subjects are asked for comes from the registry (#162, #153, #154) ---------- */
+{
+  const db = freshDb(), DAY = 86400e3, T0 = NOW - 10 * DAY;
+  let k = 0;
+  const prov = (at) => ({ sourceRef: "steward", observedAt: at, recordedAt: at, recordedBy: "steward:fixture", evidenceLocator: "fixture://registry" });
+  const ev = () => ({ reason: "fixture", eventKey: "subj:" + ++k });
+  const make = async (decision, maps) => {
+    const id = await mintRegistryId(db, "asset");
+    await createAsset(db, { id, status: "active", validFrom: T0 }, prov(T0), ev());
+    if (decision) await recordDecision(db, { subject: { subject_type: "asset", subject_id: id }, decided_at: T0, override: { decision, reason: "fixture", actor: "steward:fixture", expires_at: NOW + DAY } });
+    for (const [provider, providerId] of maps) await addMapping(db, { provider, providerId, subjectId: id, method: "steward", validFrom: T0 }, prov(T0), ev());
+    return id;
+  };
+  const both = await make("included", [["feed-a", "a-01"], ["feed-b", "b-01"]]);
+  const unranked = await make("unranked", [["feed-a", "a-02"]]);
+  const twice = await make("included", [["feed-a", "a-03"], ["feed-a", "a-03x"]]);
+  const contested = await make("included", [["feed-a", "a-04"]]);
+  const out = await Promise.all(["excluded", "pending", null].map((d, i) => make(d, [["feed-a", "a-1" + i]])));
+  db.db.prepare("UPDATE registry_identifier_mappings SET state = 'disputed' WHERE provider_id = 'a-04'").run();
+  const P = { "src:feed-a": "feed-a", "src:feed-b": "feed-b" };
+  const got = await registrySubjects(db, P, { at: NOW });
+  const at = (id) => got.subjects.find((x) => x.subject_id === id), why = (id, src) => got.skipped.find((x) => x.subject_id === id && x.source_id === src)?.reason;
+  check("registry subjects: included and unranked assets are asked for, with each provider's own id",
+    got.subjects.length === 2 && JSON.stringify(at(both).provider_ids) === '{"src:feed-a":"a-01","src:feed-b":"b-01"}' && JSON.stringify(at(unranked).provider_ids) === '{"src:feed-a":"a-02"}', got);
+  check("registry subjects: excluded, pending and undecided assets are not", out.every((id) => !at(id) && !why(id, "src:feed-a")), got);
+  check("registry subjects: two ids, a disputed one and a missing one are left out with the reason",
+    !at(twice) && !at(contested) && why(twice, "src:feed-a") === "ambiguous" && why(contested, "src:feed-a") === "disputed" && why(unranked, "src:feed-b") === "unmapped", got.skipped);
+  const row = one(db, "SELECT id FROM registry_identifier_mappings WHERE provider_id = 'b-01'");
+  await closeRow(db, "registry_identifier_mappings", row.id, { validTo: NOW - DAY }, prov(NOW - DAY), ev());
+  check("registry subjects: a closed mapping stops being used, and an earlier date still reads it",
+    !("src:feed-b" in (await registrySubjects(db, P, { at: NOW })).subjects.find((x) => x.subject_id === both).provider_ids) &&
+    (await registrySubjects(db, P, { at: NOW - 2 * DAY })).subjects.find((x) => x.subject_id === both).provider_ids["src:feed-b"] === "b-01");
+  // Used by a real run: only the mapped subjects are requested and stored.
+  const asked = [];
+  const feed = async (req) => { asked.push(req.url); const r = FX.recorded.find((x) => new URL(x.url).host === "feed-a.example" && /price/.test(x.url)); return { status: 200, text: r.text }; };
+  const reg = marketRegistrations([jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] })], { evidence: memStore(), subjects: got.subjects, allowRecorded: true, transport: feed });
+  await tick(db, reg);
+  check("registry subjects: a run stores prices for those subjects and no other",
+    JSON.stringify(all(db, "SELECT DISTINCT subject_id FROM price_observations ORDER BY 1").map((r) => r.subject_id)) === JSON.stringify([both, unranked].sort()) && asked.length === 1 && !/a-03|a-04|a-1\d/.test(asked[0]), asked);
+  let threw = null;
+  try { await registrySubjects({ prepare() { throw new Error("D1 down"); } }, P, { at: NOW }); } catch (e) { threw = e; }
+  check("registry subjects: a failed read throws, so it cannot pass for an empty list", /D1 down/.test(threw?.message));
+}
+
+/* ---------- overlapping runs: which answer is the later one (#162, #114) ---------- */
+{
+  const S1 = [FX.subjects[0]], src = () => jsonFeedAdapter({ ...FX.sources[0], recorded: true, datasets: ["price"] });
+  const base = FX.recorded.find((r) => new URL(r.url).host === "feed-a.example" && /price/.test(r.url));
+  const answer = (price) => ({ ...base, text: JSON.stringify(JSON.parse(base.text, (k, v) => (k === "price" || k === "price_usd" || k === "usd" ? price : v))) });
+  const world = () => {
+    const db = freshDb();
+    const run = (transport, now) => tick(db, marketRegistrations([src()], { subjects: S1, allowRecorded: true, transport, evidence: memStore() }), now);
+    const chain = () => all(db, "SELECT rowid AS n, obs_id, price, supersedes, ingested_at FROM price_observations ORDER BY rowid");
+    return { db, run, chain, read: async (asOf) => (await latestPrice(db, S1[0], { asOf })).price };
+  };
+  const now2 = NOW + 60000;
+
+  // A tick that started earlier can ask later. Its answer is then the newer one.
+  const w = world();
+  await w.run(async () => answer("1.5"), NOW);
+  await w.run(async () => answer("1.75"), now2);
+  const back = await w.run(async () => answer("1.5"), NOW + 1000); // the older tick, asking only now
+  check("a later answer from an older tick is the current value, not hidden behind the one it corrects",
+    back.outcome === "ok" && w.chain().length === 3 && await w.read(now2) === "1.5" && w.chain()[2].ingested_at === now2, w.chain());
+  await w.run(async () => answer("1.5"), now2 + 1000);
+  check("…and the next run finds nothing to restate", w.chain().length === 3, w.chain());
+
+  // The database is restored while an answer is under way: row numbers start again.
+  const x = world();
+  await x.run(async () => answer("1.5"), NOW);
+  await x.run(async () => answer("1.6"), NOW + 1000);
+  await x.run(async () => answer("1.7"), NOW + 2000);
+  const [first] = x.chain();
+  const late = await x.run(async () => {
+    x.db.db.exec("PRAGMA foreign_keys = OFF"); // restored to when only the first row existed
+    for (const t of all(x.db, "SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'price_observations'")) { x.db.db.exec(`DROP TRIGGER ${t.name}`); }
+    x.db.db.prepare("DELETE FROM price_observations WHERE obs_id <> ?").run(first.obs_id);
+    await x.run(async () => answer("1.9"), NOW + 4000); // a correction, in a row number used before
+    return answer("1.8");
+  }, NOW + 3000);
+  check("a run from before a restore cannot undo what was stored after it", await x.read(NOW + 9000) === "1.9" && late.partitions[0].reason === "overtaken", { late: late.partitions, rows: x.chain() });
+
+  // An overtaken page is not a storage fault, and the source is not backed off.
+  const y = world();
+  const beaten = await y.run(async () => { await y.run(async () => answer("1.75"), now2); return answer("1.5"); }, NOW);
+  check("an overtaken page says so", beaten.errorClass === "overtaken" && beaten.partitions[0].state === "sink_failed" && await y.read(now2) === "1.75", beaten);
+  check("…and is read again on the next tick", (await y.run(async () => answer("1.75"), now2 + 1000)).outcome === "ok" && y.chain().length === 1);
+
+  // What the run cost is what it asked, whether or not the source answered.
+  const cost = (r) => JSON.parse(r.detail ?? "{}");
+  const z = world(), counted = { reads: 0 };
+  const counting = { prepare: (sql) => { if (/^SELECT/.test(sql.trim()) && /price_observations/.test(sql)) counted.reads++; return z.db.prepare(sql); }, batch: (b) => z.db.batch(b) };
+  const down = await tick(counting, marketRegistrations([src()], { subjects: S1, allowRecorded: true, transport: async () => ({ status: 503, text: "" }), evidence: memStore() }), NOW);
+  check("a failed request still counts the read made before it", counted.reads === 1 && cost(down).rows_read === 1 && cost(down).rows_written === 0, { counted, down });
+  const refusedLane = { calls: 0 };
+  const lane = await quiet(() => runScheduledIngest(envFor(counting), {}, { ...marketRegistrations([src()], { subjects: S1, allowRecorded: true, transport: async () => { refusedLane.calls++; return answer("1.5"); }, evidence: memStore() }), now: NOW + 86400000,
+    admission: { store: d1LedgerStore({ HEALTH_DB: z.db }, { readCheckpoint: async () => ({ available: false }), advanceCheckpoint: async () => ({ ok: false }) }), policy: lanePolicy({ providers: { "src:feed-a": { limit: 10 } } }) } }));
+  check("a request that the lane refuses reads nothing", refusedLane.calls === 0 && counted.reads === 1 && /^lane:/.test(lane.partitions[0].reason), { lane, counted });
 }
 
 /* ---------- adapter contract shape ---------- */

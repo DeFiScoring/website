@@ -25,25 +25,26 @@ const DAY = 86400000;
 // test fails if a descriptor changes without a new version.
 export const DESCRIPTORS = Object.freeze({
   liquidity: Object.freeze({
-    id: "baseline.liquidity", version: "1",
+    id: "baseline.liquidity", version: "2",
     input: { dataset: "depth_usd_2pct", unit: "USD", measure: "executable depth within 2% of mid (USD)", trade_size: "2% price impact", value_field: "value" },
     freshness: { max_age_ms: 2 * DAY },
     direction: "lower_value_is_riskier",
-    abstain_when: ["no_record", "unavailable", "stale", "value_not_stored", "non_numeric"],
+    abstain_when: ["no_record", "unavailable", "stale", "value_not_stored", "non_numeric", "negative", "unit_mismatch", "conflicting_sources"],
   }),
   volatility: Object.freeze({
-    id: "baseline.volatility", version: "1",
+    id: "baseline.volatility", version: "2",
     input: { dataset: "price_usd", unit: "USD", measure: "trailing realised volatility of daily log returns", window_days: 30, min_return_share: 0.8 },
     freshness: { max_age_ms: 2 * DAY },
     direction: "higher_value_is_riskier",
-    abstain_when: ["no_record", "stale", "insufficient_returns"],
+    return_rule: "both prices from one source, one day apart",
+    abstain_when: ["no_record", "stale", "insufficient_returns", "unit_mismatch", "conflicting_sources"],
   }),
   market_cap: Object.freeze({
-    id: "baseline.market_cap", version: "1",
+    id: "baseline.market_cap", version: "2",
     input: { dataset: "circulating_market_cap_usd", unit: "USD", measure: "circulating_market_cap", value_format: "cap-math exact decimal string (#163)" },
     freshness: { max_age_ms: 2 * DAY },
     direction: "lower_value_is_riskier",
-    abstain_when: ["no_record", "unavailable", "stale", "not_computed", "value_not_stored"],
+    abstain_when: ["no_record", "unavailable", "stale", "not_computed", "value_not_stored", "non_numeric", "unit_mismatch", "conflicting_sources"],
   }),
 });
 
@@ -114,16 +115,38 @@ function abstainReason(v) {
   return v.status === "unavailable" ? "unavailable" : v.status;
 }
 
+const USABLE = new Set(["observed", "observed_zero"]);
+
+/**
+ * The latest value of one input, with the two questions valueAt() leaves to its caller (#251):
+ * is it in the unit the descriptor states, and do the sources that report the latest time agree?
+ * A source with a usable value is read before one that reports a gap at the same time.
+ */
+function latestInput(archive, subject_id, descriptor, decision_time, onRead, same = (a, b) => a === b) {
+  const { dataset, unit } = descriptor.input;
+  const rows = observationsAsOf(archive, decision_time, { subject_id, dataset, observed_before: decision_time }, { onRead });
+  const last = rows.reduce((m, e) => (e.observed_at > m ? e.observed_at : m), "");
+  const usable = rows.filter((e) => e.observed_at === last && USABLE.has(e.status));
+  const v = valueAt(archive, { subject_id, dataset, source: usable[0]?.source ?? null }, decision_time, { max_age_ms: descriptor.freshness.max_age_ms, onRead });
+  let problem = null;
+  if (usable.some((e) => e.unit !== unit)) problem = "unit_mismatch";
+  // Compared by hash where the licence forbids storing the value, so a hidden disagreement still counts.
+  else if (usable.some((e) => (e.value === null || usable[0].value === null ? e.value_hash !== usable[0].value_hash : !same(e.value, usable[0].value)))) problem = "conflicting_sources";
+  return { v, rows, problem };
+}
+
 /** Liquidity baseline: rank by point-in-time depth; shallower is riskier. */
 export function liquidityBaseline(archive, { universe, decision_time, onRead = null, descriptor = DESCRIPTORS.liquidity }) {
   const ids = universeAt(archive, universe, decision_time, onRead);
   const ok = [];
   const abstained = [];
   for (const subject_id of ids) {
-    const v = valueAt(archive, { subject_id, dataset: descriptor.input.dataset }, decision_time, { max_age_ms: descriptor.freshness.max_age_ms, onRead });
-    if (v.status !== "observed" && v.status !== "observed_zero") { abstained.push({ subject_id, reason: abstainReason(v) }); continue; }
+    const { v, problem } = latestInput(archive, subject_id, descriptor, decision_time, onRead);
+    if (!USABLE.has(v.status)) { abstained.push({ subject_id, reason: abstainReason(v) }); continue; }
+    if (problem) { abstained.push({ subject_id, reason: problem }); continue; }
     if (v.value === null) { abstained.push({ subject_id, reason: "value_not_stored" }); continue; }
     if (typeof v.value !== "number" || !Number.isFinite(v.value)) { abstained.push({ subject_id, reason: "non_numeric" }); continue; }
+    if (v.value < 0) { abstained.push({ subject_id, reason: "negative" }); continue; }
     ok.push({ subject_id, value: v.value });
   }
   ok.sort((a, b) => a.value - b.value || (a.subject_id < b.subject_id ? -1 : 1));
@@ -136,24 +159,38 @@ export function liquidityBaseline(archive, { universe, decision_time, onRead = n
  * daily observations; a gap breaks the pair rather than being bridged.
  */
 export function volatilityBaseline(archive, { universe, decision_time, onRead = null, descriptor = DESCRIPTORS.volatility }) {
-  const { window_days, min_return_share, dataset } = descriptor.input;
+  const { window_days, min_return_share } = descriptor.input;
   const ids = universeAt(archive, universe, decision_time, onRead);
   const start = new Date(Date.parse(decision_time) - window_days * DAY).toISOString();
   const ok = [];
   const abstained = [];
   for (const subject_id of ids) {
-    const latest = valueAt(archive, { subject_id, dataset }, decision_time, { max_age_ms: descriptor.freshness.max_age_ms, onRead });
-    if (latest.status === "stale" || latest.reason === "no_record") { abstained.push({ subject_id, reason: latest.status === "stale" ? "stale" : "no_record" }); continue; }
-    const rows = observationsAsOf(archive, decision_time, { subject_id, dataset, observed_before: decision_time }, { onRead })
-      .filter((e) => e.observed_at >= start)
-      .sort((a, b) => (a.observed_at < b.observed_at ? -1 : 1));
+    const { v: latest, rows: known, problem } = latestInput(archive, subject_id, descriptor, decision_time, onRead);
+    // A gap record on the latest date is no fresher than no record at all: the age that
+    // counts is the last usable price's, or a dead feed that still reports would rank (#251).
+    const carriedTooOld = latest.carried ? latest.carried.age_ms > descriptor.freshness.max_age_ms : false;
+    if (latest.status === "stale" || carriedTooOld) { abstained.push({ subject_id, reason: "stale" }); continue; }
+    if (latest.reason === "no_record") { abstained.push({ subject_id, reason: "no_record" }); continue; }
+    if (problem) { abstained.push({ subject_id, reason: problem }); continue; }
+    // Usable prices by time, then by source: a return never spans two sources, whose difference is not a price move.
+    const days = new Map();
+    let windowProblem = null;
+    for (const e of known) {
+      if (e.observed_at < start || e.status !== "observed" || !Number.isFinite(e.value) || !(e.value > 0)) continue;
+      if (e.unit !== descriptor.input.unit) { windowProblem ??= "unit_mismatch"; continue; }
+      const day = days.get(e.observed_at) ?? days.set(e.observed_at, new Map()).get(e.observed_at);
+      if ([...day.values()].some((p) => p !== e.value)) windowProblem ??= "conflicting_sources";
+      day.set(e.source, e.value);
+    }
+    if (windowProblem) { abstained.push({ subject_id, reason: windowProblem }); continue; }
+    const times = [...days.keys()].sort();
     const rets = [];
-    for (let i = 1; i < rows.length; i++) {
-      const a = rows[i - 1];
-      const b = rows[i];
-      if (Date.parse(b.observed_at) - Date.parse(a.observed_at) !== DAY) continue;
-      if (a.status !== "observed" || b.status !== "observed" || !(a.value > 0) || !(b.value > 0)) continue;
-      rets.push(Math.log(b.value / a.value));
+    for (let i = 1; i < times.length; i++) {
+      if (Date.parse(times[i]) - Date.parse(times[i - 1]) !== DAY) continue;
+      const before = days.get(times[i - 1]);
+      const after = days.get(times[i]);
+      const source = [...after.keys()].find((k) => before.has(k));
+      if (source !== undefined) rets.push(Math.log(after.get(source) / before.get(source)));
     }
     if (rets.length < Math.ceil(min_return_share * window_days) || rets.length < 2) { abstained.push({ subject_id, reason: "insufficient_returns" }); continue; }
     const mean = rets.reduce((s, x) => s + x, 0) / rets.length;
@@ -164,14 +201,18 @@ export function volatilityBaseline(archive, { universe, decision_time, onRead = 
   return envelope(descriptor, { universe, decision_time }, competitionRanks(ok, (a, b) => a.value === b.value), abstained);
 }
 
+/** "5" and "5.000" are one cap; two values that are not decimals agree only when identical. */
+const sameCap = (a, b) => a === b || (capSortKey(String(a)) !== null && capSortKey(String(a)) === capSortKey(String(b)));
+
 /** Market-cap baseline: rank by point-in-time circulating cap; smaller is riskier. */
 export function marketCapBaseline(archive, { universe, decision_time, onRead = null, descriptor = DESCRIPTORS.market_cap }) {
   const ids = universeAt(archive, universe, decision_time, onRead);
   const results = {};
   const early = [];
   for (const subject_id of ids) {
-    const v = valueAt(archive, { subject_id, dataset: descriptor.input.dataset }, decision_time, { max_age_ms: descriptor.freshness.max_age_ms, onRead });
-    if (v.status === "observed" || v.status === "observed_zero") {
+    const { v, problem } = latestInput(archive, subject_id, descriptor, decision_time, onRead, sameCap);
+    if (USABLE.has(v.status)) {
+      if (problem) { early.push({ subject_id, reason: problem }); continue; }
       if (v.value === null) { early.push({ subject_id, reason: "value_not_stored" }); continue; }
       results[subject_id] = { status: v.status === "observed_zero" ? "observed-zero" : "computed", exact: String(v.value) };
     } else if (v.status === "stale") {

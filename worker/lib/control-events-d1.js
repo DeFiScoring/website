@@ -13,7 +13,8 @@
  * Write rules:
  *   - events are create-only. putEvent is INSERT OR IGNORE on the event key
  *     (chain:block_hash:log_index), so a replayed range never rewrites a row.
- *     A reorg marks rows superseded_by_reorg; it never deletes them.
+ *     A reorg marks rows superseded_by_reorg; it never deletes them. When the
+ *     same block returns, restoreEvent marks its row observed again.
  *   - a consumer's hand-off (takeNew) advances a per-consumer high-water mark
  *     on the insertion sequence by compare-and-set. Two runs racing for the
  *     same consumer cannot both hand over the same events: the loser gets [].
@@ -81,6 +82,15 @@ export function d1ControlEventStore(db, { now = () => new Date().toISOString() }
     },
     async hasEvent(key) {
       return !!(await db.prepare("SELECT 1 AS x FROM control_events WHERE event_key = ?").bind(key).first());
+    },
+    async restoreEvent(key) {
+      // A new place in the sequence, so that every consumer is handed the event: its mark may have passed the old place
+      // while the event was superseded.
+      const res = await db.prepare(
+        `UPDATE control_events SET state = 'observed', superseded_at = NULL, seq = (SELECT MAX(seq) + 1 FROM control_events)
+         WHERE event_key = ? AND state = 'superseded_by_reorg'`,
+      ).bind(key).run();
+      return Number(res.meta?.changes || 0) === 1;
     },
     async putEvent(rec) {
       const e = rec.envelope;

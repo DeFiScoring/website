@@ -16,6 +16,9 @@
 // stale quarantine) against each of the six class evaluators through a bridge
 // to the #250 model interface (validation/fixtures/class-robustness/class-invariants.mjs).
 //
+// Part 4 blanks every input of every class fixture: missing or malformed
+// evidence must never make a subject look safer.
+//
 // SYNTHETIC DATA ONLY. Nothing here rates a real asset.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -28,6 +31,8 @@ import { stablecoinCases, rwaCases, commonCases, nativeCases, protocolTokenCases
 import {
   runFamilies, nativeSpec, protocolTokenSpec, nftSpec, derivativeSpec, stablecoinSpec, rwaSpec, leakyNativeSpec, classModel, inputsOf, DISPLAYS,
 } from "../validation/fixtures/class-robustness/class-invariants.mjs";
+import { ablate } from "../validation/lib/evidence-ablation.js";
+import { ablationSets } from "../validation/fixtures/class-robustness/ablation-sets.mjs";
 import { checkCurrencyInvariance } from "../validation/lib/invariants.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -186,6 +191,47 @@ console.log(`INFO  relations run across all class case sets: ${relationCount}`);
   check("invariants: no family fails outside known-findings.json", tri.unexpected.length === 0, tri.unexpected);
   check("invariants: no finding that now passes is still listed as KNOWN", tri.resolved.length === 0, tri.resolved);
   for (const rg of invRegressions) check(`invariants: #621 regression ${rg.id} holds`, invRes[rg.id]?.ok === true, invRes[rg.id]?.failures?.slice(0, 2) ?? "case not run");
+}
+
+// ── Part 4: unknown inputs never look safer ──────────────────────────────────
+// Each input of each fixture is blanked in turn (validation/lib/evidence-ablation.js).
+{
+  const toy = [{ id: "toy", dossier: { incidents: [{ date: "2026-01-01" }] } }];
+  const read = (n) => ({ subject_state: "assessable", confidence_level: "High confidence", dimensions: [{ key: "x", state: "assessed", severity: n ? 90 : 10 }] });
+  const drops = (d) => read((d.incidents || []).filter((i) => i?.date).length);
+  const withholds = (d) => (Array.isArray(d.incidents) && d.incidents.every((i) => i?.date) ? read(d.incidents.length)
+    : { ...read(0), dimensions: [{ key: "x", state: "insufficient" }] });
+  check("unknown inputs: an evaluator that drops an undated incident is caught, and one that withholds passes",
+    ablate(toy, drops).findings.some((f) => f.kind === "lower" && f.path === "incidents.[].date") && ablate(toy, withholds).findings.length === 0);
+  check("unknown inputs: a severity that is not a number is caught",
+    ablate(toy, () => ({ ...read(1), dimensions: [{ key: "x", state: "assessed", severity: NaN }] })).findings.some((f) => f.kind === "not_a_number"));
+  // Named cases the sweep cannot reach by blanking one field.
+  const [tk, sc, rw, tf, sf, rf] = await Promise.all([
+    import("../worker/lib/class-protocol-token.js"), import("../worker/lib/class-stablecoin.js"), import("../worker/lib/class-rwa.js"),
+    import("./fixtures/class-protocol-token/dossiers.mjs"), import("./fixtures/class-stablecoin/dossiers.mjs"), import("./fixtures/class-rwa/dossiers.mjs"),
+  ]);
+  const token = tk.evaluateProtocolToken(tf.healthy("undated", { incidents: { source: "synthetic_review", reviewed_as_of: tf.daysFrom(-10), items: [{ source: "synthetic_db", remediated: false }] } }), tf.FIXTURE_PARAMS, { as_of: tf.AS_OF });
+  check("unknown inputs: an incident without a date is never published as \"No incident recorded\"",
+    token.factors.exploit_history.state === "insufficient" && token.factors.exploit_history.reason === "incident_record_incomplete" && !JSON.stringify(token).includes("No incident recorded"), token.factors.exploit_history);
+  const later = rf.complete("ast_later", {}, (list) => list.map((e) => (e.factor === "reserve_attestation" ? { ...e, finding: { ...e.finding, period_end: rf.daysBefore(-30) } } : e)));
+  const att = rw.evaluateRwa(later, rf.FIXTURE_PARAMS, { as_of: rf.AS_OF }).dimensions.find((d) => d.key === "reserve_attestation");
+  check("unknown inputs: an attestation period that ends after the evaluation time is insufficient, never fresh",
+    att.state === "insufficient" && att.reason === "attestation_period_ends_after_evaluation_time" && att.attestation.age_days === null, att);
+  for (const [group, path] of [["fiat_backed", ["freeze", "capability_severity"]], ["fiat_backed", ["redemption"]], ["crypto_collateralized", ["oracle"]], ["algorithmic", ["oracle", "severity_per_dependency"]]]) {
+    const P = structuredClone(sf.FIXTURE_PARAMS);
+    const parent = path.slice(0, -1).reduce((x, k) => x[k], P.groups[group]);
+    delete parent[path.at(-1)];
+    const f = sf.FIXTURES.find((x) => sf.GROUP_OF_FIXTURE(x) === group && x.kind === "positive");
+    const ev = sc.evaluateStablecoin(f.dossier, P, { as_of: sf.AS_OF, hybrid_rules: sf.HYBRID_RULES });
+    check(`unset threshold: ${group} without ${path.join(".")} withholds as class_model_not_ready`, ev.subject_state === "withheld" && ev.reason === "class_model_not_ready" && ev.unset.length === 1, ev);
+  }
+  for (const set of await ablationSets()) {
+    const { cases, findings } = ablate(set.items, set.evaluate);
+    const open = findings.filter((f) => !set.allowed.some((a) => a.path.test(f.path)));
+    check(`unknown inputs: ${set.name}: ${cases} blanked inputs, none lowers a severity or turns a withheld dimension into an assessed one without lower confidence`,
+      cases > 500 && open.length === 0, open.slice(0, 5));
+    for (const a of set.allowed) check(`unknown inputs: ${set.name}: exception still needed: ${a.why}`, findings.some((f) => a.path.test(f.path)));
+  }
 }
 
 const failed = results.filter((r) => !r.ok).length;

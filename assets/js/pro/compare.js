@@ -80,17 +80,18 @@ export function comparePeriods(a, b, opts = {}) {
   if (!older.coverage.complete || !newer.coverage.complete) suppress.push("incomplete_coverage");
   if (unresolved.length) suppress.push("unresolved_differences");
 
-  const totA = dec.sum(older.positions.filter((p) => p.status === "assessed").map((p) => p.value));
-  const totB = dec.sum(newer.positions.filter((p) => p.status === "assessed").map((p) => p.value));
+  // Debt is reported beside holdings, never added to them: a larger loan is not growth.
+  const sumOf = (r, debt) => dec.sum(r.positions.filter((p) => p.status === "assessed" && (p.kind === "debt") === debt).map((p) => p.value));
+  const totA = sumOf(older, false), totB = sumOf(newer, false);
   const trend = suppress.length || dec.isZero(totA)
     ? { shown: false, reasons: suppress.length ? suppress : ["zero_base"] }
-    : { shown: true, pct: dec.round(dec.mul(dec.div(dec.sub(totB, totA), totA, 10), "100"), 2) };
+    : { shown: true, basis: "holdings_and_collateral", pct: dec.round(dec.mul(dec.div(dec.sub(totB, totA), totA, 10), "100"), 2) };
 
   return {
     schema: COMPARISON_SCHEMA,
     pinned: { from: { digest: older.digest, cutoff: older.cutoff, observed_at: older.observed_at }, to: { digest: newer.digest, cutoff: newer.cutoff, observed_at: newer.observed_at } },
     cutoffs_comparable: cutoffReasons.length === 0,
-    totals: { from: { assessed_value: totA, coverage: older.coverage.label }, to: { assessed_value: totB, coverage: newer.coverage.label } },
+    totals: { from: { assessed_value: totA, debt_value: sumOf(older, true), coverage: older.coverage.label }, to: { assessed_value: totB, debt_value: sumOf(newer, true), coverage: newer.coverage.label } },
     attribution, unresolved, trend,
     exclusions: { from: older.exclusions, to: newer.exclusions },
   };

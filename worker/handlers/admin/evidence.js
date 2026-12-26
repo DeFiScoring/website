@@ -7,7 +7,8 @@
  * licence, times, size, state, tombstone) and its public availability.
  * With verify=1 and a bucket bound, the stored bytes are re-hashed and the
  * read state is reported (ok, tampered, missing, expired); for a replay/
- * manifest every member is re-verified too. The response never contains the
+ * manifest every member is re-verified too, and a rank snapshot's copy is
+ * rebuilt from its own input. The response never contains the
  * stored bytes, whatever the licence class: licence-restricted raw data is
  * not redistributable, and an admin lookup is metadata only.
  *
@@ -18,6 +19,7 @@
 
 import { requirePermission } from "../../lib/admin.js";
 import { readObject, publicReference, verifyReplayManifest } from "../../lib/evidence-store.js";
+import { verifySnapshotArchive, SNAPSHOT_EVIDENCE_TYPE } from "../../lib/snapshot-archive.js";
 import { createD1EvidenceManifest, evidenceStoreFromEnv } from "../../lib/evidence-runtime.js";
 
 const REF_RE = /^sha256:[0-9a-f]{64}$/;
@@ -59,7 +61,11 @@ export async function handleAdminEvidence(request, env, url) {
     else {
       const r = await readObject(store, ref);
       verification = { state: r.state }; // r.bytes is deliberately dropped
-      if (r.state === "ok" && row.cls === "replay") {
+      if (r.state === "ok" && row.cls === "replay" && row.evidence_type === SNAPSHOT_EVIDENCE_TYPE) {
+        // A rank snapshot's copy (#165): rebuilt from its own input and compared.
+        const v = await verifySnapshotArchive(store, ref);
+        verification.snapshot = { ok: v.ok, content_hash: v.content_hash ?? null, reason: v.reason ?? null };
+      } else if (r.state === "ok" && row.cls === "replay") {
         const v = await verifyReplayManifest(store, ref);
         verification.replay = { ok: v.ok, state: v.state, id: v.id ?? null, count: v.count ?? null, objects_hash: v.objects_hash ?? null, problems: v.problems };
       }

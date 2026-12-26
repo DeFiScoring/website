@@ -1,3 +1,4 @@
+import { withScoreEvidenceTypes } from "../lib/evidence-labels.js";
 import { STATUS, STATUS_VERSION, isLabelledEntry } from "../lib/data-status.js";
 import { etherscanCall } from "../lib/etherscan-legacy.js";
 import { freshness, withholdSeconds } from "../lib/freshness.js";
@@ -68,6 +69,9 @@ export const PROTOCOL_SCORE_KEY = "score:v2:"; // v1 payloads had no status: nev
 // freshness registry (worker/lib/freshness.js, #146: 3 days), never longer.
 const PROTOCOL_LASTGOOD_KEY = "score:lastgood:v2:";
 
+// Every scored or withheld answer names its evidence types (#194), also one replayed from the cache.
+const served = (body, status = 200) => json(withScoreEvidenceTypes(body), status);
+
 function protocolUnavailable(reason, error) {
   return json({
     success: false, error, score: null, status: STATUS.UNAVAILABLE, reason,
@@ -89,7 +93,7 @@ async function protocolUnavailableOrStale(env, slug, reason, error) {
     const budget = withholdSeconds("protocol_catalog");
     const age = f.age_ms == null ? null : Math.floor(f.age_ms / 1000);
     if (isLabelledEntry(lg) && typeof lg.score === "number" && f.usable) {
-      return json({
+      return served({
         ...lg,
         status: STATUS.STALE,
         observed_status: lg.status,
@@ -121,10 +125,10 @@ export async function handleProtocolScore(slug, env) {
     const hit = await env.DEFI_CACHE.get(cacheKey, "json");
     // An entry without status / as_of / source / coverage is not read as a
     // value (#124): it is ignored and the score is recomputed.
-    if (hit && isLabelledEntry(hit)) return json({ ...hit, cached: true });
+    if (hit && isLabelledEntry(hit)) return served({ ...hit, cached: true });
   }
   const abstention = await readProtocolAbstention(env, slug);
-  if (abstention) return json({ ...abstention.body, cached: true }, abstention.http_status);
+  if (abstention) return served({ ...abstention.body, cached: true }, abstention.http_status);
 
   let llama;
   try {
@@ -230,5 +234,5 @@ export async function handleProtocolScore(slug, env) {
       await env.DEFI_CACHE.put(lgKey, JSON.stringify(payload), { expirationTtl: withholdSeconds("protocol_catalog") });
     }
   }
-  return json(payload);
+  return served(payload);
 }

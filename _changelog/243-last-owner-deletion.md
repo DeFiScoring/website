@@ -11,3 +11,9 @@
 - Deletion now uses one complete list of tables (#255). If the linked wallets
   cannot be read it answers 503 and erases nothing. Before, it carried on and
   left the wallet-keyed rows behind.
+- After a database restore, the guard applies again a suspension, a removed admin flag, and a role's earlier expiry
+  or narrower scope. A role the last-owner rule keeps no longer stops the rest: it is listed for the owner, and the
+  run does not report success.
+- Staff roles, which are not switched on yet, work only from the account's primary wallet. Two people changing the
+  same role at once: the second gets 409 `version_conflict`, and the audit log holds only the change that was made.
+- Suspending an account also ends its open step-up confirmations. Deleting an account removes them.

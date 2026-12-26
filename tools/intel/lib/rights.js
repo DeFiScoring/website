@@ -254,17 +254,19 @@ function ownState(ledger, xw, group, use, t, inherited) {
   // whose start date is later. Only a grant recorded afterwards (recordRight's rules) can lift it.
   const lastRevoked = Math.max(-1, ...evs.filter((x) => x.kind === 'revoked' && ms(x.at) <= ms(t)).map((x) => x.e.seq));
   const effective = evs.filter((x) => ms(x.at) <= ms(t) && !(x.kind === 'granted' && x.e.seq < lastRevoked));
-  // Per member, the latest effective event at t (ties: stricter wins).
+  const covers = (x, id) => rightScope(xw, x.e).includes(id);
+  // The latest effective event at t (ties: stricter wins) under each name, for each member it covers.
+  // Per member too, because after a split a grant of one side must not hide the denial that still
+  // holds for the other when the two are merged again.
   const latest = new Map();
-  for (const x of effective.sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) latest.set(x.e.subject, x);
+  for (const x of effective.sort((a, b) => ms(a.at) - ms(b.at) || STRICT[a.kind] - STRICT[b.kind] || a.e.seq - b.e.seq)) for (const id of members) if (covers(x, id)) latest.set(`${x.e.subject}\n${id}`, x);
   // A revocation holds for each member it covered until a right recorded after it, and taking
   // effect after it, covers that member. The later right may name the group's survivor instead.
-  const covers = (x, id) => rightScope(xw, x.e).includes(id);
   const lifted = (rev) => rightScope(xw, rev.e).filter((id) => members.has(id)).every((id) => effective.some((x) =>
     x.kind !== 'revoked' && x.e.seq > rev.e.seq && ms(x.at) > ms(rev.at) && covers(x, id)));
   const revoked = effective.filter((x) => x.kind === 'revoked' && !lifted(x));
   if (revoked.length) return { state: 'denied', reason: 'revoked', records: true, seq: revoked[0].e.seq };
-  const now = [...latest.values()];
+  const now = [...new Set(latest.values())];
   const strict = (k) => now.filter((x) => x.kind === k);
   if (strict('denied').length) return { state: 'denied', reason: 'denied', records: true, seq: strict('denied')[0].e.seq };
   if (strict('unresolved').length) return { state: 'unresolved', reason: 'explicitly_unresolved', records: true };

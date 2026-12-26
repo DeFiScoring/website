@@ -23,7 +23,6 @@ export function dec(x) {
   return neg ? -v : v;
 }
 const mul = (a, b) => (a * b) / S;
-const div = (a, b) => (a * S) / b;
 /** Fixed-point to a decimal string, rounded half-up to `dp` places. */
 export function str(v, dp = 4) {
   const neg = v < 0n; let a = neg ? -v : v;
@@ -32,6 +31,18 @@ export function str(v, dp = 4) {
   const s = a.toString().padStart(dp + 1, '0');
   const out = dp ? s.slice(0, -dp) + '.' + s.slice(-dp) : s;
   return (neg && a !== 0n ? '-' : '') + out;
+}
+
+/**
+ * A health factor for people: four places, half-even like the Pro report, so
+ * both show the same figure (S18-F05). A breached loan never shows 1.0000.
+ */
+function healthText(weighted, debt) {
+  const unit = 10n ** 4n, n = weighted * unit;
+  let q = n / debt; const twice = 2n * (n % debt);
+  if (twice > debt || (twice === debt && q % 2n)) q++;
+  if (weighted < debt && q >= unit) q = unit - 1n;
+  return `${q / unit}.${String(q % unit).padStart(4, '0')}`;
 }
 
 /** Every digit, with at least `min` decimals: a small amount is never shown as zero. */
@@ -134,10 +145,10 @@ function scopeHealthExact(positions, { shock = {} } = {}) {
     if (missingCol || missingDebt) state = 'unknown';
     else if (debt === 0n) state = 'no_debt';
     else {
-      const h = div(weighted, debt);
-      hf = str(h, 4);
+      hf = healthText(weighted, debt);
       state = weighted < debt ? 'breached' : weighted === debt ? 'at_threshold' : 'healthy';
       if (weighted < debt) deficit = str(debt - weighted, 2); else buffer = str(weighted - debt, 2);
+      if (deficit === '0.00') deficit = '0.01'; // under half a cent short is still short
     }
     exact.set(sc.key, { debt, weighted });
     out.push({

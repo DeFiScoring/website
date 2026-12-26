@@ -120,6 +120,10 @@ async function pageStates(browser, base, vp) {
   ok(`${vp.name} item rated: change since added and since last visit, dated`, /since added 2026-11-24/.test(row(F.ids.AUR).text) && /since last visit 2026-11-24/.test(row(F.ids.AUR).text) && /Note: Reference asset/.test(row(F.ids.AUR).text));
   ok(`${vp.name} item withheld: Not scored, no number`, /Not scored/.test(row(F.ids.FLX).text) && !/\d+\s*\/100/.test(row(F.ids.FLX).text), row(F.ids.FLX).text);
   ok(`${vp.name} item stale: Cap stale`, /Cap stale/.test(row(F.ids.TWC).text));
+  ok(`${vp.name} a dated summary of the changes since the last visit comes before the lists`, await page.evaluate(() => {
+    const p = document.querySelector("[data-changes]"), l = document.querySelector(".aw-list");
+    return !!p && /^Since your last visit \(2026-11-26 18:00 UTC\): /.test(p.textContent) && !!(p.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }));
   ok(`${vp.name} item unranked: says why`, /Unranked/.test(row(F.ids.MIN).text));
   ok(`${vp.name} item coverage lost: dated`, /Coverage lost since 2026-12-02/.test(row(F.ids.CVO).text));
   ok(`${vp.name} item tombstoned: kept, successor linked, no alert-rule entry`, row(F.ids.KELOLD).succ === "/research/asset/?id=" + F.full.lists[0].items[3].lifecycle.successor_id && !row(F.ids.KELOLD).rule);
@@ -139,7 +143,7 @@ async function pageStates(browser, base, vp) {
       const cell = a && a.querySelector('[data-label="Circulating cap"]');
       return cell ? cell.textContent : (a ? a.textContent : "");
     }, F.ids.AUR));
-    const other = rows.map((r) => r.id).find((id) => id !== F.ids.AUR);
+    const other = F.ids.FLX; // same list: a real-world asset would make the row "Published value" (#171)
     await p2.goto(base + "/research/compare/?ids=" + F.ids.AUR + "," + other);
     await settled(p2, "rc-body");
     const onCompare = money(await p2.evaluate(() => {

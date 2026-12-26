@@ -7,6 +7,8 @@
 // with the published tie policy.
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import { suiteResult } from "./lib/suite-result.mjs";
@@ -76,6 +78,36 @@ check("fixture has an asset with two class labels", fung.some((r) => r.classes.l
 check("fixture has a duplicate symbol on two different assets", sym("KEL").length === 2 && sym("KEL")[0].asset_id !== sym("KEL")[1].asset_id);
 check("fixture has a partially assessed rating", fung.some((r) => r.rating.status === "partially_assessed"));
 
+// Owner decision, 2026-12-23 (#161, #171): real-world assets are ranked apart.
+{
+  const rwa = read("rankings-rwa-2026-12-01.json"), nft = read("rankings-nft-2026-12-01.json"), general = read("rankings-fungible-2026-12-01.json");
+  const isRwa = (r) => r.classes.includes("rwa") && !r.classes.includes("stablecoin");
+  check("no asset whose primary class is rwa is in the general list; all are in the rwa list", !fung.some(isRwa) && rwa.rows.length === 3 && rwa.rows.every(isRwa));
+  check("a stablecoin that also carries the rwa label is ranked once, in the general list", fung.some((r) => r.symbol === "TBL26") && !rwa.rows.some((r) => r.symbol === "TBL26"));
+  const ids = [general, rwa, nft].flatMap((x) => x.rows.map((r) => r.asset_id));
+  check("no asset is in two lists", new Set(ids).size === ids.length);
+  check("only the general list is ordered by capitalization; the others name their measure",
+    !general.snapshot.measure && rwa.snapshot.measure.key === "rwa_nav_value" && nft.snapshot.measure.key === "indicative_value" &&
+    [rwa, nft].every((x) => /not market cap/.test(x.snapshot.measure.note) && !/capitali[sz]ation/i.test(x.snapshot.universe_note + x.snapshot.tie_policy + x.snapshot.coverage.note)));
+  for (const x of [general, rwa, nft]) {
+    const sum = (rs) => rs.reduce((n, r) => n + BigInt(r.cap_usd || 0), 0n), rated = x.rows.filter((r) => r.rating.status === "rated");
+    const share = Number((sum(rated) * 1000000n) / sum(x.rows)) / 1e6;
+    check(`${x.snapshot.cohort}: stated coverage is what its rows add up to`, x.snapshot.coverage.entities_rated === rated.length && x.snapshot.coverage.entities_total === x.rows.length &&
+      Math.abs(Number(x.snapshot.coverage.cap_weighted) - share) <= 0.00051, { stated: x.snapshot.coverage, share });
+  }
+}
+
+// The files are generated: an edit made by hand is lost on the next run, so
+// wording changes belong in the generator.
+{
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "research-fixtures-"));
+  execFileSync("python3", [path.join(root, "scripts/research-fixtures.py")], { env: { ...process.env, RESEARCH_FIXTURES_OUT: out }, stdio: "ignore" });
+  const list = (d) => fs.readdirSync(d, { recursive: true }).map(String).filter((f) => f.endsWith(".json")).sort();
+  const a = list(FIX), b = list(out), differ = a.filter((f) => !b.includes(f) || fs.readFileSync(path.join(FIX, f), "utf8") !== fs.readFileSync(path.join(out, f), "utf8")).concat(b.filter((f) => !a.includes(f)));
+  check("every committed fixture is exactly what scripts/research-fixtures.py writes", differ.length === 0, differ);
+  fs.rmSync(out, { recursive: true, force: true });
+}
+
 // ── Source adapter (fixture mode) ───────────────────────────────────────────
 let fail500 = false, boundaryTie = null;
 const sandbox = {
@@ -126,6 +158,9 @@ a = await SRC.rankings({ q: "kel" });
 check("search by ticker finds both KEL assets", a.total === 2);
 a = await SRC.rankings({ q: fung[0].asset_id.slice(0, 12) });
 check("search by identifier prefix", a.total === 1 && a.rows[0].asset_id === fung[0].asset_id);
+a = await SRC.rankings({ chain: "eip155:990002" });
+check("chain filter: only assets on that chain, with the rank they have in the whole list", a.total === 3 && a.rows.every((r) => r.chains.join() === "eip155:990002") && a.rows.every((r) => r.rank > 1) && a.chains.length === 2, a);
+check("chain filter: a chain no asset is on matches nothing", (await SRC.rankings({ chain: "eip155:1" })).total === 0);
 a = await SRC.rankings({ cls: "rwa" });
 check("class filter includes multi-class assets", a.rows.some((r) => r.symbol === "TBL26") && a.rows.every((r) => r.classes.includes("rwa")));
 a = await SRC.rankings({ band: "none" });
@@ -158,6 +193,12 @@ check("research-index.js never sorts or filters rows itself", !/rows\.(sort|filt
 check("research-index.js reads data only through DefiResearchSource", !/fetch\(/.test(code) && code.includes("SRC.rankings("));
 check("research page is noindex and out of the sitemap while data is demo",
   /^noindex: true$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")) && /^sitemap: false$/m.test(fs.readFileSync(path.join(root, "research/index.html"), "utf8")));
+
+{
+  const { CHAINS } = await import("../worker/lib/chains.js");
+  const list = (Array.isArray(CHAINS) ? CHAINS : Object.values(CHAINS)).filter((c) => c.chainId), src = /var CHAIN = (\{[\s\S]*?\});/.exec(page)[1], names = JSON.parse(src);
+  check("chain names in the filter are the ones the rest of the product uses", list.length >= 11 && list.every((c) => names["eip155:" + c.chainId] === c.name), list.filter((c) => names["eip155:" + c.chainId] !== c.name).map((c) => c.name));
+}
 
 console.log(failed ? `\n${failed} check(s) failed` : "\nall research index checks passed");
 suiteResult(checked - failed, failed);

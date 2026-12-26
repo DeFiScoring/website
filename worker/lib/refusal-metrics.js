@@ -57,6 +57,7 @@ export function classifyRefusal(res) {
   if (!Number.isInteger(status) || status < 400) return null;
   let r = b.error;
   if (r === 'unauthorized') return b.reason === 'session_hmac_key_unset' ? UNTYPED : 'sign_in_required';
+  if (b.reason === 'subscription_lapsed') return b.reason;
   r = ALIAS[r] || r;
   if (REASONS.includes(r)) return r;
   if (status === 429) return 'rate_limited';

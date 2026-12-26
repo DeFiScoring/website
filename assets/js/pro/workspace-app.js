@@ -6,7 +6,8 @@
 //   Admin access (#819)       admin-roles.js, admin-roles-view.js
 //   Source controls (#818)    admin-console.js (CONTROLS_LIVE = false)
 //   Recovery (#820)           trust.js
-// Synthetic sample data, labelled. No request is made, nothing is enabled.
+// Synthetic sample data, labelled; nothing is enabled. Only consent-live.js
+// (the member's own consents, #816) sends a request.
 // ----------------------------------------------------------------------------
 
 import { saveReturn, resumeReturn, switchWorkspace, inviteState, notesFor, consentCenter, withdrawConsent, draftLocationLabel, currencyOnReturn, dataRightsReceipt, teamRoster, notificationSettings, enterpriseSignInReadiness } from "./scope.js";
@@ -17,6 +18,7 @@ import { mountAdminRoles } from "./admin-roles-view.js";
 import { RECOVERY_STATES, recoveryFor } from "./trust.js";
 import { memoryStorage } from "./library.js";
 import { esc } from "./export.js";
+import { LABEL, mountConsents } from "./consent-live.js";
 import { SAMPLE_NOTICE, NOW, CONSENT_RECEIPTS, PLAN_FIXTURES, ADMISSION, ADMIN_ROLES, DELETION_SCENARIOS, TEAM_SAMPLE, RETURN_RATES, SSO_SAMPLE } from "./screen-samples.js";
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -42,7 +44,6 @@ for (const t of tabs) {
 
 /* ---------------- #816 scope and consent ---------------- */
 let receipts = CONSENT_RECEIPTS;
-const LABEL = { sync: "Sync drafts to your account", client_share: "Share reports with recipients", ai: "Send book data to the assistant", archive: "Archive issued copies" };
 const SCENARIOS = {
   interrupted_login: { label: "Sign-in interrupted, then completed", ws: "w1", check: { ok: true } },
   switched_workspace: { label: "Returned in another workspace", ws: "w2", check: { ok: true } },
@@ -271,6 +272,7 @@ function renderRecovery() {
 }
 
 await renderScope(); renderPlan(); renderAdmin(); renderRecovery();
+if ($("#pc-live")) mountConsents($("#pc-live"), { say });
 const [startTab, startView] = location.hash.slice(1).split("/");
 const start = tabs.find((t) => t.id === "tab-" + startTab);
 if (start) selectTab(start, false);

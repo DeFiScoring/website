@@ -12,15 +12,17 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { cohortWorld, FIXTURE_POLICY, T, PUB, MIN, H, DAY, S, prov } from "./lib/cohort-world.mjs";
 import { readUniverse, assembleCohort } from "../worker/lib/cohort-assembly.js";
-import { evaluatePublication, publishSnapshot, rankDigest, UNSET_NUMERIC_GATES, NUMERIC_GATES } from "../worker/lib/publication-gate.js";
+import { evaluatePublication, publishSnapshot, loadPublicationObservations, rankDigest, UNSET_NUMERIC_GATES, NUMERIC_GATES } from "../worker/lib/publication-gate.js";
 import { buildSnapshot, persistSnapshot, loadSnapshot, loadCitedObservations, replaySnapshot, explainRankChanges } from "../worker/lib/rank-snapshot.js";
 import { reconcileSnapshot, explainShadowDiff } from "../worker/lib/cohort-selection.js";
+import { createControlRecord } from "../worker/lib/recovery-fence.js";
 import { computeCoverage, coverageSeries, ALL_CHAINS } from "../worker/lib/coverage.js";
 import { UNSET_GATES } from "../worker/lib/cohort-expansion.js";
 import { SOURCE_POLICY_V1, uncalibrated } from "../worker/lib/source-policy.js";
 import { recordDecision, evaluate } from "../worker/lib/inclusion.js";
 import { applyEvent, mintRegistryId } from "../worker/lib/registry-lifecycle.js";
 import { submitRequest, stewardAction } from "../worker/lib/corrections.js";
+import { handleV1Rankings } from "../worker/handlers/v1/rankings.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const results = [];
@@ -51,6 +53,7 @@ function oracle(truth, size) {
 const digestOf = (top) => createHash("sha256").update(top.map((x, i) => `${i + 1}\tasset\t${x.id}\t${x.s}\n`).join("")).digest("hex");
 const ranked = (b) => b.rows.filter((r) => r.rank !== null).map((r) => ({ id: r.subject_id, s: r.cap_value }));
 
+const control = createControlRecord(); // the recovery record a publication must pass (#755)
 const w = await cohortWorld();
 const { db, ids, truth, options } = w;
 const assemble = async ({ at = T, knownAt = PUB, ...o } = {}) => {
@@ -95,12 +98,13 @@ check("each larger asset that is not ranked is in the queue with its row's reaso
   check("same value recorded twice: ranked once, citing the lower observation id", both.length === 2 && rowOf(c25.b, "duplicated").inputs.price_obs_id === both[0].obs_id);
   const br = rowOf(c25.b, "bridged").inputs.netted;
   check("bridged leg: subtracted once, with its own stored amount, chain and backing deployment", br.length === 1 && br[0].amount_base === w.whole(5_000_000) && br[0].chain === "eip155:10"
-    && br[0].backed_by === w.deps["bridged@1"] && rowOf(c25.b, "bridged").cap_value === "5400000000.000000", br);
+    && br[0].backed_by === w.deps["bridged@1"] && br[0].minted_obs_id === br[0].supply_obs_id && br[0].escrow_obs_ids.length === 2 && rowOf(c25.b, "bridged").cap_value === "5400000000.000000", br);
   check("two native legs add up; neither is treated as a duplicate", rowOf(c25.b, "two-native").cap_value === "5200000000.000000" && rowOf(c25.b, "two-native").inputs.netted.length === 0);
   check("a representation names what it is counted through", rowOf(c25.b, "wrapper").inputs.represents.of === ids["future-price"] && rowOf(c25.b, "receipt").inputs.represents.kind === "reserve-backed-receipt");
 }
 {
-  const a = await assemble({ escrows: [] });
+  const u = await readUniverse(db, { at: T, knownAt: PUB });
+  const a = { b: await buildSnapshot(assembleCohort({ ...u, escrows: [] }, options).input) };
   check("no escrow figure: the bridged asset is withheld, not assumed to be backed", rowOf(a.b, "bridged").reason === "unreconciled-representation" && rowOf(a.b, "bridged").inputs.netting_reason.includes("escrow"), rowOf(a.b, "bridged"));
   const legs = (b, k) => rowOf(b, k).inputs.netted;
   check("a withheld asset still lists its excluded leg, with the reason and what backs it", legs(a.b, "bridged").length === 1 && legs(a.b, "bridged")[0].deployment_id === w.deps["bridged@10"] && legs(a.b, "bridged")[0].backed_by === w.deps["bridged@1"]
@@ -142,7 +146,7 @@ const records = async (b, a, o = {}) => ({
   reconstruction: { content_hash: b.header.content_hash, rank_digest: await rankDigest(b.rows), reviewer_kind: "human", reviewer_role: "independent_reviewer", independent: true, completed_at: iso(T + 5 * MIN), evidence_ref: "test-record" },
   approval: { content_hash: b.header.content_hash, decision: "go", approver_role: "designated_owner", decided_at: iso(T + 6 * MIN), decision_ref: "test-decision" }, ...o });
 const full = await records(c25.b, c25.a);
-const obs = await loadCitedObservations(db, c25.b.rows);
+const obs = await loadPublicationObservations(db, c25.b.rows);
 const gate = (o = {}) => evaluatePublication({ built: c25.b, observations: obs, previous: null, now: NOW, ...full, ...o });
 const reasons = (g) => g.failing.map((f) => `${f.gate}:${f.reason}${f.metric ? `:${f.metric}` : ""}`);
 
@@ -189,7 +193,7 @@ for (const [name, o, want] of one) { const g = await gate(o); check(`gate: ${nam
 }
 {
   const count = async () => (await db.prepare("SELECT COUNT(*) AS n FROM rank_snapshots").first()).n;
-  const no = await publishSnapshot(db, c25.b, { ...full, approval: null }, { now: NOW });
+  const no = await publishSnapshot(db, c25.b, { ...full, approval: null }, { now: NOW, control });
   check("publish: refused without approval, nothing written", no.result === "refused-by-gate" && await count() === 0, no);
 }
 // Only the gate may write a snapshot from Worker code.
@@ -206,13 +210,13 @@ async function buildLost() {
   const at = assembleCohort(await readUniverse(w2.db, { at: T, knownAt: PUB }), w2.options), b = await buildSnapshot(at.input), rec = await records(b, at);
   const broken = { prepare: (sql) => { if (/INSERT INTO coverage_metrics/.test(sql)) throw new Error("fixture: write refused"); return w2.db.prepare(sql); }, batch: (x) => w2.db.batch(x) };
   let threw = false;
-  try { await publishSnapshot(broken, b, rec, { now: NOW }); } catch { threw = true; }
-  const before = await counts(), again = await publishSnapshot(w2.db, b, rec, { now: NOW });
+  try { await publishSnapshot(broken, b, rec, { now: NOW, control }); } catch { threw = true; }
+  const before = await counts(), again = await publishSnapshot(w2.db, b, rec, { now: NOW, control });
   return { threw, before, again: { result: again.result, coverage: again.coverage }, after: await counts() };
 }
 
 /* ------------------------------------- published, then history moves on */
-const p1 = await publishSnapshot(db, c25.b, full, { now: NOW });
+const p1 = await publishSnapshot(db, c25.b, full, { now: NOW, control });
 check("publish: with every record present the snapshot is stored as published", p1.result === "applied" && p1.status === "published", p1);
 {
   const { a, b } = c25, stored = await loadSnapshot(db, p1.snapshot_id);
@@ -236,6 +240,19 @@ check("publish: with every record present the snapshot is stored as published", 
   const lost = await buildLost();
   check("publish: a failed coverage write is an error, and running it again stores only what is missing", lost.threw && lost.before.snaps === 1 && lost.before.rows === 0 && lost.again.result === "no-op"
     && lost.again.coverage === "applied" && lost.after.snaps === 1 && lost.after.rows === cov.metrics.length, lost);
+  // The public read (#164): nothing that is not counted goes missing between the netting kernel and the reader.
+  const answers = new Map();
+  for (const id of truth.keys()) answers.set(id, (await handleV1Rankings(new Request(`https://x.test/api/v1/assets/${id}/capitalization?snapshot=${encodeURIComponent(p1.snapshot_id)}`), { HEALTH_DB: db }, { now: () => Date.parse(NOW) }).then((r) => r.json())).data);
+  let legsSeen = 0, wrappersSeen = 0; const lost164 = [];
+  for (const [id, ev] of Object.entries(a.evidence)) {
+    const d = answers.get(id), shown = d?.representations_netted ?? [];
+    for (const e of ev.netting.excluded) { legsSeen++; if (!shown.some((x) => x.deployment_id === e.deploymentId && x.reason === e.reason && x.reason)) lost164.push([truth.get(id).key, "leg", shown]); }
+    if (shown.length !== ev.netting.excluded.length) lost164.push([truth.get(id).key, "count", shown]);
+    const of = ev.netting.representation?.of ?? null;
+    if (of) wrappersSeen++;
+    if ((d?.represents?.of ?? null) !== of || (of && d.represents.kind !== ev.netting.representation.kind)) lost164.push([truth.get(id).key, "represents", d?.represents]);
+  }
+  check(`API: every excluded leg (${legsSeen}) is listed with its reason, and every wrapper or receipt (${wrappersSeen}) names what it is counted through`, legsSeen >= 3 && wrappersSeen >= 4 && lost164.length === 0, lost164);
   check("stored snapshot verifies and equals the build", stored.hash_verified && stored.header.content_hash === b.header.content_hash);
 }
 
@@ -292,12 +309,12 @@ const now2 = await assemble({ knownAt: LATER });
 }
 {
   const NOW2 = iso(LATER);
-  const over = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2 });
+  const over = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, control });
   check("a different build cannot overwrite a published snapshot", over.result === "rejected-conflict", over);
-  const stale = await publishSnapshot(db, now2.b, full, { now: NOW2, restates: p1.snapshot_id, note: "test-correction" });
+  const stale = await publishSnapshot(db, now2.b, full, { now: NOW2, control, restates: p1.snapshot_id, note: "test-correction" });
   check("restatement: the first snapshot's approval and reconstruction do not carry over", stale.result === "refused-by-gate"
     && reasons(stale.gate).includes("owner-approval:other-snapshot") && reasons(stale.gate).includes("reconstruction:other-snapshot"), stale);
-  const r = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, restates: p1.snapshot_id, note: "test-correction" });
+  const r = await publishSnapshot(db, now2.b, await records(now2.b, now2.a), { now: NOW2, control, restates: p1.snapshot_id, note: "test-correction" });
   check("restatement: the new revision has its own coverage rows, and the first keeps its own", r.coverage === "applied" && (await coverageSeries(db, { snapshotId: r.snapshot_id })).length > 0
     && (await coverageSeries(db, { snapshotId: p1.snapshot_id })).length > 0, r.coverage);
   check("restatement: published as a new revision with its own records", r.result === "applied" && r.supersedes === p1.snapshot_id, r);

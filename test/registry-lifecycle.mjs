@@ -4,7 +4,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { D1 } from "./d1.mjs";
-import { REGISTRY_TABLES, listDeployments, relationshipsAsOf } from "../worker/lib/registry.js";
+import { REGISTRY_TABLES, listDeployments, relationshipsAsOf, addMapping, addRelationship, createEntity } from "../worker/lib/registry.js";
 import {
   applyEvent, resolveAsset, resolveContract, resolveTicker, nameAt, publishedDeployments,
   mintRegistryId, isIssued, rename, merge, split, createAssetOp, OP_RESULT, OPERATIONS,
@@ -294,7 +294,78 @@ function projection(db) {
     check("…and those triggers refuse an identity edit", edit);
   }
 
-  const failed = results.filter((r) => !r.ok).length;
+  // ---- Two changes prepared from the same state ---------------------------------
+// The second change lands after the first has read the registry and before it
+// writes. The first must then be refused whole: no row, no event.
+{
+  const T = Date.UTC(2026, 0, 1), t1 = T + DAY;
+  const prov = (k) => ({ sourceRef: "fixture", observedAt: T, recordedAt: T, recordedBy: "fixture", evidenceLocator: `fixture:${k}` });
+  const act = (db, k, op, args) => applyEvent(db, { eventKey: k, op, args, reason: "fixture", prov: prov(k) });
+  async function world() {
+    const db = new D1("./migrations"), a = [], d = [], e = [];
+    for (let i = 0; i < 4; i++) { a.push(await mintRegistryId(db, "asset")); await act(db, `a${i}`, "create-asset", { id: a[i], effectiveAt: T }); }
+    for (let i = 0; i < 4; i++) d.push(await mintRegistryId(db, "deployment"));
+    for (let i = 0; i < 3; i++) { e.push(await mintRegistryId(db, "entity")); await createEntity(db, { id: e[i], kind: "issuer", validFrom: T }, prov(`e${i}`), { reason: "fixture", eventKey: `e${i}` }); }
+    const dep = (i, h) => ({ id: d[i], assetId: a[0], chainNamespace: "eip155", chainReference: "1", assetNamespace: "erc20", assetReference: "0x" + h.repeat(20), decimals: 18, finalized: true, firstSeenRef: "fixture:1" });
+    await act(db, "n0", "rename", { subjectId: a[0], value: "OLD", effectiveAt: T });
+    await act(db, "d0", "add-deployment", { deployment: dep(0, "11"), effectiveAt: T });
+    await addRelationship(db, { kind: "issued_by", fromId: a[0], toId: e[0], validFrom: T }, prov("r0"), { reason: "fixture", eventKey: "r0" });
+    return { db, a, d, e, dep };
+  }
+  const rename0 = (value) => ({ op: "rename", args: (w) => ({ subjectId: w.a[0], value, effectiveAt: t1 }) });
+  const first1 = (value) => ({ op: "rename", args: (w) => ({ subjectId: w.a[1], value, effectiveAt: t1 }) });
+  const fix0 = (value) => ({ op: "correct", args: (w) => ({ subjectId: w.a[0], value }) });
+  const into = (from, to) => ({ op: "merge", args: (w) => ({ mergedId: w.a[from], survivorId: w.a[to], effectiveAt: t1 }) });
+  const move = (i, h) => ({ op: "migrate-contract", args: (w) => ({ fromDeploymentId: w.d[0], to: w.dep(i, h), effectiveAt: t1 }) });
+  const issuer = (i) => ({ op: "repoint-relationship", args: (w) => ({ kind: "issued_by", fromId: w.a[0], oldToId: w.e[0], newToId: w.e[i], effectiveAt: t1 }) });
+  const delist0 = { op: "delist", args: (w) => ({ assetId: w.a[0], effectiveAt: t1 }) };
+  const withdraw0 = { op: "withdraw-deployment", args: (w) => ({ deploymentId: w.d[0], effectiveAt: t1 }) };
+  const map0 = (w) => addMapping(w.db, { subjectId: w.a[0], provider: "test-provider", providerId: "test-id", method: "steward" }, prov("m0"), { reason: "fixture", eventKey: "m0" });
+  const add0 = { op: "add-deployment", args: (w) => ({ deployment: w.dep(1, "22"), effectiveAt: t1 }) };
+  const swap0 = { op: "redenominate", args: (w) => ({ assetId: w.a[0], successorId: w.fresh[0], ratio: "0.001", effectiveAt: t1 }) };
+  const split0 = { op: "split", args: (w) => ({ sourceId: w.a[0], intoIds: w.fresh, effectiveAt: t1 }) };
+  async function overlap(mine, theirs) {
+    const w = await world();
+    w.fresh = [await mintRegistryId(w.db, "asset"), await mintRegistryId(w.db, "asset")];
+    let other = null, theirState = null;
+    const late = { prepare: (sql) => w.db.prepare(sql), batch: async (st) => {
+      other = typeof theirs === "function" ? await theirs(w) : await act(w.db, "theirs", theirs.op, theirs.args(w));
+      theirState = stateHash(w.db);
+      return w.db.batch(st);
+    } };
+    const r = await act(late, "mine", mine.op, mine.args(w));
+    return { r, other, untouched: theirState !== null && stateHash(w.db) === theirState, retry: () => act(w.db, "mine", mine.op, mine.args(w)) };
+  }
+  for (const [name, mine, theirs] of [
+    ["two renames of one asset", rename0("AAA"), rename0("BBB")],
+    ["two first names of one asset", first1("AAA"), first1("BBB")],
+    ["two corrections of one name", fix0("AAA"), fix0("BBB")],
+    ["a name correction and a rename", fix0("AAA"), rename0("BBB")],
+    ["one asset merged into two", into(0, 1), into(0, 2)],
+    ["two assets merged into each other", into(0, 1), into(1, 0)],
+    ["a merge into an asset that was merged away", into(0, 1), into(1, 2)],
+    ["two migrations of one contract", move(1, "22"), move(2, "33")],
+    ["a migration and a withdrawal of one contract", move(1, "22"), withdraw0],
+    ["a withdrawal and a migration of one contract", withdraw0, move(1, "22")],
+    ["two new issuers of one asset", issuer(1), issuer(2)],
+    ["a delisting and a merge", delist0, into(0, 1)],
+    ["a merge and a delisting", into(0, 1), delist0],
+    ["a delisting and a new provider mapping", delist0, map0],
+    ["a new deployment of an asset that was merged away", add0, into(0, 1)],
+    ["a redenomination and a merge", swap0, into(0, 1)],
+    ["a split and a merge", split0, into(0, 1)],
+  ]) {
+    const o = await overlap(mine, theirs);
+    check(`overlap, ${name}: the later one is refused and stores nothing`,
+      o.other?.status === "applied" && o.r.status === OP_RESULT.conflict && /changed while/.test(o.r.error || "") && o.untouched, { r: o.r, other: o.other, untouched: o.untouched });
+  }
+  const free = await overlap(rename0("AAA"), first1("BBB"));
+  check("overlap, two different assets: both are applied", free.other.status === "applied" && free.r.status === "applied", free);
+  const again = await overlap(rename0("AAA"), rename0("BBB"));
+  check("overlap, a refused rename can be retried under the same key after a new read", (await again.retry()).status === "applied");
+}
+
+const failed = results.filter((r) => !r.ok).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -31,6 +31,8 @@ export const QUOTA_KEY = "asset_watchlist.size";
 export const MAX_NAME = 100;
 export const MAX_NOTE = 500;
 export const MAX_IMPORT_ITEMS = 500;
+/** Provisional: a pause this long starts a new visit. */
+export const VISIT_GAP_MS = 30 * 60_000;
 
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 const ASSET_RE = /^ast_[0-9a-z]{26}$/;
@@ -140,7 +142,7 @@ export class D1AssetWatchlistStore {
     const by = new Map(lists.map((l) => [l.list_id, { ...l, items: [] }]));
     for (const it of items) {
       const a = this.resolver.byId(it.asset_id);
-      by.get(it.list_id)?.items.push({ ...it, lifecycle: a?.lifecycle ?? (a ? { status: "active" } : { status: "unknown" }) });
+      by.get(it.list_id)?.items.push({ ...it, name: a?.name ?? null, symbol: a?.symbol ?? null, lifecycle: a?.lifecycle ?? (a ? { status: "active" } : { status: "unknown" }) });
     }
     return [...by.values()];
   }
@@ -254,13 +256,24 @@ export class D1AssetWatchlistStore {
 
   /* ---------- visits ---------- */
 
-  /** Records a visit; returns the previous one (null on the first visit). */
+  /**
+   * Records a visit; returns when the previous one ended (null on the first).
+   * Requests less than VISIT_GAP_MS apart are one visit, so that a reload or a
+   * saved change does not erase what changed since the user last looked.
+   */
   async recordVisit(userId) {
     const now = this.clock();
     await this.db.prepare(`INSERT INTO asset_watchlist_visits (user_id, last_visit_at, previous_visit_at) VALUES (?, ?, NULL)
-      ON CONFLICT (user_id) DO UPDATE SET previous_visit_at = last_visit_at, last_visit_at = excluded.last_visit_at`).bind(userId, now).run();
+      ON CONFLICT (user_id) DO UPDATE SET
+        previous_visit_at = CASE WHEN excluded.last_visit_at - last_visit_at >= ? THEN last_visit_at ELSE previous_visit_at END,
+        last_visit_at = excluded.last_visit_at`).bind(userId, now, VISIT_GAP_MS).run();
+    return this.lastVisit(userId);
+  }
+
+  /** When the previous visit ended, without recording one. */
+  async lastVisit(userId) {
     const r = await this.db.prepare(`SELECT previous_visit_at FROM asset_watchlist_visits WHERE user_id = ?`).bind(userId).first();
-    return { last_visit_at: r.previous_visit_at ?? null };
+    return { last_visit_at: r?.previous_visit_at ?? null };
   }
 
   /* ---------- data-subject paths (#255) ---------- */

@@ -27,6 +27,7 @@
 // this module.
 // ----------------------------------------------------------------------------
 
+import { storeRawResponse, evidenceUsable, EvidenceRefused } from "../lib/raw-evidence.js";
 import { withJobRun, readCheckpoint, advanceCheckpoint } from "../lib/jobs.js";
 import { freshness } from "../lib/freshness.js";
 import { validateEnvelope } from "../lib/evidence.js";
@@ -101,7 +102,7 @@ export async function runMarketIngest(env, opts = {}) {
     }
 
     // #196: an observation without its stored evidence is unavailable, so none is fetched.
-    if (typeof opts.evidence?.put !== "function") {
+    if (!evidenceUsable(opts.evidence)) {
       for (const src of enabled) sources[src.source_id] = { state: "unavailable", reason: "evidence_unavailable" };
       return { outcome: "failed", errorClass: "evidence_unavailable", attempted: 0, succeeded: 0, failed: 0, subrequests: 0, sources, metrics: m, partitions, outcomes };
     }
@@ -211,8 +212,10 @@ async function ingestBatch(ctx, src, dataset, batch) {
 
   const ids = mapped.map((s) => s.provider_ids[src.source_id]);
   const req = src.request(dataset, ids, now());
+  const newest_before = await newestRow(db, dataset);
+  m.rows_read++;
   m.subrequests++;
-  const res = await callSource(opts.transport, req, { timeoutMs: opts.timeoutMs, now });
+  const res = { ...await callSource(opts.transport, req, { timeoutMs: opts.timeoutMs, now }), newest_before };
   if (!res.ok) {
     for (const s of mapped) mark(s, res.failure);
     return { completed: 0, failure: res.failure };
@@ -228,8 +231,14 @@ async function ingestBatch(ctx, src, dataset, batch) {
   }
 
   // Raw evidence first: no row is written without the body it came from.
-  const rawKey = `market/${src.source_id}/${res.hash}.json`;
-  await opts.evidence.put(rawKey, res.text);
+  let rawKey;
+  try {
+    rawKey = await storeRawResponse(opts.evidence, src, { sub_kind: dataset === "price" ? "spot_price" : "supply", res, now: now() });
+  } catch (e) {
+    if (!(e instanceof EvidenceRefused)) throw e;
+    for (const s of mapped) mark(s, e.refused);
+    return { completed: 0, failure: e.refused };
+  }
   m.raw_stored++;
 
   let completed = 0;
@@ -238,7 +247,12 @@ async function ingestBatch(ctx, src, dataset, batch) {
     const rec = records.get(s.provider_ids[src.source_id]);
     if (typeof rec === "string") { mark(s, rec); completed++; continue; }
     if (m.rows_written >= budgets.maxRowsWritten) return { completed, budget: "rows" };
-    mark(s, await writeRecord(ctx, src, dataset, s, rec, res, rawKey));
+    try { mark(s, await writeRecord(ctx, src, dataset, s, rec, res, rawKey)); }
+    catch (e) {
+      if (!(e instanceof ResponseOvertaken)) throw e;
+      mark(s, "overtaken");
+      return { completed, failure: "overtaken" };
+    }
     completed++;
   }
   return { completed };
@@ -253,14 +267,56 @@ function canonical(v) {
   const t = v.replace(/0+$/, "").replace(/\.$/, "");
   return t === "" ? "0" : t;
 }
+/**
+ * A response that has been overtaken: another run stored a different value for
+ * the same source time after this one was requested. Which of the two the source
+ * said last cannot be known, so nothing is written and the page is read again.
+ */
+export class ResponseOvertaken extends Error {
+  constructor(id) { super(`observation write: ${id} was stored after this response was requested`); this.name = "ResponseOvertaken"; this.reason = "overtaken"; }
+}
+
+const tableOf = (dataset) => (dataset.split(":")[0] === "price" ? "price_observations" : "supply_observations");
+
+/**
+ * The newest row before a request is sent: { n, obs_id }, or n 0 when there is
+ * none. Rows are never deleted, so a later row has a higher number, until a
+ * database restore starts the numbers again. The id tells the two apart.
+ */
+export async function newestRow(db, dataset) {
+  const r = await db.prepare(`SELECT rowid AS n, obs_id FROM ${tableOf(dataset)} ORDER BY rowid DESC LIMIT 1`).first();
+  return { n: Number(r?.n ?? 0), obs_id: r?.obs_id ?? null };
+}
+
+/** Was row `n` stored before the request that noted `before`? */
+async function storedBefore({ db, m }, dataset, n, before) {
+  if (!before) return true; // the caller noted nothing (recorded responses, single runs)
+  if (n > before.n) return false;
+  const r = await db.prepare(`SELECT obs_id FROM ${tableOf(dataset)} WHERE rowid = ?`).bind(before.n).first();
+  m.rows_read++;
+  return r?.obs_id === before.obs_id;
+}
+
 const isZero = (v) => /^0+(\.0+)?$/.test(v);
 
+// Two runs can overlap. A run that finds another row appended since its read
+// reads again; it gives up after this many attempts, and the page is retried.
+const WRITE_ATTEMPTS = 4;
+
 export async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) {
+  for (let i = 0; i < WRITE_ATTEMPTS; i++) {
+    const outcome = await tryWriteRecord(ctx, src, dataset, subject, rec, res, rawKey);
+    if (outcome !== null) return outcome;
+  }
+  throw new Error(`observation write: ${WRITE_ATTEMPTS} attempts lost to other runs`);
+}
+
+async function tryWriteRecord(ctx, src, dataset, subject, rec, res, rawKey) {
   const { db, now, m } = ctx;
   if (recordProblem(dataset, rec)) return "malformed";
   const [kind, definition] = dataset.split(":");
   const value = canonical(rec.value);
-  const ingested_at = now();
+  const started_at = now();
   const zero = isZero(value);
   if (zero && kind === "price") return "malformed"; // a listed price of 0 is a source error, not an observation
 
@@ -271,7 +327,7 @@ export async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) 
     observed_at = res.received_at;
     reason = "source-time-missing";
   } else {
-    const f = freshness(FRESHNESS_DATASET[kind], observed_at, ingested_at);
+    const f = freshness(FRESHNESS_DATASET[kind], observed_at, started_at);
     if (f.freshness === "stale" || f.freshness === "expired") {
       if (!zero) status = "stale";
       reason = f.freshness === "stale" ? "source-time-stale" : "source-time-beyond-withhold";
@@ -287,23 +343,34 @@ export async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) 
   // with other decimals is a restatement, not a repeat.
   const unitCol = kind === "price" ? "quote_currency" : "decimals";
   const unit = kind === "price" ? rec.unit : rec.decimals;
-  let prev;
+  const series = { source_id: src.source_id, subject_type: subject.subject_type, subject_id: subject.subject_id, ...(kind === "price" ? {} : { definition }) };
+  let prev, match, latest;
   if (reason === "source-time-missing") {
     prev = await db.prepare(
       `SELECT obs_id, ${col} AS v FROM ${table} WHERE source_id = ? AND subject_type = ? AND subject_id = ?${defSql}
-         AND evidence_hash = ? AND reason = 'source-time-missing' ORDER BY ingested_at DESC LIMIT 1`,
+         AND evidence_hash = ? AND reason = 'source-time-missing' ORDER BY ingested_at DESC, rowid DESC LIMIT 1`,
     ).bind(src.source_id, subject.subject_type, subject.subject_id, ...defArg, res.hash).first();
     m.rows_read++;
     if (prev && prev.v === value) return "unchanged";
+    match = { ...series, evidence_hash: res.hash, reason };
+    latest = prev?.obs_id ?? null;
     prev = null; // a different response without a time is a new observation, not a restatement
   } else {
     prev = await db.prepare(
-      `SELECT obs_id, ${col} AS v, ${unitCol} AS u FROM ${table} WHERE source_id = ? AND subject_type = ? AND subject_id = ?${defSql}
-         AND observed_at = ? ORDER BY ingested_at DESC LIMIT 1`,
+      `SELECT rowid AS n, obs_id, ingested_at, ${col} AS v, ${unitCol} AS u FROM ${table} WHERE source_id = ? AND subject_type = ? AND subject_id = ?${defSql}
+         AND observed_at = ? ORDER BY ingested_at DESC, rowid DESC LIMIT 1`,
     ).bind(src.source_id, subject.subject_type, subject.subject_id, ...defArg, observed_at).first();
     m.rows_read++;
     if (prev && prev.v === value && prev.u === unit) return "unchanged";
+    // Only a response asked for after `prev` was stored may restate it.
+    if (prev && !await storedBefore(ctx, dataset, Number(prev.n), res.newest_before)) throw new ResponseOvertaken(prev.obs_id);
+    match = { ...series, observed_at };
+    latest = prev?.obs_id ?? null;
   }
+
+  // A scheduled tick stamps its rows with its start. One that started earlier can
+  // still ask later: its row then belongs after the row it restates, not before.
+  const ingested_at = Math.max(started_at, Number(prev?.ingested_at ?? 0));
 
   const envelope = {
     evidence_type: "market_feed", sub_kind: kind === "price" ? "spot_price" : "supply",
@@ -320,14 +387,17 @@ export async function writeRecord(ctx, src, dataset, subject, rec, res, rawKey) 
     source_id: src.source_id, observed_at, ingested_at, status, reason,
     evidence_locator: `evidence://${rawKey}`, evidence_hash: res.hash, supersedes: prev ? prev.obs_id : null,
   };
+  const ifLatest = { match, id: latest };
+  let done;
   if (kind === "price") {
-    await appendPrice(db, { ...common, price: value, quote_currency: rec.unit, source_kind: src.kind });
+    done = await appendPrice(db, { ...common, price: value, quote_currency: rec.unit, source_kind: src.kind }, { ifLatest });
   } else {
-    await appendSupply(db, {
+    done = await appendSupply(db, {
       ...common, definition, amount_base: value, decimals: rec.decimals, units: "token",
       attribution: "third_party_computed", methodology_ref: src.methodology_ref || `source:${src.source_id}`,
-    });
+    }, { ifLatest });
   }
+  if (!done) return null; // another run appended first: read again
   m.rows_written++;
   return zero ? "observed-zero" : status === "stale" ? "stale" : "observed";
 }

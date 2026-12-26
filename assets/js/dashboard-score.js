@@ -335,6 +335,7 @@
       if (!data.scored || data.score == null) {
         head.textContent = data.reason === "session_ended" ? "Session ended — sign in again to see your score."
           : data.reason === "access_denied" ? "Score access denied."
+          : data.reason === "score_paused" ? "Current scores are paused — a price feed has stopped."
           : data.unavailable ? "Score unavailable — our sources did not answer. This is not a zero."
           : "No score yet — nothing has been read on-chain for this wallet.";
       } else {

@@ -71,6 +71,8 @@ Count, volume, median price, tokens traded, share of supply traded and last sale
 - **Indicative capitalization** (#111) is not read.
 - **Marketplace verification** is recorded as one source's opinion (`source_opinion`), never as identity.
 
+- **Incomplete records:** a holder without a readable count, or a collection bid without a price or size, makes the dimension `insufficient`; it is never dropped. A second sales source that cannot be read, or an unstated upgrade right, lowers confidence one step and is noted.
+
 ## Required and optional inputs
 **Required:** all four dimensions. These outcomes withhold the overall rating:
 
@@ -142,3 +144,4 @@ Implementation check, not validation: `bidDepth`, `holderConcentration` and `was
 - 2026-12-18 (documentation only, version unchanged): validation status names the calculation oracle (DFS-20261218-S13).
 - 2026-12-23 (0.1.0-draft, behaviour fix, #192): an excluded collection carries its review state. Thresholds stay null; no output was published.
 - 2026-12-23 (0.1.0-draft, owner decision, #192): one holder with two counts is `conflicting` and gives no share. Thresholds stay null; no output was published.
+- 2026-12-24 (0.1.0-draft, defect fix, #192): missing or unreadable records no longer lower a severity. Thresholds stay null; no output was published.

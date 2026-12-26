@@ -41,6 +41,10 @@ const { chromium } = require("playwright");
   await open("A23Phone", "scenario=stale", 390); await step("phone Check again", "Check again", "stm"); await step("phone Check again twice", "Check again", "stm");
   await open("A23Phone", "scenario=conflict", 390); await step("phone Show the reviewed correction", "Show the reviewed correction", "ans");
 
+  await open("A23Phone", "scenario=loading", 390); await loadCheck("A23Phone loading"); await step("phone Stop", "Stop", "stm"); await step("phone Ask again", "Ask again", "ans"); await step("phone finished answer", "Show the finished answer (prototype)", "ans");
+  await open("A23Phone", "scenario=offline", 390); await loadCheck("A23Phone offline"); await step("phone Reconnect", "Reconnect", "stm"); await step("phone Send the question", "Send the question", "ans");
+  for (const [b, wd] of [["A23RoutePhone", 390], ["A23RouteDesk", 1440]]) { await open(b, "view=down", wd); await loadCheck(b); await step(b + " Check again", "Check again", "dnl"); await step(b + " Check again twice", "Check again", "dnl"); }
+
   await open("A23Desk", "question=q3"); await loadCheck("A23Desk"); await step("desk Retry explanation", "Retry explanation", "stm");
   await open("A23Desk", "question=q4"); await step("desk Show the reviewed correction", "Show the reviewed correction", "an");
   await open("A23Desk", "question=q5"); await step("desk Check again", "Check again", "stm");

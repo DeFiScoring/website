@@ -7,9 +7,9 @@
 //
 //   createGrant(db, { artifact_id, recipient_ref, expires_at, now, random })  → { token } (token shown once)
 //   revokeGrant(db, { grant_id, now })
-//   retrieve(db, r2, { artifact_id, format, token, if_none_match, now })      → HTTP-shaped { status, headers, body }
+//   retrieve(db, r2, { format, token, if_none_match, now, keyring })          → HTTP-shaped { status, headers, body }
 //   correct(db, { artifact_id, replacement_id, kind, reason, now })           links old digest → replacement; notices
-//   history(db, { artifact_id, token, now })                                  authorized historical view
+//   history(db, { token, now, keyring })                                      authorized historical view
 //   reconcileAfterRestore(db, revocationLog, { attested })                    re-apply revocations newer than the backup;
 //                                                                             ok only when the log is proven complete (#751)
 //   revocationLogDigest(entries)                                              head digest kept outside the restored D1
@@ -18,10 +18,15 @@
 // A grant is readable only while (#751, #779): it is unrevoked and unexpired,
 // its copy is not withdrawn, it names the copy's own book, and the book's
 // owner still holds an unrevoked `client_share` consent for that book.
+// Reading also needs, at that moment, the owner's paid plan, the approval of
+// that exact revision and a reviewer who is still authorized (readRefusal).
+// `now` may be a function: it is then read again after the file is loaded.
 // ----------------------------------------------------------------------------
 
 import { sha256Hex } from "../../../assets/js/pro/canon.js";
 import { instant, stillValid } from "./instant.js";
+import { accountFor, planRefusal } from "./account.js";
+import { approvalRefusal, recordRefusal, UNKNOWN_REASONS } from "./release-gate.js";
 
 export const DOWNLOADED_COPY_LIMITATION =
   "Copies that were already downloaded cannot be recalled or deleted by DeFi Scoring. This notice marks them as superseded.";
@@ -31,6 +36,21 @@ const MIME = { pdf: "application/pdf", csv: "text/csv; charset=utf-8", json: "ap
 const grantIdOf = (token) => "gr_" + sha256Hex("grant:" + token).slice(0, 32);
 // A denied, expired, revoked or withdrawn reader gets one indistinguishable answer.
 const DENIED = { status: 404, headers: { ...NO_STORE }, body: null };
+// Not a refusal: the reader's link may be good, and the answer could not be worked out.
+const unavailable = (error) => ({ status: 503, headers: { ...NO_STORE }, body: { error } });
+const timeOf = (now) => (typeof now === "function" ? now() : now);
+
+/**
+ * Why a copy may not be read now, or null. Used for a recipient's link, for a new
+ * link and for a client viewer's list. c: a pro_issued row with its job's review_id
+ * and the book's owner.
+ */
+export async function readRefusal(db, c, now) {
+  if (c.status === "withdrawn") return "artifact_withdrawn";
+  const plan = planRefusal(await accountFor({ HEALTH_DB: db }, { id: c.book_owner }, Date.parse(now)));
+  if (plan) return plan;
+  return approvalRefusal(db, { review_id: c.review_id, book_id: c.book_id, revision_digest: c.revision_digest, now, superseded: c.status === "superseded" });
+}
 
 export async function createGrant(db, { artifact_id, book_id, recipient_ref, expires_at, now, random }) {
   const exp = instant(expires_at);
@@ -38,17 +58,20 @@ export async function createGrant(db, { artifact_id, book_id, recipient_ref, exp
   if (!stillValid(exp, now)) return { ok: false, reason: "expiry_not_in_future" };
   // A link is only issued for a copy of the named book whose owner consents to sharing it.
   const bound = await db.prepare(
-    `SELECT i.book_id, b.owner_user_id,
+    `SELECT i.book_id, i.status, i.revision_digest, b.owner_user_id, b.owner_user_id AS book_owner, (SELECT j.review_id FROM pro_issue_jobs j WHERE j.job_id = i.job_id) AS review_id,
             (SELECT COUNT(*) FROM pro_consent_receipts c WHERE c.user_id = b.owner_user_id AND c.scope = 'client_share' AND c.book_id = i.book_id AND c.revoked_at IS NULL) AS share_consents
        FROM pro_issued i LEFT JOIN pro_books b ON b.book_id = i.book_id WHERE i.artifact_id = ?`).bind(artifact_id).first();
   if (!bound || bound.book_id !== book_id || !bound.owner_user_id) return { ok: false, reason: "artifact_not_in_book" };
   if (!(Number(bound.share_consents) > 0)) return { ok: false, reason: "share_consent_required" };
+  const closed = await readRefusal(db, bound, now);
+  if (closed) return { ok: false, reason: closed };
   const tok = random();
   const grant_id = grantIdOf(tok);
   await db.prepare(`INSERT INTO pro_access_grants (grant_id, artifact_id, book_id, recipient_ref, expires_at, created_at) VALUES (?,?,?,?,?,?)`)
     .bind(grant_id, artifact_id, book_id, recipient_ref, exp, now).run();
-  // The link carries only the random token: no book, client, address or name.
-  return { ok: true, grant_id, token: tok, link_path: `/r/${tok}`, expires_at: exp };
+  // The link carries only the random token: no book, client, address or name. The token follows "#",
+  // which a browser never sends, so it reaches no server log, proxy or referrer.
+  return { ok: true, grant_id, token: tok, link_path: `/trust/shared-report/#${tok}`, expires_at: exp };
 }
 
 export async function revokeGrant(db, { grant_id, now }) {
@@ -60,12 +83,13 @@ export async function revokeGrant(db, { grant_id, now }) {
 
 // One query decides every condition, so a stale row in one table cannot
 // re-open access that another table has closed.
-const GRANT_SQL = `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.format, i.issued_at, i.replaced_by, i.revision_digest,
-         i.book_id AS artifact_book_id, b.owner_user_id AS book_owner,
+const GRANT_SQL = `SELECT g.*, i.status AS artifact_status, i.object_key, i.sha256, i.manifest_json, i.signature, i.format, i.issued_at, i.replaced_by, i.revision_digest,
+         i.book_id AS artifact_book_id, i.job_id, i.key_id, j.review_id, b.owner_user_id AS book_owner,
          (SELECT COUNT(*) FROM pro_consent_receipts c
            WHERE c.user_id = b.owner_user_id AND c.scope = 'client_share' AND c.book_id = g.book_id AND c.revoked_at IS NULL) AS share_consents
     FROM pro_access_grants g
     JOIN pro_issued i ON i.artifact_id = g.artifact_id
+    LEFT JOIN pro_issue_jobs j ON j.job_id = i.job_id
     LEFT JOIN pro_books b ON b.book_id = g.book_id
    WHERE g.grant_id = ?`;
 
@@ -85,31 +109,45 @@ async function grantRow(db, grant_id) {
   return db.prepare(GRANT_SQL).bind(grant_id).first();
 }
 
-async function checkGrant(db, token, now) {
-  if (!token || typeof token !== "string") return null;
+/** → { row } | { refused } | { unknown }. Everything is read again on each call. */
+async function checkGrant(db, token, now, keyring) {
+  if (!token || typeof token !== "string") return { refused: "unknown_grant" };
   const g = await grantRow(db, grantIdOf(token));
-  return grantRefusal(g, now) ? null : g;
+  const why = grantRefusal(g, now) || await readRefusal(db, { ...g, status: g.artifact_status }, now);
+  if (UNKNOWN_REASONS.includes(why)) return { unknown: "access_unconfirmed" };
+  if (why) return { refused: why };
+  return recordRefusal(g, keyring) ? { unknown: "record_damaged" } : { row: g };
 }
 
-export async function retrieve(db, r2, { token, format, if_none_match, now }) {
-  const g = await checkGrant(db, token, now);
-  if (!g) {
-    if (token) await receipt(db, grantIdOf(token), now, "denied");
+export async function retrieve(db, r2, { token, format, if_none_match, now, keyring }) {
+  const start = timeOf(now);
+  const first = await checkGrant(db, token, start, keyring);
+  if (first.unknown) return unavailable(first.unknown);
+  if (!first.row) {
+    if (token) await receipt(db, grantIdOf(token), start, "denied");
     return DENIED;
   }
+  const g = first.row;
   if (format && format !== g.format) return DENIED;
   const etag = `"${g.sha256}"`;
   if (if_none_match && if_none_match === etag) {
-    await receipt(db, g.grant_id, now, "not_modified");
+    await receipt(db, g.grant_id, start, "not_modified");
     return { status: 304, headers: { ...NO_STORE, etag }, body: null };
   }
   if (!g.object_key) return { status: 410, headers: { ...NO_STORE }, body: { error: "not_archived" } };
-  const obj = await r2.get(g.object_key);
-  if (!obj) return { status: 503, headers: { ...NO_STORE }, body: { error: "object_unavailable" } };
-  if (sha256Hex(obj.bytes) !== g.sha256) return { status: 503, headers: { ...NO_STORE }, body: { error: "checksum_mismatch" } };
-  await receipt(db, g.grant_id, now, "served");
+  const obj = await r2?.get(g.object_key);
+  // Reading the file takes time: whatever ended meanwhile gives no file, and a copy replaced meanwhile says so.
+  const end = timeOf(now), again = await checkGrant(db, token, end, keyring);
+  if (again.unknown) return unavailable(again.unknown);
+  if (!again.row) {
+    await receipt(db, g.grant_id, end, "denied");
+    return DENIED;
+  }
+  if (!obj) return unavailable("object_unavailable");
+  if (sha256Hex(obj.bytes) !== g.sha256) return unavailable("checksum_mismatch");
+  await receipt(db, g.grant_id, end, "served");
   const headers = { ...NO_STORE, etag, "content-type": MIME[g.format], "content-disposition": `attachment; filename="defiscoring-issued-${g.sha256.slice(0, 12)}.${g.format}"` };
-  if (g.artifact_status === "superseded") headers["x-report-status"] = "superseded";
+  if (again.row.artifact_status === "superseded") headers["x-report-status"] = "superseded";
   return { status: 200, headers, body: obj.bytes };
 }
 
@@ -122,17 +160,21 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
   if (kind === "correction" && !replacement_id) return { ok: false, reason: "replacement_required" };
   const orig = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(artifact_id).first();
   if (!orig) return { ok: false, reason: "not_found" };
+  if (orig.status === "withdrawn") return { ok: false, reason: "already_withdrawn" };
+  if (kind === "correction" && orig.status === "superseded") return { ok: false, reason: "already_replaced" };
   if (kind === "correction") {
     // A correction links to a real, live copy of the same book, never to itself.
     const rep = await db.prepare(`SELECT book_id, status FROM pro_issued WHERE artifact_id = ?`).bind(replacement_id).first();
     if (!rep || replacement_id === artifact_id) return { ok: false, reason: "replacement_not_found" };
     if (rep.book_id !== orig.book_id) return { ok: false, reason: "replacement_other_book" };
     if (rep.status === "withdrawn") return { ok: false, reason: "replacement_withdrawn" };
+    // Otherwise two copies could each name the other as the current one.
+    if (rep.status !== "issued") return { ok: false, reason: "replacement_not_current" };
   }
   const grants = (await db.prepare(`SELECT grant_id FROM pro_access_grants WHERE artifact_id = ? AND revoked_at IS NULL`).bind(artifact_id).all()).results;
   const stmts = [
     db.prepare(`INSERT INTO pro_corrections (correction_id, artifact_id, replacement_id, kind, reason, at) VALUES (?,?,?,?,?,?)`).bind(correction_id, artifact_id, replacement_id, kind, reason, now),
-    db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = ? WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
+    db.prepare(`UPDATE pro_issued SET status = ?, replaced_by = COALESCE(?, replaced_by) WHERE artifact_id = ?`).bind(kind === "withdrawal" ? "withdrawn" : "superseded", replacement_id, artifact_id),
     ...grants.map((g) => db.prepare(`INSERT OR IGNORE INTO pro_notices (notice_id, correction_id, grant_id, state) VALUES (?,?,?, 'pending')`).bind(`nt_${correction_id}_${g.grant_id}`, correction_id, g.grant_id)),
   ];
   if (kind === "withdrawal") stmts.push(db.prepare(`INSERT INTO pro_revocation_log (kind, ref_id, at) VALUES ('artifact', ?, ?)`).bind(artifact_id, now));
@@ -143,18 +185,24 @@ export async function correct(db, { correction_id, artifact_id, replacement_id =
 }
 
 /** The authorized reader's view: original timestamp, superseded status and the replacement. */
-export async function history(db, { token, now }) {
-  const g = await checkGrant(db, token, now);
-  if (!g) return DENIED;
+export async function history(db, { token, now, keyring = {} }) {
+  const c = await checkGrant(db, token, timeOf(now), keyring);
+  if (c.unknown) return unavailable(c.unknown);
+  if (!c.row) return DENIED;
+  const g = c.row;
   const corr = (await db.prepare(`SELECT kind, reason, replacement_id, at FROM pro_corrections WHERE artifact_id = ? ORDER BY at`).bind(g.artifact_id).all()).results;
   const notices = (await db.prepare(`SELECT n.notice_id, n.state FROM pro_notices n WHERE n.grant_id = ?`).bind(g.grant_id).all()).results;
   // A corrected copy names every version it superseded (the other direction of replaced_by).
   const supersedes = (await db.prepare(
     `SELECT c.artifact_id, i.revision_digest, i.issued_at, c.reason, c.at FROM pro_corrections c JOIN pro_issued i ON i.artifact_id = c.artifact_id
       WHERE c.replacement_id = ? AND c.kind = 'correction' AND i.book_id = ? ORDER BY c.at`).bind(g.artifact_id, g.book_id).all()).results;
+  const manifest = JSON.parse(g.manifest_json);
   return {
     status: 200, headers: { ...NO_STORE },
     body: {
+      format: g.format, stored: !!g.object_key,
+      // What the reader's own device needs to check the file. A key this server no longer knows stays unknown.
+      manifest, signature: g.signature, public_key: Object.hasOwn(keyring, manifest.key_id) ? keyring[manifest.key_id] : null,
       issued_at: g.issued_at, status: g.artifact_status, revision_digest: g.revision_digest, sha256: g.sha256,
       replaced_by: g.replaced_by, supersedes, corrections: corr, pending_notices: notices.filter((n) => n.state === "pending").length,
       limitation: corr.length ? DOWNLOADED_COPY_LIMITATION : null, expires_at: g.expires_at,

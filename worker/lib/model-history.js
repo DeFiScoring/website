@@ -26,7 +26,9 @@
 
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { canonicalJson } from './model-registry.js';
+import { canonicalJson, LEGACY_MODELS } from './model-registry.js';
+import { publishedReportFor } from './validation-reports.js';
+import { WALLET_FAMILY, walletDocumentedHistory } from './wallet-model-history.js';
 import { governanceFor } from './model-monitoring.js';
 
 export const HISTORY_PAYLOAD_VERSION = '1';
@@ -291,6 +293,25 @@ export async function versionsWithoutPeriod(db, { family_id, class_label, cohort
   return results.filter((r) => !withPeriod.has(r.version_id)).map((r) => ({ version_id: r.version_id, state: r.state, snapshots: r.snapshots }));
 }
 
+/**
+ * The same, for a whole family over every cohort, with the first and last
+ * published dates each version served. This is how a version that only ever ran
+ * as a canary is shown: it has no period, because it never replaced the active one.
+ */
+export async function familyVersionsWithoutPeriod(db, { family_id, periods }) {
+  const { results } = await db.prepare(
+    `SELECT i.version_id, v.version, v.class_label, v.state, COUNT(DISTINCT i.snapshot_id) AS snapshots, MIN(s.as_of) AS first_at, MAX(s.as_of) AS last_at
+       FROM model_versions v JOIN risk_snapshot_items i ON i.version_id = v.version_id JOIN risk_snapshots s ON s.snapshot_id = i.snapshot_id
+      WHERE v.family_id = ? AND s.state = 'published'
+      GROUP BY i.version_id, v.version, v.class_label, v.state ORDER BY i.version_id`,
+  ).bind(family_id).all();
+  const withPeriod = new Set(periods.map((p) => p.version_id));
+  return results.filter((r) => !withPeriod.has(r.version_id)).map((r) => ({
+    version_id: r.version_id, version: r.version, class: r.class_label, state: r.state, snapshots: r.snapshots,
+    first_snapshot_date: day(r.first_at), last_snapshot_date: day(r.last_at),
+  }));
+}
+
 // ── canonical payload (S11 page, planned /api/v1 routes) ──────────────────────
 
 const hashOf = (v) => bytesToHex(sha256(new TextEncoder().encode(canonicalJson(v))));
@@ -364,16 +385,20 @@ export const HISTORY_PAGE = Object.freeze({ '/api/v1/coverage/history': 31, '/ap
  * page. The records equal the same section of historyPayload; records_hash
  * covers recording_started and the records on this page.
  *   family: every class of the family; cohort: that cohort, on all chains ("*").
+ * A family's body also names what its periods cannot show: versions that served
+ * without a period, and the versions documented before the registry existed.
  */
-export async function historyPage(db, { path, family = null, cohort = null, limit = HISTORY_PAGE[path], before = null, as_of }) {
+export async function historyPage(db, { path, family = null, cohort = null, limit = HISTORY_PAGE[path], before = null, as_of, reportFor = publishedReportFor }) {
   const section = HISTORY_ROUTES[path];
   if (!section) throw new HistoryError('unknown_history_route', path);
-  let records, recording_started, next = null;
+  let records, recording_started, next = null, extra = {};
   if (section === 'model_history') {
     const { results } = await db.prepare('SELECT DISTINCT class_label FROM model_versions WHERE family_id = ? ORDER BY class_label').bind(family).all();
     records = [];
-    for (const { class_label } of results) records.push(...await modelPeriods(db, { family_id: family, class_label, governanceAt: as_of }));
+    for (const { class_label } of results) records.push(...await modelPeriods(db, { family_id: family, class_label, reportFor, governanceAt: as_of }));
     recording_started = records.map((p) => p.effective_from).filter(Boolean).sort()[0] ?? null;
+    extra = { versions_without_period: await familyVersionsWithoutPeriod(db, { family_id: family, periods: records }),
+      documented_history: family === WALLET_FAMILY ? walletDocumentedHistory(LEGACY_MODELS.find((m) => m.family.family_id === family).version) : [] };
   } else {
     const first = await db.prepare('SELECT MIN(as_of) AS at FROM risk_snapshots WHERE cohort_id = ?').bind(cohort).first();
     recording_started = day(first?.at);
@@ -393,7 +418,7 @@ export async function historyPage(db, { path, family = null, cohort = null, limi
     }
   }
   return { next, body: { history_payload_version: HISTORY_PAYLOAD_VERSION, as_of, recording_started,
-    records_hash: hashOf({ recording_started, [section]: records }), [section]: records } };
+    records_hash: hashOf({ recording_started, [section]: records, ...extra }), [section]: records, ...extra } };
 }
 
 // Field → allowed types ('null' allowed where listed). Used by the shape test

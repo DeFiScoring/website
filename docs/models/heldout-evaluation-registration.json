@@ -1,0 +1,99 @@
+{
+  "schema": "heldout-registration/2",
+  "registration": "866-v2-evidence",
+  "registered_at": "2026-12-22",
+  "mode": "synthetic_offline_only",
+  "cases": {
+    "count": 120,
+    "per_category": 20,
+    "categories": [
+      "overlapping_exposure",
+      "trade_attribution",
+      "lending_liquidity",
+      "stale_or_corrected",
+      "conflicting_sources",
+      "permission_or_billing"
+    ],
+    "incident_clusters": 30,
+    "cases_per_incident": 4,
+    "decomposable": 60,
+    "projection_digest": "sha256:9d352cab2550c4e62f2d539e937d1813bdf50fe6bfdec4b8d63849bbf4693e4e",
+    "assignment_digest": "sha256:e5654d085ce810e44e1a877e93f299b35068d79c89025f4f450e09fbbfa13bbb",
+    "separate_split_digest": "sha256:6411613a3189efaaf7ad72e3c9af7f7604d9a283d32735bed5dab3df85724a9c"
+  },
+  "key_commitment": "sha256:e561b6773945c4ebf4c27079e1df19c76b5ec4c629489beeebb3bd9897363cc0",
+  "arms": {
+    "template": {
+      "model_id": null,
+      "max_calls": 0,
+      "tasks": [],
+      "binding_revision": null,
+      "provider_revision": null
+    },
+    "single_small": {
+      "model_id": "@cf/openai/gpt-oss-20b",
+      "max_calls": 1,
+      "tasks": [
+        "review"
+      ],
+      "binding_revision": "workers-ai-binding-messages/1",
+      "provider_revision": null
+    },
+    "single_large": {
+      "model_id": "@cf/openai/gpt-oss-120b",
+      "max_calls": 1,
+      "tasks": [
+        "review"
+      ],
+      "binding_revision": "workers-ai-binding-messages/1",
+      "provider_revision": null
+    },
+    "panel_3_plus_1": {
+      "model_id": "@cf/openai/gpt-oss-20b",
+      "max_calls": 4,
+      "tasks": [
+        "portfolio",
+        "trade_flow",
+        "source",
+        "editor"
+      ],
+      "binding_revision": "workers-ai-binding-messages/1",
+      "provider_revision": null
+    }
+  },
+  "limits": {
+    "inference_nano_per_case": "6000000",
+    "reviewer_ms_per_case": 180000,
+    "reviewer_nano_per_ms": "20000",
+    "per_call_input_tokens": 6000,
+    "per_call_output_tokens": 800,
+    "provider_options": "ordinary Workers AI binding defaults",
+    "tariffs": "synthetic list prices",
+    "price_revision": "synthetic-2026-12-15",
+    "price_book_digest": "sha256:674fbc7151f10afb9fc610514a9b0a30c944e66b880c0a57fe0e81a17ea5c68e"
+  },
+  "adjudication": {
+    "primary_raters": 2,
+    "independent_adjudicator": true,
+    "scope": "all four arms on all registered cases"
+  },
+  "comparison": {
+    "min_gain_pp": 5,
+    "ci_level": 0.95,
+    "resamples": 2000,
+    "seed": 866,
+    "compare": "best eligible single by correct decomposable completions",
+    "method": "paired incident-cluster percentile bootstrap",
+    "tie_break": "single_small"
+  },
+  "stop_on": [
+    "material_fabrication",
+    "unauthorized_disclosure",
+    "double_charge",
+    "budget_overrun",
+    "missing_usage",
+    "incomplete_adjudication",
+    "evidence_mismatch"
+  ],
+  "retain_simpler_when_inconclusive": true
+}

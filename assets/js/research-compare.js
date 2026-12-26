@@ -49,7 +49,7 @@
   function go(ids, asOf, focusSel) {
     history.pushState(null, "", hrefFor(ids, asOf));
     view.dispatchEvent(new CustomEvent("defi:query")); // the Views menu re-checks "modified" (#233)
-    load().then(function () { var f = focusSel && view.querySelector(focusSel); if (f) f.focus(); });
+    load().then(function (r) { var f = r !== false && focusSel && view.querySelector(focusSel); if (f) f.focus(); });
   }
 
   // ---- Cells --------------------------------------------------------------
@@ -79,11 +79,15 @@
     var R = [];
     R.push({ label: "Classes and peer group", cells: ok.map(function (x) {
       return esc(x.classes.join(", ")) + '<span class="rs-sub">' + (x.peer_group ? esc(x.peer_group.name) : "No peer group") + "</span>"; }) });
-    R.push({ label: "Rank by capitalization", unit: "in cohort", key: function (x) { return x.rank; }, cells: ok.map(function (x) {
+    // Market capitalization and value at issuer NAV are different measures, from
+    // different lists (#171): when both are present each cell says which it is.
+    var kinds = ok.map(function (x) { return x.measure ? x.measure.key : ""; }), one = kinds.every(function (k) { return k === kinds[0]; }), m = one ? ok[0].measure : null;
+    var by = function (x) { return one ? "" : '<span class="rs-sub" data-measure>by ' + esc(x.measure ? x.measure.noun : "market capitalization") + "</span>"; };
+    R.push({ label: one ? "Rank by " + (m ? m.noun : "capitalization") : "Rank in its own list", unit: one ? "in cohort" : "not one ranking", key: one ? function (x) { return x.rank; } : null, cells: ok.map(function (x) {
       return x.rank == null ? S.badge("insufficient", { text: "Unranked" }) + '<span class="rs-reason">' + esc(REASON[x.rank_reason] || x.rank_reason || "") + "</span>"
-        : '<span class="num">#' + esc(x.rank) + "</span>" + (x.rank_status === "tied" ? " (tied)" : ""); }) });
-    R.push({ label: "Circulating cap", unit: "USD", key: function (x) { return x.cap_usd; }, cells: ok.map(function (x) {
-      return x.cap_usd == null ? NONE() + (x.cap_note ? '<span class="rs-reason">' + esc(x.cap_note) + "</span>" : "") : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>"; }) });
+        : '<span class="num">#' + esc(x.rank) + "</span>" + (x.rank_status === "tied" ? " (tied)" : "") + by(x); }) });
+    R.push({ label: one ? (m ? m.short : "Circulating cap") : "Published value", unit: one ? "USD" : "USD, different measures", key: one ? function (x) { return x.cap_usd; } : null, cells: ok.map(function (x) {
+      return x.cap_usd == null ? NONE() + (x.cap_note ? '<span class="rs-reason">' + esc(x.cap_note) + "</span>" : "") : '<span class="num">' + esc(fmt(x.cap_usd, "usd")) + '</span><span class="rs-sub">as of ' + esc(day(x.cap_as_of)) + "</span>" + (x.cap_status === "stale" ? S.badge("stale") : "") + by(x); }) });
     R.push({ label: "Overall risk severity", unit: "0–100, higher = more risk", key: function (x) { return x.rating.value; }, cells: ok.map(ratingCell) });
     dimKeys.forEach(function (k) {
       var lab = ok[0].dimensions.filter(function (d) { return d.key === k; })[0].label;
@@ -130,9 +134,8 @@
             esc(x.peer_group_name ? "in " + x.peer_group_name : "no peer group") + "</option>"; }).join("") + "</optgroup>";
       }
     } else {
-      var all = await SRC.rankings({ cohort: "fungible", sort: "rank", as_of: asOf });
+      var all = await SRC.tokens(asOf);
       var list = all.ok ? all.rows : [];
-      if (all.ok && all.pages > 1) list = list.concat((await SRC.rankings({ cohort: "fungible", sort: "rank", as_of: asOf, page: 2 })).rows);
       opts = list.filter(function (x) { return ids.indexOf(x.asset_id) < 0; }).map(function (x) {
         return '<option value="' + esc(x.asset_id) + '">' + esc(x.name) + " (" + esc(x.symbol) + ")</option>"; }).join("");
     }
@@ -141,16 +144,21 @@
       (full ? '<span class="rs-sub" style="display:inline">At most ' + SRC.MAX_COMPARE + " assets. Remove one to add another.</span>" : "") + "</form>";
   }
 
+  var seq = 0; // the newest load; an answer for an older address is dropped
   async function load() {
+    var my = ++seq;
     var q = readQuery(), body = $("rc-body");
     $("rc-banners").innerHTML = "";
     S.render(body, "loading", { title: "Comparison", view: view });
     if (!q.ids.length) {
+      var first = await picker([], [], q.as_of);
+      if (my !== seq) return false; // a newer load owns the page
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Comparison", detail: "Choose two to four assets to compare." }) + (await picker([], [], q.as_of));
+      body.innerHTML = S.block("empty", { title: "Comparison", detail: "Choose two to four assets to compare." }) + first;
       return;
     }
     var ans = await SRC.compare(q.ids, q.as_of);
+    if (my !== seq) return false; // a newer load owns the page
     body.removeAttribute("aria-busy");
     if (!ans.ok) {
       S.render(body, "unavailable", { title: "Comparison", detail: ans.unserved ? ans.message : undefined, missing: ans.unserved ? undefined : ans.message, rely: "No values are shown rather than guessed.", view: view,
@@ -184,7 +192,9 @@
       }).join("") + "</ul>");
     }
     if (ok.length === 1) h.push(S.block("empty", { title: "Comparison", detail: "Add at least one more asset to compare." }));
-    h.push(await picker(shown, ok, q.as_of));
+    var pick = await picker(shown, ok, q.as_of);
+    if (my !== seq) return false; // a newer load owns the page
+    h.push(pick);
 
     // Problem subjects (not found, tombstoned) are listed, not tabulated.
     ans.subjects.filter(function (x) { return x.status !== "ok"; }).forEach(function (x) {
@@ -236,7 +246,7 @@
     var q = readQuery(), id = b.getAttribute("data-remove");
     go(q.ids.filter(function (x) { return x !== id; }), q.as_of, "#rc-pick");
   });
-  window.addEventListener("popstate", function () { load().then(function () { SRC.focusHeading(true); }); });
+  window.addEventListener("popstate", function () { load().then(function (r) { if (r !== false) SRC.focusHeading(true); }); });
   if (window.DefiWatch) window.DefiWatch.wire(view);
   if (window.DefiViewsMenu) window.DefiViewsMenu.mount(view, { kind: "compare", slot: document.getElementById("vw-slot") });
   load().then(function () { SRC.focusHeading(); });
