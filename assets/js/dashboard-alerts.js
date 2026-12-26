@@ -40,36 +40,6 @@
   };
   var TONE_COLOR = { success: "var(--defi-good)", error: "var(--defi-bad)", warning: "var(--defi-warn)", pending: "var(--defi-warn)", muted: "var(--defi-muted, #8a8f98)" };
   function words(s) { return String(s).replace(/[_:]+/g, " ").trim(); }
-  function number(n, digits, least) { return Number(n).toLocaleString(undefined, { minimumFractionDigits: least || 0, maximumFractionDigits: digits || 8 }); }
-  function dollars(n, digits) { return "$" + number(n, digits, n % 1 ? 2 : 0); }
-  // How many decimals a reading needs beside its limit: rounded, but never so
-  // far that it seems to be on the other side of it.
-  function decimals(value, limit) {
-    var digits = value > 0 && value < 1 ? 2 - Math.floor(Math.log10(value)) : 2;
-    while (digits < 12 && (value.toFixed(digits) - limit) * (value - limit) <= 0) digits++;
-    return digits;
-  }
-  // What a rule fired on, from the reading that is stored with it (the
-  // evaluators in worker/lib/alerts.js). Without the numbers only the kind of
-  // rule is named. "Was below", not "fell below": the first reading of a new
-  // rule fires as well.
-  function whatFired(kind, s) {
-    s = s || {};
-    var name = KIND_LABELS[kind] || "Alert", side = s.direction === "above" ? ", above " : ", below ";
-    var limit = typeof s.threshold === "number";
-    if (kind === "health_factor" && limit && typeof s.hf === "number") return "Health factor was " + number(s.hf, decimals(s.hf, s.threshold)) + side + number(s.threshold);
-    if (kind === "liquidation_risk" && limit && typeof s.hf === "number") return "Liquidation risk: health factor was " + number(s.hf, decimals(s.hf, s.threshold)) + ", below " + number(s.threshold);
-    if (kind === "price" && limit && typeof s.price === "number") {
-      return "Token price was " + dollars(s.price, decimals(s.price, s.threshold)) + side + dollars(s.threshold) + (s.token ? " (token " + fmtAddr(s.token) + ")" : "");
-    }
-    if (kind === "score_change" && typeof s.delta === "number" && typeof s.score === "number") {
-      var points = number(Math.abs(s.delta), 2);
-      return "Score " + (s.delta < 0 ? "fell " : "rose ") + points + (points === "1" ? " point" : " points") +
-        (typeof s.previous === "number" ? ", from " + number(s.previous, 2) : "") + " to " + number(s.score, 2);
-    }
-    if (kind === "approval_change" && Array.isArray(s.new) && s.new.length) return s.new.length + (s.new.length === 1 ? " new token approval" : " new token approvals");
-    return name;
-  }
   // Why an alert was not delivered, from error_message as the scheduled run
   // stores it (worker/handlers/cron.js). It can hold a provider's own answer,
   // so only what is known here is said; renderDeliveries() logs the rest.
@@ -84,13 +54,14 @@
     return "the message could not be sent";
   }
   // One row of the list as data: { tone, color, label, reason, summary }.
-  // The summary is built from what the writer stores ({ kind, reason,
-  // snapshot }); it never shows the raw JSON snapshot or a raw code.
+  // The server words the summary, the same as in the message it sent
+  // (worker/lib/alerts.js). Without it only the kind of rule is named,
+  // never the raw JSON snapshot or a raw code.
   function deliveryView(d) {
     d = d || {};
     var v = DELIVERY_VIEW[d.status] || { tone: "warning", label: "Unknown status (" + words(d.status || "none") + ")" };
     var p = d.payload || {};
-    var summary = p.summary ? String(p.summary) : whatFired(p.kind, p.snapshot);
+    var summary = String(d.summary || KIND_LABELS[p.kind] || "Alert");
     var reason = DELIVERY_REASON[d.reason] || DELIVERY_REASON[d.error_message] || (d.status === "failed" ? whyNotDelivered(d.error_message) : null);
     return { tone: v.tone, color: TONE_COLOR[v.tone], label: v.label, reason: reason, summary: summary };
   }

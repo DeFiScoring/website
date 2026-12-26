@@ -10,6 +10,7 @@
  */
 
 const API_BASE = (token) => `https://api.telegram.org/bot${token}`;
+const TIMEOUT_MS = 10000; // as for webhooks and mail
 
 export function isConfigured(env) {
   return Boolean(env.TELEGRAM_BOT_TOKEN);
@@ -17,7 +18,8 @@ export function isConfigured(env) {
 
 /**
  * send({ chatId, text, parseMode? }) — returns { ok, error?, status?, message_id? }
- * where status is the HTTP status of a refusal.
+ * where status is the HTTP status of a refusal. Throws when nobody knows
+ * whether the message arrived: no answer in time, or a broken connection.
  *
  * `text` should be already-escaped per the chosen parse mode. The default
  * parse mode is HTML because it's easier to escape correctly than MarkdownV2.
@@ -35,6 +37,7 @@ export async function send(env, { chatId, text, parseMode = "HTML" }) {
       parse_mode: parseMode,
       disable_web_page_preview: true,
     }),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) {
     const t = await res.text();
@@ -51,7 +54,7 @@ export async function send(env, { chatId, text, parseMode = "HTML" }) {
  */
 export async function getMe(env) {
   if (!env.TELEGRAM_BOT_TOKEN) return null;
-  const res = await fetch(`${API_BASE(env.TELEGRAM_BOT_TOKEN)}/getMe`);
+  const res = await fetch(`${API_BASE(env.TELEGRAM_BOT_TOKEN)}/getMe`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) return null;
   const data = await res.json();
   return data.ok ? data.result : null;

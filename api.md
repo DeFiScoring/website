@@ -760,11 +760,11 @@ one. We send at most 3 codes to one URL, and 10 for one account, in 10 minutes.
   "rule": {
     "id": "01JEV7Q8M2ZK4T6N9B3XWHC5RD",
     "kind": "score_change",
-    "wallet_address": "0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+    "wallet_address": "0x1111111111111111111111111111111111111111"
   },
   "reason": "score_changed_by_-62",
   "snapshot": { "score": 598, "previous": 660, "delta": -62 },
-  "dashboard_url": "https://defiscoring.com/dashboard/?wallet=0x71c7656ec7ab88b098defb751b7401b5f6d8976f"
+  "dashboard_url": "https://defiscoring.com/dashboard/score/?wallet=0x1111111111111111111111111111111111111111"
 }
 ```
 

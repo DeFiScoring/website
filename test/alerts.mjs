@@ -320,7 +320,7 @@ const setTier = (env, addr, tier) => env.HEALTH_DB.prepare(
 
   const audit = await call("GET", "/api/alerts/deliveries");
   check("delivery surfaces in the user-facing audit log",
-    audit.json.success && (audit.json.deliveries || []).some((d) => d.status === "sent"),
+    audit.json.success && (audit.json.deliveries || []).some((d) => d.status === "sent" && /^[A-Z][^{}]+$/.test(d.summary)),
     audit.json.deliveries);
 
   // =========================================================================

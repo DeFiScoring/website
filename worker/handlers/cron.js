@@ -14,7 +14,7 @@
 
 import { holdBackCurrentScore, scoreInScale } from "../lib/legacy-row-class.js";
 import {
-  evaluateRule, formatAlertHtml, formatAlertText, formatAlertTelegram, formatAlertWebhook,
+  evaluateRule, alertSubject, formatAlertHtml, formatAlertText, formatAlertTelegram, formatAlertWebhook,
 } from "../lib/alerts.js";
 import { CHAINS, CHAINS_BY_ID } from "../lib/chains.js";
 import { AAVE_V3_POOLS } from "../lib/defi-protocols.js";
@@ -314,10 +314,11 @@ async function dispatchRule(env, rule, evalRes, meter = d1Meter()) {
     return out;
   }
 
-  const html  = formatAlertHtml(rule, evalRes);
-  const text  = formatAlertText(rule, evalRes);
-  const tgMsg = formatAlertTelegram(rule, evalRes);
-  const subject = `[DeFi Scoring] ${rule.kind.replace(/_/g, " ")} for ${rule.wallet_address.slice(0, 8)}…`;
+  const at    = Date.now();
+  const html  = formatAlertHtml(rule, evalRes, at);
+  const text  = formatAlertText(rule, evalRes, at);
+  const tgMsg = formatAlertTelegram(rule, evalRes, at);
+  const subject = alertSubject(rule, evalRes);
 
   for (const ch of results) {
     let delivery;
@@ -466,12 +467,13 @@ async function startDelivery(env, rule, channel, evalRes) {
 
 /**
  * A transport result is a known rejection when the receiver answered (an
- * HTTP status, a provider error body) or the send was refused before any
- * request left. Anything else (timeout, reset, DNS) is outcome unknown.
+ * HTTP status, a provider error body) or the message never left: refused
+ * here, or no access to the mail provider. Anything else (timeout, reset,
+ * DNS) is outcome unknown.
  */
 export function knownRejection(delivery) {
   if (delivery.status != null) return true;
-  return /^(gmail_send_failed|telegram_send_failed|telegram_api_error|unsafe_url|missing_|signing_failed|[a-z]+_not_configured)/
+  return /^(gmail_send_failed|gmail_token_failed|telegram_send_failed|telegram_api_error|unsafe_url|missing_|signing_failed|[a-z]+_not_configured)/
     .test(String(delivery.error || ""));
 }
 

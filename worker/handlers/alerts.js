@@ -19,6 +19,7 @@
 
 import { requireSession, newId } from "../lib/auth.js";
 import { requireTier, tierLimit } from "../lib/tiers.js";
+import { whatFired } from "../lib/alerts.js";
 import { validateWebhookUrl } from "../lib/webhook.js";
 import { mailbox } from "../lib/one-time-code.js";
 import {
@@ -409,11 +410,10 @@ export async function handleAlertDeliveriesList(request, env) {
 
   return json({
     success: true,
-    deliveries: (results || []).map((r) => ({
-      ...r,
-      payload: safeParseJson(r.payload_json),
-      payload_json: undefined,
-    })),
+    deliveries: (results || []).map(({ payload_json, ...r }) => {
+      const payload = safeParseJson(payload_json);
+      return { ...r, payload, summary: whatFired(payload?.kind, payload?.snapshot) };
+    }),
   });
 }
 

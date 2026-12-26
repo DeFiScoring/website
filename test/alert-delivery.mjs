@@ -9,7 +9,7 @@ import {
   STATUS, STATUSES, REASON, DEFAULT_POLICY, deliveryId, quietState, plan, dispatch,
   retryMessages, reconcile, replayMessage, userStatusView, backoffMs,
 } from "../worker/lib/alert-delivery.js";
-import { evaluateRule } from "../worker/lib/alerts.js";
+import { alertSubject, evaluateRule, formatAlertHtml, formatAlertTelegram, formatAlertText, whatFired } from "../worker/lib/alerts.js";
 import { send as sendTelegram } from "../worker/lib/telegram.js";
 import { send as sendWebhook } from "../worker/lib/webhook.js";
 // Same shape as eventId() in worker/lib/alert-state.js (#221, PR #298), inlined
@@ -389,7 +389,7 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
   const token = "0x" + "22".repeat(20);
   const fired = (kind, params, state, last) => {
     const e = evaluateRule({ kind, params, last_value: last ? JSON.stringify(last) : null }, state);
-    return e.fire ? view({ status: "sent", payload: { kind, reason: e.reason, snapshot: e.snapshot } }).summary : e;
+    return e.fire ? whatFired(kind, e.snapshot) : e;
   };
   const hf = (healthFactor) => ({ health: { healthFactor } }), price = (p) => ({ prices: { ["ethereum:" + token]: p } });
   const approvals = (n) => ({ approvals: Array.from({ length: n }, (_, i) => ({ token, spender: "0x" + String(i + 1).repeat(40), risk: "high" })) });
@@ -406,9 +406,36 @@ const NY = { timezone: "America/New_York", quiet_start: "22:00", quiet_end: "07:
     [fired("approval_change", {}, approvals(1)), "1 new token approval"],
     [fired("approval_change", {}, approvals(2)), "2 new token approvals"],
   ];
-  check("dashboard list: a sentence for every kind of rule, from what its evaluator stores", sentences.every(([is, want]) => is === want), sentences.filter(([is, want]) => is !== want));
-  const row = view({ status: "sent", payload: { kind: "health_factor", reason: "hf_below_threshold", snapshot: { hf: 1.2 } } });
-  check("dashboard list: without the limit it names the kind of rule, never the raw snapshot or its code", row.summary === "Health factor", row);
+  check("a sentence for every kind of rule, from what its evaluator stores", sentences.every(([is, want]) => is === want), sentences.filter(([is, want]) => is !== want));
+  check("without the limit the sentence names the kind of rule, never the raw snapshot or its code",
+    whatFired("health_factor", { hf: 1.2 }) === "Health Factor alert" && whatFired("price", null) === "Price alert" && whatFired(undefined, undefined) === "DeFi Scoring alert");
+  const payload = { kind: "health_factor", reason: "hf_below_threshold", snapshot: { hf: 1.2 } };
+  check("dashboard list: it shows the server's sentence, and without one only the kind of rule",
+    view({ status: "sent", summary: "Health factor was 1.2, below 1.3", payload }).summary === "Health factor was 1.2, below 1.3" && view({ status: "sent", payload }).summary === "Health factor",
+    view({ status: "sent", payload }));
+
+  // The three messages, for each kind of rule.
+  const W = "0x" + "a1".repeat(20), at = Date.UTC(2026, 0, 2, 3, 4);
+  const cases = [
+    ["health_factor", { hf: 1.2064, threshold: 1.3, direction: "below" }, /Below 1, the lending protocol may liquidate/, "/dashboard/score/?wallet=" + W],
+    ["health_factor", { hf: 2.5, threshold: 2, direction: "above" }, /was 2\.5, above 2/, "/dashboard/score/?wallet=" + W],
+    ["liquidation_risk", { hf: 1.05, threshold: 1.1 }, /Below 1, the lending protocol may liquidate/, "/dashboard/score/?wallet=" + W],
+    ["score_change", { score: 640, previous: 700, delta: -60 }, /Score fell 60 points, from 700 to 640/, "/dashboard/score/?wallet=" + W],
+    ["price", { price: 1790.5, threshold: 1800, direction: "below", token }, /\$1,790\.50, below \$1,800/, null],
+    ["approval_change", { approvals: [], new: Array.from({ length: 7 }, (_, i) => ({ chain: "base", token, spender: "0x" + String(i + 1).repeat(40), unlimited: i === 0, risk: "high" })) },
+      /0x1{40} may spend any amount of token 0x2{40} on Base[^]*0x2{40} may spend a limited amount[^]*and 2 more/, "/dashboard/approvals/"],
+    ["protocol_event", { events: [{ protocol: "<b>x</b>", kind: "implementation_change", class: "observed_event", evidence_ref: "ref-1" }] }, /implementation change, observed_event, reference ref-1/, null],
+  ];
+  const bad = cases.filter(([kind, snapshot, says, link]) => {
+    const rule = { kind, wallet_address: W }, title = whatFired(kind, snapshot);
+    const all = [formatAlertText, formatAlertHtml, formatAlertTelegram].map((f) => f(rule, { snapshot }, at));
+    return !all.every((m) => m.includes(title) && m.includes(W) && m.includes("2026-01-02 03:04 UTC") && says.test(m) && m.includes("https://defiscoring.com/dashboard/alerts/") &&
+      (link ? m.includes("https://defiscoring.com" + link) : !/dashboard\/(score|approvals)/.test(m)) && !/[{}]|undefined|null|NaN|threshold/.test(m)) ||
+      /<b>x/.test(all[1] + all[2]) || alertSubject(rule, { snapshot }) !== `[DeFi Scoring] ${title.replace("\u2026", "...")}, wallet 0xa1a1...a1a1`;
+  });
+  check("mail and Telegram: the sentence, the whole wallet, the time, what it means and two links; no raw data, and foreign text is escaped", bad.length === 0,
+    bad.map(([kind, snapshot]) => formatAlertText({ kind, wallet_address: W }, { snapshot }, at)));
+  check("above a limit there is no word about liquidation", !/liquidat/.test(formatAlertText({ kind: "health_factor", wallet_address: W }, { snapshot: cases[1][1] }, at)));
 
   // Why a message was not delivered, from the transports' own answers. They can
   // repeat what a provider said, and none of that is shown.
