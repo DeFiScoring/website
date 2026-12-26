@@ -115,6 +115,8 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     "single-label host":  "https://localhost/x",
     "reserved suffix":    "https://printer.local/x",
     "cloud .internal":    "https://metadata.google.internal/x",
+    "single label, with a dot at the end": "https://localhost./x",
+    "reserved suffix, with a dot at the end": "https://printer.local./x",
     "not a url":          "notaurl",
   };
   for (const [label, url] of Object.entries(rejected)) {
@@ -124,6 +126,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
   check("webhook URL accepted: plain https", validateWebhookUrl(HOOK).ok === true, validateWebhookUrl(HOOK));
   check("webhook URL accepted: explicit :443",
     validateWebhookUrl("https://hooks.example.com:443/x").ok === true, null);
+  check("webhook URL: spellings that ask for the same thing are stored as one",
+    ["https://hooks.example.com/x#1", "https://hooks.example.com./x", "https://HOOKS.example.com/x?", "https://hooks.example.com/x?#"].every((u) => validateWebhookUrl(u).url === "https://hooks.example.com/x"),
+    validateWebhookUrl("https://hooks.example.com./x?#1"));
   check("private-IP rejection is distinguishable from generic IP rejection",
     validateWebhookUrl("https://10.0.0.1/x").error === "private_ip_not_allowed",
     validateWebhookUrl("https://10.0.0.1/x"));
@@ -612,8 +617,15 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     await forget();
     await scanAlertRules(env9, { waitUntil() {} });
     check("no chain could be read and there is no earlier reading: nothing is stored, not zero approvals", await raw() === null, await raw());
-    check("no chain could be read: that is no answer, not an empty one", evaluateRule({ kind: "approval_change", params: {} }, { approvals: null }).fire === false && evaluateRule({ kind: "approval_change", params: {} }, { approvals: null }).snapshot == null);
-    check("an empty answer from a chain is still a reading of none", evaluateRule({ kind: "approval_change", params: {} }, { approvals: [] }).snapshot.approvals.length === 0);
+    // What was found in the cooldown is still sent when it ends, and is not lost with an unread run.
+    const held9 = { approvals: ["ethereum:a:b"], waiting: [{ chain: "ethereum", token: TOKEN9, spender: SPENDER, blockNumber: 7 }], told: ["ethereum:c:d:1"], at: 5 };
+    const rule = { kind: "approval_change", params: {}, last_value: JSON.stringify(held9) };
+    const late = evaluateRule(rule, { approvals: null, revoked: [] });
+    check("no chain could be read: a waiting approval is still sent, with the approvals of the last reading",
+      late.fire && late.snapshot.new.length === 1 && late.snapshot.approvals[0] === held9.approvals[0] && late.snapshot.told[0] === held9.told[0], late);
+    const again = evaluateRule({ ...rule, last_value: JSON.stringify(late.snapshot) }, { approvals: null, revoked: [] });
+    check("and is not sent a second time by the next unread run", !again.fire && again.held === true, again);
+    check("an empty answer from a chain is still a reading of none", evaluateRule({ ...rule, last_value: null }, { approvals: [], revoked: [] }).snapshot.approvals.length === 0);
     const curAfterFail = await env9.DEFI_CACHE.get("apprcur:v1:ethereum:" + w.toLowerCase());
     check("a failed log scan keeps its cursor for retry", curAfterFail === curBefore,
       { before: curBefore, after: curAfterFail });
@@ -650,16 +662,9 @@ const reading = async (env, id) => JSON.parse((await env.HEALTH_DB.prepare("SELE
     check("budget 0: scan completes on the snapshot without firing",
       s10.ok && s10.fired === 0, s10);
     check("budget 0: no live fetches attempted", fetches === 0, fetches);
-    check("budget 0: a rule nobody read for has no reading and no time", await reading(env10, rule10.json.id) == null, await reading(env10, rule10.json.id));
-
-    // Asked this time, and nothing usable came back: the snapshot stands in.
-    delete env10.ALERT_LIVE_BUDGET;
-    globalThis.fetch = async () => new Response("{}", { status: 200 });
-    await scanAlertRules(env10, { waitUntil() {} });
-    globalThis.fetch = realFetch10;
     const row10 = await env10.HEALTH_DB.prepare("SELECT computed_at FROM health_scores").first();
     const kept = await reading(env10, rule10.json.id);
-    check("live read failed: the reading has the time of the snapshot, not of this pass", kept?.hf === 2.5 && kept?.at === row10.computed_at, kept);
+    check("budget 0: the reading has the time of the snapshot, not of this pass", kept.hf === 2.5 && kept.at === row10.computed_at, kept);
   }
 
   // =========================================================================

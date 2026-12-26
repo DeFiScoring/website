@@ -482,7 +482,7 @@ function failing(db, match) {
   check("late answers: an endpoint gets 20 seconds of a run, then its other rules stay due", asked === 5 && scan.deferred === 3 && (await deliveries(db)).length === 5, { asked, scan });
 }
 {
-  // The blocks of an approval that could not be sent yet are read again.
+  // New approvals are read once, so one that cannot be sent now is not found again.
   const { db, env } = await world({ channels: ["webhook"] });
   env.ETHERSCAN_API_KEY = "synthetic";
   await db.prepare(`INSERT INTO alert_rules (id, user_id, wallet_address, kind, params_json, channels_json, created_at, updated_at)
@@ -490,18 +490,15 @@ function failing(db, match) {
   await writeApprovalCursor(env, "ethereum", WALLET, 100);
   const pad = (a) => "0x" + a.slice(2).padStart(64, "0");
   const grant = { address: "0x" + "aa".repeat(20), topics: ["0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925", pad(WALLET), pad("0x" + "bb".repeat(20))], data: "0x" + "f".repeat(64), blockNumber: "0x65" };
-  let asked = 0, silent = true;
-  const run = () => tick(env, { fetch: async (url) => {
+  let asked = 0;
+  const scan = await tick(env, { fetch: async (url) => {
     const u = new URL(String(url)), q = u.searchParams;
-    if (u.hostname !== "api.etherscan.io") { asked++; return silent ? timeout() : answer(); }
+    if (u.hostname !== "api.etherscan.io") { asked++; return timeout(); }
     if (q.get("action") === "eth_blockNumber") return Response.json({ jsonrpc: "2.0", id: 1, result: "0x70" });
     return Response.json({ status: "1", message: "OK", result: q.get("module") === "logs" && q.get("chainid") === "1" ? [grant] : [] });
   } });
-  const sent = () => db.prepare("SELECT status FROM alert_deliveries WHERE rule_id = 'r2'").all().then((r) => r.results.map((x) => x.status).join());
-  const scan = await run(), before = await sent();
-  silent = false;
-  await run(); await run();
-  check("no answer: a new approval for that endpoint stays due, and the next run sends it once", scan.fired === 2 && scan.deferred === 1 && before === "" && asked === 2 && (await sent()) === "sent", { asked, scan, before, sent: await sent() });
+  const row = await db.prepare("SELECT status, error_message FROM alert_deliveries WHERE rule_id = 'r2'").first();
+  check("no answer: a new approval for that endpoint is recorded as not sent", asked === 1 && scan.fired === 2 && scan.deferred === 0 && row?.status === "failed" && row.error_message === "endpoint_slow", { asked, scan, row });
 }
 
 // 18. a run that takes long ends, and the next one goes on from there
@@ -568,8 +565,8 @@ function failing(db, match) {
 }
 
 /* ---------- new token approvals ----------
- * Each one has to survive a cooldown, a stop, a lost write and a second rule for
- * the same wallet. */
+ * They are read from the chain once, so each one has to survive a cooldown, a
+ * stop, a lost write and a second rule for the same wallet. */
 const TOKEN = "0x" + "aa".repeat(20), SPENDER = (n) => "0x" + String(n).repeat(40);
 const word = (a) => "0x" + a.slice(2).padStart(64, "0");
 /** A wallet with approval rules for Telegram; `chain` answers what `approve` wrote. */
@@ -675,7 +672,7 @@ const HOUR = 3600_000;
   const first = w.said();
   await w.run();
   const again = w.said();
-  w.approve(2); await w.later(HOUR); await w.run();
+  w.approve(2); await w.run();
   check("approvals: after a lost cooldown write the next approval is sent too", first === "1:1 2:1" && again === "" && w.said() === "1:2 2:2", { first, again });
 }
 {
@@ -706,6 +703,26 @@ const HOUR = 3600_000;
     scans.every((s) => s.d1_calls <= s.d1_budget) && w.said().split(" ").sort().join() === "1:1,2:1", scans.map((s) => [s.d1_calls, s.processed]));
 }
 
+{
+  // Whatever the budget is, and wherever the run stops, both accounts are told once.
+  const lost = [];
+  let between = 0;
+  for (let budget = 15; budget <= 30; budget++) {
+    const w = await approvalWorld({ owners: 2 }), run = w.run;
+    w.approve(1);
+    for (let i = 0; i < 5; i++) {
+      w.env.ALERT_SCAN_D1_BUDGET = budget;
+      const scan = await run();
+      if (scan.capped && scan.processed === 1) between++;
+    }
+    w.env.ALERT_SCAN_D1_BUDGET = 60; // the smallest ones do not even pay for a message
+    await run();
+    const said = w.said().split(" ").sort().join();
+    if (said !== "1:1,2:1") lost.push([budget, said]);
+  }
+  check("approvals: a run that stops between two accounts takes nothing from the second one", between > 0 && !lost.length, [between, lost]);
+}
+
 // 26. more wallets than one run can read from the chain take turns
 {
   const w = await approvalWorld();
@@ -731,7 +748,7 @@ const HOUR = 3600_000;
     seen[0] < 10 && seen.at(-1) === 10 && new Set(firsts).size > 1, { seen, firsts });
 }
 
-// 27. The scan itself must not lose an alert. A simulated chain: `chain.hf`
+// 20. The scan itself must not lose an alert. A simulated chain: `chain.hf`
 // gives each wallet's Aave health factor per chain, `chain.logs` its approvals.
 const hex = (n) => BigInt(n).toString(16).padStart(64, "0");
 function onChain(t, chain) {
@@ -869,6 +886,135 @@ const grant = (block, { spender = "22", amount = "f".repeat(64) } = {}) => ({ ad
   check("approval inside the cooldown: the unlimited one, to the same spender, is sent when it ends", t.sent.webhook === 2 && JSON.stringify(chain.bodies.at(-1)).includes('"unlimited":true'), [t.sent, chain.bodies.at(-1)]);
 }
 check("an email that never left (no sign-in token) is a known failure", knownRejection({ ok: false, error: "gmail_token_failed: 503" }));
+
+// 21. An approval is not lost when the stored score cannot be read, nor when one
+//     answer of the explorer does not hold all events.
+{
+  // Two rules on one wallet, on two pages; the score cannot be read for the second page.
+  const ids = Array.from({ length: 101 }, (_, i) => "r" + String(i).padStart(3, "0"));
+  const { db, env } = await live({ rules: ids });
+  await db.prepare("UPDATE alert_rules SET kind = 'approval_change', params_json = '{}', last_value = NULL WHERE id IN ('r000', 'r100')").run();
+  const chain = { tip: 1000, logs: [] }, t = onChain(transports(), chain);
+  await tick(env, t);
+  chain.tip = 1010; chain.logs = [grant(1008)];
+  let reads = 0;
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => { if (/FROM health_scores/.test(sql) && ++reads === 2) throw new Error("synthetic D1 failure"); return prepare(sql); };
+  await tick(env, t); await tick(env, t);
+  check("approval: a failed read of the score does not take it from a rule on a later page", reads >= 2 && t.sent.webhook === 2, [t.sent, reads]);
+}
+{
+  const { db, env } = await live();
+  await setRules(db, "approval_change", {});
+  const chain = { tip: 1000, logs: [], bodies: [] }, t = onChain(transports(), chain);
+  await tick(env, t);
+  // 1,000 events that others wrote come before the member's own approval.
+  const spender = (i) => i.toString(16).padStart(2, "0");
+  chain.tip = 1100;
+  chain.logs = [...Array.from({ length: 1000 }, (_, i) => ({ ...grant(1001 + Math.floor(i / 50), { spender: spender(i % 100) }) })), grant(1050, { spender: "ee" })];
+  const page = { sent: t.sent, fetch: async (url, init) => {
+    const res = await t.fetch(url, init);
+    if (!/action=getLogs/.test(String(url))) return res;
+    const body = await res.json();
+    return Response.json({ ...body, result: body.result.slice(0, 1000) }); // the explorer's limit for one answer
+  } };
+  await tick(env, page);
+  for (let i = 0; i < 2; i++) { await db.prepare("UPDATE alert_rules SET last_fired_at = last_fired_at - 7200000").run(); await tick(env, page); }
+  check("approval: one behind a full answer of the explorer is read by the next run", JSON.stringify(chain.bodies).includes("0x" + "ee".repeat(20)), [t.sent, await last(db)]);
+}
+
+// 22. A refusal that may pass does not end the alert when nobody has it
+for (const [what, busy] of [["no access to the mail provider", "token"], ["too many requests", "send"]]) {
+  const { db, env } = await world({ channels: ["telegram"] });
+  Object.assign(env, MAIL_SETTINGS);
+  await db.prepare("UPDATE alert_channels SET kind = 'email', destination = 'reader@example.test'").run();
+  await db.prepare("UPDATE alert_rules SET channels_json = '[\"email\"]'").run();
+  let down = true, mails = 0;
+  const t = { fetch: async (url) => {
+    if (String(url).includes("oauth2")) return down && busy === "token" ? new Response("busy", { status: 503 }) : Response.json({ access_token: "t", expires_in: 3600 });
+    if (down) return new Response("rate", { status: 429 });
+    mails++; return Response.json({ id: "x" });
+  } };
+  const first = await tick(env, t);
+  check(`${what}: the rule stays due, and the try is in the log`, first.deferred === 1 && (await rule(db)).last_fired_at === null && (await deliveries(db)).map((r) => r.status).join() === "failed", first);
+  down = false; await tick(env, t); await tick(env, t);
+  check(`${what}: the next run sends it, once`, mails === 1 && (await deliveries(db)).map((r) => r.status).sort().join() === "failed,sent", mails);
+}
+{
+  const { db, env } = await world({ channels: ["webhook"] });
+  let asked = 0;
+  const t = { fetch: async () => { asked++; return new Response("busy", { status: 503 }); } };
+  for (let i = 0; i < 15; i++) await tick(env, t);
+  check("busy for more than an hour: it is given up, and the cooldown starts", asked === 12 && (await rule(db)).last_fired_at != null && (await deliveries(db)).length === 12, asked);
+}
+{
+  const { db, env } = await world();
+  let telegrams = 0;
+  await tick(env, { fetch: async (url) => (String(url).includes("telegram") ? (telegrams++, answer()) : new Response("busy", { status: 503 })) });
+  check("busy, but another channel has it: the cooldown starts", telegrams === 1 && (await rule(db)).last_fired_at != null);
+}
+for (const status of [502, 504, 524]) {
+  const { db, env } = await world({ channels: ["webhook"] });
+  await tick(env, { fetch: async () => new Response("timeout", { status }) });
+  const [row] = (await db.prepare("SELECT status, reason FROM alert_deliveries").all()).results;
+  check(`HTTP ${status} from a gateway: the endpoint may have it, so the outcome is unknown`, row.status === "sending" && row.reason === REASON.OUTCOME_UNKNOWN, row);
+}
+
+// 23. Whether an alert may still be sent is asked again with every claim
+for (const [what, sql] of [
+  ["account suspended", "UPDATE users SET suspended_at = 1"], ["plan ended", "UPDATE subscriptions SET status = 'canceled'"],
+  ["channels no longer confirmed", "UPDATE alert_channels SET is_verified = 0"], ["channels removed", "DELETE FROM alert_channels"],
+]) {
+  const { db, env } = await world({ channels: ["telegram"] });
+  for (let i = 0; i < 9; i++) await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, is_verified, created_at) VALUES (?, 'u1', 'telegram', ?, 1, 1)").bind("t" + i, String(100 + i)).run();
+  let after = 0, changed = false;
+  await tick(env, { fetch: async () => {
+    if (changed) after++;
+    else { await db.prepare(sql).run(); changed = true; }
+    await new Promise((r) => setTimeout(r, 20));
+    return answer();
+  } });
+  // Up to four others hold their claim, and are on their way, when it changes.
+  check(`${what} while a rule is being sent: no claim is made after that`, changed && after <= 4, after);
+}
+for (const [what, sql, again] of [
+  ["rule switched off", "UPDATE alert_rules SET is_active = 0 WHERE id = 'r2'", "UPDATE alert_rules SET is_active = 1"],
+  ["plan ended", "UPDATE subscriptions SET status = 'canceled'", "UPDATE subscriptions SET status = 'active'"],
+  ["account suspended", "UPDATE users SET suspended_at = 1", "UPDATE users SET suspended_at = NULL"],
+  ["another kind of channel chosen", "UPDATE alert_rules SET channels_json = '[\"webhook\"]' WHERE id = 'r2'", "UPDATE alert_rules SET channels_json = '[\"telegram\"]'"],
+]) {
+  const { db, env } = await world({ rules: ["r1", "r2"], channels: ["telegram"] });
+  let sends = 0;
+  const t = { fetch: async () => { if (++sends === 1) await db.prepare(sql).run(); return answer(); } };
+  await tick(env, t);
+  const rows = await deliveries(db);
+  check(`${what} before the turn of the rule: nothing is sent or recorded, and it stays due`, sends === 1 && rows.length === 1 && (await rule(db, "r2")).last_fired_at === null, [sends, rows]);
+  await db.prepare(again).run(); await tick(env, t);
+  check(`${what}, then back: it is sent once`, sends === 2, sends);
+}
+
+// 24. The share of a run belongs to an account and a host
+{
+  const { db, env } = await world({ rules: ["r1", "r2", "r3"], channels: ["webhook"] });
+  for (let i = 0; i < 4; i++) await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at) VALUES (?, 'u1', 'webhook', ?, 's', 1, 1)").bind("w" + i, HOOK + "?" + i).run();
+  await db.prepare("INSERT INTO users (id, primary_wallet, created_at, last_login_at) VALUES ('u2', ?, 1, 1)").bind("0x" + "2".repeat(40)).run();
+  await db.prepare("INSERT INTO subscriptions (user_id, tier, status, created_at, updated_at) VALUES ('u2', 'plus', 'active', 1, 1)").run();
+  await db.prepare("INSERT INTO alert_channels (id, user_id, kind, destination, secret, is_verified, created_at) VALUES ('other', 'u2', 'webhook', ?, 's', 1, 1)").bind(HOOK + "/u2").run();
+  await db.prepare("UPDATE alert_rules SET user_id = 'u2' WHERE id = 'r3'").run();
+  let asked = 0, other = 0;
+  const t = { fetch: async (url) => { if (String(url).endsWith("/u2")) { other++; return answer(); } asked++; return timeout(); } };
+  await tick(env, t);
+  check("no answer: other addresses on that host are not asked by the next rule", asked === 5, asked);
+  check("no answer: another account's endpoint on the same host still gets its alert", other === 1, other);
+}
+
+// 25. What the owner reads of a failed connection has no address in it
+{
+  const { db, env } = await world({ channels: ["telegram"] });
+  await tick(env, { fetch: async (url) => { throw new TypeError("Invalid URL: " + url); } });
+  const [row] = await deliveries(db);
+  check("connection error: the stored text names no address and no key", /^outcome_unknown:/.test(row.error_message) && !/synthetic-bot-token|https?:/.test(row.error_message), row);
+}
 
 const failed = results.filter((r) => !r.ok).length;
 console.log(`\n${results.length - failed}/${results.length} passed`);

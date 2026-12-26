@@ -19,6 +19,9 @@
  *   - An empty owner-node list is a healthy state, not an error.
  */
 
+// data-table.js (#535) owns the markup of new tables; imported for its global.
+import "./data-table.js";
+
 export function escapeHtml(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
@@ -270,7 +273,7 @@ export function renderFleet(input) {
     : `<p class="ds-nodes__empty" data-state="no_endpoints">No endpoints are registered.</p>`;
   const status = p.effective_status && p.effective_status !== "as_desired"
     ? `<p class="ds-nodes__warn" data-state="${e(p.effective_status)}">Effective configuration: ${e(word(p.effective_status))}.</p>` : "";
-  return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${rows.length ? `<p class="ds-nodes__summary">${e(fleetSummary(rows))}</p>` : ""}${readOnlyNote(p)}${revisionLine(p)}${status}${ownerNote}${table}</section>`;
+  return `<section class="ds-nodes" data-screen="fleet"><h2>Blockchain nodes</h2>${rows.length ? `<p class="ds-nodes__summary">${e(fleetSummary(rows))}</p>` : ""}${readOnlyNote(p)}${revisionLine(p)}${status}${ownerNote}${table}${healthTable(p)}</section>`;
 }
 
 // S08-33/37: what actually serves, stated only from reported fields. #427's
@@ -286,7 +289,7 @@ export function servingFacts(p) {
   const rows = [
     ["Read capability", p.read_class ? word(p.read_class) : "Not reported"],
     ["Health checked", ageText(p.health_age_ms) || "Age not reported"],
-    ["Finalized checkpoint", p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`],
+    ["Last verified block", p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`],
     ["Site", p.site || "Not reported"],
     ["Replica", p.replica || "Not reported"],
   ];
@@ -305,7 +308,7 @@ export function renderNodeDetail(input, { history = null } = {}) {
   return `<section class="ds-nodes" data-screen="node_detail" data-endpoint="${e(p.endpoint_id)}">
 <h2>${e(p.endpoint_id)} <small>${e(p.provider_id)} · ${e(OWNER_CLASS[p.is_simulator ? "simulator" : p.owner_class] || word(p.owner_class))} · ${e(hostingLabel(p.hosting))}</small></h2>${readOnlyNote(p)}${wrongNet}
 <dl class="ds-nodes__dims">${dims}</dl>${servingFacts(p)}${revisionLine(p)}
-<h3>Health</h3><ul>${health}</ul>${elig ? `<h3>Routing eligibility</h3><ul>${elig}</ul>` : ""}
+<h3>Health</h3><ul>${health}</ul>${healthDetail(p)}${elig ? `<h3>Routing eligibility</h3><ul>${elig}</ul>` : ""}
 <p>Last verified checkpoint: ${e(p.last_verified_text || (p.last_verified_block == null ? "Unknown: not verified yet" : `Block ${p.last_verified_block}`))}${p.last_verified_hash ? ` · <code>${e(shortHash(p.last_verified_hash))}</code>` : ""} · Fallback: ${e(word(p.fallback_state))}</p>
 ${p.note ? `<p class="ds-nodes__note">${e(p.note)}</p>` : ""}${showActions ? actionsText(p.actions) : ""}${history ? renderHistory(history) : ""}</section>`;
 }
@@ -343,6 +346,61 @@ export function renderScoreSource(input) {
 function when(t) {
   if (typeof t !== "number" || !Number.isFinite(t)) return t == null ? "" : String(t);
   return new Date(t > 1e12 ? t : t * 1000).toISOString().replace(".000Z", "Z");
+}
+
+// Stored #209 health, one row per endpoint: the seven metric groups in words.
+// A value that is not there reads "Unknown", never 0 or a healthy word.
+const LATENCY_LABELS = { head: "Head", block: "Block", state: "State", logs: "Logs", index: "Index", other: "Other" };
+const known = (v) => typeof v === "number" && Number.isFinite(v);
+const blocks = (v) => (known(v) ? `${v} block${v === 1 ? "" : "s"}` : "Unknown");
+const at = (t) => (known(t) ? when(t) : null);
+const HEALTH_COLUMNS = ["Last verified", "Lag", "Reorg depth", "p95 latency", "Errors", "Source divergence", "Fallback"];
+export function healthFacts(h) {
+  const m = (h && h.metrics) || {}, v = m.last_verified, g = m.reorg_depth, x = m.errors, d = m.divergence, f = m.fallback;
+  const latency = Object.entries(m.latency || {}).filter(([k, l]) => LATENCY_LABELS[k] && l && known(l.p95_ms)).map(([k, l]) => `${LATENCY_LABELS[k]} ${Math.round(l.p95_ms)} ms`);
+  const codes = Object.entries((x && x.by_code) || {}).filter(([, n]) => known(n) && n > 0).map(([c, n]) => `${word(c)} ${n}`);
+  const last = d && d.latest;
+  return [
+    v ? [`Block ${v.number}`, v.hash ? shortHash(v.hash) : "Hash not recorded", at(v.at) || "Time not recorded"] : ["Unknown"],
+    m.latency ? [`Head: ${blocks(m.head_lag_blocks)}`, `Finalized: ${blocks(m.finalized_lag_blocks)}`] : ["Unknown"],
+    !g ? ["Unknown"] : known(g.max) ? [`Latest: ${blocks(g.latest)}`, `Highest: ${blocks(g.max)}`] : ["None observed"],
+    !m.latency ? ["Unknown"] : latency.length ? latency : ["No calls measured"],
+    !x || !known(x.requests) || !known(x.total) ? ["Unknown"] : !x.requests ? ["No calls recorded"]
+      : [`${x.total} of ${x.requests} calls${known(x.rate) ? ` (${+(x.rate * 100).toFixed(1)}%)` : ""}`, ...codes],
+    !d || !known(d.count) ? ["Unknown"] : !d.count ? ["None observed"]
+      : [`${d.count} found`, ...(last ? [`Latest at block ${last.block ?? "unknown"}${last.reference_endpoint ? `, against ${last.reference_endpoint}` : ""}`, ...(at(last.at) ? [at(last.at)] : [])] : [])],
+    f && f.state ? [word(f.state), at(f.last_switch_at) ? `Last switch ${at(f.last_switch_at)}` : "No switch recorded"] : ["Unknown"],
+  ];
+}
+const lines = (xs) => xs.map(e).join("<br>");
+function healthNote(status) {
+  if (status === "unavailable") return `<p class="ds-nodes__warn" data-health="unavailable" role="status">Stored health could not be read, so health reads Unknown.</p>`;
+  if (status === "not_recorded") return `<p class="ds-nodes__note" data-health="not_recorded">No health measurement is stored, so health reads Unknown.</p>`;
+  return "";
+}
+function healthTable(p) {
+  const rows = (p.rows || []).filter((r) => r.health_record);
+  if (!rows.length || p.health_status !== "ok") return healthNote(p.health_status);
+  return `<h3>Health measurements</h3>${globalThis.DefiTable.html({
+    id: "node-health", className: "ds-admin__table ds-nodes__health", rows,
+    region: { className: "ds-admin__table-wrap", label: "Health measurements, scrollable" },
+    caption: { title: "Last stored measurement of each endpoint. A measurement older than the probe interval reads Unknown." },
+    rowAttrs: (r) => ({ "data-health-endpoint": r.endpoint_id }),
+    columns: [
+      { key: "endpoint_id", label: "Endpoint", rowHeader: true, cell: (r) => e(r.endpoint_id) },
+      { key: "health", label: "Health", cell: (r) => `${pill(r.health, word(r.health))}<br><small>${e(checkedText(r))}</small>` },
+      ...HEALTH_COLUMNS.map((label, i) => ({ key: `m${i}`, label, cell: (r) => lines(healthFacts(r.health_record)[i]) })),
+    ],
+  })}`;
+}
+function checkedText(p) {
+  const t = p.health_record && p.health_record.metrics ? at(p.health_record.metrics.probed_at) : null;
+  return t ? `Checked ${t}` : "Not checked yet";
+}
+function healthDetail(p) {
+  if (!p.health_record || p.health_status !== "ok") return healthNote(p.health_status);
+  const facts = healthFacts(p.health_record).map((x, i) => `<div><dt>${e(HEALTH_COLUMNS[i])}</dt><dd>${lines(x)}</dd></div>`).join("");
+  return `<h3>Health measurements</h3><p>${pill(p.health, word(p.health))} ${e(checkedText(p))}. A measurement older than the probe interval reads Unknown.</p><dl class="ds-nodes__facts" data-facts="health">${facts}</dl>`;
 }
 
 /** Audit history rows from GET /api/admin/nodes/{id} (#359 history). */
@@ -383,7 +441,8 @@ export function fromEnrollmentList(json, { role = null } = {}) {
 // #209 adminHealthView rows (worker/lib/chain/health.js) into a fleet or
 // node-detail payload. It copies only fields #209 reports: the health state,
 // its reasons in plain words, the fallback state and the last verified block.
-// A row with no health record is left unchanged ("Unknown").
+// A row with no health record is left unchanged ("Unknown"). An unknown state
+// claims no connection: the block it carries was verified before it went stale.
 const HEALTH_REASONS = {
   probe_failed: "Last health probe failed",
   quarantined: "Quarantined: takes no traffic",
@@ -393,6 +452,10 @@ const HEALTH_REASONS = {
   error_rate: "Error rate above its limit",
   divergence: "Disagreed with the reference at a finalized block",
   reorg_depth: "Reorganisation deeper than allowed",
+  p95: "Slow answers",
+  not_recorded: "No health measurement stored",
+  record_unreadable: "The stored measurement could not be read",
+  other: "Reason not recognised",
 };
 function healthReason(r) {
   const [k, d] = String(r).split(":");
@@ -411,16 +474,24 @@ export function withHealth(payload, healthRows) {
     return {
       ...r,
       health: h.health || null,
+      health_age_ms: h.age_ms ?? r.health_age_ms,
+      health_record: h,
       health_text: reasons.length ? reasons.map(healthReason) : [word(h.health)],
       fallback_state: m.fallback ? m.fallback.state : null,
       last_verified_block: lv ? lv.number : r.last_verified_block,
       last_verified_hash: lv && lv.hash ? lv.hash : r.last_verified_hash,
       last_verified_text: lv ? `Block ${lv.number}` : r.last_verified_text,
-      dimensions: { ...(r.dimensions || {}), transport: probeFailed ? "disconnected" : lv ? "connected" : (r.dimensions || {}).transport ?? null },
+      dimensions: { ...(r.dimensions || {}), transport: probeFailed ? "disconnected" : lv && h.health !== "unknown" ? "connected" : (r.dimensions || {}).transport ?? null },
     };
   };
   if (!payload) return payload;
   return Array.isArray(payload.rows) ? { ...payload, rows: payload.rows.map(merge) } : merge(payload);
+}
+
+/** Merge the `health` part of a node route's answer. A missing or unknown status reads as unavailable. */
+export function withStoredHealth(payload, health) {
+  const status = health && ["ok", "not_recorded"].includes(health.status) ? health.status : "unavailable";
+  return { ...withHealth(payload, status === "unavailable" ? [] : health.rows), health_status: status };
 }
 
 /** Map the #359 GET /api/admin/nodes/{id} response into the node-detail shape. */

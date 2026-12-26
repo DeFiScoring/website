@@ -14,6 +14,7 @@ import {
   RULES_FILE, validateRules, verdict, attributeCommits, pickCheckRun,
   collectConstituents, checkWorkflowShape, readWorkflows, readRules, renderSummary,
 } from "../scripts/ci-verdict.mjs";
+import { HOLD_FILE, holdProblems, readHold } from "../scripts/migration-hold.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = path.join(ROOT, "scripts/ci-verdict.mjs");
@@ -238,6 +239,33 @@ const realShape = checkWorkflowShape({ files: readWorkflows(ROOT), rules: RULES,
 }
 check("real tree: workflows match " + RULES_FILE, realShape.length === 0, realShape);
 
+// ── The migration hold (#1726) ───────────────────────────────────────────────
+{
+  const M = { "0001_a.sql": "a", "0002_b.sql": "b" };
+  const hold = (over = {}) => codes(holdProblems({ main: { held: true, migrations: M }, tree: { held: true, migrations: M }, files: [{ filename: "docs/x.md" }], evidence: null, ...over }));
+  const tree = (migrations, held = true) => ({ held, migrations });
+  check("hold: a change outside migrations/ passes", same(hold(), []));
+  check("hold: an added migration fails", same(hold({ tree: tree({ ...M, "0003_c.sql": "c" }), files: [{ filename: "migrations/0003_c.sql" }] }), ["migration-hold"]));
+  check("hold: a changed migration fails", same(hold({ tree: tree({ ...M, "0002_b.sql": "z" }), files: [{ filename: "migrations/0002_b.sql" }] }), ["migration-hold"]));
+  check("hold: a removed migration fails", same(hold({ tree: tree({ "0001_a.sql": "a" }), files: [{ filename: "migrations/0002_b.sql" }] }), ["migration-hold"]));
+  check("hold: a rename out of migrations/ fails", same(hold({ tree: tree({ "0001_a.sql": "a" }), files: [{ filename: "docs/b.sql", previous_filename: "migrations/0002_b.sql" }] }), ["migration-hold"]));
+  check("hold: a stacked pull request fails for the migration of the one below it", same(hold({ tree: tree({ ...M, "0003_c.sql": "c" }), files: [] }), ["migration-hold"]));
+  check("hold: a branch from before the last migration passes", same(hold({ tree: tree({ "0001_a.sql": "a" }) }), []));
+  check("hold: without the marker on main nothing is refused", same(hold({ main: { held: false, migrations: M }, tree: tree({ ...M, "0003_c.sql": "c" }), files: [{ filename: "migrations/0003_c.sql" }] }), []));
+  check("hold: a branch from before the marker does not count as removing it", same(hold({ tree: tree(M, false) }), []));
+  check("hold: removing only the marker passes with evidence", same(hold({ tree: tree(M, false), files: [{ filename: HOLD_FILE }] }), []));
+  check("hold: removing the marker with another file fails", same(hold({ tree: tree(M, false), files: [{ filename: HOLD_FILE }, { filename: "docs/x.md" }] }), ["hold-removed-with-other-changes"]));
+  check("hold: moving the marker away fails", same(hold({ tree: tree(M, false), files: [{ filename: "docs/hold.json", previous_filename: HOLD_FILE }] }), ["hold-removed-with-other-changes"]));
+  check("hold: removing the marker with a migration fails twice", same(hold({ tree: tree({ ...M, "0003_c.sql": "c" }, false), files: [{ filename: HOLD_FILE }, { filename: "migrations/0003_c.sql" }] }), ["hold-removed-with-other-changes", "migration-hold"]));
+  check("hold: removing the marker without evidence fails", same(hold({ tree: tree(M, false), files: [{ filename: HOLD_FILE }], evidence: "missing" }), ["hold-removed-without-evidence"]));
+  check("hold: the verdict carries it", !verdict({ event: "pull_request", needs: N({ tests: "success", security: "success" }), rules: RULES, holdProblems: [{ code: "migration-hold", detail: "x" }] }).ok);
+  const answers = { github: [{ name: "ci-verdict.json" }, { name: "migration-hold.json" }], list: [{ name: "0001_a.sql", sha: "a" }], cmp: { files: [] } };
+  const read = (over, head = "h") => readHold({ repo: "o/r", head, root: ROOT, api: async (p) => { const a = { ...answers, ...over }, v = p.includes("/compare/") ? a.cmp : p.includes("/migrations?") ? a.list : a.github; if (v === null) throw new Error("HTTP 500"); return v; } }).then(codes);
+  for (const [name, over] of Object.entries({ "the marker cannot be read": { github: null }, "the list of .github/ is empty": { github: [] }, "the migrations cannot be read": { list: null }, "the list of migrations is cut off": { list: Array(1000).fill(answers.list[0]) }, "the changed files cannot be read": { cmp: null }, "the changed files are cut off": { cmp: { files: Array(300).fill({ filename: "x" }) } }, "the answer has no file list": { cmp: {} } }))
+    check(`hold: fails closed when ${name}`, same(await read(over), ["hold-unreadable"]));
+  check("hold: fails closed when the event names no head", same(await read({}, null), ["hold-unreadable"]));
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ci-verdict-"));
 function cli(env, args = []) {
@@ -246,17 +274,9 @@ function cli(env, args = []) {
   return { code: r.status, out: r.stdout + r.stderr, summary: fs.existsSync(summary) ? fs.readFileSync(summary, "utf8") : "" };
 }
 const realNeeds = (o) => JSON.stringify(N(o));
-let r = cli({ GITHUB_EVENT_NAME: "pull_request", NEEDS_JSON: realNeeds({ tests: "success", security: "success" }) });
-check("CLI: all success on a pull request exits 0 and writes a job summary", r.code === 0 && /✅ CI verdict \(pull_request\)/.test(r.summary) && /\| tests \| yes \| success \| ok \|/.test(r.summary), r);
-r = cli({ GITHUB_EVENT_NAME: "pull_request", NEEDS_JSON: realNeeds({ tests: "cancelled", security: "success" }) });
-check("CLI: a cancelled Tests run makes the verdict red, not skipped", r.code === 1 && /::error title=CI verdict cancelled::tests: cancelled/.test(r.out) && /❌/.test(r.summary), r.out);
-r = cli({ GITHUB_EVENT_NAME: "pull_request", NEEDS_JSON: realNeeds({ tests: "success" }) });
-check("CLI: a prerequisite missing from needs exits 1", r.code === 1 && /CI verdict missing::security/.test(r.out), r.out);
-r = cli({ GITHUB_EVENT_NAME: "pull_request", NEEDS_JSON: "not json" });
-check("CLI: unreadable needs exits 1", r.code === 1 && /NEEDS_JSON is not JSON/.test(r.out), r.out);
-
 // merge_group end to end, against a loopback stand-in for the API.
 const MG_API = {
+  "/repos/o/r/contents/.github?ref=main": [{ name: "ci-verdict.json" }],
   "/repos/o/r/compare/b0...h0": { total_commits: 2, commits: [
     { sha: "m1", commit: { message: "Merge pull request #21 from o/x" } },
     { sha: "m2", commit: { message: "Merge pull request #22 from o/y" } },
@@ -278,13 +298,16 @@ const apiUrl = `http://127.0.0.1:${server.address().port}`;
 const eventFile = path.join(tmp, "event.json");
 fs.writeFileSync(eventFile, JSON.stringify({ merge_group: { base_sha: "b0", head_sha: "h0", head_ref: "refs/heads/gh-readonly-queue/main/pr-22-" + "e".repeat(40) } }));
 const mgEnv = { GITHUB_EVENT_NAME: "merge_group", GITHUB_EVENT_PATH: eventFile, GITHUB_REPOSITORY: "o/r", GITHUB_API_URL: apiUrl, GITHUB_TOKEN: "fixture-token", NEEDS_JSON: realNeeds({ tests: "success", security: "success" }) };
-const cliAsync = (env) => new Promise((ok) => {
+const cliAsync = (env, args = []) => new Promise((ok) => {
   const summary = path.join(tmp, "mg-" + Math.random().toString(36).slice(2) + ".md");
-  const c = spawn(process.execPath, [SCRIPT], { env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, ...env } });
+  const c = spawn(process.execPath, [SCRIPT, ...args], { env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, ...env } });
   let o = ""; c.stdout.on("data", (d) => { o += d; }); c.stderr.on("data", (d) => { o += d; });
   c.on("close", (code) => ok({ code, out: o, summary: fs.existsSync(summary) ? fs.readFileSync(summary, "utf8") : "" }));
 });
-r = await cliAsync(mgEnv);
+const prEvent = path.join(tmp, "pr-event.json");
+fs.writeFileSync(prEvent, JSON.stringify({ pull_request: { head: { sha: "ph" } } }));
+const prEnv = { ...mgEnv, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: prEvent };
+let r = await cliAsync(mgEnv);
 check("CLI merge_group: both pull requests reviewed → exit 0", r.code === 0, r.out);
 check("CLI merge_group: the API is called with the job token", seenAuth === "Bearer fixture-token", seenAuth);
 MG_API["/repos/o/r/commits/p22/check-runs?per_page=100"] = { check_runs: [] };
@@ -293,6 +316,52 @@ check("CLI merge_group: pull request #22 without Dependency review → exit 1, n
 delete MG_API["/repos/o/r/pulls/21"];
 r = await cliAsync(mgEnv);
 check("CLI merge_group: an API error fails closed", r.code === 1 && /evidence-collection-failed/.test(r.out), r.out);
+r = await cliAsync({ ...prEnv, NEEDS_JSON: realNeeds({ tests: "success", security: "success" }) });
+check("CLI: all success on a pull request exits 0 and writes a job summary", r.code === 0 && /✅ CI verdict \(pull_request\)/.test(r.summary) && /\| tests \| yes \| success \| ok \|/.test(r.summary), r);
+r = await cliAsync({ ...prEnv, NEEDS_JSON: realNeeds({ tests: "cancelled", security: "success" }) });
+check("CLI: a cancelled Tests run makes the verdict red, not skipped", r.code === 1 && /::error title=CI verdict cancelled::tests: cancelled/.test(r.out) && /❌/.test(r.summary), r.out);
+r = await cliAsync({ ...prEnv, NEEDS_JSON: realNeeds({ tests: "success" }) });
+check("CLI: a prerequisite missing from needs exits 1", r.code === 1 && /CI verdict missing::security/.test(r.out), r.out);
+r = await cliAsync({ ...prEnv, NEEDS_JSON: "not json" });
+check("CLI: unreadable needs exits 1", r.code === 1 && /NEEDS_JSON is not JSON/.test(r.out), r.out);
+
+// The migration hold on a pull request, end to end: a small repository as the
+// checkout, and the same loopback API as main.
+{
+  const repo = path.join(tmp, "repo"), git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...a], { cwd: repo, encoding: "utf8" });
+  const put = (f, text) => { fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true }); fs.writeFileSync(path.join(repo, f), text); };
+  put(RULES_FILE, JSON.stringify(RULES)); put("migrations/0001_a.sql", "SELECT 1;\n"); put(HOLD_FILE, "{}");
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "main");
+  const blob = git("rev-parse", "HEAD:migrations/0001_a.sql").stdout.trim();
+  const HELD = [{ name: "ci-verdict.json" }, { name: "migration-hold.json" }];
+  const run = async (files, main = HELD) => {
+    git("add", "-A"); git("commit", "-qm", "change", "--allow-empty");
+    MG_API["/repos/o/r/contents/.github?ref=main"] = main;
+    MG_API["/repos/o/r/contents/migrations?ref=main"] = [{ name: "0001_a.sql", sha: blob }];
+    MG_API["/repos/o/r/compare/main...ph"] = { files: files.map((filename) => ({ filename })) };
+    return cliAsync({ ...prEnv, NEEDS_JSON: realNeeds({ tests: "success", security: "success" }) }, ["--root", repo]);
+  };
+  r = await run(["docs/x.md"]);
+  check("CLI hold: a pull request without a migration passes during the hold", r.code === 0, r.out);
+  put("migrations/9999_x.sql", "SELECT 2;\n");
+  r = await run(["migrations/9999_x.sql"]);
+  check("CLI hold: a new migration fails, by name", r.code === 1 && /migration-hold::.*9999_x\.sql/.test(r.out) && /❌/.test(r.summary), r.out);
+  r = await run(["migrations/9999_x.sql"], [{ name: "ci-verdict.json" }]);
+  check("CLI hold: the same pull request passes once main has no marker", r.code === 0, r.out);
+  MG_API["/repos/o/r/compare/b0...h0"].files = []; MG_API["/repos/o/r/compare/main...h0"] = { files: [{ filename: "migrations/9999_x.sql" }] };
+  MG_API["/repos/o/r/contents/.github?ref=main"] = HELD;
+  r = await cliAsync(mgEnv, ["--root", repo]);
+  check("CLI hold: a queue commit with a migration fails too", r.code === 1 && /migration-hold::/.test(r.out), r.out);
+  fs.rmSync(path.join(repo, "migrations/9999_x.sql")); fs.rmSync(path.join(repo, HOLD_FILE));
+  r = await run([HOLD_FILE]);
+  check("CLI hold: removing the marker without valid evidence fails", r.code === 1 && /hold-removed-without-evidence/.test(r.out), r.out);
+  put("scripts/release-schema-gate.mjs", "process.exit(process.argv.includes('--require') && process.argv.includes('168') ? 0 : 1);\n");
+  r = await run([HOLD_FILE]);
+  check("CLI hold: removing only the marker passes when the release gate accepts the evidence", r.code === 0, r.out);
+  delete MG_API["/repos/o/r/compare/main...ph"];
+  r = await cliAsync({ ...prEnv, NEEDS_JSON: realNeeds({ tests: "success", security: "success" }) }, ["--root", repo]);
+  check("CLI hold: an unreadable file list fails closed", r.code === 1 && /hold-unreadable/.test(r.out), r.out);
+}
 server.close();
 
 r = cli({}, ["--shape"]);

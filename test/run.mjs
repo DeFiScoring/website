@@ -196,6 +196,7 @@ const SUITES = [
   ["finality-checkpoint", "finality policy and hash-anchored checkpointing on the fixture chain: reorgs, disconnects, fallback (#208)"],
   ["checkpoint-store-d1", "durable D1 checkpoint store (0039): round-trip, restart mid-round resumes from the last commit (#381)"],
   ["endpoint-health", "node and provider health telemetry over the simulator: lag, stall, errors, divergence, failover (#209)"],
+  ["endpoint-health-admin", "stored endpoint health: migration 0089, snapshot writer, admin node routes and page, staleness, routing gate; shim and local workerd D1 (#209)"],
   ["endpoint-hosting", "migration 0038 provider_endpoints.hosting: rows unchanged, NULL is not recorded, set only through updateEndpoint (S08-083)"],
   ["input-trace", "score-input trace: routing revision, endpoint, block and checkpoint, reconstructed and re-traced (#258, #208, #209)"],
   ["non-evm-readiness", "runtime modules on a UTXO-profile chain with no finalized tag; nothing branches on chain family (#211)"],

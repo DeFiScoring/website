@@ -84,7 +84,7 @@ function evaluateKind(kind, params, state, previous) {
     case "health_factor":     return evalHealthFactor(params, state, previous);
     case "price":             return evalPrice(params, state, previous);
     case "score_change":      return evalScoreChange(params, state, previous);
-    case "approval_change":   return evalApprovalChange(params, state);
+    case "approval_change":   return evalApprovalChange(params, state, previous);
     case "liquidation_risk":  return evalLiquidationRisk(params, state);
     case "protocol_event":    return evalProtocolEvent(params, state);
     default:                  return { fire: false, reason: "unknown_rule_kind", snapshot: null };
@@ -172,24 +172,47 @@ export const approvalPair = (a) => `${a.chain || "ethereum"}:${(a.token || "").t
 /** Which event it was. */
 export const approvalKey = (a) => `${approvalPair(a)}:${a.blockNumber ?? ""}`;
 
-// `state.approvals` holds what the rule has not dealt with yet (approvalsFor in
-// handlers/cron.js), so all of it is new. `new` is what the alert is about.
-function evalApprovalChange(params, state) {
-  // null: no chain could be read. That is not "no approvals".
-  const current = state?.approvals;
-  if (!Array.isArray(current)) return notReady("missing_approvals");
+// An approval is read from the chain once. Besides `approvals`, what was read
+// now, the snapshot therefore keeps
+//   new      what the alert is about
+//   waiting  what was found while the rule was cooling down (waitingApprovals)
+//   dropped  how many more were found than `waiting` holds
+//   told     what this rule has reported and the run has read again, because
+//            the reading had to be kept for another rule (handlers/cron.js)
+function evalApprovalChange(params, state, previous) {
+  // null: no chain could be read. That is not "no approvals", so what was read
+  // before stays, and only what is already waiting can still be sent.
+  const unread = state?.approvals === null;
+  const current = state?.approvals || [];
+  if (!Array.isArray(current) || (unread && !previous.waiting?.length)) return notReady("missing_approvals");
 
-  const snapshot = { approvals: current.map(approvalPair) };
-  if (!current.length) return { fire: false, reason: "no_new_approvals", snapshot };
+  const told = new Set([...(previous.told || []), ...(previous.new || []).map(approvalKey)]);
+  const again = unread ? [...told] : current.map(approvalKey).filter((key) => told.has(key));
+  const seen = unread ? previous.approvals : current.map(approvalPair);
+  const snapshot = { ...(seen ? { approvals: seen } : {}), ...(again.length ? { told: again } : {}) };
+
+  const gone = new Set(state.revoked || []);
+  const open = new Map((previous.waiting || []).filter((a) => !gone.has(approvalPair(a))).map((a) => [approvalPair(a), a]));
+  for (const a of current) open.set(approvalPair(a), a);
+  const added = [...open.values()].filter((a) => !told.has(approvalKey(a)));
+  if (!added.length) return unread ? notReady("missing_approvals") : { fire: false, reason: "no_new_approvals", snapshot };
   // Filter unlimited / risky-spender additions. The scanner (T8) tags these
   // with `risk: 'high' | 'medium' | 'low'`; we surface high+medium by default.
-  const noteworthy = current.filter((a) => !params.ignore_known_safe || a.risk !== "low");
+  const noteworthy = added.filter((a) => !params.ignore_known_safe || a.risk !== "low");
   if (!noteworthy.length) return { fire: false, reason: "all_added_are_safe", snapshot };
   return {
     fire: true,
     reason: `${noteworthy.length}_new_approval(s)`,
-    snapshot: { ...snapshot, new: noteworthy },
+    snapshot: { ...snapshot, new: noteworthy, ...(previous.waiting && previous.dropped ? { dropped: previous.dropped } : {}) },
   };
+}
+
+const MAX_WAITING = 100; // any token contract can write such events, so the list has an end
+
+/** The snapshot of an approval rule that fired in its cooldown: the approvals wait for its end. */
+export function waitingApprovals({ new: found, ...snapshot }) {
+  const dropped = (snapshot.dropped || 0) + Math.max(0, found.length - MAX_WAITING);
+  return { ...snapshot, waiting: found.slice(-MAX_WAITING), ...(dropped ? { dropped } : {}) };
 }
 
 function evalLiquidationRisk(params, state) {
@@ -289,6 +312,7 @@ function details(kind, snapshot) {
     ? `${x.spender} may spend ${x.unlimited ? "any amount" : "a limited amount"} of token ${x.token} on ${CHAINS_BY_ID[x.chain]?.name || x.chain || "Ethereum"}`
     : [x.protocol, String(x.kind || "event").replace(/_/g, " "), x.class, x.evidence_ref && `reference ${x.evidence_ref}`].filter(Boolean).join(", ")));
   if (list.length > LISTED) lines.push(`and ${list.length - LISTED} more`);
+  if (snapshot.dropped) lines.push(`and ${snapshot.dropped} earlier ones that are not listed anywhere: check all approvals of this wallet`);
   return lines;
 }
 
