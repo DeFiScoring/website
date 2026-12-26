@@ -35,3 +35,9 @@ Follow-up: health wiring
   says so (`basis: newest_stored`). A recorded outage used to read as fresh.
 - `GET /api/admin/health` has a `feed_monitor` section (#201): whether the
   source monitor is on, and the state of each monitored source.
+- Fixed: when the delivery history could not be read, Health showed every
+  configured channel as idle and dropped its "every delivery failed" warning. It
+  now shows them as unknown, without counts, and warns about every check that
+  could not run.
+- An alert replay or a retention run whose closing audit row could not be
+  written now says so (`audit: "intent_only"`), as cancel and refund already did.

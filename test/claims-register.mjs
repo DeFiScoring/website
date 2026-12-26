@@ -109,6 +109,8 @@ check("file list: derived from the tree minus _config.yml excludes", FILES.lengt
 check("file list: published pages, layouts, includes, data files and scripts are in",
   ["index.html", "pricing/index.html", "methodology.md", "api.md", "_config.yml", "_data/footer.yml", "assets/js/dashboard.js"]
     .every((f) => FILES.includes(f)) && FILES.some((f) => f.startsWith("_layouts/")) && FILES.some((f) => f.startsWith("_includes/")));
+check("file list: changelog notes are out for as long as the site leaves out the changelog they make up",
+  fs.existsSync(path.join(root, "_changelog")) && EX.has("CHANGELOG.md") && !FILES.some((f) => f.startsWith("_changelog/")));
 check("file list: excluded and non-copy paths are out",
   !FILES.some((f) => /^(docs|worker|test|validation|scripts|node_modules|admin)\//.test(f) || /^assets\/js\/admin/.test(f) || /^assets\/type\//.test(f)),
   FILES.filter((f) => /^(docs|worker|test|admin)\//.test(f)));

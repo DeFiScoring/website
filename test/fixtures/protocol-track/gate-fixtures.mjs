@@ -30,14 +30,14 @@ const controls = (over = {}) => ({ observations: [
 ] });
 const lossReviewed = () => ({ records: [], reviews: [{ subject_id: PRT, reviewer: "analyst:a", reviewed_at: "2026-10-01T00:00:00Z", review_by: "2027-04-01",
   taxonomy_version: TAXONOMY_VERSION, sources_searched: ["fixture:search"], recorded_at: "2026-10-01T00:00:00Z" }] });
-const shared = () => ({ control_evidence: controls(), audit_correspondence: obsOf("not-assessed"), oracle_dependence: obsOf("oracle:synthetic-feed"),
-  operational_dependencies: obsOf("upstream:none-declared"), loss_events: lossReviewed() });
+const shared = () => ({ control_evidence: controls(), audit_correspondence: obsOf("matches"), oracle_dependence: obsOf("oracle:synthetic-feed"),
+  operational_dependencies: obsOf("upstream:none-declared", { source_class: "issuer_disclosure" }), loss_events: lossReviewed() });
 const healthy = {
   lending: () => ({ ...shared(), collateral_concentration: obsOf({ top_asset: COLL, share: "0.28" }), utilisation_withdrawable: obsOf({ utilisation: "0.55", withdrawable: "41000000" }),
-    risk_parameters: obsOf({ ltv: "0.7", liquidation_threshold: "0.78" }), health_factor_definition: obsOf("fixture:docs/health-factor"),
+    risk_parameters: obsOf({ ltv: "0.7", liquidation_threshold: "0.78" }), health_factor_definition: obsOf("fixture:docs/health-factor", { source_class: "issuer_disclosure" }),
     reserves: obsOf("900000"), bad_debt: obsOf(null) }),
   dex: () => ({ ...shared(), exit_cost_ladder: obsOf({ "10000": "10", "100000": "31", "1000000": "150" }), depth_near_price: obsOf("3900000"),
-    provider_concentration: obsOf({ top_provider_share: "0.2" }), pool_imbalance: obsOf("0.5"), incentive_dependence: obsOf("0.15") }),
+    provider_concentration: obsOf({ top_provider_share: "0.2" }), pool_imbalance: obsOf("0.5"), incentive_dependence: obsOf("0.15", { source_class: "chain_index" }) }),
   liquid_staking: () => ({ ...shared(), operator_concentration: obsOf({ top_operator_share: "0.08" }), withdrawal_queue: obsOf({ days: "4" }),
     receipt_discount: obsOf("0.003"), underlying_solvency: obsOf("1.0002"), slashing_record: obsOf(null) }),
 };
