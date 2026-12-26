@@ -66,9 +66,9 @@
   };
   var unnamed = {};
   // Channel kinds, for a channel without a label of its own, and the most
-  // channels one rule takes (worker/lib/alert-rules-v1.js).
+  // channels and checks in a row one rule takes (worker/lib/alert-rules-v1.js).
   var CHANNEL = { email: "Email", telegram: "Telegram", webhook: "Webhook" };
-  var MAX_CHANNELS = 3;
+  var MAX_CHANNELS = 3, MAX_CHECKS = 96;
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "not yet"; }
@@ -88,7 +88,7 @@
       if (isNaN(c)) e.clear = "Enter a clear level.";
       else if (!isNaN(t) && r.comparator === "below" && c < t) e.clear = "For a “below” rule the clear level must be at or above the trigger (" + fmt(t, m) + "), or the rule could never clear.";
       else if (!isNaN(t) && r.comparator === "above" && c > t) e.clear = "For an “above” rule the clear level must be at or below the trigger (" + fmt(t, m) + "), or the rule could never clear.";
-      if (r.dwell != null && r.dwell !== "" && (!/^\d+$/.test(String(r.dwell)) || Number(r.dwell) > 288)) e.dwell = "Enter a whole number of checks from 0 to 288.";
+      if (r.dwell != null && r.dwell !== "" && (!/^\d+$/.test(String(r.dwell)) || Number(r.dwell) > MAX_CHECKS)) e.dwell = "Enter a whole number of checks from 0 to " + MAX_CHECKS + ".";
       if ((r.channels || []).length > MAX_CHANNELS) e.channels = "Choose at most " + MAX_CHANNELS + " channels.";
     }
     return { ok: !Object.keys(e).length, errors: e };
@@ -149,7 +149,7 @@
     return null;
   }
 
-  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, chip: chip, chipHtml: chipHtml, api: api, SUBJECT: SUBJECT };
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, channelName: channelName, MAX_CHANNELS: MAX_CHANNELS, MAX_CHECKS: MAX_CHECKS, chip: chip, chipHtml: chipHtml, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;

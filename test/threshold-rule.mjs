@@ -66,6 +66,8 @@ check("preview: empty while invalid", R.preview({ comparator: "above", trigger: 
 // ── Channels ────────────────────────────────────────────────────────────
 const rulesLib = await import(pathToFileURL(path.join(root, "worker/lib/alert-rules-v1.js")).href);
 const many = { comparator: "above", trigger: "60", clear: "55", channels: ["a", "b", "c", "d"] };
+check("checks in a row: the most is the service's own limit, and one more is refused before sending", R.MAX_CHECKS === rulesLib.MAX_DWELL_TICKS && R.validate({ ...many, channels: [], dwell: "96" }, sev).ok &&
+  R.validate({ ...many, channels: [], dwell: "97" }, sev).errors.dwell === "Enter a whole number of checks from 0 to 96.", [R.MAX_CHECKS, rulesLib.MAX_DWELL_TICKS]);
 check("channels: the most one rule takes is the service's own limit, and one more is refused before sending", R.MAX_CHANNELS === rulesLib.MAX_CHANNELS && R.validate(many, sev).errors.channels === "Choose at most 3 channels." &&
   R.validate({ ...many, channels: ["a", "b", "c"] }, sev).ok, [R.MAX_CHANNELS, rulesLib.MAX_CHANNELS]);
 
