@@ -485,7 +485,7 @@ export function pillarLiquidityProvision(defiByChain) {
   }
   if (unverified) {
     // Say so rather than implying the count is live positions.
-    rationale += ' Counts on some chains are position NFTs held, which may include closed positions (no Alchemy key).';
+    rationale += ' Counts on some chains are position NFTs held, which may include closed positions (no node to check them on).';
   }
   if (truncated) {
     rationale += ` Only the first ${20} positions per chain are checked, so this is a floor.`;
@@ -659,8 +659,7 @@ export async function pillarAccountAge(env, wallet) {
 
   // A chain the plan leaves out is the same for every wallet, so for a day no
   // scan asks for it again: the call would only take the place of another one.
-  // With a node set up it is another question, so that has its own list.
-  const leftOutKey = `age:left-out:v1${env.ALCHEMY_KEY ? ':alchemy' : ''}`;
+  const leftOutKey = 'age:left-out:v1';
   const known = missing.length && env.DEFI_CACHE ? await env.DEFI_CACHE.get(leftOutKey, 'json').catch(() => null) : null;
   const leftOut = new Set(Array.isArray(known) ? known : []);
   const toAsk = missing.filter((c) => !leftOut.has(c.id));

@@ -140,8 +140,8 @@ existed (`test/fixtures/chain-reader/defi-golden.json`). A chain that is `on`
 gains:
 
 - `source.requested`: `chain_reader`;
-- `source.effective`: the endpoint id, or `legacy_alchemy`, `legacy_etherscan`
-  or `legacy_public`, or `none` when nothing answered. When several sources
+- `source.effective`: the endpoint id, or `legacy_etherscan` or
+  `legacy_public`, or `none` when nothing answered. When several sources
   answered it is the weakest one, with `source.mixed: true`;
 - `source.reason`: the first reason for a legacy value, when there was one;
 - `unverified_source: true`: at least one value came from the public RPC, which

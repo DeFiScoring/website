@@ -48,7 +48,7 @@ const OLD_SEC = 1_600_000_000; // 2020-09-13, years before any test run
 
 const INVOKE = {
   ethCall: (c, env) => providers.ethCall(c, env, T, "0x70a08231" + "0".repeat(64)),
-  alchemyRpcBatch: (c, env) => providers.alchemyRpcBatch(c, env, [{ method: "eth_blockNumber", params: [] }, { method: "eth_gasPrice", params: [] }]),
+  nodeRpcBatch: (c, env) => providers.nodeRpcBatch(c, env, [{ method: "eth_blockNumber", params: [] }, { method: "eth_gasPrice", params: [] }]),
   etherscanCall: (c, env) => providers.etherscanCall(c, env, { module: "account", action: "balance", address: A, tag: "latest" }),
   getNativeBalance: (c, env) => providers.getNativeBalance(c, env, A),
   getErc20Balances: (c, env) => providers.getErc20Balances(c, env, A),
@@ -78,10 +78,10 @@ function classify(threw, v) {
   return "value";
 }
 
-const ALL_KEYS = ["ALCHEMY_KEY", "MORALIS_KEY", "ETHERSCAN_API_KEY", "COINGECKO_KEY"];
+const ALL_KEYS = ["MORALIS_KEY", "ETHERSCAN_API_KEY", "COINGECKO_KEY"];
 const envFor = (chain) => ({
   CACHE: forgetfulKv,
-  ALCHEMY_KEY: "test-key", MORALIS_KEY: "test-key", ETHERSCAN_API_KEY: "test-key", COINGECKO_KEY: "test-key",
+  MORALIS_KEY: "test-key", ETHERSCAN_API_KEY: "test-key", COINGECKO_KEY: "test-key",
   [`RPC_URL_${chain.chainId}`]: `https://${OVERRIDE_HOST}/`,
 });
 const envNames = (chain) => [...ALL_KEYS, `RPC_URL_${chain.chainId}`];
@@ -148,25 +148,16 @@ const llamaPrice = (price, ts) => (r, b) => {
 
 const CASES = [
   // partial-page
-  { id: "batch-slot-dropped", kind: "partial-page", read: "alchemyRpcBatch",
+  { id: "batch-slot-dropped", kind: "partial-page", read: "nodeRpcBatch",
     opts: { transform: (r, b) => (Array.isArray(b) && Array.isArray(r.rpc) ? b.slice(0, -1) : b) },
     ok: (g) => g.kind === "throws" || marked(g.v) },
   // A truncated list is unavailable (#119, owner ruling 2026-12-18): the truncated tier's rows are
   // never returned; a later tier that answers in full may, and with none the read fails.
-  { id: "erc20-alchemy-pagekey", kind: "partial-page", read: "getErc20Balances",
-    opts: { transform: (r, b) => (b?.result?.tokenBalances ? { ...b, result: { ...b.result, pageKey: "next-page" } } : b) },
-    ok: (g) => g.kind === "throws" || (Array.isArray(g.v) && g.v.every((t) => t.source !== "alchemy") && g.seq.length > 1) },
-  { id: "erc20-metadata-slot-dropped-keeps-amount", kind: "partial-page", read: "getErc20Balances",
-    opts: { transform: (r, b) => (Array.isArray(b) && Array.isArray(r.rpc) && r.rpc[0]?.method === "alchemy_getTokenMetadata" ? b.slice(0, -1) : b) },
-    ok: (g) => g.kind === "value" && g.v[0]?.amount === 1000 && g.v[0]?.contract === T },
-  { id: "nft-alchemy-pagekey", kind: "partial-page", read: (c, env) => nft.getNftCollections(c, env, A),
-    opts: { transform: (r, b) => (b?.contracts ? { ...b, pageKey: "next-page" } : b) },
-    ok: (g) => g.v?.source !== "alchemy" && (g.v?.status === "unavailable" ? g.v.tiers.some((t) => t.source === "alchemy" && t.reason === "truncated") : g.v?.status === "observed") },
   { id: "nft-moralis-cursor", kind: "partial-page", read: (c, env) => nft.getNftCollections(c, env, A),
-    opts: { fault: down("alchemy"), transform: (r, b) => (r.provider === "moralis" && b?.result ? { ...b, cursor: "next-page" } : b) },
+    opts: { transform: (r, b) => (r.provider === "moralis" && b?.result ? { ...b, cursor: "next-page" } : b) },
     ok: (g) => g.v?.source !== "moralis" && (g.v?.status === "unavailable" ? g.v.tiers.some((t) => t.source === "moralis" && t.reason === "truncated") : g.v?.status === "observed") },
   { id: "nft-reservoir-continuation", kind: "partial-page", read: (c, env) => nft.getNftCollections(c, env, A),
-    opts: { fault: down("alchemy", "moralis"), transform: (r, b) => (b?.collections ? { ...b, continuation: "next-page" } : b) },
+    opts: { fault: down("moralis"), transform: (r, b) => (b?.collections ? { ...b, continuation: "next-page" } : b) },
     // The last tier: nothing answers in full, so the chain is unavailable, with collections null.
     ok: (g) => g.v?.status === "unavailable" && g.v.collections === null && g.v.tiers.some((t) => t.source === "reservoir" && t.reason === "truncated") },
   // stale-payload

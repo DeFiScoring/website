@@ -242,20 +242,9 @@
       "owner_attested": null
     },
     {
-      "id": "alchemy",
-      "name": "Alchemy",
-      "purpose": "Wallet token, NFT, first-transaction and chain-state reads",
-      "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#alchemyRpc", "worker/lib/providers.js#alchemyBatch", "worker/lib/nft.js#alchemyNftCollections"],
-      "browser_hosts": [],
-      "hosts": ["g.alchemy.com"],
-      "privacy_names": [],
-      "owner_attested": null
-    },
-    {
       "id": "moralis",
       "name": "Moralis",
-      "purpose": "Wallet token and NFT reads (fallback)",
+      "purpose": "Wallet token and NFT reads",
       "data": "The public wallet address being read",
       "call_sites": ["worker/lib/providers.js#moralisGet", "worker/lib/nft.js#moralisNftCollections"],
       "browser_hosts": [],
@@ -279,11 +268,11 @@
       "name": "Public blockchain RPC endpoints",
       "purpose": "Chain-state reads such as balances, positions and gas prices",
       "data": "The public wallet or contract address being read",
-      "call_sites": ["worker/lib/providers.js#nodeRpc", "worker/handlers/gas.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
+      "call_sites": ["worker/lib/providers.js#nodePost", "worker/handlers/gas.js#fetchGasPriceGwei", "worker/lib/chain/egress.js#rpcCall"],
       "browser_hosts": ["ethereum-rpc.publicnode.com", "eth.llamarpc.com", "arb1.arbitrum.io", "polygon-rpc.com"],
       "hosts": ["publicnode.com"],
       "privacy_names": [],
-      "evidence": "worker/lib/chain/egress.js#rpcCall is the chain RPC path for registry endpoints (#210): read-only JSON-RPC through an injected fetchImpl, to a host derived from the endpoint's locator, which is set by configuration, not in the repository. The registry seeds Alchemy, Moralis and Etherscan endpoints, and an endpoint may also be an owner node or a third party's hosted RPC. The owner names the providers behind enrolled endpoints before this row can be published.",
+      "evidence": "worker/lib/chain/egress.js#rpcCall is the chain RPC path for registry endpoints (#210): read-only JSON-RPC through an injected fetchImpl, to a host derived from the endpoint's locator, which is set by configuration, not in the repository. The registry seeds Moralis and Etherscan endpoints that the Worker uses, and an endpoint may also be an owner node or a third party's hosted RPC. The owner names the providers behind enrolled endpoints before this row can be published.",
       "owner_attested": null
     },
     {
@@ -354,6 +343,6 @@
   "privacy_policy_drift": {
     "$comment": "Known differences between privacy.md section 5 and the processors above, recorded so the test can fail on any new difference. privacy.md is legal text and needs owner review (#544) before it changes; once it is corrected, these lists shrink to empty and the privacy policy renders from this file. A name may only be removed from these lists, never added, without a new owner decision.",
     "listed_but_not_called": ["The Graph"],
-    "called_but_not_listed": ["stripe", "google-signin", "google-mail", "telegram", "github", "alchemy", "moralis", "reservoir", "public-rpc", "snapshot", "configured-feeds", "static-cdns"]
+    "called_but_not_listed": ["stripe", "google-signin", "google-mail", "telegram", "github", "moralis", "reservoir", "public-rpc", "snapshot", "configured-feeds", "static-cdns"]
   }
 }
