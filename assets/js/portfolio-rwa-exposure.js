@@ -442,7 +442,7 @@ ${p.rated ? "" : `
     const sample = portfolio.source === "demo";
     const T = window.DefiCharts.theme();
     window.DefiCharts.draw(canvas, { entry: "composition", spec: {
-      period: "one wallet scan", source: sample ? "sample data" : "wallet scan",
+      period: sample ? "none, no wallet was scanned" : "one wallet scan", source: sample ? "sample data" : "wallet scan",
       title: "Diversification map",
       summary: (sample ? "Sample data, not your wallet. " : "") +
         holdings.length + " priced holding(s); " + portfolio.unpricedCount +

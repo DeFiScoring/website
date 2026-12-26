@@ -226,6 +226,7 @@ const noScore = (html) => !/data-portfolio-score>/.test(html) && !/\b(A\+|A-|B-|
   check("the subtitle and the banner say the score is withheld exactly while no profile is dated", banner["portfolio-rwa-exposure"] === 0 &&
     /The portfolio risk score is withheld while the issuer profiles behind it are under review\./.test(subtitle) &&
     /None has a review date and a source yet, so no wallet gets a score from them\./.test(texts.detail_without_records) && !/None has a review date/.test(texts.detail) &&
+    /The issuer figures behind the sample portfolio are sample figures, not reviewed research\./.test(texts.summary_without_records) && /curated research/.test(texts.summary) &&
     page.includes('data-usable-records=""'), { subtitle, texts });
   check("undated profiles: score withheld and said why, not taken from the undated number", r.status === "insufficient" && r.score === null &&
     r.reason === "issuer_profiles_undated" && noScore(html) && /Score withheld\. The issuer profiles behind this score have no review date or source yet\./.test(text) &&
@@ -327,6 +328,8 @@ check("source: no value ladder, no fallback profile", !/Math\.max\(10000|FALLBAC
         tested.els[id].parentElement.style.display === "none"));
   }
   const demo = await run({ charts: "drawn" });
+  check("the sample's diversification chart does not say that a wallet was scanned; a wallet's does",
+    demo.specs[div].period === "none, no wallet was scanned" && demo.specs[div].source === "sample data" && specs[div].period === "one wallet scan", [demo.specs[div].period, specs[div].period]);
   check("signed-out chart summaries say sample, and not a fabricated observation date",
     [div, corr].every((id) => /Sample data, not your wallet/.test(demo.specs[id].summary) && demo.specs[id].asOf == null));
   const zero = await run({ dated: true, wallet: WALLET, walletAssets: [{ symbol: "ZERO", issuer: "Circle", value: 0 }], charts: "drawn" });

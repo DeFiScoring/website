@@ -1,6 +1,6 @@
 {
   "dataset_version": "2026.08",
-  "note": "Single source of truth for how every RWA research module got its numbers. assets/js/rwa-provenance.js renders one banner per module from this file. detail_without_records is the text used while the page has no dated record to show (data-usable-records=\"0\"); reviewed_at is then not printed. Adding an RWA page without an entry here fails test/rwa-provenance.mjs.",
+  "note": "Single source of truth for how every RWA research module got its numbers. assets/js/rwa-provenance.js renders one banner per module from this file. detail_without_records, and summary_without_records where a module has one, is the text used while the page has no dated record to show (data-usable-records=\"0\"); reviewed_at is then not printed. Adding an RWA page without an entry here fails test/rwa-provenance.mjs.",
   "default": {
     "kind": "curated",
     "summary": "Curated research dossier — not a live feed.",
@@ -85,6 +85,7 @@
     },
     "portfolio-rwa-exposure": {
       "summary": "Issuer profiles are curated research; holdings come from a scan of your wallet.",
+      "summary_without_records": "The holdings of a wallet come from a scan. The issuer figures behind the sample portfolio are sample figures, not reviewed research.",
       "detail": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals and the score. The per-issuer risk attributes are hand-compiled research, not a live feed.",
       "detail_without_records": "Signed out, the page shows a sample portfolio, labelled as a sample on every card. A wallet is never shown the sample: its holdings come from this site's wallet scan, or from your browser wallet where the scan is incomplete, for a fixed list of tracked tokens. A wallet with none is shown as empty; one that could not be read is not. Tokens without a USD price are listed as unpriced and excluded from totals. The issuer figures behind the score of the sample are sample figures. None has a review date and a source yet, so no wallet gets a score from them.",
       "reviewed_at": "2026-08-01",

@@ -109,6 +109,12 @@ for (const f of rwaPages) {
     await settle();
     return { w, els, settle, domReady: async () => { ready.forEach((fn) => fn()); await settle(); } };
   };
+  {
+    const own = manifest.modules["portfolio-rwa-exposure"], m = await mount([["portfolio-rwa-exposure", ""]]);
+    const says = async (count) => { m.w.DefiRwaProvenance.setUsableRecords("portfolio-rwa-exposure", count); await m.settle(); return [own.summary_without_records, own.summary].map((s) => m.els[0].innerHTML.includes(s)).join(); };
+    const none = await says(0), some = await says(2);
+    check("banner: a module's own summary for no dated record is used exactly then", none === "true,false" && some === "false,true", [none, some]);
+  }
   const dated = /Last reviewed 1 August 2026/, none = /No dated record published/, unknown = /Review date unavailable/;
 
   let t = await mount([["custody-por", ""]]);
