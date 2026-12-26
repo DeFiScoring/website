@@ -80,7 +80,8 @@ function serve() {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-function apiStub(signedIn) {
+const PARTIAL_SCORE = { success: true, scored: true, status: "partial", score: 640, score_band: "fair" };
+function apiStub(signedIn, score = PARTIAL_SCORE) {
   return (route) => {
     const u = new URL(route.request().url());
     const json = (status, body) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -90,12 +91,12 @@ function apiStub(signedIn) {
         : json(401, { success: false, error: "unauthorized" });
     }
     if (u.pathname === "/api/wallets") return json(200, { success: true, wallets: [{ wallet_address: WALLET, is_primary: 1 }] });
-    if (u.pathname === "/api/wallet-score" && route.request().method() === "GET" && u.searchParams.get("wallet") === WALLET) return json(200, { success: true, scored: true, status: "partial", score: 640, score_band: "fair" });
+    if (u.pathname === "/api/wallet-score" && route.request().method() === "GET" && u.searchParams.get("wallet") === WALLET) return json(200, score);
     return json(200, { success: false, error: "stubbed" });
   };
 }
 
-async function newPage(browser, base, vp, { obState, signedIn = false }) {
+async function newPage(browser, base, vp, { obState, signedIn = false, score }) {
   const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
   await ctx.addInitScript((st) => {
     // Only on the first load of this context: a reload must see what the
@@ -109,7 +110,7 @@ async function newPage(browser, base, vp, { obState, signedIn = false }) {
   await ctx.route("**/*", (route) => {
     const u = new URL(route.request().url());
     if (u.origin !== base) return route.abort();
-    if (u.pathname.startsWith("/api/")) return apiStub(signedIn)(route);
+    if (u.pathname.startsWith("/api/")) return apiStub(signedIn, score)(route);
     return route.continue();
   });
   const page = await ctx.newPage();
@@ -295,6 +296,30 @@ async function caseStepChange(browser, base, vp) {
   await ctx.close();
 }
 
+const ringAround = (page) => page.evaluate(() => getComputedStyle(document.getElementById("ob-score-area"), "::before").animationName);
+
+// A withheld score: the dialog passes on the answer's own explanation, which
+// names chains that were not read. It is text: markup in it is not run.
+async function caseWithheldScore(browser, base, vp) {
+  const explanation = "No on-chain footprint was found for this wallet. Its transaction history on <b>Base</b> was not read.";
+  const score = { success: true, scored: false, score: null, reason: "no_onchain_history", explanation };
+  const { ctx, page } = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, score });
+  await page.goto(base + "/dashboard/");
+  await waitOpen(page);
+  await page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+  const shown = await page.locator("#ob-score-area").textContent();
+  check(`${vp.name}: a withheld score shows the answer's own explanation, as text`, shown === explanation + " You can still continue.", shown);
+  check(`${vp.name}: ...and the loading ring beside it is gone`, await ringAround(page) === "none", await ringAround(page));
+  await ctx.close();
+  // The same for an answer without a score or a reason.
+  const failed = await newPage(browser, base, vp, { obState: { status: "in_progress", step: 2 }, signedIn: true, score: { success: false, error: "stubbed" } });
+  await failed.page.goto(base + "/dashboard/");
+  await waitOpen(failed.page);
+  await failed.page.waitForSelector("#ob-next2:not([disabled])", { timeout: 5000 });
+  check(`${vp.name}: no score at all: the loading ring is gone as well`, await ringAround(failed.page) === "none", await ringAround(failed.page));
+  await failed.ctx.close();
+}
+
 // #537: step 1 is the first thing a new visitor reads, so it opens without
 // waiting for the page's later scripts. Those scripts are held back here:
 // controls that need them must wait, and closing the dialog cancels the wait.
@@ -446,6 +471,7 @@ async function caseDrawer(browser, base, vp) {
       await caseStepChange(browser, base, vp);
       await caseSlowScripts(browser, base, vp);
     }
+    await caseWithheldScore(browser, base, VIEWPORTS[1]);
     await require("./account-login-ui.cjs")(browser, base);
     for (const vp of VIEWPORTS.filter((v) => v.width <= DRAWER_MAX_WIDTH)) {
       console.log(`\nmobile drawer @${vp.name}`);

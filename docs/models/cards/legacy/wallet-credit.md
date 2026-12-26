@@ -42,7 +42,7 @@ Five pillars, each 0 to 100, weighted into `Hs` with the weights in `worker/lib/
 - `portfolio_health`: priced holdings, concentration and size.
 - `liquidity_provision`: the USD value of live Uniswap V3 positions, or a count where valuation is not possible.
 - `governance`: Snapshot votes and spaces.
-- `account_age`: the oldest first transaction across Tier 1 chains.
+- `account_age`: the oldest first transaction across Tier 1 chains. When some of them were not read, it is a lower bound, and the rationale names them.
 
 **Adjustments:** four, each listed in the payload when it fires:
 - `aave_safe_lender` +50;
@@ -54,12 +54,12 @@ Five pillars, each 0 to 100, weighted into `Hs` with the weights in `worker/lib/
 
 ## Required and optional inputs
 **Required:** a scored result needs at least one data source to answer.
-- If no source answers, the result is `scored: false` with `reason: "data_unavailable"`.
+- If no source answers, or no footprint is found but the balances could not be read on any chain, the result is `scored: false` with `reason: "data_unavailable"`.
 - If sources answer and the wallet has no footprint, the result is `scored: false` with `reason: "no_onchain_history"`.
 
 **Optional, pillar by pillar:** a pillar whose source did not answer is `real: false` and contributes a neutral 50. Its weight is excluded from `coverage`, the share of weight backed by observed data, returned with every score.
 
-**Not stored:** a score computed while any input failed (`inputs_failed`) is returned labelled `partial`, but it is not stored (#124).
+**Not stored:** a score computed while any input failed (`inputs_failed`) is returned labelled `partial`, but it is not stored (#124). For the account age, a Tier 1 chain that gave no answer is such an input unless the pillar is already at 100, which no older date could raise. A chain that the explorer's plan leaves out counts only while no date is known.
 
 ## Intended use
 Reading which on-chain behaviours of one address the index observed: lending health, holdings, liquidity provision, governance participation and age.
@@ -77,12 +77,13 @@ Reading which on-chain behaviours of one address the index observed: lending hea
 ## Exclusions
 - **Malformed address:** an address that is not a well-formed EVM address is refused with HTTP 400 and no score.
 - **No footprint (`no_onchain_history`):** a wallet with no footprint on the covered chains is unscored. It is not scored low.
-- **Total outage (`data_unavailable`):** a wallet whose every source failed is unscored, and no row is written.
+- **Total outage (`data_unavailable`):** a wallet whose every source failed, or whose balances could not be read at all while nothing else was found, is unscored, and no row is written.
 - **Uncovered activity:** activity only on protocols or chains outside the fixed list earns a neutral 50 on that pillar, with `real: false`. It is not credited. `methodology.md` §2 lists the protocols and chains.
 
 ## Known limitations and failure modes
 - **Fixed protocol list:** lending outside the four listed protocols reads as neutral, not as evidence.
 - **Morpho Blue:** positions are discovered from borrow history on Ethereum only, and at most eight markets are read.
+- **Account age:** reads Tier 1 chains only, and on a chain that was not read the wallet may have an older transaction.
 - **LP valuation:** needs a batch RPC endpoint. Without one, the pillar counts positions instead, and its rationale says so.
 - **Price feeds:** prices come from third-party feeds. When every price tier fails, holdings are unpriced and portfolio health is `real: false`.
 - **Point in time:** a health factor can change within one block of the scan.

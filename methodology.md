@@ -37,7 +37,7 @@ By default the score is computed across the five **Tier 1** chains:
 
 Passing `?tier=all` extends the scan to all eleven supported chains, adding BNB Chain, Avalanche, Gnosis, Linea, Scroll, and zkSync Era. `?chains=` accepts an explicit comma-separated list.
 
-One pillar is not multi-chain by construction: **governance** reads Snapshot, which is chain-agnostic. **Account age** queries all five Tier 1 chains regardless of the requested tier, since a wallet's age is a property of its whole history rather than of the chains being scored.
+One pillar is not multi-chain by construction: **governance** reads Snapshot, which is chain-agnostic. **Account age** queries all five Tier 1 chains regardless of the requested tier, since a wallet's age is a property of its whole history rather than of the chains being scored. When one of them cannot be read, the result names it.
 
 ### 1.2 Real signals vs. neutral defaults
 
@@ -58,7 +58,7 @@ The dashboard shows this as *"Score based on N% live data"* beside the band, dim
   <div class="pillar"><div class="weight">35%</div><h4>Loan Reliability</h4><p>Aave V3, Spark, Compound V3 and Morpho Blue health factors across chains.</p></div>
   <div class="pillar"><div class="weight">25%</div><h4>Portfolio Health</h4><p>Diversification, portfolio size, multi-chain presence.</p></div>
   <div class="pillar"><div class="weight">15%</div><h4>Liquidity Provision</h4><p>USD value of live Uniswap V3 concentrated liquidity.</p></div>
-  <div class="pillar"><div class="weight">15%</div><h4>Account Age</h4><p>Days since the wallet's first Ethereum transaction.</p></div>
+  <div class="pillar"><div class="weight">15%</div><h4>Account Age</h4><p>Days since the wallet's first transaction on a Tier 1 chain.</p></div>
   <div class="pillar"><div class="weight">10%</div><h4>Governance</h4><p>Snapshot voting record across DAOs.</p></div>
 </div>
 
@@ -180,9 +180,16 @@ All five chains are queried in parallel and the **oldest** answer wins, so a wal
 | 1 – 6 months | 50 | `real: true` |
 | < 30 days | 25 | `real: true` |
 | No transaction history on any Tier 1 chain | 20 | `real: true` |
+| No transaction found, but some chains were not read | 50 | `real: false` |
 | Every chain's lookup failed | 50 | `real: false` |
 
-"No history found" is a real, observed answer and is scored as such. "Lookup failed" is not an answer, and falls back to neutral. With five chains queried, the distinction is drawn on the whole set: as long as one chain answers, an empty result is an observation; only when every lookup fails does the pillar go neutral.
+"No history found" is a real, observed answer and is scored as such, but only when all five chains gave it. "Lookup failed" is not an answer: the wallet may live on the one chain that was not read. Without a date the age is then unknown, and the pillar goes neutral.
+
+**When a chain is not read.** The block explorer that gives these dates answers a limited number of requests a second, and some of its plans leave chains out. A chain it does not answer is looked up at a second source, where one is set up, and an explorer that was only busy is asked again a moment later. If a chain is still unread, the date found on the others is a **lower bound**: the wallet is at least that old. The sub-score uses that date, the rationale begins with "At least", and it names the chains.
+
+A chain that gave no answer makes the score partial, and a partial score is not stored. There are two exceptions. A wallet in the top row of the table keeps its sub-score, because no older date could raise it. And a chain that the explorer's plan leaves out is missing for every wallet alike: a score with a date from another chain is stored, with the limit stated in its rationale.
+
+The oldest date is kept for 30 days, together with the chains that have answered. A later scan asks only the others.
 
 #### E. Governance — 10%
 
@@ -251,8 +258,8 @@ Credit bureaus settled this decades ago: a thin file is *unscorable*, not *poor*
 
 Two conditions produce an unscored result:
 
-- **`no_onchain_history`** — our sources responded, and the wallet has no footprint: no portfolio value, no tokens, no DeFi positions, no governance votes, and no Ethereum transaction history. A brand-new address lands here.
-- **`data_unavailable`** — no data source responded at all (RPC outage, rate limiting, missing API key). Scoring on zero real signals would grade our infrastructure rather than the wallet. A first-transaction date remembered from an earlier scan is not a response: when it is the only signal, the wallet is still unscored.
+- **`no_onchain_history`** — our sources responded, and the wallet has no footprint: no portfolio value, no tokens, no DeFi positions, no governance votes, and no transaction found on a Tier 1 chain. A brand-new address lands here. If something could not be read, such as the transaction history of some chains, the explanation names it.
+- **`data_unavailable`** — no data source responded, or no footprint was found but the balances could not be read on a single chain (RPC outage, rate limiting, missing API key). The explanation says what was not read. Scoring on zero real signals would grade our infrastructure rather than the wallet. A first-transaction date remembered from an earlier scan is not a response: when it is the only signal, the wallet is still unscored.
 
 In both cases the response still includes **all five pillars** with their coverage flags and rationale, plus a plain-language `explanation`, so the dashboard can show exactly what was checked and what was found.
 
@@ -260,7 +267,7 @@ Unscored results are **not written to score history**. They do not appear in the
 
 ### 1.8 Persistence
 
-A scored result is written to the wallet's score history, which backs the trend chart and the public badge at `/badge/{address}.svg`. The stored row keeps the pillar sub-scores, the raw `Hs`, the band, and the adjustment list alongside the final number. Wallets with active alert rules are additionally re-scored on a schedule (roughly daily, stalest first), so their trend history and score-change alerts work without anyone pressing scan.
+A scored result is written to the wallet's score history, which backs the trend chart and the public badge at `/badge/{address}.svg`. The stored row keeps the pillar sub-scores, the raw `Hs`, the band, and the adjustment list alongside the final number. A result with a failed input is returned as `partial` and is not written: an outage would otherwise look like a change in the wallet. Wallets with active alert rules are additionally re-scored on a schedule (roughly daily, stalest first), so their trend history and score-change alerts work without anyone pressing scan.
 
 ### 1.9 Model versioning
 
@@ -279,9 +286,10 @@ The dates each version was in use, and the coverage and corrections of published
 ## 2. Wallet Score Limitations
 
 - **A fixed protocol list.** Two of the five pillars read specific protocols: loan reliability covers Aave V3, Spark, Compound V3 and Morpho Blue, and liquidity provision covers Uniswap V3. A wallet that borrows exclusively on a protocol outside that list scores `real: false` on loan reliability and receives a neutral 50 — not a penalty, but not credit for that activity either.
-- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, which cannot be avoided. A Tier-1 scan already sits at 49 of the platform's 50-subrequest ceiling, so that request is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all. If the first log source does not answer, a second one is asked. If neither answers, the scan is a failed input, never "no debt".
+- **Morpho positions are discovered from borrow history, on Ethereum only.** Morpho Blue publishes no on-chain index of a user's markets, so we find them by scanning `Borrow` logs for the wallet — one request per chain, so it is spent on Ethereum, where the great majority of Morpho's TVL sits. Positions on other chains are reported as **not checked**, never as absent. A wallet that supplies collateral without ever borrowing is not detected, and a wallet in more than eight markets has only its most recent eight read — the reported health factor is then the riskiest of those, not necessarily of all. If the first log source does not answer, a second one is asked. If neither answers, the scan is a failed input, never "no debt".
 - **Compound collateral without a borrow is invisible.** Comet's position check keys off the base-asset balance, which is zero for an account that has deposited collateral but not borrowed against it. Such a wallet reads as having no Compound position. It is also the case where nothing is at risk.
 - **Account age stops at Tier 1.** All five Tier 1 chains are queried, but a wallet whose entire history predates its Tier 1 activity — living only on Gnosis, Linea, zkSync Era or another Tier 2 chain — is still under-rated.
+- **An account age can be a lower bound.** When a Tier 1 chain was not read, the age counts from the oldest date found on the others, and the wallet may be older. The rationale then says "At least" and names the chains.
 - **LP valuation needs a batch RPC endpoint.** Valuing positions costs six batched reads per chain; without an Alchemy key the worker cannot batch them affordably and the pillar falls back to counting positions. The rationale says which basis was used, so a count-based score is never mistaken for a statement about capital.
 - **Point-in-time.** The score reflects the moment of the scan. A health factor can deteriorate within a single block.
 - **Prices depend on third-party feeds.** When every price tier is unavailable, tokens are still detected but unpriced, and portfolio health degrades to `real: false`.
@@ -353,6 +361,7 @@ Contract-level pattern analysis is available separately through the AI contract 
 | Source | Used for |
 | :--- | :--- |
 | **Etherscan v2 API** | Native and token balances, contract calls, first-transaction age, source verification |
+| **Alchemy** | Where it is set up: balances, contract calls, event logs, and the first-transaction date of a chain the explorer did not answer for |
 | **Aave V3 contracts** | Health factor, collateral, debt (read directly on-chain) |
 | **Spark (SparkLend) contracts** | Health factor, collateral, debt (read directly on-chain — same ABI as Aave V3) |
 | **Morpho Blue contracts** | Per-market position, market state and oracle price (read on-chain); markets discovered from the wallet's `Borrow` logs |

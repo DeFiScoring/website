@@ -36,7 +36,7 @@
  * the first is a gap in our data, the second is a fact about the wallet.
  */
 
-import { etherscanCall, alchemyRpcBatch, ethCall, abiHexWord } from './providers.js';
+import { etherscanCall, alchemyRpcBatch, ethCall, abiHexWord, onceMoreWhenBusy } from './providers.js';
 import { MORPHO_BLUE } from './defi-protocols.js';
 
 // keccak256("Borrow(bytes32,address,address,address,uint256,uint256)")
@@ -57,24 +57,22 @@ const WAD = 10n ** 18n;
 // budget on one chain.
 const MAX_MARKETS = 8;
 
-const DISCOVERY_RETRY_MS = 1100;
-
 /**
  * Which chains we spend a discovery call on.
  *
  * Discovery costs one getLogs per chain and CANNOT be avoided — Morpho Blue
- * publishes no on-chain index of a user's markets. The Tier-1 scan already
- * sits at 48 of Cloudflare's 50 subrequests, so scanning all five chains
- * (+5) would break every scan rather than add coverage.
+ * publishes no on-chain index of a user's markets. And the first source of
+ * these logs is the explorer, which answers a few calls a second for the
+ * whole scan: four more would take the place of others.
  *
- * So we spend the headroom where the protocol actually is: Morpho Blue's TVL
+ * So we spend the call where the protocol actually is: Morpho Blue's TVL
  * is overwhelmingly on Ethereum. Chains we skip are reported as NOT CHECKED,
  * never as "no position" — the distinction this codebase keeps everywhere
  * else, and the one that matters most here, because a wallet borrowing on
  * Base would otherwise be silently recorded as having no Morpho debt.
  *
- * Widening this list needs subrequest headroom in the scan first; it is not a
- * matter of editing the array.
+ * Widening this list costs requests in every scan, and RESCORE_SUBREQUEST_BUDGET
+ * counts them; it is not a matter of editing the array.
  */
 export const MORPHO_SCAN_CHAINS = ['ethereum'];
 
@@ -101,12 +99,16 @@ export async function discoverMarkets(chain, env, wallet) {
 
   // Borrow indexes (id, onBehalf, receiver) → topic1 = id, topic2 = onBehalf.
   const topic2 = '0x' + '0'.repeat(24) + wallet.toLowerCase().slice(2);
-  const ask = () => etherscanCall(chain, env, {
-    module: 'logs', action: 'getLogs',
-    fromBlock: 0, toBlock: 'latest',
-    address: morpho,
-    topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
-  });
+  const ask = async () => {
+    const logs = await etherscanCall(chain, env, {
+      module: 'logs', action: 'getLogs',
+      fromBlock: 0, toBlock: 'latest',
+      address: morpho,
+      topic0: BORROW_TOPIC, topic2, topic0_2_opr: 'and',
+    });
+    if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
+    return logs;
+  };
   // The same logs from a node. On a plan that limits the block range it refuses, and that is a failed
   // read like any other.
   const askNode = async () => {
@@ -118,17 +120,8 @@ export async function discoverMarkets(chain, env, wallet) {
   };
   try {
     // This call leaves with the rest of the scan, so it is the one that a per-second limit loses. The
-    // node is asked next. If it cannot answer, a refusal is asked once more, in the next second. An
-    // outage is not.
-    const r = await ask().then((logs) => {
-      if (!Array.isArray(logs)) throw new Error('etherscan answered no log list');
-      return logs;
-    }).catch((e) => askNode().catch(async () => {
-      if (!/^etherscan: /.test(e?.message || '')) throw e;
-      await new Promise((done) => setTimeout(done, DISCOVERY_RETRY_MS));
-      return ask();
-    }));
-    if (!Array.isArray(r)) return { ok: false, ids: [], deployed: true };
+    // node is asked next. If it cannot answer, an explorer that was only busy is asked once more.
+    const r = await onceMoreWhenBusy(() => ask().catch((e) => askNode().catch(() => { throw e; })), ask);
     const seen = new Set();
     // Newest first: if a wallet exceeds MAX_MARKETS we want its current
     // activity, not its oldest.

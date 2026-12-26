@@ -106,7 +106,8 @@
     const totalUniqueTokens = snapshots.reduce((a, s) => a + (s.uniqueTokens || 0), 0);
     const oldestFirstTx = snapshots
       .map((s) => s.firstTxAt).filter(Boolean).sort((a, b) => a - b)[0] || null;
-    const walletAgeDays = oldestFirstTx ? Math.floor((Date.now() - oldestFirstTx) / 86400000) : 0;
+    // null: not known. Never 0, which would be a wallet of today.
+    const walletAgeDays = oldestFirstTx ? Math.floor((Date.now() - oldestFirstTx) / 86400000) : null;
     return {
       wallet: address,
       fetched_at: new Date().toISOString(),

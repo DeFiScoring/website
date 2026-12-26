@@ -164,6 +164,13 @@
     const coverage = typeof data.coverage === "number"
       ? data.coverage
       : factors.reduce(function (sum, f) { return sum + (f.real ? f.weight : 0); }, 0) / 100;
+    // An age counted without all of its chains is a lower bound. "retry": a later scan may read them.
+    // At the top of the scale an older transaction would change nothing.
+    const age = factors[4];
+    const unread = (p.account_age && p.account_age.chainsUnread) || [];
+    if (age.real && age.value < 100 && unread.length) {
+      age.bound = unread.some(function (u) { return u.reason === "read_failed"; }) ? "retry" : "fixed";
+    }
     const estimated = factors.filter(function (f) { return !f.real; });
     // Keep the adjustments as structured {name, delta, reason} rows. They used
     // to be flattened into the notice string here, which meant the ledger — the

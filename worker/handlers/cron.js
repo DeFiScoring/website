@@ -585,7 +585,8 @@ async function readAaveHealth(chain, env, wallet) {
   const pool = AAVE_V3_POOLS[chain.id];
   if (!pool) return { status: "none" };
   const r = await ethCall(chain, env, pool, abiEncodeSingleAddr(SEL_GET_USER_ACCOUNT_DATA, wallet));
-  if (!r || r === "0x") return { status: "unknown" };
+  // An answer too short for its six words decodes to zeros, which would read as "no debt".
+  if (typeof r !== "string" || r.length < 2 + 6 * 64) return { status: "unknown" };
   const collateral = abiHexWord(r, 0);
   const debt = abiHexWord(r, 1);
   if (collateral === 0n && debt === 0n) return { status: "none" };
@@ -597,8 +598,11 @@ async function readAaveHealth(chain, env, wallet) {
  * Live lowest health factor across Aave V3 and Compound V3 on the Tier-1
  * chains. Returns { source, healthFactor }:
  *   'live'             — the chain answered; healthFactor may be null
- *                        (positions exist but carry no debt, or none exist)
- *   'unknown'          — nothing answered; caller should use the snapshot
+ *                        (positions exist but carry no debt, or none exist).
+ *                        `partial` says that another position was not read,
+ *                        so the lowest factor may be lower than this one
+ *   'unknown'          — no factor, and a read failed: that is not "no debt";
+ *                        caller should use the snapshot
  *   'budget_exhausted' — tick ran out of fetch allowance; ditto
  */
 async function liveLendingHealth(env, wallet, budget) {
@@ -639,7 +643,8 @@ async function liveLendingHealth(env, wallet, budget) {
       try {
         const rows = await getCompoundV3Positions(t.chain, env, wallet);
         for (const c of rows) {
-          // A failed balance read, or a debt without a health factor.
+          // A failed read comes back as a row without a position, and a debt whose collateral or
+          // price was not read as a position without a factor. Neither says that nothing is at risk.
           if (c.readFailed || (c.borrowAmount > 0 && c.healthFactor == null)) sawUnknown = true;
           if (!c.hasPosition) continue;
           found.push({ chain: t.chain.id, protocol: "compound-v3" });
@@ -653,8 +658,9 @@ async function liveLendingHealth(env, wallet, budget) {
     }
   }
 
-  // A failed read may hide a position: never cache the list as complete (it
-  // would hide that chain for hours). What was read is a partial figure.
+  // No factor AND at least one read failed: we cannot distinguish "nothing at
+  // risk" from "couldn't look", so report unknown. The list is kept only when
+  // everything answered: a later tick looks at nothing that is not on it.
   if (sawUnknown) return lowest == null ? { source: "unknown" } : { source: "live", healthFactor: lowest, partial: true };
 
   if (!cached && kv) {
@@ -820,12 +826,15 @@ async function fetchWalletState(env, wallet, kinds, shared, approvalRules = []) 
   if (kinds.has("health_factor") || kinds.has("liquidation_risk")) {
     const live = await liveLendingHealth(env, wallet, shared.budget);
     if (live.source === "budget_exhausted") { state.refused.add("health_factor"); state.refused.add("liquidation_risk"); }
-    if (live.source === "live") {
+    const snap = src.health_factor ?? src.healthFactor;
+    if (live.partial && snap != null && Number(snap) < live.healthFactor) {
+      // The position behind the stored factor may be the one that was not read.
+      state.health = { healthFactor: Number(snap), source: "snapshot" };
+    } else if (live.source === "live") {
       state.health = live.healthFactor != null
         ? { healthFactor: live.healthFactor, source: "live", ...(live.partial ? { partial: true } : {}) }
         : null; // no leveraged positions — nothing to alert on, honestly
     } else {
-      const snap = src.health_factor ?? src.healthFactor;
       if (snap != null) state.health = { healthFactor: Number(snap), source: "snapshot" };
       console.warn(`[cron] live HF unavailable for ${walletRef(wallet)} (${live.source}); ` +
         (snap != null ? "using persisted snapshot" : "no snapshot either — rules stay quiet"));

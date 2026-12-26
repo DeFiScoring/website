@@ -232,7 +232,7 @@ function makeCall(env, base = ORIGIN) {
   {
     const SAFE = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd";
     const ownerKey = 21;
-    let rpcCalls = 0;
+    let rpcCalls = 0, asked = 0, nodeDown = false;
     // Stand in for the chain: a contract that returns the ERC-1271 magic value
     // when the inner signature recovers to its owner.
     const env = makeEnv({
@@ -243,6 +243,7 @@ function makeCall(env, base = ORIGIN) {
       const u = String(input?.url || input);
       if (new URL(u).origin === "https://rpc.test.invalid") {
         rpcCalls++;
+        if (nodeDown) return new Response("", { status: 503 });
         const body = JSON.parse(init.body);
         const data = body.params[0].data;
         const to = body.params[0].to;
@@ -252,6 +253,12 @@ function makeCall(env, base = ORIGIN) {
         }
         return new Response(JSON.stringify({ jsonrpc: "2.0", id: body.id, error: { message: "revert" } }),
           { headers: { "content-type": "application/json" } });
+      }
+      if (new URL(u).hostname === "api.etherscan.io") {
+        asked++;
+        const q = new URL(u).searchParams;
+        if (nodeDown && q.get("to").toLowerCase() === SAFE && q.get("data").startsWith("0x1626ba7e")) return Response.json({ jsonrpc: "2.0", id: 1, result: "0x1626ba7e" + "0".repeat(56) });
+        return Response.json({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
       }
       return realFetch(input, init);
     };
@@ -273,6 +280,20 @@ function makeCall(env, base = ORIGIN) {
       { message: m2, signature: signRaw(m2, ownerKey) });
     check("EIP-1271 rejection still denies sign-in",
       !v2.json.success && v2.json.error === "signature_address_mismatch", v2.json);
+
+    // The node is asked before the explorer, so a busy explorer decides nothing. Where the node fails,
+    // the explorer is the next to ask.
+    env.ETHERSCAN_API_KEY = "stub";
+    for (const [name, address, want, down] of [["a contract wallet gets in through the node", SAFE, true, false],
+      ["a wrong signer stays out", BAD, false, false], ["the node is down and the explorer answers: the wallet gets in", SAFE, true, true]]) {
+      asked = rpcCalls = 0; nodeDown = down;
+      const nb = await c.call("GET", "/api/auth/nonce?address=" + address);
+      const mb = siwe({ address: nb.json.address_checksum, nonce: nb.json.nonce });
+      const vb = await c.call("POST", "/api/auth/verify", { message: mb, signature: signRaw(mb, ownerKey) });
+      check(`EIP-1271 with a node and an explorer: ${name}`,
+        rpcCalls > 0 && asked === (down ? 1 : address === BAD ? rpcCalls : 0) && vb.json.success === want &&
+        (want ? vb.json.auth_method === "eip1271" : vb.json.error === "signature_address_mismatch"), { v: vb.json, asked, rpcCalls });
+    }
 
     globalThis.fetch = realFetch;
   }

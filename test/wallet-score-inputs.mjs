@@ -2,7 +2,7 @@
 // and is not stored, so the cron's score_change rule never fires on an outage.
 //
 // Before: with Etherscan and the price feeds down (account age served from its
-// 7-day cache), failed reads became neutral "nothing found" pillars. The wallet
+// 30-day cache), failed reads became neutral "nothing found" pillars. The wallet
 // scored 593 instead of 543, the row was persisted, and score_change fired
 // (+50), then again on recovery (−50).
 //
@@ -27,7 +27,7 @@ function check(name, cond, detail) {
   const some = failedInputs({
     portfolio: { success: true, chains: [{ chain: "ethereum", errors: [{ source: "native", message: "https://key.example/secret" }] }] },
     defiByChain: [{ chain: "base", error: "boom" }, { chain: "ethereum", protocols: [{ protocol: "spark", error: "rpc 503" }, { protocol: "spark", error: "again" }] }],
-    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, rationale: "First-tx lookup failed on every Tier-1 chain — neutral score." } },
+    pillars: { governance: { real: false, error: "x" }, account_age: { real: false, value: 50, chainsQueried: 5, rationale: "No chain gave this wallet's transaction history. The age is unknown — neutral score." } },
   });
   check("every recorded failure class is listed once", JSON.stringify(some.map((x) => x.input + ":" + (x.chain || "") + ":" + x.source)) ===
     JSON.stringify(["portfolio:ethereum:native", "defi:base:scan", "defi:ethereum:spark", "governance::snapshot", "account_age::first_tx"]), some);
@@ -70,7 +70,8 @@ class TtlKV {
 }
 const W = "0x00000000000000000000000000000000000000c2";
 const down = new Set();
-let lending = "empty";   // how the lending pools answer: "empty" (no position), "error", "short" (one word where six belong),
+let lending = "empty";   // how the lending pools answer: "empty" (no position), "error", "refused" (the explorer's refusal, a text longer
+// than one word of an answer), "short" (one word where six belong),
 // "morpho" (only Morpho's discovery fails), "many" (nine Morpho markets, all repaid) or "bare" (a Compound debt with no collateral)
 const J = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json" } });
 globalThis.fetch = async (input) => {
@@ -84,6 +85,7 @@ globalThis.fetch = async (input) => {
     if (a === "balance" && addr === W) return J({ status: "1", message: "OK", result: "1000000000000000000" });
     // The lending pools answer, with no position. An unanswered call is a failed input, not an empty one.
     if (a === "eth_call" && lending === "error") return J({ jsonrpc: "2.0", id: 1, error: { message: "rate limited" } });
+    if (a === "eth_call" && lending === "refused") return J({ status: "0", message: "NOTOK", result: "Free API access is not supported for this chain. Please upgrade your api plan for full chain coverage." });
     if (a === "getLogs" && lending === "morpho") return J({ status: "0", message: "NOTOK", result: "Max rate limit reached" });
     if (a === "getLogs" && lending === "many" && q.get("chainid") === "1") return J({ status: "1", message: "OK", result: Array.from({ length: 9 }, (_, i) => ({ topics: [q.get("topic0"), "0x" + String(i + 1).repeat(64), q.get("topic2")] })) });
     if (a === "eth_call" && lending === "short") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64) });
@@ -101,13 +103,14 @@ globalThis.fetch = async (input) => {
     return J(Object.fromEntries(ids.filter((id) => id === "ethereum").map((id) => [id, { [vs]: 3000 }])));
   }
   if (host === "hub.snapshot.org") return J({ data: { votes: [] } });
+  if (host === "node.test.invalid") return J({ jsonrpc: "2.0", id: 1, result: "0x" + "0".repeat(64 * 6) });
   return J({});
 };
 const env = { HEALTH_DB: new D1("./migrations"), DEFI_CACHE: new TtlKV(), ETHERSCAN_API_KEY: "stub",
   ALLOWED_ORIGINS: "https://defiscoring.com", SESSION_HMAC_KEY: "k" };
 let ip = 0;
 async function score() {
-  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 7-day age cache
+  for (const k of [...env.DEFI_CACHE.m.keys()]) if (!k.startsWith("age:")) env.DEFI_CACHE.m.delete(k);   // keep only the 30-day age cache
   // #760: only a default-scope scan (no ?chains= filter) is written to health_scores.
   const req = new Request(`https://defiscoring.com/api/wallet-score?wallet=${W}`);
   req.headers.set("CF-Connecting-IP", "192.0.2." + (++ip % 250));
@@ -164,12 +167,19 @@ const defi = async () => (await worker.fetch(new Request(`https://defiscoring.co
 {
   const before = (await rows()).length, h0 = (await defi()).healthSummary;
   check("lending answered: band no-debt, complete", h0?.band === "no-debt" && h0.complete === true, h0);
-  for (const [mode, want] of [["morpho", ["morpho-blue:read"]], ["error", ["aave-v3:read", "spark:read", "compound-v3:read"]], ["short", ["aave-v3:read", "spark:read"]]]) {
+  for (const [mode, want] of [["morpho", ["morpho-blue:read"]], ["error", ["aave-v3:read", "spark:read", "compound-v3:read"]],
+    ["refused", ["aave-v3:read", "spark:read", "compound-v3:read"]], ["short", ["aave-v3:read", "spark:read"]]]) {
     lending = mode; clock += 60e3;
     const s = await score(), h = (await defi()).healthSummary, got = (s.inputs_failed || []).filter((x) => x.input === "defi" && x.chain === "ethereum").map((x) => x.source);
     check(`lending ${mode}: the score is partial, names the read and is not stored`, s.status === "partial" && want.every((x) => got.includes(x)) && (await rows()).length === before, { status: s.status, got });
     check(`lending ${mode}: /api/defi says unknown, never no-debt`, h?.band === "unknown" && h.complete === false, h);
   }
+  // The explorer still refuses, but every chain has a node of the operator's.
+  const nodes = Object.fromEntries([1, 10, 42161, 8453, 137].map((id) => [`RPC_URL_${id}`, "https://node.test.invalid"]));
+  lending = "refused"; clock += 60e3; Object.assign(env, nodes);
+  const sn = await score();
+  check("lending refused by the explorer, answered by the operator's nodes: observed and stored", sn.status === "observed" && !sn.inputs_failed && (await rows()).length === before + 1, { status: sn.status, f: sn.inputs_failed });
+  for (const k of Object.keys(nodes)) delete env[k];
   lending = "many"; clock += 60e3;
   const many = (await defi()).healthSummary;
   check("more Morpho markets than one scan reads: not complete", many?.complete === false, many);
@@ -177,7 +187,7 @@ const defi = async () => (await worker.fetch(new Request(`https://defiscoring.co
   const bare = (await defi()).healthSummary;
   check("a debt with no health factor is unknown, never no-debt, though every read answered", bare?.band === "unknown" && bare.complete === true, bare);
   lending = "empty"; clock += 60e3;
-  check("lending recovered: observed and stored again", (await score()).status === "observed" && (await rows()).length === before + 1);
+  check("lending recovered: observed and stored again", (await score()).status === "observed" && (await rows()).length === before + 2);
 }
 
 Date.now = realNow;

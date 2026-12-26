@@ -6,6 +6,9 @@ import worker from "../worker/index.js";
 import { BANDS, bandForScore, coverageOf, PILLAR_WEIGHTS, pillarLoanReliability, pillarLiquidityProvision, SCORE_MODEL_VERSION } from "../worker/lib/score.js";
 import { getUniV3LpCount } from "../worker/lib/defi.js";
 import { COMPOUND_V3_MARKETS } from "../worker/lib/defi-protocols.js";
+import { EXPLORER_RETRY } from "../worker/lib/providers.js";
+
+EXPLORER_RETRY.wait = async () => {};   // test/account-age.mjs covers the pauses
 
 const ORIGIN = "https://defiscoring.com";
 const WALLET = "0x00000000000000000000000000000000000000aa";
@@ -902,10 +905,11 @@ async function call(path) {
   const fag = fw.json.pillars?.account_age;
   check("first-tx lookups all failing yields neutral 50, not an age of zero",
     fag?.real === false && fag?.value === 50, fag);
-  check("the failed-lookup rationale says the lookup failed",
-    /failed/i.test(fag?.rationale || ""), fag?.rationale);
+  check("the failed-lookup rationale says that no chain answered and that the age is unknown",
+    fag?.rationale === "No chain gave this wallet's transaction history. The age is unknown — neutral score.", fag?.rationale);
+  // A busy explorer is asked twice more, one chain after the other, and no more than that.
   check("a failed lookup is not cached as a result",
-    calls.txlistChains.length === 5, calls.txlistChains);
+    JSON.stringify(calls.txlistChains) === JSON.stringify([...tier1Ids, ...tier1Ids, ...tier1Ids]), calls.txlistChains);
 
   // "No history yet" must not be cached: it is the one answer that can change
   // to something else within the TTL.
