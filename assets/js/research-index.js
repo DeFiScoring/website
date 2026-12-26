@@ -168,14 +168,13 @@
   function ratingCell(r, snap) {
     var g = r.rating || {};
     var dated = cite(r.asset_id, g, r.name, snap.as_of, r.critical_condition);
-    var link = ' <a class="rs-sub" href="' + esc(detailHref(r, snap)) + '">Rating details<span class="defi-sr-only"> for ' + esc(r.name) + "</span></a>";
     if (g.value == null) {
       var st = g.status === "partially_assessed" ? "partial" : g.status === "pending_review" || g.withheld_reason === "override_withholding" ? "withheld" : "insufficient";
       return S.badge(st, { text: g.status === "partially_assessed" ? "Partially assessed" : STATUS_LABEL[/^not_(listed|published)$/.test(g.status) ? g.status : ""] || "Not scored" }) +
-        '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated + link;
+        '<span class="rs-reason">' + esc(REASON[g.withheld_reason] || g.withheld_reason || "") + "</span>" + dated;
     }
-    return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-sub">/100, higher = more risk</span>' +
-      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span>" + dated + link;
+    return '<span class="rs-sev">' + esc(g.value) + '</span><span class="rs-of">/100</span>' +
+      '<span class="rs-band rs-band--' + esc(g.band) + '" data-mark="' + (BAND_MARK[g.band] || "") + '">' + esc(BAND_LABEL[g.band] || g.band) + "</span>" + dated;
   }
 
   function secondary(r) {
@@ -222,7 +221,8 @@
         Object.assign({ key: "name", label: "Asset", rowHeader: true, cell: function (r) { return assetCell(r, s, dupes[r.symbol] > 1); } }, ordered("name", "text")),
         extra("classes", "Classes"),
         { key: "cap_usd", label: measure ? measure.label : "Circulating cap (USD)", dataLabel: measure ? measure.short : "Circulating cap", quantity: "usd", cell: capCell },
-        Object.assign({ key: "severity", label: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
+        // What the number means is said once, in the header (on a phone, on the sort button).
+        Object.assign({ key: "severity", label: "Risk severity (0–100, higher = more risk)", dataLabel: "Risk severity", value: function (r) { return (r.rating || {}).value; }, cell: function (r) { return ratingCell(r, s); } }, (ans.unsupported || []).indexOf("severity") >= 0 ? {} : ordered("severity", "number")),
         extra("confidence", "Confidence"), extra("coverage", "Coverage", { className: "rs-secondary num" }), extra("status", "Status"),
       ],
     });
@@ -404,7 +404,7 @@
     var th = b.closest("th"), key = th.getAttribute("data-key");
     var cur = th.getAttribute("aria-sort");
     var dir = cur === "ascending" ? "descending" : "ascending";
-    var label = b.textContent;
+    var label = b.textContent.replace(/ \(.*/, "");
     sortBy(key, dir).then(function () {
       S.announce(view, "Sorted by " + label + ", " + dir + ".");
       var nb = document.querySelector('#rs-table th[data-key="' + key + '"] .rs-sort');

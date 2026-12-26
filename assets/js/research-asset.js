@@ -348,7 +348,7 @@
         h.push('<ul class="ra-peers">' + list.map(function (x) {
           var r = x.rating_summary || {};
           return '<li data-peer="' + esc(x.asset_id) + '"><a href="/research/asset/?id=' + esc(x.asset_id) + (asOf ? "&amp;as_of=" + esc(asOf) : "") + '">' + esc(x.name) + "</a> " +
-            '<span class="rs-sub" style="display:inline">' + esc(x.symbol) + (x.rank != null ? " · #" + esc(x.rank) + " in cohort" : "") + " · " +
+            '<span class="rs-sub" style="display:inline">' + esc(x.symbol) + (x.rank != null ? " · #" + esc(x.rank) + " in cohort" : "") +
             "</span> " + cite(x.asset_id, r, x.name, null, x.critical_condition) + " " +
             '<a class="rs-btn rs-btn--small" href="' + compareHref([a.asset_id, x.asset_id], asOf) + '">Compare<span class="defi-sr-only"> ' + esc(a.name) + " with " + esc(x.name) + "</span></a></li>";
         }).join("") + "</ul>");

@@ -70,6 +70,9 @@ a.rs-btn:not(.rs-btn--ghost):not(.rs-btn--small) { color: var(--tok-bg); text-de
 .ra-lead .rs-id, .ra-rating__meta .rs-id, .ra-facts .rs-id, .rr-meta dd { overflow-wrap: anywhere; }
 .rs-dup { display: block; font-size: 11px; color: var(--ds-text-muted); }
 .rs-sev { font-variant-numeric: tabular-nums; font-weight: 700; }
+.rs-of { font-size: 11px; color: var(--ds-text-dim); }
+#rs-table thead th { white-space: normal; vertical-align: bottom; }
+#rs-table .rs-sort { text-align: left; }
 .rs-band { display: block; font-size: 11px; }
 .rs-band::before { content: attr(data-mark) " "; }
 .rs-band--low { color: var(--tok-severity-low); } .rs-band--moderate { color: var(--tok-severity-moderate); } .rs-band--elevated { color: var(--tok-severity-elevated); }
@@ -198,7 +201,8 @@ html { scroll-padding-top: 88px; }
 .defi-cite__d > summary::-webkit-details-marker { display: none; }
 .defi-cite__subject { text-transform: capitalize; }
 .defi-cite__full { display: block; margin-top: 4px; padding: 6px 8px; border-left: 2px solid var(--ds-border); color: var(--ds-text); overflow-wrap: anywhere; max-width: 60ch; }
-.defi-cite__link, .defi-cite__method { white-space: nowrap; }
+.defi-cite__links { display: inline-flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; }
+.defi-cite__link, .defi-cite__tail { white-space: nowrap; }
 /* Touch targets of at least 24 by 24 CSS px (WCAG 2.5.8): inline text links in
    a table cell are otherwise 13 to 16 px high. */
 .defi-cite__link, .defi-cite__method, .defi-cite__d > summary, a.rs-sub, .rs-more summary { min-height: 24px; min-width: 24px; }

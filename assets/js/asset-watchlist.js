@@ -13,8 +13,9 @@
  * (inline retry), unavailable.
  *
  * Items show the rating through DefiCitation and the change since added and
- * since the last visit as two dated values; nothing is computed beyond the
- * difference of two published numbers.
+ * since the last visit as two dated values, or as one when both compare with
+ * the same published rating; nothing is computed beyond the difference of two
+ * published numbers.
  */
 (function (root) {
   "use strict";
@@ -63,6 +64,9 @@
       (from.band !== to.band ? "; band " + (BAND[from.band] || from.band) + " → " + (BAND[to.band] || to.band) : "");
   }
 
+  // The same day, figure and band: two sentences would say one thing twice.
+  function sameRating(a, b) { return !!a && !!b && day(a.as_of) === day(b.as_of) && a.value === b.value && a.band === b.band; }
+
   // What the row shows, as data, so it can be tested without a browser.
   function itemView(it) {
     var g = it.rating || null, flags = [];
@@ -83,6 +87,7 @@
       capAsOf: it.cap_as_of,
       sinceAdded: g || it.rating_at_added ? sinceText(it.rating_at_added, g, "added") : null,
       sinceVisit: it.rating_at_last_visit ? sinceText(it.rating_at_last_visit, g, "last visit") : null,
+      sinceBoth: sameRating(it.rating_at_added, it.rating_at_last_visit) ? sinceText(it.rating_at_added, g, "added and last visit") : null,
       flags: flags,
     };
   }
@@ -155,6 +160,7 @@
         col("asset", "Asset", nameCell, { rowHeader: true }),
         col("severity", "Risk severity", ratingCell),
         col("change", "Change", function (it, v) {
+          if (v.sinceBoth) return '<span class="rs-sub" data-since="both">' + esc(v.sinceBoth) + "</span>";
           return (v.sinceAdded ? '<span class="rs-sub" data-since="added">' + esc(v.sinceAdded) + "</span>" : "—") +
             (v.sinceVisit ? '<span class="rs-sub" data-since="visit">' + esc(v.sinceVisit) + "</span>" : "");
         }),

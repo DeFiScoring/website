@@ -65,7 +65,8 @@ Index       Research › Asset index
             Snapshot strip: cohort · as-of · universe · rated share · ties · model
             Filters: cohort, snapshot, class, band, status, search  [Apply] [Clear]
             "30 of 30 assets, page 1 of 2."
-            Table: Rank | Asset [Compare ☐] | Classes | Cap (USD, as-of) | Severity (0–100, higher = more risk, band, as-of) | Confidence | Coverage | Status
+            Table: Rank | Asset (links to the detail page) [Compare ☐] | Classes | Cap (USD, as-of) | Risk severity (0–100, higher = more risk) | Confidence | Coverage | Status
+                   The header says what the severity number means; a row shows the number, its band and the dated citation
             Pager · sticky compare tray: picks, Remove, [Compare N assets]
 
 Detail      Research › Aurelia (AUR)                       Snapshot [2026-12-01 ▾]

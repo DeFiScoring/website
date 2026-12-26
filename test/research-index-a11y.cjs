@@ -54,10 +54,18 @@ async function loaded(browser, base, vp) {
     !!(await page.$('#rs-banners [data-state="demo"]')) && !!(await page.$('#rs-banners [data-state="partial"]')));
   const cells = await page.$$eval("#rs-table tbody tr", (trs) => trs.map((tr) => {
     const sev = tr.querySelector('[data-label="Risk severity"]'), cap = tr.querySelector('[data-label="Circulating cap"]');
-    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), sevLink: [...sev.querySelectorAll("a")].map((a) => a.getAttribute("href")).join(" "), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
+    return { id: tr.dataset.asset, sevText: sev.innerText, sevTime: !!sev.querySelector("time"), nameLink: tr.querySelector("th a").getAttribute("href"), links: [...tr.querySelectorAll("a")].map((a) => a.getAttribute("href")), cite: !!sev.querySelector("[data-citation] a.defi-cite__link[href^='/research/rating/?id=ast_']"),
       capText: cap.innerText, capTime: !!cap.querySelector("time"), rank: tr.querySelector('[data-label="Rank"]').innerText, asset: tr.querySelector("th").innerText };
   }));
-  ok(`${vp.name}: every rating cell is dated, cited (#220) and links to the rating details`, cells.every((c) => c.sevTime && c.cite && /\/research\/asset\/\?id=ast_/.test(c.sevLink)));
+  ok(`${vp.name}: every rating cell is dated and cited (#220); the asset page is linked once per row, from the name`,
+    cells.every((c) => c.sevTime && c.cite && c.nameLink === `/research/asset/?id=${c.id}&as_of=2026-12-01` && c.links.filter((h) => h.startsWith("/research/asset/")).length === 1), cells[0]);
+  const sevHead = await page.$eval('#rs-table th[data-key="severity"]', (th) => ({ text: th.innerText, shown: th.offsetParent !== null }));
+  ok(`${vp.name}: what the number means is said once, in the visible severity header; each rated row keeps its /100`,
+    sevHead.shown && /risk severity \(0–100, higher = more risk\)/i.test(sevHead.text) && cells.every((c) => !/more risk/i.test(c.sevText)) &&
+    cells.filter((c) => /^(Risk severity\s+)?\d+\/100/i.test(c.sevText)).length === 23, [sevHead, cells[0].sevText]);
+  const lines = await page.$$eval("#rs-table .defi-cite__links", (l) => l.map((e) => ({ text: e.innerText.replace(/\s+/g, " "), tops: [...e.querySelectorAll("a, .defi-cite__tail")].map((x) => Math.round(x.getBoundingClientRect().bottom)) })));
+  ok(`${vp.name}: a citation's two links and the dot between them share one line`, lines.length === cells.length &&
+    lines.every((l) => /^Rating record.* · Methodology/.test(l.text) && l.tops.length === 3 && Math.max(...l.tops) - Math.min(...l.tops) <= 1), lines.slice(0, 3));
   ok(`${vp.name}: every priced cap cell exposes its as-of`, cells.filter((c) => /\$/.test(c.capText)).every((c) => c.capTime));
   const flx = cells.find((c) => /Fluxion/.test(c.asset));
   ok(`${vp.name}: withheld row shows a reason and no severity number`,
