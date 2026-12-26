@@ -263,7 +263,7 @@ Queue growth was missing from the usage board and is added with this register.
 
 ### #797 Distribution I1: ratings, evidence and stress API
 
-**Open scope, not covered by a criterion:** No Worker serves /v2, and ratings live only in a fixture store. *Owner: Session 08, with the integrator for the migration slot.* Next: Add the route behind an off-by-default flag and the D1 store after the migration hold is lifted.
+**Open scope, not covered by a criterion:** The Worker serves /v2 with invented data only, and only when RATINGS_V2_ENABLED is on. Published ratings, scoped keys and their recorded rights have no store. *Owner: Session 08, with the integrator for the migration slot.* Next: Add the D1 store for published ratings and scoped keys after the migration hold is lifted.
 
 | # | Criterion | On file | Still missing |
 |---|---|---|---|
