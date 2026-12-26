@@ -369,6 +369,8 @@ An upstream that cannot be read at all — timeout, HTTP error, a body that is n
 | <span class="band-dot" style="background:#facc15"></span>**Yellow** | 50 – 79 |
 | <span class="band-dot" style="background:#ff5d6c"></span>**Red** | 0 – 49 |
 
+Wherever this score is shown, the band has one of these three names. The words "low risk" and "high risk" belong to the [asset risk rating](#asset-risk), where a higher number means more risk.
+
 ### 3.6 Protocol score limitations
 
 This model reads **three signals**: contract age, audit count, and source verification, plus TVL movement. It is a coarse screen, not a security review.

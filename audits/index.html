@@ -5,7 +5,7 @@ title: Audit Directory
 description: Published security audits of the protocols we cover, with the auditor, report date, scope and findings by severity.
 dashboard_section: audits
 dashboard_title: Audit Directory
-dashboard_subtitle: Every protocol score linked to its real-world security audits.
+dashboard_subtitle: Protocol scores linked to their published security audits, where one exists.
 sitemap: false
 ---
 
@@ -33,13 +33,17 @@ sitemap: false
 </style>
 
 <div class="defi-card" style="margin-bottom:18px">
-  <div class="defi-card__title">Why this matters</div>
+  <div class="defi-card__title">What this page shows</div>
   <p style="margin:6px 0 0;color:var(--defi-text-dim);line-height:1.6">
-    DeFi credit scores tell you <em>what</em> a protocol's risk looks like. Audits
-    tell you <em>why</em>. We track the latest published audits from firms like
-    Trail of Bits, OpenZeppelin, ChainSecurity and ABDK and link each one back
-    to the protocol's live composite score so you can underwrite with both the
-    quantitative and qualitative picture in front of you.
+    The <a href="{{ '/methodology/#protocol-safety-score-0100' | relative_url }}">Protocol Safety Score</a>
+    runs from 0 to 100, and higher is safer. It is a coarse screen of a few public
+    signals. It does not read these reports. An audit report tells you what its
+    reviewers checked and what they found on that date.
+  </p>
+  <p style="margin:6px 0 0;color:var(--defi-text-dim);line-height:1.6">
+    {%- assign newest = audits | first -%}{%- assign oldest = audits | last %}
+    This page lists {{ audits | size }} reports on {{ protocols_grouped | size }} protocols, dated from
+    {{ oldest.date | date: "%B %Y" }} to {{ newest.date | date: "%B %Y" }}. Newer reports may exist.
   </p>
 </div>
 

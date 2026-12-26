@@ -193,10 +193,23 @@ const bObs = await badge({ ...scoreBody, as_of: "2026-12-09T12:00:00.000Z" });
 check("risk-badge: an observed score states its as-of in the accessible name and beside the pill, with a methodology link",
   /as of 2026-12-09/.test(bObs.attrs["aria-label"]) && bObs.attrs["data-as-of"] === "2026-12-09T12:00:00.000Z" &&
   /as of 2026-12-09/.test(bObs.after) && /href="\/methodology\/#protocol-safety-score-0100"/.test(bObs.after), { aria: bObs.attrs["aria-label"], after: bObs.after });
+check("risk-badge: the accessible name and the tooltip start with the score, its scale and direction, and the band's name",
+  ["aria-label"].map((k) => bObs.attrs[k]).concat(bObs.title).every((t) => t.startsWith("Protocol Safety Score 72 of 100, higher is safer. Yellow band. Demo · ")), { aria: bObs.attrs["aria-label"], title: bObs.title });
+{
+  // One vocabulary: the three names of methodology.md §3.5, never the words of an asset rating.
+  const pills = await Promise.all([["green", 88], ["yellow", 64], ["red", 41]].map(([band, score]) => badge({ ...scoreBody, band, score, as_of: null })));
+  const shown = pills.map((b) => b.innerHTML.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+  check("risk-badge: the bands read Green, Yellow and Red band", shown.join() === "Green band 88,Yellow band 64,Red band 41", shown);
+  const sec = fs.readFileSync(path.join(root, "methodology.md"), "utf8").split("### 3.5 Protocol bands")[1].split("### 3.6")[0];
+  check("risk-badge: every band it names is a band of methodology.md §3.5", ["Green", "Yellow", "Red"].every((b) => sec.includes(`**${b}** |`)));
+  for (const f of ["risk-badge.js", "risk-scanner.js"])
+    check(`${f}: no protocol band uses the words of an asset rating`, !/"(?:Low|Medium|High|Moderate|Elevated|Severe) risk"|"Medium"|"Healthy"/.test(js(f).replace(/^\s*\/\/.*$/gm, "")));
+}
 const bNo = await badge({ ...scoreBody, as_of: null });
 check("risk-badge: a score without an as-of says 'date unavailable', never today's date",
   /date unavailable/.test(bNo.attrs["aria-label"]) && /date unavailable/.test(bNo.after) && noToday(bNo.attrs["aria-label"] + bNo.after), { aria: bNo.attrs["aria-label"], after: bNo.after });
 const bStale = await badge({ ...scoreBody, status: "stale", age_seconds: 7 * 3600, as_of: "2026-12-09T12:00:00.000Z", reason: "upstream_http_503", source: "demo" });
+check("risk-badge: a stale score names its band in words too, because its label gives the age", bStale.attrs["aria-label"].startsWith("Protocol Safety Score 72 of 100, higher is safer. Yellow band. "), bStale.attrs["aria-label"]);
 check("risk-badge: a stale score keeps its as-of and the methodology link", /as of 2026-12-09/.test(bStale.after) && /\/methodology\//.test(bStale.after), bStale.after);
 const bNone = await badge({ success: true, status: "insufficient", score: null });
 check("risk-badge: no citation is added where no score is shown", bNone.after === "", bNone.after);

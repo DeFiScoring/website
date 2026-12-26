@@ -42,6 +42,7 @@
     .defi-scanner__proto-cat{font-size:11px;color:var(--defi-text-dim,#94a3b8);font-weight:400;display:block;margin-top:2px}
     .defi-scanner__chain{font-size:12px;color:var(--defi-text-dim,#94a3b8)}
     .defi-scanner__score{font-variant-numeric:tabular-nums;font-weight:700}
+    .defi-scanner__spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
     .defi-scanner__status{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;width:fit-content}
     .defi-scanner__status--green{background:rgba(34,197,94,.12);color:#4ade80;border:1px solid rgba(34,197,94,.4)}
     .defi-scanner__status--yellow{background:rgba(234,179,8,.12);color:#facc15;border:1px solid rgba(234,179,8,.4)}
@@ -122,12 +123,12 @@
       // band() and the Worker's exposure flag); the browser types no cut-off.
       row.className = "defi-scanner__row" + (e.high_risk === true ? " defi-scanner__row--high" : "");
       const band = typeof e.score === "number" && e.band ? e.band : "unknown";
-      const statusLabel = band === "green" ? "Healthy" : band === "yellow" ? "Watch" : band === "red" ? "High risk" : "Not scored";
+      const statusLabel = band === "green" ? "Green band" : band === "yellow" ? "Yellow band" : band === "red" ? "Red band" : "Not scored";
       row.innerHTML =
         '<div class="defi-scanner__proto">' + escapeHtml(e.name || e.slug) +
           '<span class="defi-scanner__proto-cat">' + escapeHtml(e.category || "uncategorized") + '</span></div>' +
         '<div class="defi-scanner__chain">' + escapeHtml(CHAIN_NAMES[e.chain_id] || ("chain " + e.chain_id)) + '</div>' +
-        '<div class="defi-scanner__score">' + (typeof e.score === "number" ? e.score : "—") + '</div>' +
+        '<div class="defi-scanner__score">' + (typeof e.score === "number" ? e.score + '<span class="defi-scanner__spoken"> of 100, higher is safer</span>' : "—") + '</div>' +
         '<div><span class="defi-scanner__status defi-scanner__status--' + band + '">' + statusLabel + '</span>' +
           (band === "unknown" ? '<span class="defi-scanner__proto-cat">' + escapeHtml(reasonText(e)) + '</span>' : "") + '</div>';
       wrap.appendChild(row);

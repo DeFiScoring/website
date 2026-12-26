@@ -501,7 +501,9 @@ const G = (() => { const ctx = {}; vm.runInNewContext(read("assets/js/rwa-grade-
   // S21: the scan found defi-onchain.js#preliminaryScore (one unregistered
   // scale map, one composite); it was removed on the owner's decision of
   // 2026-12-18, so both counts are 0.
-  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 2, severity_conflict_files: 8, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
+  // 8 -> 6: the protocol badge and the exposure scanner name their bands Green,
+  // Yellow and Red.
+  const PINNED = { private_copy: 0, typed_cutoff: 0, unregistered: 2, severity_conflict_files: 6, band_class_conflict_files: 0, unregistered_scale_maps: 0, unregistered_composites: 0 };
   const grew = Object.keys(PINNED).filter((k) => open[k] > PINNED[k]);
   check("no open count grew past its pinned value (lower the pin when one falls)", grew.length === 0, { open, PINNED });
   const fell = Object.keys(PINNED).filter((k) => open[k] < PINNED[k]);
