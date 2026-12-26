@@ -105,7 +105,7 @@ export async function lendingChecks(check) {
   {
     const r = await ask({ mode: "on" });
     check("/api/defi on: the same numbers on five chains, read from the nodes", numbers(r) === GOLDEN.managed.body && sources(r).every((s, i) => JSON.stringify(s) === JSON.stringify({ requested: "chain_reader", effective: `fx-a:${IDS[i]}` })) && r.json.chains.every((c) => !("unverified_source" in c)) && r.lines.length === 0, [sources(r), r.lines]);
-    check(`/api/defi on: no contract read went to a legacy provider (${r.hits.filter(isNode).length} node requests; ${r.hits.length} in all, ${(await ask()).hits.length} with the flag absent)`, !r.hits.some((h) => h.host.endsWith("alchemy.com") || h.method === "eth_call" && !isNode(h)), r.hits.filter((h) => !isNode(h)));
+    check(`/api/defi on: no contract read went to a legacy provider (${r.hits.filter(isNode).length} node requests; ${r.hits.length} in all, ${(await ask()).hits.length} with the flag absent)`, !r.hits.some((h) => !isNode(h) && (h.method === "eth_call" || h.host.split(".").slice(-2).join(".") === "alchemy.com")), r.hits.filter((h) => !isNode(h)));
     const standby = await ask({ mode: "on", nodes: (p) => (p === "fx-a" ? { endpoint: { wrongNetwork: true } } : {}) });
     check("/api/defi on: a primary on another network is never used; the standby gives the same numbers", numbers(standby) === GOLDEN.managed.body && sources(standby).every((s, i) => s.effective === `fx-b:${IDS[i]}`) && !standby.hits.some((h) => h.host.startsWith("fx-a") && h.method === "eth_call"), sources(standby));
 
