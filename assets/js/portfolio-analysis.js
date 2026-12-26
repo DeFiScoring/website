@@ -52,11 +52,12 @@
     stale: ["stale", "Stale price"],
     unpriced: ["insufficient", "No price at the snapshot; left out of the subtotal"],
     unknown_asset: ["insufficient", "Unrecognised contract; left out of the subtotal"],
-    unavailable: ["unavailable", "Read failed: no value, not zero"]
+    unavailable: ["unavailable", "Read failed: no value, not zero"],
+    opaque: ["insufficient", "Cannot look through"]
   };
   function statusView(st) {
-    var s = STATUS[st];
-    if (!s) return { tone: "error", text: "Unrecognised status “" + st + "”", error: true };
+    var s = words(STATUS, st);
+    if (!s) return { tone: "error", text: "Status not recognised", error: true };
     return { tone: s[0], text: s[1] };
   }
   var DIMENSION = { underlying: "By underlying asset", issuer: "By issuer", bridge: "By bridge", chain: "By chain", custodian: "By custodian", "class": "By asset class" };
@@ -66,20 +67,91 @@
     affected_exposure: "Affected exposure",
     value_change: "Scenario value change",
     concentration_share_before: "Share of priced exposure in the shocked asset, before",
-    concentration_share_after: "Share of priced exposure in the shocked asset, after"
+    concentration_share_after: "Share of priced exposure in the shocked asset, after",
+    exit_capacity_before: "Exit capacity, before",
+    exit_capacity_change: "Change in exit capacity",
+    illiquid_exposure_after: "Exposure without exit capacity, after",
+    positions_breaching: "Positions below the health factor limit",
+    lending_positions_on_feed: "Lending positions that use this feed",
+    health_factor_before: "Health factor, before",
+    health_factor: "Health factor, after"
   };
+  // What a scenario assumes: the names of its parameters, and the values and
+  // units that only mean something to the engine.
+  var ASSUMPTION = {
+    asset_id: "Asset", discount: "Discount", withdrawal_fraction: "Exit depth withdrawn", feed_id: "Price feed",
+    mode: "Interruption", deviation: "Deviation", depth: "Exit depth", exit_capacity_sharing: "Use of the exit depth",
+    health_factor_threshold: "Health factor limit", debt_held_constant: "Debt value"
+  };
+  var ASSUMED = {
+    deviation: "the feed reads below the market", stale: "the feed stops updating",
+    "whole depth available to this subject": "all of it is available to this portfolio", "true": "held constant"
+  };
+  // What the analysis leaves out: one sentence per code it can send
+  // (worker/lib/portfolio-analysis.js), given how many it counts, that says
+  // what it means for the figures.
+  function held(n, one, many) { return plural(n, "position " + one, "positions " + many); }
   var UNCERTAINTY = {
-    unpriced_positions: "had no price at the snapshot",
-    price_after_as_of: "were priced only after the as-of time, so they are left unpriced",
-    stale_prices: "have a price older than the allowed age",
-    unknown_assets: "are contracts we do not recognise",
-    unavailable_reads: "could not be read; they show no value and are never counted as zero",
-    opaque_value: "hold value we cannot look through",
-    max_depth_hit: "reach the look-through depth limit",
-    cycles: "form a wrapping cycle and stop there",
-    duplicates_removed: "were reported by two sources and counted once",
-    scenario_range_not_available: "have a scenario result without a range"
+    unpriced_positions: function (n) { return held(n, "had no price at the snapshot and is", "had no price at the snapshot and are") + " left out of the subtotal"; },
+    price_after_as_of: function (n) { return held(n, "was priced only after the as-of time, so it counts", "were priced only after the as-of time, so they count") + " as having no price"; },
+    stale_prices: function (n) { return held(n, "has a price older than the allowed age; its", "have a price older than the allowed age; their") + " value is still counted"; },
+    unknown_assets: function (n) { return held(n, "is a contract we do not recognise and is", "are contracts we do not recognise and are") + " left out of the subtotal"; },
+    unavailable_reads: function (n) { return held(n, "could not be read; it shows no value and is", "could not be read; they show no value and are") + " never counted as zero"; },
+    opaque_value: function () { return "Part of the value cannot be looked through; it counts in the subtotal, but a scenario does not reach it"; },
+    max_depth_hit: function () { return "The look-through stopped at its depth limit"; },
+    cycles: function () { return "A wrapping cycle was found and cut"; },
+    duplicates_removed: function (n) { return held(n, "was", "were") + " reported by two sources and counted once"; },
+    scenario_range_not_available: function () { return "A scenario result has no range"; },
+    relationship_after_as_of: function (n) { return plural(n, "relationship was", "relationships were") + " recorded only after the as-of time and " + (n === 1 ? "is" : "are") + " not followed"; },
+    base_currency_not_converted: function (n, x) {
+      return x.reason === "nothing_was_read" ? "Nothing was read, so there is nothing to show in " + x.requested
+        : "Amounts stay in " + x.amounts_in + ": there is no usable exchange rate to " + x.requested;
+    }
   };
+  // Why a scenario left a holding out, said after its status.
+  var LEFT_OUT = {
+    no_value: "no value to shock",
+    status_not_valued: "its value cannot be used in a scenario",
+    lending_fields_do_not_reconcile: "its collateral and debt do not add up to its value"
+  };
+  // How one asset stands for another: worker/lib/lookthrough.js RELATIONS.
+  var RELATION = { wraps: "Wrapped", receipt_for: "Receipt token", bridged_from: "Bridged", lp_of: "Pool share" };
+  // An input the analysis cannot run without.
+  var INPUT = { price_snapshot: "a price snapshot", registry: "the asset registry" };
+  // What one row of a concentration table is, for the index's explanation.
+  var ROW = { underlying: ["asset", "assets"], issuer: ["issuer", "issuers"], chain: ["chain", "chains"], custodian: ["custodian", "custodians"], "class": ["asset class", "asset classes"] };
+
+  // A code without words here is for the console, never for the reader.
+  var unnamed = {};
+  function noWords(code) {
+    if (code && !unnamed[code] && root.console) { unnamed[code] = true; root.console.warn("[portfolio-analysis] no words for:", code); }
+    return null;
+  }
+  function words(map, code) { return Object.prototype.hasOwnProperty.call(map, code) ? map[code] : noWords(code); }
+  // The engine writes a reason as a sentence, some with a code in front
+  // ("zero_valued_exposure: nothing valued is left after the loss").
+  function reasonText(r) {
+    var m = /^([a-z0-9]+(?:_[a-z0-9]+)+)(?::\s*(.+))?$/.exec(r || "");
+    return !m ? r || "no reason given" : m[2] || noWords(m[1]) || "no explanation is available";
+  }
+  // Where an assumption's value comes from. A source that is a sentence, or
+  // the name of a depth source, is shown as the engine gives it.
+  function sourceText(s) {
+    var m = /^template default(?: \((.+)\))?$/.exec(s || "");
+    return !s ? "Not stated" : /^template:provisional/.test(s) ? "Provisional default" : s === "request" ? "Chosen for this run"
+      : m ? "Default" + (m[1] ? ": " + m[1] : "") : s === "template" ? "Part of this scenario" : s;
+  }
+
+  function assumedText(x, L) {
+    if (x.key === "asset_id") return name(L, x.value);
+    if (/^(enum|flag|assumption)$/.test(x.unit || "")) return words(ASSUMED, String(x.value)) || String(x.value);
+    return x.value + (x.unit && x.key !== "feed_id" ? " (" + x.unit + ")" : "");
+  }
+  // A metric about one position carries its id: "health_factor:pos_1".
+  function metricText(a, metric) {
+    var m = /^([^:]+)(?::(.+))?$/.exec(metric || "") || [];
+    return (words(METRIC, m[1]) || String(m[1]).replace(/_/g, " ")) + (m[2] ? ": " + positionName(a, m[2]) : "");
+  }
 
   /* ---------- labels and routes ---------- */
   function labelsOf(a) {
@@ -101,12 +173,13 @@
     return ref + (p.row != null ? " (row " + p.row + ")" : "");
   }
   function routeText(leg, L) {
-    if (leg.direct || !leg.lineage || !leg.lineage.length) return "Held directly";
-    return leg.lineage.map(function (e) {
-      if (e.relation === "wraps") return "Wrapped: " + name(L, e.from) + " → " + name(L, e.to);
-      if (e.relation === "bridged_from") return "Bridged" + (leg.bridges && leg.bridges.length ? " via " + leg.bridges.map(function (b) { return name(L, b); }).join(", ") : "") + ": " + name(L, e.from) + " → " + name(L, e.to);
-      return e.relation.replace(/_/g, " ") + ": " + name(L, e.from) + " → " + name(L, e.to);
-    }).join("; ");
+    var steps = (leg.lineage || []).map(function (e) {
+      var via = e.relation === "bridged_from" && leg.bridges && leg.bridges.length ? " via " + leg.bridges.map(function (b) { return name(L, b); }).join(", ") : "";
+      return (words(RELATION, e.relation) || "Held through") + via + ": " + name(L, e.from) + " → " + name(L, e.to);
+    });
+    // What cannot be looked through stays with the last asset that was reached.
+    if (leg.status === "opaque") steps.push("Stops at " + name(L, (leg.path || []).slice(-2)[0]));
+    return leg.direct || !steps.length ? "Held directly" : steps.join("; ");
   }
   // An underlying with a canonical id opens its asset page at the portfolio's
   // date, so a concentration figure leads to its evidence (#536).
@@ -115,7 +188,7 @@
     var d = String((a.inputs || {}).as_of || "").slice(0, 10);
     return '<a href="/research/asset/?id=' + id + (/^\d{4}-\d{2}-\d{2}$/.test(d) ? "&amp;as_of=" + d : "") + '" data-asset-link>' + esc(text) + "</a>";
   }
-  function pathText(path, L) { return (path || []).map(function (x) { return name(L, x); }).join(" → "); }
+  function pathText(path, L) { return (path || []).map(function (x) { return x === "opaque" ? "cannot look through" : name(L, x); }).join(" → "); }
 
   /* ---------- render ---------- */
   // Through the shared table (#535): complete lists in the analysis's own order, not sortable.
@@ -160,9 +233,9 @@
     u.forEach(function (x) {
       var n = x.count != null ? x.count : (x.position_ids || []).length;
       var who = (x.position_ids || []).map(function (p) { return positionName(a, p); }).join(", ");
-      h += '<li data-code="' + esc(x.code) + '">' + esc(n ? plural(n, "position", "positions") + " " : "") +
-        esc(UNCERTAINTY[x.code] || x.code.replace(/_/g, " ")) + (who ? ": " + esc(who) : "") +
-        (x.effect ? ' <span class="pf-note">(' + esc(x.effect) + ")</span>" : "") + "</li>";
+      var sentence = words(UNCERTAINTY, x.code);
+      h += '<li data-code="' + esc(x.code) + '">' + esc(sentence ? sentence(n, x) : "These figures have one more limit that this page cannot describe") + (who ? ": " + esc(who) : "") +
+        (!sentence && x.effect ? ' <span class="pf-note">(' + esc(x.effect) + ")</span>" : "") + "</li>";
     });
     return h + "</ul></section>";
   }
@@ -176,8 +249,8 @@
       columns: [
         { key: "position", label: "Position", rowHeader: true, cell: function (l) { return esc(positionName(a, l.position_id)) + '<span class="pf-src">' + esc(l.source_id) + "</span>"; } },
         { key: "chain", label: "Chain", cell: function (l) { return esc(l.chain); } },
-        { key: "underlying", label: "Underlying", cell: function (l) { return assetLink(a, l.underlying_id, name(L, l.underlying_id)); } },
-        { key: "route", label: "Route", attrs: WIDE, cell: function (l) { return esc(routeText(l, L)) + (l.direct ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>"); } },
+        { key: "underlying", label: "Underlying", cell: function (l) { return l.status === "opaque" ? "not known" : assetLink(a, l.underlying_id, name(L, l.underlying_id)); } },
+        { key: "route", label: "Route", attrs: WIDE, cell: function (l) { return esc(routeText(l, L)) + (l.direct || l.status === "opaque" ? "" : '<span class="pf-once" data-counted-once>Counted once, as ' + esc(name(L, l.underlying_id)) + "</span>"); } },
         num("value", "Value", function (l) { return l.value == null ? '<span class="pf-none">no value</span>' : esc(money(l.value, ccy)); }),
         { key: "status", label: "Status", cell: function (l) {
           var s = statusView(l.status);
@@ -219,6 +292,15 @@
     return n;
   }
 
+  // The index in sentences a reader can use; its figures are the payload's.
+  function indexLine(k, ix) {
+    if (!ix) return '<p class="pf-index" data-index="none">No concentration index is given for this table.</p>';
+    var u = ROW[k] || ["row", "rows"];
+    return '<p class="pf-index" data-index="' + esc(ix.value) + '">Concentration index (' + esc(ix.name) + "): " + esc(round(ix.value, 3)) + ". " +
+      (ix.name === "HHI" ? "1 means everything is in one " + u[0] + "; near 0 means it is spread evenly over many " + u[1] : esc(ix.formula)) +
+      ". Value we cannot look through" + (k === "underlying" ? "" : ", or whose " + u[0] + " is not known,") + " is left out: " + esc(pct(ix.excluded_share)) + " of the priced subtotal.</p>";
+  }
+
   function concentration(a, L) {
     var c = a.concentration || {}, ccy = (a.inputs || {}).base_currency;
     var keys = Object.keys(c);
@@ -228,33 +310,31 @@
     keys.forEach(function (k) {
       var d = c[k], id = "pf-c-" + esc(k), den = d.denominator || {};
       h += '<div class="pf-dim" data-dimension="' + esc(k) + '"><h3 id="' + id + '">' + esc(DIMENSION[k] || "By " + k) + "</h3>";
-      var label = function (r) { return r.key === "not_bridged" ? "Not bridged" : r.key === "unknown" ? (UNKNOWN_ROW[k] || "Unknown") : (r.label || r.key); };
+      // Value that cannot be looked through is a row of its own in the answer when there is any: it is shown once, last.
+      var isCut = function (r) { return r.key === "opaque"; }, cut = (d.rows || []).filter(isCut)[0];
+      var label = function (r) { return isCut(r) ? "Cannot look through" : r.key === "not_bridged" ? "Not bridged" : r.key === "unknown" ? (UNKNOWN_ROW[k] || "Unknown") : (r.label || r.key); };
       h += table(DIMENSION[k] || k, { id: "pf-t-" + k, labelledBy: id,
-        rows: (d.rows || []).concat([{ key: "opaque", value: den.opaque, opaque: true }]),
+        rows: (d.rows || []).filter(function (r) { return !isCut(r); }).concat([Object.assign({}, cut, { key: "opaque", value: den.opaque })]),
         rowKey: function (r) { return r.key; },
         rowAttrs: function (r) { return Object.assign({ "data-value": r.value }, r.metric_id ? { "data-metric-id": r.metric_id } : null); },
         columns: [
           { key: "key", label: (DIMENSION[k] || k).replace(/^By /, "").replace(/^./, function (x) { return x.toUpperCase(); }), rowHeader: true, cell: function (r) {
-            if (r.opaque) return "Cannot look through";
             var lab = label(r);
-            return (k === "underlying" ? assetLink(a, r.key, lab) : esc(lab)) + '<details class="pf-paths"><summary>Routes<span class="defi-sr-only"> for ' + esc(lab) + "</span></summary><ul>" +
+            if (!r.paths && isCut(r)) return esc(lab);
+            return (k === "underlying" ? assetLink(a, r.key, lab) : esc(lab)) + '<details class="pf-paths"><summary>Routes<span class="defi-sr-only"> for ' + esc(isCut(r) ? "value we cannot look through" : lab) + "</span></summary><ul>" +
               (r.paths || []).map(function (p) {
                 var i = p.indexOf(":"), pid = p.slice(0, i), route = p.slice(i + 1).split(">");
                 return "<li>" + esc(positionName(a, pid)) + ": " + esc(pathText(route, L)) + "</li>";
               }).join("") + "</ul></details>";
           } },
           num("value", "Value", function (r) { return esc(money(r.value, ccy)); }),
-          num("share", "Share of priced", function (r) { return r.opaque ? "not in shares" : esc(pct(r.share_of_valued)); }),
-          num("positions", "Positions", function (r) { return r.opaque ? "–" : esc(r.positions); }),
+          num("share", "Share of priced", function (r) { return isCut(r) && r.share_of_valued == null ? "not in shares" : esc(pct(r.share_of_valued)); }),
+          num("positions", "Positions", function (r) { return r.positions == null ? "–" : esc(r.positions); }),
         ],
         foot: [{ attrs: { "data-denominator": "" }, note: "Denominator: priced " + esc(money(den.valued, ccy)) + ". Left out: " +
           esc([plural(den.unpriced || 0, "unpriced", "unpriced"), plural(den.unknown || 0, "unrecognised", "unrecognised"),
             plural(den.unavailable || 0, "failed read", "failed reads"), plural(den.duplicates || 0, "duplicate", "duplicates")].join(", ")) + "." }] });
-      h += d.index
-        ? '<p class="pf-index" data-index="' + esc(d.index.value) + '">Concentration index (' + esc(d.index.name) + "): " + esc(round(d.index.value, 3)) +
-          ". " + esc(d.index.formula.replace(/^./, function (x) { return x.toUpperCase(); })) + ". Excluded share: " + esc(pct(d.index.excluded_share)) + ".</p>"
-        : '<p class="pf-index" data-index="none">No concentration index for this dimension.</p>';
-      h += "</div>";
+      h += indexLine(k, d.index) + "</div>";
     });
     return h + "</section>";
   }
@@ -263,7 +343,8 @@
     if (v == null) return "no value";
     if (/^fraction/.test(unit || "")) return pct(v);
     if (unit === ccy || unit === "USD") return money(v, unit);
-    return (round(v, 4) || v) + (unit ? " " + unit : "");
+    if (unit === "count") return String(v);
+    return (round(v, 4) || v) + (unit && unit !== "ratio" ? " " + unit : "");
   }
   function scenario(a, L) {
     var s = a.scenario, ccy = (a.inputs || {}).base_currency;
@@ -272,34 +353,36 @@
       '</h2>';
     h += '<p class="pf-disclaimer" data-disclaimer>' + esc(s.disclaimer) + "</p>";
     var st = { computed: "Computed for every affected position.", partial: "Partial: " + plural((s.excluded || []).length, "position was", "positions were") + " left out (listed below).", not_applicable: "Not applicable: nothing in this portfolio is affected." }[s.status];
-    h += '<p data-scenario-status="' + esc(s.status) + '">' + esc(st || "Unrecognised scenario status “" + s.status + "”") +
+    if (!st) noWords(s.status);
+    h += '<p data-scenario-status="' + esc(s.status) + '">' + esc(st || "The state of this scenario is not recognised.") +
       " Horizon: " + esc(s.horizon ? s.horizon.value + " " + s.horizon.unit : "not stated") + ". As of " + esc(day(s.as_of)) + ".</p>";
     h += table("Assumptions", { id: "pf-assumptions", caption: { text: "Assumptions" }, rows: s.assumptions || [], empty: "No assumptions stated.",
       rowAttrs: function (x) { return { "data-assumption": x.key }; },
       columns: [
-        { key: "key", label: "Assumption", rowHeader: true, cell: function (x) { return esc(x.key.replace(/_/g, " ")); } },
-        { key: "value", label: "Value", cell: function (x) { return esc(x.key === "asset_id" ? name(L, x.value) : x.value + (x.unit ? " (" + x.unit + ")" : "")); } },
+        { key: "key", label: "Assumption", rowHeader: true, cell: function (x) { return esc(words(ASSUMPTION, x.key) || x.key.replace(/_/g, " ")); } },
+        { key: "value", label: "Value", cell: function (x) { return esc(assumedText(x, L)); } },
         { key: "range", label: "Range", cell: function (x) { return esc(x.low != null ? x.low + " to " + x.high : "fixed"); } },
-        { key: "source", label: "Source", attrs: function (x) { return Object.assign({}, WIDE, /provisional/.test(x.source || "") ? { "data-provisional": "" } : null); }, cell: function (x) { return esc(x.source); } },
+        { key: "source", label: "Source", attrs: function (x) { return Object.assign({}, WIDE, /provisional/.test(x.source || "") ? { "data-provisional": "" } : null); }, cell: function (x) { return esc(sourceText(x.source)); } },
       ] });
     h += table("Scenario results", { id: "pf-results", caption: { text: "Results" }, rows: s.results || [], empty: "No results.",
       rowAttrs: function (r) { return { "data-metric": r.metric }; },
       columns: [
-        { key: "metric", label: "Result", rowHeader: true, cell: function (r) { return esc(METRIC[r.metric] || r.metric.replace(/_/g, " ")); } },
+        { key: "metric", label: "Result", rowHeader: true, cell: function (r) { return esc(metricText(a, r.metric)); } },
         num("value", "Value", function (r) { return esc(r.status === "not_defined" ? "not defined" : fmtUnit(r.value, r.unit, ccy)); }),
         { key: "range", label: "Range and basis", attrs: WIDE, cell: function (r) {
           // A share over a zero total has no value (scenarios contract 2.0.0, #567):
           // say so, never show 0%. One undefined bound is named in place of a number.
           var bound = function (v) { return v == null ? "not defined" : fmtUnit(v, r.unit, ccy); };
-          if (r.status === "range_not_available") return '<span data-range="none">Range not available: ' + esc(r.reason || "no reason given") + "</span>";
-          if (r.status === "not_defined") return '<span data-range="none">Not defined: ' + esc(r.reason || "no reason given") + "</span>";
-          return '<span data-range="' + esc(r.low == null ? "none" : r.low) + ".." + esc(r.high == null ? "none" : r.high) + '">' + esc(bound(r.low)) + " to " + esc(bound(r.high)) + '</span><span class="pf-basis">' + esc(r.range_basis) + "</span>" +
-            ((r.undefined_bounds || []).length ? '<span data-undefined-bounds="' + esc(r.undefined_bounds.join(" ")) + '"> (' + esc(r.reason || "a bound is not defined") + ")</span>" : "");
+          if (r.status === "range_not_available") return '<span data-range="none">Range not available: ' + esc(reasonText(r.reason)) + "</span>";
+          if (r.status === "not_defined") return '<span data-range="none">Not defined: ' + esc(reasonText(r.reason)) + "</span>";
+          return '<span data-range="' + esc(r.low == null ? "none" : r.low) + ".." + esc(r.high == null ? "none" : r.high) + '">' + esc(bound(r.low)) + " to " + esc(bound(r.high)) + '</span><span class="pf-basis">' + esc(String(r.range_basis || "").replace(/^[a-z_]+/, function (key) { return key.replace(/_/g, " "); })) + "</span>" +
+            ((r.undefined_bounds || []).length ? '<span data-undefined-bounds="' + esc(r.undefined_bounds.join(" ")) + '"> (' + esc(r.reason ? reasonText(r.reason) : "a bound is not defined") + ")</span>" : "");
         } },
       ] });
     if ((s.excluded || []).length) {
       h += '<h3>Left out of the scenario</h3><ul class="pf-unc" data-scenario-excluded>' + s.excluded.map(function (x) {
-        return "<li>" + esc(positionName(a, x.position_id)) + ": " + esc(statusView(x.status).text) + (x.reason === "no_value" ? " (no value to shock)" : x.reason ? " (" + x.reason.replace(/_/g, " ") + ")" : "") + "</li>";
+        var why = words(LEFT_OUT, x.reason);
+        return "<li>" + esc(positionName(a, x.position_id)) + ": " + esc(statusView(x.status).text) + (why ? " (" + esc(why) + ")" : "") + "</li>";
       }).join("") + "</ul>";
     }
     if ((s.not_modelled || []).length) {
@@ -325,10 +408,12 @@
 
   // 422 insufficient_inputs: name what is missing, print no figure.
   function missingText(m, L, a) {
+    if (m.input) return words(INPUT, m.input) || "an input this page cannot name";
     var ev = String(m.evidence || "");
     var who = m.asset_id ? name(L, m.asset_id) : m.position_id ? "position " + (a ? positionName(a, m.position_id) : m.position_id) : "";
     if (ev === "depth") return "exit depth for " + who;
-    if (ev === "value") return "a value for " + who + (m.status ? " (" + (STATUS[m.status] ? STATUS[m.status][1].split(";")[0].toLowerCase() : m.status) + ")" : "");
+    var st = ev === "value" && m.status && words(STATUS, m.status);
+    if (ev === "value") return "a value for " + who + (st ? " (" + st[1].split(";")[0].toLowerCase() + ")" : "");
     if (/^lending\./.test(ev)) return "lending " + ev.slice(8).replace(/_/g, " ") + " for " + who;
     return ev.replace(/[._]/g, " ") + (who ? " for " + who : "");
   }
@@ -371,9 +456,7 @@
     var mine = (r.body.rules || []).filter(function (x) { return x.subject_type === "portfolio" && x.subject_id === id; });
     if (!mine.length) { rulesEl.innerHTML = h + '<p data-rules="none">No threshold alerts on this portfolio yet.</p><p>' + create + "</p>"; return; }
     rulesEl.innerHTML = h + '<ul class="pf-rules">' + mine.map(function (x) {
-      var c = TR.chip(x);
-      return '<li data-rule-id="' + esc(x.id) + '"><span>' + esc(x.metric_label || x.metric) + " " + esc(x.comparator) + " " + esc(x.trigger) + "</span> " +
-        S.badge(c.state, { text: c.text }) + "</li>";
+      return '<li data-rule-id="' + esc(x.id) + '"><span>' + esc(x.metric_label || x.metric) + " " + esc(x.comparator) + " " + esc(x.trigger) + "</span> " + TR.chipHtml(x) + "</li>";
     }).join("") + "</ul><p>" + create + ' <a href="/research/alerts/rule/">All your threshold alerts</a></p>';
   }
 

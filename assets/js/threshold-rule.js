@@ -23,6 +23,48 @@
   var SUBJECT = { asset: "Asset", asset_watchlist: "Asset watchlist", portfolio: "Portfolio", wallet: "Wallet" };
   var STATE = { armed: "Armed", breached: "Breached", cleared: "Cleared" };
   var STATE_TONE = { armed: "observed_zero", breached: "conflicting", cleared: "observed_zero" };
+  // Why the last check had no usable value, in words: the abstention codes of
+  // worker/lib/asset-bands.js, the item states and codes of
+  // worker/lib/alert-rules-v1.js and the data-status words of
+  // worker/lib/alert-state.js. test/threshold-rule.mjs keeps them in step.
+  var REASON = {
+    override_withholding: "Withheld by a reviewer",
+    withheld: "The rating is withheld",
+    pending_review: "The rating is waiting for a review",
+    partially_assessed: "Only part of the rating could be assessed",
+    not_rated: "No rating is published",
+    subject_tombstoned: "Merged, migrated or removed, so no longer rated",
+    subject_excluded: "Outside what the rating model covers",
+    subject_model_mismatch: "The rating model does not cover this kind of asset",
+    class_model_not_ready: "No approved rating model for this class yet",
+    below_onboarding_threshold: "Below the evidence threshold to be rated",
+    required_dimension_insufficient: "A required part of the rating lacks evidence",
+    sources_in_conflict: "Sources disagree beyond tolerance",
+    input_stale: "A required input is out of date",
+    price_feed_stale: "The price feed is stale",
+    item_missing: "Not in the latest published ratings",
+    dimension_missing: "This part of the rating was not published",
+    coverage_not_evaluated: "Evidence coverage was not measured",
+    watchlist_empty: "The watchlist has no assets",
+    no_usable_member: "No asset on the watchlist has a value",
+    not_applicable: "No rating applies here",
+    stale: "The data is out of date",
+    unavailable: "The source did not answer",
+    insufficient: "There is not enough evidence",
+    unpriced: "No price source answered",
+    demo: "Only example data was available",
+    conflicting: "Sources disagree beyond tolerance"
+  };
+  // What each chip means, as its tooltip. These are states of the rule, so the
+  // shared vocabulary's sentences, which speak of a rating, would be untrue.
+  var MEANS = {
+    paused: "A paused rule is not checked.",
+    unchecked: "No check has run on this rule yet.",
+    armed: "This rule has not fired with its current levels.",
+    breached: "This rule fired. It can fire again once the value is back past the clear level.",
+    cleared: "The alert condition ended, so this rule can fire again."
+  };
+  var unnamed = {};
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
   function day(iso) { return iso ? String(iso).slice(0, 16).replace("T", " ") + " UTC" : "not yet"; }
@@ -59,12 +101,26 @@
       (ch.length ? "Send to " + ch.map(function (c) { return c.label; }).join(" and ") + "." : "No channel chosen: the rule will be recorded but nothing will be delivered.");
   }
 
-  // What a rule row shows: condition, coverage, pause.
+  // The sentence for a reason code. A code without words still means the check
+  // had nothing to compare; the code itself goes to the console only.
+  function why(code) {
+    if (Object.prototype.hasOwnProperty.call(REASON, code)) return REASON[code];
+    if (code && !unnamed[code] && root.console) { unnamed[code] = true; root.console.warn("[threshold-rule] no words for reason:", code); }
+    return "The last check found no usable value";
+  }
+
+  // What a rule row shows: condition, coverage, pause. Without data, `why` is
+  // the reason, said beside the chip.
   function chip(rule) {
-    if (rule.status === "paused") return { state: "withheld", text: "Paused" };
-    if (rule.coverage && rule.coverage !== "ok") return { state: rule.coverage === "lost" ? "unavailable" : "stale", text: "No data" + (rule.gap_since ? " since " + day(rule.gap_since) : "") + (rule.last_reason ? " (" + rule.last_reason + ")" : "") };
-    if (!rule.last_tick_at) return { state: "insufficient", text: "Not evaluated yet" };
-    return { state: STATE_TONE[rule.state] || "insufficient", text: STATE[rule.state] || rule.state };
+    if (rule.status === "paused") return { state: "withheld", text: "Paused", title: MEANS.paused };
+    if (rule.coverage && rule.coverage !== "ok") return { state: rule.coverage === "lost" ? "unavailable" : "stale", text: "No data" + (rule.gap_since ? " since " + day(rule.gap_since) : ""), why: why(rule.last_reason) };
+    if (!rule.last_tick_at) return { state: "insufficient", text: "Not evaluated yet", title: MEANS.unchecked };
+    return { state: STATE_TONE[rule.state] || "insufficient", text: STATE[rule.state] || rule.state, title: MEANS[rule.state] };
+  }
+  // The chip and its reason, for every page that lists rules.
+  function chipHtml(rule) {
+    var c = chip(rule);
+    return root.DefiStatus.badge(c.state, { text: c.text, title: c.title || c.why }) + (c.why ? ' <span class="rs-reason" data-why>' + esc(c.why) + "</span>" : "");
   }
 
   async function api(method, path, body) {
@@ -85,7 +141,7 @@
     return null;
   }
 
-  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, chip: chip, api: api, SUBJECT: SUBJECT };
+  root.DefiThresholdRule = { parentCrumb: parentCrumb, validate: validate, preview: preview, chip: chip, chipHtml: chipHtml, api: api, SUBJECT: SUBJECT };
 
   /* ---------------- page ---------------- */
   var doc = root.document;
@@ -106,9 +162,8 @@
     h += A.quotaLine(ctx.quota, "rules on your plan");
     if (!ctx.rules.length) return h + S.block("empty", { title: "Threshold rules", detail: "No rules yet. Rules you create appear here with their current state." }) + "</section>";
     return h + '<ul class="tr-rules">' + ctx.rules.map(function (r) {
-      var c = chip(r);
       return '<li data-rule-id="' + esc(r.id) + '"><strong>' + esc(r.subject_name || r.subject_id) + "</strong> · " + esc(r.metric_label || r.metric) + " " + esc(r.comparator) + " " + esc(fmt(r.trigger, { unit: r.unit })) +
-        ", clears at " + esc(fmt(r.clear, { unit: r.unit })) + " " + S.badge(c.state, { text: c.text }) +
+        ", clears at " + esc(fmt(r.clear, { unit: r.unit })) + " " + chipHtml(r) +
         '<span class="rs-sub">Last value ' + esc(fmt(r.last_value, { unit: r.unit })) + " at " + esc(day(r.last_observed_at)) + (r.state_since ? "; " + esc(STATE[r.state] || r.state).toLowerCase() + " since " + esc(day(r.state_since)) : "") + "</span>" +
         ' <button type="button" class="rs-btn rs-btn--small" data-pause="' + esc(r.id) + '" data-paused="' + (r.status === "paused" ? "1" : "0") + '">' + (r.status === "paused" ? "Resume" : "Pause") +
         '<span class="defi-sr-only"> rule on ' + esc(r.subject_name || r.subject_id) + "</span></button>" +

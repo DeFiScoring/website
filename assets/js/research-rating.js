@@ -20,10 +20,18 @@
 
   var BAND = { low: "Low risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", severe: "Severe risk" };
   function horizon(h) { var m = /^P(\d+)D$/.exec(h || ""); return m ? m[1] + " days" : h ? String(h).replace(/_/g, " ") : "not recorded"; }
-  var STATUS = { rated: "rated", partially_assessed: "partially assessed", withheld: "withheld", pending_review: "pending review" };
+  var STATUS = { rated: "Rated", partially_assessed: "Partially assessed", withheld: "Withheld", pending_review: "Pending review", not_applicable: "Not applicable" };
   var WHY = { override_withholding: "by a reviewer while evidence is checked", subject_tombstoned: "asset merged, migrated or removed",
+    subject_excluded: "outside what the class model covers", subject_model_mismatch: "the model does not cover this kind of asset",
     class_model_not_ready: "no approved model for this class yet", below_onboarding_threshold: "below the evidence threshold to be rated",
-    required_dimension_insufficient: "a required dimension lacks evidence" };
+    required_dimension_insufficient: "a required dimension lacks evidence", sources_in_conflict: "sources disagree beyond tolerance",
+    input_stale: "a required input is out of date" };
+  // A word this page has no label for is for the console, never for the reader.
+  function label(map, code, general) {
+    if (Object.prototype.hasOwnProperty.call(map, code)) return map[code];
+    console.warn("[research-rating] no words for:", code);
+    return general;
+  }
   var CL_TYPE = { model: "Model", "data-source": "Data source", coverage: "Coverage", policy: "Policy", correction: "Correction" };
 
   function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -70,7 +78,7 @@
       ["Rating as of", t(g.as_of)],
       ["Model version", esc(cite.model_version || "not recorded") + ' · <a href="' + esc(C.methodology ? C.methodology(cite) : "/methodology/") + '" data-methodology>Methodology</a>'],
       ["Horizon", esc(horizon(g.horizon))],
-      ["Status", esc(STATUS[g.status] || g.status || "not recorded") + (g.withheld_reason ? " · " + esc(WHY[g.withheld_reason] || String(g.withheld_reason).replace(/_/g, " ")) : "")],
+      ["Status", esc(g.status ? label(STATUS, g.status, "Not described here") : "Not recorded") + (g.withheld_reason ? " · " + esc(label(WHY, g.withheld_reason, "the recorded reason has no description yet")) : "")],
       ["Permalink", '<a href="' + esc(C.href(cite)) + '" data-self>' + esc(C.href(cite)) + "</a>"],
     ];
     return '<section aria-labelledby="rr-rec-h" data-section="record"><h2 id="rr-rec-h">As published</h2>' + outcome +

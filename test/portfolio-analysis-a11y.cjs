@@ -221,15 +221,15 @@ async function loaded(browser, base, vp) {
   if (vp.width === 390) {
     await page.setViewportSize({ width: 320, height: 700 });
     const small = await tableCells(page, "#pf-body .pf-table");
-    ok("320px tables: every name and value on screen", small.stacked === 7 && !small.problems.length, small);
+    ok("320px tables: every name and value on screen, no sideways page scroll", small.stacked === 7 && !small.problems.length && (await H.horizontalOverflow(page)) <= 0, [small, await H.horizontalOverflow(page)]);
     await page.setViewportSize({ width: vp.width, height: vp.height });
   }
 
   // Rule chips: only this portfolio's; coverage lost reads No data, not breached.
   await page.waitForSelector("[data-rule-id]", { timeout: 5000 });
-  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim() })));
+  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => ({ id: li.dataset.ruleId, state: li.querySelector("[data-state]").dataset.state, text: li.querySelector("[data-state]").textContent.trim(), why: [...li.querySelectorAll("[data-why]")].map((w) => w.innerText).join() })));
   ok(`${vp.name} rules: only this portfolio's rules`, chips.map((c) => c.id).join() === "rule_pf_nodata,rule_pf_armed", chips);
-  ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC \(price_feed_stale\)/.test(chips[0].text) && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
+  ok(`${vp.name} rules: coverage lost reads No data since…, not styled as breached`, /No data since 2026-06-01 12:00 UTC$/.test(chips[0].text) && chips[0].why === "The price feed is stale" && chips[0].state === "unavailable" && !/Breached/.test(chips[0].text), chips[0]);
   ok(`${vp.name} rules: create link carries the portfolio`, !!(await page.$(`#pf-rules a[href="/research/alerts/rule/?subject_type=portfolio&subject_id=${ID}"]`)));
 
   ok(`${vp.name} announcement: subtotal and left-out count`, await H.heard(page, "portfolio-analysis", /Portfolio analysis loaded\. Priced subtotal \$1,760\.25; 3 positions left out\./), await live(page));
@@ -259,18 +259,22 @@ async function partialFailures(browser, base, vp) {
   await ctx.close();
 
   // Every status the vocabulary has, plus one it does not: all readable on the page's own background.
-  const every = clone(G), words = ["observed", "observed_zero", "stale", "unpriced", "unknown_asset", "unavailable", "maybe_priced"];
+  const every = clone(G), words = ["observed", "observed_zero", "stale", "unpriced", "unknown_asset", "unavailable", "opaque", "maybe_priced"];
   every.lookthrough.legs = words.map((w, n) => ({ ...clone(G.lookthrough.legs[n % G.lookthrough.legs.length]), status: w }));
   const all = await open(browser, base, vp, url(ID), stub({ payload: every }));
   const tones = await all.page.$$eval("#pf-positions .pf-st", (l) => l.map((e) => e.dataset.status));
   const dim = await lowContrast(all.page, ["#pf-positions .pf-st"]);
-  ok(`${vp.name} text contrast: every position status at least 4.5:1`, tones.join() === "observed,observed_zero,stale,insufficient,insufficient,unavailable,error" && !dim.length, [tones, dim]);
+  ok(`${vp.name} text contrast: every position status at least 4.5:1`, tones.join() === "observed,observed_zero,stale,insufficient,insufficient,unavailable,insufficient,error" && !dim.length, [tones, dim]);
   await all.ctx.close();
 
   const odd = clone(G); odd.lookthrough.legs[0].status = "maybe_priced";
-  const r = await open(browser, base, vp, url(ID), stub({ payload: odd }));
+  const st = stub({ payload: odd }), said = [];
+  const { ctx: c2, page: p2 } = await H.newPage(browser, base, { width: vp.width, height: vp.height, api: st.api });
+  p2.on("console", (m) => said.push(m.text()));
+  await p2.goto(base + url(ID)); await settled(p2);
+  const r = { ctx: c2, page: p2 };
   const cell = await r.page.$eval('[data-position="pos_5d95ea6f7304c8e7e15b58a4"] .pf-st', (e) => ({ t: e.textContent, tone: e.dataset.status, color: getComputedStyle(e).color }));
-  ok(`${vp.name} unknown status: error state naming it`, cell.tone === "error" && /Unrecognised status “maybe_priced”/.test(cell.t), cell);
+  ok(`${vp.name} unknown status: error state in words; only the console names the code`, cell.tone === "error" && cell.t === "Status not recognised" && !/maybe.priced/.test(await r.page.innerText("main")) && said.some((t) => /maybe_priced/.test(t)), [cell, said]);
   ok(`${vp.name} unknown status: announced as not shown`, await H.heard(r.page, "portfolio-analysis", /1 position status could not be shown/));
   await r.ctx.close();
 }

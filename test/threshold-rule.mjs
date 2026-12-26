@@ -1,8 +1,9 @@
 // Threshold-rule setup (#227), without a browser: validation follows the
 // metric direction and the #221 hysteresis rule, the preview sentence says
 // what the rule does, rule chips use the #221 words (pinned here, and checked
-// against worker/lib/alert-state.js whenever that module is in the tree), and
-// the client offers no metric of its own.
+// against worker/lib/alert-state.js whenever that module is in the tree), every
+// reason a check without data can give has words here, and the client offers no
+// metric of its own.
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
@@ -20,7 +21,8 @@ function check(name, cond, detail) {
   console.log((cond ? "PASS  " : "FAIL  ") + name + (cond ? "" : "  →  " + JSON.stringify(detail)));
 }
 const src = fs.readFileSync(path.join(root, "assets/js/threshold-rule.js"), "utf8");
-const sb = { window: {} };
+const warned = [];
+const sb = { window: { console: { warn: (...a) => warned.push(a.join(" ")) } } };
 vm.createContext(sb);
 vm.runInContext(src, sb);
 const R = sb.window.DefiThresholdRule;
@@ -62,9 +64,32 @@ check("preview: empty while invalid", R.preview({ comparator: "above", trigger: 
 const chip = (id) => R.chip(F.rules.find((r) => r.id === id));
 check("chip: armed", chip("rule_armed").text === "Armed", chip("rule_armed"));
 check("chip: breached", chip("rule_breached").text === "Breached", chip("rule_breached"));
-check("chip: coverage lost reads No data with since and reason, never a condition", /^No data since 2026-12-01 00:00 UTC \(override_withholding\)$/.test(chip("rule_nodata").text) && chip("rule_nodata").state === "unavailable", chip("rule_nodata"));
+check("chip: coverage lost reads No data with since, never a condition; the reason is a sentence of its own", chip("rule_nodata").text === "No data since 2026-12-01 00:00 UTC" &&
+  chip("rule_nodata").why === "Withheld by a reviewer" && chip("rule_nodata").state === "unavailable", chip("rule_nodata"));
 check("chip: paused wins over state", chip("rule_paused").text === "Paused", chip("rule_paused"));
 check("chip: never evaluated", chip("rule_new").text === "Not evaluated yet", chip("rule_new"));
+check("chip: only a rule without data gives a reason; the others explain the rule's own state", ["rule_armed", "rule_breached", "rule_paused", "rule_new"].every((id) => chip(id).why === undefined && /rule/.test(chip(id).title)),
+  ["rule_armed", "rule_breached", "rule_paused", "rule_new"].map(chip));
+
+// ── Reasons in words ─────────────────────────────────────────────────────
+// Everything last_reason can hold: the abstention codes, a published item's or
+// dimension's state, the codes the observation builders write, the data-status
+// words the state machine falls back to, and the fixture's own.
+const GENERAL = "The last check found no usable value";
+const why = (code) => R.chip({ status: "active", coverage: "gap", last_reason: code }).why;
+const bands = await import(pathToFileURL(path.join(root, "worker/lib/asset-bands.js")).href);
+const observers = fs.readFileSync(path.join(root, "worker/lib/alert-rules-v1.js"), "utf8");
+const written = [...observers.matchAll(/value: null, reason: [^}\n]*?"([a-z_]+)"/g)].map((m) => m[1]);
+const gaps = fs.existsSync(mod) ? (await import(pathToFileURL(mod).href)).GAP_STATUSES : [];
+// `rated` and `assessed` reach it only without a figure, and `unknown_state` says itself that the cause is not known.
+const codes = [...new Set([...bands.REASON_CODES, ...bands.STATES, ...bands.DIMENSION_STATES, ...written, ...gaps, ...F.rules.map((r) => r.last_reason).filter(Boolean)])]
+  .filter((c) => !["rated", "assessed", "unknown_state"].includes(c));
+check("reasons: the observation codes are read from the evaluator", ["item_missing", "dimension_missing", "coverage_not_evaluated", "watchlist_empty", "no_usable_member", "not_rated"].every((c) => written.includes(c)), written);
+check("reasons: every code the server can give has a sentence of its own", codes.length >= 25 && codes.every((c) => why(c) && why(c) !== GENERAL && !/_|\.$/.test(why(c)) && /^[A-Z]/.test(why(c))), codes.filter((c) => !why(c) || why(c) === GENERAL || /_/.test(why(c))));
+check("reasons: a stale price feed is said as such", why("price_feed_stale") === "The price feed is stale", why("price_feed_stale"));
+warned.length = 0;
+check("reasons: a code without words gives a true general sentence, and only the console names it, once",
+  why("some_new_code") === GENERAL && why("some_new_code") === GENERAL && why("constructor") === GENERAL && why(null) === GENERAL && warned.filter((w) => /some_new_code/.test(w)).length === 1, [why("some_new_code"), warned]);
 
 // ── Client rules ─────────────────────────────────────────────────────────
 check("no metric is hard-coded in the client (options come from the catalogue)", !/rating\.value|market_liquidity|"coverage"\s*:/.test(src), null);

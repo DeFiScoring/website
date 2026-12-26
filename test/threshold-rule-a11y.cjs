@@ -117,8 +117,11 @@ async function formFlow(browser, base, vp) {
   ok(`${vp.name} loaded: heading names the subject from the research data`, /Asset: Aurelia/.test(await page.textContent("#tr-form-h")));
   const opts = await page.$$eval("#tr-metric option", (o) => o.map((x) => x.value).filter(Boolean));
   ok(`${vp.name} form: metric options equal the catalogue exactly`, JSON.stringify(opts) === JSON.stringify(F.metrics.asset.map((m) => m.key)), opts);
-  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => [li.dataset.ruleId, li.querySelector("[data-state]").textContent.trim()]));
-  ok(`${vp.name} rules: armed, breached, no data, paused, not evaluated`, JSON.stringify(chips.map((c) => c[1].replace(/^\S+\s/, ""))) === JSON.stringify(["Armed", "Breached", "No data since 2026-12-01 00:00 UTC (override_withholding)", "Paused", "Not evaluated yet"]), chips);
+  const chips = await page.$$eval("[data-rule-id]", (l) => l.map((li) => [li.dataset.ruleId, li.querySelector("[data-state]").textContent.trim(), li.querySelector("[data-state]").title, [...li.querySelectorAll("[data-why]")].map((w) => w.innerText)]));
+  ok(`${vp.name} rules: armed, breached, no data, paused, not evaluated`, JSON.stringify(chips.map((c) => c[1].replace(/^\S+\s/, ""))) === JSON.stringify(["Armed", "Breached", "No data since 2026-12-01 00:00 UTC", "Paused", "Not evaluated yet"]), chips);
+  ok(`${vp.name} rules: the reason for no data is a visible sentence, only on that rule; no code on the page`, JSON.stringify(chips.map((c) => c[3])) === JSON.stringify([[], [], ["Withheld by a reviewer"], [], []]) &&
+    !/override_withholding|_/.test(await page.$eval('[data-section="rules"]', (s) => s.innerText)), chips);
+  ok(`${vp.name} rules: every chip's tooltip speaks of the rule or its reason, never of a rating under review or a zero`, chips.every((c) => /rule|Withheld by a reviewer/.test(c[2]) && !/this rating|zero|Sources disagree/.test(c[2])), chips.map((c) => c[2]));
   ok(`${vp.name} form: defaults from the catalogue, units shown, preview sentence`, (await page.inputValue("#tr-trigger")) === "60" && (await page.inputValue("#tr-clear")) === "55" &&
     /\(\/100\)/.test(await page.textContent('label[for="tr-trigger"]')) && /goes above 60 \/100/.test(await page.textContent("[data-preview]")));
   ok(`${vp.name} form: coverage-loss notice on by default`, await page.isChecked("#tr-coverage"));

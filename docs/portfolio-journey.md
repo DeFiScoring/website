@@ -67,6 +67,13 @@ approval or credential prompt beyond the existing sign-in.
   (`test/claims.mjs`, #231).
 - A priced figure is a "priced subtotal, not a portfolio total" when any row
   is excluded; a failed read is "Read failed: no value, not zero".
+- Reason codes from the engine and the alert checks are shown as sentences
+  ("Withheld by a reviewer", "The price feed is stale"). A code the page has no
+  words for gets a general sentence, and only the browser console names it
+  (`test/threshold-rule.mjs` and `test/portfolio-analysis.mjs` read the codes
+  from the Worker modules, so a new one fails there first).
+- The concentration index says what 1 and near 0 mean. An assumption whose
+  source is `template:provisional` reads "Provisional default".
 
 ## Screen × state matrix
 
@@ -90,7 +97,7 @@ checked; "frames only" means no page renders it yet. Browser suites
 | Stress lab | every state at 1280 and 390 | frames only | page not built (route and quota, S03) |
 | Import | preview: clean, mixed, invalid row, unsupported chain, invalid format, file too large | built | `portfolio-import.mjs`; `portfolio-import-a11y.cjs` |
 | Import | import in progress | frames only | — |
-| Alert rule | loading, empty, insufficient, unavailable; armed, breached; coverage lost ("No data since …", never the breached style) | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
+| Alert rule | loading, empty, insufficient, unavailable; armed, breached; coverage lost ("No data since …" with the reason in words beside it, never the breached style) | built | `threshold-rule-a11y.cjs`; `threshold-rule.mjs` |
 | Alert rule | quota used and limit | built (quota line) | `threshold-rule.js` `quotaLine` (#462) |
 
 ## API contract table (proposed paths)
