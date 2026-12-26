@@ -14,7 +14,7 @@ const read = (f) => fs.readFileSync(new URL("../../" + f, import.meta.url), "utf
 // The market addresses are public contracts; the fixture names them by chain.
 const GOLDEN = JSON.parse(read("test/fixtures/chain-reader/defi-golden.json").replace(/<market:(\w+)>/g, (_, chain) => COMPOUND_V3_MARKETS[chain][0].address));
 const IDS = TIER1.map((c) => c.id);
-const FLAGS = { CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: IDS.join(",") };
+const FLAGS = { CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: IDS.join(","), ENVIRONMENT: "production" };
 const isNode = (h) => h.host.endsWith(".node.test.invalid");
 
 export async function lendingChecks(check) {

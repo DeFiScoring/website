@@ -136,6 +136,7 @@ export async function chainReader(env, {
   const plans = new Map();
   for (const c of listed) { const p = permittedPlan(record, family, c, asked); if (p) plans.set(c, p); }
   if (!plans.size) return off("not_permitted");
+  if (!env.ENVIRONMENT) return off("environment_unset"); // a routing revision belongs to one named environment
   const db = env.HEALTH_DB;
   if (!db) return off("no_database");
 
@@ -197,7 +198,7 @@ export async function chainReader(env, {
   async function resolveRoute(chainId, capability) {
     const adapters = await adaptersOf(chainId);
     if (!candidates(registry, chainId, [capability], {}, { profile }).some((e) => adapters[e.id] && isHealthy(e.id))) return { reason: "no_routable_endpoint" };
-    const { revision } = await policies.get({ env: env.ENVIRONMENT || "production", chainId, capability, workload: family });
+    const { revision } = await policies.get({ env: env.ENVIRONMENT, chainId, capability, workload: family });
     if (!revision) return { reason: "no_routing_revision" };
     const revocation = { asOf: started };
     const onWrongNetwork = (id) => log({ event: "chain_reader_wrong_network", family, chain: chainId, endpoint_id: id });

@@ -25,7 +25,7 @@ as `shadow`, with the reason `record_not_approved` or `shadow_only`.
 
 `chainReader()` answers `{ mode: "off", reason }` in all other cases:
 `flag_off`, `unknown_mode`, `family_not_listed`, `no_chain_listed`,
-`not_permitted` and `no_database` without a database read;
+`not_permitted`, `environment_unset` and `no_database` without a database read;
 `migration_not_applied` (the registry or routing tables are missing),
 `registry_unavailable` and `registry_timeout` after one.
 
@@ -71,9 +71,9 @@ They never hold a wallet, call data, an answer, a URL or a credential.
 ## What can answer
 
 An endpoint is asked only when all of these hold: it is routable in the
-registry, the active revision for `production × chain × capability × family`
-names it (the family is the revision's `workload`; `ENVIRONMENT`, when set,
-replaces `production`), the record permits its kind of source, and the reader
+registry, the active revision for `ENVIRONMENT × chain × capability × family`
+names it (the family is the revision's `workload`; without the variable
+`ENVIRONMENT` the reader is off), the record permits its kind of source, and the reader
 can speak to it. Today that is an `https_rpc` endpoint with a `bind:` locator.
 Managed providers have no adapter yet and connector endpoints have no session,
 so both are passed over.

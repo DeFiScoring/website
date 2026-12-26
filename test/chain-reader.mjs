@@ -56,7 +56,7 @@ const TOKEN = chain.token.address, BALANCE = "0x70a08231" + A.slice(2).padStart(
 const LEGACY = "0x" + (500n).toString(16).padStart(64, "0");
 const chains = new Map([["ethereum", chain]]);
 const db = await seedRegistry({ chains });
-const FLAGS = { CHAIN_READER_MODE: "on", CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: "ethereum" };
+const FLAGS = { CHAIN_READER_MODE: "on", CHAIN_READER_FAMILIES: "lending", CHAIN_READER_CHAINS: "ethereum", ENVIRONMENT: "production" };
 const APPROVED = approvedRecord();
 const expected = { networkId: chain.networkId, genesisHash: chain.genesisHash };
 
@@ -77,7 +77,7 @@ const legacyOf = (value = LEGACY, tier = "legacy_alchemy") => { const f = async 
 {
   const spy = countingDb(db);
   const cases = [
-    [{ CHAIN_READER_MODE: undefined }, "flag_off"], [{ CHAIN_READER_MODE: "off" }, "flag_off"],
+    [{ ENVIRONMENT: undefined }, "environment_unset"], [{ CHAIN_READER_MODE: undefined }, "flag_off"], [{ CHAIN_READER_MODE: "off" }, "flag_off"],
     [{ CHAIN_READER_MODE: "ON" }, "unknown_mode"], [{ CHAIN_READER_MODE: "true" }, "unknown_mode"], [{ CHAIN_READER_MODE: "" }, "unknown_mode"],
     [{ CHAIN_READER_FAMILIES: undefined }, "family_not_listed"], [{ CHAIN_READER_FAMILIES: "wallet_score,alerts" }, "family_not_listed"], [{ CHAIN_READER_FAMILIES: "lending_pilot" }, "family_not_listed"],
     [{ CHAIN_READER_CHAINS: undefined }, "no_chain_listed"], [{ CHAIN_READER_CHAINS: "atlantis" }, "no_chain_listed"],
