@@ -86,7 +86,14 @@ async function open(browser, base, vp, u, st) {
 
 async function states(browser, base, vp) {
   let { ctx, page, errors } = await open(browser, base, vp, "/research/alerts/rule/", stub());
-  ok(`${vp.name} no subject: says how to start, links to watchlists`, !!(await page.$('#tr-body [data-state="empty"] a[href="/research/watchlists/"]')));
+  ok(`${vp.name} no subject: says how to start, links to watchlists`, !!(await page.$('#tr-body [data-state="empty"] a[href="/research/watchlists/"]')) &&
+    /one of your asset watchlists and choose “Create a threshold alert”/.test(await page.textContent("#tr-body")), await page.textContent("#tr-body"));
+  ok(`${vp.name} no subject: announced`, await announced(page, /^Nothing chosen to watch\.$/));
+  await ctx.close();
+
+  ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 503, body: { error: "server_error" } })));
+  ok(`${vp.name} service error: says that it did not answer, never "not available yet", and prints no status number`, !!(await page.$('#tr-body [data-state="unavailable"]')) && /The alert service did not answer/.test(await page.textContent("#tr-body")) &&
+    !/not available yet|\b503\b/.test(await page.textContent("#tr-body")) && !(await page.$("#tr-form")), await page.textContent("#tr-body"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), stub({ status: 401, body: { error: "sign_in_required", sign_in_url: "/account/" } })));
@@ -98,7 +105,7 @@ async function states(browser, base, vp) {
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("asset", F.ids.AUR), null));
-  ok(`${vp.name} unavailable: says so; wallet alerts unaffected`, !!(await page.$('#tr-body [data-state="unavailable"]')) && /wallet alerts/.test(await page.textContent("#tr-body")));
+  ok(`${vp.name} unavailable: says so; wallet alerts unaffected`, !!(await page.$('#tr-body [data-state="unavailable"]')) && /not available yet/.test(await page.textContent("#tr-body")) && /wallet alerts/.test(await page.textContent("#tr-body")));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url("portfolio", "pf_demo"), stub()));

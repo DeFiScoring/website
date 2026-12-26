@@ -189,6 +189,7 @@ async function states(browser, base, vp) {
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), stub({ status: 500, body: { error: "server_error" } })));
   ok(`${vp.name} service error: unavailable, nothing changed`, !!(await page.$('#pf-body [data-state="unavailable"]')) && /Nothing was changed/.test(await page.textContent("#pf-body")));
+  ok(`${vp.name} service error: says that the service did not answer, never "not available yet", and prints no status number`, /The portfolio service did not answer\./.test(await page.textContent("#pf-body")) && !/not available yet|\b500\b/.test(await page.textContent("#pf-body")), await page.textContent("#pf-body"));
   await ctx.close();
 
   ({ ctx, page } = await open(browser, base, vp, url(ID), null));

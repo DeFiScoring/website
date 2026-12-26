@@ -267,7 +267,8 @@
   async function load() {
     if (!subject.type || !subject.id) {
       body.removeAttribute("aria-busy");
-      body.innerHTML = S.block("empty", { title: "Threshold rule", detail: "No subject chosen. Open an asset or an asset watchlist and choose “Create a threshold alert”.", action: { label: "Your asset watchlists", href: "/research/watchlists/" } });
+      body.innerHTML = S.block("empty", { title: "Threshold rule", detail: "Nothing chosen to watch. Open one of your asset watchlists and choose “Create a threshold alert” beside an asset.", action: { label: "Your asset watchlists", href: "/research/watchlists/" } });
+      say("Nothing chosen to watch.");
       return;
     }
     S.render(body, "loading", { title: "Threshold rules", view: view });
@@ -281,7 +282,7 @@
       return;
     }
     if (!rr.ok || !mr.ok) {
-      body.innerHTML = S.block("unavailable", { title: "Threshold rules", missing: rr.status === 0 || rr.status === 404 ? "The alert service for assets is not available yet." : "The alert service did not answer (" + (rr.ok ? mr.status : rr.status) + ").",
+      body.innerHTML = S.block("unavailable", { title: "Threshold rules", detail: (rr.ok ? mr : rr).status === 404 ? "The alert service for assets is not available yet." : "The alert service did not answer, so your rules cannot be shown or changed here.",
         rely: "Existing wallet alerts on the dashboard are not affected.", action: { label: "Try again", href: root.location.href } });
       say("Threshold rules unavailable.");
       return;

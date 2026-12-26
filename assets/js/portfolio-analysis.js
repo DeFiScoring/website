@@ -479,7 +479,7 @@
       var gone = r.status === 404 && d.error && d.error.field === "run";
       body.innerHTML = S.block("unavailable", {
         title: "Pinned portfolio run unavailable",
-        missing: gone ? "This run is no longer stored for this portfolio. No other run is shown in its place." : "This screen cannot load the saved run.",
+        detail: gone ? "This run is no longer stored for this portfolio. No other run is shown in its place." : "The saved run could not be loaded. No other run is shown in its place.",
         action: { label: "Open current portfolio analysis", href: href }
       });
       say("Pinned portfolio run unavailable.");
@@ -528,7 +528,7 @@
       return;
     }
     if (!r.ok || r.body.kind !== "portfolio_analysis") {
-      body.innerHTML = S.block("unavailable", { title: "Portfolio analysis", missing: r.status === 0 || r.status === 404 ? "The portfolio service is not available yet." : "The portfolio service did not answer (" + r.status + ").",
+      body.innerHTML = S.block("unavailable", { title: "Portfolio analysis", detail: r.status === 404 ? "The portfolio service is not available yet." : r.ok ? "The portfolio service answered without an analysis." : "The portfolio service did not answer.",
         rely: "Nothing was changed on your portfolio.", action: { label: "Try again", href: root.location.href } });
       say("Portfolio analysis unavailable.");
       return;

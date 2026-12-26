@@ -101,6 +101,7 @@
 #report-verify input { display: block; width: 100%; max-width: 40rem; font-family: var(--tok-font-mono); }
 #rr-body code, #rv-out code { overflow-wrap: anywhere; word-break: break-all; }
 #rr-regen { overflow-wrap: anywhere; }
+#pi-form:not([hidden]) + #pi-out > .defi-state { margin-top: 12px; }
 #rr-body a[download] + .ri-note { display: block; }
 #rr-body button:disabled { opacity: .65; cursor: not-allowed; }
 
