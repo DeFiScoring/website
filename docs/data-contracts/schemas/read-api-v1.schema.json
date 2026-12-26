@@ -286,6 +286,7 @@
         "source_policy_version": { "type": ["string", "null"] },
         "divergent_definitions": { "type": ["object", "null"] },
         "representations_netted": { "type": "array" },
+        "represents": { "type": ["object", "null"], "required": ["kind", "of"], "properties": { "kind": { "type": ["string", "null"] }, "of": { "type": "string" } } },
         "netting_status": { "type": ["string", "null"] },
         "netting_reason": { "type": ["string", "null"] },
         "netting_policy_version": { "type": ["string", "null"] },
