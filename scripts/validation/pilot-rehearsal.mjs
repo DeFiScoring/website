@@ -131,7 +131,7 @@ export async function rehearse({ plan = PLAN, drop = null } = {}) {
   step('old_branch_cannot_be_activated', !FR.activate({ state, candidate, independentDigest: wrong, receipts: [PARTITION], requiredShards: [PARTITION], authorityEpoch: 1, currentEpoch: 1 }).switched, {});
   // 6. Finality catches up.
   gw.advance(plan.to - plan.finalized_before);
-  OB.markFinalized(stores, PARTITION, gw.finalized);
+  OB.markFinalized(stores, PARTITION, gw.finalized, { hashAt: (n) => view.get(n)?.hash });
   pointer = OB.advanceRelease({ ...base, generation: coord.generation, pointer });
   step('release_reaches_the_new_branch', pointer.height >= plan.to, { height: pointer.height });
   step('every_window_applied_once', [...stores.d1.manifests.values()].every((m) => applied.get(m.op_id) === 1) && applied.size === stores.d1.manifests.size, {});

@@ -113,7 +113,10 @@ export function bookDeficit(f, reports) {
 export function hookedMetric(pool, { observation, cache = null }) {
   const revs = [...pool.hook_revisions].sort((a, b) => a.effective_at - b.effective_at);
   if (!/^\d+$/.test(String(observation.price ?? "")) || BigInt(observation.price) === 0n) return { withheld: true, reason: "missing_price" };
+  if (revs.some((r) => !Number.isSafeInteger(r.effective_at))) return { withheld: true, reason: "undated_hook_revision" };
   const inForce = revs.filter((r) => r.effective_at <= observation.observed_at).at(-1);
+  // Two revisions from one moment: nothing says which one the pool ran.
+  if (inForce && revs.filter((r) => r.effective_at === inForce.effective_at).length > 1) return { withheld: true, reason: "ambiguous_hook_revision" };
   if (!inForce) return { withheld: true, reason: "no_hook_revision_in_force" };
   if (observation.block_time != null && observation.block_time !== observation.observed_at) return { withheld: true, reason: "inconsistent_timestamps" };
   if (observation.hook_version && observation.hook_version !== inForce.version) return { withheld: true, reason: "inconsistent_timestamps", detail: "observation names a hook version not in force" };
@@ -131,10 +134,18 @@ export function hookedMetric(pool, { observation, cache = null }) {
 /**
  * A deployment is enabled only by its own admitted record, newest first; a
  * rollback record returns it to the record it names (or to disabled). At the
- * same time as an admission, the rollback is in force.
+ * same time as an admission, the rollback is in force. Records that leave the
+ * answer to their order in the list enable nothing: one without a time, or two
+ * of one kind from the same moment. With `now`, a later record is not in force.
  */
-export function deploymentEnabled(deploymentId, records = []) {
-  const own = records.filter((r) => r.deployment === deploymentId).sort((a, b) => b.effective_at - a.effective_at || (b.kind === "rollback") - (a.kind === "rollback"));
+export function deploymentEnabled(deploymentId, records = [], { now = Infinity } = {}) {
+  const all = records.filter((r) => r.deployment === deploymentId);
+  const undated = all.find((r) => !Number.isSafeInteger(r.effective_at));
+  if (undated) return { enabled: false, reason: "undated_record", record: undated.id };
+  if (Number.isNaN(now) || typeof now !== "number") return { enabled: false, reason: "time_unknown" };
+  const own = all.filter((r) => r.effective_at <= now).sort((a, b) => b.effective_at - a.effective_at || (b.kind === "rollback") - (a.kind === "rollback"));
+  const twins = own.filter((r) => r.effective_at === own[0].effective_at && (r.kind === "rollback") === (own[0].kind === "rollback"));
+  if (twins.length > 1) return { enabled: false, reason: "ambiguous_records", records: twins.map((r) => r.id) };
   if (!own.length) {
     const generic = records.some((r) => r.scope === "protocol");
     return { enabled: false, reason: generic ? "protocol_approval_does_not_enable_deployments" : "no_deployment_record" };

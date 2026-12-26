@@ -57,6 +57,8 @@ export function classifyFork({ stored, incoming, source, finalized, stalledFor =
       // Every held block above the ancestor is replaced or retracted, the
       // ones at and above the incoming height included.
       const replaced = replacedFrom(n + 1);
+      // Without a finalized height nobody can say the replaced blocks were not final.
+      if (replaced.length && !Number.isSafeInteger(finalized)) return { kind: "finalized_conflict", reason: "finalized_height_unknown", ancestor: n, replaced, finalized: null };
       if (replaced.length && replaced[0].number <= finalized) return { kind: "finalized_conflict", ancestor: n, replaced, finalized };
       return { kind: replaced.length ? "shallow_reorg" : "none", ancestor: n, replaced };
     }
@@ -68,7 +70,8 @@ export function classifyFork({ stored, incoming, source, finalized, stalledFor =
 export function releaseReview(quarantine, { reviewer, decision }) {
   if (!QUARANTINE_KINDS.includes(quarantine.kind)) throw new Error("not_quarantined");
   // Without a recorded raiser nobody can be shown to be independent of them.
-  if (!reviewer || !quarantine.raised_by || reviewer === quarantine.raised_by) return { released: false, reason: "independent_reviewer_required" };
+  const who = (s) => (typeof s === "string" ? s.trim().toLowerCase() : "");
+  if (!who(reviewer) || !who(quarantine.raised_by) || who(reviewer) === who(quarantine.raised_by)) return { released: false, reason: "independent_reviewer_required" };
   if (decision !== "release") return { released: false, reason: "review_declined" };
   return { released: true, reviewer };
 }

@@ -116,8 +116,9 @@ function legTerms(legs, shocks = {}) {
   const c = shockFactor(shocks.collateral_pct), d = shockFactor(shocks.debt_pct);
   return legs.map((l) => {
     const value = qMul(qMul(qDec(l.amount), qDec(l.price)), l.side === "collateral" ? c : d);
-    const eligible = l.side === "collateral" && l.collateral_enabled !== false;
     const lt = l.side === "collateral" ? (shocks.lt_bps ?? l.lt_bps) : null;
+    // Aave V3 skips a reserve with a zero liquidation threshold in every collateral total.
+    const eligible = l.side === "collateral" && l.collateral_enabled !== false && lt !== 0;
     return { id: l.id, side: l.side, value, eligible, lt, weighted: eligible ? qMul(value, q(BigInt(lt), PERCENT)) : q(0n) };
   });
 }
@@ -592,7 +593,7 @@ export const INVARIANTS = Object.freeze([
   },
   {
     id: "PM-07", area: "Conservation", sut: "position-math",
-    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral contributes nothing.",
+    statement: "Weighted collateral equals the sum of per-leg weighted values, eligible collateral the sum of eligible leg values and debt the sum of debt leg values, each equal to the reference Σ amount × price × shock (× threshold); disabled collateral and collateral with a zero threshold contribute nothing.",
     applicability: [...PM_APPLIES],
     units: "base currency", rounding: "exact", fixture: "legs", known_divergences: [],
     gen: (ctx) => positionGen(ctx.reference),
