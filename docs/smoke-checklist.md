@@ -165,6 +165,8 @@ words "Current plan" in place of its button. On a paid plan the other cards
 read "Change plan" and open the Stripe billing portal; "Upgrade to …" appears
 only on Free. Signed out: the plan line stays hidden, and "Upgrade to Pro"
 leads to `/account/`, which says that you will return to checkout for Pro.
+After signing in there the checkout opens by itself. `/pricing/?checkout=pro`
+opened from any other link opens none: it shows "Continue to Pro checkout".
 
 ## 12. API keys — unblocked (migrations applied 2026-09-16, see §B)
 

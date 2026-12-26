@@ -54,7 +54,8 @@ const read = (page) => page.evaluate(() => {
   const browser = await chromium.launch(H.chromiumLaunchOptions());
 
   // answers: /api path → [status, body], "offline", or a function returning one.
-  const visit = async (route, answers, { width = 1440, height = 900, stored = {} } = {}) => {
+  // chosen: the plan this page noted in the tab before it sent the person to sign in.
+  const visit = async (route, answers, { width = 1440, height = 900, stored = {}, chosen = null } = {}) => {
     const sent = [];
     const { ctx, page, errors } = await H.newPage(browser, base, {
       width, height,
@@ -67,7 +68,7 @@ const read = (page) => page.evaluate(() => {
         return r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
       },
     });
-    await ctx.addInitScript((s) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, stored);
+    await ctx.addInitScript(([s, plan]) => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); if (plan) sessionStorage.setItem("defi.pricing.checkout", plan); } }, [stored, chosen]);
     await page.goto(base + route);
     const count = (p) => sent.filter((s) => s.path === p).length;
     return { ctx, page, errors, sent, count, card: (tier) => page.locator(`.pr-tier[data-tier="${tier}"]`) };
@@ -126,7 +127,8 @@ const read = (page) => page.evaluate(() => {
     await ctx.close();
   }
   {
-    const { ctx, page, card, count } = await pricing(OUT, { [CHECKOUT]: OUT, "/api/auth/methods": [200, { wallet: true, email: true, google: true }] });
+    let account = OUT;
+    const { ctx, page, card, count } = await pricing(() => account, { [CHECKOUT]: () => (account === OUT ? OUT : goesTo("/terms/?stripe")), "/api/auth/methods": [200, { wallet: true, email: true, google: true }] });
     await card("plus").getByRole("button").click();
     await page.locator("#pr-toast-status p").waitFor();
     ok("checkout, signed out: says where it goes on", (await read(page)).status.includes("Sign in to continue. We will bring you back to Plus checkout."));
@@ -134,6 +136,14 @@ const read = (page) => page.evaluate(() => {
     ok("checkout, signed out: sign-in keeps the plan", new URL(page.url()).searchParams.get("next") === "/pricing/?checkout=plus", page.url());
     await page.getByText("After you sign in you will return to checkout for Plus.").waitFor();
     ok("checkout, signed out: asked once", count(CHECKOUT) === 1);
+    const back = new URL(page.url()).searchParams.get("next");
+    account = signedIn("free");
+    await page.goto(base + back);
+    await page.waitForURL(/\?stripe/);
+    ok("checkout, back after signing in: goes on by itself, once", count(CHECKOUT) === 2, count(CHECKOUT));
+    await page.goto(base + back);
+    await page.getByRole("button", { name: "Continue to Plus checkout" }).waitFor();
+    ok("checkout, the same link once more: asks, because that choice was used", count(CHECKOUT) === 2, count(CHECKOUT));
     await ctx.close();
   }
   {
@@ -230,8 +240,22 @@ const read = (page) => page.evaluate(() => {
 
   /* ---------- 4. coming back from sign-in and from Stripe ---------- */
 
+  for (const [what, chosen, blocked] of [["from somewhere else", null], ["for another plan than the one chosen here", "plus"], ["in a browser that stores nothing", "pro", true]]) {
+    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") }, { width: 390, height: 844, chosen });
+    if (blocked) await ctx.addInitScript(() => { if (location.pathname === "/pricing/") Object.defineProperty(window, "sessionStorage", { get() { throw new DOMException("blocked", "SecurityError"); } }); });
+    await page.goto(base + "/pricing/?checkout=pro");
+    const go = page.locator("#pr-notice").getByRole("button", { name: "Continue to Pro checkout" });
+    await go.waitFor();
+    const s = await read(page);
+    ok(`a checkout link ${what}: asks first, and says when a payment is made`, count(CHECKOUT) === 0 && s.path === "/pricing/" && s.sideways <= 0
+      && s.notice === "You can start the Pro plan now. You are not charged before you confirm the payment at Stripe.Continue to Pro checkout", { n: count(CHECKOUT), s });
+    await go.press("Enter");
+    await page.waitForURL(/\?stripe/);
+    ok(`a checkout link ${what}: opens after that click, once`, count(CHECKOUT) === 1 && sent.find((x) => x.path === CHECKOUT).body.tier === "pro", sent);
+    await ctx.close();
+  }
   {
-    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") });
+    const { ctx, page, count, sent } = await visit("/terms/", { "/api/auth/me": signedIn("free"), [CHECKOUT]: goesTo("/terms/?stripe") }, { chosen: "pro" });
     await page.goto(base + "/pricing/?checkout=pro");
     await page.waitForURL(/\?stripe/);
     ok("back from sign-in on Free: the checkout goes on by itself, once", count(CHECKOUT) === 1 && sent.find((s) => s.path === CHECKOUT).body.tier === "pro");
@@ -242,7 +266,7 @@ const read = (page) => page.evaluate(() => {
     await ctx.close();
   }
   for (const [what, account, checkout] of [["still signed out", OUT, OUT], ["signed in for the page but not for the checkout", signedIn("free"), OUT]]) {
-    const { ctx, page, count } = await visit("/pricing/?checkout=pro", { "/api/auth/me": account, [CHECKOUT]: checkout });
+    const { ctx, page, count } = await visit("/pricing/?checkout=pro", { "/api/auth/me": account, [CHECKOUT]: checkout }, { chosen: "pro" });
     const link = page.locator("#pr-notice").getByRole("link", { name: "Sign in" });
     await link.waitFor();
     // Longer than the pause before a click's redirect.
@@ -251,6 +275,9 @@ const read = (page) => page.evaluate(() => {
     ok(`${what}: a notice with a link, and no redirect that could loop`, s.path === "/pricing/" && s.notice === "You are not signed in. Sign in to continue to Pro checkout.Sign in" && (await link.getAttribute("href")) === "/account/?next=%2Fpricing%2F%3Fcheckout%3Dpro", s);
     ok(`${what}: at most one request for a checkout`, count(CHECKOUT) <= 1, count(CHECKOUT));
     same(`${what}: the page does not name a plan next to that`, { pill: s.pill, cards: s.cards }, { pill: null, cards: OUT_CARDS });
+    await link.click();
+    await page.waitForURL((u) => u.pathname === "/account/");
+    ok(`${what}: that link counts as the person's own choice`, (await page.evaluate(() => sessionStorage.getItem("defi.pricing.checkout"))) === "pro");
     await ctx.close();
   }
   for (const [what, account, tier, says, action] of [
