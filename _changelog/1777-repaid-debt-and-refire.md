@@ -1,4 +1,4 @@
-## Unreleased — A new loan after a repaid one alerts again (#757, #811, #124)
+## Unreleased — A new loan after a repaid one alerts again (#1777, #757, #811, #124)
 
 - When all debt is repaid, a "health factor below" rule is over. A later loan under the limit alerts again. Before, the rule stayed on its old figure and said nothing.
 - A refusal from the block explorer, such as a rate limit, is a failed read. Before, it could be read as a wallet without debt.
